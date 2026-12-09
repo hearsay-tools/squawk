@@ -345,14 +345,15 @@ function mergeDirectories(found) {
 function listedExpression(name, args) {
   if (!name.startsWith('glob')) return args[0];
   const options = /^\{([\s\S]*)\}$/.exec(args[1] ?? '')?.[1];
-  const cwd = options === undefined ? undefined : callArguments(`(${options})`, 0).find(entry => /^cwd\s*:/.test(entry));
+  const cwd = options === undefined ? undefined : callArguments(`(${options})`, 0).find(entry => /^cwd\s*(?::|$)/.test(entry));
   // Without `cwd`, a pattern rooted in the repository names the directory before its first glob segment.
   return cwd === undefined ? args[0] : cwd.replace(/^cwd\s*:\s*/, '');
 }
 
 // A copy of one tracked file is a read Squeal records; a path outside the repository is no input.
 const isRepoDirectory = (dir, tracked) => dir === null || (!dir.startsWith('..') && !tracked.has(dir));
-const isTestCode = file => /\.(?:test|testkit)\.[cm]?[jt]sx?$/.test(file) || /(?:^|\/)(?:test|__fixtures__)\//.test(file);
+const CODE = /^packages\/[^/]+\/(?:src|test|e2e)\/.+\.[cm]?[jt]sx?$/;
+const isTestCode = file => /\.(?:test|testkit)\.[cm]?[jt]sx?$/.test(file) || /(?:^|\/)(?:test|e2e|__fixtures__)\//.test(file);
 const shown = (dir, fallback) => dir === null ? fallback : dir || '.';
 
 // Each list call in `module`: `{ index, verb, expr, found }`.
@@ -360,8 +361,11 @@ function listCalls(module, modules) {
   const calls = [];
   module.lines.forEach((line, index) => {
     if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) return;
+    // A call's arguments may continue on the next lines.
+    const text = module.lines.slice(index, index + HEAD_LINES).join('\n');
     for (const call of line.matchAll(LIST_CALL)) {
-      const expr = listedExpression(call[1], callArguments(line, call.index + call[0].length - 1));
+      if (/(?:^|[^:])\/\//.test(line.slice(0, call.index))) continue;
+      const expr = listedExpression(call[1], callArguments(text, call.index + call[0].length - 1));
       if (!expr) continue;
       const found = repoDirectory(expr, { module, fn: enclosing(module, index), modules });
       if (found) calls.push({ index, verb: call[1].startsWith('cp') ? 'copies' : 'lists', expr, found });
@@ -425,20 +429,22 @@ export function undeclaredListers(root) {
     const under = dir === null ? [] : tracked.filter(path => dir === '' || path.startsWith(`${dir}/`));
     return under.length ? under.some(path => globs.some(glob => matchesGlob(path, glob))) : globs.length > 0;
   };
-  const importers = reverseImports(root, tracked.filter(file => SOURCE_PATHSPECS.some(spec => matchesGlob(file, spec.replace('/*.', '/**/*.')))));
-  const declares = (file, dir) => {
-    if (setup.has(file)) return false;
+  const importers = reverseImports(root, tracked.filter(file => CODE.test(file)));
+  // The reaching test that does not declare `dir`, 'setup' for a setup file or a helper it imports,
+  // or null. A file no Vitest test reaches runs in no Vitest test.
+  const undeclaredIn = (file, dir) => {
+    if (setup.has(file)) return 'setup';
     const tests = matchesGlob(file, VITEST_TEST) ? [file] : testsImporting(importers, file);
-    return tests.length > 0 && tests.every(test => covers(test, dir));
+    return tests.find(test => !covers(test, dir)) ?? null;
   };
   const cache = new Map();
   const modules = file => cache.get(file) ?? cache.set(file, scanModule(root, file)).get(file);
-  // Test code only: a test, a testkit, a helper under a test or fixture directory, or a setup file.
-  const files = tracked.filter(file => (SOURCE_PATHSPECS.some(spec => matchesGlob(file, spec.replace('/*.', '/**/*.'))) && isTestCode(file)
-    || matchesGlob(file, 'packages/*/vitest.setup.ts')) && existsSync(join(root, file)));
+  // Test code only: a test, a testkit, a helper under a test, e2e or fixture directory, or a setup file.
+  const files = tracked.filter(file => (CODE.test(file) && isTestCode(file) || matchesGlob(file, 'packages/*/vitest.setup.ts')) && existsSync(join(root, file)));
   const undeclared = [];
   const report = (file, { index, verb, expr, found }) => {
-    if (isRepoDirectory(found.dir, trackedSet) && !declares(file, found.dir)) undeclared.push(`${file}:${index + 1} ${verb} ${shown(found.dir, expr)}`);
+    const missing = isRepoDirectory(found.dir, trackedSet) ? undeclaredIn(file, found.dir) : null;
+    if (missing) undeclared.push(`${file}:${index + 1} ${verb} ${shown(found.dir, expr)}${missing === file ? '' : missing === 'setup' ? ' (setup code)' : ` (no row in ${missing})`}`);
   };
   const helpers = [];
   for (const file of files) {
