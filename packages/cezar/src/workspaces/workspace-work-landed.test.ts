@@ -257,6 +257,38 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     expect(await workspaceWork(root, workspace)).toMatchObject({ commits: 1, unreached: [{ sha: edited, reflogOnly: true }] });
   });
 
+  it('completes when a commit was followed by one that edited its file again, then rebased and squash-landed', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    await commitFiles(workspace.path, { 'two.txt': 'two, edited' }, 'edit');
+    await commitFiles(workspace.path, { 'two.txt': 'two, edited again' }, 'edit again');
+    const path = await integration(root, 'integration', first);
+    await commitFiles(path, { 'other.txt': 'other' }, 'integration moves on');
+    git(workspace.path, 'rebase', '-q', 'integration');
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    await expectDestroyed(root, workspace);
+  });
+
+  it('refuses a commit whose file the next commit dropped, though that next commit landed', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    await commitFiles(workspace.path, { 'feature.txt': 'feature' }, 'feature');
+    git(workspace.path, 'rm', '-q', 'feature.txt');
+    await commitFiles(workspace.path, { 'g.txt': 'g' }, 'drop feature');
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    git(workspace.path, 'reset', '-q', '--hard', first);
+    expect(await workspaceWork(root, workspace)).toMatchObject({ uncommittedFiles: 0, commits: 1 });
+    expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete' });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('reads the reflog message after the last tab, so a committer name cannot make a reset a rewrite', () => {
+    const [a, b] = ['a', 'b'].map(ch => ch.repeat(40)) as [string, string];
+    const line = `${a} ${b} A\trebase (finish): x <a@b> 1 +0000\treset: moving to HEAD~1\n`;
+    expect(reflogSteps({ sha: b, log: { content: Buffer.from(line) } }).get(a)).toEqual({ next: b, rewrite: false });
+  });
+
   it('refuses a worktree on another local branch that holds uncommitted changes', async () => {
     const { root, first, workspace } = await workerWithCommits();
     const path = await integration(root, 'integration', first);

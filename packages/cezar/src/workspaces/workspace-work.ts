@@ -36,7 +36,9 @@ const SHA = /^[0-9a-f]{40,64}$/;
 export function reflogSteps(branch: BranchState): Map<string, ReflogStep> {
   const steps = new Map<string, ReflogStep>();
   for (const entry of reflogLines(branch)) {
-    const [head = '', message = ''] = entry.split('\t');
+    // The message follows the last tab: a committer name may hold a tab, a message never does.
+    const tab = entry.lastIndexOf('\t');
+    const head = tab < 0 ? entry : entry.slice(0, tab), message = tab < 0 ? '' : entry.slice(tab + 1);
     const [old = '', next = ''] = head.split(' ');
     if (SHA.test(old) && SHA.test(next) && !/^0+$/.test(old) && old !== next) steps.set(old, { next, rewrite: REWRITE.test(message) });
   }

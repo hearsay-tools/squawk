@@ -173,10 +173,11 @@ export function contentWitness(raw: RefGit, baseline: string, candidates: readon
 export interface ReflogStep { next: string; rewrite: boolean }
 
 /** An entry is superseded when the branch's last move away from it kept its work in a newer entry
- * that is itself kept (newer, as the caller orders them) (hearsay-tools/squawk#5192):
- * - an amend or a rebase to `next`, when `next` changed, since `baseline`, every path the entry
- *   changed: the older versions of those paths are given up, but an amend that dropped a path refuses;
- * - any other move to a descendant `next`, such as the next commit, which contains the entry.
+ * that is itself kept (newer, as the caller orders them) and that changed, since `baseline`, every
+ * path the entry changed (hearsay-tools/squawk#5192): the older versions of those paths are given
+ * up, but a move that dropped a path refuses. The move is
+ * - an amend or a rebase to `next`, or
+ * - any other move to a descendant `next`, such as the next commit.
  * A last move that went anywhere else, such as a reset that abandoned the entry, proves nothing, even
  * when an earlier amend rewrote it. Only the move's own `next` can witness, never another entry with
  * the same paths. A spent call budget proves nothing. */
@@ -190,7 +191,7 @@ export function supersedingWitness(raw: RefGit, baseline: string, steps: Readonl
     return res.ok ? new Set(res.stdout.split('\0').filter(Boolean)) : null;
   };
   const replaces = async (sha: string, step: ReflogStep) => {
-    if (!step.rewrite) return !spent() && (await run(['merge-base', '--is-ancestor', sha, step.next])).ok;
+    if (!step.rewrite && (spent() || !(await run(['merge-base', '--is-ancestor', sha, step.next])).ok)) return false;
     const own = await changed(sha);
     const theirs = own && await changed(step.next);
     return !!theirs && [...own].every(path => theirs.has(path));

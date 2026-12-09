@@ -86,12 +86,12 @@ describe('branchKeepers', () => {
 });
 
 describe('supersedingWitness', () => {
-  const paths: Record<string, string> = { old: 'f.txt\0', dropped: 'f.txt\0g.txt\0', tip: 'f.txt\0h.txt\0', child: 'f.txt\0' };
-  const run: RefGit = async (args) => args.includes('merge-base') ? (args.at(-2) === 'parent' && args.at(-1) === 'child' ? ok() : fail) : ok(paths[args.at(-1)!] ?? '');
+  const paths: Record<string, string> = { old: 'f.txt\0', dropped: 'f.txt\0g.txt\0', tip: 'f.txt\0h.txt\0', child: 'f.txt\0', parent: 'f.txt\0', reverted: 'g.txt\0' };
+  const run: RefGit = async (args) => args.includes('merge-base') ? (['parent', 'reverted'].includes(args.at(-2)!) && args.at(-1) === 'child' ? ok() : fail) : ok(paths[args.at(-1)!] ?? '');
   const kept = new Map([['tip', { ref: 'refs/heads/main', sha: 'm' }], ['child', { ref: 'refs/heads/main', sha: 'm' }]]);
   const steps = new Map([
     ['old', { next: 'tip', rewrite: true }], ['dropped', { next: 'tip', rewrite: true }],
-    ['parent', { next: 'child', rewrite: false }], ['abandoned', { next: 'base', rewrite: false }], ['sibling', { next: 'tip', rewrite: false }],
+    ['parent', { next: 'child', rewrite: false }], ['reverted', { next: 'child', rewrite: false }], ['abandoned', { next: 'base', rewrite: false }], ['sibling', { next: 'tip', rewrite: false }],
   ]);
   const prove = (sha: string, keptNow = kept) => supersedingWitness(run, 'base', steps)(sha, keptNow);
 
@@ -103,8 +103,9 @@ describe('supersedingWitness', () => {
     expect(await prove('parent')).toEqual({ ref: 'refs/heads/main', sha: 'm' });
   });
 
-  it('proves nothing for a rewrite that dropped a path, a move to a non-descendant, an unkept successor or no move', async () => {
+  it('proves nothing for a move that dropped a path, a move to a non-descendant, an unkept successor or no move', async () => {
     expect(await prove('dropped')).toBeNull();
+    expect(await prove('reverted')).toBeNull();
     expect(await prove('sibling')).toBeNull();
     expect(await prove('abandoned')).toBeNull();
     expect(await prove('old', new Map())).toBeNull();
