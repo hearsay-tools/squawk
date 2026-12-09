@@ -127,14 +127,6 @@ function updatedStandingEntry(existing: PrWaitEntry, parsed: PrRequest, generati
   };
 }
 
-function standingKeepsSlot(wait: PrWaitEntry): boolean {
-  if (!isStandingPrWatch(wait)) return true;
-  if (wait.seenCursor?.checksHeadSha?.toLowerCase() === wait.headSha.toLowerCase() && wait.seenCursor.checksSettledOutcome !== undefined) {
-    return false;
-  }
-  return Boolean(wait.wakeOn?.includes('checks_settled') && (wait.lastObservationSummary?.checks?.pending ?? 0) > 0);
-}
-
 export const PR_WAIT_ROW: BuiltInWaitKindRow<'pr'> = {
   ...waitSelectors('pr'),
   capNote: (wait, maxAutoContinues) => `automatic PR watch wake-up cap reached (${maxAutoContinues}); PR wait ${wait.id} cancelled`,
@@ -177,7 +169,7 @@ export const PR_WAIT_ROW: BuiltInWaitKindRow<'pr'> = {
   refusesSpentBudget: false, holdsSession: false, cancellable: true, timersDisabled: false,
   failedResult: wait => !PR_SUCCESS.has((wait as PrWaitEntry).result?.outcome ?? 'deadline'),
   deadline: 'required',
-  keepsSlot: wait => standingKeepsSlot(wait as PrWaitEntry),
+  keepsSlot: wait => !isStandingPrWatch(wait as PrWaitEntry),
   cancels: ENDS_WAITS, resolves: [
     { trigger: 'the checks in scope settle, stay queued for 15 observed minutes, or the head changes; a merge wait: merged, closed or a conflict; a standing watch: any armed wake_on trigger, merged, closed, wake_cap or 7-day expiry', firedBy: 'watcher' },
     { trigger: 'the deadline (1 to 7,200 s, default 1,800) or a fatal forge error', firedBy: 'watcher' },
@@ -265,6 +257,16 @@ const ciWatch: WaitLifecycle = {
     void context.host.ciSupervisor().watch(ciWatchRequest(wait), context.signal).then(settle, () => settle({ outcome: 'error', headSha: wait.headSha,
       observedAt: new Date().toISOString(), checks: [], totalChecks: 0, truncated: false,
       diagnostic: 'CI watcher unavailable; inspect the pull request and retry the wait.' }));
+  },
+  disarm(context) {
+    const wait = context.wait as PrWaitEntry;
+    if (!isStandingPrWatch(wait) || !wait.watchId) return;
+    const stillOpenForChain = (context.store.getRun(context.runId)?.waits ?? []).some(
+      entry => entry.kind === 'pr' && entry.phase === 'open' && entry.watchId === wait.watchId,
+    );
+    if (!stillOpenForChain) {
+      context.host.ciSupervisor().releaseStandingWatch?.(wait.watchId);
+    }
   },
 };
 

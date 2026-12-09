@@ -7,6 +7,7 @@ import { clearRecordedBranchPushes, recordBranchPushed } from './head-adoption.t
 import { prWaitPortOf, type PrWaitPort } from './pr-wait-port.ts';
 import { PR_WAIT_ROW } from './pr-wait-kind.ts';
 import {
+  buildBaselineCursor,
   decodeWatchCursor,
   diffFeedbackAgainstCursor,
   encodeWatchCursor,
@@ -208,6 +209,48 @@ describe('Standing PR Watch cursor, seen ack, and answered-thread check (D7)', (
     expect(decodeWatchCursor(compressed).threads).toHaveLength(40);
     expect(() => decodeWatchCursor('v1:!!!not-json!!!')).toThrow(PrWaitRefusal);
     expect(() => mergeSeenAck(undefined, '   ')).toThrow(PrWaitRefusal);
+
+    // Cluster 2: >500 unchanged historical threads (zero wakes), monotonic mergeCursors on comment deletion,
+    // inflated & encoded token bounds (compressible >128 KiB and 256-char IDs), and lossless delivery of thread 101.
+    const histThreads = Array.from({ length: 501 }, (_, i) => ({ id: `TH_${i}`, isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: `CM_${i}` }));
+    const histFp = makeFeedback(makeLifecycle(), { reviewThreads: histThreads });
+    const histBase = buildBaselineCursor(undefined, histFp.fingerprint);
+    expect(diffFeedbackAgainstCursor(histBase, histFp.fingerprint).hasUnseen).toBe(false);
+
+    const d2Base = { reviews: [], threads: [{ id: 'T_del', isResolved: false, isOutdated: false, commentCount: 2, latestCommentId: 'C2' }], commentIds: [], reviewDecision: 'NONE' as const };
+    const d1Late = { reviews: [], threads: [{ id: 'T_del', isResolved: false, isOutdated: false, commentCount: 3, latestCommentId: 'C3' }], commentIds: [], reviewDecision: 'NONE' as const };
+    const afterLate = mergeCursors(d2Base, d1Late);
+    expect(afterLate.threads[0]?.commentCount).toBe(2);
+    expect(diffFeedbackAgainstCursor(afterLate, makeFeedback(makeLifecycle(), { reviewThreads: d2Base.threads }).fingerprint).hasUnseen).toBe(false);
+
+    const hugeCompressible = {
+      reviews: [],
+      threads: Array.from({ length: 1100 }, (_, i) => ({ id: `${'A'.repeat(180)}_${i}`, isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: `${'B'.repeat(180)}_${i}` })),
+      commentIds: [],
+    };
+    const tok1 = encodeWatchCursor(hugeCompressible);
+    expect(tok1.length).toBeLessThanOrEqual(12_288);
+    expect(decodeWatchCursor(tok1).threads.length).toBeGreaterThan(0);
+    const longUnique = {
+      reviews: [],
+      threads: Array.from({ length: 160 }, (_, i) => {
+        const s = `${i.toString(36).padStart(4, '0')}${'abcdef0123456789'.repeat(15)}`.slice(0, 240);
+        return { id: `T${s}`, isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: `C${s}` };
+      }),
+      commentIds: [],
+    };
+    const tok2 = encodeWatchCursor(longUnique);
+    expect(tok2.length).toBeLessThanOrEqual(12_288);
+    expect(() => decodeWatchCursor(tok2)).not.toThrow();
+
+    const batch101 = Array.from({ length: 101 }, (_, i) => ({ id: `B_${i}`, isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: `BC_${i}` }));
+    const fp101 = makeFeedback(makeLifecycle(), { reviewThreads: batch101 });
+    const d100 = diffFeedbackAgainstCursor({ reviews: [], threads: [], commentIds: [], reviewDecision: 'NONE' }, fp101.fingerprint);
+    expect(d100.newFeedback.reviewThreads).toHaveLength(100);
+    expect(d100.advancedCursor.digest).toBeUndefined();
+    const dRem = diffFeedbackAgainstCursor(d100.advancedCursor, fp101.fingerprint);
+    expect(dRem.hasUnseen).toBe(true);
+    expect(dRem.newFeedback.reviewThreads.map(t => t.id)).toEqual(['B_100']);
   });
 
   it('keeps mid-turn C2 pending after seen(C1), ignores comment edits, catches delete+add, and advances silently on answered threads', () => {
@@ -239,7 +282,10 @@ describe('Standing PR Watch cursor, seen ack, and answered-thread check (D7)', (
     expect(diffFeedbackAgainstCursor(selfResolvedDiff.advancedCursor, postResolveReply.fingerprint).hasUnseen).toBe(true);
     const reopenedFp = makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }] });
     expect(diffFeedbackAgainstCursor(externalResolved.advancedCursor, reopenedFp.fingerprint).hasUnseen).toBe(true);
-    expect(diffFeedbackAgainstCursor(selfResolvedDiff.advancedCursor, reopenedFp.fingerprint).hasUnseen).toBe(true);
+    const afterSelfReopen = diffFeedbackAgainstCursor(selfResolvedDiff.advancedCursor, reopenedFp.fingerprint);
+    expect(afterSelfReopen.hasUnseen).toBe(true);
+    // One-shot resolution ack: external re-resolution after reopen (with no new comment) must wake!
+    expect(diffFeedbackAgainstCursor(afterSelfReopen.advancedCursor, resolvedFp.fingerprint).hasUnseen).toBe(true);
     const selfReplyResolve = diffFeedbackAgainstCursor(mergeSeenAck(diff1.advancedCursor, `${cursor1},R_self,T1`), makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: true, isOutdated: false, commentCount: 2, latestCommentId: 'R_self' }] }).fingerprint);
     expect(selfReplyResolve.hasUnseen).toBe(false);
     expect(diffFeedbackAgainstCursor(selfReplyResolve.advancedCursor, makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 2, latestCommentId: 'R_self' }] }).fingerprint).hasUnseen).toBe(true);
@@ -618,13 +664,12 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(Buffer.byteLength(JSON.stringify(bounded))).toBeLessThanOrEqual(CI_RESULT_LIMIT);
     expect(bounded.truncated).toBe(true);
 
-    // B3+B4: while callerHead is in 60 s grace, stale pre-push conflict/blocked is ignored; unadopted advance resets checks & persists headSha.
+    // Cluster 3: unadopted/fork head never silently adopts when head_changed is unarmed; grace ignores stale conflict.
     const fakeGrace = makeFakePort();
-    let remote = HEAD_1;
     let conflict = true;
     const persistedHeads: string[] = [];
-    fakeGrace.setFeedback(() => makeFeedback(makeLifecycle({ headSha: remote, mergeable: conflict ? 'CONFLICTING' : 'MERGEABLE' })));
-    fakeGrace.setChecks(() => []);
+    fakeGrace.setFeedback(() => makeFeedback(makeLifecycle({ headSha: HEAD_1, isCrossRepository: true, mergeable: conflict ? 'CONFLICTING' : 'MERGEABLE' })));
+    fakeGrace.setChecks(() => [{ name: 'fork-check', state: 'FAILURE', bucket: 'fail', link: '', required: true }]);
     const supGrace = track(new CiWatcherSupervisor({ port: fakeGrace.port }));
     let graceFired = false;
     const pGrace = supGrace.watchStanding(
@@ -636,18 +681,19 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     await vi.advanceTimersByTimeAsync(1);
     expect(graceFired).toBe(false); // stale pre-push conflict skipped while awaitingHead
     conflict = false;
-    await vi.advanceTimersByTimeAsync(61_000); // grace expires -> unadopted advance to HEAD_1 resets discovery and persists headSha
-    expect(persistedHeads).toContain(HEAD_1);
-    expect(graceFired).toBe(false); // fresh discovery window prevents immediate false no_checks
+    await vi.advanceTimersByTimeAsync(61_000); // grace expires -> fork head is NOT adopted and fork checks are NOT reported
+    expect(persistedHeads).not.toContain(HEAD_1);
+    expect(graceFired).toBe(false);
 
     for (const c of controllers.splice(0)) c.abort();
     await Promise.all([pConflict2, pCheck2, pOld2, pGrace]);
 
-    // Round 5 B1 + D1: keepsSlot is false once checks already settled on headSha; prWaitPortOf preserves ForgeRateLimitedError.until end-to-end.
+    // Cluster 1: standing watches are consistently slotless (keepsSlot === false even with checks_settled + pending checks).
     const pendingSummary = { state: 'OPEN' as const, isDraft: false, headSha: HEAD_1, baseRefName: 'main', reviewDecision: 'NONE' as const, unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: false, autoMergeEnabled: false, observedAt: new Date(BASE_TIME).toISOString(), checks: { passed: 1, failed: 0, pending: 1, skipped: 0, cancelled: 0, total: 2 } };
     const keepsSlot = PR_WAIT_ROW.keepsSlot as (wait: PrWaitEntry) => boolean;
-    expect(keepsSlot(makeStandingWait(['checks_settled'], { lastObservationSummary: pendingSummary }))).toBe(true);
+    expect(keepsSlot(makeStandingWait(['checks_settled'], { lastObservationSummary: pendingSummary }))).toBe(false);
     expect(keepsSlot(makeStandingWait(['checks_settled'], { lastObservationSummary: pendingSummary, seenCursor: { reviews: [], threads: [], commentIds: [], checksHeadSha: HEAD_1, checksSettledOutcome: 'passed' } }))).toBe(false);
+    expect(keepsSlot({ ...makeStandingWait(['checks_settled']), watchId: undefined })).toBe(true);
     let wrappedCalls = 0;
     const wrappedPort = prWaitPortOf({
       id: 'fake', label: 'Fake', matchRemote: () => false, parsePullRequestUrl: () => null, pullRequestUrl: () => '',
@@ -664,5 +710,132 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     await vi.advanceTimersByTimeAsync(1_500);
     expect((await wrappedPromise).result.outcome).toBe('merged');
     expect(wrappedCalls).toBe(2);
+  });
+
+  it('handles checks_settled wait-for-pending, check_failed early cancel & attempt reruns, base retargets, merge_blocked dedup, retry backoff, and expiry abort', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+
+    // Cluster 3 (checks_settled waits for pending; check_failed early cancel while pending; attempt identity rerun).
+    const fakeC = makeFakePort();
+    let cRows: ForgeCheck[] = [
+      { name: 'build', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/1', required: true },
+      { name: 'test', state: 'IN_PROGRESS', bucket: 'pending', link: 'https://github.com/org/repo/runs/2', required: true },
+    ];
+    fakeC.setLifecycle(() => makeLifecycle());
+    fakeC.setChecks(() => cRows);
+    const supC = track(new CiWatcherSupervisor({ port: fakeC.port }));
+    let settledOnlyFired = false;
+    const pSettledOnly = supC.watchStanding(makeStandingWait(['checks_settled']), signal());
+    void pSettledOnly.then(() => { settledOnlyFired = true; });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settledOnlyFired).toBe(false); // checks_settled-only waits for pending test check
+    cRows = [cRows[0]!, { name: 'test', state: 'SUCCESS', bucket: 'pass', link: 'https://github.com/org/repo/runs/2', required: true }];
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    expect((await pSettledOnly).result).toMatchObject({ outcome: 'failed', watchTrigger: 'checks_settled' });
+
+    // Early deciding cancel fires check_failed while another check is pending; rerun with new attempt link fires again.
+    cRows = [
+      { name: 'build', state: 'CANCELLED', bucket: 'cancel', link: 'https://github.com/org/repo/runs/3', required: true },
+      { name: 'test', state: 'IN_PROGRESS', bucket: 'pending', link: 'https://github.com/org/repo/runs/4', required: true },
+    ];
+    const cancelOut = await supC.watchStanding(makeStandingWait(['check_failed']), signal());
+    expect(cancelOut.result).toMatchObject({ outcome: 'cancelled', watchTrigger: 'check_failed' });
+    cRows = [{ name: 'build', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/10', required: true }];
+    const wAtt1 = makeStandingWait(['check_failed']);
+    const att1 = await supC.watchStanding(wAtt1, signal());
+    expect(att1.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+    cRows = [{ name: 'build', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/11', startedAt: '2026-12-09T10:01:00Z', required: true }];
+    const att2 = await supC.watchStanding(buildStandingSuccessor(wAtt1, att1.result, att1.nextState, Date.now())!, signal());
+    expect(att2.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+    cRows = [{ name: 'build', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/11', startedAt: '2026-12-09T10:02:00Z', required: true }];
+    const att3 = await supC.watchStanding(buildStandingSuccessor(wAtt1, att2.result, att2.nextState, Date.now())!, signal());
+    expect(att3.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+
+    // Same-head base retarget resets required checks in-place within one live watchStanding call (G2);
+    // simultaneous adoptable head + base retarget fires head_changed.
+    let base = 'main';
+    let reqCalls = 0;
+    const fakeBase = makeFakePort();
+    fakeBase.port.requiredContexts = async () => { reqCalls++; return base === 'main' ? ['req-main'] : ['req-rel']; };
+    fakeBase.setLifecycle(() => makeLifecycle({ baseRefName: base }));
+    fakeBase.setChecks(() => base === 'main'
+      ? [{ name: 'req-main', state: 'IN_PROGRESS', bucket: 'pending', link: '', required: true }]
+      : [{ name: 'req-rel', state: 'SUCCESS', bucket: 'pass', link: '', required: true }]);
+    const supBase = track(new CiWatcherSupervisor({ port: fakeBase.port }));
+    const pBaseLive = supBase.watchStanding(makeStandingWait(['checks_settled']), signal());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reqCalls).toBe(1);
+    base = 'release';
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    expect((await pBaseLive).result).toMatchObject({ outcome: 'passed', watchTrigger: 'checks_settled' });
+    expect(reqCalls).toBe(2);
+
+    const fakeSim = makeFakePort();
+    fakeSim.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'feat/watch', baseRefName: 'release' }));
+    const supSim = track(new CiWatcherSupervisor({ port: fakeSim.port, isAncestor: async () => true }));
+    const simOut = await supSim.watchStanding(makeStandingWait(['head_changed'], { seenCursor: { reviews: [], threads: [], commentIds: [], baseRefName: 'main' } }), signal(), { worktreeDir: '/tmp/wt', runBranch: 'feat/watch' });
+    expect(simOut.result).toMatchObject({ outcome: 'head_changed' });
+    expect(simOut.result.diagnostic).toContain('main to release');
+
+    // Cluster 4: delivered queue_removal E stays suppressed without blocking subsequent BLOCKED debounce.
+    const fakeMb = makeFakePort();
+    let mergeState = 'CLEAN';
+    const queueEvt = { kind: 'queue_removal' as const, createdAt: new Date(Date.now() + 5_000).toISOString(), reason: 'r'.repeat(250), reasonCode: 'c'.repeat(250) };
+    fakeMb.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: mergeState, mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false, event: queueEvt } })));
+    const supMb = track(new CiWatcherSupervisor({ port: fakeMb.port }));
+    const wMb1 = makeStandingWait(['merge_blocked']);
+    const mb1 = await supMb.watchStanding(wMb1, signal());
+    expect(mb1.result.mergeBlock?.reason).toBe('no_pending_merge');
+    mergeState = 'BLOCKED';
+    const pMb2 = supMb.watchStanding(buildStandingSuccessor(wMb1, mb1.result, mb1.nextState, Date.now())!, signal());
+    await vi.advanceTimersByTimeAsync(BLOCKED_DEBOUNCE_MS);
+    expect((await pMb2).result.mergeBlock?.reason).toBe('merge_state_blocked');
+
+    // Cluster 5: checks-read transient failures progress backoff (not reset to 1 s); expiry aborts in-flight read as deadline.
+    const fakeBackoff = makeFakePort();
+    const checkTimes: number[] = [];
+    fakeBackoff.setLifecycle(() => makeLifecycle());
+    fakeBackoff.port.readChecks = async () => { checkTimes.push(Date.now()); throw new PrWaitRefusal('command_failed', 'transient', true); };
+    const supBackoff = track(new CiWatcherSupervisor({ port: fakeBackoff.port }));
+    const backoffCtl = new AbortController();
+    const pBackoff = supBackoff.watchStanding(makeStandingWait(['checks_settled']), backoffCtl.signal);
+    await vi.advanceTimersByTimeAsync(7_000);
+    backoffCtl.abort();
+    await pBackoff;
+    expect(checkTimes.length).toBe(3); // t=0, t=1s, t=6s (1s then 5s backoff, not 1s+1s+1s)
+    expect(checkTimes[2]! - checkTimes[1]!).toBeGreaterThanOrEqual(5_000);
+
+    const fakeExp = makeFakePort();
+    let expAborted = false;
+    fakeExp.port.readFeedback = async (_id, sig) => new Promise((resolve) => {
+      sig.addEventListener('abort', () => { expAborted = true; resolve(makeFeedback(makeLifecycle({ state: 'MERGED' }))); }, { once: true });
+    });
+    const supExp = track(new CiWatcherSupervisor({ port: fakeExp.port }));
+    const pExp = supExp.watchStanding(makeStandingWait(['feedback'], { watchExpiresAt: new Date(Date.now() + 2_000).toISOString() }), signal());
+    await vi.advanceTimersByTimeAsync(2_100);
+    const expOut = await pExp;
+    expect(expAborted).toBe(true);
+    expect(expOut.result.outcome).toBe('deadline');
+
+    // G1: end-to-end watchStanding trim via reconcileTrimmedFeedbackCursor keeps dropped items pending in seenCursor and cursor token.
+    const fakeTrim = makeFakePort();
+    const bigThreads = Array.from({ length: 85 }, (_, i) => ({
+      id: `PRRT_${'x'.repeat(210)}_${i}`, isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: `PRRC_${'y'.repeat(210)}_${i}`,
+    }));
+    fakeTrim.setFeedback(() => makeFeedback(makeLifecycle(), { reviewThreads: bigThreads }));
+    const pTrim = track(new CiWatcherSupervisor({ port: fakeTrim.port })).watchStanding(
+      makeStandingWait(['feedback'], { seenCursor: { reviews: [], threads: [], commentIds: [], reviewDecision: 'NONE', baseRefName: 'main' } }),
+      signal(),
+    );
+    await vi.advanceTimersByTimeAsync(FEEDBACK_COALESCE_QUIET_MS);
+    const trimOut = await pTrim;
+    const deliveredCount = trimOut.result.watchSnapshot?.newFeedback?.reviewThreads.length ?? 0;
+    expect(trimOut.result.truncated).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(trimOut.result))).toBeLessThanOrEqual(CI_RESULT_LIMIT);
+    expect(deliveredCount).toBeGreaterThan(0);
+    expect(deliveredCount).toBeLessThan(85);
+    expect(trimOut.nextState.seenCursor?.threads).toHaveLength(deliveredCount);
+    expect(trimOut.nextState.seenCursor?.digest).toBeUndefined();
+    expect(decodeWatchCursor(trimOut.result.watchSnapshot!.cursor!).threads).toHaveLength(deliveredCount);
   });
 });

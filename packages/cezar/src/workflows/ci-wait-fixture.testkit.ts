@@ -14,7 +14,7 @@ export const externalResource = hoistedResource;
 export function acquireExternalCiResources(workspace: object) {
   const resources = acquireCiResources(workspace);
   type ExternalSupervisor = Pick<typeof resources.supervisor, 'resolve' | 'watch' | 'close'>
-    & Partial<Pick<typeof resources.supervisor, 'resolveStanding' | 'watchStanding' | 'canRegisterStandingWatch'>>;
+    & Partial<Pick<typeof resources.supervisor, 'resolveStanding' | 'watchStanding' | 'canRegisterStandingWatch' | 'releaseStandingWatch'>>;
   const current = () => 'resolve' in hoistedResource.supervisor
     ? hoistedResource.supervisor as ExternalSupervisor
     : resources.supervisor;
@@ -34,6 +34,9 @@ export function acquireExternalCiResources(workspace: object) {
     },
     canRegisterStandingWatch: (...args: Parameters<NonNullable<typeof resources.supervisor.canRegisterStandingWatch>>) =>
       current().canRegisterStandingWatch?.(...args) ?? true,
+    releaseStandingWatch: (...args: Parameters<NonNullable<typeof resources.supervisor.releaseStandingWatch>>) => {
+      current().releaseStandingWatch?.(...args);
+    },
     close: () => current().close(),
   } };
 }

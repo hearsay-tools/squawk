@@ -155,6 +155,7 @@ export interface PrWatchCursor {
   checksSettledOutcome?: string | undefined;
   failedChecksFingerprint?: string | undefined;
   conflictHeadSha?: string | undefined;
+  lastDeliveredMergeEvent?: string | undefined;
 }
 const prWatchThreadFields = {
   id: z.string().min(1).max(256),
@@ -172,7 +173,7 @@ export const prWatchCursorSchema: z.ZodType<PrWatchCursor> = z.object({
     state: z.string().min(1).max(64),
     submittedAt: z.iso.datetime({ offset: true }).optional(),
   }).strict()).max(200),
-  threads: z.array(z.object(prWatchThreadFields).strict()).max(500),
+  threads: z.array(z.object(prWatchThreadFields).strict()).max(1100),
   commentIds: z.array(z.string().min(1).max(256)).max(200),
   acknowledgedIds: z.array(z.string().min(1).max(256)).max(500).optional(),
   baseRefName: z.string().max(256).optional(),
@@ -182,6 +183,7 @@ export const prWatchCursorSchema: z.ZodType<PrWatchCursor> = z.object({
   checksSettledOutcome: z.string().max(64).optional(),
   failedChecksFingerprint: z.string().max(128).optional(),
   conflictHeadSha: sha.optional(),
+  lastDeliveredMergeEvent: z.string().max(512).optional(),
 }).strict();
 export interface PrWatchFeedbackDelta {
   reviews: Array<{ id: string; author: string; state: string; submittedAt?: string | undefined }>;

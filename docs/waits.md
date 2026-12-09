@@ -15,7 +15,11 @@ a PR URL in `pr`, Squawk watches the PR outside the model in one of two modes:
   Saved runs written by earlier versions still load cleanly.)
 
 Only `merged` confirms success. The optional `timeout_seconds` defaults to 1,800 and accepts
-1–7,200 (the per-entry park bound). With `kind: "timer"`, `seconds` (60–7,200) and an optional
+1–7,200. For a one-shot PR wait (`until: "checks" | "merge"`), `timeout_seconds` is the total wait
+deadline: when it passes, the wait ends with `deadline`. For a Standing PR Watch (`watch`),
+`timeout_seconds` is a rolling per-entry check-in/park bound: an idle standing watch advances its
+entry deadline and keeps polling until an armed trigger fires, `wake_cap` (20 deliveries) is
+reached, or the 7-day `watchExpiresAt` lifetime expires. With `kind: "timer"`, `seconds` (60–7,200) and an optional
 `note`, Squawk wakes the agent at that time and hands the note back. No authored configuration
 or worker delegation permission is needed. A PR wait reads the PR through the forge that serves
 the URL's host: the bundled GitHub forge serves `github.com` and needs `gh` and access to the
@@ -55,8 +59,11 @@ Supported `watch.wake_on` triggers (`merged`, `closed`, `deadline`, and `error` 
 - `merge_blocked`: Edge-triggered by blocker fingerprint; fires immediately on non-merge
   `RemovedFromMergeQueueEvent`, `AutoMergeDisabledEvent`, draft state, or conflict, and after
   two consecutive `mergeStateStatus === BLOCKED` reads at least 30 seconds apart (including when
-  auto-merge is armed). A queue removal with `reason: "merged"` keeps the watch open and retries
-  after 1, 5, and 15 seconds until GitHub reports `MERGED`.
+  auto-merge is armed). `RemovedFromMergeQueueEvent` and `AutoMergeDisabledEvent` are suppressed
+  while either merge-queue membership (`isInMergeQueue`) or auto-merge (`autoMergeEnabled`) remains
+  active, and historical pre-watch events from before the watch started are ignored unless the watch
+  has observed a pending merge. A queue removal with `reason: "merged"` keeps the watch open and
+  retries after 1, 5, and 15 seconds until GitHub reports `MERGED`.
 - `conflict`: `mergeable === CONFLICTING`.
 - `head_changed`: Unadopted remote `headSha` change or `baseRefName` change. When the PR is not a
   fork, its head ref equals this run's branch, and `git merge-base --is-ancestor <remote> HEAD`
@@ -74,9 +81,8 @@ Resource and budget guarantees:
 
 - **Non-blocking input:** Standing watches do not hold queued peer, parent, worker, or Supervisor
   Card inputs (`holdsConversationInput: false`).
-- **Slotless park:** Standing watches park via `park-release` (no agent slot held past idle
-  timeout; idle sessions close after 15 minutes and reopen on wake), keeping a slot only while
-  `checks_settled` is armed and checks are actively pending.
+- **Slotless park:** Standing watches always park slotless via `park-release` (`keepsSlot: false`),
+  holding no agent slot past the 15-minute idle timeout and reopening cleanly on wake.
 - **Poll-only:** Standing watches never consume a `CI_WATCHER_LIMIT = 4` permit and never spawn
   `gh pr checks --watch`. They poll through the shared GitHub request gate (30 seconds during
   active checks/queue/auto-merge, 3 minutes when idle/feedback-only, backing off on rate limits),

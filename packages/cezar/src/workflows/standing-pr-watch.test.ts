@@ -17,6 +17,9 @@ import { RunStore } from '../runs/store.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import type { StandingWatchOutcome } from '../ci-wait/standing-watcher.ts';
+import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
+import { STANDING_WATCH_LIMIT } from '../ci-wait/standing-triggers.ts';
+import type { PrWaitPort } from '../ci-wait/pr-wait-port.ts';
 import { encodeWatchCursor } from '../ci-wait/standing-cursor.ts';
 import { squawkWaitRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { registrationToolHandler } from './run/wait-registration-tool.ts';
@@ -314,5 +317,97 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(oneShot).not.toHaveProperty('wakeOn');
     expect(oneShot).not.toHaveProperty('seenCursor');
     expect(hasPrWait(store.getRun(run.id)!)).toBe(true); // one-shot still holds conversation input!
+  });
+
+  it('keeps standing watches slotless with checks_settled pending and retains 16-watch slot across checkpoint retry', async () => {
+    let releaseConflict15: (() => void) | undefined;
+    let conflictTriggered = false;
+    const port: PrWaitPort = {
+      forge: 'github', label: 'GitHub',
+      resolve: async url => {
+        const num = Number(url.split('/').pop());
+        return { prUrl: url, repository: identity.repository, prNumber: num, headSha: identity.headSha };
+      },
+      readPullRequest: async () => ({ headSha: identity.headSha, state: 'OPEN' }),
+      readChecks: async () => ({
+        headSha: identity.headSha,
+        checks: [{ name: 'ci', state: 'IN_PROGRESS', bucket: 'pending', link: '', required: true }],
+      }),
+      readLifecycle: async () => ({
+        headSha: identity.headSha, state: 'OPEN', isDraft: false, baseRefName: 'main', reviewDecision: 'NONE',
+        mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false },
+      }),
+      readFeedback: async (id, sig) => {
+        if (id.prNumber === 100 + STANDING_WATCH_LIMIT - 1 && !conflictTriggered) {
+          await new Promise<void>(resolve => {
+            sig.addEventListener('abort', () => resolve(), { once: true });
+            releaseConflict15 = () => { conflictTriggered = true; resolve(); };
+          });
+        }
+        const mergeable = id.prNumber === 100 + STANDING_WATCH_LIMIT - 1 && conflictTriggered ? 'CONFLICTING' as const : 'MERGEABLE' as const;
+        return {
+          lifecycle: {
+            headSha: identity.headSha, state: 'OPEN', isDraft: false, baseRefName: 'main', reviewDecision: 'NONE',
+            mergeable, mergeStateStatus: 'CLEAN', mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false },
+          },
+          fingerprint: { digest: `d_${id.prNumber}`, reviewDecision: 'NONE', reviewThreadsTotal: 0, unresolvedThreads: 0, outdatedThreads: 0, reviewThreads: [], reviews: [], commentsTotal: 0, commentIds: [] },
+          changed: false,
+        };
+      },
+    };
+    const realSup = new CiWatcherSupervisor({ port });
+    externalResource.supervisor = realSup;
+    manager.dispose();
+    reopenRuntime();
+
+    const { run, release } = await heldParent();
+    const gen = toolGenerationOf(run.id);
+    const entries: PrWaitEntry[] = [];
+    for (let i = 0; i < STANDING_WATCH_LIMIT; i++) {
+      const wakeOn = i === 0 ? ['checks_settled', 'feedback'] as const
+        : i === STANDING_WATCH_LIMIT - 1 ? ['feedback', 'conflict'] as const
+          : ['feedback'] as const;
+      entries.push(await manager.registerWait(run.id, {
+        kind: WAIT_KIND.pr, pr: `https://github.com/acme/repo/pull/${100 + i}`,
+        watch: { wake_on: [...wakeOn] }, timeout_seconds: 1800,
+      }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry);
+    }
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting && manager.isActive(run.id));
+    // Cluster 1: consistently slotless even when checks_settled is armed with pending checks.
+    expect(semaphore.busy()).toBe(0);
+    expect(realSup.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT);
+    expect(realSup.canRegisterStandingWatch()).toBe(false);
+
+    // Fail the nonterminal successor checkpoint once so WaitEngine schedules its 1 s retry; slot MUST stay reserved!
+    let failedOnce = false;
+    const origCommit = store.commitOutcome.bind(store);
+    const commitSpy = vi.spyOn(store, 'commitOutcome').mockImplementation((id, outcome, opts) => {
+      if (!failedOnce && 'kind' in outcome && outcome.kind === 'wait-resolved') {
+        failedOnce = true;
+        throw new Error('simulated transient checkpoint failure');
+      }
+      return origCommit(id, outcome, opts);
+    });
+    const w15 = entries[STANDING_WATCH_LIMIT - 1]!;
+    releaseConflict15!();
+    await until(() => failedOnce);
+    await Promise.resolve();
+    // During the 1 s retry window, 17th watch is still refused capacity!
+    expect(realSup.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT);
+    expect(realSup.canRegisterStandingWatch()).toBe(false);
+    await expect(realSup.resolveStanding('https://github.com/acme/repo/pull/999', ['feedback'])).rejects.toMatchObject({ code: 'capacity' });
+
+    // 1 s retry commits and arms the successor onto the retained slot!
+    await until(() => prEntries(run.id).some(w => w.watchId === w15.watchId && w.id !== w15.id && w.phase === WAIT_PHASE.open));
+    commitSpy.mockRestore();
+    const succ = prEntries(run.id).find(w => w.watchId === w15.watchId && w.phase === WAIT_PHASE.open)!;
+    expect(succ.watchWakeCount).toBe(1);
+    expect(realSup.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT);
+
+    // Cancelling the chain releases the slot cleanly.
+    expect(manager.cancelWait(run.id, succ.id, toolGenerationOf(run.id))).toEqual({ cancelled: true });
+    expect(realSup.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT - 1);
+    expect(realSup.canRegisterStandingWatch()).toBe(true);
   });
 });

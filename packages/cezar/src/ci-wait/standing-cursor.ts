@@ -24,7 +24,7 @@ const CURSOR_PREFIX_DEFLATE = 'v1z:';
 const MAX_CURSOR_BYTES = MAX_WATCH_CURSOR_BYTES;
 const MAX_INFLATED_BYTES = 128 * 1024;
 const MAX_REVIEWS = 200;
-const MAX_THREADS = 500;
+const MAX_THREADS = 1100;
 const MAX_COMMENTS = 200;
 const MAX_ACK_IDS = 500;
 const NODE_ID_RE = /^[A-Za-z0-9_=+:/-]{1,256}$/;
@@ -52,37 +52,51 @@ export function isCursorBaselineInitialized(cursor: PrWatchCursor | undefined): 
   return cursor?.digest !== undefined || cursor?.reviewDecision !== undefined;
 }
 
-/** Encode a cursor snapshot into a compact `v1:` / `v1z:` token for delivery in `watchSnapshot.cursor`.
- *  Always writes `d` (`reviewDecision ?? 'NONE'`) so even an empty-PR token decodes as baseline-initialized. */
-export function encodeWatchCursor(cursor: PrWatchCursor): string {
-  const payload: EncodedCursorPayload = {
-    v: 1,
-    d: cursor.reviewDecision ?? 'NONE',
-    r: cursor.reviews.slice(-MAX_REVIEWS).map(r => [r.id, r.state]),
-    t: cursor.threads.slice(-MAX_THREADS).map(t =>
-      t.latestCommentId
-        ? [t.id, threadFlags(t.isResolved, t.isOutdated), t.commentCount, t.latestCommentId]
-        : [t.id, threadFlags(t.isResolved, t.isOutdated), t.commentCount]),
-    c: cursor.commentIds.slice(-MAX_COMMENTS),
-    ...(cursor.acknowledgedIds?.length ? { a: cursor.acknowledgedIds.slice(-MAX_ACK_IDS) } : {}),
-  };
+function tryEncodePayload(payload: EncodedCursorPayload): string | undefined {
   const json = JSON.stringify(payload);
-  if (Buffer.byteLength(json) <= 512) {
-    return `${CURSOR_PREFIX_RAW}${Buffer.from(json, 'utf8').toString('base64url')}`;
+  const rawBytes = Buffer.byteLength(json, 'utf8');
+  if (rawBytes > MAX_INFLATED_BYTES) return undefined;
+  if (rawBytes <= 512) {
+    const rawToken = `${CURSOR_PREFIX_RAW}${Buffer.from(json, 'utf8').toString('base64url')}`;
+    return rawToken.length <= MAX_CURSOR_BYTES ? rawToken : undefined;
   }
-  const compressed = deflateRawSync(Buffer.from(json, 'utf8'));
-  const token = `${CURSOR_PREFIX_DEFLATE}${compressed.toString('base64url')}`;
-  if (token.length <= MAX_CURSOR_BYTES) return token;
-  // Compact fallback when an unusually large PR exceeds token budget: keep newest IDs.
-  const trimmed: EncodedCursorPayload = {
-    v: 1,
-    ...(payload.d ? { d: payload.d } : {}),
-    r: payload.r.slice(-50),
-    t: payload.t.slice(-100),
-    c: payload.c.slice(-50),
-    ...(payload.a?.length ? { a: payload.a.slice(-100) } : {}),
-  };
-  return `${CURSOR_PREFIX_DEFLATE}${deflateRawSync(Buffer.from(JSON.stringify(trimmed), 'utf8')).toString('base64url')}`;
+  const token = `${CURSOR_PREFIX_DEFLATE}${deflateRawSync(Buffer.from(json, 'utf8')).toString('base64url')}`;
+  return token.length <= MAX_CURSOR_BYTES ? token : undefined;
+}
+
+/** Encode a cursor snapshot into a compact `v1:` / `v1z:` token for delivery in `watchSnapshot.cursor`.
+ *  Always writes `d` (`reviewDecision ?? 'NONE'`) so even an empty-PR token decodes as baseline-initialized,
+ *  and guarantees both inflated JSON size (`<= MAX_INFLATED_BYTES`) and token length (`<= MAX_CURSOR_BYTES`). */
+export function encodeWatchCursor(cursor: PrWatchCursor): string {
+  let reviews = cursor.reviews.slice(-MAX_REVIEWS).map(r => [r.id, r.state] as [string, string]);
+  let threads = cursor.threads.slice(-MAX_THREADS).map(t => (
+    t.latestCommentId
+      ? [t.id, threadFlags(t.isResolved, t.isOutdated), t.commentCount, t.latestCommentId]
+      : [t.id, threadFlags(t.isResolved, t.isOutdated), t.commentCount]
+  ) as [string, number, number, string?]);
+  let comments = cursor.commentIds.slice(-MAX_COMMENTS);
+  let acks = cursor.acknowledgedIds?.length ? cursor.acknowledgedIds.slice(-MAX_ACK_IDS) : [];
+  const decision = cursor.reviewDecision ?? 'NONE';
+  for (;;) {
+    const payload: EncodedCursorPayload = {
+      v: 1,
+      d: decision,
+      r: reviews,
+      t: threads,
+      c: comments,
+      ...(acks.length ? { a: acks } : {}),
+    };
+    const encoded = tryEncodePayload(payload);
+    if (encoded !== undefined) return encoded;
+    if (!reviews.length && !threads.length && !comments.length && !acks.length) {
+      return `${CURSOR_PREFIX_RAW}${Buffer.from(JSON.stringify({ v: 1, d: decision, r: [], t: [], c: [] }), 'utf8').toString('base64url')}`;
+    }
+    const halve = <T>(arr: readonly T[]): T[] => (arr.length <= 1 ? [] : arr.slice(-Math.floor(arr.length / 2)));
+    reviews = halve(reviews);
+    threads = halve(threads);
+    comments = halve(comments);
+    acks = halve(acks);
+  }
 }
 
 function parseEncodedPayload(raw: unknown): PrWatchCursor {
@@ -190,9 +204,8 @@ export function mergeCursors(base: PrWatchCursor | undefined, incoming: PrWatchC
   }
   const threads = new Map(prev.threads.map(t => [t.id, t]));
   for (const thread of incoming.threads) {
-    const existing = threads.get(thread.id);
-    // Strict `>`: at equal commentCount, `base` already holds the newer resolution/latestCommentId state.
-    if (!existing || thread.commentCount > existing.commentCount) {
+    // Preserve `base`'s live persisted thread state (comment deletion lowers commentCount; never regress).
+    if (!threads.has(thread.id)) {
       threads.set(thread.id, thread);
     }
   }
@@ -215,8 +228,15 @@ export function mergeFeedbackIntoCursor(
   advanced: PrWatchCursor | undefined,
   baseRefName: string,
 ): PrWatchCursor {
-  const base = current ?? emptyCursor();
-  if (!advanced) return { ...base, baseRefName };
+  const { digest: _oldDigest, acknowledgedIds: _oldAck, ...base } = current ?? emptyCursor();
+  if (!advanced) {
+    return {
+      ...base,
+      ...(current?.digest !== undefined ? { digest: current.digest } : {}),
+      ...(current?.acknowledgedIds?.length ? { acknowledgedIds: current.acknowledgedIds } : {}),
+      baseRefName,
+    };
+  }
   return {
     ...base,
     ...(advanced.digest !== undefined ? { digest: advanced.digest } : {}),
@@ -224,6 +244,7 @@ export function mergeFeedbackIntoCursor(
     reviews: advanced.reviews,
     threads: advanced.threads,
     commentIds: advanced.commentIds,
+    ...(advanced.acknowledgedIds?.length ? { acknowledgedIds: advanced.acknowledgedIds } : {}),
     baseRefName,
   };
 }
@@ -319,16 +340,30 @@ export interface FeedbackDiffResult {
   advancedCursor: PrWatchCursor;
 }
 
+interface BoundedFeedbackWindow {
+  reviews: ForgePrFeedbackFingerprint['reviews'];
+  reviewThreads: ForgePrFeedbackFingerprint['reviewThreads'];
+  commentIds: ForgePrFeedbackFingerprint['commentIds'];
+}
+
+function boundedFeedbackWindow(fingerprint: ForgePrFeedbackFingerprint): BoundedFeedbackWindow {
+  return {
+    reviews: fingerprint.reviews.slice(-MAX_REVIEWS),
+    reviewThreads: fingerprint.reviewThreads.slice(-MAX_THREADS),
+    commentIds: fingerprint.commentIds.slice(-MAX_COMMENTS),
+  };
+}
+
 function collectNewReviews(
   prev: PrWatchCursor,
-  fingerprint: ForgePrFeedbackFingerprint,
+  window: BoundedFeedbackWindow,
   delta: ForgePrFeedbackDelta | undefined,
   ackSet: ReadonlySet<string>,
 ): PrWatchFeedbackDelta['reviews'] {
   const prevReviews = new Map(prev.reviews.map(r => [r.id, r]));
   const deltaReviews = new Map(delta?.reviews.map(r => [r.id, r]) ?? []);
   const out: PrWatchFeedbackDelta['reviews'] = [];
-  for (const review of fingerprint.reviews) {
+  for (const review of window.reviews) {
     const prior = prevReviews.get(review.id);
     if (prior && prior.state === review.state) continue;
     if (!prior && ackSet.has(review.id)) continue;
@@ -340,19 +375,19 @@ function collectNewReviews(
       ...(review.submittedAt ? { submittedAt: review.submittedAt } : {}),
     });
   }
-  return out.slice(0, 50);
+  return out;
 }
 
 function collectNewThreads(
   prev: PrWatchCursor,
-  fingerprint: ForgePrFeedbackFingerprint,
+  window: BoundedFeedbackWindow,
   delta: ForgePrFeedbackDelta | undefined,
   ackSet: ReadonlySet<string>,
 ): PrWatchFeedbackDelta['reviewThreads'] {
   const prevThreads = new Map(prev.threads.map(t => [t.id, t]));
   const deltaThreads = new Map(delta?.reviewThreads.map(t => [t.id, t]) ?? []);
   const out: PrWatchFeedbackDelta['reviewThreads'] = [];
-  for (const thread of fingerprint.reviewThreads) {
+  for (const thread of window.reviewThreads) {
     const prior = prevThreads.get(thread.id);
     if (!threadDiffers(thread, prior)) continue;
     if (isThreadAnsweredOrAcknowledged(thread, prior, ackSet)) continue;
@@ -366,44 +401,141 @@ function collectNewThreads(
       ...(detail?.latestCommentAuthor ? { latestCommentAuthor: detail.latestCommentAuthor } : {}),
     });
   }
-  return out.slice(0, 100);
+  return out;
 }
 
 function collectNewComments(
   prev: PrWatchCursor,
-  fingerprint: ForgePrFeedbackFingerprint,
+  window: BoundedFeedbackWindow,
   delta: ForgePrFeedbackDelta | undefined,
   ackSet: ReadonlySet<string>,
 ): PrWatchFeedbackDelta['comments'] {
   const prevComments = new Set(prev.commentIds);
   const deltaComments = new Map(delta?.comments.map(c => [c.id, c]) ?? []);
   const out: PrWatchFeedbackDelta['comments'] = [];
-  for (const commentId of fingerprint.commentIds) {
+  for (const commentId of window.commentIds) {
     if (prevComments.has(commentId) || ackSet.has(commentId)) continue;
     const detail = deltaComments.get(commentId);
     out.push({ id: commentId, author: detail?.author ?? '?' });
   }
-  return out.slice(0, 50);
+  return out;
 }
 
-function buildAdvancedCursor(prev: PrWatchCursor, fingerprint: ForgePrFeedbackFingerprint): PrWatchCursor {
+function pruneConsumedResolutionAcks(
+  prev: PrWatchCursor,
+  threads: readonly PrWatchCursor['threads'][number][],
+): string[] | undefined {
+  if (!prev.acknowledgedIds?.length) return undefined;
+  const prevThreads = new Map(prev.threads.map(t => [t.id, t]));
+  const consumed = new Set<string>();
+  for (const thread of threads) {
+    const prior = prevThreads.get(thread.id);
+    // One-shot resolution ack: consume once self-resolution (or a reopen after resolution) is observed.
+    if (thread.isResolved || (prior?.isResolved && !thread.isResolved)) {
+      consumed.add(thread.id);
+    }
+  }
+  const remaining = prev.acknowledgedIds.filter(id => !consumed.has(id));
+  return remaining.length ? remaining : undefined;
+}
+
+function advanceReviews(
+  prev: PrWatchCursor,
+  window: BoundedFeedbackWindow,
+  undeliveredIds: ReadonlySet<string>,
+): PrWatchCursor['reviews'] {
+  const prevMap = new Map(prev.reviews.map(r => [r.id, r]));
+  const out: PrWatchCursor['reviews'] = [];
+  for (const r of window.reviews) {
+    if (undeliveredIds.has(r.id)) {
+      const prior = prevMap.get(r.id);
+      if (prior) out.push(prior);
+      continue;
+    }
+    out.push({ id: r.id, state: r.state, ...(r.submittedAt ? { submittedAt: r.submittedAt } : {}) });
+  }
+  return out;
+}
+
+function advanceThreads(
+  prev: PrWatchCursor,
+  window: BoundedFeedbackWindow,
+  undeliveredIds: ReadonlySet<string>,
+): PrWatchCursor['threads'] {
+  const prevMap = new Map(prev.threads.map(t => [t.id, t]));
+  const out: PrWatchCursor['threads'] = [];
+  for (const t of window.reviewThreads) {
+    if (undeliveredIds.has(t.id)) {
+      const prior = prevMap.get(t.id);
+      if (prior) out.push(prior);
+      continue;
+    }
+    out.push({
+      id: t.id, isResolved: t.isResolved, isOutdated: t.isOutdated, commentCount: t.commentCount,
+      ...(t.latestCommentId ? { latestCommentId: t.latestCommentId } : {}),
+    });
+  }
+  return out;
+}
+
+/** Seed a complete baseline cursor from the first observation (no items treated as unseen). */
+export function buildBaselineCursor(
+  cursor: PrWatchCursor | undefined,
+  fingerprint: ForgePrFeedbackFingerprint,
+): PrWatchCursor {
+  const prev = cursor ?? emptyCursor();
+  const window = boundedFeedbackWindow(fingerprint);
+  const empty = new Set<string>();
+  const threads = advanceThreads(prev, window, empty);
+  const acknowledgedIds = pruneConsumedResolutionAcks(prev, threads);
+  const { acknowledgedIds: _oldAck, ...rest } = prev;
   return {
-    ...prev,
+    ...rest,
     digest: fingerprint.digest,
     reviewDecision: fingerprint.reviewDecision,
-    reviews: fingerprint.reviews.slice(-MAX_REVIEWS).map(r => ({
-      id: r.id,
-      state: r.state,
-      ...(r.submittedAt ? { submittedAt: r.submittedAt } : {}),
-    })),
-    threads: fingerprint.reviewThreads.slice(-MAX_THREADS).map(t => ({
-      id: t.id,
-      isResolved: t.isResolved,
-      isOutdated: t.isOutdated,
-      commentCount: t.commentCount,
-      ...(t.latestCommentId ? { latestCommentId: t.latestCommentId } : {}),
-    })),
-    commentIds: fingerprint.commentIds.slice(-MAX_COMMENTS),
+    reviews: advanceReviews(prev, window, empty),
+    threads,
+    commentIds: [...window.commentIds],
+    ...(acknowledgedIds ? { acknowledgedIds } : {}),
+  };
+}
+
+/**
+ * Build the successor cursor strictly from `prev` plus only the unseen items actually delivered in
+ * `deliveredFeedback` (after per-kind caps and any result-size trimming). Omitted unseen items remain
+ * pending for the next poll, and `digest` is omitted while undelivered items remain so Level 2 re-runs.
+ */
+export function buildDeliveredCursor(
+  cursor: PrWatchCursor | undefined,
+  fingerprint: ForgePrFeedbackFingerprint,
+  deliveredFeedback: PrWatchFeedbackDelta | undefined,
+): PrWatchCursor {
+  const prev = cursor ?? emptyCursor();
+  const ackSet = new Set(prev.acknowledgedIds ?? []);
+  const window = boundedFeedbackWindow(fingerprint);
+  const deliveredReviews = new Set((deliveredFeedback?.reviews ?? []).map(r => r.id));
+  const deliveredThreads = new Set((deliveredFeedback?.reviewThreads ?? []).map(t => t.id));
+  const deliveredComments = new Set((deliveredFeedback?.comments ?? []).map(c => c.id));
+  const undeliveredReviews = new Set(collectNewReviews(prev, window, undefined, ackSet).filter(r => !deliveredReviews.has(r.id)).map(r => r.id));
+  const undeliveredThreads = new Set(collectNewThreads(prev, window, undefined, ackSet).filter(t => !deliveredThreads.has(t.id)).map(t => t.id));
+  const undeliveredComments = new Set(collectNewComments(prev, window, undefined, ackSet).filter(c => !deliveredComments.has(c.id)).map(c => c.id));
+  const decisionChanged = prev.reviewDecision !== undefined
+    ? fingerprint.reviewDecision !== prev.reviewDecision
+    : fingerprint.reviewDecision !== 'NONE';
+  const undeliveredDecision = decisionChanged && !deliveredFeedback?.reviewDecisionChanged;
+  const hasUndelivered = undeliveredReviews.size > 0 || undeliveredThreads.size > 0 || undeliveredComments.size > 0 || undeliveredDecision;
+  const threads = advanceThreads(prev, window, undeliveredThreads);
+  const acknowledgedIds = pruneConsumedResolutionAcks(prev, threads);
+  const { digest: _oldDigest, acknowledgedIds: _oldAck, ...rest } = prev;
+  const nextDecision = undeliveredDecision ? (prev.reviewDecision ?? 'NONE') : fingerprint.reviewDecision;
+  return {
+    ...rest,
+    ...(!hasUndelivered ? { digest: fingerprint.digest } : {}),
+    reviewDecision: nextDecision,
+    reviews: advanceReviews(prev, window, undeliveredReviews),
+    threads,
+    commentIds: window.commentIds.filter(id => !undeliveredComments.has(id)),
+    ...(acknowledgedIds ? { acknowledgedIds } : {}),
   };
 }
 
@@ -411,6 +543,7 @@ function buildAdvancedCursor(prev: PrWatchCursor, fingerprint: ForgePrFeedbackFi
  * Compare a live Level 1 + optional Level 2 feedback observation against `seenCursor`.
  * - Comment edits keep identical node IDs and counts, so they never produce unseen items.
  * - Mid-turn arrivals (`C2`) absent from `seenCursor` remain pending unless answered/resolved and acknowledged.
+ * - Both diffing and advancement use the exact same bounded window (`MAX_REVIEWS`/`MAX_THREADS`/`MAX_COMMENTS`).
  */
 export function diffFeedbackAgainstCursor(
   cursor: PrWatchCursor | undefined,
@@ -419,19 +552,20 @@ export function diffFeedbackAgainstCursor(
 ): FeedbackDiffResult {
   const prev = cursor ?? emptyCursor();
   const ackSet = new Set(prev.acknowledgedIds ?? []);
-  const newReviews = collectNewReviews(prev, fingerprint, delta, ackSet);
-  const newThreads = collectNewThreads(prev, fingerprint, delta, ackSet);
-  const newComments = collectNewComments(prev, fingerprint, delta, ackSet);
+  const window = boundedFeedbackWindow(fingerprint);
+  const newReviews = collectNewReviews(prev, window, delta, ackSet).slice(0, 50);
+  const newThreads = collectNewThreads(prev, window, delta, ackSet).slice(0, 100);
+  const newComments = collectNewComments(prev, window, delta, ackSet).slice(0, 50);
   const reviewDecisionChanged = prev.reviewDecision !== undefined
     ? fingerprint.reviewDecision !== prev.reviewDecision
     : fingerprint.reviewDecision !== 'NONE';
   const hasUnseen = reviewDecisionChanged || newReviews.length > 0 || newThreads.length > 0 || newComments.length > 0;
-  const answeredThreads = countAnsweredThreads(fingerprint.reviewThreads, ackSet);
+  const answeredThreads = countAnsweredThreads(window.reviewThreads, ackSet);
   const newFeedback: PrWatchFeedbackDelta = {
     reviews: newReviews,
     reviewThreads: newThreads,
     comments: newComments,
     ...(reviewDecisionChanged ? { reviewDecisionChanged: true } : {}),
   };
-  return { hasUnseen, newFeedback, answeredThreads, advancedCursor: buildAdvancedCursor(prev, fingerprint) };
+  return { hasUnseen, newFeedback, answeredThreads, advancedCursor: buildDeliveredCursor(prev, fingerprint, newFeedback) };
 }

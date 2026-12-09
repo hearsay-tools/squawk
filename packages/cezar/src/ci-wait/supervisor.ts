@@ -152,6 +152,14 @@ export class CiWatcherSupervisor {
     return this.standingWatches.size < STANDING_WATCH_LIMIT;
   }
 
+  /** Release a standing watch chain's 16-watch slot once the chain ends or withdraws without a successor. */
+  releaseStandingWatch(watchId: string, waitId?: string): void {
+    const currentWaitId = this.standingWatches.get(watchId);
+    if (currentWaitId === undefined) return;
+    if (waitId !== undefined && currentWaitId !== waitId) return;
+    this.standingWatches.delete(watchId);
+  }
+
   private async resolveWithTimeout(port: PrWaitPort, pr: string, signal?: AbortSignal): Promise<CiPrIdentity> {
     const bounded = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : []), AbortSignal.timeout(10_000)]);
     try { return await port.resolve(pr, bounded); }
@@ -209,6 +217,7 @@ export class CiWatcherSupervisor {
       const refusal = standingWatchRefusal(port, wait.wakeOn ?? []);
       if (refusal) throw refusal;
     } catch (error) {
+      if (alreadyTracked) this.releaseStandingWatch(watchId);
       return this.standingErrorOutcome(wait, failureDiagnostic(error));
     }
     this.standingWatches.set(watchId, wait.id);
@@ -225,21 +234,17 @@ export class CiWatcherSupervisor {
       runBranch: hostContext.runBranch,
       ...(hostContext.onPersistProgress ? { onPersistProgress: hostContext.onPersistProgress } : {}),
     });
-    const cleanup = (keepSlot: boolean) => {
+    const cleanup = (releaseSlotNow: boolean) => {
       if (this.standingCurrent.get(wait.id)?.promise !== task) return;
       this.standingCurrent.delete(wait.id);
       this.progress.remove(wait.id);
-      const releaseSlot = () => {
-        if (this.standingWatches.get(watchId) === wait.id) this.standingWatches.delete(watchId);
-      };
-      // Attached directly to `task` (not via `.finally` before returning `task`), so `queueMicrotask`
-      // runs AFTER the caller's `task.then(settle)` synchronously arms the successor onto `watchId`.
-      if (keepSlot) queueMicrotask(releaseSlot);
-      else releaseSlot();
+      // For nonterminal trigger deliveries, keep `watchId` reserved until the successor arms (including across
+      // WaitEngine checkpoint retries) or `releaseStandingWatch` / `close` terminates the chain.
+      if (releaseSlotNow) this.releaseStandingWatch(watchId, wait.id);
     };
     void task.then(
-      outcome => cleanup(!outcome.nextState.terminal && !callerSignal.aborted && !this.lifetime.signal.aborted),
-      () => cleanup(false),
+      outcome => cleanup(outcome.nextState.terminal || callerSignal.aborted || this.lifetime.signal.aborted),
+      () => cleanup(true),
     );
     this.standingCurrent.set(wait.id, { signal: callerSignal, promise: task });
     return task;
@@ -256,7 +261,7 @@ export class CiWatcherSupervisor {
     this.current.set(wait.id, { signal, promise: task });
     return task;
   }
-  close(): void { this.lifetime.abort(); }
+  close(): void { this.lifetime.abort(); this.standingWatches.clear(); }
 
   /**
    * Poll a merge wait every `CI_PROBE_MS`, the first read at once, taking the client's query permit

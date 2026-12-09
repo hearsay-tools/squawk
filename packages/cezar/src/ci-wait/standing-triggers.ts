@@ -102,6 +102,7 @@ export interface BlockerEvaluation {
     fingerprint: string;
     mergeBlock: MergeBlock;
     diagnostic: string;
+    deliveredMergeEvent?: string | undefined;
   };
   /** Updated `blockerFirstSeenAt` for persistent `BLOCKED` debounce (undefined clears it). */
   nextBlockerFirstSeenAt: string | undefined;
@@ -113,6 +114,7 @@ export interface BlockerEvaluation {
 
 function evaluateMergeEventBlocker(
   req: ForgeMergeRequest,
+  lastDeliveredMergeEvent: string | undefined,
   previousFingerprint: string | undefined,
   watchStartedAtMs: number | undefined,
   observedPendingMerge: boolean | undefined,
@@ -122,17 +124,23 @@ function evaluateMergeEventBlocker(
   if (!observedPendingMerge && watchStartedAtMs !== undefined && Number.isFinite(eventMs) && eventMs < watchStartedAtMs) {
     return undefined;
   }
-  const fingerprint = `event:${req.event.kind}:${req.event.createdAt}:${req.event.reason ?? ''}:${req.event.reasonCode ?? ''}`;
-  if (fingerprint === previousFingerprint) {
-    return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
+  const eventHash = createHash('sha256')
+    .update(JSON.stringify([req.event.kind, req.event.createdAt, req.event.reason ?? '', req.event.reasonCode ?? '']))
+    .digest('hex')
+    .slice(0, 32);
+  const eventKey = `event:${eventHash}`;
+  // Suppress an already-delivered timeline event without blocking evaluation of persistent BLOCKED state.
+  if (eventKey === lastDeliveredMergeEvent || eventKey === previousFingerprint) {
+    return undefined;
   }
   return {
     fired: {
-      fingerprint,
+      fingerprint: eventKey,
       mergeBlock: { ...req, reason: 'no_pending_merge' },
       diagnostic: req.event.kind === 'queue_removal'
         ? 'The pull request was removed from the merge queue without merging. Inspect the PR before taking action.'
         : 'Auto-merge was disabled on the pull request. Inspect the PR before taking action.',
+      deliveredMergeEvent: eventKey,
     },
     nextBlockerFirstSeenAt: undefined,
     clearedFingerprint: false,
@@ -152,12 +160,13 @@ export function evaluateMergeBlocked(input: {
   unresolvedThreads: number;
   outdatedThreads: number;
   previousFingerprint?: string | undefined;
+  lastDeliveredMergeEvent?: string | undefined;
   blockerFirstSeenAt?: string | undefined;
   watchStartedAtMs?: number | undefined;
   observedPendingMerge?: boolean | undefined;
   nowMs: number;
 }): BlockerEvaluation {
-  const { lifecycle, headSha, unresolvedThreads, outdatedThreads, previousFingerprint, blockerFirstSeenAt, watchStartedAtMs, observedPendingMerge, nowMs } = input;
+  const { lifecycle, headSha, unresolvedThreads, outdatedThreads, previousFingerprint, lastDeliveredMergeEvent, blockerFirstSeenAt, watchStartedAtMs, observedPendingMerge, nowMs } = input;
   const req = lifecycle.mergeRequest;
   if (isQueueMergedEvent(req)) {
     return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
@@ -184,7 +193,7 @@ export function evaluateMergeBlocked(input: {
   }
 
   // 3. Explicit non-merge queue removal or auto-merge disabled event (when neither queued nor armed).
-  const eventEval = evaluateMergeEventBlocker(req, previousFingerprint, watchStartedAtMs, observedPendingMerge);
+  const eventEval = evaluateMergeEventBlocker(req, lastDeliveredMergeEvent, previousFingerprint, watchStartedAtMs, observedPendingMerge);
   if (eventEval) return eventEval;
 
   // 4. Persistent mergeStateStatus === BLOCKED across 2 consecutive reads >= 30 s apart (D5).

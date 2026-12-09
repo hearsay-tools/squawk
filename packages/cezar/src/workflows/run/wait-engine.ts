@@ -340,7 +340,10 @@ export class WaitEngine {
       text: waitResultText(settled, { workerStatus: this.workerStatus }) };
     if (successor) {
       const receipt = this.context.store.commitOutcome(runId, { kind: 'wait-resolved', wait: settled, successor, input });
-      if (!receipt.committed) return;
+      if (!receipt.committed) {
+        if (this.armedWatches.has(waitId)) this.disarmWait(waitId);
+        return;
+      }
       if (this.armedWatches.has(waitId)) this.disarmWait(waitId);
       this.armWait(runId, successor);
     } else {

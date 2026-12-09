@@ -24,7 +24,10 @@ import type { CiProgressRegistry } from './progress.ts';
 import { QueuedCheckClock } from './queued-checks.ts';
 import { RequiredChecks } from './required-checks.ts';
 import {
+  buildBaselineCursor,
+  buildDeliveredCursor,
   diffFeedbackAgainstCursor,
+  encodeWatchCursor,
   fingerprintFromCursor,
   isCursorBaselineInitialized,
   mergeFeedbackIntoCursor,
@@ -34,7 +37,6 @@ import {
   buildWatchSnapshot,
   buildWatchSummary,
   evaluateMergeBlocked,
-  failedChecksFingerprint,
   FEEDBACK_COALESCE_MAX_MS,
   FEEDBACK_COALESCE_QUIET_MS,
   isQueueMergedEvent,
@@ -42,16 +44,14 @@ import {
   STANDING_WATCH_MAX_LIFETIME_MS,
   STANDING_WATCH_MAX_WAKES,
   standingWatchNextPollMs,
-  summarizeChecks,
   type StandingWatchNextState,
 } from './standing-triggers.ts';
+import { evaluateChecksTick, type ChecksEval } from './standing-checks.ts';
 import {
   buildBoundedCiWaitResult as buildResult,
-  decidingChecks as deciding,
+  CI_RESULT_LIMIT,
   isTransientPrQuery as transientQuery,
   prWatchFailureDiagnostic,
-  settledChecksOutcome as settledOutcome,
-  workflowRunsOutcome as runsFailure,
   type CiWaitResultExtra as ResultExtra,
 } from './watch-helpers.ts';
 
@@ -102,187 +102,6 @@ function mergeabilityExtra(lifecycle: ForgePrLifecycle): ResultExtra {
   return {
     ...(lifecycle.mergeable ? { mergeable: lifecycle.mergeable } : {}),
     ...(lifecycle.mergeStateStatus !== undefined ? { mergeStateStatus: lifecycle.mergeStateStatus } : {}),
-  };
-}
-
-interface FiredCheck {
-  trigger: 'check_failed' | 'checks_settled';
-  outcome: CiWaitResult['outcome'];
-  diagnostic?: string;
-  failedFp?: string;
-  settledOutcome?: string;
-}
-
-interface ChecksEval {
-  rows: ForgeCheck[];
-  summary: PrWatchChecksSummary;
-  pending: boolean;
-  fired?: FiredCheck;
-  clearSettled?: boolean;
-  clearFailed?: boolean;
-}
-
-function pickFailureTrigger(
-  outcome: CiWaitResult['outcome'],
-  fp: string,
-  diagnostic: string | undefined,
-  flags: CheckFlags,
-): FiredCheck | undefined {
-  if (flags.wantsFailed && fp !== flags.prevFailedFp) {
-    // Also record `settledOutcome` so `checks_settled` does not emit a duplicate failure wake on the next poll.
-    return { trigger: 'check_failed', outcome, ...(diagnostic ? { diagnostic } : {}), failedFp: fp, settledOutcome: outcome };
-  }
-  if (flags.wantsSettled && !flags.alreadySettled) {
-    return { trigger: 'checks_settled', outcome, ...(diagnostic ? { diagnostic } : {}), settledOutcome: outcome };
-  }
-  return undefined;
-}
-
-function evaluateEarlyFailures(
-  checksMode: 'required' | 'all',
-  scoped: ForgeCheck[],
-  queued: QueuedCheckClock,
-  flags: CheckFlags,
-): { handled: boolean; fired?: FiredCheck } {
-  const stuckDiag = queued.diagnostic();
-  if (stuckDiag && (flags.wantsFailed || flags.wantsSettled)) {
-    const fp = failedChecksFingerprint(['stuck', ...scoped.filter(c => c.bucket === 'pending').map(c => c.name)]);
-    const fired = pickFailureTrigger('stuck', fp, stuckDiag, flags);
-    return { handled: true, ...(fired ? { fired } : {}) };
-  }
-  const pool = checksMode === 'all' ? scoped : deciding(scoped);
-  const failedRows = pool.filter(c => c.bucket === 'fail');
-  if (failedRows.length > 0 && (flags.wantsFailed || flags.wantsSettled)) {
-    const fp = failedChecksFingerprint(failedRows.map(c => c.name));
-    const fired = pickFailureTrigger('failed', fp, undefined, flags);
-    return { handled: true, ...(fired ? { fired } : {}) };
-  }
-  return { handled: false };
-}
-
-function hasCheckStateToClear(flags: CheckFlags): boolean {
-  return flags.alreadySettled || flags.prevFailedFp !== undefined;
-}
-
-function settledFailureTrigger(outcome: CiWaitResult['outcome'], scoped: ForgeCheck[], flags: CheckFlags): FiredCheck | undefined {
-  if (!flags.wantsFailed || (outcome !== 'failed' && outcome !== 'cancelled')) return undefined;
-  const bucket = outcome === 'failed' ? 'fail' : 'cancel';
-  const fp = failedChecksFingerprint(scoped.filter(c => c.bucket === bucket).map(c => c.name));
-  return fp !== flags.prevFailedFp ? { trigger: 'check_failed', outcome, failedFp: fp, settledOutcome: outcome } : undefined;
-}
-
-function evaluateSettledRows(
-  rows: ForgeCheck[],
-  scoped: ForgeCheck[],
-  required: RequiredChecks,
-  discoveryDeadlineMs: number,
-  nowMs: number,
-  flags: CheckFlags,
-): { pending: boolean; fired?: FiredCheck; clearSettled?: boolean; clearFailed?: boolean } {
-  if (!rows.length) {
-    if (required.holds() || nowMs < discoveryDeadlineMs) return { pending: true };
-    return flags.wantsSettled && !flags.alreadySettled
-      ? { pending: false, fired: { trigger: 'checks_settled', outcome: 'no_checks', settledOutcome: 'no_checks' } }
-      : { pending: false };
-  }
-  const outcome = settledOutcome(scoped);
-  const green = outcome === 'passed' || outcome === 'skipped';
-  if (required.holds() && green) return { pending: true, ...(hasCheckStateToClear(flags) ? { clearSettled: true } : {}) };
-  const failed = settledFailureTrigger(outcome, scoped, flags);
-  if (failed) return { pending: false, fired: failed };
-  if (flags.wantsSettled && (!flags.alreadySettled || (green && flags.prevSettledOutcome !== outcome))) {
-    return { pending: false, fired: { trigger: 'checks_settled', outcome, settledOutcome: outcome } };
-  }
-  return { pending: false, ...(green && flags.prevFailedFp !== undefined ? { clearFailed: true } : {}) };
-}
-
-interface CheckFlags {
-  wantsFailed: boolean;
-  wantsSettled: boolean;
-  alreadySettled: boolean;
-  prevSettledOutcome?: string | undefined;
-  prevFailedFp?: string | undefined;
-}
-
-function buildCheckFlags(wakeOn: readonly PrWatchTrigger[], inMergeQueue: boolean, cursor: PrWatchCursor | undefined, headSha: string): CheckFlags {
-  const sameHead = cursor?.checksHeadSha === headSha;
-  return {
-    wantsFailed: wakeOn.includes('check_failed') && !inMergeQueue,
-    wantsSettled: wakeOn.includes('checks_settled'),
-    alreadySettled: sameHead && cursor.checksSettledOutcome !== undefined,
-    prevSettledOutcome: sameHead ? cursor.checksSettledOutcome : undefined,
-    prevFailedFp: sameHead ? cursor.failedChecksFingerprint : undefined,
-  };
-}
-
-async function evaluateWorkflowRunsStep(
-  identity: CiPrIdentity,
-  port: PrWaitPort,
-  rows: ForgeCheck[],
-  summary: PrWatchChecksSummary,
-  narrowed: boolean,
-  flags: CheckFlags,
-  signal: AbortSignal,
-): Promise<ChecksEval | undefined> {
-  const runs = port.workflowRuns ? await port.workflowRuns(identity, signal) : { active: false, failures: [] };
-  signal.throwIfAborted();
-  const clearCheckState = flags.alreadySettled || flags.prevFailedFp !== undefined;
-  if (runs.active && !narrowed) return { rows, summary, pending: true, ...(clearCheckState ? { clearSettled: true } : {}) };
-  const forced = runsFailure(runs);
-  if (!forced) return undefined;
-  const applies = forced.outcome === 'startup_failure' || (rows.length > 0 && !narrowed);
-  if (!applies) return undefined;
-  const fp = failedChecksFingerprint([`${forced.outcome}:${forced.failure.workflow}:${forced.failure.id}`]);
-  const fired = pickFailureTrigger(forced.outcome, fp, forced.diagnostic, flags);
-  return { rows, summary, pending: false, ...(fired ? { fired } : {}) };
-}
-
-async function evaluateChecksTick(input: {
-  identity: CiPrIdentity;
-  checksMode: 'required' | 'all';
-  wakeOn: readonly PrWatchTrigger[];
-  inMergeQueue: boolean;
-  cursor: PrWatchCursor | undefined;
-  port: PrWaitPort;
-  queued: QueuedCheckClock;
-  required: RequiredChecks;
-  progress: CiProgressRegistry;
-  waitId: string;
-  discoveryDeadlineMs: number;
-  nowMs: number;
-  signal: AbortSignal;
-}): Promise<ChecksEval | undefined> {
-  const { identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, progress, waitId, discoveryDeadlineMs, nowMs, signal } = input;
-  if (!port.readChecks) return undefined;
-  const seen = await port.readChecks(identity, signal);
-  signal.throwIfAborted();
-  if (seen.headSha.toLowerCase() !== identity.headSha.toLowerCase()) return undefined;
-  const rows = seen.checks;
-  const readRequired = port.requiredContexts ? (read: AbortSignal) => port.requiredContexts!(identity, read) : async () => [];
-  await required.observe(rows, readRequired, signal);
-  signal.throwIfAborted();
-  progress.publish(waitId, [...rows, ...required.pendingRows()]);
-
-  const summary = summarizeChecks(rows);
-  const narrowed = checksMode === 'required' && (required.missing.length > 0 || rows.some(c => c.required));
-  const scoped = narrowed ? rows.filter(c => c.required) : rows;
-  queued.observe(scoped);
-
-  const flags = buildCheckFlags(wakeOn, inMergeQueue, cursor, identity.headSha);
-  const early = evaluateEarlyFailures(checksMode, scoped, queued, flags);
-  if (early.handled) return { rows, summary, pending: false, ...(early.fired ? { fired: early.fired } : {}) };
-  if (scoped.some(c => c.bucket === 'pending')) {
-    return { rows, summary, pending: true, ...(flags.alreadySettled || flags.prevFailedFp !== undefined ? { clearSettled: true } : {}) };
-  }
-
-  const runsEval = await evaluateWorkflowRunsStep(identity, port, rows, summary, narrowed, flags, signal);
-  if (runsEval) return runsEval;
-  const settled = evaluateSettledRows(rows, scoped, required, discoveryDeadlineMs, nowMs, flags);
-  return {
-    rows, summary, pending: settled.pending,
-    ...(settled.fired ? { fired: settled.fired } : {}),
-    ...(settled.clearSettled ? { clearSettled: true } : {}),
-    ...(settled.clearFailed ? { clearFailed: true } : {}),
   };
 }
 
@@ -348,6 +167,38 @@ function makeOutcome(headSha: string, outcome: CiWaitResult['outcome'], rows: Fo
   return { result: buildResult(headSha, outcome, rows, nextState.lastObservedAt, extra), nextState };
 }
 
+function popOneFeedbackItem(fb: PrWatchFeedbackDelta): boolean {
+  if (fb.reviewThreads.length) { fb.reviewThreads.pop(); return true; }
+  if (fb.comments.length) { fb.comments.pop(); return true; }
+  if (fb.reviews.length) { fb.reviews.pop(); return true; }
+  return false;
+}
+
+function reconcileTrimmedFeedbackCursor(
+  ctx: WatchCtx,
+  summary: PrWatchSummary,
+  result: CiWaitResult,
+  nextCursor: PrWatchCursor | undefined,
+  newFeedback: PrWatchFeedbackDelta | undefined,
+): PrWatchCursor | undefined {
+  if (!newFeedback || !result.truncated || !ctx.state.lastFingerprint || !result.watchSnapshot) return nextCursor;
+  for (;;) {
+    const delivered = result.watchSnapshot.newFeedback;
+    const trimmedCursor = buildDeliveredCursor(ctx.state.cursor, ctx.state.lastFingerprint, delivered);
+    const adjusted = mergeFeedbackIntoCursor(nextCursor, trimmedCursor, summary.baseRefName);
+    result.watchSnapshot = { ...result.watchSnapshot, cursor: encodeWatchCursor(adjusted) };
+    if (Buffer.byteLength(JSON.stringify(result)) <= CI_RESULT_LIMIT) return adjusted;
+    if (delivered && popOneFeedbackItem(delivered)) continue;
+    if (delivered) {
+      const { newFeedback: _dropped, ...slim } = result.watchSnapshot;
+      result.watchSnapshot = slim;
+      continue;
+    }
+    if (result.checks.length) { result.checks.pop(); continue; }
+    return adjusted;
+  }
+}
+
 function finalizeTrigger(
   ctx: WatchCtx,
   trigger: PrWatchTrigger,
@@ -370,21 +221,28 @@ function finalizeTrigger(
   });
   if (hitCap) {
     const { mergeBlock: _drop, ...rest } = extra;
-    return makeOutcome(ctx.state.headSha, 'wake_cap', rows, {
+    const result = buildResult(ctx.state.headSha, 'wake_cap', rows, summary.observedAt, {
       ...rest,
       watchSnapshot: snapshot,
       diagnostic: `Standing PR watch ${ctx.watchId} reached the ${STANDING_WATCH_MAX_WAKES}-delivery safety cap. Inspect the PR and register a new watch if supervision is still needed.`,
-    }, terminalState(ctx.state, summary.observedAt, nextHeadSha, nextCursor, summary));
+    });
+    const finalCursor = reconcileTrimmedFeedbackCursor(ctx, summary, result, nextCursor, newFeedback);
+    return { result, nextState: terminalState(ctx.state, summary.observedAt, nextHeadSha, finalCursor, summary) };
   }
-  return makeOutcome(ctx.state.headSha, outcome, rows, { ...extra, watchTrigger: trigger, watchSnapshot: snapshot }, {
-    headSha: nextHeadSha,
-    seenCursor: nextCursor,
-    blockerFingerprint: ctx.state.blockerFingerprint,
-    blockerFirstSeenAt: ctx.state.blockerFirstSeenAt,
-    lastObservedAt: summary.observedAt,
-    lastObservationSummary: summary,
-    terminal: false,
-  });
+  const result = buildResult(ctx.state.headSha, outcome, rows, summary.observedAt, { ...extra, watchTrigger: trigger, watchSnapshot: snapshot });
+  const finalCursor = reconcileTrimmedFeedbackCursor(ctx, summary, result, nextCursor, newFeedback);
+  return {
+    result,
+    nextState: {
+      headSha: nextHeadSha,
+      seenCursor: finalCursor,
+      blockerFingerprint: ctx.state.blockerFingerprint,
+      blockerFirstSeenAt: ctx.state.blockerFirstSeenAt,
+      lastObservedAt: summary.observedAt,
+      lastObservationSummary: summary,
+      terminal: false,
+    },
+  };
 }
 
 function mergeBurstDelta(prev: ForgePrFeedbackDelta | undefined, incoming: ForgePrFeedbackDelta | undefined): ForgePrFeedbackDelta | undefined {
@@ -415,7 +273,7 @@ async function readLifecycleOrFeedback(ctx: WatchCtx, identity: CiPrIdentity): P
     if (ctx.state.needsFeedbackBaseline) {
       ctx.state.needsFeedbackBaseline = false;
       ctx.state.pendingFeedbackDelta = undefined;
-      ctx.state.cursor = { ...rawDiff.advancedCursor, baseRefName: obs.lifecycle.baseRefName };
+      ctx.state.cursor = { ...buildBaselineCursor(ctx.state.cursor, obs.fingerprint), baseRefName: obs.lifecycle.baseRefName };
       return {
         lifecycle: obs.lifecycle,
         fingerprint: obs.fingerprint,
@@ -447,14 +305,38 @@ function checkTerminalPrState(
   return makeOutcome(ctx.state.headSha, lifecycle.state === 'MERGED' ? 'merged' : 'closed', [], extra, terminalState(ctx.state, summary.observedAt, lifecycle.headSha, cursor, summary));
 }
 
-async function checkRemoteHead(
-  ctx: WatchCtx,
-  lifecycle: ForgePrLifecycle,
-  feedbackDiff: FeedbackDiffResult | undefined,
-  makeSummary: () => PrWatchSummary,
-  tickNow: number,
-  observedAt: string,
-): Promise<{ awaitingHead: boolean; outcome?: StandingWatchOutcome }> {
+interface HeadBaseStepInput {
+  ctx: WatchCtx;
+  lifecycle: ForgePrLifecycle;
+  feedbackDiff: FeedbackDiffResult | undefined;
+  makeSummary: () => PrWatchSummary;
+  tickNow: number;
+  observedAt: string;
+}
+
+interface HeadBaseStepResult {
+  awaitingHead: boolean;
+  headMismatch?: boolean;
+  outcome?: StandingWatchOutcome;
+}
+
+function fireHeadChanged(
+  input: HeadBaseStepInput,
+  diagnostic: string,
+  observedHeadSha?: string,
+): StandingWatchOutcome {
+  const { ctx, lifecycle, feedbackDiff, makeSummary } = input;
+  const nextCursor = mergeFeedbackIntoCursor(ctx.state.cursor, feedbackDiff?.advancedCursor, lifecycle.baseRefName);
+  return finalizeTrigger(
+    ctx, 'head_changed', 'head_changed', [], makeSummary(), nextCursor,
+    { ...(observedHeadSha ? { observedHeadSha } : {}), ...mergeabilityExtra(lifecycle), diagnostic },
+    feedbackDiff?.hasUnseen ? feedbackDiff.newFeedback : undefined,
+    observedHeadSha ?? ctx.state.headSha,
+  );
+}
+
+async function checkRemoteHead(input: HeadBaseStepInput): Promise<HeadBaseStepResult> {
+  const { ctx, lifecycle, makeSummary, tickNow, observedAt } = input;
   const { state, options } = ctx;
   const awaitingHead = !state.headSeen && tickNow < ctx.registeredAtMs + CI_DISCOVERY_MS;
   const remoteHead = lifecycle.headSha.toLowerCase();
@@ -477,45 +359,47 @@ async function checkRemoteHead(
   if (ctx.wantsHeadChanged) {
     state.blockerFingerprint = undefined;
     state.blockerFirstSeenAt = undefined;
-    const nextCursor = mergeFeedbackIntoCursor(state.cursor, feedbackDiff?.advancedCursor, lifecycle.baseRefName);
     return {
       awaitingHead: false,
-      outcome: finalizeTrigger(ctx, 'head_changed', 'head_changed', [], makeSummary(), nextCursor, {
-        observedHeadSha: remoteHead, ...mergeabilityExtra(lifecycle),
-        diagnostic: `Pull request head changed from ${state.headSha.slice(0, 7)} to ${remoteHead.slice(0, 7)}.`,
-      }, feedbackDiff?.hasUnseen ? feedbackDiff.newFeedback : undefined, remoteHead),
+      outcome: fireHeadChanged(input, `Pull request head changed from ${state.headSha.slice(0, 7)} to ${remoteHead.slice(0, 7)}.`, remoteHead),
     };
   }
-  resetHeadState(ctx, remoteHead, lifecycle.baseRefName, tickNow, observedAt, makeSummary);
-  return { awaitingHead: false };
+  // Never silently adopt an unadopted fork or foreign-branch head: keep `state.headSha` and skip head-bound checks.
+  return { awaitingHead: false, headMismatch: true };
 }
 
-async function handleHeadAndBaseChanges(
-  ctx: WatchCtx,
-  lifecycle: ForgePrLifecycle,
-  feedbackDiff: FeedbackDiffResult | undefined,
-  makeSummary: () => PrWatchSummary,
-  tickNow: number,
-  observedAt: string,
-): Promise<{ awaitingHead: boolean; outcome?: StandingWatchOutcome }> {
-  const head = await checkRemoteHead(ctx, lifecycle, feedbackDiff, makeSummary, tickNow, observedAt);
-  if (head.outcome) return head;
+function resetBaseCheckState(ctx: WatchCtx, baseRefName: string, tickNow: number): void {
+  const { state } = ctx;
+  state.required = new RequiredChecks();
+  state.queued = new QueuedCheckClock();
+  state.discoveryDeadlineMs = Math.min(ctx.watchExpiresMs, tickNow + CI_DISCOVERY_MS);
+  const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, ...rest } = state.cursor ?? { reviews: [], threads: [], commentIds: [] };
+  state.cursor = { ...rest, baseRefName };
+}
+
+async function handleHeadAndBaseChanges(input: HeadBaseStepInput): Promise<HeadBaseStepResult> {
+  const { ctx, lifecycle, tickNow } = input;
+  // Capture `prevBase` before `checkRemoteHead` so simultaneous adoptable head advance + base retarget is still detected.
   const prevBase = ctx.state.cursor?.baseRefName;
-  if (prevBase !== undefined && prevBase !== lifecycle.baseRefName && ctx.wantsHeadChanged) {
-    const nextCursor = mergeFeedbackIntoCursor(ctx.state.cursor, feedbackDiff?.advancedCursor, lifecycle.baseRefName);
-    return {
-      awaitingHead: head.awaitingHead,
-      outcome: finalizeTrigger(ctx, 'head_changed', 'head_changed', [], makeSummary(), nextCursor, {
-        ...mergeabilityExtra(lifecycle),
-        diagnostic: `Pull request base branch changed from ${prevBase} to ${lifecycle.baseRefName}.`,
-      }, feedbackDiff?.hasUnseen ? feedbackDiff.newFeedback : undefined),
-    };
+  const head = await checkRemoteHead(input);
+  if (head.outcome) return head;
+  const baseChanged = prevBase !== undefined && prevBase !== lifecycle.baseRefName;
+  if (baseChanged) {
+    resetBaseCheckState(ctx, lifecycle.baseRefName, tickNow);
+    if (ctx.wantsHeadChanged) {
+      return {
+        awaitingHead: head.awaitingHead,
+        ...(head.headMismatch ? { headMismatch: true } : {}),
+        outcome: fireHeadChanged(input, `Pull request base branch changed from ${prevBase} to ${lifecycle.baseRefName}.`),
+      };
+    }
+    return head;
   }
   ctx.state.cursor = { ...(ctx.state.cursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName };
   return head;
 }
 
-/** Reset per-head check, conflict, and trigger state on any silent head advance (adopted or head_changed-unarmed). */
+/** Reset per-head check, conflict, and trigger state on an adopted head advance. */
 function resetHeadState(ctx: WatchCtx, remoteHead: string, baseRefName: string, tickNow: number, observedAt: string, makeSummary: () => PrWatchSummary): void {
   const { state } = ctx;
   state.headSha = remoteHead;
@@ -581,7 +465,8 @@ function evaluateMergeBlockedStep(
   const { state } = ctx;
   const blockedEval = evaluateMergeBlocked({
     lifecycle, headSha: state.headSha, unresolvedThreads: counts.unresolvedThreads, outdatedThreads: counts.outdatedThreads,
-    previousFingerprint: state.blockerFingerprint, blockerFirstSeenAt: state.blockerFirstSeenAt,
+    previousFingerprint: state.blockerFingerprint, lastDeliveredMergeEvent: state.cursor?.lastDeliveredMergeEvent,
+    blockerFirstSeenAt: state.blockerFirstSeenAt,
     watchStartedAtMs: ctx.watchStartedAtMs, observedPendingMerge: state.observedPendingMerge, nowMs: tickNow,
   });
   if (lifecycle.mergeRequest.isInMergeQueue || lifecycle.mergeRequest.autoMergeEnabled) state.observedPendingMerge = true;
@@ -592,9 +477,13 @@ function evaluateMergeBlockedStep(
   const mergedCursor = feedbackDiff?.hasUnseen
     ? mergeFeedbackIntoCursor(state.cursor, feedbackDiff.advancedCursor, lifecycle.baseRefName)
     : state.cursor;
-  const nextCursor: PrWatchCursor | undefined = blockedEval.fired.mergeBlock.reason === 'conflict'
-    ? { ...(mergedCursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName, conflictHeadSha: state.headSha }
-    : mergedCursor;
+  let nextCursor: PrWatchCursor | undefined = mergedCursor;
+  if (blockedEval.fired.mergeBlock.reason === 'conflict') {
+    nextCursor = { ...(nextCursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName, conflictHeadSha: state.headSha };
+  }
+  if (blockedEval.fired.deliveredMergeEvent) {
+    nextCursor = { ...(nextCursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName, lastDeliveredMergeEvent: blockedEval.fired.deliveredMergeEvent };
+  }
   return {
     debouncingBlocked: false,
     outcome: finalizeTrigger(ctx, 'merge_blocked', 'blocked', rows, summary, nextCursor, {
@@ -692,8 +581,14 @@ function finalizeFiredChecks(
   }, feedbackDiff?.hasUnseen ? feedbackDiff.newFeedback : undefined);
 }
 
-async function runChecksStep(ctx: WatchCtx, identity: CiPrIdentity, lifecycle: ForgePrLifecycle, tickNow: number): Promise<ChecksEval | undefined> {
-  if (!ctx.wantsChecks || !ctx.state.headSeen) return undefined;
+async function runChecksStep(
+  ctx: WatchCtx,
+  identity: CiPrIdentity,
+  lifecycle: ForgePrLifecycle,
+  tickNow: number,
+  headMismatch = false,
+): Promise<ChecksEval | undefined> {
+  if (!ctx.wantsChecks || !ctx.state.headSeen || headMismatch) return undefined;
   const checksEval = await evaluateChecksTick({
     identity: { ...identity, headSha: ctx.state.headSha }, checksMode: ctx.checksMode, wakeOn: ctx.wakeOn,
     inMergeQueue: lifecycle.mergeRequest.isInMergeQueue, cursor: ctx.state.cursor, port: ctx.options.port,
@@ -741,8 +636,6 @@ async function runSingleTick(ctx: WatchCtx, tickNow: number, observedAt: string)
   const { state, options } = ctx;
   const identity: CiPrIdentity = { prUrl: options.wait.prUrl, repository: options.wait.repository, prNumber: options.wait.prNumber, headSha: state.headSha };
   const { lifecycle, fingerprint, feedbackDiff } = await readLifecycleOrFeedback(ctx, identity);
-  state.retry = 0;
-  state.lastQueryError = undefined;
 
   const counts = {
     unresolvedThreads: fingerprint?.unresolvedThreads ?? 0,
@@ -754,11 +647,11 @@ async function runSingleTick(ctx: WatchCtx, tickNow: number, observedAt: string)
   const terminal = checkTerminalPrState(ctx, lifecycle, makeSummary(), feedbackDiff);
   if (terminal) return { outcome: terminal };
 
-  const headStep = await handleHeadAndBaseChanges(ctx, lifecycle, feedbackDiff, makeSummary, tickNow, observedAt);
+  const headStep = await handleHeadAndBaseChanges({ ctx, lifecycle, feedbackDiff, makeSummary, tickNow, observedAt });
   if (headStep.outcome) return { outcome: headStep.outcome };
 
   updateFeedbackCoalesce(ctx, lifecycle, fingerprint, feedbackDiff, tickNow);
-  const checksEval = await runChecksStep(ctx, identity, lifecycle, tickNow);
+  const checksEval = await runChecksStep(ctx, identity, lifecycle, tickNow, headStep.headMismatch);
   const summary = makeSummary(checksEval?.summary);
   state.lastSummary = summary;
 
@@ -783,7 +676,7 @@ async function sleepOrCancel(ms: number, signal: AbortSignal): Promise<boolean> 
   catch { return false; }
 }
 
-function initContext(options: StandingWatchOptions): WatchCtx {
+function initContext(options: StandingWatchOptions, expirySignal: AbortSignal): WatchCtx {
   const { wait, callerSignal, lifetimeSignal } = options;
   const now = options.now ?? (() => Date.now());
   const wakeOn = wait.wakeOn ?? [];
@@ -792,7 +685,7 @@ function initContext(options: StandingWatchOptions): WatchCtx {
   const watchStartedAtMs = wait.watchExpiresAt ? watchExpiresMs - STANDING_WATCH_MAX_LIFETIME_MS : registeredAtMs;
   return {
     options,
-    signal: AbortSignal.any([callerSignal, lifetimeSignal]),
+    signal: AbortSignal.any([callerSignal, lifetimeSignal, expirySignal]),
     now,
     pausedUntil: options.pausedUntil ?? (() => githubRequestGate.pausedUntil()),
     watchId: wait.watchId!,
@@ -841,11 +734,40 @@ function rateLimitWaitMs(error: unknown, nowMs: number): number | undefined {
   return undefined;
 }
 
-/** Run one poll-only Standing PR Watch entry until a trigger, terminal state, cap, or abort ends it. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+function buildWatchEndedOutcome(
+  ctx: WatchCtx,
+  expirySignal: AbortSignal,
+): StandingWatchOutcome {
+  const { state, now, options } = ctx;
+  const observedAt = new Date(now()).toISOString();
+  const expired = (expirySignal.aborted || now() >= ctx.watchExpiresMs)
+    && !options.callerSignal.aborted
+    && !options.lifetimeSignal.aborted;
+  if (expired) {
+    const diag = state.lastQueryError
+      ? `${state.lastQueryError.code}: ${state.lastQueryError.message}`
+      : `Standing PR watch ${ctx.watchId} reached its 7-day lifetime limit.`;
+    return makeOutcome(state.headSha, 'deadline', [], { diagnostic: diag }, terminalState(state, observedAt));
+  }
+  return makeOutcome(state.headSha, 'cancelled', [], {}, terminalState(state, observedAt));
+}
+
+function advanceRollingEntryDeadline(ctx: WatchCtx, tickNow: number, observedAt: string): void {
+  const { state, options } = ctx;
+  if (tickNow < state.entryDeadlineMs) return;
+  state.entryDeadlineMs = Math.min(tickNow + options.wait.timeoutSeconds * 1000, ctx.watchExpiresMs);
+  if (state.lastSummary) {
+    options.onPersistProgress?.({ deadline: new Date(state.entryDeadlineMs).toISOString(), lastObservedAt: observedAt, lastObservationSummary: state.lastSummary });
+  }
+}
+
+/** Run one poll-only Standing PR Watch entry until a trigger, terminal state, cap, expiry, or abort ends it. */
 export async function runStandingWatch(options: StandingWatchOptions): Promise<StandingWatchOutcome> {
-  const ctx = initContext(options);
+  const expiryAbort = new AbortController();
+  const ctx = initContext(options, expiryAbort.signal);
   const { state, signal, now } = ctx;
-  const cancelledOutcome = () => makeOutcome(state.headSha, 'cancelled', [], {}, terminalState(state, new Date(now()).toISOString()));
 
   if (ctx.wakeCount >= STANDING_WATCH_MAX_WAKES) {
     return makeOutcome(state.headSha, 'wake_cap', [], {
@@ -853,41 +775,44 @@ export async function runStandingWatch(options: StandingWatchOptions): Promise<S
     }, terminalState(state, new Date(now()).toISOString()));
   }
 
-  while (!signal.aborted) {
-    const tickNow = now();
-    const observedAt = new Date(tickNow).toISOString();
-    if (tickNow >= ctx.watchExpiresMs) {
-      const diag = state.lastQueryError
-        ? `${state.lastQueryError.code}: ${state.lastQueryError.message}`
-        : `Standing PR watch ${ctx.watchId} reached its 7-day lifetime limit.`;
-      return makeOutcome(state.headSha, 'deadline', [], { diagnostic: diag }, terminalState(state, observedAt));
-    }
-    if (tickNow >= state.entryDeadlineMs) {
-      state.entryDeadlineMs = Math.min(tickNow + options.wait.timeoutSeconds * 1000, ctx.watchExpiresMs);
-      if (state.lastSummary) {
-        options.onPersistProgress?.({ deadline: new Date(state.entryDeadlineMs).toISOString(), lastObservedAt: observedAt, lastObservationSummary: state.lastSummary });
+  const remainingToExpiry = Math.max(0, ctx.watchExpiresMs - now());
+  const expiryTimer = setTimeout(() => expiryAbort.abort(), Math.min(MAX_TIMEOUT_MS, remainingToExpiry));
+  expiryTimer.unref?.();
+
+  try {
+    while (!signal.aborted) {
+      const tickNow = now();
+      if (tickNow >= ctx.watchExpiresMs) return buildWatchEndedOutcome(ctx, expiryAbort.signal);
+      const observedAt = new Date(tickNow).toISOString();
+      advanceRollingEntryDeadline(ctx, tickNow, observedAt);
+      try {
+        const step = await runSingleTick(ctx, tickNow, observedAt);
+        // Reset backoff only after the entire tick (lifecycle + feedback + checks) succeeded.
+        state.retry = 0;
+        state.lastQueryError = undefined;
+        // Never publish a late observation if watch lifetime expired while the tick was in flight.
+        if (expiryAbort.signal.aborted || now() >= ctx.watchExpiresMs) return buildWatchEndedOutcome(ctx, expiryAbort.signal);
+        if (step.outcome) return step.outcome;
+        if (!await sleepOrCancel(step.nextDelayMs ?? STANDING_POLL_FAST_MS, signal)) return buildWatchEndedOutcome(ctx, expiryAbort.signal);
+      } catch (error) {
+        if (signal.aborted) return buildWatchEndedOutcome(ctx, expiryAbort.signal);
+        const waitMs = rateLimitWaitMs(error, now());
+        if (waitMs !== undefined) {
+          if (!await sleepOrCancel(Math.min(waitMs, Math.max(0, ctx.watchExpiresMs - now())), signal)) return buildWatchEndedOutcome(ctx, expiryAbort.signal);
+          continue;
+        }
+        if (transientQuery(error)) {
+          state.lastQueryError = error;
+          const retryMs = CI_RETRY_MS[state.retry] ?? STANDING_POLL_FAST_MS;
+          state.retry = Math.min(state.retry + 1, CI_RETRY_MS.length);
+          if (!await sleepOrCancel(Math.min(retryMs, Math.max(0, ctx.watchExpiresMs - now())), signal)) return buildWatchEndedOutcome(ctx, expiryAbort.signal);
+          continue;
+        }
+        return makeOutcome(state.headSha, 'error', [], { diagnostic: failureDiagnostic(error) }, terminalState(state, new Date(now()).toISOString()));
       }
     }
-    try {
-      const step = await runSingleTick(ctx, tickNow, observedAt);
-      if (step.outcome) return step.outcome;
-      if (!await sleepOrCancel(step.nextDelayMs ?? STANDING_POLL_FAST_MS, signal)) return cancelledOutcome();
-    } catch (error) {
-      if (signal.aborted) return cancelledOutcome();
-      const waitMs = rateLimitWaitMs(error, now());
-      if (waitMs !== undefined) {
-        if (!await sleepOrCancel(Math.min(waitMs, Math.max(0, ctx.watchExpiresMs - now())), signal)) return cancelledOutcome();
-        continue;
-      }
-      if (transientQuery(error)) {
-        state.lastQueryError = error;
-        const retryMs = CI_RETRY_MS[state.retry] ?? STANDING_POLL_FAST_MS;
-        state.retry = Math.min(state.retry + 1, CI_RETRY_MS.length);
-        if (!await sleepOrCancel(Math.min(retryMs, Math.max(0, ctx.watchExpiresMs - now())), signal)) return cancelledOutcome();
-        continue;
-      }
-      return makeOutcome(state.headSha, 'error', [], { diagnostic: failureDiagnostic(error) }, terminalState(state, new Date(now()).toISOString()));
-    }
+    return buildWatchEndedOutcome(ctx, expiryAbort.signal);
+  } finally {
+    clearTimeout(expiryTimer);
   }
-  return cancelledOutcome();
 }

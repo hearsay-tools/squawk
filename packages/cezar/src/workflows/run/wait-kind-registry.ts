@@ -41,6 +41,8 @@ export interface CiWatchPort {
   watchStanding?(wait: PrWaitEntry, signal: AbortSignal, context?: StandingWatchHostContext): Promise<StandingWatchOutcome>;
   /** Whether the cockpit can accept another concurrent standing watch (cap = 16). */
   canRegisterStandingWatch?(watchId?: string): boolean;
+  /** Release a standing watch chain's cockpit slot when the chain ends without a successor. */
+  releaseStandingWatch?(watchId: string, waitId?: string): void;
   close(): void;
 }
 /** The ports the run manager offers feature wait kinds, beside the core host. */
