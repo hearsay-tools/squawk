@@ -25,11 +25,12 @@ function reflogTips(branch: BranchState): string[] {
 }
 
 /** A reflog message Git writes when an amend or a rebase replaces the branch tip:
- * `commit (amend): …`, `rebase (finish): …`, `rebase -i (finish): …`, `pull --rebase (finish): …`. */
-const REWRITE = /^(?:commit \(amend\)|(?:[\w-]+ )*(?:--)?rebase(?: -i)? \(finish\)):/;
+ * `commit (amend): …`, `rebase (finish): …`, `rebase -i (finish): …`, and a rebasing pull, which
+ * carries its command line (`pull -q --rebase . main (finish): …`). Only a rebase writes `(finish)`. */
+const REWRITE = /^(?:commit \(amend\)|(?:pull|rebase)\b[^:\t]*\(finish\)):/;
 
 /** The tips an amend or a rebase replaced, newest first: the old side of those transitions. */
-function rewrittenTips(branch: BranchState): string[] {
+export function rewrittenTips(branch: BranchState): string[] {
   return reflogLines(branch).flatMap(entry => {
     const [head, message = ''] = entry.split('\t');
     const old = head?.split(' ')[0] ?? '';

@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { createOwnedWorkspace } from './workspace.ts';
 import { fixture, git, roots, WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
 import { removeOwnedWorkspace } from './workspace-removal.ts';
-import { describeWork, workspaceWork } from './workspace-work.ts';
+import { describeWork, rewrittenTips, workspaceWork } from './workspace-work.ts';
 
 /** An explicit destroy proves landed commits by content; the family-end sweep does not. */
 const EXPLICIT = { landedContent: true };
@@ -278,4 +278,23 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete' });
     expect(branchExists(root, workspace.branch)).toBe(true);
   });
+});
+
+describe('rewrittenTips', () => {
+  const old = 'a'.repeat(40), next = 'b'.repeat(40);
+  const tips = (message: string) => rewrittenTips({ sha: next, log: { content: Buffer.from(`${old} ${next} p <a@b> 1 +0000\t${message}\n`) } });
+  it.each([
+    ['commit (amend): reworded'],
+    ['rebase (finish): refs/heads/w onto c'],
+    ['rebase -i (finish): refs/heads/w onto c'],
+    ['pull --rebase (finish): refs/heads/w onto c'],
+    ['pull -q --rebase . main (finish): refs/heads/w onto c'],
+  ])('takes the replaced tip of %s', (message) => { expect(tips(message)).toEqual([old]); });
+  it.each([
+    ['commit: w1'],
+    ['reset: moving to HEAD~1'],
+    ['branch: Created from HEAD'],
+    ['pull --no-rebase origin main: Merge made by the \'ort\' strategy.'],
+    ['merge main: Fast-forward'],
+  ])('ignores %s', (message) => { expect(tips(message)).toEqual([]); });
 });
