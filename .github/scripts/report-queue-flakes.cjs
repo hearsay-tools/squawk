@@ -1,196 +1,21 @@
 'use strict';
 
 // Files flake reports for merge-queue shards that passed only on their rerun (docs/sdlc/ci.md
-// § Flake reports from the merge queue; hearsay-tools/cezarion#3291). report-queue-flakes.yml
+// § Flake reports from the merge queue; hearsay-tools/cezarion#3291), then escalates a test file
+// that removed 2 distinct PRs from the queue within 24 hours. report-queue-flakes.yml
 // runs it from trusted default-branch code after a merge-group CI run. It reads step
 // conclusions from the Actions API, the shard's failed-file artifact as untrusted bytes, and
 // the merge group's tree through the Git API. It never checks out or runs queued code.
 const path = require('node:path');
-const { readList, parseNames, MAX_ARCHIVE_BYTES } = require('./queue-flake-artifact.cjs');
-
-const LABEL = 'flake-report';
-const CONFIRM_LABEL = 'flaky-test';
-const BOT = 'github-actions[bot]';
-const MAX_NAMES = 50;
-// The jobs API reports a failed `continue-on-error` step as `success`, so the first test step's
-// own conclusion cannot show its failure. ci.yml runs the rerun step only when the first step's
-// outcome is `failure`, so a rerun step that concluded `success` is the flake.
-const SHARD_KINDS = [
-  {
-    job: 'vitest', firstId: 'record', rerunId: 'rerun', title: 'Vitest shard',
-    first: 'Run server and cockpit unit suites with Squeal recording',
-    rerun: 'Rerun server and cockpit unit suites with Squeal recording',
-    artifact: 'failed-test-files-vitest-shard-',
-  },
-  {
-    job: 'cockpit-browser', firstId: 'e2e', rerunId: 'e2e-rerun', title: 'Cockpit browser E2E shard',
-    first: 'Run cockpit browser E2E', rerun: 'Rerun cockpit browser E2E',
-    artifact: 'failed-test-files-cockpit-browser-shard-',
-  },
-].map((kind) => ({ ...kind, pattern: new RegExp(`^${kind.title} (\\d{1,2})/(\\d{1,2})$`) }));
-const MARK = {
-  report: '<!-- cez-flake-report:v1 -->',
-  occurrence: (key) => `<!-- cez-flake-occurrence:v1:${key} -->`,
-  file: (name) => `<!-- cez-flake-file:v1:${name} -->`,
-  shard: (flake) => `<!-- cez-flake-shard:v1:${flake.kind.job}:${flake.shard} -->`,
-};
-const NOTES = {
-  absent: 'No failed-file list from this run attempt is available.',
-  malformed: 'The failed-file list was malformed.',
-  empty: 'The first run\'s failed-file list is empty: its failure named no test file. Read the job log.',
-  tree: 'The merge group\'s tree was too large to check the names against.',
-  dropped: (count) => `${count} ${count === 1 ? 'name' : 'names'} dropped: not a test file in the merge group's tree.`,
-  omitted: (count) => `${count} more names left out.`,
-};
-
-const visible = (message) => Object.assign(new Error(message), { visible: true });
-const gone = () => Object.assign(new Error('Artifact gone'), { code: 'gone' });
-
-function assertValidRepo(owner, repo) {
-  if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo)) throw new Error('Invalid repository');
-}
-
-function eligible(run, owner, repo) {
-  return run?.status === 'completed' && run.name === 'CI' && run.path === '.github/workflows/ci.yml'
-    && run.event === 'merge_group' && run.head_repository?.full_name === `${owner}/${repo}`
-    && /^gh-readonly-queue\//.test(run.head_branch ?? '');
-}
-
-function validateRun(run) {
-  if (!Number.isSafeInteger(run.id) || run.id < 1 || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1
-      || !/^[a-f0-9]{40}$/.test(run.head_sha) || !Number.isFinite(Date.parse(run.created_at))) {
-    throw new Error('Invalid merge-group run metadata');
-  }
-}
-
-function shardOf(job) {
-  for (const kind of SHARD_KINDS) {
-    const match = kind.pattern.exec(job.name ?? '');
-    if (match) return { kind, shard: Number(match[1]), total: Number(match[2]) };
-  }
-  return null;
-}
-
-function findFlakes(jobs) {
-  const flakes = [];
-  for (const job of jobs) {
-    const found = shardOf(job);
-    if (!found || !Number.isSafeInteger(job.id) || job.id < 1) continue;
-    const step = (name) => (job.steps ?? []).find((item) => item.name === name);
-    const first = step(found.kind.first);
-    if (first && first.conclusion !== 'skipped' && step(found.kind.rerun)?.conclusion === 'success') {
-      flakes.push({ ...found, jobId: job.id, ran: [Date.parse(job.started_at), Date.parse(job.completed_at)], names: [], dropped: 0, notes: [] });
-    }
-  }
-  return flakes;
-}
-
-async function requireLabels(github, base) {
-  for (const name of [LABEL, CONFIRM_LABEL]) {
-    try {
-      await github.request('GET /repos/{owner}/{repo}/labels/{name}', { ...base, name });
-    } catch (error) {
-      if (error?.status === 404) throw visible(`The label \`${name}\` is missing. Create it, then rerun this job.`);
-      throw error;
-    }
-  }
-}
-
-async function readCapped(body, limit) {
-  const reader = body.getReader();
-  const chunks = [];
-  let bytes = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > limit) throw Object.assign(new Error('Archive above its limit'), { code: 'malformed' });
-      chunks.push(Buffer.from(value));
-    }
-  } finally {
-    await reader.cancel();
-  }
-  return Buffer.concat(chunks);
-}
-
-// Asks GitHub for the signed URL without forwarding the reporting token to blob storage.
-async function downloadArchive(github, args, fetchImpl) {
-  let response;
-  try {
-    response = await github.request('GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/{archive_format}', { ...args, archive_format: 'zip', request: { redirect: 'manual' } });
-  } catch (error) {
-    if (error?.status === 404 || error?.status === 410) throw gone();
-    throw error;
-  }
-  const location = response.headers?.location;
-  if (!location) throw new Error('No artifact download URL');
-  const url = new URL(location);
-  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid artifact URL');
-  const blob = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
-  if (blob.status === 404 || blob.status === 410) throw gone();
-  if (!blob.ok || !blob.body) throw new Error('Unavailable artifact');
-  return readCapped(blob.body, MAX_ARCHIVE_BYTES);
-}
-
-// Every attempt of a run uploads under the same name with `overwrite: true`, and the artifact API
-// names no attempt. Only an artifact created while the flaked job ran belongs to this attempt.
-async function artifactFor(github, base, run, flake) {
-  const name = `${flake.kind.artifact}${flake.shard}`;
-  const [started, completed] = flake.ran;
-  const artifacts = await github.paginate('GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts', { ...base, run_id: run.id, name, per_page: 100 });
-  return artifacts.filter((item) => item.name === name && !item.expired && item.workflow_run?.id === run.id && Number.isSafeInteger(item.id)
-    && Date.parse(item.created_at) >= started && Date.parse(item.created_at) <= completed)
-    .sort((a, b) => b.id - a.id)[0];
-}
-
-async function readShardNames({ github, base, run, flake, fetchImpl }) {
-  const artifact = await artifactFor(github, base, run, flake);
-  if (!artifact) return flake.notes.push(NOTES.absent);
-  if (artifact.size_in_bytes > MAX_ARCHIVE_BYTES) return flake.notes.push(NOTES.malformed);
-  let text;
-  try {
-    text = readList(await downloadArchive(github, { ...base, artifact_id: artifact.id }, fetchImpl));
-  } catch (error) {
-    if (error.code === 'gone') return flake.notes.push(NOTES.absent);
-    if (error.code === 'malformed') return flake.notes.push(NOTES.malformed);
-    throw error;
-  }
-  const { names, dropped } = parseNames(text);
-  Object.assign(flake, { names, dropped });
-  if (!names.length && !dropped) flake.notes.push(NOTES.empty);
-}
-
-// Keeps the names that are regular files in the merge group's tree.
-async function keepTreeNames({ github, base, run, flakes }) {
-  if (flakes.some((flake) => flake.names.length)) {
-    const { data } = await github.request('GET /repos/{owner}/{repo}/git/trees/{tree_sha}', { ...base, tree_sha: run.head_sha, recursive: '1' });
-    const files = data.truncated ? null : new Set(data.tree
-      .filter((entry) => entry.type === 'blob' && (entry.mode === '100644' || entry.mode === '100755')).map((entry) => entry.path));
-    for (const flake of flakes) {
-      if (!flake.names.length) continue;
-      if (!files) {
-        flake.notes.push(NOTES.tree);
-        flake.names = [];
-        continue;
-      }
-      const kept = flake.names.filter((name) => files.has(name));
-      flake.dropped += flake.names.length - kept.length;
-      flake.names = kept;
-    }
-  }
-  let room = MAX_NAMES;
-  for (const flake of flakes) {
-    if (flake.dropped) flake.notes.push(NOTES.dropped(flake.dropped));
-    if (flake.names.length > room) flake.notes.push(NOTES.omitted(flake.names.length - room));
-    flake.names = flake.names.slice(0, room);
-    room -= flake.names.length;
-  }
-}
+const {
+  LABEL, CONFIRM_LABEL, BOT, SHARD_KINDS, MARK, assertValidRepo, eligible, validateRun, queuedPr, findShards, requireLabels,
+  readShardNames, keepTreeNames, listReports, ours,
+} = require('./queue-flake-reader.cjs');
+const { escalateRemovals } = require('./queue-flake-removals.cjs');
 
 function details(base, run, flakes, names) {
   const repoUrl = `https://github.com/${base.owner}/${base.repo}`;
-  const pr = /^gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]{40}$/.exec(run.head_branch)?.[1];
+  const pr = queuedPr(run);
   const rows = flakes.map((flake) => {
     const listed = flake.names.filter((name) => names.has(name));
     const cell = [listed.length ? listed.map((name) => `\`${name}\``).join('<br>') : 'No names.', ...flake.notes].join(' ');
@@ -206,9 +31,6 @@ function details(base, run, flakes, names) {
     ...rows,
   ];
 }
-
-const listReports = (github, base, query) => github.paginate('GET /repos/{owner}/{repo}/issues', { ...base, labels: LABEL, creator: BOT, per_page: 100, ...query });
-const ours = (item) => item.user?.login === BOT && !item.pull_request && (item.body ?? '').includes(MARK.report);
 
 const FILE_MARK = /<!-- cez-flake-file:v1:(\S+) -->/g;
 const markedFiles = (text) => [...text.matchAll(FILE_MARK)].map((match) => match[1]);
@@ -248,7 +70,7 @@ async function fileReport({ github, base, run, key, flakes, left }) {
     'A merge-queue shard failed its first test run and passed its whole-shard rerun, so the queue entry passed. A test that passes only on a rerun is flaky. See `docs/sdlc/ci.md` § Flake reports from the merge queue.', '',
     ...details(base, run, flakes, left), '',
     '### What to do', '',
-    `This report starts no task. If the flake is real, add the \`${CONFIRM_LABEL}\` label: a Squawk automation then starts a task to fix or quarantine the test. A later merge group that flakes on a file this report names adds a comment here. Close the issue when the test is fixed or quarantined.`,
+    `This report starts no task. If the flake is real, add the \`${CONFIRM_LABEL}\` label: a Squawk automation then starts a task to fix or quarantine the test. The reporter also adds \`${CONFIRM_LABEL}\` when one test file removes 2 distinct pull requests from the merge queue within 24 hours. A later merge group that flakes on a file this report names adds a comment here. Close the issue when the test is fixed or quarantined.`,
   ].join('\n');
   await github.request('POST /repos/{owner}/{repo}/issues', { ...base, title, body, labels: [LABEL] });
   return 1;
@@ -279,24 +101,41 @@ async function writeReports({ github, base, run, flakes }) {
   return reported;
 }
 
-// The workflow's concurrency group is the issue-write lock for these markers.
-async function reportQueueFlakes({ github, owner, repo, event, log = () => {}, fetchImpl = fetch }) {
-  assertValidRepo(owner, repo);
-  const run = event.workflow_run;
-  if (event.action !== 'completed' || !eligible(run, owner, repo)) return { flakes: 0, reported: 0 };
-  validateRun(run);
-  const base = { owner, repo };
-  const jobs = await github.paginate('GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs', { ...base, run_id: run.id, attempt_number: run.run_attempt, per_page: 100 });
-  const flakes = findFlakes(jobs);
-  if (!flakes.length) {
-    log(`Run ${run.id} attempt ${run.run_attempt}: no shard passed only on its rerun.`);
-    return { flakes: 0, reported: 0 };
-  }
-  await requireLabels(github, base);
+const once = (task) => {
+  let pending;
+  return () => (pending ??= task());
+};
+
+async function reportFlakes({ github, base, run, flakes, fetchImpl, log, labels }) {
+  if (!flakes.length) return 0;
+  await labels();
   for (const flake of flakes) await readShardNames({ github, base, run, flake, fetchImpl });
   await keepTreeNames({ github, base, run, flakes });
   for (const flake of flakes) log(`${flake.kind.title} ${flake.shard}/${flake.total} passed only on its rerun: ${flake.names.length} test file(s) named.`);
-  return { flakes: flakes.length, reported: await writeReports({ github, base, run, flakes }) };
+  return writeReports({ github, base, run, flakes });
+}
+
+// The workflow's concurrency group is the issue-write lock for these markers. Flakes first,
+// then the shards whose rerun failed too, which the queue removes (queue-flake-removals.cjs).
+async function reportQueueFlakes({ github, owner, repo, event, log = () => {}, fetchImpl = fetch }) {
+  assertValidRepo(owner, repo);
+  const run = event.workflow_run;
+  const none = { flakes: 0, reported: 0, removals: 0, escalated: 0 };
+  if (event.action !== 'completed' || !eligible(run, owner, repo)) return none;
+  validateRun(run);
+  const base = { owner, repo };
+  const jobs = await github.paginate('GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs', { ...base, run_id: run.id, attempt_number: run.run_attempt, per_page: 100 });
+  const flakes = findShards(jobs, 'success');
+  const removals = findShards(jobs, 'failure');
+  if (!flakes.length && !removals.length) {
+    log(`Run ${run.id} attempt ${run.run_attempt}: no shard passed only on its rerun or was removed.`);
+    return none;
+  }
+  const labels = once(() => requireLabels(github, base));
+  const common = { github, base, run, fetchImpl, log, labels };
+  const reported = await reportFlakes({ ...common, flakes });
+  const escalated = await escalateRemovals({ ...common, shards: removals });
+  return { flakes: flakes.length, reported, removals: removals.length, escalated };
 }
 
 module.exports = { reportQueueFlakes, MARK, SHARD_KINDS, LABEL, CONFIRM_LABEL };

@@ -162,7 +162,10 @@ These reports stay outside this repair path:
   it. That automation accepts only a failed `main` push run.
 - A report starts no task. A maintainer reads it and, when the flake is real, adds
   `flaky-test`. A queued PR can make the shard list any existing test file, so the
-  label is the confirmation.
+  label is the confirmation. The reporter adds it too, when one test file removes 2
+  distinct PRs from the merge queue within 24 hours
+  ([CI](ci.md#flake-reports-from-the-merge-queue), Repeat removals). The label starts a
+  task only through the automation "Flaky test — fix or quarantine" when it is enabled.
 - A separate Squawk automation starts one task for each issue that gets `flaky-test`:
   a GitHub poll on `issue.labeled` with `changedLabels: ["flaky-test"]`,
   `allLabels: ["flake-report", "flaky-test"]` and `requireCurrentLabels: true`. Its task

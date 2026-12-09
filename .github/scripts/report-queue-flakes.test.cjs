@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { reportQueueFlakes, MARK } = require('./report-queue-flakes.cjs');
-const { harness, vitestJob, browserJob, listArchive, SHA } = require('./fixtures/queue-flake-harness.cjs');
+const { harness, vitestJob, browserJob, listArchive, earlierRun, SHA } = require('./fixtures/queue-flake-harness.cjs');
 
 const MANAGER = 'packages/cezar/src/runs/manager.test.ts';
 const BOARD = 'packages/web/src/board.test.tsx';
@@ -14,7 +14,7 @@ const KEY = 'hearsay-tools/squawk:501:1';
 
 test('a shard that passed only on its rerun files one flake-report issue that names its files', async () => {
   const h = harness();
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1, removals: 0, escalated: 0 });
   assert.equal(h.state.issues.length, 1);
   const [issue] = h.state.issues;
   assert.deepEqual(issue.labels, ['flake-report'], 'no main-ci-failure label: the repair automation never takes it');
@@ -36,12 +36,12 @@ test('one merge group with several flaked shards files one issue that names ever
       'failed-test-files-vitest-shard-4': listArchive(['packages/web/src/never.test.ts']),
     },
   });
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 2, reported: 1 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 2, reported: 1, removals: 1, escalated: 0 });
   const [issue] = h.state.issues;
   assert.equal(issue.title, 'Flaky test in the merge queue: manager.test.ts and 2 more');
   for (const name of [MANAGER, BOARD, SPEC]) assert.ok(issue.body.includes(MARK.file(name)), name);
   assert.ok(issue.body.includes('Cockpit browser E2E shard 3/8'));
-  assert.ok(!issue.body.includes('never.test.ts'), 'a shard that failed its rerun too is a failure, not a flake');
+  assert.ok(!issue.body.includes('never.test.ts'), 'a shard that failed its rerun too is a removal, not a flake');
 });
 
 test('the eighth shard of each suite reports, and a run from before eight shards still reports', async () => {
@@ -53,7 +53,7 @@ test('the eighth shard of each suite reports, and a run from before eight shards
       'failed-test-files-vitest-shard-3': listArchive([BOARD]),
     },
   });
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 3, reported: 1 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 3, reported: 1, removals: 0, escalated: 0 });
   const [issue] = h.state.issues;
   for (const name of [MANAGER, SPEC, BOARD]) assert.ok(issue.body.includes(MARK.file(name)), name);
   for (const shard of ['Vitest shard 8/8', 'Cockpit browser E2E shard 8/8', 'Vitest shard 3/4']) assert.ok(issue.body.includes(shard), shard);
@@ -63,7 +63,7 @@ test('a later merge group that flakes on a reported file comments on that issue'
   const h = harness();
   await reportQueueFlakes(h.options());
   h.state.run.id = 502;
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1, removals: 0, escalated: 0 });
   assert.equal(h.state.issues.length, 1);
   assert.equal(h.state.comments.length, 1);
   assert.equal(h.state.comments[0].issue_number, 1);
@@ -76,7 +76,7 @@ test('a repeat with a reported and a new file comments for one and files the oth
   await reportQueueFlakes(h.options());
   h.state.run.id = 502;
   h.state.artifacts['failed-test-files-vitest-shard-2'] = listArchive([MANAGER, BOARD]);
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 2 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 2, removals: 0, escalated: 0 });
   assert.equal(h.state.comments.length, 1);
   assert.ok(!h.state.comments[0].body.includes(BOARD));
   assert.equal(h.state.issues.length, 2);
@@ -99,12 +99,12 @@ test('a retry of the same run attempt writes nothing twice, after a lost create 
   h.state.loseCreate = true;
   await assert.rejects(reportQueueFlakes(h.options()));
   assert.equal(h.state.issues.length, 1);
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0, removals: 0, escalated: 0 });
   await reportQueueFlakes(h.options());
   h.state.run.id = 502;
   await reportQueueFlakes(h.options());
   h.state.run.id = 502;
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0, removals: 0, escalated: 0 });
   assert.equal(h.state.issues.length, 1);
   assert.equal(h.state.comments.length, 1);
 });
@@ -138,7 +138,7 @@ test('a replay after the commented report closed writes nothing again', async ()
   h.state.run.id = 502;
   await reportQueueFlakes(h.options());
   h.state.issues[0].state = 'closed';
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0, removals: 0, escalated: 0 });
   assert.equal(h.state.issues.length, 1);
   assert.equal(h.state.comments.length, 1);
 });
@@ -149,7 +149,7 @@ test('a replay that lost the artifact after its attempt commented files no namel
   h.state.run.id = 502;
   await reportQueueFlakes(h.options());
   delete h.state.artifacts['failed-test-files-vitest-shard-2'];
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0, removals: 0, escalated: 0 });
   assert.equal(h.state.issues.length, 1);
   assert.equal(h.state.comments.length, 1);
 });
@@ -163,7 +163,7 @@ test('a replay after a comment landed and the new report failed files only the r
   await assert.rejects(reportQueueFlakes(h.options()));
   assert.equal(h.state.comments.length, 1);
   h.state.failCreate = false;
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1, removals: 0, escalated: 0 });
   assert.equal(h.state.comments.length, 1);
   assert.equal(h.state.issues.length, 2);
   assert.ok(h.state.issues[1].body.includes(MARK.file(BOARD)) && !h.state.issues[1].body.includes(MARK.file(MANAGER)));
@@ -189,7 +189,7 @@ test('without usable names the report is filed without names and says why', asyn
   ];
   for (const [label, artifacts, note] of cases) {
     const h = harness({ artifacts });
-    assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1 }, label);
+    assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1, removals: 0, escalated: 0 }, label);
     const [issue] = h.state.issues;
     assert.equal(issue.title, 'Flaky merge-queue shard without test names: Vitest shard 2/8', label);
     assert.match(issue.body, note, label);
@@ -226,10 +226,10 @@ test('with a label missing the job fails visibly before it writes anything', asy
   }
 });
 
-test('a merge group without a flake reads no label, artifact or issue and writes nothing', async () => {
-  for (const jobs of [[vitestJob(1, 'skipped'), browserJob(1, 'skipped')], [vitestJob(2, 'failure')], []]) {
+test('a merge group without a flake or a removal reads no label, artifact or issue and writes nothing', async () => {
+  for (const jobs of [[vitestJob(1, 'skipped'), browserJob(1, 'skipped')], []]) {
     const h = harness({ jobs });
-    assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 0, reported: 0 });
+    assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 0, reported: 0, removals: 0, escalated: 0 });
     assert.deepEqual(h.calls.map(([route]) => route), ['GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs']);
   }
 });
@@ -242,7 +242,7 @@ test('only a completed merge-group CI run of this repository is read', async () 
   for (const patch of patches) {
     const h = harness();
     Object.assign(h.state.run, patch);
-    assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 0, reported: 0 }, JSON.stringify(patch));
+    assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 0, reported: 0, removals: 0, escalated: 0 }, JSON.stringify(patch));
     assert.equal(h.calls.length, 0, JSON.stringify(patch));
   }
   const h = harness();
@@ -255,5 +255,200 @@ test('a job name or a step name outside the CI shards is not read as a flake', a
   const renamed = vitestJob(3);
   renamed.steps[3].name = 'Rerun something else';
   const h = harness({ jobs: [forged, renamed] });
-  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 0, reported: 0 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 0, reported: 0, removals: 0, escalated: 0 });
+});
+
+// A test file whose shard fails its rerun removes the queue entry. At 2 distinct pull requests
+// within 24 hours the reporter makes sure a report names the file and has `flaky-test`.
+const BOT_USER = { login: 'github-actions[bot]', type: 'Bot' };
+const ROUTES = {
+  label: 'POST /repos/{owner}/{repo}/issues/{issue_number}/labels',
+  comment: 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments',
+  issue: 'POST /repos/{owner}/{repo}/issues',
+  labelRead: 'GET /repos/{owner}/{repo}/labels/{name}',
+};
+const SUMMARY = { flakes: 0, reported: 0, removals: 1 };
+
+function removalHarness(...earlier) {
+  const h = harness({ jobs: [vitestJob(2, 'failure')] });
+  h.state.history.push(...earlier);
+  return h;
+}
+const reportFor = (...files) => ({
+  number: 1, state: 'open', user: BOT_USER, labels: ['flake-report'], updated_at: '2026-11-12T01:30:00Z',
+  body: [MARK.report, ...files.map(MARK.file)].join('\n'),
+});
+const routesOf = (h) => h.writes().map(([route]) => route);
+const labelWrites = (h) => routesOf(h).filter((route) => route === ROUTES.label).length;
+
+test('a removal with no earlier removal in 24 hours writes nothing and reads no label', async () => {
+  const h = removalHarness();
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(h.writes().length, 0);
+  assert.ok(!h.calls.some(([route]) => route === ROUTES.labelRead));
+  const lookback = h.calls.filter(([route]) => route.endsWith('/workflows/ci.yml/runs'));
+  assert.equal(lookback.length, 1);
+  assert.equal(lookback[0][1].created, '>=2026-11-11T01:00:00.000Z');
+  assert.ok(h.messages.some((message) => message.includes(MANAGER) && message.includes('1 distinct')));
+});
+
+test('the same pull request removed twice within 24 hours counts once', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3300 }));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(h.writes().length, 0);
+});
+
+test('a removal older than 24 hours, or on another file, or of a run that is not ours, counts for nothing', async () => {
+  const foreign = earlierRun({ id: 482, pr: 3298 });
+  foreign.run.head_repository = { full_name: 'attacker/squawk' };
+  const h = removalHarness(
+    earlierRun({ id: 480, pr: 3299, hours: 25 }), earlierRun({ id: 481, pr: 3297, names: [BOARD] }), foreign,
+    { ...earlierRun({ id: 483, pr: 3296 }), run: { ...earlierRun({ id: 483, pr: 3296 }).run, run_attempt: 0 } },
+  );
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(h.writes().length, 0);
+});
+
+test('2 distinct pull requests within 24 hours add the label, then comment on the open report that names the file', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }));
+  h.state.issues.push(reportFor(MANAGER));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 });
+  assert.deepEqual(routesOf(h), [ROUTES.label, ROUTES.comment]);
+  assert.equal(h.state.issues.length, 1);
+  assert.deepEqual(h.state.issues[0].labels, ['flake-report', 'flaky-test']);
+  const [comment] = h.state.comments;
+  for (const text of [MARK.occurrence(KEY), MARK.escalated, MARK.file(MANAGER), MARK.removal(3300), MARK.removal(3299),
+    'hearsay-tools/squawk#3300', 'hearsay-tools/squawk#3299', '/actions/runs/480/attempts/1', '/actions/runs/501/attempts/1',
+    'within 24 hours', 'The reporter added the `flaky-test` label', 'removes the label']) {
+    assert.ok(comment.body.includes(text), text);
+  }
+});
+
+test('2 distinct pull requests with no open report file one report, add the label with a separate call, then comment', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 });
+  assert.deepEqual(routesOf(h), [ROUTES.issue, ROUTES.label, ROUTES.comment]);
+  const [issue] = h.state.issues;
+  assert.equal(issue.title, 'Test removed 2 PRs from the merge queue: manager.test.ts');
+  assert.deepEqual(h.writes()[0][1].labels, ['flake-report']);
+  assert.deepEqual(h.writes()[1][1].labels, ['flaky-test']);
+  assert.deepEqual(issue.labels, ['flake-report', 'flaky-test']);
+  for (const text of [MARK.report, MARK.occurrence(KEY), MARK.file(MANAGER), 'docs/sdlc/ci.md']) assert.ok(issue.body.includes(text), text);
+  assert.ok(!issue.body.includes(MARK.escalated));
+  assert.ok(h.state.comments[0].body.includes(MARK.escalated));
+});
+
+test('files that escalate together without a report share one new report', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299, names: [MANAGER, BOARD] }));
+  h.state.artifacts['failed-test-files-vitest-shard-2'] = listArchive([MANAGER, BOARD]);
+  await reportQueueFlakes(h.options());
+  assert.equal(h.state.issues.length, 1);
+  assert.equal(h.state.issues[0].title, 'Test removed 2 PRs from the merge queue: manager.test.ts and 1 more');
+  assert.equal(h.state.comments.length, 1);
+});
+
+test('a replay of the same attempt writes nothing twice, after a lost label response too', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }));
+  h.state.issues.push(reportFor(MANAGER));
+  h.state.loseLabel = true;
+  await assert.rejects(reportQueueFlakes(h.options()));
+  assert.equal(h.state.comments.length, 0);
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 });
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(labelWrites(h), 1);
+  assert.equal(h.state.comments.length, 1);
+  assert.ok(h.state.comments[0].body.includes(MARK.escalated));
+});
+
+test('a replay after the label landed and the comment failed adds the comment only', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }));
+  h.state.issues.push(reportFor(MANAGER));
+  h.state.failComment = true;
+  await assert.rejects(reportQueueFlakes(h.options()));
+  h.state.failComment = false;
+  await reportQueueFlakes(h.options());
+  await reportQueueFlakes(h.options());
+  assert.equal(labelWrites(h), 1);
+  assert.equal(h.state.comments.length, 1);
+});
+
+test('a replay after the report was created and the later steps failed completes them on that report', async () => {
+  for (const failure of ['failLabel', 'failComment', 'loseCreate']) {
+    const h = removalHarness(earlierRun({ id: 480, pr: 3299 }));
+    h.state[failure] = true;
+    await assert.rejects(reportQueueFlakes(h.options()), failure);
+    if (failure === 'loseCreate') h.state.loseCreate = false;
+    h.state[failure] = false;
+    assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 }, failure);
+    assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 }, failure);
+    assert.equal(h.state.issues.length, 1, failure);
+    assert.deepEqual(h.state.issues[0].labels, ['flake-report', 'flaky-test'], failure);
+    assert.equal(labelWrites(h), failure === 'failLabel' ? 2 : 1, failure); // the failed call counts
+    assert.equal(h.state.comments.length, 1, failure);
+    assert.equal(routesOf(h).filter((route) => route === ROUTES.issue).length, 1, failure);
+  }
+});
+
+test('a report that was escalated before, and lost its label since, gets one removal comment and no label', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }));
+  h.state.issues.push(reportFor(MANAGER));
+  await reportQueueFlakes(h.options());
+  h.state.issues[0].labels = ['flake-report'];
+  h.state.run.id = 502;
+  h.state.run.head_branch = `gh-readonly-queue/main/pr-3301-${'b'.repeat(40)}`;
+  h.state.history = [earlierRun({ id: 480, pr: 3299 }), earlierRun({ id: 501, pr: 3300, hours: 1 })];
+  const before = labelWrites(h);
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 });
+  assert.equal(labelWrites(h), before);
+  assert.deepEqual(h.state.issues[0].labels, ['flake-report']);
+  assert.equal(h.state.comments.length, 2);
+  const body = h.state.comments[1].body;
+  assert.ok(body.includes(MARK.occurrence('hearsay-tools/squawk:502:1')) && body.includes(MARK.removal(3301)) && !body.includes(MARK.escalated));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(h.state.comments.length, 2);
+});
+
+test('a report a person labelled flaky-test gets the escalation comment and no second label', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }));
+  h.state.issues.push({ ...reportFor(MANAGER), labels: ['flake-report', 'flaky-test'] });
+  await reportQueueFlakes(h.options());
+  assert.equal(labelWrites(h), 0);
+  assert.ok(h.state.comments[0].body.includes(MARK.escalated));
+});
+
+test('an earlier run whose artifact expired or is malformed is not counted', async () => {
+  const expired = earlierRun({ id: 480, pr: 3299 });
+  expired.expired = true;
+  const malformed = earlierRun({ id: 481, pr: 3298 });
+  malformed.artifacts['failed-test-files-vitest-shard-2'] = Buffer.from('not a zip');
+  for (const entry of [expired, malformed]) {
+    const h = removalHarness(entry);
+    assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+    assert.equal(h.writes().length, 0);
+    assert.ok(h.messages.some((message) => message.includes('not counted')));
+  }
+});
+
+test('with a label missing an escalation fails visibly before it writes anything', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }));
+  h.state.labels = ['flake-report'];
+  await assert.rejects(reportQueueFlakes(h.options()), (error) => error.visible === true && error.message.includes('`flaky-test`'));
+  assert.equal(h.writes().length, 0);
+});
+
+test('a shard that passed on its rerun in the same run as a removal still files its flake report', async () => {
+  const h = harness({
+    jobs: [vitestJob(2), vitestJob(3, 'failure')],
+    artifacts: { 'failed-test-files-vitest-shard-2': listArchive([MANAGER]), 'failed-test-files-vitest-shard-3': listArchive([BOARD]) },
+  });
+  h.state.history.push(earlierRun({ id: 480, pr: 3299, names: [BOARD] }));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1, removals: 1, escalated: 1 });
+  assert.equal(h.state.issues.length, 2);
+  assert.equal(h.state.issues[0].title, 'Flaky test in the merge queue: manager.test.ts');
+  assert.deepEqual(h.state.issues[0].labels, ['flake-report']);
+  assert.equal(h.state.issues[1].title, 'Test removed 2 PRs from the merge queue: board.test.tsx');
+  assert.deepEqual(h.state.issues[1].labels, ['flake-report', 'flaky-test']);
+  assert.equal(h.state.comments.length, 1);
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0, removals: 1, escalated: 0 });
+  assert.equal(h.state.issues.length, 2);
 });

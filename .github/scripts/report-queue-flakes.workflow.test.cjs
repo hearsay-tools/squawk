@@ -18,7 +18,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const workflow = () => yaml.parse(read('.github/workflows/report-queue-flakes.yml'));
 const ci = () => yaml.parse(read('.github/workflows/ci.yml'));
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
-const REPORTER = ['.github/scripts/report-queue-flakes.cjs', '.github/scripts/queue-flake-artifact.cjs'];
+const REPORTER = ['.github/scripts/report-queue-flakes.cjs', '.github/scripts/queue-flake-reader.cjs', '.github/scripts/queue-flake-removals.cjs', '.github/scripts/queue-flake-artifact.cjs'];
 
 test('the job starts only after a merge-group CI run, with a narrow token and one write lock', () => {
   const w = workflow();
@@ -43,7 +43,7 @@ test('the job has no checkout of the queued commit and runs none of its code', (
   for (const file of REPORTER) {
     const source = read(file);
     const required = [...source.matchAll(/require\('([^']+)'\)/g)].map((match) => match[1]);
-    assert.ok(required.every((name) => ['node:path', 'node:zlib', './queue-flake-artifact.cjs'].includes(name)), `${file}: ${required}`);
+    assert.ok(required.every((name) => ['node:path', 'node:zlib', './queue-flake-artifact.cjs', './queue-flake-reader.cjs', './queue-flake-removals.cjs'].includes(name)), `${file}: ${required}`);
     assert.doesNotMatch(source, /child_process|\beval\(|new Function|node:vm|writeFile|mkdtemp/, file);
   }
 });
@@ -91,7 +91,7 @@ test('the entry point reports success, a missing label by name, and API errors w
   const ok = harness();
   const done = await execute(ok);
   assert.deepEqual(done.errors, []);
-  assert.match(done.summary, /1 flaked shard\(s\), 1 new write\(s\)/);
+  assert.match(done.summary, /1 flaked shard\(s\), 1 new write\(s\), 0 removed shard\(s\), 0 escalation\(s\)/);
   const unlabelled = harness();
   unlabelled.state.labels = ['flaky-test'];
   const missing = await execute(unlabelled);
