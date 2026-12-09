@@ -238,14 +238,16 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
       }
 
       /** Why HEAD blocks the removal, or undefined. An explicit destroy removes a worktree whose HEAD
-       *  is on another local branch: that branch keeps its commits and is never deleted
-       *  (hearsay-tools/squawk#5192). A detached HEAD still refuses. */
+       *  is on another existing local branch: that branch keeps its commits and is never deleted
+       *  (hearsay-tools/squawk#5192). A detached HEAD or a branch that does not exist still refuses. */
       async function headRefusal(): Promise<string | undefined> {
         if (options.allowHeadOffTaskBranch) return undefined;
         if (options.landedContent) {
           const head = await mutationGit(workspace.path, ['symbolic-ref', '-q', 'HEAD']);
           const ref = head.stdout.trim();
-          if (head.ok && ref.startsWith('refs/heads/') && ref !== `refs/heads/${workspace.branch}`) return undefined;
+          // Only a branch that exists keeps anything: an unborn or deleted one still refuses.
+          if (head.ok && ref.startsWith('refs/heads/') && ref !== `refs/heads/${workspace.branch}` &&
+              (await mutationGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).ok) return undefined;
         }
         return headLeftTaskBranch(workspace.path, workspace.branch);
       }

@@ -236,6 +236,16 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     expect(git(root, 'rev-parse', `${workspace.branch}-docs`)).toBe(docs);
   });
 
+  it('still refuses a worktree whose HEAD names a local branch that does not exist', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    git(workspace.path, 'symbolic-ref', 'HEAD', 'refs/heads/elsewhere');
+    expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'] });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
   it('still refuses a worktree whose HEAD is detached off its task branch', async () => {
     const { root, first, workspace } = await workerWithCommits();
     const path = await integration(root, 'integration', first);
