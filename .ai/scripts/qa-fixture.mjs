@@ -297,15 +297,15 @@ export async function up({
   const stop = (group) => stopGroup(group, { graceMs: stopGraceMs, readStart });
   // `hsq serve` on `repo` with its watcher, started at once: an up that dies, from Ctrl-C or
   // SIGKILL, runs none of its cleanup. The watcher leaves the server alone while up's process
-  // runs; after that it stops any server no descriptor names. `stop` ends the watcher first, so it
-  // cannot clean up at the same time.
+  // runs; after that it stops any server no descriptor names. `stop` ends the server first: the
+  // watcher decides nothing while up runs, so the server is never left without a watcher.
   const serve = async (repo, childEnv, logName) => {
     const logPath = join(root, logName);
     const started = { server: await detach([join(root, 'build/cezar/dist/index.js'), 'serve', '--repo', repo, '--port', '0', '--no-open'],
       { cwd: repo, env: childEnv, logPath, readIdentity }) };
     const stopBoth = async () => {
-      if (started.watcher) await stop(started.watcher);
       await stop(started.server);
+      if (started.watcher) await stop(started.watcher);
     };
     try {
       started.watcher = await detach([import.meta.filename, 'watch', repoRoot, root, String(started.server.pid), started.server.start, String(watchIntervalMs), String(starter.pid), starter.start],
@@ -339,9 +339,9 @@ export async function up({
       'QA_FIXTURE_STOP=node .ai/scripts/qa-fixture.mjs down',
     ].join('\n') + '\n');
   } catch (error) {
-    // The watcher first, so it cannot clean up at the same time.
-    if (watcher) await stop(watcher);
+    // The server first: while up runs its watcher decides nothing, and it stops second.
     if (server) await stop(server);
+    if (watcher) await stop(watcher);
     printLogTail(stderr, root);
     removeRoot(root);
     rmSync(join(repoRoot, DESCRIPTOR), { force: true });
