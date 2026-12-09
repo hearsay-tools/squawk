@@ -67,6 +67,30 @@
     ]
   },
   "inputs": {
+    "packages/cezar/src/contract-owner-imports.test.ts": [
+      "packages/{cezar,contract}/src/**/*.{ts,tsx}"
+    ],
+    "packages/cezar/src/core/ci-tools-definitions-validation.test.ts": [
+      "packages/cezar/src/**/*.test.ts"
+    ],
+    "packages/cezar/src/core/conversation-answer-delivery-registration.test.ts": [
+      "packages/cezar/src/core/conversation-answer-delivery-*.test.ts"
+    ],
+    "packages/cezar/src/workflows/resume-diagnostics-registration-parity.test.ts": [
+      "packages/cezar/src/workflows/resume-diagnostics-*.test.ts"
+    ],
+    "packages/cezar/src/{git-worktree-release,runs/emitter-guard,runs/lifecycle-assertion-guard,runs/ports-guard}.test.ts": [
+      "packages/cezar/src/**/*.ts"
+    ],
+    "packages/cezar/src/process-entry-boots.testkit.test.ts": [
+      "packages/*/package.json",
+      "packages/cezar/src/**/*.{ts,tsx,mjs,js}",
+      "packages/cezar/test/e2e/support/*.{ts,mjs,js}",
+      "packages/*/scripts/*.{ts,mjs,js}",
+      "scripts/*.{ts,mjs,js}",
+      ".ai/scripts/**/*.{ts,mjs,js}",
+      "packages/web/e2e/*-server.{ts,mjs,js}"
+    ],
     "packages/cezar/src/cli-references.test.ts": [
       "AGENTS.md",
       "README.md",
@@ -210,7 +234,9 @@
       "packages/api-client/src/contract/**/*.ts"
     ],
     "packages/web/src/test/e2e-wait-discipline.test.ts": [
-      "packages/web/src/test/e2e-wait-discipline.baseline.json"
+      "packages/web/src/test/e2e-wait-discipline.baseline.json",
+      "packages/web/e2e/**/*.ts",
+      "packages/cezar/test/e2e/**/*.ts"
     ],
     "packages/web/src/design-guardian.test.ts": [
       "packages/web/src/styles/index.css",
@@ -260,7 +286,8 @@
       "AGENT_PROTOCOL.md",
       ".ai/specs/2026-09-04-harness-parity-matrix.md",
       "packages/cezar/src/core/harness-parity-*.rows.testkit.ts",
-      "packages/cezar/src/core/harness-autosave-settlement*.test.ts"
+      "packages/cezar/src/core/harness-autosave-settlement*.test.ts",
+      "packages/cezar/src/runners/*/harness-*-parity.test.ts"
     ],
     "packages/cezar/src/lint/home-boundary.test.ts": [
       ".github/scripts/baseline-growth.cjs"

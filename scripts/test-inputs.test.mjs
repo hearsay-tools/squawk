@@ -288,6 +288,32 @@ test('the lister tripwire flags repo-rooted listings and copies with no covering
   ]);
 });
 
+test('the lister tripwire follows path.join, glob cwd, imports, helper parameters and their defaults', t => {
+  const root = fixture(t, {
+    'squeal.config.json': JSON.stringify({ inputs: { 'packages/cezar/src/declared-helper.test.ts': ['packages/cezar/src/runs/*.ts'] } }),
+    'packages/cezar/src/runs/a.ts': '', 'packages/web/e2e/a.e2e.ts': '',
+    'packages/cezar/src/path-join.test.ts': "const ROOT = fileURLToPath(new URL('../../..', import.meta.url));\nreaddirSync(path.resolve(ROOT, 'packages/cezar/src/runs'));\n",
+    'packages/cezar/src/glob-cwd.test.ts': "const sources = globSync('**/*.ts', { cwd: new URL('./runs', import.meta.url) });\n",
+    'packages/cezar/src/shadow.test.ts': "const repoRoot = mkdtempSync(join(tmpdir(), 'x-'));\nreaddirSync(repoRoot);\nreaddirSync(REPO_ROOT);\n",
+    'packages/web/src/test/scan.ts': "export const e2eDir = resolve(import.meta.dirname, '../../e2e')\nexport function scanSuite(\n  dir = e2eDir,\n) {\n  return readdirSync(dir)\n}\n",
+    'packages/web/src/test/imported.test.ts': "import { e2eDir, scanSuite } from './scan.ts'\nreaddirSync(e2eDir)\nscanSuite()\nscanSuite(mkdtempSync(join(tmpdir(), 'y-')))\n",
+    'packages/cezar/src/sources.testkit.ts': "export function sourceFiles(dir: string): string[] {\n  return readdirSync(dir).flatMap(entry => sourceFiles(join(dir, entry)));\n}\n",
+    'packages/cezar/src/declared-helper.test.ts': "import { sourceFiles } from './sources.testkit.ts';\nconst files = [...sourceFiles(join(import.meta.dirname, 'runs'))];\n",
+    'packages/cezar/src/bare-helper.test.ts': "import { sourceFiles } from './sources.testkit.ts';\nconst files = [...sourceFiles(join(import.meta.dirname, 'runs'))];\nobject.sourceFiles(join(import.meta.dirname, 'runs'));\n",
+    'packages/cezar/src/comment-only.test.ts': "// scan.ts lists packages/web/src/test/scan.ts and /scan.\n",
+  });
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '.'], { cwd: root });
+  assert.deepEqual(undeclaredListers(root), [
+    'packages/cezar/src/bare-helper.test.ts:2 lists packages/cezar/src/runs',
+    'packages/cezar/src/glob-cwd.test.ts:1 lists packages/cezar/src/runs',
+    'packages/cezar/src/path-join.test.ts:2 lists packages/cezar/src/runs',
+    'packages/cezar/src/shadow.test.ts:3 lists .',
+    'packages/web/src/test/imported.test.ts:2 lists packages/web/e2e',
+    'packages/web/src/test/imported.test.ts:3 lists packages/web/e2e',
+  ]);
+});
+
 test('the tripwire finds the declared reader of .github/scripts/baseline-growth.cjs', () => {
   const source = readFileSync(join(repoRoot, 'packages/cezar/src/lint/home-boundary.test.ts'), 'utf8');
   assert.ok([...source.matchAll(TOKEN)].some(([, raw]) => raw.endsWith('.github/scripts/baseline-growth.cjs')));
