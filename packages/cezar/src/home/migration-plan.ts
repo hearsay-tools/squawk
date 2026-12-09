@@ -62,8 +62,13 @@ export function planLegacyMigration(legacy: Home, target: Home): MigrationPlan {
     notMoved,
     managedInstall: existsSync(legacy.versions),
     backup: join(target.backups, `legacy-cezar-home-${new Date().toISOString().replaceAll(':', '-')}.tar.gz`),
-    empty: !registryFiles(legacy).some(path => existsSync(path)) && !existsSync(legacy.backups)
-      && !existsSync(join(legacy.remoteSettings, 'backups')) && !existsSync(join(legacy.mcpTokens, 'backups')) && !existsSync(join(legacy.serverInstances, 'backups')) };
+    empty: legacyHomeEmpty(legacy) };
+}
+
+/** Whether a legacy home holds nothing to migrate: no registry file and no backup. Reads only. */
+export function legacyHomeEmpty(legacy: Home): boolean {
+  return !registryFiles(legacy).some(path => existsSync(path)) && !existsSync(legacy.backups)
+    && !existsSync(join(legacy.remoteSettings, 'backups')) && !existsSync(join(legacy.mcpTokens, 'backups')) && !existsSync(join(legacy.serverInstances, 'backups'));
 }
 
 export function migrationRecordFor(plan: MigrationPlan): MigrationRecord {

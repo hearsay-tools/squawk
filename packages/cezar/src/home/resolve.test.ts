@@ -84,13 +84,25 @@ describe('legacy Home layout (the migration source)', () => {
     expect(read).toEqual(HOME_LOCATING_ENV);
   });
 
-  it.each([undefined, '', 'relative/home', '  ', "/srv/operator's home"])(
+  it.each(['relative/home', '  ', "/srv/operator's home"])(
     'keeps env-object root semantics for CEZ_HOME=%s', CEZ_HOME => {
       const env = { CEZ_HOME, HOME: '/ignored', HSQ_HOME: '/ignored', XDG_CACHE_HOME: '/ignored' };
-      const root = CEZ_HOME || '/home/operator/.cezar';
+      const root = CEZ_HOME;
       expect(resolveHome({ purpose: 'cli', env, layout: 'legacy' }).root.replaceAll('\\', '/')).toBe(root); // test-home-read: pure resolution; result only compared or used by read-only helpers
       expect(resolveHome({ purpose: 'cli', env, layout: 'legacy' }).cache.replaceAll('\\', '/')).toBe('/home/operator/.cache/cez'); // test-home-read: pure resolution; result only compared or used by read-only helpers
     });
+
+  it.each([undefined, ''])('uses the default ~/.cezar as the source only when neither home is set (CEZ_HOME=%s)', CEZ_HOME => {
+    const root = resolveHome({ purpose: 'cli', env: { CEZ_HOME, HOME: '/ignored', XDG_CACHE_HOME: '/ignored' }, layout: 'legacy' }).root; // test-home-read: pure resolution; result only compared or used by read-only helpers
+    expect(root.replaceAll('\\', '/')).toBe('/home/operator/.cezar');
+  });
+
+  // An isolated probe that set only HSQ_HOME imported the operator's ~/.cezar and its projects
+  // (hearsay-tools/squawk#5060).
+  it.each([undefined, ''])('never takes the default ~/.cezar as the source when HSQ_HOME is set (CEZ_HOME=%s)', CEZ_HOME => {
+    const env = { CEZ_HOME, HSQ_HOME: '/srv/scratch' };
+    expect(resolveHome({ purpose: 'cli', env, layout: 'legacy' }).root.replaceAll('\\', '/')).toBe('/srv/scratch'); // test-home-read: pure resolution; result only compared or used by read-only helpers
+  });
 
   it('keeps agent home and tilde paths independent of CEZ_HOME', () => {
     expect(slashPaths({ ...agentHomePaths({ CEZ_HOME: '/srv/cockpit' }) })).toEqual({

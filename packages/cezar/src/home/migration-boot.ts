@@ -8,6 +8,7 @@ import { migrationHolderLive } from './migration-claim.ts';
 import { readInstallMarker, type InstallMarker } from './install-marker.ts';
 import { readMigrationRecord } from './migration-record.ts';
 import { migrateLegacyHome } from './migrate.ts';
+import { legacyHomeEmpty } from './migration-plan.ts';
 import { finishDeferredAccounts } from './migration-accounts.ts';
 import { listServerInstances } from '../server-install/state.ts';
 import { MIGRATABLE_PLATFORM_IDS } from '../server-install/types.ts';
@@ -38,7 +39,7 @@ export function prepareMigrationHome(home: Home, env: NodeJS.ProcessEnv, {
       : `[hsq] ${legacy.root} records a server install; using it until hsq server-migrate moves every instance and the home as one group. Run hsq server-migrate.`));
     return { kind: 'legacy', home: legacy };
   }
-  if (deferFresh && !marker && !existsSync(legacy.root)) {
+  if (deferFresh && !marker && !legacySourceExists(home, legacy)) {
     return { kind: 'fresh', prepare: () => {
       // A legacy server install or a staged group can appear before the first write. Never write the split home then.
       if (prepareMigrationHome(home, env, { legacy }).kind === 'ready') return;
@@ -46,6 +47,13 @@ export function prepareMigrationHome(home: Home, env: NodeJS.ProcessEnv, {
     } };
   }
   return migrateAtBoot(home, legacy, env);
+}
+
+/** An explicit HSQ_HOME is its own source (resolveHome): its root exists, but it is a legacy source only once it holds a legacy file. */
+function legacySourceExists(home: Home, legacy: Home): boolean {
+  if (!existsSync(legacy.root)) return false;
+  const ownRoot = home.rootOverride !== undefined && resolve(home.rootOverride) === resolve(legacy.root);
+  return !ownRoot || !legacyHomeEmpty(legacy);
 }
 
 /** A committed home names its source. A later launch may name only HSQ_HOME, so the env no longer selects it. */
