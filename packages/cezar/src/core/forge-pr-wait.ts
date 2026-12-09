@@ -201,10 +201,13 @@ export const PR_WAIT_METHODS = [
 export class PrWaitError extends Error {
   readonly code: CiWaitErrorCode;
   readonly transient: boolean;
-  constructor(code: CiWaitErrorCode, message: string, transient = false) {
+  /** Optional epoch-ms backoff deadline preserved from a forge rate-limit error. */
+  readonly retryAfterMs?: number;
+  constructor(code: CiWaitErrorCode, message: string, transient = false, retryAfterMs?: number) {
     super(message);
     this.code = code;
     this.transient = transient;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
   }
 }
 

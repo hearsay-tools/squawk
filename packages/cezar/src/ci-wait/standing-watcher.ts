@@ -119,6 +119,7 @@ interface ChecksEval {
   pending: boolean;
   fired?: FiredCheck;
   clearSettled?: boolean;
+  clearFailed?: boolean;
 }
 
 function pickFailureTrigger(
@@ -159,6 +160,17 @@ function evaluateEarlyFailures(
   return { handled: false };
 }
 
+function hasCheckStateToClear(flags: CheckFlags): boolean {
+  return flags.alreadySettled || flags.prevFailedFp !== undefined;
+}
+
+function settledFailureTrigger(outcome: CiWaitResult['outcome'], scoped: ForgeCheck[], flags: CheckFlags): FiredCheck | undefined {
+  if (!flags.wantsFailed || (outcome !== 'failed' && outcome !== 'cancelled')) return undefined;
+  const bucket = outcome === 'failed' ? 'fail' : 'cancel';
+  const fp = failedChecksFingerprint(scoped.filter(c => c.bucket === bucket).map(c => c.name));
+  return fp !== flags.prevFailedFp ? { trigger: 'check_failed', outcome, failedFp: fp, settledOutcome: outcome } : undefined;
+}
+
 function evaluateSettledRows(
   rows: ForgeCheck[],
   scoped: ForgeCheck[],
@@ -166,26 +178,22 @@ function evaluateSettledRows(
   discoveryDeadlineMs: number,
   nowMs: number,
   flags: CheckFlags,
-): { pending: boolean; fired?: FiredCheck } {
+): { pending: boolean; fired?: FiredCheck; clearSettled?: boolean; clearFailed?: boolean } {
   if (!rows.length) {
     if (required.holds() || nowMs < discoveryDeadlineMs) return { pending: true };
-    if (flags.wantsSettled && !flags.alreadySettled) {
-      return { pending: false, fired: { trigger: 'checks_settled', outcome: 'no_checks', settledOutcome: 'no_checks' } };
-    }
-    return { pending: false };
+    return flags.wantsSettled && !flags.alreadySettled
+      ? { pending: false, fired: { trigger: 'checks_settled', outcome: 'no_checks', settledOutcome: 'no_checks' } }
+      : { pending: false };
   }
   const outcome = settledOutcome(scoped);
-  if (required.holds() && (outcome === 'passed' || outcome === 'skipped')) return { pending: true };
-  if ((outcome === 'failed' || outcome === 'cancelled') && flags.wantsFailed) {
-    const bucket = outcome === 'failed' ? 'fail' : 'cancel';
-    const fp = failedChecksFingerprint(scoped.filter(c => c.bucket === bucket).map(c => c.name));
-    if (fp !== flags.prevFailedFp) return { pending: false, fired: { trigger: 'check_failed', outcome, failedFp: fp, settledOutcome: outcome } };
-  }
-  const recoveredToGreen = (outcome === 'passed' || outcome === 'skipped') && flags.prevSettledOutcome !== outcome;
-  if (flags.wantsSettled && (!flags.alreadySettled || recoveredToGreen)) {
+  const green = outcome === 'passed' || outcome === 'skipped';
+  if (required.holds() && green) return { pending: true, ...(hasCheckStateToClear(flags) ? { clearSettled: true } : {}) };
+  const failed = settledFailureTrigger(outcome, scoped, flags);
+  if (failed) return { pending: false, fired: failed };
+  if (flags.wantsSettled && (!flags.alreadySettled || (green && flags.prevSettledOutcome !== outcome))) {
     return { pending: false, fired: { trigger: 'checks_settled', outcome, settledOutcome: outcome } };
   }
-  return { pending: false };
+  return { pending: false, ...(green && flags.prevFailedFp !== undefined ? { clearFailed: true } : {}) };
 }
 
 interface CheckFlags {
@@ -218,7 +226,8 @@ async function evaluateWorkflowRunsStep(
 ): Promise<ChecksEval | undefined> {
   const runs = port.workflowRuns ? await port.workflowRuns(identity, signal) : { active: false, failures: [] };
   signal.throwIfAborted();
-  if (runs.active && !narrowed) return { rows, summary, pending: true, ...(flags.alreadySettled ? { clearSettled: true } : {}) };
+  const clearCheckState = flags.alreadySettled || flags.prevFailedFp !== undefined;
+  if (runs.active && !narrowed) return { rows, summary, pending: true, ...(clearCheckState ? { clearSettled: true } : {}) };
   const forced = runsFailure(runs);
   if (!forced) return undefined;
   const applies = forced.outcome === 'startup_failure' || (rows.length > 0 && !narrowed);
@@ -262,12 +271,19 @@ async function evaluateChecksTick(input: {
   const flags = buildCheckFlags(wakeOn, inMergeQueue, cursor, identity.headSha);
   const early = evaluateEarlyFailures(checksMode, scoped, queued, flags);
   if (early.handled) return { rows, summary, pending: false, ...(early.fired ? { fired: early.fired } : {}) };
-  if (scoped.some(c => c.bucket === 'pending')) return { rows, summary, pending: true, ...(flags.alreadySettled ? { clearSettled: true } : {}) };
+  if (scoped.some(c => c.bucket === 'pending')) {
+    return { rows, summary, pending: true, ...(flags.alreadySettled || flags.prevFailedFp !== undefined ? { clearSettled: true } : {}) };
+  }
 
   const runsEval = await evaluateWorkflowRunsStep(identity, port, rows, summary, narrowed, flags, signal);
   if (runsEval) return runsEval;
   const settled = evaluateSettledRows(rows, scoped, required, discoveryDeadlineMs, nowMs, flags);
-  return { rows, summary, pending: settled.pending, ...(settled.fired ? { fired: settled.fired } : {}) };
+  return {
+    rows, summary, pending: settled.pending,
+    ...(settled.fired ? { fired: settled.fired } : {}),
+    ...(settled.clearSettled ? { clearSettled: true } : {}),
+    ...(settled.clearFailed ? { clearFailed: true } : {}),
+  };
 }
 
 interface WatchState {
@@ -662,11 +678,14 @@ function finalizeFiredChecks(
   const mergedCursor = feedbackDiff?.hasUnseen
     ? mergeFeedbackIntoCursor(ctx.state.cursor, feedbackDiff.advancedCursor, lifecycle.baseRefName)
     : ctx.state.cursor;
+  const { failedChecksFingerprint: prevFailedFp, ...baseCursor } = mergedCursor ?? { reviews: [], threads: [], commentIds: [] };
+  const clearFailedOnGreen = fired.settledOutcome === 'passed' || fired.settledOutcome === 'skipped';
+  const nextFailedFp = fired.failedFp ?? (clearFailedOnGreen ? undefined : prevFailedFp);
   const nextCursor: PrWatchCursor = {
-    ...(mergedCursor ?? { reviews: [], threads: [], commentIds: [] }),
+    ...baseCursor,
     baseRefName: lifecycle.baseRefName, checksHeadSha: ctx.state.headSha,
     ...(fired.settledOutcome !== undefined ? { checksSettledOutcome: fired.settledOutcome } : {}),
-    ...(fired.failedFp !== undefined ? { failedChecksFingerprint: fired.failedFp } : {}),
+    ...(nextFailedFp !== undefined ? { failedChecksFingerprint: nextFailedFp } : {}),
   };
   return finalizeTrigger(ctx, fired.trigger, fired.outcome, checksEval.rows, summary, nextCursor, {
     ...mergeabilityExtra(lifecycle), ...(fired.diagnostic ? { diagnostic: fired.diagnostic } : {}),
@@ -682,7 +701,10 @@ async function runChecksStep(ctx: WatchCtx, identity: CiPrIdentity, lifecycle: F
     waitId: ctx.options.wait.id, discoveryDeadlineMs: ctx.state.discoveryDeadlineMs, nowMs: tickNow, signal: ctx.signal,
   });
   if (checksEval?.clearSettled && ctx.state.cursor) {
-    const { checksSettledOutcome: _cleared, ...rest } = ctx.state.cursor;
+    const { checksSettledOutcome: _cleared, failedChecksFingerprint: _clearedFailed, ...rest } = ctx.state.cursor;
+    ctx.state.cursor = rest;
+  } else if (checksEval?.clearFailed && ctx.state.cursor) {
+    const { failedChecksFingerprint: _clearedFailed, ...rest } = ctx.state.cursor;
     ctx.state.cursor = rest;
   }
   return checksEval;
@@ -813,6 +835,12 @@ function initContext(options: StandingWatchOptions): WatchCtx {
   };
 }
 
+function rateLimitWaitMs(error: unknown, nowMs: number): number | undefined {
+  if (error instanceof ForgeRateLimitedError) return Math.max(STANDING_POLL_FAST_MS, (error.until ?? nowMs + STANDING_POLL_FAST_MS) - nowMs);
+  if (error instanceof PrWaitError && error.retryAfterMs !== undefined) return Math.max(STANDING_POLL_FAST_MS, error.retryAfterMs - nowMs);
+  return undefined;
+}
+
 /** Run one poll-only Standing PR Watch entry until a trigger, terminal state, cap, or abort ends it. */
 export async function runStandingWatch(options: StandingWatchOptions): Promise<StandingWatchOutcome> {
   const ctx = initContext(options);
@@ -846,8 +874,8 @@ export async function runStandingWatch(options: StandingWatchOptions): Promise<S
       if (!await sleepOrCancel(step.nextDelayMs ?? STANDING_POLL_FAST_MS, signal)) return cancelledOutcome();
     } catch (error) {
       if (signal.aborted) return cancelledOutcome();
-      if (error instanceof ForgeRateLimitedError) {
-        const waitMs = Math.max(STANDING_POLL_FAST_MS, (error.until ?? now() + STANDING_POLL_FAST_MS) - now());
+      const waitMs = rateLimitWaitMs(error, now());
+      if (waitMs !== undefined) {
         if (!await sleepOrCancel(Math.min(waitMs, Math.max(0, ctx.watchExpiresMs - now())), signal)) return cancelledOutcome();
         continue;
       }

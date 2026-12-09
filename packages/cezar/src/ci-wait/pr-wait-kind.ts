@@ -95,10 +95,15 @@ function updatedStandingEntry(existing: PrWaitEntry, parsed: PrRequest, generati
   const deadlineMs = Math.min(now + parsed.timeout_seconds * 1000, expiresMs);
   const newHead = parsed.head_sha?.toLowerCase();
   const headChanged = newHead !== undefined && newHead !== existing.headSha.toLowerCase();
+  const nextChecks = watch.checks ?? existing.checks ?? 'required';
+  const checksScopeChanged = nextChecks !== (existing.checks ?? 'required');
   let nextCursor = watch.seen !== undefined ? mergeSeenAck(existing.seenCursor, watch.seen) : existing.seenCursor;
   if (headChanged && nextCursor) {
     const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, conflictHeadSha: _cf, ...rest } = nextCursor;
     nextCursor = { ...rest, firedTriggersHeadSha: newHead, firedTriggers: [] };
+  } else if (checksScopeChanged && nextCursor) {
+    const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, ...rest } = nextCursor;
+    nextCursor = rest;
   }
   const { callerHead: _oldCallerHead, blockerFingerprint: _oldFp, blockerFirstSeenAt: _oldFirst, ...base } = existing;
   return {
@@ -109,7 +114,7 @@ function updatedStandingEntry(existing: PrWaitEntry, parsed: PrRequest, generati
     deadline: new Date(deadlineMs).toISOString(),
     until: standingWatchUntil(wakeOn),
     wakeOnConflict: wakeOn.includes('conflict') || wakeOn.includes('merge_blocked'),
-    checks: watch.checks ?? existing.checks ?? 'required',
+    checks: nextChecks,
     wakeOn,
     ...(headChanged
       ? { headSha: newHead, callerHead: true as const, registeredAt: new Date(now).toISOString() }
@@ -124,6 +129,9 @@ function updatedStandingEntry(existing: PrWaitEntry, parsed: PrRequest, generati
 
 function standingKeepsSlot(wait: PrWaitEntry): boolean {
   if (!isStandingPrWatch(wait)) return true;
+  if (wait.seenCursor?.checksHeadSha?.toLowerCase() === wait.headSha.toLowerCase() && wait.seenCursor.checksSettledOutcome !== undefined) {
+    return false;
+  }
   return Boolean(wait.wakeOn?.includes('checks_settled') && (wait.lastObservationSummary?.checks?.pending ?? 0) > 0);
 }
 

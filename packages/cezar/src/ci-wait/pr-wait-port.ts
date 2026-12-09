@@ -5,7 +5,7 @@
  */
 import { ciPrIdentitySchema, type CiPrIdentity, type PrWaitUntil, type PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import { pullRequestUrlParts } from '@open-mercato/cezar-contract/pull-request-urls';
-import { forgeForPullRequest, type ForgeDefinition, type ForgePullRequest } from '../core/forge-registry.ts';
+import { forgeForPullRequest, ForgeRateLimitedError, type ForgeDefinition, type ForgePullRequest } from '../core/forge-registry.ts';
 import { PrWaitError, PrWaitRefusal, type ForgeMergeState, type ForgePrWaitMethods, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
 import { stripTerminal } from './text.ts';
 
@@ -34,7 +34,8 @@ function forgeName(forge: { id: string }): string {
 /** A plain error from a forge method is a transient `command_failed` that names the forge; a `PrWaitError` keeps its code. */
 function forgeFailure(forge: ForgeDefinition, error: unknown): unknown {
   if (error instanceof PrWaitError || (error instanceof Error && error.name === 'AbortError')) return error;
-  return new PrWaitRefusal('command_failed', `Forge ${forgeName(forge)} could not read the pull request; retry when it is available.`, true);
+  const retryAfterMs = error instanceof ForgeRateLimitedError ? (error.until ?? 0) : undefined;
+  return new PrWaitRefusal('command_failed', `Forge ${forgeName(forge)} could not read the pull request; retry when it is available.`, true, retryAfterMs);
 }
 
 function guarded<A extends unknown[], T>(forge: ForgeDefinition, read: (...args: A) => Promise<T>): (...args: A) => Promise<T> {

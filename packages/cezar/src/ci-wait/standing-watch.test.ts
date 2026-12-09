@@ -4,7 +4,8 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/ceza
 import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { PrWaitRefusal, type ForgeCheck, type ForgePrFeedbackObservation, type ForgePrLifecycle, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
 import { clearRecordedBranchPushes, recordBranchPushed } from './head-adoption.ts';
-import type { PrWaitPort } from './pr-wait-port.ts';
+import { prWaitPortOf, type PrWaitPort } from './pr-wait-port.ts';
+import { PR_WAIT_ROW } from './pr-wait-kind.ts';
 import {
   decodeWatchCursor,
   diffFeedbackAgainstCursor,
@@ -323,15 +324,25 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     const failed = await promise;
     expect(failed.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
 
-    // B2: checks:'all' with check_failed fires on failing optional check even when required check passes.
+    // B2: checks:'all' with check_failed fires on failing optional check; re-running after pending/green clears failedChecksFingerprint.
     const fakeOpt = makeFakePort();
     fakeOpt.setLifecycle(() => makeLifecycle());
+    let optState: 'fail' | 'pending' = 'fail';
     fakeOpt.setChecks(() => [
       { name: 'req', state: 'SUCCESS', bucket: 'pass', link: '', required: true },
-      { name: 'opt', state: 'FAILURE', bucket: 'fail', link: '', required: false },
+      { name: 'opt', state: optState === 'fail' ? 'FAILURE' : 'IN_PROGRESS', bucket: optState, link: '', required: false },
     ]);
-    const optOut = await track(new CiWatcherSupervisor({ port: fakeOpt.port })).watchStanding(makeStandingWait(['check_failed'], { checks: 'all' }), signal());
+    const supOpt = track(new CiWatcherSupervisor({ port: fakeOpt.port }));
+    const wOpt = makeStandingWait(['check_failed'], { checks: 'all' });
+    const optOut = await supOpt.watchStanding(wOpt, signal());
     expect(optOut.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+    const wOpt2 = buildStandingSuccessor(wOpt, optOut.result, optOut.nextState, Date.now())!;
+    optState = 'pending';
+    const optRerun = supOpt.watchStanding(wOpt2, signal());
+    await vi.advanceTimersByTimeAsync(1);
+    optState = 'fail';
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    expect((await optRerun).result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
 
     // Preserves ForgeRunFailure.url on startup_failure.
     const fake2 = makeFakePort();
@@ -413,10 +424,6 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
     const fake = makeFakePort();
     let rateLimitedOnce = true;
-    fake.setFeedback(() => {
-      if (rateLimitedOnce) { rateLimitedOnce = false; throw new ForgeRateLimitedError('rate limit', Date.now() + 90_000); }
-      return makeFeedback(makeLifecycle());
-    });
     fake.setChecks(() => [{ name: 'build', state: 'SUCCESS', bucket: 'pass', link: '', required: true }]);
     const supervisor = track(new CiWatcherSupervisor({ port: fake.port }));
 
@@ -635,5 +642,18 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
 
     for (const c of controllers.splice(0)) c.abort();
     await Promise.all([pConflict2, pCheck2, pOld2, pGrace]);
+
+    // Round 5 B1 + D1: keepsSlot is false once checks already settled on headSha; prWaitPortOf preserves ForgeRateLimitedError.until.
+    const pendingSummary = { state: 'OPEN' as const, isDraft: false, headSha: HEAD_1, baseRefName: 'main', reviewDecision: 'NONE' as const, unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: false, autoMergeEnabled: false, observedAt: new Date(BASE_TIME).toISOString(), checks: { passed: 1, failed: 0, pending: 1, skipped: 0, cancelled: 0, total: 2 } };
+    const keepsSlot = PR_WAIT_ROW.keepsSlot as (wait: PrWaitEntry) => boolean;
+    expect(keepsSlot(makeStandingWait(['checks_settled'], { lastObservationSummary: pendingSummary }))).toBe(true);
+    expect(keepsSlot(makeStandingWait(['checks_settled'], { lastObservationSummary: pendingSummary, seenCursor: { reviews: [], threads: [], commentIds: [], checksHeadSha: HEAD_1, checksSettledOutcome: 'passed' } }))).toBe(false);
+    const wrappedPort = prWaitPortOf({
+      id: 'fake', label: 'Fake', matchRemote: () => false, parsePullRequestUrl: () => null, pullRequestUrl: () => '',
+      mergedPullRequests: async () => [], open: () => { throw new Error('unused'); },
+      readPullRequest: async () => { throw new Error('unused'); },
+      readFeedback: async () => { throw new ForgeRateLimitedError('rate limited', BASE_TIME + 90_000); },
+    });
+    await expect(wrappedPort.readFeedback!(IDENTITY, signal())).rejects.toMatchObject({ code: 'command_failed', transient: true, retryAfterMs: BASE_TIME + 90_000 });
   });
 });
