@@ -109,6 +109,16 @@ describe('phone shell gestures', () => {
     browser.waitForFunction(`document.querySelector(${JSON.stringify(DRAWER)}) === null`)
   })
 
+  it('opens the nav drawer with a short fast fling from the left edge, timed by input time', async () => {
+    await openList('dark')
+    // 60px, under COMMIT_PX, in four moves 16ms apart by their input stamps but 120ms apart in
+    // real time: only gesture code that reads the event's `timeStamp` sees a fling.
+    await browser.touchDrag(path({ x: 3, y: inMain(320).y }, 60, 2, 4), { stepMs: 120, inputGapMs: 16 })
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(DRAWER)})?.checkVisibility() === true`)
+    browser.press('Escape')
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(DRAWER)}) === null`)
+  })
+
   it('leaves a vertical scroll that starts at the edge alone', async () => {
     await openList('dark')
     await browser.touchDrag(path({ x: 3, y: inMain(320).y }, 4, -120))

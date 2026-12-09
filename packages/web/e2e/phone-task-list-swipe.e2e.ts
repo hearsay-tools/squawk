@@ -129,6 +129,17 @@ describe('swipe to archive on the phone task lists', () => {
     expect((await stored('ph-1')).archived).toBe(true)
   })
 
+  it('Project Tasks: a short fast fling archives, timed by input time', async () => {
+    await open(`/p/${project}/`, 'dark')
+    const r = box('ph-6')
+    const start = { x: r.right - 24, y: r.cy }
+    // 100px, under the release-to-archive width, in four moves 16ms apart by their input stamps
+    // but 120ms apart in real time: only gesture code that reads the event's `timeStamp` sees a fling.
+    await browser.touchDrag([start, ...Array.from({ length: 4 }, (_, i) => ({ x: start.x - (100 * (i + 1)) / 4, y: r.cy }))], { stepMs: 120, inputGapMs: 16 })
+    browser.waitForFunction(`document.querySelector('${cardSel('ph-6')}') === null`)
+    expect((await stored('ph-6')).archived).toBe(true)
+  })
+
   it('Project Tasks: a vertical drag scrolls and never moves or archives a card', async () => {
     await open(`/p/${project}/`, 'dark')
     const r = box('ph-3')

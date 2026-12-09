@@ -159,7 +159,7 @@ export function useSwipeToArchive({
       width: box.width > 0 ? box.width : 320,
       axis: null,
       wasOpen: stateRef.current.phase === 'open',
-      samples: [{ x: event.clientX, t: Date.now() }],
+      samples: [{ x: event.clientX, t: event.timeStamp }],
     }
   }
 
@@ -187,7 +187,7 @@ export function useSwipeToArchive({
     const past = -offset >= COMMIT_RATIO * g.width
     if (past && !pastRef.current) vibrate()
     pastRef.current = past
-    g.samples.push({ x: event.clientX, t: Date.now() })
+    g.samples.push({ x: event.clientX, t: event.timeStamp })
     if (g.samples.length > 8) g.samples.shift()
     setState({ offset, phase: 'dragging', past })
   }
@@ -207,7 +207,7 @@ export function useSwipeToArchive({
     }
     lapseSwallow()
     const offset = stateRef.current.offset
-    const now = Date.now()
+    const now = event.timeStamp
     const last = { x: event.clientX, t: now }
     // The speed over the last FLING_WINDOW_MS; a finger that sat still longer than that is not
     // flinging, whatever its final move was.

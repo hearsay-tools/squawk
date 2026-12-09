@@ -1,7 +1,7 @@
 import { productEnvEntries } from '../../packages/cezar/src/core/product-env.ts';
 // A registered throwaway project for a manual UI check (hearsay-tools/cezarion#1406).
 //
-//   node .ai/scripts/qa-fixture.mjs up [--server-env=CEZ_NAME=value]...
+//   node .ai/scripts/qa-fixture.mjs up [--seed=audit] [--server-env=CEZ_NAME=value]...
 //   node .ai/scripts/qa-fixture.mjs down
 //
 // `up` builds the VITE_CEZ_E2E=1 cockpit into a temporary root and serves it under
@@ -12,6 +12,10 @@ import { productEnvEntries } from '../../packages/cezar/src/core/product-env.ts'
 // test-env-up.sh either. That script holds the test-env lease, which Squeal's browser tier
 // keeps while its specs run, and every rebuild replaces its build directory.
 //
+// `--seed=audit` serves the cockpit UI audit's seeded state instead of an empty repository: the
+// acme-api and acme-web projects with tasks, waits, transcripts, automations and published
+// reports, from .ai/scripts/cockpit-audit-screenshots/fixture.mjs. acme-api is the served project.
+//
 // `down` stops the server's process group and removes the temporary root. A watcher stops the
 // fixture when nobody runs `down`: when the descriptor goes (the worktree or its `.ai/qa` was
 // deleted), when the temporary root goes, or when `up` dies before it writes the descriptor. It
@@ -21,7 +25,7 @@ import { productEnvEntries } from '../../packages/cezar/src/core/product-env.ts'
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
@@ -41,11 +45,21 @@ const BANNER = /^\s*cockpit → (http:\/\/127\.0\.0\.1:\d+)\s*$/m;
 
 const log = (stderr, message) => stderr.write(`[qa-fixture] ${message}\n`);
 
-/** The `--server-env` opt-ins, by test-env-up.sh's rule: CEZ_NAME=value, no whitespace, one
- *  per name, and never the two variables this script pins. */
+const SEEDS = ['audit'];
+
+/** The `--seed` choice, and the `--server-env` opt-ins by test-env-up.sh's rule: CEZ_NAME=value,
+ *  no whitespace, one per name, and never the two variables this script pins. */
 export function parseUpArgs(args) {
   const optIns = {};
+  let seed;
   for (const arg of args) {
+    if (arg.startsWith('--seed=')) {
+      const name = arg.slice('--seed='.length);
+      if (!SEEDS.includes(name)) throw new Error(`invalid --seed: ${name} (want ${SEEDS.join(' or ')})`);
+      if (seed !== undefined) throw new Error('invalid --seed: it is given twice');
+      seed = name;
+      continue;
+    }
     if (!arg.startsWith('--server-env=')) throw new Error(`unknown flag: ${arg}`);
     const assignment = arg.slice('--server-env='.length);
     const name = assignment.split('=', 1)[0];
@@ -55,7 +69,7 @@ export function parseUpArgs(args) {
     if (name in optIns) throw new Error(`invalid --server-env: ${name} is given twice`);
     optIns[name] = assignment.slice(name.length + 1);
   }
-  return optIns;
+  return { optIns, seed };
 }
 
 /** No ambient CEZ_* or GIT_* reaches the server (hearsay-tools/cezarion#1045): an agent's shell
@@ -87,6 +101,40 @@ function createRepo(repo, env) {
   }
 }
 
+/** The cockpit UI audit's seeded projects under `root`, for the build in `buildDir`. A short-lived
+ *  server from `serve` registers acme-web and writes the API-owned state, then the run store,
+ *  transcripts and reports are written directly. Mock `claude` and `gh` binaries go first on PATH, and HOME and
+ *  the XDG directories move into `root`, so no personal skill or setting shows. Returns the
+ *  repository to serve and the environment to serve it with. */
+async function seedAudit({ root, buildDir, env, serve }) {
+  const audit = (name) => import(pathToFileURL(join(import.meta.dirname, 'cockpit-audit-screenshots', name)).href);
+  const [{ createAuditRepos, seedApiState, seedRunsAndReports }, { writeMockBins }] = await Promise.all([audit('fixture.mjs'), audit('mock-bins.mjs')]);
+  const user = join(root, 'user');
+  const { binDir, claudePath } = writeMockBins(root);
+  const seeded = {
+    ...env,
+    PATH: `${binDir}${delimiter}${env.PATH ?? ''}`,
+    HOME: user,
+    USERPROFILE: user,
+    XDG_CONFIG_HOME: join(user, '.config'),
+    XDG_DATA_HOME: join(user, '.local/share'),
+    XDG_STATE_HOME: join(user, '.local/state'),
+    XDG_CACHE_HOME: join(user, '.cache'),
+    ...productEnvEntries('CLAUDE_BIN', claudePath, true),
+    ...productEnvEntries('PROJECT_WARMUP', '0', true),
+  };
+  mkdirSync(user);
+  const repos = createAuditRepos({ root, env: seeded });
+  const cockpit = await serve(repos.acmeApi, seeded, 'seed.log');
+  try {
+    await seedApiState({ cockpit: { url: cockpit.baseUrl }, repos });
+  } finally {
+    await cockpit.stop();
+  }
+  await seedRunsAndReports({ buildDir, repos, work: root, cli: join(buildDir, 'dist/index.js'), env: seeded });
+  return { repo: repos.acmeApi, env: seeded };
+}
+
 /** The cockpit e2e build, into `out`. build-e2e.sh needs the workspace's installed dependencies. */
 function buildE2e(repoRoot, out, logPath) {
   if (!existsSync(join(repoRoot, 'packages/cezar/node_modules/zod/package.json'))) {
@@ -97,6 +145,18 @@ function buildE2e(repoRoot, out, logPath) {
     const result = spawnSync('sh', [join(repoRoot, '.ai/scripts/build-e2e.sh'), out], { cwd: repoRoot, stdio: ['ignore', fd, fd] });
     if (result.status !== 0) throw new Error(`build failed (${logPath})`);
   } finally { closeSync(fd); }
+}
+
+/** Builds the cockpit into `root`, with the project it serves: the `seed` projects, or one empty
+ *  repository. Returns that repository and the server environment. */
+async function buildProject({ root, env, seed, seeders, build, serve, stderr }) {
+  const buildDir = join(root, 'build/cezar');
+  if (!seed) createRepo(join(root, 'repo'), env);
+  log(stderr, `building the e2e cockpit into ${buildDir}`);
+  await build(buildDir, join(root, 'build.log'));
+  if (!seed) return { repo: join(root, 'repo'), env };
+  log(stderr, `seeding the ${seed} projects`);
+  return seeders[seed]({ root, buildDir, env, serve });
 }
 
 /** The start identity test-env-lease.mjs reads, so a reused pid is never signalled. */
@@ -180,7 +240,7 @@ function removeRoot(root) {
 /** Best effort, so a cleanup that calls it always finishes. */
 function printLogTail(stderr, root) {
   try {
-    const name = ['server.log', 'build.log'].find((file) => existsSync(join(root, file)));
+    const name = ['server.log', 'seed.log', 'build.log'].find((file) => existsSync(join(root, file)));
     if (!name) return;
     const tail = readFileSync(join(root, name), 'utf8').trimEnd().split('\n').slice(-20).join('\n');
     log(stderr, `last lines of ${name}:\n${tail}`);
@@ -217,6 +277,9 @@ export async function up({
   stdout = process.stdout,
   stderr = process.stderr,
   build = (out, logPath) => buildE2e(repoRoot, out, logPath),
+  // Seeds a project for `--seed`, given `serve` for a short-lived server; returns the repository to
+  // serve and its environment. Tests pass a stand-in.
+  seeders = { audit: seedAudit },
   tmp = tmpdir(),
   bootTimeoutMs = BOOT_TIMEOUT_MS,
   watchIntervalMs = WATCH_INTERVAL_MS,
@@ -225,29 +288,42 @@ export async function up({
   // The process the watcher waits for: while it runs, up owns the server. Tests pass a stand-in.
   starter = { pid: process.pid, start: identity(process.pid).start ?? '' },
 }) {
-  const optIns = parseUpArgs(args);
+  const { optIns, seed } = parseUpArgs(args);
   if (process.platform !== 'linux' && process.platform !== 'darwin') {
     throw new Error('qa-fixture runs on Linux and macOS only: it stops the server by its process group');
   }
   await stopFixture(repoRoot, stderr, stopGraceMs);
   const root = mkdtempSync(join(realpathSync(tmp), ROOT_PREFIX));
-  const repo = join(root, 'repo');
+  const stop = (group) => stopGroup(group, { graceMs: stopGraceMs, readStart });
+  // `hsq serve` on `repo` with its watcher, started at once: an up that dies, from Ctrl-C or
+  // SIGKILL, runs none of its cleanup. The watcher leaves the server alone while up's process
+  // runs; after that it stops any server no descriptor names. `stop` ends the server first: the
+  // watcher decides nothing while up runs, so the server is never left without a watcher.
+  const serve = async (repo, childEnv, logName) => {
+    const logPath = join(root, logName);
+    const started = { server: await detach([join(root, 'build/cezar/dist/index.js'), 'serve', '--repo', repo, '--port', '0', '--no-open'],
+      { cwd: repo, env: childEnv, logPath, readIdentity }) };
+    const stopBoth = async () => {
+      await stop(started.server);
+      if (started.watcher) await stop(started.watcher);
+    };
+    try {
+      started.watcher = await detach([import.meta.filename, 'watch', repoRoot, root, String(started.server.pid), started.server.start, String(watchIntervalMs), String(starter.pid), starter.start],
+        { cwd: dirname(root), env, logPath: join(root, 'watch.log'), readIdentity });
+      return { ...started, baseUrl: await waitForCockpit(started.server, logPath, bootTimeoutMs), stop: stopBoth };
+    } catch (error) {
+      await stopBoth();
+      throw error;
+    }
+  };
   let server;
   let watcher;
   try {
-    const childEnv = serverEnv(env, root, optIns);
     writeFileSync(join(root, 'gitconfig'), '');
-    createRepo(repo, childEnv);
-    log(stderr, `building the e2e cockpit into ${join(root, 'build/cezar')}`);
-    await build(join(root, 'build/cezar'), join(root, 'build.log'));
-    server = await detach([join(root, 'build/cezar/dist/index.js'), 'serve', '--repo', repo, '--port', '0', '--no-open'],
-      { cwd: repo, env: childEnv, logPath: join(root, 'server.log'), readIdentity });
-    // Started at once: an up that dies during the boot, from Ctrl-C or SIGKILL, runs none of its
-    // cleanup. The watcher leaves the server alone while up's process runs, and up writes the
-    // descriptor before it exits, or stops both.
-    watcher = await detach([import.meta.filename, 'watch', repoRoot, root, String(server.pid), server.start, String(watchIntervalMs), String(starter.pid), starter.start],
-      { cwd: dirname(root), env, logPath: join(root, 'watch.log'), readIdentity });
-    const baseUrl = await waitForCockpit(server, join(root, 'server.log'), bootTimeoutMs);
+    const { repo, env: childEnv } = await buildProject({ root, env: serverEnv(env, root, optIns), seed, seeders, build, serve, stderr });
+    let baseUrl;
+    // up writes the descriptor before it exits, or stops both.
+    ({ server, watcher, baseUrl } = await serve(repo, childEnv, 'server.log'));
     const projectId = await registeredProject(baseUrl, repo);
     const fixture = { root, baseUrl, projectId, server, watcher, startedAt: new Date().toISOString() };
     // The owner record goes first, so no descriptor exists without its confirmation.
@@ -263,9 +339,9 @@ export async function up({
       'QA_FIXTURE_STOP=node .ai/scripts/qa-fixture.mjs down',
     ].join('\n') + '\n');
   } catch (error) {
-    // The watcher first, so it cannot clean up at the same time.
-    if (watcher) await stopGroup(watcher, { graceMs: stopGraceMs, readStart });
-    if (server) await stopGroup(server, { graceMs: stopGraceMs, readStart });
+    // The server first: while up runs its watcher decides nothing, and it stops second.
+    if (server) await stop(server);
+    if (watcher) await stop(watcher);
     printLogTail(stderr, root);
     removeRoot(root);
     rmSync(join(repoRoot, DESCRIPTOR), { force: true });
@@ -296,7 +372,7 @@ async function main([command, ...args]) {
       repoRoot: worktree, root, server: { pid: Number(pid), start }, starter: { pid: Number(starterPid), start: starterStart }, intervalMs: Number(intervalMs),
     });
   }
-  throw new Error('usage: node .ai/scripts/qa-fixture.mjs up [--server-env=CEZ_NAME=value]... | down');
+  throw new Error('usage: node .ai/scripts/qa-fixture.mjs up [--seed=audit] [--server-env=CEZ_NAME=value]... | down');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

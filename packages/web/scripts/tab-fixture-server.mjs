@@ -136,9 +136,16 @@ function startStreams(command) {
     }, 50)
   }
 }
+const CONTROL_BODY_LIMIT = 16_384
 const control = createServer(async (req, res) => {
   let body = ''
-  for await (const part of req) { body += part; if (body.length > 16_384) { res.writeHead(413).end(); return } }
+  for await (const part of req) {
+    body += part
+    if (body.length > CONTROL_BODY_LIMIT) {
+      res.writeHead(413, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `control body over ${CONTROL_BODY_LIMIT} characters` }))
+      return
+    }
+  }
   if (req.method === 'POST') {
     const command = JSON.parse(body || '{}')
     clearInterval(timer)

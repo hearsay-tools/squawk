@@ -79,13 +79,13 @@ export function vibrate(): void {
 }
 
 /** One finger's gesture on `root`. `start` decides whether a fresh single-finger touch is a
- *  candidate; `move` gets the travel from where it started; `end` runs when its only finger lifts;
+ *  candidate; `move` gets the travel from where it started; `end` runs when its only finger lifts, with that `touchend`;
  *  `cancel` runs on a second finger (seen at its start, or at an end that leaves a finger down)
  *  or a browser cancel. */
 export type TouchGesture = {
   start: (touch: { clientX: number; clientY: number }, event: TouchEvent) => boolean
   move: (dx: number, dy: number, touch: { clientX: number; clientY: number }, event: TouchEvent) => void
-  end: () => void
+  end: (event: TouchEvent) => void
   cancel: () => void
 }
 
@@ -115,7 +115,7 @@ export function bindTouchGesture(root: HTMLElement, gesture: TouchGesture): () =
     // A finger left down means a second one landed, maybe outside the root where its start
     // never reached us: that is not this gesture's release.
     if (event.touches.length > 0) gesture.cancel()
-    else gesture.end()
+    else gesture.end(event)
   }
   const onCancel = () => {
     if (origin) gesture.cancel()

@@ -176,6 +176,44 @@ test('up serves a registered project and down leaves no process or directory beh
   assert.deepEqual(readdirSync(f.tmp), []);
 });
 
+/** A stand-in for the audit seed: one repository under the root, and a marker in the environment. */
+function stubSeeder(calls) {
+  return async ({ root, buildDir, env }) => {
+    calls.push({ root, buildDir, built: existsSync(join(buildDir, 'dist/index.js')), home: env.CEZ_HOME });
+    const repo = join(root, 'projects/acme-api');
+    mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, env });
+    return { repo, env: { ...env, CEZ_SEEDED: 'audit' } };
+  };
+}
+
+test('up --seed=audit serves the seeded repository with the seed environment, after the build', async (t) => {
+  const f = fixture(t);
+  const calls = [];
+  await up(f.options({ args: ['--seed=audit'], seeders: { audit: stubSeeder(calls) } }));
+
+  const out = values(f.stdout.text);
+  const root = descriptor(f.worktree).root;
+  assert.equal(out.QA_FIXTURE_STATUS, 'running');
+  assert.equal(out.QA_FIXTURE_REPO, join(root, 'projects/acme-api'));
+  assert.deepEqual(calls, [{ root, buildDir: join(root, 'build/cezar'), built: true, home: join(root, 'home') }]);
+  assert.equal(existsSync(join(root, 'repo')), false, 'a seeded fixture also made the empty repository');
+  const stub = JSON.parse(readFileSync(join(root, 'home/stub.json'), 'utf8'));
+  assert.deepEqual(stub.args, ['serve', '--repo', join(root, 'projects/acme-api'), '--port', '0', '--no-open']);
+  assert.equal(stub.env.CEZ_SEEDED, 'audit');
+  assert.equal(stub.env.CEZ_DRY_RUN, '1');
+  assert.match(f.stderr.text, /seeding the audit projects/);
+});
+
+test('a failed seed fails up and leaves nothing behind', async (t) => {
+  const f = fixture(t);
+  const seeders = { audit: async ({ root }) => { writeFileSync(join(root, 'seed.log'), 'seed went wrong\n'); throw new Error('seed failed'); } };
+  await assert.rejects(up(f.options({ args: ['--seed=audit'], seeders })), /seed failed/);
+  assert.match(f.stderr.text, /last lines of seed\.log:\nseed went wrong/);
+  assert.deepEqual(readdirSync(f.tmp), []);
+  assert.equal(existsSync(descriptorPath(f.worktree)), false);
+});
+
 test('up replaces a fixture that is already running', async (t) => {
   const f = fixture(t);
   await up(f.options());
@@ -393,6 +431,39 @@ test('the watcher stops the server when up is interrupted during boot', async (t
   assert.equal(existsSync(descriptorPath(f.worktree)), false);
 });
 
+test('the watcher stops the seeding server when up is interrupted during the seed', async (t) => {
+  const f = fixture(t);
+  const starter = await upProcess(t);
+  const started = [];
+  const readIdentity = (pid) => {
+    started.push(pid);
+    return identity(pid);
+  };
+  t.after(() => started.filter(groupAlive).forEach((pid) => process.kill(-pid, 'SIGKILL')));
+  let release;
+  const held = new Promise((done) => { release = done; });
+  const seeders = {
+    audit: async ({ root, env, serve }) => {
+      const repo = join(root, 'projects/acme-api');
+      mkdirSync(repo, { recursive: true });
+      execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, env });
+      await serve(repo, env, 'seed.log');
+      await held; // Seeding: up's process dies here.
+      throw new Error('seed interrupted');
+    },
+  };
+  const seeding = up(f.options({ args: ['--seed=audit'], seeders, starter: starter.identity, readIdentity, watchIntervalMs: 100 }));
+  const failed = assert.rejects(seeding, /seed interrupted/);
+  await until(() => stubStarted(f.tmp), 'the seeding server to start');
+  // What Ctrl-C or a SIGKILL does to up's process: none of its cleanup runs.
+  starter.exit();
+  await until(() => !groupAlive(started[0]), 'the watcher to stop the seeding server');
+  await until(() => !started.some(groupAlive), 'the watcher to exit');
+  assert.deepEqual(readdirSync(f.tmp), []);
+  release();
+  await failed;
+});
+
 test('up refuses a bad flag before it creates anything', async (t) => {
   const f = fixture(t);
   for (const [args, message] of [
@@ -402,11 +473,14 @@ test('up refuses a bad flag before it creates anything', async (t) => {
     [['--server-env=CEZ_DRY_RUN=0'], /CEZ_DRY_RUN and CEZ_HOME are pinned/],
     [['--server-env=CEZ_X=a b'], /no whitespace/],
     [['--server-env=CEZ_X=1', '--server-env=CEZ_X=2'], /CEZ_X is given twice/],
+    [['--seed=demo'], /invalid --seed: demo \(want audit\)/],
+    [['--seed=audit', '--seed=audit'], /--seed: it is given twice/],
   ]) {
     await assert.rejects(up(f.options({ args })), message);
   }
   assert.deepEqual(readdirSync(f.tmp), []);
-  assert.deepEqual(parseUpArgs(['--server-env=CEZ_AUTOMATIONS=1', '--server-env=CEZ_PREVIEW=']), { CEZ_AUTOMATIONS: '1', CEZ_PREVIEW: '' });
+  assert.deepEqual(parseUpArgs(['--server-env=CEZ_AUTOMATIONS=1', '--server-env=CEZ_PREVIEW=']), { optIns: { CEZ_AUTOMATIONS: '1', CEZ_PREVIEW: '' }, seed: undefined });
+  assert.deepEqual(parseUpArgs(['--seed=audit', '--server-env=CEZ_AUTOMATIONS=1']), { optIns: { CEZ_AUTOMATIONS: '1' }, seed: 'audit' });
 });
 
 test('down acts on no descriptor that the temporary root it names does not confirm', async (t) => {
