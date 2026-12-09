@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type CiWaitResult, type PrWaitUntil, type PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { RequestPermits } from '../core/github-request-gate.ts';
-import { PrWaitError, PrWaitRefusal, type ForgeCheck, type ForgeMergeState, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
+import { PrWaitError, PrWaitRefusal, type ForgeCheck, type ForgeMergeState } from '../core/forge-pr-wait.ts';
 import type { StandingWatchHostContext } from '../workflows/run/wait-kind-registry.ts';
 import { armedPort, checksReads, forgePrWaitPort, prWaitRefusal, standingWatchRefusal, type PrChecksReads, type PrWaitPort } from './pr-wait-port.ts';
 import { CiProgressRegistry } from './progress.ts';
@@ -10,31 +10,26 @@ import { QueuedCheckClock } from './queued-checks.ts';
 import { RequiredChecks } from './required-checks.ts';
 import { STANDING_WATCH_LIMIT } from './standing-triggers.ts';
 import { runStandingWatch, type StandingWatchOutcome } from './standing-watcher.ts';
-import { stripTerminal } from './text.ts';
+import {
+  buildBoundedCiWaitResult,
+  CI_RESULT_LIMIT,
+  cleanCheckText as clean,
+  decidingChecks as deciding,
+  isTransientPrQuery as transientQuery,
+  prWatchFailureDiagnostic,
+  settledChecksOutcome as settledOutcome,
+  workflowRunsOutcome as runsOutcome,
+} from './watch-helpers.ts';
 
 export const CI_WATCHER_LIMIT = 4;
 /** PR-head probes, absent-check rechecks, and stale-watch rechecks. Not the discovery deadline. */
 export const CI_PROBE_MS = 30_000;
 export const CI_DISCOVERY_MS = 60_000;
 export const CI_RETRY_MS = [1_000, 5_000, 15_000] as const;
-export const CI_RESULT_LIMIT = 32 * 1024;
+export { CI_RESULT_LIMIT };
 
-function clean(value: string, max: number): string {
-  return stripTerminal(value).slice(0, max);
-}
-function safeLink(value: string): string {
-  if (value.length > 2048 || /[\x00-\x20\x7f]/.test(value)) return '';
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return '';
-    return url.href.length <= 2048 ? url.href : '';
-  } catch { return ''; }
-}
-function transientQuery(error: unknown): error is PrWaitError {
-  return error instanceof PrWaitError && (error.code === 'command_failed' || error.code === 'query_timeout');
-}
 function failureDiagnostic(error: unknown): string {
-  return error instanceof PrWaitError ? `${error.code}: ${error.message}` : 'unavailable: CI watcher failed; register a new wait.';
+  return prWatchFailureDiagnostic(error, 'unavailable: CI watcher failed; register a new wait.');
 }
 /** The mergeability fields a read reported, for a result. */
 function mergeability(state: Pick<ForgeMergeState, 'mergeable' | 'mergeStateStatus'> | undefined): Pick<ForgeMergeState, 'mergeable' | 'mergeStateStatus'> {
@@ -47,38 +42,6 @@ async function readMerge(wait: CiWait, port: PrWaitPort, signal: AbortSignal): P
 /** What a `merged` result carries of the merge. */
 function mergedFields(state: ForgeMergeState): ObservationExtra {
   return { ...(state.mergedAt ? { mergedAt: state.mergedAt } : {}), ...(state.mergeCommitSha ? { mergeCommitSha: state.mergeCommitSha } : {}) };
-}
-/**
- * The checks that decide a cancellation or an early failure (hearsay-tools/squawk#3972): the
- * required ones. A head with no required check (no branch protection or ruleset) counts every check.
- */
-function deciding(checks: ForgeCheck[]): ForgeCheck[] {
-  const required = checks.filter(c => c.required);
-  return required.length ? required : checks;
-}
-/** The outcome of settled checks. A cancelled check that is not required never decides it. */
-function settledOutcome(checks: ForgeCheck[]): 'failed' | 'cancelled' | 'passed' | 'skipped' {
-  if (checks.some(c => c.bucket === 'fail')) return 'failed';
-  if (deciding(checks).some(c => c.bucket === 'cancel')) return 'cancelled';
-  if (checks.some(c => c.bucket === 'pass')) return 'passed';
-  return 'skipped';
-}
-/**
- * What to do about a startup_failure (hearsay-tools/squawk#5075). No forge API returns its cause;
- * the run page's Annotations do.
- */
-function startupCause(url: string | undefined): string {
-  const page = url ? `No GitHub API returns the cause: read the Annotations on ${clean(url, 512)}. ` : 'No GitHub API returns the cause: read the Annotations on the run page. ';
-  return `${page}A message about an Actions policy needs a repository or organization admin to change Actions settings; a re-run or a close and reopen does not help. Otherwise inspect the workflow file and its trigger.`;
-}
-/** The outcome the workflow runs of the head force on settled checks, with its diagnostic. */
-function runsOutcome(runs: ForgeWorkflowRuns): { outcome: 'startup_failure' | 'failed'; diagnostic: string } | undefined {
-  const failure = runs.failures.find(run => run.conclusion === 'startup_failure') ?? runs.failures[0];
-  if (!failure) return undefined;
-  const workflow = `Workflow "${clean(failure.workflow, 256)}" run ${failure.id}`;
-  return failure.conclusion === 'startup_failure'
-    ? { outcome: 'startup_failure', diagnostic: `${workflow} ended in startup_failure and created no job, so its checks never appeared. ${startupCause(failure.url)}` }
-    : { outcome: 'failed', diagnostic: `${workflow} concluded failure on this head.` };
 }
 /**
  * Check records that have a conclusion while their status still reads as running, within `budget`
@@ -137,10 +100,7 @@ function noChecksDelay(held: boolean, discoveryDeadline: number): number | undef
 }
 type ObservationExtra = Partial<Pick<CiWaitResult, 'observedHeadSha' | 'diagnostic' | 'mergeable' | 'mergeStateStatus' | 'mergedAt' | 'mergeCommitSha' | 'mergeBlock'>>;
 function observation(wait: CiWait, result: CiWaitResult['outcome'], rows: ForgeCheck[], extra: ObservationExtra = {}): CiWaitResult {
-  const checks = rows.slice(0, 100).map(row => ({name:clean(row.name,256),state:clean(row.state,256),link:safeLink(row.link)}));
-  const value: CiWaitResult = { outcome: result, headSha: wait.headSha, observedAt: new Date().toISOString(), checks, totalChecks: rows.length, truncated: rows.length > checks.length || rows.some((row,i) => i < checks.length && (row.name !== checks[i]!.name || row.state !== checks[i]!.state || row.link !== checks[i]!.link)), ...extra };
-  while (Buffer.byteLength(JSON.stringify(value)) > CI_RESULT_LIMIT && checks.length) { checks.pop(); value.truncated = true; }
-  return ciWaitResultSchema.parse(value);
+  return buildBoundedCiWaitResult(wait.headSha, result, rows, new Date().toISOString(), extra);
 }
 
 function malformedWait(wait: CiWait): CiWaitResult {
@@ -192,14 +152,23 @@ export class CiWatcherSupervisor {
     return this.standingWatches.size < STANDING_WATCH_LIMIT;
   }
 
+  private async resolveWithTimeout(port: PrWaitPort, pr: string, signal?: AbortSignal): Promise<CiPrIdentity> {
+    const bounded = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : []), AbortSignal.timeout(10_000)]);
+    try { return await port.resolve(pr, bounded); }
+    catch (error) {
+      if (bounded.aborted && !this.lifetime.signal.aborted && !signal?.aborted) {
+        throw new PrWaitError('query_timeout', `PR registration exceeded ten seconds; retry when ${port.label} is available.`);
+      }
+      throw error;
+    }
+  }
+
   /** A PR URL's identity, or the refusal of decision 4 when its forge cannot serve `until`. */
   async resolve(pr: string, signal?: AbortSignal, until: PrWaitUntil = 'checks'): Promise<CiPrIdentity> {
     const port = this.portFor(pr);
     const refusal = prWaitRefusal(port, until);
     if (refusal) throw refusal;
-    const bounded = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : []), AbortSignal.timeout(10_000)]);
-    try { return await port.resolve(pr, bounded); }
-    catch (error) { if (bounded.aborted && !this.lifetime.signal.aborted && !signal?.aborted) throw new PrWaitError('query_timeout', `PR registration exceeded ten seconds; retry when ${port.label} is available.`); throw error; }
+    return this.resolveWithTimeout(port, pr, signal);
   }
 
   /** Resolve a PR URL and verify forge capabilities + 16-watch cockpit capacity for Standing PR Watch. */
@@ -210,9 +179,17 @@ export class CiWatcherSupervisor {
     const port = this.portFor(pr);
     const refusal = standingWatchRefusal(port, wakeOn);
     if (refusal) throw refusal;
-    const bounded = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : []), AbortSignal.timeout(10_000)]);
-    try { return await port.resolve(pr, bounded); }
-    catch (error) { if (bounded.aborted && !this.lifetime.signal.aborted && !signal?.aborted) throw new PrWaitError('query_timeout', `PR registration exceeded ten seconds; retry when ${port.label} is available.`); throw error; }
+    return this.resolveWithTimeout(port, pr, signal);
+  }
+
+  private standingErrorOutcome(wait: PrWaitEntry, diagnostic: string): Promise<StandingWatchOutcome> {
+    const observedAt = new Date((this.now ?? Date.now)()).toISOString();
+    return Promise.resolve({
+      result: ciWaitResultSchema.parse({
+        outcome: 'error', headSha: wait.headSha, observedAt, checks: [], totalChecks: 0, truncated: false, diagnostic,
+      }),
+      nextState: { headSha: wait.headSha, lastObservedAt: observedAt, terminal: true },
+    });
   }
 
   /** Poll-only Standing PR Watch (never acquires a `CI_WATCHER_LIMIT = 4` permit or spawns `gh --watch`). */
@@ -222,14 +199,7 @@ export class CiWatcherSupervisor {
     const watchId = wait.watchId!;
     const alreadyTracked = this.standingWatches.has(watchId);
     if (!alreadyTracked && this.standingWatches.size >= STANDING_WATCH_LIMIT) {
-      const observedAt = new Date((this.now ?? Date.now)()).toISOString();
-      return Promise.resolve({
-        result: ciWaitResultSchema.parse({
-          outcome: 'error', headSha: wait.headSha, observedAt, checks: [], totalChecks: 0, truncated: false,
-          diagnostic: `capacity: Standing PR watch limit (${STANDING_WATCH_LIMIT}) reached for this cockpit.`,
-        }),
-        nextState: { headSha: wait.headSha, lastObservedAt: observedAt, terminal: true },
-      });
+      return this.standingErrorOutcome(wait, `capacity: Standing PR watch limit (${STANDING_WATCH_LIMIT}) reached for this cockpit.`);
     }
     let port: PrWaitPort;
     try {
@@ -237,14 +207,7 @@ export class CiWatcherSupervisor {
       const refusal = standingWatchRefusal(port, wait.wakeOn ?? []);
       if (refusal) throw refusal;
     } catch (error) {
-      const observedAt = new Date((this.now ?? Date.now)()).toISOString();
-      return Promise.resolve({
-        result: ciWaitResultSchema.parse({
-          outcome: 'error', headSha: wait.headSha, observedAt, checks: [], totalChecks: 0, truncated: false,
-          diagnostic: failureDiagnostic(error),
-        }),
-        nextState: { headSha: wait.headSha, lastObservedAt: observedAt, terminal: true },
-      });
+      return this.standingErrorOutcome(wait, failureDiagnostic(error));
     }
     this.standingWatches.set(watchId, wait.id);
     const task = runStandingWatch({

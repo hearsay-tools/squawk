@@ -216,7 +216,7 @@ export class WakeAdmission {
   }
 
   /** Parked with a slotless top wait (`workers`, `peers`, `card`, or slotless standing PR watch;
-   *  hearsay-tools/cezarion#1235, #1995, hearsay-tools/squawk#5039, #5189): the park holds no slot,
+   *  hearsay-tools/cezarion#1235, hearsay-tools/cezarion#1995, hearsay-tools/squawk#5039, hearsay-tools/squawk#5189): the park holds no slot,
    *  so spontaneous runner activity resumes it as it resumes a monitoring park while keeping the wait. */
   parkedOnWorkers(runId: string): boolean {
     const run = this.context.store.getRun(runId);

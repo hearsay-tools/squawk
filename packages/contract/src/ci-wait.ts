@@ -155,6 +155,13 @@ export interface PrWatchCursor {
   failedChecksFingerprint?: string | undefined;
   conflictHeadSha?: string | undefined;
 }
+const prWatchThreadFields = {
+  id: z.string().min(1).max(256),
+  isResolved: z.boolean(),
+  isOutdated: z.boolean(),
+  commentCount: z.number().int().nonnegative(),
+  latestCommentId: z.string().min(1).max(256).optional(),
+};
 /** Persisted node-ID feedback cursor and per-head edge-trigger state on a Standing PR Watch entry. */
 export const prWatchCursorSchema: z.ZodType<PrWatchCursor> = z.object({
   digest: z.string().max(128).optional(),
@@ -164,13 +171,7 @@ export const prWatchCursorSchema: z.ZodType<PrWatchCursor> = z.object({
     state: z.string().min(1).max(64),
     submittedAt: z.iso.datetime({ offset: true }).optional(),
   }).strict()).max(200),
-  threads: z.array(z.object({
-    id: z.string().min(1).max(256),
-    isResolved: z.boolean(),
-    isOutdated: z.boolean(),
-    commentCount: z.number().int().nonnegative(),
-    latestCommentId: z.string().min(1).max(256).optional(),
-  }).strict()).max(500),
+  threads: z.array(z.object(prWatchThreadFields).strict()).max(500),
   commentIds: z.array(z.string().min(1).max(256)).max(200),
   acknowledgedIds: z.array(z.string().min(1).max(256)).max(500).optional(),
   baseRefName: z.string().max(256).optional(),
@@ -195,11 +196,7 @@ export const prWatchFeedbackDeltaSchema: z.ZodType<PrWatchFeedbackDelta> = z.obj
     submittedAt: z.iso.datetime({ offset: true }).optional(),
   }).strict()).max(50),
   reviewThreads: z.array(z.object({
-    id: z.string().min(1).max(256),
-    isResolved: z.boolean(),
-    isOutdated: z.boolean(),
-    commentCount: z.number().int().nonnegative(),
-    latestCommentId: z.string().min(1).max(256).optional(),
+    ...prWatchThreadFields,
     latestCommentAuthor: z.string().max(128).optional(),
   }).strict()).max(100),
   comments: z.array(z.object({

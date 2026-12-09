@@ -54,27 +54,24 @@ export function normalizePrUrl(url: string): string {
 
 export function prWaitEntry(identity: CiPrIdentity, parsed: PrRequest, via: WaitVia, generation: string, turnId: string, now: number): PrWaitEntry {
   const callerHead = parsed.head_sha !== undefined && parsed.head_sha.toLowerCase() !== identity.headSha.toLowerCase();
+  // A pushed head GitHub does not show yet is watched until GitHub catches up (hearsay-tools/squawk#3972).
+  const base = {
+    ...identity,
+    ...(callerHead ? { headSha: parsed.head_sha!.toLowerCase(), callerHead: true as const } : {}),
+    id: randomUUID(), kind: 'pr' as const, source: 'agent' as const, via, generation, turnId,
+    timeoutSeconds: parsed.timeout_seconds, registeredAt: new Date(now).toISOString(), phase: 'open' as const,
+  };
   if (parsed.watch) {
     const wakeOn = [...parsed.watch.wake_on];
     const expiresAt = now + STANDING_WATCH_MAX_LIFETIME_MS;
     const deadlineMs = Math.min(now + parsed.timeout_seconds * 1000, expiresAt);
     const seenCursor = parsed.watch.seen !== undefined ? mergeSeenAck(undefined, parsed.watch.seen) : undefined;
     return {
-      ...identity,
-      ...(callerHead ? { headSha: parsed.head_sha!.toLowerCase(), callerHead: true as const } : {}),
-      id: randomUUID(),
-      kind: 'pr',
-      source: 'agent',
-      via,
-      generation,
-      turnId,
-      timeoutSeconds: parsed.timeout_seconds,
+      ...base,
       until: standingWatchUntil(wakeOn),
       wakeOnConflict: wakeOn.includes('conflict') || wakeOn.includes('merge_blocked'),
       checks: parsed.watch.checks ?? parsed.checks,
-      registeredAt: new Date(now).toISOString(),
       deadline: new Date(deadlineMs).toISOString(),
-      phase: 'open',
       watchId: randomUUID(),
       wakeOn,
       ...(seenCursor ? { seenCursor } : {}),
@@ -82,14 +79,12 @@ export function prWaitEntry(identity: CiPrIdentity, parsed: PrRequest, via: Wait
       watchExpiresAt: new Date(expiresAt).toISOString(),
     };
   }
-  // A pushed head GitHub does not show yet is watched until GitHub catches up (hearsay-tools/squawk#3972).
   return {
-    ...identity,
-    ...(callerHead ? { headSha: parsed.head_sha!.toLowerCase(), callerHead: true as const } : {}),
-    id: randomUUID(), kind: 'pr', source: 'agent', via, generation, turnId,
-    timeoutSeconds: parsed.timeout_seconds, until: parsed.until, wakeOnConflict: parsed.wake_on_conflict, checks: parsed.checks,
-    registeredAt: new Date(now).toISOString(),
-    deadline: new Date(now + parsed.timeout_seconds * 1000).toISOString(), phase: 'open',
+    ...base,
+    until: parsed.until,
+    wakeOnConflict: parsed.wake_on_conflict,
+    checks: parsed.checks,
+    deadline: new Date(now + parsed.timeout_seconds * 1000).toISOString(),
   };
 }
 
@@ -261,6 +256,29 @@ function findOpenStandingWatch(waits: readonly Wait[] | undefined, prUrl: string
     wait.kind === 'pr' && wait.phase === 'open' && isStandingPrWatch(wait) && normalizePrUrl(wait.prUrl) === normalized);
 }
 
+function resolveInFlightPr(
+  context: WaitRequestContext,
+  turnId: string,
+  key: string,
+  timeoutSeconds: number,
+  lookup: (signal: AbortSignal) => Promise<CiPrIdentity>,
+  finish: (identity: CiPrIdentity) => Wait,
+): Promise<Wait> {
+  return context.inFlight(key, timeoutSeconds, async signal => {
+    const assertLookupCurrent = () => {
+      context.assertCanRegister();
+      if (signal.aborted) context.refuse('registration_aborted');
+      if (context.state.waitIdentity.ciTurnId !== turnId) context.refuse('turn_changed');
+    };
+    const identity = await lookup(signal).catch((error: unknown) => {
+      assertLookupCurrent();
+      throw error;
+    });
+    assertLookupCurrent();
+    return finish(identity);
+  });
+}
+
 async function registerStandingPrWait(pr: PrRequest, context: WaitRequestContext): Promise<Wait> {
   const turnId = context.turnId();
   const watch = pr.watch!;
@@ -268,29 +286,25 @@ async function registerStandingPrWait(pr: PrRequest, context: WaitRequestContext
   const existing = findOpenStandingWatch(context.store.getRun(context.runId)?.waits, pr.pr);
   const supervisor = context.host.ciSupervisor();
   const key = `${context.runId}\nstanding\n${normalizePrUrl(pr.pr)}`;
-  return context.inFlight(key, pr.timeout_seconds, async signal => {
-    const assertLookupCurrent = () => {
-      context.assertCanRegister();
-      if (signal.aborted) context.refuse('registration_aborted');
-      if (context.state.waitIdentity.ciTurnId !== turnId) context.refuse('turn_changed');
-    };
-    const resolver = supervisor.resolveStanding
-      ? () => supervisor.resolveStanding!(pr.pr, watch.wake_on, signal, existing?.watchId)
-      : () => supervisor.resolve(pr.pr, signal, standingWatchUntil(watch.wake_on));
-    const identity = await resolver().catch((error: unknown) => {
-      assertLookupCurrent();
-      throw error;
-    });
-    assertLookupCurrent();
-    const current = findOpenStandingWatch(context.store.getRun(context.runId)?.waits, identity.prUrl);
-    if (current) {
-      const next = updatedStandingEntry(current, pr, context.generation, turnId, Date.now());
-      return context.refresh(current, next);
-    }
-    if (!context.hasRoom(context.store.getRun(context.runId) ?? {})) context.refuse('capacity');
-    if (supervisor.canRegisterStandingWatch && !supervisor.canRegisterStandingWatch()) context.refuse('capacity');
-    return context.open(prWaitEntry(identity, pr, context.via, context.generation, turnId, Date.now()));
-  });
+  return resolveInFlightPr(
+    context,
+    turnId,
+    key,
+    pr.timeout_seconds,
+    signal => supervisor.resolveStanding
+      ? supervisor.resolveStanding(pr.pr, watch.wake_on, signal, existing?.watchId)
+      : supervisor.resolve(pr.pr, signal, standingWatchUntil(watch.wake_on)),
+    identity => {
+      const current = findOpenStandingWatch(context.store.getRun(context.runId)?.waits, identity.prUrl);
+      if (current) {
+        const next = updatedStandingEntry(current, pr, context.generation, turnId, Date.now());
+        return context.refresh(current, next);
+      }
+      if (!context.hasRoom(context.store.getRun(context.runId) ?? {})) context.refuse('capacity');
+      if (supervisor.canRegisterStandingWatch && !supervisor.canRegisterStandingWatch()) context.refuse('capacity');
+      return context.open(prWaitEntry(identity, pr, context.via, context.generation, turnId, Date.now()));
+    },
+  );
 }
 
 /**
@@ -304,23 +318,20 @@ async function registerPrWait(pr: PrRequest, context: WaitRequestContext): Promi
   const repeated = context.repeatOrRefuseFull(turnId);
   if (repeated) return repeated;
   const key = `${context.runId}\n${normalizePrUrl(pr.pr)}\n${pr.until}\n${pr.wake_on_conflict}\n${pr.checks}`;
-  return context.inFlight(key, pr.timeout_seconds, async signal => {
-    const assertLookupCurrent = () => {
-      context.assertCanRegister();
-      if (signal.aborted) context.refuse('registration_aborted');
-      if (context.state.waitIdentity.ciTurnId !== turnId) context.refuse('turn_changed');
-    };
-    const identity = await context.host.ciSupervisor().resolve(pr.pr, signal, pr.until).catch((error: unknown) => {
-      assertLookupCurrent();
-      throw error;
-    });
-    assertLookupCurrent();
-    // The same PR may have registered while this lookup was in flight under another spelling.
-    const current = identicalWait(context.store.getRun(context.runId)?.waits ?? [], pr, turnId);
-    if (current && !WAIT_KINDS.process.is(current)) return context.repeat(current, pr.timeout_seconds);
-    if (!context.hasRoom(context.store.getRun(context.runId) ?? {})) context.refuse('capacity');
-    return context.open(prWaitEntry(identity, pr, context.via, context.generation, turnId, Date.now()));
-  });
+  return resolveInFlightPr(
+    context,
+    turnId,
+    key,
+    pr.timeout_seconds,
+    signal => context.host.ciSupervisor().resolve(pr.pr, signal, pr.until),
+    identity => {
+      // The same PR may have registered while this lookup was in flight under another spelling.
+      const current = identicalWait(context.store.getRun(context.runId)?.waits ?? [], pr, turnId);
+      if (current && !WAIT_KINDS.process.is(current)) return context.repeat(current, pr.timeout_seconds);
+      if (!context.hasRoom(context.store.getRun(context.runId) ?? {})) context.refuse('capacity');
+      return context.open(prWaitEntry(identity, pr, context.via, context.generation, turnId, Date.now()));
+    },
+  );
 }
 
 let registration: WaitKindRegistration | undefined;

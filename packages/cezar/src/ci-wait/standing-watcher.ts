@@ -1,5 +1,4 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { ciWaitResultSchema } from '@open-mercato/cezar-contract/ci-wait';
 import type {
   CiPrIdentity,
   CiWaitResult,
@@ -16,8 +15,6 @@ import {
   type ForgeCheck,
   type ForgePrFeedbackFingerprint,
   type ForgePrLifecycle,
-  type ForgeRunFailure,
-  type ForgeWorkflowRuns,
 } from '../core/forge-pr-wait.ts';
 import { githubRequestGate } from '../core/github-request-gate.ts';
 import { canAdoptRemoteHead } from './head-adoption.ts';
@@ -40,7 +37,15 @@ import {
   summarizeChecks,
   type StandingWatchNextState,
 } from './standing-triggers.ts';
-import { stripTerminal } from './text.ts';
+import {
+  buildBoundedCiWaitResult as buildResult,
+  decidingChecks as deciding,
+  isTransientPrQuery as transientQuery,
+  prWatchFailureDiagnostic,
+  settledChecksOutcome as settledOutcome,
+  workflowRunsOutcome as runsFailure,
+  type CiWaitResultExtra as ResultExtra,
+} from './watch-helpers.ts';
 
 /**
  * Poll-only Standing PR Watch runner (spec `.ai/specs/2026-12-09-standing-pr-watch.md` §1–§5).
@@ -50,7 +55,6 @@ import { stripTerminal } from './text.ts';
 
 const CI_DISCOVERY_MS = 60_000;
 const CI_RETRY_MS = [1_000, 5_000, 15_000] as const;
-const CI_RESULT_LIMIT = 32 * 1024;
 
 export interface StandingWatchProgressUpdate {
   headSha?: string;
@@ -81,27 +85,8 @@ export interface StandingWatchOutcome {
   nextState: StandingWatchNextState;
 }
 
-type ResultExtra = Partial<Omit<CiWaitResult, 'outcome' | 'headSha' | 'observedAt' | 'checks' | 'totalChecks' | 'truncated'>>;
-
-function clean(value: string, max: number): string {
-  return stripTerminal(value).slice(0, max);
-}
-
-function safeLink(value: string): string {
-  if (value.length > 2048 || /[\x00-\x20\x7f]/.test(value)) return '';
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return '';
-    return url.href.length <= 2048 ? url.href : '';
-  } catch { return ''; }
-}
-
-function transientQuery(error: unknown): error is PrWaitError {
-  return error instanceof PrWaitError && (error.code === 'command_failed' || error.code === 'query_timeout');
-}
-
 function failureDiagnostic(error: unknown): string {
-  return error instanceof PrWaitError ? `${error.code}: ${error.message}` : 'unavailable: Standing PR watcher failed; register a new watch.';
+  return prWatchFailureDiagnostic(error, 'unavailable: Standing PR watcher failed; register a new watch.');
 }
 
 function mergeabilityExtra(lifecycle: ForgePrLifecycle): ResultExtra {
@@ -109,46 +94,6 @@ function mergeabilityExtra(lifecycle: ForgePrLifecycle): ResultExtra {
     ...(lifecycle.mergeable ? { mergeable: lifecycle.mergeable } : {}),
     ...(lifecycle.mergeStateStatus !== undefined ? { mergeStateStatus: lifecycle.mergeStateStatus } : {}),
   };
-}
-
-function deciding(checks: ForgeCheck[]): ForgeCheck[] {
-  const required = checks.filter(c => c.required);
-  return required.length ? required : checks;
-}
-
-function settledOutcome(checks: ForgeCheck[]): 'failed' | 'cancelled' | 'passed' | 'skipped' {
-  if (checks.some(c => c.bucket === 'fail')) return 'failed';
-  if (deciding(checks).some(c => c.bucket === 'cancel')) return 'cancelled';
-  if (checks.some(c => c.bucket === 'pass')) return 'passed';
-  return 'skipped';
-}
-
-function startupCause(url: string | undefined): string {
-  const page = url ? `No GitHub API returns the cause: read the Annotations on ${clean(url, 512)}. ` : 'No GitHub API returns the cause: read the Annotations on the run page. ';
-  return `${page}A message about an Actions policy needs a repository or organization admin to change Actions settings; a re-run or a close and reopen does not help. Otherwise inspect the workflow file and its trigger.`;
-}
-
-function runsFailure(runs: ForgeWorkflowRuns): { outcome: 'startup_failure' | 'failed'; diagnostic: string; failure: ForgeRunFailure } | undefined {
-  const failure = runs.failures.find(run => run.conclusion === 'startup_failure') ?? runs.failures[0];
-  if (!failure) return undefined;
-  const workflow = `Workflow "${clean(failure.workflow, 256)}" run ${failure.id}`;
-  return failure.conclusion === 'startup_failure'
-    ? { outcome: 'startup_failure', failure, diagnostic: `${workflow} ended in startup_failure and created no job, so its checks never appeared. ${startupCause(failure.url)}` }
-    : { outcome: 'failed', failure, diagnostic: `${workflow} concluded failure on this head.` };
-}
-
-function buildResult(headSha: string, outcome: CiWaitResult['outcome'], rows: ForgeCheck[], observedAt: string, extra: ResultExtra = {}): CiWaitResult {
-  const checks = rows.slice(0, 100).map(row => ({ name: clean(row.name, 256), state: clean(row.state, 256), link: safeLink(row.link) }));
-  const value: CiWaitResult = {
-    outcome, headSha, observedAt, checks, totalChecks: rows.length,
-    truncated: rows.length > checks.length || rows.some((row, i) => i < checks.length && (row.name !== checks[i]!.name || row.state !== checks[i]!.state || row.link !== checks[i]!.link)),
-    ...extra,
-  };
-  while (Buffer.byteLength(JSON.stringify(value)) > CI_RESULT_LIMIT && checks.length) {
-    checks.pop();
-    value.truncated = true;
-  }
-  return ciWaitResultSchema.parse(value);
 }
 
 interface FiredCheck {
@@ -230,6 +175,44 @@ function evaluateSettledRows(
   return { pending: false };
 }
 
+interface CheckFlags {
+  wantsFailed: boolean;
+  wantsSettled: boolean;
+  alreadySettled: boolean;
+  prevFailedFp?: string | undefined;
+}
+
+function buildCheckFlags(wakeOn: readonly PrWatchTrigger[], inMergeQueue: boolean, cursor: PrWatchCursor | undefined, headSha: string): CheckFlags {
+  const sameHead = cursor?.checksHeadSha === headSha;
+  return {
+    wantsFailed: wakeOn.includes('check_failed') && !inMergeQueue,
+    wantsSettled: wakeOn.includes('checks_settled'),
+    alreadySettled: sameHead && cursor.checksSettledOutcome !== undefined,
+    prevFailedFp: sameHead ? cursor.failedChecksFingerprint : undefined,
+  };
+}
+
+async function evaluateWorkflowRunsStep(
+  identity: CiPrIdentity,
+  port: PrWaitPort,
+  rows: ForgeCheck[],
+  summary: PrWatchChecksSummary,
+  narrowed: boolean,
+  flags: CheckFlags,
+  signal: AbortSignal,
+): Promise<ChecksEval | undefined> {
+  const runs = port.workflowRuns ? await port.workflowRuns(identity, signal) : { active: false, failures: [] };
+  signal.throwIfAborted();
+  if (runs.active && !narrowed) return { rows, summary, pending: true, ...(flags.alreadySettled ? { clearSettled: true } : {}) };
+  const forced = runsFailure(runs);
+  if (!forced) return undefined;
+  const applies = forced.outcome === 'startup_failure' || (rows.length > 0 && !narrowed);
+  if (!applies) return undefined;
+  const fp = failedChecksFingerprint([`${forced.outcome}:${forced.failure.workflow}:${forced.failure.id}`]);
+  const fired = pickFailureTrigger(forced.outcome, fp, forced.diagnostic, flags);
+  return { rows, summary, pending: false, ...(fired ? { fired } : {}) };
+}
+
 async function evaluateChecksTick(input: {
   identity: CiPrIdentity;
   checksMode: 'required' | 'all';
@@ -251,7 +234,8 @@ async function evaluateChecksTick(input: {
   signal.throwIfAborted();
   if (seen.headSha.toLowerCase() !== identity.headSha.toLowerCase()) return undefined;
   const rows = seen.checks;
-  await required.observe(rows, port.requiredContexts ? read => port.requiredContexts!(identity, read) : async () => [], signal);
+  const readRequired = port.requiredContexts ? (read: AbortSignal) => port.requiredContexts!(identity, read) : async () => [];
+  await required.observe(rows, readRequired, signal);
   signal.throwIfAborted();
   progress.publish(waitId, [...rows, ...required.pendingRows()]);
 
@@ -260,27 +244,13 @@ async function evaluateChecksTick(input: {
   const scoped = narrowed ? rows.filter(c => c.required) : rows;
   queued.observe(scoped);
 
-  const flags = {
-    wantsFailed: wakeOn.includes('check_failed') && !inMergeQueue,
-    wantsSettled: wakeOn.includes('checks_settled'),
-    alreadySettled: cursor?.checksHeadSha === identity.headSha && cursor.checksSettledOutcome !== undefined,
-    prevFailedFp: cursor?.checksHeadSha === identity.headSha ? cursor.failedChecksFingerprint : undefined,
-  };
-
+  const flags = buildCheckFlags(wakeOn, inMergeQueue, cursor, identity.headSha);
   const early = evaluateEarlyFailures(rows, scoped, queued, flags);
   if (early.handled) return { rows, summary, pending: false, ...(early.fired ? { fired: early.fired } : {}) };
   if (scoped.some(c => c.bucket === 'pending')) return { rows, summary, pending: true, ...(flags.alreadySettled ? { clearSettled: true } : {}) };
 
-  const runs = port.workflowRuns ? await port.workflowRuns(identity, signal) : { active: false, failures: [] };
-  signal.throwIfAborted();
-  if (runs.active && !narrowed) return { rows, summary, pending: true, ...(flags.alreadySettled ? { clearSettled: true } : {}) };
-
-  const forced = runsFailure(runs);
-  if (forced && (forced.outcome === 'startup_failure' || (rows.length > 0 && !narrowed))) {
-    const fp = failedChecksFingerprint([`${forced.outcome}:${forced.failure.workflow}:${forced.failure.id}`]);
-    const fired = pickFailureTrigger(forced.outcome, fp, forced.diagnostic, flags);
-    return { rows, summary, pending: false, ...(fired ? { fired } : {}) };
-  }
+  const runsEval = await evaluateWorkflowRunsStep(identity, port, rows, summary, narrowed, flags, signal);
+  if (runsEval) return runsEval;
   const settled = evaluateSettledRows(rows, scoped, required, discoveryDeadlineMs, nowMs, flags);
   return { rows, summary, pending: settled.pending, ...(settled.fired ? { fired: settled.fired } : {}) };
 }
