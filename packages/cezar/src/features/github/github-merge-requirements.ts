@@ -11,6 +11,8 @@ const requirementsSchema = z.object({
   requiresMergeQueue: z.boolean().optional(),
   isInMergeQueue: z.boolean().optional(),
   mergeQueueEvicted: z.boolean().optional(),
+  queueStateUnknown: z.boolean().optional(),
+  queueHeadSha: z.string().optional(),
 });
 export type GithubMergeRequirements = z.infer<typeof requirementsSchema>;
 
@@ -51,6 +53,7 @@ const queueTimelineSchema = z.object({
 }).optional();
 const threadsPageSchema = z.object({
   data: z.object({ repository: z.object({ pullRequest: z.object({
+    headRefOid: z.string().min(1).optional(),
     isInMergeQueue: z.boolean().optional(),
     timelineItems: queueTimelineSchema,
     reviewThreads: z.object({
@@ -63,12 +66,13 @@ const threadsPageSchema = z.object({
 });
 const queueStateSchema = z.object({
   data: z.object({ repository: z.object({ pullRequest: z.object({
+    headRefOid: z.string().min(1),
     isInMergeQueue: z.boolean(),
     timelineItems: queueTimelineSchema,
   }) }) }),
   errors: z.array(z.unknown()).max(0).optional(),
 });
-const QUEUE_STATE_FIELDS = `isInMergeQueue timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,PULL_REQUEST_COMMIT,HEAD_REF_FORCE_PUSHED_EVENT]){nodes{__typename ...on RemovedFromMergeQueueEvent{reason}}}`;
+const QUEUE_STATE_FIELDS = `headRefOid isInMergeQueue timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,PULL_REQUEST_COMMIT,HEAD_REF_FORCE_PUSHED_EVENT]){nodes{__typename ...on RemovedFromMergeQueueEvent{reason}}}`;
 
 function evictedFromQueue(isInMergeQueue: boolean | undefined, timelineItems: z.infer<typeof queueTimelineSchema>): boolean {
   if (isInMergeQueue === true) return false;
@@ -117,6 +121,12 @@ function applyLegacyProtection(legacy: z.infer<typeof protectionSchema>, acc: Me
   acc.resolveThreads ||= legacy.required_conversation_resolution.enabled;
 }
 
+type QueueReadFlags = {
+  isInMergeQueue?: boolean;
+  mergeQueueEvicted?: boolean;
+  queueHeadSha?: string;
+};
+
 /** A capped/incomplete read stays unknown; outdated threads still require resolution. */
 async function unresolvedThreads(
   run: GithubRunner,
@@ -124,7 +134,7 @@ async function unresolvedThreads(
   repo: string,
   number: number,
   includeQueue: boolean,
-): Promise<{ unresolved: number | null; isInMergeQueue?: boolean; mergeQueueEvicted?: boolean }> {
+): Promise<{ unresolved: number | null } & QueueReadFlags> {
   const queueField = includeQueue ? `${QUEUE_STATE_FIELDS} ` : '';
   const query = `query($owner:String!,$repo:String!,$number:Int!,$cursor:String) {
     repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
@@ -136,19 +146,22 @@ async function unresolvedThreads(
   let cursor: string | null = null;
   let isInMergeQueue: boolean | undefined;
   let mergeQueueEvicted: boolean | undefined;
+  let queueHeadSha: string | undefined;
   const seen = new Set<string>();
-  const queueFlags = () => ({
+  const queueFlags = (): QueueReadFlags => ({
     ...(isInMergeQueue !== undefined ? { isInMergeQueue } : {}),
     ...(mergeQueueEvicted ? { mergeQueueEvicted: true } : {}),
+    ...(queueHeadSha ? { queueHeadSha } : {}),
   });
   try {
     for (let page = 0; page < 10; page++) {
       const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `number=${number}`];
       if (cursor !== null) args.push('-f', `cursor=${cursor}`);
       const pr = threadsPageSchema.parse(JSON.parse(await run(args))).data.repository.pullRequest;
-      if (isInMergeQueue === undefined && pr.isInMergeQueue !== undefined) {
+      if (includeQueue && isInMergeQueue === undefined && pr.isInMergeQueue !== undefined && pr.headRefOid) {
         isInMergeQueue = pr.isInMergeQueue;
         mergeQueueEvicted = evictedFromQueue(pr.isInMergeQueue, pr.timelineItems);
+        queueHeadSha = pr.headRefOid.toLowerCase();
       }
       const { nodes, pageInfo } = pr.reviewThreads;
       const open = nodes.filter((thread) => !thread.isResolved).length;
@@ -167,7 +180,7 @@ async function readQueueMembership(
   owner: string,
   repo: string,
   number: number,
-): Promise<{ isInMergeQueue?: boolean; mergeQueueEvicted?: boolean }> {
+): Promise<QueueReadFlags> {
   const query = `query($owner:String!,$repo:String!,$number:Int!) {
     repository(owner:$owner,name:$repo) { pullRequest(number:$number) { ${QUEUE_STATE_FIELDS} } }
   }`;
@@ -175,7 +188,11 @@ async function readQueueMembership(
     const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `number=${number}`];
     const pr = queueStateSchema.parse(JSON.parse(await run(args))).data.repository.pullRequest;
     const evicted = evictedFromQueue(pr.isInMergeQueue, pr.timelineItems);
-    return { isInMergeQueue: pr.isInMergeQueue, ...(evicted ? { mergeQueueEvicted: true } : {}) };
+    return {
+      isInMergeQueue: pr.isInMergeQueue,
+      queueHeadSha: pr.headRefOid.toLowerCase(),
+      ...(evicted ? { mergeQueueEvicted: true } : {}),
+    };
   } catch {
     return {};
   }
@@ -217,6 +234,7 @@ export async function fetchGithubMergeRequirements(
     const threadResult = acc.resolveThreads
       ? await unresolvedThreads(run, owner, repo, number, acc.requiresMergeQueue)
       : { unresolved: 0, ...(acc.requiresMergeQueue ? await readQueueMembership(run, owner, repo, number) : {}) };
+    const queueStateUnknown = acc.requiresMergeQueue && (threadResult.isInMergeQueue === undefined || !threadResult.queueHeadSha);
     return {
       readable: true,
       requiredChecks: [...acc.checks],
@@ -225,8 +243,13 @@ export async function fetchGithubMergeRequirements(
       unresolvedThreads: threadResult.unresolved,
       allowedMergeMethods: acc.methods,
       ...(acc.requiresMergeQueue ? { requiresMergeQueue: true } : {}),
-      ...(threadResult.isInMergeQueue !== undefined ? { isInMergeQueue: threadResult.isInMergeQueue } : {}),
-      ...(threadResult.mergeQueueEvicted ? { mergeQueueEvicted: true } : {}),
+      ...(queueStateUnknown
+        ? { queueStateUnknown: true }
+        : {
+            ...(threadResult.isInMergeQueue !== undefined ? { isInMergeQueue: threadResult.isInMergeQueue } : {}),
+            ...(threadResult.mergeQueueEvicted ? { mergeQueueEvicted: true } : {}),
+            ...(threadResult.queueHeadSha ? { queueHeadSha: threadResult.queueHeadSha } : {}),
+          }),
     };
   } catch {
     return unknown;

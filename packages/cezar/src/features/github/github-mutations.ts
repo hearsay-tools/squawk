@@ -90,6 +90,9 @@ export async function fetchPrMergeState(
       gh(repoRoot, ['api', `repos/${repoRef.owner}/${repoRef.repo}`]),
       fetchGithubMergeRequirements((args) => gh(repoRoot, args), repoRef.owner, repoRef.repo, parsedPr.baseRefName, number),
     ]);
+    if (requirements.queueHeadSha && requirements.queueHeadSha.toLowerCase() !== parsedPr.headRefOid.toLowerCase()) {
+      return { available: false, reason: 'Pull request head changed while reading merge-queue state; retry.' };
+    }
     const value: ForgePrMergeStateResult = {
       available: true,
       mergeState: normalizeMergeState(parsedPr, JSON.parse(policyOut), requirements),

@@ -43,14 +43,11 @@ function handleGraphqlMock(args: string[], reply: ReplyFn): void {
     return;
   }
   if (query.includes('reviewThreads')) {
-    reply(null, {
-      stdout: JSON.stringify({ data: { repository: { pullRequest: { isInMergeQueue, reviewThreads: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } }),
-      stderr: '',
-    });
+    reply(null, { stdout: JSON.stringify({ data: { repository: { pullRequest: { headRefOid: pr.headRefOid, isInMergeQueue, reviewThreads: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } }), stderr: '' });
     return;
   }
   if (query.includes('isInMergeQueue')) {
-    reply(null, { stdout: JSON.stringify({ data: { repository: { pullRequest: { isInMergeQueue } } } }), stderr: '' });
+    reply(null, { stdout: JSON.stringify({ data: { repository: { pullRequest: { headRefOid: pr.headRefOid, isInMergeQueue } } } }), stderr: '' });
     return;
   }
   if (query.includes('pullRequest(number:$number){id}')) {
@@ -124,7 +121,7 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
   });
 
   it('sets mergeQueueEvicted on prMergeState after non-MERGED removal and clears it after a new commit or MERGED reason', async () => {
-    const withTimeline = (nodes: unknown[]) => () => ({ output: { data: { repository: { pullRequest: { isInMergeQueue: false, timelineItems: { nodes } } } } } });
+    const withTimeline = (nodes: unknown[]) => () => ({ output: { data: { repository: { pullRequest: { headRefOid: sha, isInMergeQueue: false, timelineItems: { nodes } } } } } });
     graphqlHandler = withTimeline([{ __typename: 'RemovedFromMergeQueueEvent', reason: 'failed_checks' }]);
     expect(await driver.prMergeState!(42, { refresh: true })).toMatchObject({ available: true, mergeState: { mergeQueueEvicted: true } });
     graphqlHandler = withTimeline([{ __typename: 'RemovedFromMergeQueueEvent', reason: 'MERGED' }]);
@@ -133,6 +130,17 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
     graphqlHandler = withTimeline([{ __typename: 'PullRequestCommit' }]);
     const pushed = await driver.prMergeState!(42, { refresh: true });
     expect(pushed.available && pushed.mergeState.mergeQueueEvicted).toBeUndefined();
+  });
+
+  it('marks queueStateUnknown on GraphQL queue read failure and rejects torn head reads without caching', async () => {
+    graphqlHandler = () => ({ err: new Error('network error') });
+    const unknown = await driver.prMergeState!(42, { refresh: true });
+    expect(unknown).toMatchObject({ available: true, mergeState: { requiresMergeQueue: true, queueStateUnknown: true } });
+    expect(unknown.available && unknown.mergeState.isInMergeQueue).toBeUndefined();
+    graphqlHandler = () => ({ output: { data: { repository: { pullRequest: { headRefOid: 'b'.repeat(40), isInMergeQueue: true } } } } });
+    expect(await driver.prMergeState!(42, { refresh: true })).toMatchObject({ available: false, reason: expect.stringMatching(/head changed/i) });
+    graphqlHandler = undefined;
+    expect(await driver.prMergeState!(42)).toMatchObject({ available: true, mergeState: { headSha: sha, requiresMergeQueue: true } });
   });
 
   it('enqueues a pull request via GraphQL enqueuePullRequest with expectedHeadOid through GithubRequestGate', async () => {
@@ -151,9 +159,11 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
     expect(calls.some(args => args.some(arg => arg.includes('pullRequest(number:$number){id}')))).toBe(true);
   });
 
-  it('allows BEHIND pull requests to enqueue and arm auto-merge on merge-queue branches while blocking failing checks', async () => {
-    pr.mergeStateStatus = 'BEHIND';
-    expect(await driver.enqueuePR!(42, { expectedHeadSha: sha, expectedHeadRef: 'cez/task', requirePassingChecks: true })).toMatchObject({ queued: true, queueEntryId: 'MQE_1' });
+  it('allows BEHIND and BLOCKED pull requests to enqueue on merge-queue branches while blocking failing checks', async () => {
+    for (const status of ['BEHIND', 'BLOCKED'] as const) {
+      pr.mergeStateStatus = status;
+      expect(await driver.enqueuePR!(42, { expectedHeadSha: sha, expectedHeadRef: 'cez/task', requirePassingChecks: true })).toMatchObject({ queued: true, queueEntryId: 'MQE_1' });
+    }
     expect(await driver.enableAutoMerge!(42, { expectedHeadSha: sha, expectedHeadRef: 'cez/task', requirePassingChecks: true })).toMatchObject({ enabled: true, number: 42 });
     pr.statusCheckRollup = [{ name: 'test', conclusion: 'FAILURE' }];
     expect(await driver.enqueuePR!(42, { expectedHeadSha: sha, requirePassingChecks: true })).toMatchObject({ queued: false, status: 409, code: 'checks-not-passing' });

@@ -590,11 +590,13 @@ async function reconcileViaLiveState(
   forgeServices: NonNullable<NonNullable<CardReconcileContext['services']>['forge']>,
   identity: CardPullRequestIdentity,
   targetUrl: string | undefined,
+  expected?: { readonly expectedHeadRef?: string | undefined; readonly expectedHeadSha?: string | undefined },
 ): Promise<CardReconcileOutcome | undefined> {
   try {
     const projectForge = await forgeServices.resolveProjectForge();
     if (!projectForge?.client.prMergeState) return undefined;
-    if (!isPullRequestInRepository(identity, projectForgeWebRoot(projectForge))) return undefined;
+    const repository = projectForgeWebRoot(projectForge);
+    if (!isPullRequestInRepository(identity, repository)) return undefined;
     const live = await projectForge.client.prMergeState(identity.number, { refresh: true });
     if (!live.available) return undefined;
     if (live.mergeState.state === 'merged') {
@@ -611,7 +613,10 @@ async function reconcileViaLiveState(
         },
       };
     }
-    if (live.mergeState.isInMergeQueue) {
+    const matchesTarget =
+      live.mergeState.state === 'open' &&
+      prMatchesExpectedTarget(live.mergeState, identity, repository, expected ?? {});
+    if (matchesTarget && live.mergeState.isInMergeQueue) {
       return {
         state: 'submitted',
         result: {
@@ -627,7 +632,7 @@ async function reconcileViaLiveState(
         },
       };
     }
-    if (live.mergeState.autoMergeEnabled) {
+    if (matchesTarget && live.mergeState.autoMergeEnabled) {
       return {
         state: 'submitted',
         result: {
@@ -642,9 +647,12 @@ async function reconcileViaLiveState(
         },
       };
     }
+    const detail = live.mergeState.state === 'open' && !matchesTarget && isMergeInFlight(live.mergeState)
+      ? `PR #${identity.number} changed head or branch while submitting.`
+      : `PR #${identity.number} is ${live.mergeState.state} after an interrupted merge submission.`;
     return {
       state: 'open',
-      note: `PR #${identity.number} is ${live.mergeState.state} after an interrupted merge submission. Verify the PR on the forge before retrying.`,
+      note: `${detail} Verify the PR on the forge before retrying.`,
     };
   } catch {
     return undefined;
@@ -860,7 +868,10 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
     const targetUrl = target?.url ?? pullRequestWebUrl(identity);
     const forgeServices = ctx?.services?.forge;
     if (forgeServices) {
-      const liveOutcome = await reconcileViaLiveState(forgeServices, identity, targetUrl);
+      const liveOutcome = await reconcileViaLiveState(forgeServices, identity, targetUrl, {
+        ...(target?.expectedHeadRef ? { expectedHeadRef: target.expectedHeadRef } : {}),
+        ...(target?.expectedHeadSha ? { expectedHeadSha: target.expectedHeadSha } : {}),
+      });
       if (liveOutcome) return liveOutcome;
       const batchOutcome = await reconcileViaBatchLookup(forgeServices, identity, targetUrl);
       if (batchOutcome) return batchOutcome;

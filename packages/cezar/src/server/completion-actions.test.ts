@@ -251,7 +251,7 @@ it('does not re-enqueue the same head after merge-queue eviction, including acro
   expect(f.enqueue).toHaveBeenLastCalledWith(12, expect.objectContaining({ expectedHeadSha: nextSha }));
 });
 
-it('enqueues passing BEHIND PRs on merge-queue branches when canEnqueue is true and blocks failing ones', async () => {
+it('enqueues passing BEHIND/BLOCKED PRs when canEnqueue is true and defers when failing or queueStateUnknown', async () => {
   const f = fixture({}, 'https://github.com/o/r', { enqueue: true });
   f.state({ requiresMergeQueue: true, canMerge: false, canEnqueue: true, eligibility: 'unknown', blockers: [{ code: 'unknown', message: 'Branch is behind.' }] });
   await f.coordinator().tick();
@@ -260,4 +260,9 @@ it('enqueues passing BEHIND PRs on merge-queue branches when canEnqueue is true 
   fBlocked.state({ requiresMergeQueue: true, canMerge: false, eligibility: 'blocked', blockers: [{ code: 'checks-failing', message: 'Checks failing.' }] });
   await fBlocked.coordinator().tick();
   expect(fBlocked.enqueue).not.toHaveBeenCalled();
+  const fUnknown = fixture({}, 'https://github.com/o/r', { enqueue: true });
+  fUnknown.state({ requiresMergeQueue: true, queueStateUnknown: true, canEnqueue: true });
+  await fUnknown.coordinator().tick();
+  expect(fUnknown.enqueue).not.toHaveBeenCalled();
+  expect(fUnknown.store().getRun(fUnknown.id)).toMatchObject({ archived: false, completionAction: { phase: 'blocked', message: expect.stringContaining('merge-queue state') } });
 });

@@ -383,7 +383,7 @@ export const githubPrMergeStateSchema = z.object({
   canOverride: z.boolean(),
   /** True when only non-required checks block `canMerge` (every required check and branch rule passes). */
   canMergeWithoutOptionalChecks: z.boolean().optional(),
-  /** True when the pull request is eligible to enter the merge queue (allows BEHIND on queue-protected branches). */
+  /** True when the pull request is eligible to enter the merge queue (allows BEHIND and BLOCKED on queue-protected branches). */
   canEnqueue: z.boolean().optional(),
   /** True when only non-required checks block `canEnqueue` on a queue-protected branch. */
   canEnqueueWithoutOptionalChecks: z.boolean().optional(),
@@ -397,6 +397,8 @@ export const githubPrMergeStateSchema = z.object({
   autoMergeAllowed: z.boolean().optional(),
   /** True when the PR was evicted from the merge queue on its current head without a subsequent commit or re-enqueue. */
   mergeQueueEvicted: z.boolean().optional(),
+  /** True when merge-queue membership or eviction could not be confirmed for the PR head. */
+  queueStateUnknown: z.boolean().optional(),
 });
 export type GithubPrMergeState = z.infer<typeof githubPrMergeStateSchema>;
 

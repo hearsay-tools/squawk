@@ -158,9 +158,8 @@ export class CompletionActionCoordinator extends BoundedProjectPoller<ArchivePro
     if (state.state === 'merged') { this.enqueuedHeads.delete(enqueueKey); return true; } // Reconcile a successful mutation whose response was lost.
     if (state.state !== 'open') { this.enqueuedHeads.delete(enqueueKey); return 'The task PR is closed without a merge. Reopen it or turn off Auto-merge PR.'; }
     if (isMergeInFlight(state)) { this.enqueuedHeads.set(enqueueKey, head); return mergeInFlightMessage(state); } // Reconcile queued/auto-merge without repeating mutation or archiving early.
-    if (state.requiresMergeQueue && (state.mergeQueueEvicted || this.enqueuedHeads.get(enqueueKey) === head)) {
-      return 'The PR was removed from the merge queue or had auto-merge disabled for this head. Push a fix or enqueue manually.';
-    }
+    const queueGuard = this.mergeQueuePreSubmitBlocker(state, enqueueKey, head);
+    if (queueGuard) return queueGuard;
     if (state.isDraft) {
       const ready = await promoteDraftPullRequest(driver, forgeId, identity.number, {
         expectedHeadSha: head,
@@ -172,12 +171,23 @@ export class CompletionActionCoordinator extends BoundedProjectPoller<ArchivePro
       state = result.mergeState;
       if (!ownership()) return 'The PR changed while it was marked ready. Review its branch and head.';
       if (isMergeInFlight(state)) { this.enqueuedHeads.set(enqueueKey, head); return mergeInFlightMessage(state); }
+      const postReadyGuard = this.mergeQueuePreSubmitBlocker(state, enqueueKey, head);
+      if (postReadyGuard) return postReadyGuard;
     }
     const selection = selectMergeStrategy(driver, state, { requirePassingChecks: true });
     if (!selection.ok) return selection.reason;
     const blocker = mergeBlocker(state, { requirePassingChecks: true, strategy: selection.strategy });
     if (blocker) return blocker;
     return this.commitPullRequestMerge(project, driver, identity.number, branch, head, state, selection.strategy, enqueueKey, current);
+  }
+
+  private mergeQueuePreSubmitBlocker(state: ForgePrMergeState, enqueueKey: string, head: string): string | undefined {
+    if (!state.requiresMergeQueue) return undefined;
+    if (state.queueStateUnknown) return 'Could not confirm merge-queue state; retrying before automatic submission.';
+    if (state.mergeQueueEvicted || this.enqueuedHeads.get(enqueueKey) === head) {
+      return 'The PR was removed from the merge queue or had auto-merge disabled for this head. Push a fix or enqueue manually.';
+    }
+    return undefined;
   }
 
   private async commitPullRequestMerge(
