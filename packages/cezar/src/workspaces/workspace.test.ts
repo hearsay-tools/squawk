@@ -3,7 +3,7 @@ import { projectPaths } from '../project-paths.ts';
 import { copyWorkspaceSeed, workspaceSeed } from './workspace-seed.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,26 @@ import { identityFileStore } from './identity-file-store.ts';
 import { readIdentityFile, readReceipt } from './workspace-record.ts';
 import { removeOwnedWorkspace } from './workspace-removal.ts';
 import { roots, fixture, durableRun, git, receiptPath, WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
+
+/**
+ * Hold the current receipt open across `action` and prove it was replaced by rename, not rewritten in place:
+ * the held descriptor still reads the old bytes from an unlinked inode while the path reads the new receipt.
+ * An inode-number comparison alone is not proof, because the file system may reuse a freed inode.
+ */
+async function expectReplacedByRename<T>(path: string, action: () => Promise<T>): Promise<T> {
+  const before = await readFile(path, 'utf8');
+  const held = await open(path, 'r');
+  try {
+    const result = await action();
+    expect(await held.readFile('utf8')).toBe(before);
+    expect((await held.stat()).nlink).toBe(0);
+    expect((await lstat(path)).ino).not.toBe((await held.stat()).ino);
+    expect(await readFile(path, 'utf8')).not.toBe(before);
+    return result;
+  } finally {
+    await held.close();
+  }
+}
 
 function repositoryState(root: string) {
   return {
@@ -299,7 +319,6 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
       store.updateRun(rec.id, { worktreeReclaimedAt: reclaimStamp });
       const loc = receiptPath(root, owned);
       const beforeReceipt = (await readReceipt(loc))!;
-      const beforeIno = (await lstat(loc)).ino;
       expect(beforeReceipt.reclaimedAt).toBe(reclaimStamp);
       expect(beforeReceipt.branchIdentity).toBeTruthy();
 
@@ -310,14 +329,13 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
 
       // refs/replace substituting the branch tip with an earlier commit must not break --no-replace-objects proof.
       git(root, 'replace', tipSha, first);
-      expect(await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+      expect(await expectReplacedByRename(loc, () => rematerializeOwnedWorkspace(root, store.getRun(rec.id)!))).toEqual(owned);
       const newGitDir = await liveGitDir(root, owned);
       expect(await readIdentityFile(join(newGitDir, 'cezar-owned-resource'), 36, false)).toBe(owned.resourceId);
       const afterReceipt = (await readReceipt(loc))!;
       expect(afterReceipt.gitDir).toBe(newGitDir);
       expect(afterReceipt.reclaimedAt).toBeUndefined();
       expect(afterReceipt.branchIdentity).toEqual(beforeReceipt.branchIdentity);
-      expect((await lstat(loc)).ino).not.toBe(beforeIno);
       expect(await readFile(join(owned.path, 'saved.txt'), 'utf8')).toBe('kept across reclaim\n');
       expect(await verifyOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
     } finally {
@@ -540,7 +558,6 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
       store.updateRun(rec.id, { worktreeReclaimedAt: stamp });
       const loc = receiptPath(root, owned);
       const beforeReceipt = (await readReceipt(loc))!;
-      const beforeIno = (await lstat(loc)).ino;
 
       // Advance main (simulating PR merge) and sweep the merged branch.
       await writeFile(join(root, 'merged.txt'), 'merged pr\n');
@@ -595,7 +612,7 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
       await writeFile(loc, JSON.stringify(beforeReceipt), { mode: 0o600 });
 
       // Happy path: recreates cez/<id8> at current main with a fresh receipt and admin marker.
-      const recreated = await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!);
+      const recreated = await expectReplacedByRename(loc, () => rematerializeOwnedWorkspace(root, store.getRun(rec.id)!));
       expect(recreated).toEqual({ ...owned, baselineSha: mergedSha });
       expect(git(recreated.path, 'rev-parse', 'HEAD')).toBe(mergedSha);
       expect(git(recreated.path, 'symbolic-ref', '--short', 'HEAD')).toBe(owned.branch);
@@ -608,7 +625,6 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
       expect(afterReceipt.rematerializing).toBeUndefined();
       expect(afterReceipt.branchIdentity).toBeTruthy();
       expect(afterReceipt.branchIdentity).not.toEqual(beforeReceipt.branchIdentity);
-      expect((await lstat(loc)).ino).not.toBe(beforeIno);
 
       store.updateRun(rec.id, {
         worktreeReclaimedAt: undefined,
