@@ -22,7 +22,13 @@ import type { PrWaitPort } from './pr-wait-port.ts';
 import type { CiProgressRegistry } from './progress.ts';
 import { QueuedCheckClock } from './queued-checks.ts';
 import { RequiredChecks } from './required-checks.ts';
-import { diffFeedbackAgainstCursor, fingerprintFromCursor, type FeedbackDiffResult } from './standing-cursor.ts';
+import {
+  diffFeedbackAgainstCursor,
+  fingerprintFromCursor,
+  isCursorBaselineInitialized,
+  mergeFeedbackIntoCursor,
+  type FeedbackDiffResult,
+} from './standing-cursor.ts';
 import {
   buildWatchSnapshot,
   buildWatchSummary,
@@ -431,11 +437,11 @@ async function checkRemoteHead(
   });
   ctx.signal.throwIfAborted();
   if (adopted) {
-    adoptRemoteHead(ctx, remoteHead, tickNow, observedAt, makeSummary);
+    resetHeadState(ctx, remoteHead, lifecycle.baseRefName, tickNow, observedAt, makeSummary);
     return { awaitingHead: false };
   }
   if (ctx.wantsHeadChanged) {
-    const nextCursor: PrWatchCursor = { ...(feedbackDiff?.advancedCursor ?? state.cursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName };
+    const nextCursor = mergeFeedbackIntoCursor(state.cursor, feedbackDiff?.advancedCursor, lifecycle.baseRefName);
     return {
       awaitingHead: false,
       outcome: finalizeTrigger(ctx, 'head_changed', 'head_changed', [], makeSummary(), nextCursor, {
@@ -444,8 +450,7 @@ async function checkRemoteHead(
       }, feedbackDiff?.hasUnseen ? feedbackDiff.newFeedback : undefined, remoteHead),
     };
   }
-  state.headSha = remoteHead;
-  state.headSeen = true;
+  resetHeadState(ctx, remoteHead, lifecycle.baseRefName, tickNow, observedAt, makeSummary);
   return { awaitingHead: false };
 }
 
@@ -461,7 +466,7 @@ async function handleHeadAndBaseChanges(
   if (head.outcome) return head;
   const prevBase = ctx.state.cursor?.baseRefName;
   if (prevBase !== undefined && prevBase !== lifecycle.baseRefName && ctx.wantsHeadChanged) {
-    const nextCursor: PrWatchCursor = { ...(feedbackDiff?.advancedCursor ?? ctx.state.cursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName };
+    const nextCursor = mergeFeedbackIntoCursor(ctx.state.cursor, feedbackDiff?.advancedCursor, lifecycle.baseRefName);
     return {
       awaitingHead: head.awaitingHead,
       outcome: finalizeTrigger(ctx, 'head_changed', 'head_changed', [], makeSummary(), nextCursor, {
@@ -474,20 +479,21 @@ async function handleHeadAndBaseChanges(
   return head;
 }
 
-function adoptRemoteHead(ctx: WatchCtx, remoteHead: string, tickNow: number, observedAt: string, makeSummary: () => PrWatchSummary): void {
+/** Reset per-head check, conflict, and trigger state on any silent head advance (adopted or head_changed-unarmed). */
+function resetHeadState(ctx: WatchCtx, remoteHead: string, baseRefName: string, tickNow: number, observedAt: string, makeSummary: () => PrWatchSummary): void {
   const { state } = ctx;
   state.headSha = remoteHead;
   state.headSeen = true;
   state.queued = new QueuedCheckClock();
   state.required = new RequiredChecks();
   state.discoveryDeadlineMs = Math.min(ctx.watchExpiresMs, tickNow + CI_DISCOVERY_MS);
-  if (state.cursor) {
-    const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, conflictHeadSha: _cf, ...rest } = state.cursor;
-    state.cursor = { ...rest, firedTriggersHeadSha: remoteHead, firedTriggers: [] };
-  }
+  const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, conflictHeadSha: _cf, ...rest } = state.cursor ?? { reviews: [], threads: [], commentIds: [] };
+  state.cursor = { ...rest, baseRefName, firedTriggersHeadSha: remoteHead, firedTriggers: [] };
   const summary = makeSummary();
   state.lastSummary = summary;
-  ctx.options.onPersistProgress?.({ headSha: remoteHead, ...(state.cursor ? { seenCursor: state.cursor } : {}), lastObservedAt: observedAt, lastObservationSummary: summary });
+  state.lastPersistedKey = idleProgressKey(state, summary);
+  state.lastPersistedAtMs = tickNow;
+  ctx.options.onPersistProgress?.({ headSha: remoteHead, seenCursor: state.cursor, lastObservedAt: observedAt, lastObservationSummary: summary });
 }
 
 function updateFeedbackCoalesce(
@@ -516,7 +522,7 @@ function updateFeedbackCoalesce(
   state.pendingFeedbackDigest = undefined;
   state.latestFeedbackDiff = undefined;
   if (feedbackDiff.advancedCursor.digest !== state.cursor?.digest) {
-    state.cursor = { ...feedbackDiff.advancedCursor, baseRefName: lifecycle.baseRefName };
+    state.cursor = mergeFeedbackIntoCursor(state.cursor, feedbackDiff.advancedCursor, lifecycle.baseRefName);
   }
 }
 
@@ -529,7 +535,7 @@ function evaluateMergeBlockedStep(
   counts: { unresolvedThreads: number; outdatedThreads: number },
   tickNow: number,
 ): { outcome?: StandingWatchOutcome; debouncingBlocked: boolean } {
-  if (!ctx.wantsMergeBlocked) return { debouncingBlocked: false };
+  if (!ctx.wantsMergeBlocked || !ctx.state.headSeen) return { debouncingBlocked: false };
   const { state } = ctx;
   const blockedEval = evaluateMergeBlocked({
     lifecycle, headSha: state.headSha, unresolvedThreads: counts.unresolvedThreads, outdatedThreads: counts.outdatedThreads,
@@ -541,10 +547,12 @@ function evaluateMergeBlockedStep(
   if (blockedEval.clearedFingerprint) state.blockerFingerprint = undefined;
   if (!blockedEval.fired) return { debouncingBlocked: blockedEval.debouncing };
   state.blockerFingerprint = blockedEval.fired.fingerprint;
-  const baseCursor = feedbackDiff?.hasUnseen ? feedbackDiff.advancedCursor : state.cursor;
+  const mergedCursor = feedbackDiff?.hasUnseen
+    ? mergeFeedbackIntoCursor(state.cursor, feedbackDiff.advancedCursor, lifecycle.baseRefName)
+    : state.cursor;
   const nextCursor: PrWatchCursor | undefined = blockedEval.fired.mergeBlock.reason === 'conflict'
-    ? { ...(baseCursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName, conflictHeadSha: state.headSha }
-    : (feedbackDiff?.hasUnseen ? { ...feedbackDiff.advancedCursor, baseRefName: lifecycle.baseRefName } : state.cursor);
+    ? { ...(mergedCursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName, conflictHeadSha: state.headSha }
+    : mergedCursor;
   return {
     debouncingBlocked: false,
     outcome: finalizeTrigger(ctx, 'merge_blocked', 'blocked', rows, summary, nextCursor, {
@@ -560,12 +568,14 @@ function evaluateConflictStep(
   rows: ForgeCheck[],
   feedbackDiff: FeedbackDiffResult | undefined,
 ): StandingWatchOutcome | undefined {
-  if (!ctx.wantsConflict) return undefined;
+  if (!ctx.wantsConflict || !ctx.state.headSeen) return undefined;
   const { state } = ctx;
   if (lifecycle.mergeable === 'CONFLICTING') {
     if (state.cursor?.conflictHeadSha === state.headSha) return undefined;
-    const baseCursor = feedbackDiff?.hasUnseen ? feedbackDiff.advancedCursor : state.cursor;
-    const nextCursor: PrWatchCursor = { ...(baseCursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName, conflictHeadSha: state.headSha };
+    const mergedCursor = feedbackDiff?.hasUnseen
+      ? mergeFeedbackIntoCursor(state.cursor, feedbackDiff.advancedCursor, lifecycle.baseRefName)
+      : state.cursor;
+    const nextCursor: PrWatchCursor = { ...(mergedCursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName, conflictHeadSha: state.headSha };
     return finalizeTrigger(ctx, 'conflict', 'conflicting', rows, summary, nextCursor, {
       mergeable: 'CONFLICTING', ...(lifecycle.mergeStateStatus !== undefined ? { mergeStateStatus: lifecycle.mergeStateStatus } : {}),
       diagnostic: 'The pull request conflicts with its base and cannot merge until resolved.',
@@ -591,7 +601,7 @@ function evaluateFeedbackDeliveryStep(
   }
   const dueAt = Math.min(state.pendingFeedbackLatestAt + FEEDBACK_COALESCE_QUIET_MS, state.pendingFeedbackFirstAt + FEEDBACK_COALESCE_MAX_MS);
   if (tickNow < dueAt) return { coalesceRemainingMs: dueAt - tickNow };
-  const nextCursor: PrWatchCursor = { ...state.latestFeedbackDiff.advancedCursor, baseRefName: lifecycle.baseRefName };
+  const nextCursor = mergeFeedbackIntoCursor(state.cursor, state.latestFeedbackDiff.advancedCursor, lifecycle.baseRefName);
   return {
     outcome: finalizeTrigger(ctx, 'feedback', 'feedback', rows, summary, nextCursor, mergeabilityExtra(lifecycle), state.latestFeedbackDiff.newFeedback),
   };
@@ -623,9 +633,11 @@ function finalizeFiredChecks(
   feedbackDiff: FeedbackDiffResult | undefined,
 ): StandingWatchOutcome {
   const fired = checksEval.fired!;
-  const baseCursor = feedbackDiff?.hasUnseen ? feedbackDiff.advancedCursor : ctx.state.cursor;
+  const mergedCursor = feedbackDiff?.hasUnseen
+    ? mergeFeedbackIntoCursor(ctx.state.cursor, feedbackDiff.advancedCursor, lifecycle.baseRefName)
+    : ctx.state.cursor;
   const nextCursor: PrWatchCursor = {
-    ...(baseCursor ?? { reviews: [], threads: [], commentIds: [] }),
+    ...(mergedCursor ?? { reviews: [], threads: [], commentIds: [] }),
     baseRefName: lifecycle.baseRefName, checksHeadSha: ctx.state.headSha,
     ...(fired.settledOutcome !== undefined ? { checksSettledOutcome: fired.settledOutcome } : {}),
     ...(fired.failedFp !== undefined ? { failedChecksFingerprint: fired.failedFp } : {}),
@@ -650,20 +662,25 @@ async function runChecksStep(ctx: WatchCtx, identity: CiPrIdentity, lifecycle: F
   return checksEval;
 }
 
-function persistIdleProgress(ctx: WatchCtx, tickNow: number, observedAt: string, summary: PrWatchSummary): void {
-  const { state } = ctx;
+function idleProgressKey(state: WatchState, summary: PrWatchSummary): string {
   const { observedAt: _ignoredTime, ...stableSummary } = summary;
-  const key = JSON.stringify({
+  return JSON.stringify({
     headSha: state.headSha,
     cursor: state.cursor,
     blockerFingerprint: state.blockerFingerprint,
     blockerFirstSeenAt: state.blockerFirstSeenAt,
     summary: stableSummary,
   });
+}
+
+function persistIdleProgress(ctx: WatchCtx, tickNow: number, observedAt: string, summary: PrWatchSummary): void {
+  const { state } = ctx;
+  const key = idleProgressKey(state, summary);
   if (key === state.lastPersistedKey && tickNow - state.lastPersistedAtMs < IDLE_PROGRESS_HEARTBEAT_MS) return;
   state.lastPersistedKey = key;
   state.lastPersistedAtMs = tickNow;
   ctx.options.onPersistProgress?.({
+    headSha: state.headSha,
     ...(state.cursor ? { seenCursor: state.cursor } : {}),
     blockerFingerprint: state.blockerFingerprint ?? null,
     blockerFirstSeenAt: state.blockerFirstSeenAt ?? null,
@@ -718,15 +735,6 @@ async function sleepOrCancel(ms: number, signal: AbortSignal): Promise<boolean> 
   catch { return false; }
 }
 
-function hasCursorContent(cursor: PrWatchCursor | undefined): boolean {
-  if (!cursor) return false;
-  return cursor.digest !== undefined
-    || (cursor.acknowledgedIds?.length ?? 0) > 0
-    || cursor.reviews.length > 0
-    || cursor.threads.length > 0
-    || cursor.commentIds.length > 0;
-}
-
 function initContext(options: StandingWatchOptions): WatchCtx {
   const { wait, callerSignal, lifetimeSignal } = options;
   const now = options.now ?? (() => Date.now());
@@ -754,7 +762,7 @@ function initContext(options: StandingWatchOptions): WatchCtx {
     state: {
       headSha: wait.headSha.toLowerCase(),
       headSeen: !wait.callerHead,
-      needsFeedbackBaseline: !hasCursorContent(wait.seenCursor),
+      needsFeedbackBaseline: !isCursorBaselineInitialized(wait.seenCursor),
       entryDeadlineMs: Date.parse(wait.deadline),
       discoveryDeadlineMs: Math.min(watchExpiresMs, now() + CI_DISCOVERY_MS),
       cursor: wait.seenCursor ? { ...wait.seenCursor } : undefined,

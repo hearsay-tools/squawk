@@ -57,27 +57,27 @@ const pluginWaitRequestSchema = z.object({
 
 const waitRequestInputSchema = z.union([builtInSquawkWaitRequestSchema, pluginWaitRequestSchema]);
 
-/** Dispatch before validation so a malformed built-in retains its original Zod issues. */
+const standingPrWaitRequestSchema = ciWaitRequestSchema
+  .omit({ until: true, wake_on_conflict: true })
+  .extend({ kind: z.literal('pr'), ...registrationFields, watch: ciWaitRequestSchema.shape.watch.unwrap() })
+  .strict();
+
+/** Dispatch before validation so a malformed built-in retains its original Zod issues.
+ *  Standing PR Watch requests (`watch` present) route through `standingPrWaitRequestSchema` so explicit
+ *  one-shot `until`/`wake_on_conflict` keys are rejected while re-parsing parsed output stays idempotent. */
 export const squawkWaitRequestSchema = z.custom<z.input<typeof waitRequestInputSchema>>().transform((request, ctx) => {
   const kind = request && typeof request === 'object' && 'kind' in request ? request.kind : undefined;
-  if (kind === 'pr' && request && typeof request === 'object') {
-    const raw = request as Record<string, unknown>;
-    if (raw.watch !== undefined && (raw.until !== undefined || raw.wake_on_conflict !== undefined)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['watch'],
-        message: 'watch cannot be combined with until or wake_on_conflict; configure standing triggers inside watch.wake_on',
-      });
-      return z.NEVER;
-    }
-  }
-  const schema = typeof kind === 'string' && builtInRequestKinds.has(kind) ? builtInSquawkWaitRequestSchema : pluginWaitRequestSchema;
+  const isStandingPr = kind === 'pr' && request && typeof request === 'object'
+    && 'watch' in request && (request as { watch?: unknown }).watch !== undefined;
+  const schema = isStandingPr
+    ? standingPrWaitRequestSchema
+    : (typeof kind === 'string' && builtInRequestKinds.has(kind) ? builtInSquawkWaitRequestSchema : pluginWaitRequestSchema);
   const parsed = schema.safeParse(request);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) ctx.addIssue({ ...issue });
     return z.NEVER;
   }
-  return parsed.data;
+  return parsed.data as BuiltInSquawkWaitRequest | z.infer<typeof pluginWaitRequestSchema>;
 });
 export type SquawkWaitRequest = z.infer<typeof squawkWaitRequestSchema>;
 /** What a caller may send: the defaults (`until`, `wake_on_conflict`, `timeout_seconds`) still unset. */

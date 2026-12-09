@@ -31,13 +31,14 @@ export const prWatchTriggerSchema = z.enum([
 ]);
 export type PrWatchTrigger = z.infer<typeof prWatchTriggerSchema>;
 /** Upsert options for `squawk_wait(kind: "pr", watch: ...)` standing PR supervision. */
+export const MAX_WATCH_CURSOR_BYTES = 12_288;
 export const prWatchRequestSchema = z.object({
   wake_on: z.array(prWatchTriggerSchema).min(1).max(6).refine(
     items => new Set(items).size === items.length,
     'wake_on triggers must be unique',
   ),
   checks: prWaitChecksSchema.optional(),
-  seen: z.string().min(1).max(16_384).optional(),
+  seen: z.string().min(1).max(MAX_WATCH_CURSOR_BYTES).optional(),
 }).strict();
 export type PrWatchRequest = z.infer<typeof prWatchRequestSchema>;
 export const ciWaitRequestSchema = z.object({
@@ -217,7 +218,7 @@ export const prWatchSnapshotSchema: z.ZodType<PrWatchSnapshot> = rawPrWatchSumma
   watchId: z.uuid(),
   wakeCount: z.number().int().nonnegative(),
   trigger: prWatchTriggerSchema.optional(),
-  cursor: z.string().max(16_384).optional(),
+  cursor: z.string().max(MAX_WATCH_CURSOR_BYTES).optional(),
   newFeedback: prWatchFeedbackDeltaSchema.optional(),
 }).strict();
 export interface CiWaitResult {

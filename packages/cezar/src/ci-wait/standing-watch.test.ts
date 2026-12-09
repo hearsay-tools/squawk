@@ -5,7 +5,14 @@ import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { PrWaitRefusal, type ForgeCheck, type ForgePrFeedbackObservation, type ForgePrLifecycle, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
 import { clearRecordedBranchPushes, recordBranchPushed } from './head-adoption.ts';
 import type { PrWaitPort } from './pr-wait-port.ts';
-import { decodeWatchCursor, diffFeedbackAgainstCursor, encodeWatchCursor, mergeSeenAck } from './standing-cursor.ts';
+import {
+  decodeWatchCursor,
+  diffFeedbackAgainstCursor,
+  encodeWatchCursor,
+  isCursorBaselineInitialized,
+  mergeCursors,
+  mergeSeenAck,
+} from './standing-cursor.ts';
 import {
   BLOCKED_DEBOUNCE_MS,
   buildStandingSuccessor,
@@ -167,7 +174,20 @@ describe('Standing PR Watch cursor, seen ack, and answered-thread check (D7)', (
     const small = { reviews: [{ id: 'R1', state: 'COMMENTED' }], threads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }], commentIds: ['IC1'] };
     const smallToken = encodeWatchCursor(small);
     expect(smallToken.startsWith('v1:')).toBe(true);
-    expect(decodeWatchCursor(smallToken)).toEqual(small);
+    expect(decodeWatchCursor(smallToken)).toEqual({ reviewDecision: 'NONE', ...small });
+    expect(isCursorBaselineInitialized(decodeWatchCursor(encodeWatchCursor({ reviews: [], threads: [], commentIds: [] })))).toBe(true);
+    expect(isCursorBaselineInitialized(mergeSeenAck(undefined, 'IC_self'))).toBe(false);
+    // B2: monotonic mergeCursors never regresses newer base reviewDecision, review state, or equal-count thread state.
+    const newerBase = {
+      digest: 'd2', reviewDecision: 'APPROVED' as const,
+      reviews: [{ id: 'R1', state: 'APPROVED' }],
+      threads: [{ id: 'T1', isResolved: true, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }],
+      commentIds: ['IC1'],
+    };
+    const merged = mergeCursors(newerBase, { ...small, reviewDecision: 'CHANGES_REQUESTED' });
+    expect(merged.reviewDecision).toBe('APPROVED');
+    expect(merged.reviews[0]?.state).toBe('APPROVED');
+    expect(merged.threads[0]?.isResolved).toBe(true);
 
     const large = {
       reviews: [],
@@ -554,7 +574,29 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(Buffer.byteLength(JSON.stringify(bounded))).toBeLessThanOrEqual(CI_RESULT_LIMIT);
     expect(bounded.truncated).toBe(true);
 
+    // B3+B4: while callerHead is in 60 s grace, stale pre-push conflict/blocked is ignored; unadopted advance resets checks & persists headSha.
+    const fakeGrace = makeFakePort();
+    let remote = HEAD_1;
+    let conflict = true;
+    const persistedHeads: string[] = [];
+    fakeGrace.setFeedback(() => makeFeedback(makeLifecycle({ headSha: remote, mergeable: conflict ? 'CONFLICTING' : 'MERGEABLE' })));
+    fakeGrace.setChecks(() => []);
+    const supGrace = track(new CiWatcherSupervisor({ port: fakeGrace.port }));
+    let graceFired = false;
+    const pGrace = supGrace.watchStanding(
+      makeStandingWait(['merge_blocked', 'conflict', 'checks_settled'], { headSha: HEAD_2, callerHead: true }),
+      signal(),
+      { onPersistProgress: u => { if (u.headSha) persistedHeads.push(u.headSha); } },
+    );
+    void pGrace.then(() => { graceFired = true; });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(graceFired).toBe(false); // stale pre-push conflict skipped while awaitingHead
+    conflict = false;
+    await vi.advanceTimersByTimeAsync(61_000); // grace expires -> unadopted advance to HEAD_1 resets discovery and persists headSha
+    expect(persistedHeads).toContain(HEAD_1);
+    expect(graceFired).toBe(false); // fresh discovery window prevents immediate false no_checks
+
     for (const c of controllers.splice(0)) c.abort();
-    await Promise.all([pConflict2, pCheck2, pOld2]);
+    await Promise.all([pConflict2, pCheck2, pOld2, pGrace]);
   });
 });

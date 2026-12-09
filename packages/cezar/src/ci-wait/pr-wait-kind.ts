@@ -111,7 +111,9 @@ function updatedStandingEntry(existing: PrWaitEntry, parsed: PrRequest, generati
     wakeOnConflict: wakeOn.includes('conflict') || wakeOn.includes('merge_blocked'),
     checks: watch.checks ?? existing.checks ?? parsed.checks,
     wakeOn,
-    ...(headChanged ? { headSha: newHead, callerHead: true as const } : existing.callerHead ? { callerHead: true as const } : {}),
+    ...(headChanged
+      ? { headSha: newHead, callerHead: true as const, registeredAt: new Date(now).toISOString() }
+      : existing.callerHead ? { callerHead: true as const } : {}),
     ...(nextCursor ? { seenCursor: nextCursor } : {}),
   };
 }
@@ -283,32 +285,48 @@ function resolveInFlightPr(
   });
 }
 
+const pendingStandingUpserts = new WeakMap<object, Map<string, Promise<Wait>>>();
+function serializeStandingUpsert(store: object, key: string, action: () => Promise<Wait>): Promise<Wait> {
+  let pending = pendingStandingUpserts.get(store);
+  if (!pending) { pending = new Map(); pendingStandingUpserts.set(store, pending); }
+  const prior = pending.get(key);
+  const next = prior ? prior.catch(() => undefined).then(action) : action();
+  pending.set(key, next);
+  void next.finally(() => { if (pending.get(key) === next) pending.delete(key); }).catch(() => undefined);
+  return next;
+}
+
 async function registerStandingPrWait(pr: PrRequest, context: WaitRequestContext): Promise<Wait> {
   const turnId = context.turnId();
   const watch = pr.watch!;
   if (watch.seen !== undefined) mergeSeenAck(undefined, watch.seen); // validate early before any forge lookup
-  const existing = findOpenStandingWatch(context.store.getRun(context.runId)?.waits, pr.pr);
   const supervisor = context.host.ciSupervisor();
-  const key = `${context.runId}\nstanding\n${normalizePrUrl(pr.pr)}`;
-  return resolveInFlightPr(
-    context,
-    turnId,
-    key,
-    pr.timeout_seconds,
-    signal => supervisor.resolveStanding
-      ? supervisor.resolveStanding(pr.pr, watch.wake_on, signal, existing?.watchId)
-      : supervisor.resolve(pr.pr, signal, standingWatchUntil(watch.wake_on)),
-    identity => {
-      const current = findOpenStandingWatch(context.store.getRun(context.runId)?.waits, identity.prUrl);
-      if (current) {
-        const next = updatedStandingEntry(current, pr, context.generation, turnId, Date.now());
-        return context.refresh(current, next);
-      }
-      if (!context.hasRoom(context.store.getRun(context.runId) ?? {})) context.refuse('capacity');
-      if (supervisor.canRegisterStandingWatch && !supervisor.canRegisterStandingWatch()) context.refuse('capacity');
-      return context.open(prWaitEntry(identity, pr, context.via, context.generation, turnId, Date.now()));
-    },
-  );
+  const normalizedUrl = normalizePrUrl(pr.pr);
+  const lockKey = `${context.runId}\n${normalizedUrl}`;
+  return serializeStandingUpsert(context.store, lockKey, () => {
+    const existing = findOpenStandingWatch(context.store.getRun(context.runId)?.waits, pr.pr);
+    // Unique in-flight key inside the per-PR serializer so overlapping upserts with different triggers/timeouts apply in order.
+    const inFlightKey = `${context.runId}\nstanding\n${normalizedUrl}\n${randomUUID()}`;
+    return resolveInFlightPr(
+      context,
+      turnId,
+      inFlightKey,
+      pr.timeout_seconds,
+      signal => supervisor.resolveStanding
+        ? supervisor.resolveStanding(pr.pr, watch.wake_on, signal, existing?.watchId)
+        : supervisor.resolve(pr.pr, signal, standingWatchUntil(watch.wake_on)),
+      identity => {
+        const current = findOpenStandingWatch(context.store.getRun(context.runId)?.waits, identity.prUrl);
+        if (current) {
+          const next = updatedStandingEntry(current, pr, context.generation, turnId, Date.now());
+          return context.refresh(current, next);
+        }
+        if (!context.hasRoom(context.store.getRun(context.runId) ?? {})) context.refuse('capacity');
+        if (supervisor.canRegisterStandingWatch && !supervisor.canRegisterStandingWatch()) context.refuse('capacity');
+        return context.open(prWaitEntry(identity, pr, context.via, context.generation, turnId, Date.now()));
+      },
+    );
+  });
 }
 
 /**

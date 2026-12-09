@@ -11,12 +11,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_DATABASE_SCHEMA_VERSION } from '../runs/run-database-version.ts';
 import { upgradeLegacyWaits } from '../runs/legacy-waits.ts';
+import { parseRunRecords } from '../runs/run-decode.ts';
 import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
 import { RunStore } from '../runs/store.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import type { StandingWatchOutcome } from '../ci-wait/standing-watcher.ts';
 import { encodeWatchCursor } from '../ci-wait/standing-cursor.ts';
+import { squawkWaitRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
+import { registrationToolHandler } from './run/wait-registration-tool.ts';
 import { IDLE_TIMEOUT_MS } from './run.ts';
 import { hasPrWait } from './waits.ts';
 import {
@@ -126,20 +129,29 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     const { run, release } = await heldParent();
     const gen = toolGenerationOf(run.id);
 
-    const created = await manager.registerWait(run.id, {
-      kind: WAIT_KIND.pr, pr, watch: { wake_on: ['checks_settled', 'feedback'], checks: 'required' }, timeout_seconds: 1800,
-    }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry;
+    // A1+D1+G1: IPC 2-parse round-trip through registrationToolHandler + overlapping upserts succeed cleanly.
+    const ipcHandler = registrationToolHandler(run.id, gen, {
+      store,
+      registerWait: (...args: Parameters<typeof manager.registerWait>) => manager.registerWait(...args),
+    } as never);
+    const parsed1 = squawkWaitRequestSchema.parse({ kind: WAIT_KIND.pr, pr, watch: { wake_on: ['checks_settled', 'feedback'], checks: 'required' }, timeout_seconds: 1800 });
+    const ipc1 = await ipcHandler(parsed1, WAIT_VIA.squawk_wait, new AbortController().signal);
+    expect(ipc1.answer).toMatchObject({ ok: true, kind: WAIT_KIND.pr });
+    const created = ('wait' in ipc1 ? ipc1.wait : undefined) as PrWaitEntry;
     expect(created.watchId).toBeDefined();
     expect(created.watchWakeCount).toBe(0);
     expect(created.watchExpiresAt).toBeDefined();
     expect(hasPrWait(store.getRun(run.id)!)).toBe(false); // SC3: holdsConversationInput === false
 
-    // Upsert on the same PR while armed updates in place via WaitEngine.refresh without cancelling the chain (B1/G1).
+    // Overlapping upserts with distinct wake_on/seen/timeout serialize cleanly through the IPC path (A1+B1+D1+G1).
     const token = encodeWatchCursor({ reviews: [], threads: [], commentIds: ['IC_1'] });
-    const updated = await manager.registerWait(run.id, {
+    const parsed2 = squawkWaitRequestSchema.parse({
       kind: WAIT_KIND.pr, pr: pr.replace('acme/repo', 'ACME/REPO'),
       watch: { wake_on: ['feedback', 'merge_blocked'], checks: 'all', seen: `${token},IC_self` }, timeout_seconds: 3600,
-    }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry;
+    });
+    const ipc2 = await ipcHandler(parsed2, WAIT_VIA.squawk_wait, new AbortController().signal);
+    expect(ipc2.answer).toMatchObject({ ok: true, wait_id: created.id });
+    const updated = ('wait' in ipc2 ? ipc2.wait : undefined) as PrWaitEntry;
     await Promise.resolve();
     expect(updated.id).toBe(created.id);
     expect(updated.watchId).toBe(created.watchId);
@@ -249,26 +261,30 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     const t2 = isoOffset(-1_500_000);
     const t3 = isoOffset(0);
     const t4 = isoOffset(1_800_000);
+    const legacyWaitEntry = {
+      id: '22222222-2222-4222-8222-222222222222', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
+      registeredAt: t3, deadline: t4, phase: WAIT_PHASE.open,
+      turnId: 't1', prUrl: pr, repository: identity.repository, prNumber: identity.prNumber, headSha: identity.headSha,
+      generation: 'g1', timeoutSeconds: 1800, until: 'merge_or_blocked', wakeOnConflict: true,
+    };
     const legacyRow: Record<string, unknown> = {
-      id: '11111111-1111-4111-8111-111111111111',
-      status: RUN_STATUS.waiting,
-      waits: [{
-        id: '22222222-2222-4222-8222-222222222222', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
-        registeredAt: t3, deadline: t4, phase: WAIT_PHASE.open,
-        turnId: 't1', prUrl: pr, repository: identity.repository, prNumber: identity.prNumber, headSha: identity.headSha,
-        generation: 'g1', timeoutSeconds: 1800, until: 'merge_or_blocked', wakeOnConflict: true,
-      }],
-      lastWaits: [{
-        id: '33333333-3333-4333-8333-333333333333', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
-        registeredAt: t0, deadline: t1, phase: WAIT_PHASE.delivered,
-        deliveredAt: t2, turnId: 't0', prUrl: pr, repository: identity.repository,
-        prNumber: identity.prNumber, headSha: identity.headSha, generation: 'g0', timeoutSeconds: 1800,
-        until: 'merge_or_blocked', wakeOnConflict: true,
+      id: '11111111-1111-4111-8111-111111111111', title: 'legacy', workflow: 'quick-task', task: 't',
+      status: RUN_STATUS.waiting, createdAt: t0, tokensUsed: 0, archived: false, steps: [],
+      waits: [{ ...legacyWaitEntry }],
+      lastWaits: [{ ...legacyWaitEntry, id: '33333333-3333-4333-8333-333333333333', registeredAt: t0, deadline: t1, phase: WAIT_PHASE.delivered, deliveredAt: t2, turnId: 't0', generation: 'g0' }],
+      waitRegistrations: [{
+        operationId: '66666666-6666-4666-8666-666666666666', requestHash: 'a'.repeat(64),
+        deduplicated: false, wait: { ...legacyWaitEntry },
       }],
     };
+    const parsedRuns = parseRunRecords([structuredClone(legacyRow)]);
+    expect(parsedRuns.success).toBe(true);
+    const parsedRun = parsedRuns.success ? parsedRuns.data[0] : undefined;
+    expect((parsedRun?.waits?.[0] as PrWaitEntry | undefined)?.until).toBe('merge');
+    expect((parsedRun?.lastWaits?.[0] as PrWaitEntry | undefined)?.until).toBe('merge');
+    expect((parsedRun?.waitRegistrations?.[0]?.wait as PrWaitEntry | undefined)?.until).toBe('merge');
     upgradeLegacyWaits(legacyRow);
     expect((legacyRow.waits as PrWaitEntry[])[0]?.until).toBe('merge');
-    expect((legacyRow.lastWaits as PrWaitEntry[])[0]?.until).toBe('merge');
     expect(waitingOnSchema.parse({
       kind: WAIT_KIND.pr, until: 'merge_or_blocked', waitId: '22222222-2222-4222-8222-222222222222',
       prUrl: pr, repository: identity.repository, prNumber: identity.prNumber, deadline: t4,

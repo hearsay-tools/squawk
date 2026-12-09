@@ -1,5 +1,6 @@
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import {
+  MAX_WATCH_CURSOR_BYTES,
   prWatchCursorSchema,
   type PrWatchCursor,
   type PrWatchFeedbackDelta,
@@ -20,7 +21,7 @@ import {
 
 const CURSOR_PREFIX_RAW = 'v1:';
 const CURSOR_PREFIX_DEFLATE = 'v1z:';
-const MAX_CURSOR_BYTES = 16_384;
+const MAX_CURSOR_BYTES = MAX_WATCH_CURSOR_BYTES;
 const MAX_INFLATED_BYTES = 128 * 1024;
 const MAX_REVIEWS = 200;
 const MAX_THREADS = 500;
@@ -45,11 +46,18 @@ function emptyCursor(): PrWatchCursor {
   return { reviews: [], threads: [], commentIds: [] };
 }
 
-/** Encode a cursor snapshot into a compact `v1:` / `v1z:` token for delivery in `watchSnapshot.cursor`. */
+/** True when `cursor` carries an established baseline (from a `v1:`/`v1z:` token or a prior poll).
+ *  Raw-ID-only `watch.seen` acks leave `digest` and `reviewDecision` unset so the first poll still seeds PR history. */
+export function isCursorBaselineInitialized(cursor: PrWatchCursor | undefined): boolean {
+  return cursor?.digest !== undefined || cursor?.reviewDecision !== undefined;
+}
+
+/** Encode a cursor snapshot into a compact `v1:` / `v1z:` token for delivery in `watchSnapshot.cursor`.
+ *  Always writes `d` (`reviewDecision ?? 'NONE'`) so even an empty-PR token decodes as baseline-initialized. */
 export function encodeWatchCursor(cursor: PrWatchCursor): string {
   const payload: EncodedCursorPayload = {
     v: 1,
-    ...(cursor.reviewDecision ? { d: cursor.reviewDecision } : {}),
+    d: cursor.reviewDecision ?? 'NONE',
     r: cursor.reviews.slice(-MAX_REVIEWS).map(r => [r.id, r.state]),
     t: cursor.threads.slice(-MAX_THREADS).map(t =>
       t.latestCommentId
@@ -172,27 +180,51 @@ function dedupeCapped(items: readonly string[], max: number): string[] {
   return out.length > max ? out.slice(-max) : out;
 }
 
-/** Monotonic union of two cursors (never un-acknowledges previously seen IDs or trigger history). */
+/** Monotonic union of two cursors: never regresses newer state already recorded on `base`. */
 export function mergeCursors(base: PrWatchCursor | undefined, incoming: PrWatchCursor): PrWatchCursor {
   const prev = base ?? emptyCursor();
+  const baseInitialized = isCursorBaselineInitialized(base);
   const reviews = new Map(prev.reviews.map(r => [r.id, r]));
-  for (const review of incoming.reviews) reviews.set(review.id, review);
+  for (const review of incoming.reviews) {
+    if (!reviews.has(review.id)) reviews.set(review.id, review);
+  }
   const threads = new Map(prev.threads.map(t => [t.id, t]));
   for (const thread of incoming.threads) {
     const existing = threads.get(thread.id);
-    if (!existing || thread.commentCount >= existing.commentCount) {
+    // Strict `>`: at equal commentCount, `base` already holds the newer resolution/latestCommentId state.
+    if (!existing || thread.commentCount > existing.commentCount) {
       threads.set(thread.id, thread);
     }
   }
   const commentIds = dedupeCapped([...prev.commentIds, ...incoming.commentIds], MAX_COMMENTS);
   const acknowledgedIds = dedupeCapped([...(prev.acknowledgedIds ?? []), ...(incoming.acknowledgedIds ?? [])], MAX_ACK_IDS);
+  const reviewDecision = baseInitialized ? prev.reviewDecision : (incoming.reviewDecision ?? prev.reviewDecision);
   return {
     ...prev,
-    ...(incoming.reviewDecision ? { reviewDecision: incoming.reviewDecision } : {}),
+    ...(reviewDecision !== undefined ? { reviewDecision } : {}),
     reviews: [...reviews.values()].slice(-MAX_REVIEWS),
     threads: [...threads.values()].slice(-MAX_THREADS),
     commentIds,
     ...(acknowledgedIds.length ? { acknowledgedIds } : {}),
+  };
+}
+
+/** Merge ONLY feedback snapshot fields from `advanced` onto live `current` cursor, preserving per-head check/conflict/trigger state. */
+export function mergeFeedbackIntoCursor(
+  current: PrWatchCursor | undefined,
+  advanced: PrWatchCursor | undefined,
+  baseRefName: string,
+): PrWatchCursor {
+  const base = current ?? emptyCursor();
+  if (!advanced) return { ...base, baseRefName };
+  return {
+    ...base,
+    ...(advanced.digest !== undefined ? { digest: advanced.digest } : {}),
+    ...(advanced.reviewDecision !== undefined ? { reviewDecision: advanced.reviewDecision } : {}),
+    reviews: advanced.reviews,
+    threads: advanced.threads,
+    commentIds: advanced.commentIds,
+    baseRefName,
   };
 }
 

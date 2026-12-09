@@ -251,8 +251,7 @@ export class CiWatcherSupervisor {
   /**
    * Poll a merge wait every `CI_PROBE_MS`, the first read at once, taking the client's query permit
    * per read and never a watcher slot. `MERGED` → `merged`, `CLOSED` → `closed`, a conflict →
-   * `conflicting` when the wait wakes on one; a head change and green checks keep it open. A queue
-   * removal for a merge reads again on the retry schedule until GitHub reports the merge.
+   * `conflicting` when the wait wakes on one; a head change and green checks keep it open.
    * Transient failures retry inside the deadline, which then names the last one.
    */
   private async runMerge(wait: CiWait, port: PrWaitPort, caller: AbortSignal, signal: AbortSignal): Promise<CiWaitResult> {
