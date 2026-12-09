@@ -132,12 +132,14 @@ function ciWaitLabel(run: ApiRun, wait: CiWait, settled: boolean) {
     head_changed: `CI head changed — ${result?.headSha ? shortSha(result.headSha) : 'unknown'} → ${result?.observedHeadSha ? shortSha(result.observedHeadSha) : 'unknown'}`,
     merged: 'PR merged',
     closed: 'PR closed without merge — inspect the PR',
-    blocked: 'Initiated merge blocked — inspect the PR; not merged',
+    blocked: 'Merge blocked — inspect the PR; not merged',
+    feedback: 'New PR feedback received — inspect the PR',
+    wake_cap: 'Standing PR watch reached its 20-wake safety cap — inspect the PR',
   }
   const noun = merge ? 'Merge' : 'CI'
   const cancelled = settled && wait.phase === 'cancelled'
   return !settled
-    ? wait.phase === 'resolved' ? owedLabel(`${noun} result ready`, run) : wait.until === 'merge_or_blocked' ? 'Waiting for merge or blockage' : merge ? 'Waiting for merge' : 'Waiting for CI'
+    ? wait.phase === 'resolved' ? owedLabel(`${noun} result ready`, run) : merge ? 'Waiting for merge' : 'Waiting for CI'
     : cancelled ? `${noun} wait cancelled` : result ? outcomes[result.outcome] : `${noun} wait unavailable`
 }
 

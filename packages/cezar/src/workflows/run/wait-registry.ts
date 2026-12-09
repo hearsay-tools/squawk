@@ -221,6 +221,10 @@ export class WaitRegistry {
       repeat: (wait, timeoutSeconds) => repeatRegistration(this.context.store, runId, wait, timeoutSeconds, registration),
       repeatOrRefuseFull: turnId => this.repeatOrRefuseFull(runId, run, request, turnId, registration, refuse),
       open: wait => this.host.waitEngine.open(runId, state, wait, OPEN_REGISTERED(registration)).wait!,
+      refresh: (previous, next) => {
+        this.host.waitEngine.refresh(runId, previous, next, 'persistence', registration, true);
+        return next;
+      },
       inFlight: (key, timeoutSeconds, start) => this.inFlight(runId, key, timeoutSeconds, registration, capabilitySignal, start),
     };
   }

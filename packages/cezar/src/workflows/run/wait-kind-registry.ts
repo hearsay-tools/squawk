@@ -1,9 +1,10 @@
 import { createKeyedRegistry } from '../../core/registry.ts';
-import type { Wait, PluginWaitEntry, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { Wait, PluginWaitEntry, PrWaitEntry, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { z } from 'zod';
 import type { BuiltInWaitKindRow } from './wait-kinds.ts';
 import type { AskErrorCode, BuiltInSquawkWaitRequest, WaitErrorCode, WaitVia } from '@open-mercato/cezar-contract';
-import type { CiPrIdentity, CiWait, CiWaitResult, PrWaitUntil } from '@open-mercato/cezar-contract/ci-wait';
+import type { CiPrIdentity, CiWait, CiWaitResult, PrWaitUntil, PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
+import type { StandingWatchOutcome, StandingWatchProgressUpdate } from '../../ci-wait/standing-watcher.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import type { ProcessWaitSupervisor } from '../../process-wait/supervisor.ts';
@@ -22,12 +23,24 @@ export interface WaitInputDescriptor {
   descriptions?: Record<string, string>;
   description: string;
 }
+/** Optional run context passed from `pr-wait-kind` into the standing PR watcher. */
+export interface StandingWatchHostContext {
+  worktreeDir?: string | undefined;
+  runBranch?: string | undefined;
+  onPersistProgress?: (update: StandingWatchProgressUpdate) => void;
+}
 /** The CI watch behind `pr` waits. The core declares this port and the forge's supervisor
  *  implements it, so the core imports no feature (ADR 0065). */
 export interface CiWatchPort {
   /** Refuses with `unsupported_host` when no forge serves the URL, or its forge cannot serve `until`. */
   resolve(pr: string, signal?: AbortSignal, until?: PrWaitUntil): Promise<CiPrIdentity>;
   watch(wait: CiWait, signal: AbortSignal): Promise<CiWaitResult>;
+  /** Resolve and capability-check a Standing PR Watch registration (optional on minimal test doubles). */
+  resolveStanding?(pr: string, wakeOn: readonly PrWatchTrigger[], signal?: AbortSignal, existingWatchId?: string): Promise<CiPrIdentity>;
+  /** Poll-only Standing PR Watch loop (never acquires a `CI_WATCHER_LIMIT` permit or spawns `gh --watch`). */
+  watchStanding?(wait: PrWaitEntry, signal: AbortSignal, context?: StandingWatchHostContext): Promise<StandingWatchOutcome>;
+  /** Whether the cockpit can accept another concurrent standing watch (cap = 16). */
+  canRegisterStandingWatch?(watchId?: string): boolean;
   close(): void;
 }
 /** The ports the run manager offers feature wait kinds, beside the core host. */
@@ -46,8 +59,8 @@ export interface WaitWatchContext {
   /** The wait as last armed or observed. */
   wait: Wait;
   signal: AbortSignal;
-  resolve(result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry): void;
-  refresh(previous: Wait, next: Wait): boolean;
+  resolve(result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry, successor?: Wait): void;
+  refresh(previous: Wait, next: Wait, opts?: { restart?: boolean }): boolean;
   disposed(): boolean;
   /** Whether the wait's timer is armed. */
   deadlineArmed(): boolean;
@@ -58,6 +71,7 @@ export interface WaitWatchContext {
   armDeadline(due?: () => void): void;
   processes: Pick<ProcessWaitSupervisor, 'watch'>;
   exitFileRoots(): ExitFileRoots;
+  worktreeDir(): string | undefined;
 }
 export interface WaitRegistrationContext {
   runId: string;
@@ -94,6 +108,8 @@ export interface WaitRequestContext {
   repeatOrRefuseFull(turnId: string): Wait | undefined;
   /** Commit, arm and park on the wait, with the request's receipt. */
   open(wait: Wait): Wait;
+  /** Update an open wait in place (upsert), re-arming its watch and recording any receipt. */
+  refresh<W extends Wait>(previous: W, next: W): W;
   /** One registration per key at a time: a second caller joins the first and repeats its wait. */
   inFlight(key: string, timeoutSeconds: number, start: (signal: AbortSignal) => Promise<Wait>): Promise<Wait>;
 }

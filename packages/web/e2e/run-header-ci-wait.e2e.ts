@@ -125,8 +125,8 @@ describe('CI header browser accessibility', () => {
     expect(browser.count(link)).toBe(1)
     expect(browser.count('[data-slot="monitoring-schedule"]')).toBe(0)
   })
-  it('shows an initiated merge and its blocked observation in both themes at 360px', () => {
-    const initiated: CiWait = { ...wait, until: 'merge_or_blocked' }
+  it('shows a standing merge watch and its blocked observation in both themes at 360px', () => {
+    const initiated: CiWait = { ...wait, until: 'merge' }
     const blocked: CiWait = { ...initiated, phase: WAIT_PHASE.delivered, result: {
       outcome: 'blocked', headSha: wait.headSha, observedAt: '2026-11-05T11:00:00.000Z',
       checks: [], totalChecks: 0, truncated: false,
@@ -135,9 +135,9 @@ describe('CI header browser accessibility', () => {
     for (const theme of ['light', 'dark']) {
       browser.setViewport(360, 640)
       browser.evaluate(`document.documentElement.style.zoom = '1'; document.documentElement.classList.toggle('light', ${theme === 'light'}); window.setCiRun(${JSON.stringify({ ...run, waits: [initiated] })})`)
-      browser.waitForFunction(`document.querySelector('${status}').textContent.includes('Waiting for merge or blockage')`)
+      browser.waitForFunction(`document.querySelector('${status}').textContent.includes('Waiting for merge')`)
       browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, status: RUN_STATUS.done, waits: [], lastWaits: [blocked] })})`)
-      browser.waitForFunction(`document.querySelector('${status}').textContent.includes('Initiated merge blocked')`)
+      browser.waitForFunction(`document.querySelector('${status}').textContent.includes('Merge blocked')`)
       expect(browser.text(status)).toContain('not merged')
       expect(browser.count(link)).toBe(1)
       expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= document.documentElement.clientWidth`)).toBe(true)

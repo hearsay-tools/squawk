@@ -1,11 +1,15 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type CiWaitResult, type PrWaitUntil } from '@open-mercato/cezar-contract/ci-wait';
+import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type CiWaitResult, type PrWaitUntil, type PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
+import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { RequestPermits } from '../core/github-request-gate.ts';
-import { PrWaitError, type ForgeCheck, type ForgeMergeProgress, type ForgeMergeRequest, type ForgeMergeState, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
-import { armedPort, checksReads, forgePrWaitPort, prWaitRefusal, type PrChecksReads, type PrWaitPort } from './pr-wait-port.ts';
+import { PrWaitError, PrWaitRefusal, type ForgeCheck, type ForgeMergeState, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
+import type { StandingWatchHostContext } from '../workflows/run/wait-kind-registry.ts';
+import { armedPort, checksReads, forgePrWaitPort, prWaitRefusal, standingWatchRefusal, type PrChecksReads, type PrWaitPort } from './pr-wait-port.ts';
 import { CiProgressRegistry } from './progress.ts';
 import { QueuedCheckClock } from './queued-checks.ts';
 import { RequiredChecks } from './required-checks.ts';
+import { STANDING_WATCH_LIMIT } from './standing-triggers.ts';
+import { runStandingWatch, type StandingWatchOutcome } from './standing-watcher.ts';
 import { stripTerminal } from './text.ts';
 
 export const CI_WATCHER_LIMIT = 4;
@@ -36,12 +40,8 @@ function failureDiagnostic(error: unknown): string {
 function mergeability(state: Pick<ForgeMergeState, 'mergeable' | 'mergeStateStatus'> | undefined): Pick<ForgeMergeState, 'mergeable' | 'mergeStateStatus'> {
   return { ...(state?.mergeable ? { mergeable: state.mergeable } : {}), ...(state?.mergeStateStatus !== undefined ? { mergeStateStatus: state.mergeStateStatus } : {}) };
 }
-/** One merge wait read: the merge progress for `merge_or_blocked`, else the PR's merge state. */
-async function readMerge(wait: CiWait, port: PrWaitPort, signal: AbortSignal): Promise<{ last: ForgeMergeState; progress?: ForgeMergeProgress }> {
-  if (wait.until === 'merge_or_blocked' && port.mergeProgress) {
-    const progress = await port.mergeProgress(wait, signal);
-    return { last: progress, progress };
-  }
+/** One merge wait read: the PR's merge state. */
+async function readMerge(wait: CiWait, port: PrWaitPort, signal: AbortSignal): Promise<{ last: ForgeMergeState }> {
   return { last: await port.readPullRequest(wait, signal) };
 }
 /** What a `merged` result carries of the merge. */
@@ -136,17 +136,6 @@ function noChecksDelay(held: boolean, discoveryDeadline: number): number | undef
   return left > 0 ? Math.min(CI_PROBE_MS, left) : undefined;
 }
 type ObservationExtra = Partial<Pick<CiWaitResult, 'observedHeadSha' | 'diagnostic' | 'mergeable' | 'mergeStateStatus' | 'mergedAt' | 'mergeCommitSha' | 'mergeBlock'>>;
-/** The queue removed the PR because it merged; GitHub can still read the PR as `OPEN` for a moment. */
-function queueMerged(request: ForgeMergeRequest): boolean {
-  return request.event?.kind === 'queue_removal' && request.event.reason?.toLowerCase() === 'merged';
-}
-function blockedMerge(state: ForgeMergeState, request: ForgeMergeRequest): ObservationExtra | undefined {
-  const conflict = state.mergeable === 'CONFLICTING';
-  if (!conflict && (request.isInMergeQueue || request.autoMergeEnabled || queueMerged(request))) return undefined;
-  return { mergeBlock: { ...request, reason: conflict ? 'conflict' : 'no_pending_merge' },
-    diagnostic: conflict ? 'The initiated merge conflicts with its base. Inspect the PR before taking action.'
-      : 'No merge is pending: the PR is neither queued nor scheduled for auto-merge. Inspect the external evidence before taking action.' };
-}
 function observation(wait: CiWait, result: CiWaitResult['outcome'], rows: ForgeCheck[], extra: ObservationExtra = {}): CiWaitResult {
   const checks = rows.slice(0, 100).map(row => ({name:clean(row.name,256),state:clean(row.state,256),link:safeLink(row.link)}));
   const value: CiWaitResult = { outcome: result, headSha: wait.headSha, observedAt: new Date().toISOString(), checks, totalChecks: rows.length, truncated: rows.length > checks.length || rows.some((row,i) => i < checks.length && (row.name !== checks[i]!.name || row.state !== checks[i]!.state || row.link !== checks[i]!.link)), ...extra };
@@ -168,13 +157,39 @@ export class CiWatcherSupervisor {
   private readonly slots = new RequestPermits(CI_WATCHER_LIMIT);
   private readonly portFor: (url: string) => PrWaitPort;
   private readonly current = new Map<string, Promise<CiWaitResult>>();
+  /** Active Standing PR Watch chains keyed by `watchId` -> current `wait.id` (process-wide cap = 16). */
+  private readonly standingWatches = new Map<string, string>();
+  private readonly standingCurrent = new Map<string, Promise<StandingWatchOutcome>>();
   /** The check progress of each watched wait, for the activity view. It never decides an outcome. */
   private readonly progress: CiProgressRegistry;
+  private readonly pausedUntil: (() => number | undefined) | undefined;
+  private readonly isAncestor: ((worktreeDir: string, sha: string, signal?: AbortSignal) => Promise<boolean>) | undefined;
+  private readonly now: (() => number) | undefined;
   /** `port` serves every URL, for a test; the default is the forge that serves the URL's host. */
-  constructor(options: { port?: PrWaitPort; progress?: CiProgressRegistry } = {}) {
+  constructor(options: {
+    port?: PrWaitPort;
+    progress?: CiProgressRegistry;
+    pausedUntil?: () => number | undefined;
+    isAncestor?: (worktreeDir: string, sha: string, signal?: AbortSignal) => Promise<boolean>;
+    now?: () => number;
+  } = {}) {
     const { port } = options;
     this.portFor = port ? () => port : forgePrWaitPort;
     this.progress = options.progress ?? new CiProgressRegistry();
+    this.pausedUntil = options.pausedUntil;
+    this.isAncestor = options.isAncestor;
+    this.now = options.now;
+  }
+
+  /** Number of active Standing PR Watch chains in this cockpit process. */
+  activeStandingWatchCount(): number {
+    return this.standingWatches.size;
+  }
+
+  /** True if this cockpit process can accept a Standing PR Watch (existing chain or under 16 cap). */
+  canRegisterStandingWatch(watchId?: string): boolean {
+    if (watchId && this.standingWatches.has(watchId)) return true;
+    return this.standingWatches.size < STANDING_WATCH_LIMIT;
   }
 
   /** A PR URL's identity, or the refusal of decision 4 when its forge cannot serve `until`. */
@@ -185,6 +200,72 @@ export class CiWatcherSupervisor {
     const bounded = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : []), AbortSignal.timeout(10_000)]);
     try { return await port.resolve(pr, bounded); }
     catch (error) { if (bounded.aborted && !this.lifetime.signal.aborted && !signal?.aborted) throw new PrWaitError('query_timeout', `PR registration exceeded ten seconds; retry when ${port.label} is available.`); throw error; }
+  }
+
+  /** Resolve a PR URL and verify forge capabilities + 16-watch cockpit capacity for Standing PR Watch. */
+  async resolveStanding(pr: string, wakeOn: readonly PrWatchTrigger[], signal?: AbortSignal, existingWatchId?: string): Promise<CiPrIdentity> {
+    if (!this.canRegisterStandingWatch(existingWatchId)) {
+      throw new PrWaitRefusal('capacity', `Standing PR watch limit (${STANDING_WATCH_LIMIT}) reached for this cockpit; cancel an unused PR watch with squawk_cancel_wait or wait for one to finish.`);
+    }
+    const port = this.portFor(pr);
+    const refusal = standingWatchRefusal(port, wakeOn);
+    if (refusal) throw refusal;
+    const bounded = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : []), AbortSignal.timeout(10_000)]);
+    try { return await port.resolve(pr, bounded); }
+    catch (error) { if (bounded.aborted && !this.lifetime.signal.aborted && !signal?.aborted) throw new PrWaitError('query_timeout', `PR registration exceeded ten seconds; retry when ${port.label} is available.`); throw error; }
+  }
+
+  /** Poll-only Standing PR Watch (never acquires a `CI_WATCHER_LIMIT = 4` permit or spawns `gh --watch`). */
+  watchStanding(wait: PrWaitEntry, callerSignal: AbortSignal, hostContext: StandingWatchHostContext = {}): Promise<StandingWatchOutcome> {
+    const existing = this.standingCurrent.get(wait.id);
+    if (existing) return existing;
+    const watchId = wait.watchId!;
+    const alreadyTracked = this.standingWatches.has(watchId);
+    if (!alreadyTracked && this.standingWatches.size >= STANDING_WATCH_LIMIT) {
+      const observedAt = new Date((this.now ?? Date.now)()).toISOString();
+      return Promise.resolve({
+        result: ciWaitResultSchema.parse({
+          outcome: 'error', headSha: wait.headSha, observedAt, checks: [], totalChecks: 0, truncated: false,
+          diagnostic: `capacity: Standing PR watch limit (${STANDING_WATCH_LIMIT}) reached for this cockpit.`,
+        }),
+        nextState: { headSha: wait.headSha, lastObservedAt: observedAt, terminal: true },
+      });
+    }
+    let port: PrWaitPort;
+    try {
+      port = this.portFor(wait.prUrl);
+      const refusal = standingWatchRefusal(port, wait.wakeOn ?? []);
+      if (refusal) throw refusal;
+    } catch (error) {
+      const observedAt = new Date((this.now ?? Date.now)()).toISOString();
+      return Promise.resolve({
+        result: ciWaitResultSchema.parse({
+          outcome: 'error', headSha: wait.headSha, observedAt, checks: [], totalChecks: 0, truncated: false,
+          diagnostic: failureDiagnostic(error),
+        }),
+        nextState: { headSha: wait.headSha, lastObservedAt: observedAt, terminal: true },
+      });
+    }
+    this.standingWatches.set(watchId, wait.id);
+    const task = runStandingWatch({
+      wait,
+      port,
+      callerSignal,
+      lifetimeSignal: this.lifetime.signal,
+      progress: this.progress,
+      ...(this.pausedUntil ? { pausedUntil: this.pausedUntil } : {}),
+      ...(this.isAncestor ? { isAncestor: this.isAncestor } : {}),
+      ...(this.now ? { now: this.now } : {}),
+      worktreeDir: hostContext.worktreeDir,
+      runBranch: hostContext.runBranch,
+      ...(hostContext.onPersistProgress ? { onPersistProgress: hostContext.onPersistProgress } : {}),
+    }).finally(() => {
+      this.standingCurrent.delete(wait.id);
+      this.progress.remove(wait.id);
+      if (this.standingWatches.get(watchId) === wait.id) this.standingWatches.delete(watchId);
+    });
+    this.standingCurrent.set(wait.id, task);
+    return task;
   }
   watch(wait: CiWait, signal: AbortSignal): Promise<CiWaitResult> {
     const existing = this.current.get(wait.id);
@@ -209,7 +290,6 @@ export class CiWatcherSupervisor {
     let last: ForgeMergeState | undefined;
     let lastQueryError: PrWaitError | undefined;
     let retry = 0;
-    let settle = 0;
     const observe = (result: CiWaitResult['outcome'], extra: ObservationExtra = {}) => observation(wait, result, [], {
       ...mergeability(last),
       ...(last && last.headSha !== wait.headSha ? { observedHeadSha: last.headSha } : {}),
@@ -223,19 +303,15 @@ export class CiWatcherSupervisor {
     while (!signal.aborted) {
       try {
         const read = await readMerge(wait, port, signal);
-        const { progress } = read;
         last = read.last;
         signal.throwIfAborted();
         retry = 0; lastQueryError = undefined;
         if (last.state === 'MERGED') return observe('merged', mergedFields(last));
         if (last.state === 'CLOSED') return observe('closed', {diagnostic: 'The pull request was closed without merging.'});
-        const blocked = progress && blockedMerge(last, progress.mergeRequest);
-        if (blocked) return observe('blocked', blocked);
         if (wait.wakeOnConflict && last.mergeable === 'CONFLICTING') {
           return observe('conflicting', {diagnostic: 'The pull request conflicts with its base and cannot merge until someone resolves it.'});
         }
-        const settling = progress !== undefined && queueMerged(progress.mergeRequest);
-        await delay(settling ? CI_RETRY_MS[settle++] ?? CI_PROBE_MS : CI_PROBE_MS, undefined, { signal });
+        await delay(CI_PROBE_MS, undefined, { signal });
       } catch (error) {
         if (signal.aborted) return stopped();
         if (transientQuery(error)) {

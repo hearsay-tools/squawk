@@ -361,14 +361,14 @@ describe('RunWaitDetails', () => {
     })
   })
 
-  // hearsay-tools/cezarion#1425: a merge wait says what it waits for and how it ended.
-  it('names merge supervision and its blocked result without claiming a merge', () => {
-    renderWaits(run('waiting', { waits: [ciEntry({ until: 'merge_or_blocked' })] }))
-    expect(screen.getByText('Waiting for merge or blockage')).toBeTruthy()
+  // hearsay-tools/cezarion#1425, hearsay-tools/squawk#5189: a PR watch blocked result names the blockage without claiming a merge.
+  it('names a blocked PR watch result without claiming a merge', () => {
+    renderWaits(run('waiting', { waits: [ciEntry({ until: 'merge', watchId: '00000000-0000-4000-8000-000000009999', wakeOn: ['merge_blocked'] })] }))
+    expect(screen.getByText('Waiting for merge')).toBeTruthy()
     cleanup()
-    renderWaits(run('done', { lastWaits: [ciEntry({ until: 'merge_or_blocked', phase: WAIT_PHASE.delivered,
+    renderWaits(run('done', { lastWaits: [ciEntry({ until: 'merge', watchId: '00000000-0000-4000-8000-000000009999', wakeOn: ['merge_blocked'], phase: WAIT_PHASE.delivered,
       result: { ...observed('blocked')!, mergeBlock: { reason: 'no_pending_merge', isInMergeQueue: false, autoMergeEnabled: false } } })] }))
-    expect(screen.getByText('Initiated merge blocked — inspect the PR; not merged')).toBeTruthy()
+    expect(screen.getByText('Merge blocked — inspect the PR; not merged')).toBeTruthy()
   })
   it('names an open merge wait and its merged, closed and timed-out results', () => {
     renderWaits(run('waiting', { waits: [ciEntry({ until: 'merge' })] }))

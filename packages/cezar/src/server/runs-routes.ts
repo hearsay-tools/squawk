@@ -43,6 +43,7 @@ import {
 import { TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS, taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wait';
 import { artifactPreview, loadFileLink, rasterMime } from './file-link.ts';
 import { listArtifacts, readArtifact, readArtifactMetadata } from '../task-files/artifact-kind.ts';
+import { recordBranchPushed } from '../ci-wait/head-adoption.ts';
 import { loadConfig } from '../config.ts';
 import type { ContentBlock } from '../core/agent-runner.ts';
 import { resumeCommand } from '../core/runner-cli.ts';
@@ -903,6 +904,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (forge) {
         const own = ownPullRequestNumbers(run, projectForgeWebRoot(forge));
         forge.client.branchPushed?.(own);
+        recordBranchPushed(`${forge.remote.owner}/${forge.remote.repo}`, own);
         forgetPullRequestStatuses(forge, own);
       }
       return c.json({
@@ -932,6 +934,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         const created = forge?.forge.parsePullRequestUrl(outcome.url)?.number;
         if (forge && created !== undefined) {
           forge.client.branchPushed?.([created]);
+          recordBranchPushed(`${forge.remote.owner}/${forge.remote.repo}`, [created]);
           forgetPullRequestStatuses(forge, [created]);
         }
         store.move(id, 'draft-pr', { pullRequestUrl: outcome.url });

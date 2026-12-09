@@ -86,9 +86,22 @@ export function ciWatchRequest(wait: PrWaitEntry): CiWait {
   return { id, prUrl, repository, prNumber, headSha, generation, turnId, timeoutSeconds, until, wakeOnConflict, ...(checks ? { checks } : {}), ...(callerHead ? { callerHead } : {}), registeredAt, deadline, phase: 'parked' };
 }
 
-/** An open or resolved PR wait: it holds conversation input for its own wake (#476). */
+/** Whether this wait holds queued conversation input until its own admitted wake. */
+export function waitHoldsConversationInput(wait: Wait): boolean {
+  const holds = waitPolicyForWait(wait).holdsConversationInput;
+  return typeof holds === 'function' ? holds(wait) : holds;
+}
+
+/** Whether parking on this wait keeps a monitoring-pool agent slot. */
+export function waitKeepsSlot(wait: Wait): boolean {
+  const keeps = waitPolicyForWait(wait).keepsSlot;
+  return typeof keeps === 'function' ? keeps(wait) : keeps;
+}
+
+/** An open or resolved PR wait that holds conversation input for its own wake (#476).
+ *  Standing PR watches return false so peer/parent/card inputs admit immediately (spec §3). */
 export function hasPrWait(run: Pick<RunRecord, 'waits'>): boolean {
-  return (run.waits ?? []).some((wait) => waitPolicyForWait(wait).holdsConversationInput && (wait.phase === 'open' || wait.phase === 'resolved'));
+  return (run.waits ?? []).some((wait) => waitHoldsConversationInput(wait) && (wait.phase === 'open' || wait.phase === 'resolved'));
 }
 
 

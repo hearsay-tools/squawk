@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { CiWait, CiPrIdentity } from '@open-mercato/cezar-contract';
+import type { CiWait, CiPrIdentity, PrWaitEntry } from '@open-mercato/cezar-contract';
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import type { ForgePrLifecycle } from '../core/forge-pr-wait.ts';
 import { CiWatcherSupervisor } from './supervisor.ts';
 import { CiGithubError, GithubCiClient, type GithubCheck, type GithubPrMergeState } from '../features/github/ci-wait/github.ts';
 import type { GithubMergeRequest } from '../features/github/ci-wait/merge-progress.ts';
@@ -21,6 +23,17 @@ vi.mock('node:timers/promises', () => ({setTimeout: (ms: number, value: unknown,
 const identity: CiPrIdentity = {prUrl: 'https://github.com/org/repo/pull/12', repository: 'org/repo', prNumber: 12, headSha: 'a'.repeat(40)};
 const wait = (over: Partial<CiWait> = {}): CiWait => ({...identity, id: crypto.randomUUID(), generation: 'g', turnId: 't', timeoutSeconds: 1800,
   until: 'merge', wakeOnConflict: true, registeredAt: new Date().toISOString(), deadline: new Date(Date.now() + 1_800_000).toISOString(), phase: 'registered', ...over});
+const standingWait = (over: Partial<PrWaitEntry> = {}): PrWaitEntry => {
+  const now = Date.now();
+  return {
+    ...identity, id: crypto.randomUUID(), kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, generation: 'g', turnId: 't',
+    timeoutSeconds: 1800, until: 'merge', wakeOnConflict: true, registeredAt: new Date(now).toISOString(),
+    deadline: new Date(now + 1_800_000).toISOString(), phase: WAIT_PHASE.open,
+    watchId: crypto.randomUUID(), wakeOn: ['merge_blocked'], watchWakeCount: 0,
+    watchExpiresAt: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    ...over,
+  };
+};
 
 class ScriptedGithub extends GithubCiClient {
   /** The base branch requires no check. */
@@ -31,6 +44,19 @@ class ScriptedGithub extends GithubCiClient {
   states: Array<Partial<GithubPrMergeState>> = [{}];
   requests: GithubMergeRequest[] = [{ isInMergeQueue: false, autoMergeEnabled: false }];
   progressCalls = 0;
+  override async readLifecycle(): Promise<ForgePrLifecycle> {
+    const request = this.requests[Math.min(this.progressCalls++, this.requests.length - 1)]!;
+    const base = await this.mergeState();
+    return { ...base, mergeRequest: request, isDraft: false, baseRefName: 'main', reviewDecision: 'NONE' };
+  }
+  override async readFeedback(pr: CiPrIdentity, signal: AbortSignal) {
+    const lifecycle = await this.readLifecycle();
+    return {
+      lifecycle,
+      fingerprint: { digest: `d-${this.progressCalls}`, reviewDecision: lifecycle.reviewDecision, reviewThreadsTotal: 0, unresolvedThreads: 0, outdatedThreads: 0, reviewThreads: [], reviews: [], commentsTotal: 0, commentIds: [] },
+      changed: false,
+    };
+  }
   override async mergeProgress() {
     const request = this.requests[Math.min(this.progressCalls++, this.requests.length - 1)]!;
     return { ...await this.mergeState(), mergeRequest: request };
@@ -112,24 +138,31 @@ it('keeps waiting through a head change and reports the last head seen', async (
   expect(await result).toMatchObject({outcome: 'merged', headSha: identity.headSha, observedHeadSha: 'c'.repeat(40)});
 });
 
-it.each(['merge', 'merge_or_blocked'] as const)('retries a transient %s query failure and names it at the deadline', async target => {
+function startStanding(github: GithubCiClient, over: Partial<PrWaitEntry> = {}, supervisor?: CiWatcherSupervisor) {
+  const service = supervisor ?? new CiWatcherSupervisor({port: github});
+  if (!supervisor) services.push(service);
+  const controller = new AbortController(); controllers.push(controller);
+  return {service, controller, result: service.watchStanding(standingWait(over), controller.signal).then(out => out.result)};
+}
+
+it('retries a transient merge query failure and names it at the deadline', async () => {
   vi.useFakeTimers(); const github = new ScriptedGithub(); github.failures = Infinity;
   const deadline = new AbortController(); const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
-  const {result} = start(github, { until: target }); timeout.mockRestore();
+  const {result} = start(github, { until: 'merge' }); timeout.mockRestore();
   await vi.advanceTimersByTimeAsync(21_000); expect(github.reads).toBeGreaterThan(2);
   deadline.abort();
   expect(await result).toMatchObject({outcome: 'deadline', diagnostic: expect.stringMatching(/^command_failed: /)});
 });
 
-it.each(['merge', 'merge_or_blocked'] as const)('ends %s with error on a fatal query failure', async target => {
+it('ends merge with error on a fatal query failure', async () => {
   const github = new ScriptedGithub(); github.fatal = new CiGithubError('authentication', 'GitHub authentication failed');
-  expect(await start(github, { until: target }).result).toMatchObject({outcome: 'error', diagnostic: 'authentication: GitHub authentication failed'});
+  expect(await start(github, { until: 'merge' }).result).toMatchObject({outcome: 'error', diagnostic: 'authentication: GitHub authentication failed'});
 });
 
-it.each(['merge', 'merge_or_blocked'] as const)('reports %s cancellation when the caller aborts', async target => {
+it('reports merge cancellation when the caller aborts', async () => {
   vi.useFakeTimers(); const github = new ScriptedGithub();
   github.requests = [{ isInMergeQueue: true, autoMergeEnabled: false }];
-  const {result, controller} = start(github, { until: target });
+  const {result, controller} = start(github, { until: 'merge' });
   await vi.advanceTimersByTimeAsync(1); controller.abort();
   expect((await result).outcome).toBe('cancelled');
 });
@@ -146,27 +179,25 @@ it('holds no watcher slot, so a checks wait settles beside many open merge waits
   for (const merge of merges) expect((await merge.result).outcome).toBe('cancelled');
 });
 
-it('wakes the initiating agent when a queued merge is removed, within one poll', async () => {
+// Preserved merge-supervision guarantees now served by Standing PR Watch `wake_on: ['merge_blocked']` (hearsay-tools/squawk#5189).
+it('wakes the standing watch when a queued merge is removed, within one poll', async () => {
   vi.useFakeTimers(); const github = new ScriptedGithub();
   const event = { kind: 'queue_removal' as const, reason: 'failed_checks', createdAt: '2026-11-04T06:33:39Z' };
   github.requests = [{ isInMergeQueue: true, autoMergeEnabled: false }, { isInMergeQueue: false, autoMergeEnabled: false, event }];
-  const { result } = start(github, { until: 'merge_or_blocked' });
+  const { result } = startStanding(github);
   let settled = false; void result.then(() => { settled = true; });
   await vi.advanceTimersByTimeAsync(1); expect(settled).toBe(false);
   await vi.advanceTimersByTimeAsync(30_000);
-  expect(await result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'no_pending_merge', event } });
+  expect(await result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked', mergeBlock: { reason: 'no_pending_merge', event } });
   expect(github.progressCalls).toBe(2);
 });
 
-it('observes a rejection before registration and never invents a missing reason', async () => {
-  const github = new ScriptedGithub();
-  expect(await start(github, { until: 'merge_or_blocked' }).result).toMatchObject({ outcome: 'blocked',
-    mergeBlock: { reason: 'no_pending_merge', isInMergeQueue: false, autoMergeEnabled: false } });
+it('observes auto_merge_disabled on a standing merge_blocked watch without inventing a missing reason', async () => {
   const removed = new ScriptedGithub();
   removed.requests = [{ isInMergeQueue: false, autoMergeEnabled: false,
     event: { kind: 'auto_merge_disabled', reason: 'Disabled by GitHub', createdAt: '2026-11-04T06:33:39Z' } }];
-  expect(await start(removed, { until: 'merge_or_blocked' }).result).toMatchObject({ outcome: 'blocked',
-    mergeBlock: { event: { kind: 'auto_merge_disabled', reason: 'Disabled by GitHub' } } });
+  expect(await startStanding(removed).result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked',
+    mergeBlock: { reason: 'no_pending_merge', event: { kind: 'auto_merge_disabled', reason: 'Disabled by GitHub' } } });
 });
 
 it.each([{ isInMergeQueue: true, autoMergeEnabled: false }, { isInMergeQueue: false, autoMergeEnabled: true }])(
@@ -174,22 +205,22 @@ it.each([{ isInMergeQueue: true, autoMergeEnabled: false }, { isInMergeQueue: fa
     vi.useFakeTimers(); const github = new ScriptedGithub();
     github.requests = [{ ...pending, event: { kind: 'queue_removal', reason: 'failed_checks', createdAt: '2026-11-04T06:33:39Z' } }];
     github.states = [{}, merged];
-    const { result } = start(github, { until: 'merge_or_blocked' });
+    const { result } = startStanding(github);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(await result).toMatchObject({ outcome: 'merged' });
     expect(github.checksCalls).toBe(0);
   });
 
-it('reports conflicts for merge supervision even when ordinary conflict wakes are disabled', async () => {
+it('reports conflicts for standing merge_blocked watch', async () => {
   const github = new ScriptedGithub(); github.states = [{ mergeable: 'CONFLICTING' }];
   github.requests = [{ isInMergeQueue: true, autoMergeEnabled: true }];
-  expect(await start(github, { until: 'merge_or_blocked', wakeOnConflict: false }).result)
-    .toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'conflict' } });
+  expect(await startStanding(github).result)
+    .toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked', mergeBlock: { reason: 'conflict' } });
 });
 
 it.each([merged, { state: 'CLOSED' as const }])('ranks terminal PR state above blocked: %j', async state => {
   const github = new ScriptedGithub(); github.states = [{ ...state, mergeable: 'CONFLICTING' }];
-  expect((await start(github, { until: 'merge_or_blocked' }).result).outcome).toBe(state.state === 'MERGED' ? 'merged' : 'closed');
+  expect((await startStanding(github).result).outcome).toBe(state.state === 'MERGED' ? 'merged' : 'closed');
 });
 
 it('keeps a dependency merge wait independent from a rejected merge', async () => {
@@ -205,11 +236,16 @@ it('keeps a dependency merge wait independent from a rejected merge', async () =
 const queued: CiPrIdentity = { prUrl: 'https://github.com/hearsay-tools/squawk/pull/3844', repository: 'hearsay-tools/squawk',
   prNumber: 3844, headSha: '4263aace10dd9e98ab662f502bc13aefcb12bbc7' };
 const recordedRead = (state: 'OPEN' | 'MERGED', reason: string) => JSON.stringify({ data: { repository: { pullRequest: {
-  url: queued.prUrl, number: queued.prNumber, headRefOid: queued.headSha, state, mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN',
+  url: queued.prUrl, number: queued.prNumber, headRefOid: queued.headSha, baseRefName: 'main', isDraft: false, state, mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN',
+  reviewDecision: 'NONE',
   mergedAt: state === 'MERGED' ? '2026-11-17T23:18:31Z' : null,
   mergeCommit: state === 'MERGED' ? { oid: 'F645796E7D9B533CC3E9D98DF9556B78C80C7ACC' } : null,
   isInMergeQueue: false, autoMergeRequest: null,
-  timelineItems: { nodes: [{ __typename: 'RemovedFromMergeQueueEvent', createdAt: '2026-11-17T23:18:30Z', reason }] } } } } });
+  timelineItems: { nodes: [{ __typename: 'RemovedFromMergeQueueEvent', createdAt: '2026-11-17T23:18:30Z', reason }] },
+  reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+  reviews: { nodes: [] },
+  comments: { totalCount: 0, nodes: [] },
+} } } });
 
 /** Replays recorded `gh api graphql` responses through the client's own parsing; the last one repeats. */
 class RecordedGithub extends GithubCiClient {
@@ -223,7 +259,7 @@ class RecordedGithub extends GithubCiClient {
 it('reads again after a queue removal for a merge until GitHub reports the PR merged', async () => {
   vi.useFakeTimers();
   const github = new RecordedGithub([recordedRead('OPEN', 'merged'), recordedRead('OPEN', 'merged'), recordedRead('MERGED', 'merged')]);
-  const { result } = start(github, { ...queued, until: 'merge_or_blocked' });
+  const { result } = startStanding(github, { ...queued });
   let settled = false; void result.then(() => { settled = true; });
   await vi.advanceTimersByTimeAsync(1); expect(github.calls).toBe(1);
   await vi.advanceTimersByTimeAsync(1_000); expect(github.calls).toBe(2); expect(settled).toBe(false);
@@ -235,7 +271,7 @@ it('reads again after a queue removal for a merge until GitHub reports the PR me
 
 it('blocks on the first read after a queue removal for any other reason', async () => {
   const github = new RecordedGithub([recordedRead('OPEN', 'failed_checks')]);
-  expect(await start(github, { ...queued, until: 'merge_or_blocked' }).result).toMatchObject({ outcome: 'blocked',
+  expect(await startStanding(github, { ...queued }).result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked',
     mergeBlock: { reason: 'no_pending_merge', event: { kind: 'queue_removal', reason: 'failed_checks' } } });
   expect(github.calls).toBe(1);
 });

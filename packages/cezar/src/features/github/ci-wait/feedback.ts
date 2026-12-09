@@ -30,6 +30,8 @@ const lifecyclePrSchema = mergeProgressSchema.extend({
   number: z.number().int().positive(),
   headRefOid: z.string().regex(/^[0-9a-f]{40}$/i),
   baseRefName: z.string().min(1).transform(value => sanitizeText(value, 256)),
+  headRefName: z.string().min(1).nullish().transform(value => value ? sanitizeText(value, 256) : undefined),
+  isCrossRepository: z.boolean().nullish().transform(value => typeof value === 'boolean' ? value : undefined),
   isDraft: z.boolean(),
   mergeable: z.string().nullish().transform(value => value === 'MERGEABLE' || value === 'CONFLICTING' ? value : 'UNKNOWN' as const),
   mergeStateStatus: z.string().nullish().transform(value => sanitizeText(value ?? 'UNKNOWN', 64)),
@@ -130,7 +132,7 @@ export type ParsedLevel1ThreadsPage = z.infer<typeof level1ThreadsPageSchema>;
 export type ParsedLevel2Response = z.infer<typeof feedbackLevel2ResponseSchema>;
 
 const LIFECYCLE_FIELDS = `
-  url number headRefOid baseRefName isDraft state mergeable mergeStateStatus mergedAt
+  url number headRefOid baseRefName headRefName isCrossRepository isDraft state mergeable mergeStateStatus mergedAt
   mergeCommit { oid }
   reviewDecision
   ${MERGE_PROGRESS_TIMELINE_FRAGMENT}
@@ -207,6 +209,8 @@ export function lifecycleFromPr(pr: ParsedLifecyclePr): ForgePrLifecycle {
     mergeRequest: mergeRequestObservation(pr),
     isDraft: pr.isDraft,
     baseRefName: pr.baseRefName,
+    ...(pr.headRefName ? { headRefName: pr.headRefName } : {}),
+    ...(pr.isCrossRepository !== undefined ? { isCrossRepository: pr.isCrossRepository } : {}),
     reviewDecision: pr.reviewDecision,
   };
 }

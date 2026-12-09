@@ -116,14 +116,26 @@ export class WaitEngine {
   }
 
   /**
-   * Commit a changed open wait, then arm it. A moved deadline disarms the old one first; an
-   * unchanged one keeps what is armed, including a checkpoint retry. False when the commit failed
-   * under a `log` policy: the saved wait and what is armed stay as they were.
+   * Commit a changed open wait, then arm it. A moved deadline (or explicit `restart`) disarms the
+   * old one first; an unchanged one (or `restart: false` progress update) keeps what is armed.
+   * False when the commit failed under a `log` policy: the saved wait and what is armed stay as they were.
    */
-  refresh(runId: string, previous: Wait, next: Wait, onCommitFailure?: { log: string }): boolean {
-    if (next !== previous && !this.commitOpened(runId, next, onCommitFailure)) return false;
+  refresh(
+    runId: string,
+    previous: Wait,
+    next: Wait,
+    onCommitFailure?: CommitFailure,
+    receipt?: RegistrationIdentity,
+    restart?: boolean,
+  ): boolean {
+    if (next !== previous && !this.commitOpened(runId, next, onCommitFailure, receipt)) return false;
     const deadline = (wait: Wait) => 'deadline' in wait ? wait.deadline : undefined;
-    if (deadline(next) !== deadline(previous)) this.disarmWait(previous.id);
+    if (restart === false) {
+      const armed = this.armedWatches.get(next.id);
+      if (armed) armed.context.wait = next;
+      return true;
+    }
+    if (restart === true || deadline(next) !== deadline(previous)) this.disarmWait(previous.id);
     this.armWait(runId, next);
     return true;
   }
@@ -195,14 +207,15 @@ export class WaitEngine {
     const isCurrent = () => !abort.signal.aborted && !this.context.disposed() && this.armedWatches.get(wait.id)?.context === context;
     const context: WaitWatchContext = {
       runId, store: this.context.store, host: this.host, wait, signal: abort.signal,
-      resolve: (result, observed) => { if (isCurrent()) this.settleWait(runId, wait.id, result, observed); },
-      refresh: (previous, next) => (isCurrent() ? this.refresh(runId, previous, next) : false),
+      resolve: (result, observed, successor) => { if (isCurrent()) this.settleWait(runId, wait.id, result, observed, successor); },
+      refresh: (previous, next, opts) => (isCurrent() ? this.refresh(runId, previous, next, undefined, undefined, opts?.restart) : false),
       disposed: () => this.context.disposed(),
       deadlineArmed: () => this.waitTimers.has(wait.id),
       armTimer: (delay, due) => { if (isCurrent()) this.armTimer(runId, context.wait, delay, () => { if (isCurrent()) due(); }); },
       armDeadline: (due = () => context.resolve()) => { if (isCurrent()) this.armDeadline(runId, context.wait, () => { if (isCurrent()) due(); }); },
       processes: this.processSupervisor,
       exitFileRoots: () => this.exitFileRoots(runId),
+      worktreeDir: () => recordedDirectory(this.context.store.getRun(runId), this.context.repoRoot),
     };
     this.armedWatches.set(wait.id, { context, abort, armed: false });
     return context;
@@ -253,12 +266,12 @@ export class WaitEngine {
 
   /** `resolveWait`, retried while its durable checkpoint is unavailable: a failed write may not
    *  drop the accepted intent or publish a false result. */
-  settleWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry): void {
+  settleWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry, successor?: Wait): void {
     if (this.context.disposed() || this.settleRetries.has(waitId)) return;
-    try { this.resolveWait(runId, waitId, result, observed); }
+    try { this.resolveWait(runId, waitId, result, observed, successor); }
     catch {
       console.warn(`[hsq] wait checkpoint unavailable; retaining result for retry.`);
-      const timer = setTimeout(() => { this.settleRetries.delete(waitId); this.settleWait(runId, waitId, result, observed); }, 1000);
+      const timer = setTimeout(() => { this.settleRetries.delete(waitId); this.settleWait(runId, waitId, result, observed, successor); }, 1000);
       timer.unref(); this.settleRetries.set(waitId, { runId, timer });
     }
   }
@@ -307,10 +320,11 @@ export class WaitEngine {
   }
 
   /** Commit an open wait as resolved together with its lifecycle input (id = wait id, or an
-   *  upgraded worker wait's `wakeInputId`), then queue the run's wake. A task or request wait passes
-   *  the entry as reconciled, with its outcomes and `result`. Throws when the checkpoint fails; a
+   *  upgraded worker wait's `wakeInputId`), then queue the run's wake. When `successor` is given
+   *  (Standing PR Watch chain), resolves `waitId` and inserts the successor `open` entry in one
+   *  atomic `commitOutcome` write, then arms the successor. Throws when the checkpoint fails; a
    *  wait no longer open is ignored. */
-  resolveWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry): void {
+  resolveWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry, successor?: Wait): void {
     const latest = this.context.store.getRun(runId)?.waits?.find(wait => wait.id === waitId);
     if (!latest || latest.phase !== 'open') return;
     const state = this.host.active(runId);
@@ -324,8 +338,15 @@ export class WaitEngine {
     }
     const input: AgentInput = { id: waitInputId(settled), parentRunId: runId, source: 'lifecycle', createdAt: resolvedAt,
       text: waitResultText(settled, { workerStatus: this.workerStatus }) };
-    this.context.store.commitWait(runId, settled, input);
-    if (this.armedWatches.has(waitId)) this.disarmWait(waitId);
+    if (successor) {
+      const receipt = this.context.store.commitOutcome(runId, { kind: 'wait-resolved', wait: settled, successor, input });
+      if (!receipt.committed) return;
+      if (this.armedWatches.has(waitId)) this.disarmWait(waitId);
+      this.armWait(runId, successor);
+    } else {
+      this.context.store.commitWait(runId, settled, input);
+      if (this.armedWatches.has(waitId)) this.disarmWait(waitId);
+    }
     try { this.host.queueWaitWake(runId); }
     catch { this.host.retryWaitAdmission(runId); }
   }

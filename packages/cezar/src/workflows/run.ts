@@ -49,7 +49,7 @@ export { runAccountKey } from './run-scheduling.ts';
 import { type PreviewHostLike } from '../preview/registration.ts';
 import type { CiResources } from '../ci-wait/resource-pool.ts';
 import type { CiProgressRegistry } from '../ci-wait/progress.ts';
-import type { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
+import type { CiWatchPort } from './run/wait-kind-registry.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';
 import type { WorkerAccountBinding } from '../core/execution-identity.ts';
 import { type LaunchSessionAttachment } from './run/launch-context.ts';
@@ -143,7 +143,7 @@ export class RunManager {
   get createRunner(): RunnerFactory { return this.#context.createRunner; }
   /** #781: Squawk's own listening port, which no dev server may register. */
   readonly #squawkPort: (() => number | undefined) | undefined;
-  #ciSupervisor: Pick<CiWatcherSupervisor, 'resolve' | 'watch' | 'close'>;
+  #ciSupervisor: CiWatchPort;
 
   #disposed = false;
 
