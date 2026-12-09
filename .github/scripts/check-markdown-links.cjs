@@ -16,8 +16,11 @@ const { existsSync, readFileSync, realpathSync } = require('node:fs');
 const path = require('node:path');
 
 // A fence may sit in a blockquote or a list item, on the marker's line too.
-const QUOTE = /^\s*(?:>\s*)*/;
-const FENCE = /^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})/;
+const QUOTE_MARK = /^ {0,3}> ?/;
+const FENCE = /^( *)((?:[-*+]|\d+[.)]) +)?(`{3,}|~{3,})/;
+const FENCE_CLOSE = /^ *(`{3,}|~{3,}) *$/;
+// Code text in a heading keeps its underscores, which GitHub's slug keeps too.
+const CODE_UNDERSCORE = '\u0001';
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const INLINE = /\]\(\s*(<[^>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
 // A footnote definition (`[^1]: text`) holds prose, not a target.
@@ -49,7 +52,8 @@ function prose(line, state, keepCode) {
       close.lastIndex = tick[0].length;
       const end = close.exec(rest);
       if (end) {
-        if (keepCode) out += rest.slice(tick[0].length, end.index);
+        // GitHub drops `<` and `>` from code text in a slug and keeps its `_`.
+        if (keepCode) out += rest.slice(tick[0].length, end.index).replace(/[<>]/g, '').replace(/_/g, CODE_UNDERSCORE);
         at += end.index + tick[0].length;
         continue;
       }
@@ -64,19 +68,50 @@ function prose(line, state, keepCode) {
   return out;
 }
 
+/** A line's blockquote depth and the text after its `>` markers. */
+function container(line) {
+  let rest = line;
+  let depth = 0;
+  for (let mark = QUOTE_MARK.exec(rest); mark; mark = QUOTE_MARK.exec(rest)) {
+    depth += 1;
+    rest = rest.slice(mark[0].length);
+  }
+  return { depth, rest };
+}
+
+/**
+ * Whether a line keeps an open fence open (`true`), closes it (`'close'`), or ends it with its
+ * container (`false`): a shallower blockquote, or a non-blank line indented less than the list item's content.
+ */
+function insideFence(fence, line) {
+  const { depth, rest } = container(line);
+  if (depth < fence.depth) return false;
+  if (depth > fence.depth) return true;
+  if (rest.trim() && rest.length - rest.trimStart().length < fence.indent) return false;
+  const close = FENCE_CLOSE.exec(rest);
+  return close && close[1][0] === fence.mark[0] && close[1].length >= fence.mark.length ? 'close' : true;
+}
+
+/** The fence a line opens, or null. */
+function fenceOf(line) {
+  const { depth, rest } = container(line);
+  const open = FENCE.exec(rest);
+  return open ? { depth, mark: open[3], indent: open[1].length + (open[2]?.length ?? 0) } : null;
+}
+
 /** The lines of a Markdown file outside fences, comments removed, and their 1-based numbers. */
 function proseLines(text, keepCode = false) {
   const lines = [];
   const state = { comment: false };
   let fence = null;
   text.split(/\r?\n/).forEach((line, index) => {
-    const marker = FENCE.exec(line);
     if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && line.replace(QUOTE, '').trim() === marker[1]) fence = null;
-      return;
+      const inside = insideFence(fence, line);
+      if (inside) { if (inside === 'close') fence = null; return; }
+      fence = null;
     }
-    if (marker && !state.comment) { fence = marker[1]; return; }
-    lines.push({ number: index + 1, text: prose(line, state, keepCode) });
+    fence = state.comment ? null : fenceOf(line);
+    if (!fence) lines.push({ number: index + 1, text: prose(line, state, keepCode) });
   });
   return lines;
 }
@@ -86,7 +121,10 @@ function slug(heading) {
   const text = heading
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, '')
-    .replace(/[`*]/g, '');
+    .replace(/[`*]/g, '')
+    // `_emphasis_` markers render as nothing; `snake_case` keeps its underscore.
+    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
+    .replaceAll(CODE_UNDERSCORE, '_');
   return text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
 }
 

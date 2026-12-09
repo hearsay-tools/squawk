@@ -89,14 +89,31 @@ test('reads inline links, images and definitions, and skips external links, code
     '> - ```md',
     '>   [listed fence](listed.md)',
     '>   ```',
+    '- ```md',
+    '  [item fence](item.md)',
+    '  ```',
+    '[after item](after-item.md)',
+    '```',
+    '> ```',
+    '[inside](inside.md)',
+    '```',
+    '- ```',
+    '  [open](open.md)',
+    '[ends with item](item-end.md)',
+    '> ```',
+    '> [quoted](quoted2.md)',
+    '[ends with quote](quote-end.md)',
     '[ref]: ref.md#part',
     '[^1]: A footnote, [with a link](note.md).',
   ].join('\n');
   assert.deepEqual(linksOf(text), [
     { line: 1, target: 'a.md' },
     { line: 1, target: 'img dir/p.png' },
-    { line: 15, target: 'ref.md#part' },
-    { line: 16, target: 'note.md' },
+    { line: 18, target: 'after-item.md' },
+    { line: 25, target: 'item-end.md' },
+    { line: 28, target: 'quote-end.md' },
+    { line: 29, target: 'ref.md#part' },
+    { line: 30, target: 'note.md' },
   ]);
 });
 
@@ -111,11 +128,13 @@ test('anchors follow GitHub slugs, duplicate suffixes, setext headings and expli
     '## ✨ Features & more',
     '## 🖥️ System',
     '## ℹ️ About',
+    '## Plugins (`<config>/plugins/`)',
+    '## _Emphasis_ and snake_case and `_meta.x`',
     '> ### Quoted',
     '- ## Listed',
     '```',
     '# not a heading',
     '```',
   ].join('\n'));
-  assert.deepEqual([...anchors].sort(), ['custom-id', 'listed', 'quoted', 'remote-hosts-hsq-host', 'same', 'same-1', 'setext-title', '-features--more', '\uFE0F-system', 'ℹ\uFE0F-about'].sort());
+  assert.deepEqual([...anchors].sort(), ['custom-id', 'listed', 'quoted', 'remote-hosts-hsq-host', 'same', 'same-1', 'setext-title', '-features--more', 'plugins-configplugins', 'emphasis-and-snake_case-and-_metax', '\uFE0F-system', 'ℹ\uFE0F-about'].sort());
 });
