@@ -86,14 +86,17 @@ test('reads inline links, images and definitions, and skips external links, code
     '> ```',
     '> [quoted fence](quoted.md)',
     '> ```',
+    '> - ```md',
+    '>   [listed fence](listed.md)',
+    '>   ```',
     '[ref]: ref.md#part',
     '[^1]: A footnote, [with a link](note.md).',
   ].join('\n');
   assert.deepEqual(linksOf(text), [
     { line: 1, target: 'a.md' },
     { line: 1, target: 'img dir/p.png' },
-    { line: 12, target: 'ref.md#part' },
-    { line: 13, target: 'note.md' },
+    { line: 15, target: 'ref.md#part' },
+    { line: 16, target: 'note.md' },
   ]);
 });
 

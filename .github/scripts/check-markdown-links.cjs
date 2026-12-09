@@ -15,9 +15,9 @@ const { execFileSync } = require('node:child_process');
 const { existsSync, readFileSync, realpathSync } = require('node:fs');
 const path = require('node:path');
 
-// A fence may sit in a list item or a blockquote.
+// A fence may sit in a blockquote or a list item, on the marker's line too.
 const QUOTE = /^\s*(?:>\s*)*/;
-const FENCE = /^\s*(?:>\s*)*(`{3,}|~{3,})/;
+const FENCE = /^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})/;
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const INLINE = /\]\(\s*(<[^>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
 // A footnote definition (`[^1]: text`) holds prose, not a target.
