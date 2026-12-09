@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { NAV_ITEMS, activeNavItem, activeNavPath, isPushedRoute, visibleNavItems } from './nav-items'
+import { NAV_ITEMS, activeNavItem, activeNavPath, isPushedRoute, pushedRouteList, visibleNavItems } from './nav-items'
 import { automationsAvailable, reportsAvailable } from '@/lib/capabilities'
 
 /** Which nav item owns a URL. This is the rule that decides what the user sees lit up, and it
@@ -172,6 +172,14 @@ describe('isPushedRoute', () => {
     ['/tasks/abc123/files', true],
     ['/p/cezar/tasks/abc123', true],
     ['/p/cezar/tasks/abc123/files', true],
+    // One issue or pull request is a pushed screen; the GitHub lists are not.
+    ['/github/issues/142', true],
+    ['/github/prs/42', true],
+    ['/github/prs/42/changes', true],
+    ['/p/cezar/github/issues/142', true],
+    ['/github', false],
+    ['/github/prs', false],
+    ['/github/issues/abc', false],
     // The all-projects overview is a list, not a pushed screen.
     ['/tasks', false],
     ['/tasks/', false],
@@ -188,4 +196,15 @@ describe('isPushedRoute', () => {
       expect(isPushedRoute(pathname)).toBe(pushed)
     })
   }
+})
+
+describe('pushedRouteList', () => {
+  it.each([
+    ['/tasks/abc123/files', '/'],
+    ['/p/cezar/github/issues/142', '/github'],
+    ['/github/prs/42/changes', '/github/prs'],
+    ['/github/prs', null],
+  ])('%s → %s', (pathname, list) => {
+    expect(pushedRouteList(pathname)).toBe(list)
+  })
 })
