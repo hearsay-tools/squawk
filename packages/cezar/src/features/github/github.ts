@@ -5,7 +5,14 @@ import { canonicalRepoRef, discoverRepoHandle, resolveRepoHandle } from '../../s
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
 import { fetchGithub, searchGithubItems, viewGithubItem } from './github-list.ts';
-import { fetchPrMergeState, lookupMergedPullRequests, mergePullRequest, readyPullRequest } from './github-mutations.ts';
+import {
+  enablePullRequestAutoMerge,
+  enqueuePullRequest,
+  fetchPrMergeState,
+  lookupMergedPullRequests,
+  mergePullRequest,
+  readyPullRequest,
+} from './github-mutations.ts';
 import { fetchGithubPrDiff } from './github-pr-diff.ts';
 import { fetchGithubRefStatus, forgetRefStatus, readCachedRefStatuses } from './github-ref-status.ts';
 import {
@@ -174,6 +181,24 @@ export function createGithubDriver(repoRoot: string, repoRef: GithubRepoRef | nu
     mergePR: async (number, input) => {
       const result = await mergePullRequest(repoRoot, repoRef, number, input);
       if (result.merged) {
+        forgetRefStatus(repoRoot, number);
+        forgetGithubItem(repoRoot, 'pr', number);
+      }
+      return result;
+    },
+
+    enqueuePR: async (number, input) => {
+      const result = await enqueuePullRequest(repoRoot, repoRef, number, input);
+      if (result.queued) {
+        forgetRefStatus(repoRoot, number);
+        forgetGithubItem(repoRoot, 'pr', number);
+      }
+      return result;
+    },
+
+    enableAutoMerge: async (number, input) => {
+      const result = await enablePullRequestAutoMerge(repoRoot, repoRef, number, input);
+      if (result.enabled) {
         forgetRefStatus(repoRoot, number);
         forgetGithubItem(repoRoot, 'pr', number);
       }

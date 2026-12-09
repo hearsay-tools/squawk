@@ -10,7 +10,7 @@ import { PrWaitError, PrWaitRefusal, type ForgeMergeState, type ForgePrWaitMetho
 import { stripTerminal } from './text.ts';
 
 /** The optional reads a port passes on from its forge unchanged. */
-type PassedReads = Pick<ForgePrWaitMethods, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress' | 'requiredContexts'>;
+type PassedReads = Pick<ForgePrWaitMethods, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress' | 'requiredContexts' | 'readLifecycle' | 'readFeedback'>;
 
 /** The reads of one forge's PR wait. `resolve` and `readPullRequest` work on every forge. */
 export interface PrWaitPort extends PassedReads {
@@ -73,7 +73,7 @@ async function mergeStateByRead(forge: ForgeDefinition, pr: CiPrIdentity, signal
 
 /** The PR wait port of one forge definition. */
 export function prWaitPortOf(forge: ForgeDefinition): PrWaitPort {
-  const { resolvePullRequest, readMergeState, readChecks, watchChecks, workflowRuns, mergeProgress, requiredContexts } = forge;
+  const { resolvePullRequest, readMergeState, readChecks, watchChecks, workflowRuns, mergeProgress, requiredContexts, readLifecycle, readFeedback } = forge;
   return {
     forge: forge.id,
     label: forge.label,
@@ -84,6 +84,8 @@ export function prWaitPortOf(forge: ForgeDefinition): PrWaitPort {
     ...(workflowRuns ? { workflowRuns: guarded(forge, workflowRuns.bind(forge)) } : {}),
     ...(mergeProgress ? { mergeProgress: guarded(forge, mergeProgress.bind(forge)) } : {}),
     ...(requiredContexts ? { requiredContexts: guarded(forge, requiredContexts.bind(forge)) } : {}),
+    ...(readLifecycle ? { readLifecycle: guarded(forge, readLifecycle.bind(forge)) } : {}),
+    ...(readFeedback ? { readFeedback: guarded(forge, readFeedback.bind(forge)) } : {}),
   };
 }
 
@@ -146,4 +148,30 @@ export function prWaitRefusal(port: PrWaitPort, until: PrWaitUntil): PrWaitRefus
     return new PrWaitRefusal('unsupported_host', `Forge ${name} cannot report merge progress, so a wait with until "merge_or_blocked" is not possible on this pull request. Use until "merge" to wait for its merge.`);
   }
   return undefined;
+}
+
+/** Clean `unsupported_host` refusal when a forge omits optional `readLifecycle` or `readFeedback`. */
+export function prWaitCapabilityRefusal(port: PrWaitPort, capability: 'lifecycle' | 'feedback'): PrWaitRefusal | undefined {
+  const name = forgeName({ id: port.forge });
+  if (capability === 'lifecycle' && !port.readLifecycle) {
+    return new PrWaitRefusal('unsupported_host', `Forge ${name} cannot report pull request lifecycle state, so standing PR watch is not possible on this pull request. Use until "merge" to wait for its merge.`);
+  }
+  if (capability === 'feedback' && !port.readFeedback) {
+    return new PrWaitRefusal('unsupported_host', `Forge ${name} cannot report pull request feedback, so feedback watching is not possible on this pull request.`);
+  }
+  return undefined;
+}
+
+/** Return the port's `readLifecycle` method or throw a clean `unsupported_host` refusal naming the forge. */
+export function requireLifecycleRead(port: PrWaitPort): NonNullable<PrWaitPort['readLifecycle']> {
+  const refusal = prWaitCapabilityRefusal(port, 'lifecycle');
+  if (refusal) throw refusal;
+  return port.readLifecycle!.bind(port);
+}
+
+/** Return the port's `readFeedback` method or throw a clean `unsupported_host` refusal naming the forge. */
+export function requireFeedbackRead(port: PrWaitPort): NonNullable<PrWaitPort['readFeedback']> {
+  const refusal = prWaitCapabilityRefusal(port, 'feedback');
+  if (refusal) throw refusal;
+  return port.readFeedback!.bind(port);
 }

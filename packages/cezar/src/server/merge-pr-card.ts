@@ -29,12 +29,15 @@ import {
 import { parsePullRequestUrl, pullRequestKey } from '../runs/pull-requests.ts';
 import { projectForgeWebRoot } from './project-forge.ts';
 import {
+  isMergeInFlight,
   isPullRequestInRepository,
   mergeBlocker,
   prMatchesExpectedTarget,
   promoteDraftPullRequest,
   resolveMergeDriverFromForge,
   resolveMergeMethod,
+  selectMergeStrategy,
+  type MergeStrategy,
   type ResolvedMergeDriver,
 } from './pr-merge-helpers.ts';
 
@@ -440,6 +443,70 @@ function mergedResult(
   };
 }
 
+function queuedResult(
+  identity: CardPullRequestIdentity,
+  queued: { number: number; url: string; queueEntryId?: string },
+): CardExecutionResult {
+  return {
+    outcomeSummary: `Enqueued PR #${queued.number} in merge queue`,
+    outcomeData: {
+      number: queued.number,
+      url: queued.url,
+      pr: identity,
+      isInMergeQueue: true,
+      queued: true,
+      ...(queued.queueEntryId ? { queueEntryId: queued.queueEntryId } : {}),
+    },
+  };
+}
+
+function autoMergeEnabledResult(
+  identity: CardPullRequestIdentity,
+  armed: { number: number; url: string; method?: ForgeMergeMethod },
+): CardExecutionResult {
+  return {
+    outcomeSummary: `Enabled auto-merge on PR #${armed.number}`,
+    outcomeData: {
+      number: armed.number,
+      url: armed.url,
+      pr: identity,
+      autoMergeEnabled: true,
+      ...(armed.method ? { method: armed.method } : {}),
+    },
+  };
+}
+
+function alreadyInFlightResult(
+  identity: CardPullRequestIdentity,
+  state: ForgePrMergeState,
+  targetUrl: string | undefined,
+): CardExecutionResult {
+  const url = state.url || targetUrl;
+  if (state.isInMergeQueue) {
+    return {
+      outcomeSummary: `PR #${identity.number} is already in the merge queue`,
+      outcomeData: {
+        number: identity.number,
+        ...(url ? { url } : {}),
+        pr: identity,
+        isInMergeQueue: true,
+        queued: true,
+        alreadyQueued: true,
+      },
+    };
+  }
+  return {
+    outcomeSummary: `PR #${identity.number} already has auto-merge enabled`,
+    outcomeData: {
+      number: identity.number,
+      ...(url ? { url } : {}),
+      pr: identity,
+      autoMergeEnabled: true,
+      alreadyAutoMergeEnabled: true,
+    },
+  };
+}
+
 async function promoteDraftIfNeeded(
   resolved: ResolvedMergeDriver,
   target: EffectiveMergePrTarget,
@@ -513,6 +580,9 @@ async function resolveLiveMergeState(
   if (state.state !== 'open') {
     throw new CardSubmitRefusalError('pr_closed', `PR #${target.number} is closed without a merge.`, { mutated: false });
   }
+  if (isMergeInFlight(state)) {
+    return { alreadyMerged: alreadyInFlightResult(target.pr, state, target.url) };
+  }
   return { state: await promoteDraftIfNeeded(resolved, target, state, canProceed) };
 }
 
@@ -520,11 +590,13 @@ async function reconcileViaLiveState(
   forgeServices: NonNullable<NonNullable<CardReconcileContext['services']>['forge']>,
   identity: CardPullRequestIdentity,
   targetUrl: string | undefined,
+  expected?: { readonly expectedHeadRef?: string | undefined; readonly expectedHeadSha?: string | undefined },
 ): Promise<CardReconcileOutcome | undefined> {
   try {
     const projectForge = await forgeServices.resolveProjectForge();
     if (!projectForge?.client.prMergeState) return undefined;
-    if (!isPullRequestInRepository(identity, projectForgeWebRoot(projectForge))) return undefined;
+    const repository = projectForgeWebRoot(projectForge);
+    if (!isPullRequestInRepository(identity, repository)) return undefined;
     const live = await projectForge.client.prMergeState(identity.number, { refresh: true });
     if (!live.available) return undefined;
     if (live.mergeState.state === 'merged') {
@@ -541,9 +613,46 @@ async function reconcileViaLiveState(
         },
       };
     }
+    const matchesTarget =
+      live.mergeState.state === 'open' &&
+      prMatchesExpectedTarget(live.mergeState, identity, repository, expected ?? {});
+    if (matchesTarget && live.mergeState.isInMergeQueue) {
+      return {
+        state: 'submitted',
+        result: {
+          outcomeSummary: `Enqueued PR #${identity.number} in merge queue`,
+          outcomeData: {
+            number: identity.number,
+            url: live.mergeState.url || targetUrl,
+            pr: identity,
+            isInMergeQueue: true,
+            queued: true,
+            reconciled: true,
+          },
+        },
+      };
+    }
+    if (matchesTarget && live.mergeState.autoMergeEnabled) {
+      return {
+        state: 'submitted',
+        result: {
+          outcomeSummary: `Enabled auto-merge on PR #${identity.number}`,
+          outcomeData: {
+            number: identity.number,
+            url: live.mergeState.url || targetUrl,
+            pr: identity,
+            autoMergeEnabled: true,
+            reconciled: true,
+          },
+        },
+      };
+    }
+    const detail = live.mergeState.state === 'open' && !matchesTarget && isMergeInFlight(live.mergeState)
+      ? `PR #${identity.number} changed head or branch while submitting.`
+      : `PR #${identity.number} is ${live.mergeState.state} after an interrupted merge submission.`;
     return {
       state: 'open',
-      note: `PR #${identity.number} is ${live.mergeState.state} after an interrupted merge submission. Verify the PR on the forge before retrying.`,
+      note: `${detail} Verify the PR on the forge before retrying.`,
     };
   } catch {
     return undefined;
@@ -599,6 +708,61 @@ function assertMergeTargetGuards(
       { mutated: false },
     );
   }
+}
+
+async function executeMergeStrategy(
+  resolved: ResolvedMergeDriver,
+  target: EffectiveMergePrTarget,
+  state: ForgePrMergeState,
+  strategy: MergeStrategy,
+  canProceed?: () => boolean,
+): Promise<CardExecutionResult> {
+  const expectedHeadSha = target.expectedHeadSha ?? state.headSha;
+  const expectedHeadRef = target.expectedHeadRef ?? state.headRef;
+  if (strategy === 'enqueue') {
+    const queued = await resolved.driver.enqueuePR!(target.number, {
+      expectedHeadSha,
+      expectedHeadRef,
+      requirePassingChecks: target.requirePassingChecks,
+      ...(canProceed ? { canProceed } : {}),
+    });
+    if (!queued.queued) {
+      // Throw a plain Error so CardController runs reconcileSubmitting in case the PR entered the queue.
+      throw new Error(queued.error);
+    }
+    return queuedResult(target.pr, queued);
+  }
+  if (strategy === 'auto-merge') {
+    const method = target.method ?? resolveMergeMethod(state);
+    const armed = await resolved.driver.enableAutoMerge!(target.number, {
+      ...(method ? { method } : {}),
+      expectedHeadSha,
+      expectedHeadRef,
+      requirePassingChecks: target.requirePassingChecks,
+      ...(canProceed ? { canProceed } : {}),
+    });
+    if (!armed.enabled) {
+      // Throw a plain Error so CardController runs reconcileSubmitting in case auto-merge armed.
+      throw new Error(armed.error);
+    }
+    return autoMergeEnabledResult(target.pr, armed);
+  }
+  const method = resolveMergeMethod(state, target.method);
+  if (!method) {
+    throw new CardSubmitRefusalError('merge_blocked', 'The repository has no permitted merge method.', { mutated: false });
+  }
+  const merged = await resolved.driver.mergePR!(target.number, {
+    method,
+    expectedHeadSha,
+    expectedHeadRef,
+    requirePassingChecks: target.requirePassingChecks,
+    ...(canProceed ? { canProceed } : {}),
+  });
+  if (!merged.merged) {
+    // Throw a plain Error so CardController runs reconcileSubmitting in case the merge landed.
+    throw new Error(merged.error);
+  }
+  return mergedResult(target.pr, merged);
 }
 
 export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSubmit> = {
@@ -671,33 +835,25 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
     const live = await resolveLiveMergeState(resolved, target, ctx.canProceed);
     if ('alreadyMerged' in live) return live.alreadyMerged;
 
+    const selection = selectMergeStrategy(resolved.driver, live.state, {
+      requirePassingChecks: target.requirePassingChecks,
+    });
+    if (!selection.ok) {
+      throw new CardSubmitRefusalError('unsupported_forge', selection.reason, { mutated: false });
+    }
     const blocker = mergeBlocker(live.state, {
       requirePassingChecks: target.requirePassingChecks,
       preferredMethod: target.method,
+      strategy: selection.strategy,
     });
     if (blocker) {
       throw new CardSubmitRefusalError('merge_blocked', blocker, { mutated: false });
-    }
-    const method = resolveMergeMethod(live.state, target.method);
-    if (!method) {
-      throw new CardSubmitRefusalError('merge_blocked', 'The repository has no permitted merge method.', { mutated: false });
     }
     if (ctx.canProceed && !ctx.canProceed()) {
       throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled before merging.', { mutated: false });
     }
 
-    const merged = await resolved.driver.mergePR(target.number, {
-      method,
-      expectedHeadSha: target.expectedHeadSha ?? live.state.headSha,
-      expectedHeadRef: target.expectedHeadRef ?? live.state.headRef,
-      requirePassingChecks: target.requirePassingChecks,
-      ...(ctx.canProceed ? { canProceed: ctx.canProceed } : {}),
-    });
-    if (!merged.merged) {
-      // Throw a plain Error so CardController runs reconcileSubmitting in case the merge landed.
-      throw new Error(merged.error);
-    }
-    return mergedResult(target.pr, merged);
+    return executeMergeStrategy(resolved, target, live.state, selection.strategy, ctx.canProceed);
   },
 
   async reconcileSubmitting(card: SupervisorCard, ctx?: CardReconcileContext): Promise<CardReconcileOutcome> {
@@ -712,7 +868,10 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
     const targetUrl = target?.url ?? pullRequestWebUrl(identity);
     const forgeServices = ctx?.services?.forge;
     if (forgeServices) {
-      const liveOutcome = await reconcileViaLiveState(forgeServices, identity, targetUrl);
+      const liveOutcome = await reconcileViaLiveState(forgeServices, identity, targetUrl, {
+        ...(target?.expectedHeadRef ? { expectedHeadRef: target.expectedHeadRef } : {}),
+        ...(target?.expectedHeadSha ? { expectedHeadSha: target.expectedHeadSha } : {}),
+      });
       if (liveOutcome) return liveOutcome;
       const batchOutcome = await reconcileViaBatchLookup(forgeServices, identity, targetUrl);
       if (batchOutcome) return batchOutcome;

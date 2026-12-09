@@ -192,4 +192,62 @@ describe('normalizeMergeState', () => {
     const { methods, defaultMethod } = normalizeMergeState(readyPr, policy, rules);
     expect({ methods, defaultMethod }).toEqual(expected);
   });
+
+  it('exposes merge-queue and auto-merge state flags only when true', () => {
+    const plain = normalizeMergeState(readyPr, allMethodsPolicy, readableRules);
+    expect(plain.requiresMergeQueue).toBeUndefined();
+    expect(plain.isInMergeQueue).toBeUndefined();
+    expect(plain.autoMergeEnabled).toBeUndefined();
+    expect(plain.autoMergeAllowed).toBeUndefined();
+
+    const queued = normalizeMergeState(
+      { ...readyPr, autoMergeRequest: { enabledAt: null } },
+      { ...allMethodsPolicy, allow_auto_merge: true },
+      { ...readableRules, requiresMergeQueue: true, isInMergeQueue: true },
+    );
+    expect(queued).toMatchObject({
+      requiresMergeQueue: true,
+      isInMergeQueue: true,
+      autoMergeEnabled: true,
+      autoMergeAllowed: true,
+    });
+
+    const directQueue = normalizeMergeState(
+      { ...readyPr, isInMergeQueue: true, autoMergeRequest: null },
+      allMethodsPolicy,
+      readableRules,
+    );
+    expect(directQueue.isInMergeQueue).toBe(true);
+    expect(directQueue.autoMergeEnabled).toBeUndefined();
+  });
+
+  it('evaluates merge-queue eligibility for BEHIND/BLOCKED PRs and marks unknown/torn queue reads safely', () => {
+    const queueRules: GithubMergeRequirements = { ...readableRules, requiresMergeQueue: true };
+    for (const status of ['BEHIND', 'BLOCKED'] as const) {
+      const candidate = { ...readyPr, mergeStateStatus: status };
+      expect(normalizeMergeState(candidate, allMethodsPolicy, queueRules)).toMatchObject({ canMerge: false, canEnqueue: true });
+      const nonQueue = normalizeMergeState(candidate, allMethodsPolicy, readableRules);
+      expect(nonQueue.canMerge).toBe(false);
+      expect(nonQueue.canEnqueue).toBeUndefined();
+      const optFail = normalizeMergeState({ ...candidate, statusCheckRollup: [...readyPr.statusCheckRollup, { __typename: 'CheckRun', name: 'opt', status: 'COMPLETED', conclusion: 'FAILURE' }] }, allMethodsPolicy, queueRules);
+      expect(optFail).toMatchObject({ canMerge: false, canEnqueueWithoutOptionalChecks: true });
+      expect(optFail.canEnqueue).toBeUndefined();
+    }
+    for (const [blockedPr, r] of [
+      [{ ...readyPr, mergeStateStatus: 'BLOCKED', statusCheckRollup: [failingCheck] }, queueRules],
+      [{ ...readyPr, mergeStateStatus: 'BEHIND', mergeable: 'CONFLICTING' }, queueRules],
+      [{ ...readyPr, mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' }, queueRules],
+      [{ ...readyPr, mergeStateStatus: 'BLOCKED' }, { ...queueRules, unresolvedThreads: 1 }],
+    ] as const) {
+      const state = normalizeMergeState(blockedPr, allMethodsPolicy, r);
+      expect(state.canEnqueue).toBeUndefined();
+      expect(state.canEnqueueWithoutOptionalChecks).toBeUndefined();
+    }
+    const torn = normalizeMergeState(readyPr, allMethodsPolicy, { ...queueRules, isInMergeQueue: true, mergeQueueEvicted: true, queueHeadSha: 'f'.repeat(40) });
+    expect(torn).toMatchObject({ requiresMergeQueue: true, queueStateUnknown: true });
+    expect(torn.isInMergeQueue).toBeUndefined();
+    expect(torn.mergeQueueEvicted).toBeUndefined();
+    const unknownQueue = normalizeMergeState(readyPr, allMethodsPolicy, { ...queueRules, queueStateUnknown: true });
+    expect(unknownQueue).toMatchObject({ requiresMergeQueue: true, queueStateUnknown: true });
+  });
 });

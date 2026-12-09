@@ -110,6 +110,57 @@ export type ForgeMergeResult =
       current?: ForgePrMergeState;
     };
 
+export interface ForgeEnqueueInput {
+  expectedHeadSha: string;
+  /** Automated completion requires at least one check and every check passing; forbids overrides. */
+  requirePassingChecks?: boolean;
+  /** Confirm this PR still belongs to the task branch before mutation. */
+  expectedHeadRef?: string;
+  /** Internal coordinator guard; rechecked after reads and before mutation. Never serialized. */
+  canProceed?: () => boolean;
+}
+
+export type ForgeEnqueueResult =
+  | {
+      queued: true;
+      number: number;
+      url: string;
+      queueEntryId?: string;
+    }
+  | {
+      queued: false;
+      status: 403 | 404 | 409 | 429 | 502;
+      error: string;
+      code?: string;
+      current?: ForgePrMergeState;
+    };
+
+export interface ForgeEnableAutoMergeInput {
+  method?: ForgeMergeMethod;
+  expectedHeadSha: string;
+  /** Automated completion requires at least one check and every check passing; forbids overrides. */
+  requirePassingChecks?: boolean;
+  /** Confirm this PR still belongs to the task branch before mutation. */
+  expectedHeadRef?: string;
+  /** Internal coordinator guard; rechecked after reads and before mutation. Never serialized. */
+  canProceed?: () => boolean;
+}
+
+export type ForgeEnableAutoMergeResult =
+  | {
+      enabled: true;
+      number: number;
+      url: string;
+      method?: ForgeMergeMethod;
+    }
+  | {
+      enabled: false;
+      status: 403 | 404 | 409 | 429 | 502;
+      error: string;
+      code?: string;
+      current?: ForgePrMergeState;
+    };
+
 export interface ForgePrChange {
   path: string;
   previousPath?: string;
@@ -208,6 +259,10 @@ export interface ForgeProjectClientOptional {
   prMergeState?(number: number, options?: { refresh?: boolean }): Promise<ForgePrMergeStateResult>;
   readyPR?(number: number, input: { expectedHeadSha: string; expectedHeadRef: string; canProceed?: () => boolean }): Promise<ForgePrMergeStateResult>;
   mergePR?(number: number, input: ForgeMergeInput): Promise<ForgeMergeResult>;
+  /** Enqueue the PR into its base branch's merge queue with expected head verification. */
+  enqueuePR?(number: number, input: ForgeEnqueueInput): Promise<ForgeEnqueueResult>;
+  /** Enable auto-merge on the PR with expected head verification. */
+  enableAutoMerge?(number: number, input: ForgeEnableAutoMergeInput): Promise<ForgeEnableAutoMergeResult>;
 }
 
 /**

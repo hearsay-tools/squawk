@@ -69,6 +69,85 @@ export interface ForgeMergeRequest {
 
 export type ForgeMergeProgress = ForgeMergeState & { mergeRequest: ForgeMergeRequest };
 
+export type ForgeReviewDecision = 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | 'NONE';
+
+/** Full PR lifecycle state in one bounded read: merge state, draft/base, review decision, and queue/auto-merge progress. */
+export interface ForgePrLifecycle extends ForgeMergeProgress {
+  isDraft: boolean;
+  baseRefName: string;
+  reviewDecision: ForgeReviewDecision;
+}
+
+/** Level 1 fingerprint of one review thread (no bodies, no author logins). */
+export interface ForgeReviewThreadFingerprint {
+  id: string;
+  isResolved: boolean;
+  isOutdated: boolean;
+  commentCount: number;
+  /** Node ID of the newest comment in the thread (catches delete-plus-add replacement when totalCount is unchanged). */
+  latestCommentId?: string;
+}
+
+/** Level 1 fingerprint of one submitted review (no bodies, no author logins). */
+export interface ForgeReviewFingerprint {
+  id: string;
+  state: string;
+  submittedAt?: string;
+}
+
+/** Deterministic Level 1 feedback fingerprint for cheap change detection. */
+export interface ForgePrFeedbackFingerprint {
+  digest: string;
+  reviewDecision: ForgeReviewDecision;
+  reviewThreadsTotal: number;
+  unresolvedThreads: number;
+  outdatedThreads: number;
+  reviewThreads: ForgeReviewThreadFingerprint[];
+  reviews: ForgeReviewFingerprint[];
+  commentsTotal: number;
+  commentIds: string[];
+}
+
+/** Level 2 detail item carrying only node ID and author login (never bodies). */
+export interface ForgeFeedbackActorItem {
+  id: string;
+  author: string;
+}
+
+export interface ForgeFeedbackReviewDelta extends ForgeFeedbackActorItem {
+  state: string;
+  submittedAt?: string;
+}
+
+export interface ForgeFeedbackThreadDelta {
+  id: string;
+  isResolved: boolean;
+  isOutdated: boolean;
+  commentCount: number;
+  latestCommentId?: string;
+  latestCommentAuthor?: string;
+}
+
+/** Level 2 detail delta fetched only when the Level 1 fingerprint changes (IDs and author logins only, never bodies). */
+export interface ForgePrFeedbackDelta {
+  reviews: ForgeFeedbackReviewDelta[];
+  reviewThreads: ForgeFeedbackThreadDelta[];
+  comments: ForgeFeedbackActorItem[];
+}
+
+export interface ForgeFeedbackReadOptions {
+  /** Previous Level 1 fingerprint; when the new digest matches, the Level 2 delta query is skipped. */
+  previous?: ForgePrFeedbackFingerprint;
+}
+
+/** Result of a two-level PR feedback read (Level 1 lifecycle + fingerprint, plus Level 2 delta only on change). */
+export interface ForgePrFeedbackObservation {
+  lifecycle: ForgePrLifecycle;
+  fingerprint: ForgePrFeedbackFingerprint;
+  changed: boolean;
+  delta?: ForgePrFeedbackDelta;
+}
+
 /**
  * The optional PR wait members of a forge definition. Each takes the wait's PR identity: its
  * canonical URL, `owner/repo`, number and the watched head.
@@ -91,9 +170,23 @@ export interface ForgePrWaitMethods {
    * (hearsay-tools/squawk#4736). A checks wait keeps waiting while one is missing. Default: none.
    */
   requiredContexts?(pr: CiPrIdentity, signal: AbortSignal): Promise<string[]>;
+  /** Full PR lifecycle state (merge state, draft/base, review decision, queue/auto-merge progress). */
+  readLifecycle?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgePrLifecycle>;
+  /** Two-level PR feedback read: cheap fingerprint tick plus ID/author delta read only when the fingerprint changes. */
+  readFeedback?(pr: CiPrIdentity, signal: AbortSignal, options?: ForgeFeedbackReadOptions): Promise<ForgePrFeedbackObservation>;
 }
 
-export const PR_WAIT_METHODS = ['resolvePullRequest', 'readMergeState', 'readChecks', 'watchChecks', 'workflowRuns', 'mergeProgress', 'requiredContexts'] as const satisfies readonly (keyof ForgePrWaitMethods)[];
+export const PR_WAIT_METHODS = [
+  'resolvePullRequest',
+  'readMergeState',
+  'readChecks',
+  'watchChecks',
+  'workflowRuns',
+  'mergeProgress',
+  'requiredContexts',
+  'readLifecycle',
+  'readFeedback',
+] as const satisfies readonly (keyof ForgePrWaitMethods)[];
 
 /**
  * A PR wait failure with its wait error code. A forge throws it to choose the code. The code alone

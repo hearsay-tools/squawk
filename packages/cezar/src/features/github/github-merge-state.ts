@@ -12,6 +12,7 @@ const mergeCheckSchema = z.object({
   detailsUrl: z.string().nullish(),
 });
 export const mergePrSchema = z.object({
+  id: z.string().optional(),
   number: z.number(),
   title: z.string(),
   url: z.string(),
@@ -25,11 +26,15 @@ export const mergePrSchema = z.object({
   mergeStateStatus: z.string().nullish(),
   reviewDecision: z.string().nullish(),
   statusCheckRollup: z.array(mergeCheckSchema).nullish(),
+  isInMergeQueue: z.boolean().optional(),
+  autoMergeRequest: z.unknown().nullish(),
+  mergeQueueEvicted: z.boolean().optional(),
 });
 const repoMergePolicySchema = z.object({
   allow_merge_commit: z.boolean().default(false),
   allow_squash_merge: z.boolean().default(false),
   allow_rebase_merge: z.boolean().default(false),
+  allow_auto_merge: z.boolean().optional(),
   merge_commit_title: z.string().nullish(),
   squash_merge_commit_title: z.string().nullish(),
 });
@@ -209,10 +214,18 @@ function mergePrPendingBlocker(input: MergeEligibilityInput, requireOptionalChec
   };
 }
 
-function mergePrUnknownBlocker(input: MergeEligibilityInput, requireOptionalChecks = true): MergeEligibility | null {
+function mergePrUnknownBlocker(
+  input: MergeEligibilityInput,
+  requireOptionalChecks = true,
+  forMergeQueue = false,
+): MergeEligibility | null {
   // GitHub's aggregate still enforces other rules and required check provider identities.
   // UNSTABLE specifically means required rules and required checks passed while an optional check is failing/pending.
-  const okStatuses = requireOptionalChecks ? ['CLEAN', 'HAS_HOOKS'] : ['CLEAN', 'HAS_HOOKS', 'UNSTABLE'];
+  // Merge queues validate against the latest base branch and block direct merge until enqueued,
+  // so BEHIND and BLOCKED are eligible to enqueue (never direct merge) when all preceding guards pass.
+  const okStatuses = requireOptionalChecks
+    ? (forMergeQueue ? ['CLEAN', 'HAS_HOOKS', 'BEHIND', 'BLOCKED'] : ['CLEAN', 'HAS_HOOKS'])
+    : (forMergeQueue ? ['CLEAN', 'HAS_HOOKS', 'UNSTABLE', 'BEHIND', 'BLOCKED'] : ['CLEAN', 'HAS_HOOKS', 'UNSTABLE']);
   if (
     input.mergeable === 'mergeable' &&
     okStatuses.includes(input.mergeStateStatus?.toUpperCase() ?? '') &&
@@ -224,7 +237,11 @@ function mergePrUnknownBlocker(input: MergeEligibilityInput, requireOptionalChec
   };
 }
 
-function mergePrEligibility(input: MergeEligibilityInput, requireOptionalChecks = true): MergeEligibility {
+function mergePrEligibility(
+  input: MergeEligibilityInput,
+  requireOptionalChecks = true,
+  forMergeQueue = false,
+): MergeEligibility {
   return mergePrTerminalBlocker(input)
     ?? mergePrDraftBlocker(input)
     ?? mergePrConflictsBlocker(input)
@@ -233,8 +250,51 @@ function mergePrEligibility(input: MergeEligibilityInput, requireOptionalChecks 
     ?? mergePrReviewThreadsBlocker(input)
     ?? mergePrRulesUnknownBlocker(input)
     ?? mergePrPendingBlocker(input, requireOptionalChecks)
-    ?? mergePrUnknownBlocker(input, requireOptionalChecks)
+    ?? mergePrUnknownBlocker(input, requireOptionalChecks, forMergeQueue)
     ?? { eligibility: 'ready', blockers: [] };
+}
+
+function mergeQueueEligibilityFlags(
+  requiresMergeQueue: boolean,
+  eligibilityInput: MergeEligibilityInput,
+): Partial<Pick<ForgePrMergeState, 'canEnqueue' | 'canEnqueueWithoutOptionalChecks' | 'requiresMergeQueue'>> {
+  if (!requiresMergeQueue) return {};
+  const canEnqueue = mergePrEligibility(eligibilityInput, true, true).eligibility === 'ready';
+  const canEnqueueWithoutOptionalChecks = !canEnqueue && mergePrEligibility(eligibilityInput, false, true).eligibility === 'ready';
+  return {
+    requiresMergeQueue: true,
+    ...(canEnqueue ? { canEnqueue: true } : {}),
+    ...(canEnqueueWithoutOptionalChecks ? { canEnqueueWithoutOptionalChecks: true } : {}),
+  };
+}
+
+function mergeQueueStateFlags(
+  pr: z.infer<typeof mergePrSchema>,
+  policy: z.infer<typeof repoMergePolicySchema>,
+  requirements: GithubMergeRequirements,
+  eligibilityInput: MergeEligibilityInput,
+): Partial<Pick<
+  ForgePrMergeState,
+  'canEnqueue' | 'canEnqueueWithoutOptionalChecks' | 'requiresMergeQueue' | 'isInMergeQueue' | 'autoMergeEnabled' | 'autoMergeAllowed' | 'mergeQueueEvicted' | 'queueStateUnknown'
+>> {
+  const requiresMergeQueue = requirements.requiresMergeQueue === true;
+  const headMismatch =
+    requirements.queueHeadSha !== undefined &&
+    requirements.queueHeadSha.toLowerCase() !== pr.headRefOid.toLowerCase();
+  const queueStateUnknown = (requiresMergeQueue && requirements.queueStateUnknown === true) || headMismatch;
+  const isInMergeQueue = !queueStateUnknown && (pr.isInMergeQueue === true || requirements.isInMergeQueue === true);
+  const autoMergeEnabled = pr.autoMergeRequest !== null && pr.autoMergeRequest !== undefined;
+  const autoMergeAllowed = policy.allow_auto_merge === true;
+  const mergeQueueEvicted =
+    !queueStateUnknown && !isInMergeQueue && (pr.mergeQueueEvicted === true || requirements.mergeQueueEvicted === true);
+  return {
+    ...mergeQueueEligibilityFlags(requiresMergeQueue, eligibilityInput),
+    ...(isInMergeQueue ? { isInMergeQueue: true } : {}),
+    ...(autoMergeEnabled ? { autoMergeEnabled: true } : {}),
+    ...(autoMergeAllowed ? { autoMergeAllowed: true } : {}),
+    ...(mergeQueueEvicted ? { mergeQueueEvicted: true } : {}),
+    ...(queueStateUnknown ? { queueStateUnknown: true } : {}),
+  };
 }
 
 export function normalizeMergeState(
@@ -287,5 +347,6 @@ export function normalizeMergeState(
     canMerge,
     canOverride,
     ...(canMergeWithoutOptionalChecks ? { canMergeWithoutOptionalChecks: true } : {}),
+    ...mergeQueueStateFlags(pr, policy, requirements, eligibilityInput),
   };
 }

@@ -56,6 +56,8 @@ type ForgeClientOverrides = {
   prMergeState?: ForgeProjectClient['prMergeState'] | undefined;
   readyPR?: ForgeProjectClient['readyPR'] | undefined;
   mergePR?: ForgeProjectClient['mergePR'] | undefined;
+  enqueuePR?: ForgeProjectClient['enqueuePR'] | undefined;
+  enableAutoMerge?: ForgeProjectClient['enableAutoMerge'] | undefined;
 };
 
 function makeForge(clientOverrides: ForgeClientOverrides = {}, id = 'github'): CardProjectForge {
@@ -71,6 +73,8 @@ function makeForge(clientOverrides: ForgeClientOverrides = {}, id = 'github'): C
   const prMergeState = 'prMergeState' in clientOverrides ? clientOverrides.prMergeState : defaultMergeState;
   const readyPR = 'readyPR' in clientOverrides ? clientOverrides.readyPR : defaultReadyPr;
   const mergePR = 'mergePR' in clientOverrides ? clientOverrides.mergePR : defaultMergePr;
+  const enqueuePR = clientOverrides.enqueuePR;
+  const enableAutoMerge = clientOverrides.enableAutoMerge;
   const client: ForgeProjectClient = {
     detect: async () => ({ available: true }),
     webUrl: () => null,
@@ -79,6 +83,8 @@ function makeForge(clientOverrides: ForgeClientOverrides = {}, id = 'github'): C
     ...(prMergeState ? { prMergeState } : {}),
     ...(readyPR ? { readyPR } : {}),
     ...(mergePR ? { mergePR } : {}),
+    ...(enqueuePR ? { enqueuePR } : {}),
+    ...(enableAutoMerge ? { enableAutoMerge } : {}),
   };
   const forge = { id, label: id } as unknown as ForgeDefinition;
   return { forge, remote: REMOTE, client };
@@ -536,5 +542,149 @@ describe('merge_pr operator card kind', () => {
     expect(store.getRun(updateRun.id)?.cards?.find((c) => c.id === initCard.card.id)).toMatchObject({
       phase: CARD_OPEN, title: 'Merge 99', pr: { owner: 'hearsay-tools', repo: 'squawk', number: 99 },
     });
+  });
+
+  it('routes merge-queue PRs through enqueuePR or enableAutoMerge and preserves unsupported_forge and double-click lock', async () => {
+    const run = store.createRun({ title: 'queue-routing', workflow: 'quick-task', task: 't', steps: [] });
+    store.updateRun(run.id, { branch: 'cez/abc12345' });
+    const gen = activateRun(run);
+
+    // 1. Base branch requires merge queue -> selects enqueuePR, not mergePR
+    const mergePR = vi.fn();
+    const enqueuePR = vi.fn(async (number: number) => ({ queued: true as const, number, url: PR_URL(number), queueEntryId: 'MQE_42' }));
+    const enableAutoMerge = vi.fn(async (number: number, input: { method?: 'squash' | 'merge' | 'rebase' }) => ({
+      enabled: true as const, number, url: PR_URL(number), ...(input.method ? { method: input.method } : {}),
+    }));
+    currentForge = makeForge({
+      prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true }) })),
+      mergePR, enqueuePR, enableAutoMerge,
+    });
+    const c1 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Queue #42', payload: { prUrl: PR_URL(42) } }, gen);
+    if (!c1.ok) throw new Error(c1.message);
+    const r1 = await controller.submitCard(run.id, c1.card.id, {}, OPERATOR_ACTOR);
+    expect(enqueuePR).toHaveBeenCalledWith(42, expect.objectContaining({ expectedHeadSha: SHA_A, expectedHeadRef: 'cez/abc12345', requirePassingChecks: true }));
+    expect(mergePR).not.toHaveBeenCalled();
+    expect(enableAutoMerge).not.toHaveBeenCalled();
+    expect(r1.card).toMatchObject({ phase: 'submitted', outcomeData: { number: 42, isInMergeQueue: true, queued: true, queueEntryId: 'MQE_42' } });
+
+    // 2. Pending checks with requirePassingChecks=false + autoMergeAllowed -> arms enableAutoMerge
+    currentForge = makeForge({
+      prMergeState: vi.fn(async () => ({
+        available: true as const,
+        mergeState: makeMergeState({ requiresMergeQueue: true, autoMergeAllowed: true, canMerge: false, eligibility: 'pending', checks: [{ name: 'ci', state: 'pending', required: true }], blockers: [{ code: 'pending', message: 'Checks are pending.' }] }),
+      })),
+      mergePR, enqueuePR, enableAutoMerge,
+    });
+    const c2 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Arm #42', payload: { prUrl: PR_URL(42), requirePassingChecks: false } }, gen);
+    if (!c2.ok) throw new Error(c2.message);
+    const r2 = await controller.submitCard(run.id, c2.card.id, { requirePassingChecks: false }, OPERATOR_ACTOR);
+    expect(enableAutoMerge).toHaveBeenCalledWith(42, expect.objectContaining({ expectedHeadSha: SHA_A, requirePassingChecks: false }));
+    expect(r2.card).toMatchObject({ phase: 'submitted', outcomeData: { number: 42, autoMergeEnabled: true } });
+
+    // 3. Forge omitting both enqueuePR and enableAutoMerge on merge-queue repo -> 409 unsupported_forge, card reverted to open
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true }) })), mergePR });
+    const c3 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Unsupported #42', payload: { prUrl: PR_URL(42) } }, gen);
+    if (!c3.ok) throw new Error(c3.message);
+    await expect(controller.submitCard(run.id, c3.card.id, {}, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'unsupported_forge' });
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === c3.card.id)?.phase).toBe(CARD_OPEN);
+    expect(mergePR).not.toHaveBeenCalled();
+
+    // 4. Already in merge queue or auto-merge armed -> succeeds cleanly without mutating
+    const alreadyEnqueue = vi.fn();
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, isInMergeQueue: true }) })), enqueuePR: alreadyEnqueue });
+    const r3 = await controller.submitCard(run.id, c3.card.id, {}, OPERATOR_ACTOR);
+    expect(alreadyEnqueue).not.toHaveBeenCalled();
+    expect(r3.card).toMatchObject({ phase: 'submitted', outcomeData: { number: 42, isInMergeQueue: true, alreadyQueued: true } });
+
+    // 5. Concurrent double-click while enqueuePR is in flight returns 409 card_already_submitting
+    let releaseQueue!: () => void;
+    let onQueueStarted!: () => void;
+    const queueStarted = new Promise<void>((resolve) => { onQueueStarted = resolve; });
+    const slowEnqueue = vi.fn((number: number) => new Promise<{ queued: true; number: number; url: string }>((resolve) => {
+      releaseQueue = () => resolve({ queued: true, number, url: PR_URL(number) });
+      onQueueStarted();
+    }));
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true }) })), enqueuePR: slowEnqueue });
+    const c4 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Race #42', payload: { prUrl: PR_URL(42) } }, gen);
+    if (!c4.ok) throw new Error(c4.message);
+    const first = controller.submitCard(run.id, c4.card.id, {}, OPERATOR_ACTOR);
+    await queueStarted;
+    await expect(controller.submitCard(run.id, c4.card.id, {}, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'card_already_submitting' });
+    releaseQueue();
+    expect((await first).card.phase).toBe('submitted');
+    expect(slowEnqueue).toHaveBeenCalledTimes(1);
+
+    // 6. Passing BEHIND/BLOCKED PR on merge-queue branch enqueues via canEnqueue; failing required check blocks
+    const behindEnqueue = vi.fn(async (number: number) => ({ queued: true as const, number, url: PR_URL(number), queueEntryId: 'MQE_BEHIND' }));
+    currentForge = makeForge({
+      prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, canMerge: false, canEnqueue: true, eligibility: 'unknown', blockers: [{ code: 'unknown', message: 'Branch is behind.' }] }) })),
+      enqueuePR: behindEnqueue,
+    });
+    const c5 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind #42', payload: { prUrl: PR_URL(42) } }, gen);
+    if (!c5.ok) throw new Error(c5.message);
+    expect((await controller.submitCard(run.id, c5.card.id, {}, OPERATOR_ACTOR)).card).toMatchObject({ phase: 'submitted', outcomeData: { number: 42, queued: true, queueEntryId: 'MQE_BEHIND' } });
+    currentForge = makeForge({
+      prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, canMerge: false, eligibility: 'blocked', blockers: [{ code: 'checks-failing', message: 'One or more checks are failing.' }] }) })),
+      enqueuePR: behindEnqueue,
+    });
+    const c6 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind fail #42', payload: { prUrl: PR_URL(42) } }, gen);
+    if (!c6.ok) throw new Error(c6.message);
+    await expect(controller.submitCard(run.id, c6.card.id, {}, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'merge_blocked' });
+  });
+
+  it('reconciles queue/auto-merge crashes only for matching expected head and reopens on stale-head mismatch', async () => {
+    const run = store.createRun({ title: 'queue-reconcile', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    const makeSubmittingCard = (id: string, token: string, extraTarget: Record<string, unknown> = {}): SupervisorCard => ({
+      id, kind: 'merge_pr', authority: 'operator', blocking: false, notify: 'always', phase: 'submitting', title: 'Merge PR #42',
+      payload: { prUrl: PR_URL(42) }, pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 },
+      effectiveTarget: { pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 }, number: 42, url: PR_URL(42), expectedHeadSha: SHA_A, expectedHeadRef: 'cez/abc12345', requirePassingChecks: true, markReady: true, ...extraTarget },
+      submitToken: token, submitStartedAt: '2026-12-07T10:00:00.000Z', createdAt: '2026-12-07T09:55:00.000Z', updatedAt: '2026-12-07T10:00:00.000Z', createdByRunId: run.id,
+    });
+
+    // Matching head reconciled via isInMergeQueue === true and autoMergeEnabled === true
+    store.updateRun(run.id, { cards: [makeSubmittingCard(UUID(501), UUID(502))] });
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, isInMergeQueue: true }) })) });
+    await controller.reconcileAll();
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(501))).toMatchObject({ phase: 'submitted', outcomeData: { number: 42, isInMergeQueue: true, queued: true, reconciled: true } });
+    expect(continueMock).toHaveBeenCalledTimes(1);
+
+    store.updateRun(run.id, { cards: [makeSubmittingCard(UUID(503), UUID(504))] });
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, autoMergeEnabled: true }) })) });
+    await controller.reconcileAll();
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(503))).toMatchObject({ phase: 'submitted', outcomeData: { number: 42, autoMergeEnabled: true, reconciled: true } });
+    expect(continueMock).toHaveBeenCalledTimes(2);
+
+    // Stale-head mismatch: another actor pushed+enqueued SHA_B -> must NOT reconcile head A as submitted or trigger continue
+    const run2 = store.createRun({ title: 'stale-reconcile', workflow: 'quick-task', task: 't', steps: [] });
+    store.updateRun(run2.id, { branch: 'cez/abc12345' });
+    const gen2 = activateRun(run2);
+    const prMergeState = vi.fn()
+      .mockResolvedValueOnce({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, headSha: SHA_A }) })
+      .mockResolvedValueOnce({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, headSha: SHA_B, isInMergeQueue: true }) })
+      .mockResolvedValueOnce({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, headSha: SHA_A }) })
+      .mockResolvedValueOnce({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, headSha: SHA_A, isInMergeQueue: true }) });
+    currentForge = makeForge({
+      prMergeState,
+      enqueuePR: vi.fn()
+        .mockResolvedValueOnce({ queued: false as const, status: 409, code: 'stale-head', error: 'Head changed' })
+        .mockRejectedValueOnce(new Error('socket hang up')),
+    });
+    const c = await controller.handleAction(run2.id, { action: 'set', kind: 'merge_pr', title: 'Queue #42', payload: { prUrl: PR_URL(42), expectedHeadSha: SHA_A } }, gen2);
+    if (!c.ok) throw new Error(c.message);
+    await expect(controller.submitCard(run2.id, c.card.id, {}, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'card_execution_failed' });
+    expect(store.getRun(run2.id)?.cards?.find((card) => card.id === c.card.id)?.phase).toBe(CARD_OPEN);
+    expect(continueMock).toHaveBeenCalledTimes(2);
+    // Crash recovery also refuses mismatched head on autoMergeEnabled and logs note
+    store.updateRun(run.id, { cards: [makeSubmittingCard(UUID(505), UUID(506))] });
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, headSha: SHA_B, autoMergeEnabled: true }) })) });
+    await controller.reconcileAll();
+    expect(store.getRun(run.id)?.cards?.find((card) => card.id === UUID(505))?.phase).toBe(CARD_OPEN);
+    expect(store.eventLog.readEvents(run.id).some((e) => e.type === 'note' && /changed head/i.test(String(e.message)))).toBe(true);
+    expect(continueMock).toHaveBeenCalledTimes(2);
+    // Matching-head ambiguous network error still reconciles cleanly as submitted
+    currentForge = makeForge({ prMergeState, enqueuePR: vi.fn(async () => { throw new Error('socket hang up'); }) });
+    const res = await controller.submitCard(run2.id, c.card.id, {}, OPERATOR_ACTOR);
+    expect(res.card).toMatchObject({ phase: 'submitted', outcomeData: { number: 42, isInMergeQueue: true, queued: true, reconciled: true } });
   });
 });

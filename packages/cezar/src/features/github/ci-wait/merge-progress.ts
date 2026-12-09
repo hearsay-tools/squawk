@@ -5,21 +5,31 @@ const cleanReason = z.string().transform(value => value
   .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
   .replace(/[\x00-\x1f\x7f-\x9f]/g, '').slice(0, 256));
 const createdAt = z.iso.datetime({ offset: true });
-const eventSchema = z.discriminatedUnion('__typename', [
+export const mergeProgressEventSchema = z.discriminatedUnion('__typename', [
   z.object({ __typename: z.literal('RemovedFromMergeQueueEvent'), createdAt, reason: cleanReason.nullable() }),
   z.object({ __typename: z.literal('AutoMergeDisabledEvent'), createdAt, reason: cleanReason.nullable(), reasonCode: cleanReason.nullable() }),
   z.object({ __typename: z.enum(['AddedToMergeQueueEvent', 'AutoMergeEnabledEvent']), createdAt }),
 ]);
-const progressSchema = z.object({
+export const mergeProgressSchema = z.object({
   state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
   isInMergeQueue: z.boolean(),
   autoMergeRequest: z.object({ enabledAt: createdAt.nullable() }).nullable(),
-  timelineItems: z.object({ nodes: z.array(eventSchema).max(1) }),
+  timelineItems: z.object({ nodes: z.array(mergeProgressEventSchema).max(1) }),
 });
 export const mergeProgressResponseSchema = z.object({
   errors: z.never().optional(),
-  data: z.object({ repository: z.object({ pullRequest: progressSchema.passthrough() }) }),
+  data: z.object({ repository: z.object({ pullRequest: mergeProgressSchema.passthrough() }) }),
 });
+
+export const MERGE_PROGRESS_TIMELINE_FRAGMENT = `isInMergeQueue autoMergeRequest { enabledAt }
+        timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT, AUTO_MERGE_ENABLED_EVENT, AUTO_MERGE_DISABLED_EVENT]) {
+          nodes { __typename
+            ... on AddedToMergeQueueEvent { createdAt }
+            ... on RemovedFromMergeQueueEvent { createdAt reason }
+            ... on AutoMergeEnabledEvent { createdAt }
+            ... on AutoMergeDisabledEvent { createdAt reason reasonCode }
+          }
+        }`;
 
 export function mergeProgressArgs(pr: CiPrIdentity): string[] {
   const url = new URL(pr.prUrl);
@@ -28,20 +38,12 @@ export function mergeProgressArgs(pr: CiPrIdentity): string[] {
     query($owner: String!, $repo: String!, $number: Int!) {
       repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
         url number headRefOid state mergeable mergeStateStatus mergedAt mergeCommit { oid }
-        isInMergeQueue autoMergeRequest { enabledAt }
-        timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT, AUTO_MERGE_ENABLED_EVENT, AUTO_MERGE_DISABLED_EVENT]) {
-          nodes { __typename
-            ... on AddedToMergeQueueEvent { createdAt }
-            ... on RemovedFromMergeQueueEvent { createdAt reason }
-            ... on AutoMergeEnabledEvent { createdAt }
-            ... on AutoMergeDisabledEvent { createdAt reason reasonCode }
-          }
-        }
+        ${MERGE_PROGRESS_TIMELINE_FRAGMENT}
       } }
     }`];
 }
 
-export function mergeRequestObservation(value: z.infer<typeof progressSchema>) {
+export function mergeRequestObservation(value: z.infer<typeof mergeProgressSchema>) {
   const latest = value.timelineItems.nodes[0];
   const event = latest?.__typename === 'RemovedFromMergeQueueEvent'
     ? { kind: 'queue_removal' as const, createdAt: latest.createdAt, ...(latest.reason === null ? {} : { reason: latest.reason }) }
