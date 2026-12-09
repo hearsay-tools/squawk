@@ -38,17 +38,21 @@ const HOUR = 3_600_000;
 const shift = (iso, hours) => new Date(Date.parse(iso) - hours * HOUR).toISOString();
 
 // An earlier merge-group run that removed pull request `pr` `hours` before the current run: its
-// Vitest shard 2 failed twice and uploaded `names`.
-function earlierRun({ id, pr, hours = 2, names = [MANAGER] }) {
-  const job = vitestJob(2, 'failure');
-  job.started_at = shift(job.started_at, hours);
-  job.completed_at = shift(job.completed_at, hours);
+// Vitest `shards` failed twice and each uploaded `names`.
+function earlierRun({ id, pr, hours = 2, names = [MANAGER], shards = [2] }) {
+  const jobs = shards.map((shard) => {
+    const job = vitestJob(shard, 'failure');
+    job.started_at = shift(job.started_at, hours);
+    job.completed_at = shift(job.completed_at, hours);
+    return job;
+  });
   const base = run(id);
+  const artifact = (shard) => `failed-test-files-vitest-shard-${shard}`;
   return {
     run: { ...base, conclusion: 'failure', created_at: shift(base.created_at, hours), head_branch: `gh-readonly-queue/main/pr-${pr}-${'c'.repeat(40)}` },
-    jobs: [job],
-    artifacts: { 'failed-test-files-vitest-shard-2': listArchive(names) },
-    artifactTimes: { 'failed-test-files-vitest-shard-2': shift('2026-11-12T01:20:00Z', hours) },
+    jobs,
+    artifacts: Object.fromEntries(shards.map((shard) => [artifact(shard), listArchive(names)])),
+    artifactTimes: Object.fromEntries(shards.map((shard) => [artifact(shard), shift('2026-11-12T01:20:00Z', hours)])),
   };
 }
 

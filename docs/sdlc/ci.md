@@ -1470,9 +1470,11 @@ hearsay-tools/cezarion#3291).
   pass-on-rerun flake keep the behaviour above.
   - *Counting.* It reads the removed shard's names as for a flake, with the same tree
     check. Then one request (no pagination) lists the failed `merge_group` runs of `ci.yml`
-    created in the 24 hours before this run, at most 50. It reads the removed shards of each
-    other run through the same artifact reader and compares their names with this run's
-    names. The queued pull request is read from the run's branch name
+    created in the 24 hours up to this run (never after it), at most 50. It reads the removed
+    shards of each other run through the same artifact reader and compares their names with
+    this run's names. It stops reading as soon as every file of this run has 2 distinct pull
+    requests, and it reads at most 100 artifacts of earlier runs per delivery (the job logs
+    the stop). The queued pull request is read from the run's branch name
     (`gh-readonly-queue/<base>/pr-<number>-<sha>`). The same pull request counts once, and a
     run with no pull request number counts for nothing. A run whose artifact expired or is
     malformed is not counted, and the job logs it. A file is escalated at 2 distinct pull
@@ -1484,9 +1486,19 @@ hearsay-tools/cezarion#3291).
     `Test removed 2 PRs from the merge queue: <file>`; the label is added by a separate call,
     so GitHub sends a normal `labeled` event, and the comment follows. A report that has the
     escalated marker already gets only a removal comment, once per run attempt, and no label.
-    A rerun of the job reads what the attempt wrote and completes only the missing steps.
-  - *Recovery.* A person who disagrees removes the label or closes the issue. The reporter
-    does not add the label again to a report that has the escalated marker.
+    A comment or report lists at most 5 pull requests for each file, then "and N more", and
+    at most 50 files. A rerun of the job reads what the attempt wrote and completes only the
+    missing steps.
+  - *Trust.* The file names come from queued code. Two queued pull requests that both fail a
+    shard could name any existing test file and get `flaky-test` added to a report for it.
+    The owner accepted this (hearsay-tools/squawk#5193): the worst case is one unneeded fix
+    task, and only when the automation is enabled.
+  - *Recovery.* A person who disagrees removes the label. Closing the issue means the test is
+    fixed: the reporter ignores every removal from a run created before the close, so
+    closing stops escalation for earlier removals and a replay of an attempt writes nothing
+    to a report that was closed since. A later recurrence, 2 new distinct pull requests
+    removed after the close, files a new report. The reporter does not add the label again
+    to a report that has the escalated marker.
 - **What a report starts.** Nothing, unless `flaky-test` is on it. A maintainer who
   confirms the flake adds `flaky-test`, and the reporter adds it at 2 distinct removals
   (Repeat removals). A Squawk automation then starts a task to fix or quarantine the test

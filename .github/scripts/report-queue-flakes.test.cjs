@@ -288,7 +288,7 @@ test('a removal with no earlier removal in 24 hours writes nothing and reads no 
   assert.ok(!h.calls.some(([route]) => route === ROUTES.labelRead));
   const lookback = h.calls.filter(([route]) => route.endsWith('/workflows/ci.yml/runs'));
   assert.equal(lookback.length, 1);
-  assert.equal(lookback[0][1].created, '>=2026-11-11T01:00:00.000Z');
+  assert.equal(lookback[0][1].created, '2026-11-11T01:00:00.000Z..2026-11-12T01:00:00.000Z');
   assert.ok(h.messages.some((message) => message.includes(MANAGER) && message.includes('1 distinct')));
 });
 
@@ -451,4 +451,94 @@ test('a shard that passed on its rerun in the same run as a removal still files 
   assert.equal(h.state.comments.length, 1);
   assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0, removals: 1, escalated: 0 });
   assert.equal(h.state.issues.length, 2);
+});
+
+// Closing a report means the test is fixed: only removals after the close count again.
+const closed = (issue, closedAt) => ({ ...issue, state: 'closed', closed_at: closedAt, updated_at: closedAt });
+
+test('after a report is closed, removals from before the close do not escalate again', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }), earlierRun({ id: 481, pr: 3300, hours: 1 }));
+  h.state.run.id = 502;
+  h.state.run.head_branch = `gh-readonly-queue/main/pr-3301-${'b'.repeat(40)}`;
+  h.state.issues.push(closed(reportFor(MANAGER), '2026-11-12T00:30:00Z'));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(h.writes().length, 0);
+  assert.ok(h.messages.some((message) => message.includes(MANAGER) && message.includes('1 distinct')));
+});
+
+test('after a report is closed, 2 distinct pull requests removed after the close file a new report', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }), earlierRun({ id: 481, pr: 3302, hours: 0.25 }));
+  h.state.issues.push(closed(reportFor(MANAGER), '2026-11-12T00:30:00Z'));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 });
+  assert.equal(h.state.issues.length, 2);
+  assert.equal(h.state.issues[0].state, 'closed');
+  assert.deepEqual(h.state.issues[0].labels, ['flake-report']);
+  assert.deepEqual(h.state.issues[1].labels, ['flake-report', 'flaky-test']);
+  assert.ok(h.state.issues[1].body.includes(MARK.removal(3302)) && !h.state.issues[1].body.includes(MARK.removal(3299)));
+  assert.equal(h.state.comments.length, 1);
+  assert.equal(h.state.comments[0].issue_number, 2);
+});
+
+test('a replay of an attempt whose escalated report was closed since writes nothing', async () => {
+  for (const named of ['an open report that names the file', 'no report']) {
+    const h = removalHarness(earlierRun({ id: 480, pr: 3299 }));
+    if (named !== 'no report') h.state.issues.push(reportFor(MANAGER));
+    assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 }, named);
+    const written = h.writes().length;
+    h.state.issues = h.state.issues.map((issue) => closed(issue, '2026-11-12T01:30:00Z'));
+    assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 }, named);
+    assert.equal(h.writes().length, written, named);
+    assert.equal(h.state.issues.length, 1, named);
+  }
+});
+
+test('a run created after the current run is not counted', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299, hours: -1 }));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(h.writes().length, 0);
+  assert.equal(h.fetches.length, 1, 'only the current run\'s artifact is read');
+});
+
+test('the lookback stops reading earlier runs once every file has 2 pull requests', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299 }), earlierRun({ id: 481, pr: 3298 }), earlierRun({ id: 482, pr: 3297 }));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 });
+  assert.equal(h.fetches.length, 2, 'the current run and the first earlier run');
+  assert.ok(!h.state.issues[0].body.includes('#3298'));
+});
+
+test('the lookback reads at most 100 artifacts of earlier runs and logs the stop', async () => {
+  const runs = Array.from({ length: 30 }, (_, index) => earlierRun({ id: 600 + index, pr: 3000 + index, names: [BOARD], shards: [2, 3, 4, 5] }));
+  const h = removalHarness(...runs);
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(h.fetches.length, 101, 'the current run\'s artifact and 100 earlier ones');
+  assert.ok(h.messages.some((message) => message.includes('read 100 artifacts')));
+});
+
+test('a report of 50 files with 11 removals each stays below the issue body limit', async () => {
+  const files = Array.from({ length: 50 }, (_, index) => `packages/web/src/file${index}.test.ts`);
+  const runs = Array.from({ length: 11 }, (_, index) => earlierRun({ id: 700 + index, pr: 3200 + index, names: files.slice(0, 49) }));
+  const h = harness({ jobs: [vitestJob(2, 'failure')], artifacts: { 'failed-test-files-vitest-shard-2': listArchive(files) }, tree: files });
+  h.state.history.push(...runs, earlierRun({ id: 720, pr: 3100, names: files.slice(49) }));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 });
+  const [{ body }] = h.state.issues;
+  assert.ok(body.length < 65_536, `${body.length} characters`);
+  assert.ok(body.includes('- `packages/web/src/file0.test.ts`: removed') && body.includes(' and 7 more'));
+  assert.ok(body.includes(MARK.file(files[49])));
+});
+
+test('one run that flaked on a file in one shard and removed it in another escalates on the report it filed', async () => {
+  const h = harness({
+    jobs: [vitestJob(2), vitestJob(3, 'failure')],
+    artifacts: { 'failed-test-files-vitest-shard-2': listArchive([MANAGER]), 'failed-test-files-vitest-shard-3': listArchive([MANAGER]) },
+  });
+  h.state.history.push(earlierRun({ id: 480, pr: 3299 }));
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 1, removals: 1, escalated: 1 });
+  assert.equal(h.state.issues.length, 1);
+  assert.equal(h.state.issues[0].title, 'Flaky test in the merge queue: manager.test.ts');
+  assert.deepEqual(h.state.issues[0].labels, ['flake-report', 'flaky-test']);
+  assert.equal(h.state.comments.length, 1);
+  assert.ok(h.state.comments[0].body.includes(MARK.escalated) && h.state.comments[0].body.includes(MARK.removal(3299)));
+  const written = h.writes().length;
+  assert.deepEqual(await reportQueueFlakes(h.options()), { flakes: 1, reported: 0, removals: 1, escalated: 0 });
+  assert.equal(h.writes().length, written);
 });

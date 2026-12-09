@@ -166,6 +166,10 @@ These reports stay outside this repair path:
   distinct PRs from the merge queue within 24 hours
   ([CI](ci.md#flake-reports-from-the-merge-queue), Repeat removals). The label starts a
   task only through the automation "Flaky test — fix or quarantine" when it is enabled.
+  The file names come from queued code, so two queued PRs that both fail a shard could
+  name any existing test file and get `flaky-test` added. The owner accepted this
+  (hearsay-tools/squawk#5193): the worst case is one unneeded fix task, and only when the
+  automation is enabled.
 - A separate Squawk automation starts one task for each issue that gets `flaky-test`:
   a GitHub poll on `issue.labeled` with `changedLabels: ["flaky-test"]`,
   `allLabels: ["flake-report", "flaky-test"]` and `requireCurrentLabels: true`. Its task

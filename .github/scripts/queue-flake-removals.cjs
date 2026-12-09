@@ -15,6 +15,8 @@ const {
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const THRESHOLD = 2;
 const MAX_RUNS = 50;
+const MAX_ARTIFACTS = 100;
+const MAX_SHOWN = 5;
 const JOBS = 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs';
 const COMMENTS = 'GET /repos/{owner}/{repo}/issues/{issue_number}/comments';
 
@@ -26,10 +28,16 @@ async function readRemovals({ github, base, run, shards, fetchImpl }) {
   for (const shard of shards) await readShardNames({ github, base, run, flake: shard, fetchImpl });
 }
 
-// The test files the removed shards of an earlier run named, or null when the run does not count.
-async function removedNames({ github, base, other, fetchImpl, log }) {
+// The test files the removed shards of an earlier run named, or null when the run does not
+// count. A run whose shards would pass the download budget is not read, and ends the lookback.
+async function removedNames({ github, base, other, fetchImpl, log, budget }) {
   const jobs = await github.paginate(JOBS, { ...base, run_id: other.id, attempt_number: other.run_attempt, per_page: 100 });
   const shards = findShards(jobs, 'failure');
+  if (shards.length > budget.left) {
+    budget.exhausted = true;
+    return null;
+  }
+  budget.left -= shards.length;
   await readRemovals({ github, base, run: other, shards, fetchImpl });
   if (shards.some(unreadable)) {
     log(`Run ${other.id}: a removed shard has no readable failed-file list, so the run is not counted.`);
@@ -38,9 +46,15 @@ async function removedNames({ github, base, other, fetchImpl, log }) {
   return shards.length ? new Set(shards.flatMap((shard) => shard.names)) : null;
 }
 
+// Created in the 24 hours up to `run`: a run created after it is not part of its count.
+function inWindow(other, run) {
+  const created = Date.parse(other.created_at);
+  return created >= Date.parse(run.created_at) - WINDOW_MS && created <= Date.parse(run.created_at);
+}
+
 // A run counts when it is a merge-group CI run of this repository inside the window, queued
 // another pull request than `run` did.
-function countable(other, run, base, since) {
+function countable(other, run, base) {
   try {
     if (!eligible(other, base.owner, base.repo)) return false;
     validateRun(other);
@@ -48,41 +62,59 @@ function countable(other, run, base, since) {
     return false;
   }
   const pr = queuedPr(other);
-  return other.id !== run.id && Date.parse(other.created_at) >= since && pr !== undefined && pr !== queuedPr(run);
+  return other.id !== run.id && inWindow(other, run) && pr !== undefined && pr !== queuedPr(run);
 }
 
-// One request, no pagination: the failed merge-group runs created in the 24 hours before `run`.
-async function earlierRemovals({ github, base, run, fetchImpl, log }) {
-  const since = Date.parse(run.created_at) - WINDOW_MS;
+const iso = (ms) => new Date(ms).toISOString();
+
+// One request, no pagination: the failed merge-group runs created in the 24 hours up to `run`.
+// Yields the removals of each run newest first, so a caller that has enough can stop reading.
+async function* earlierRemovals({ github, base, run, fetchImpl, log }) {
+  const until = Date.parse(run.created_at);
   const { data } = await github.request('GET /repos/{owner}/{repo}/actions/workflows/ci.yml/runs', {
-    ...base, event: 'merge_group', status: 'failure', created: `>=${new Date(since).toISOString()}`, per_page: MAX_RUNS,
+    ...base, event: 'merge_group', status: 'failure', created: `${iso(until - WINDOW_MS)}..${iso(until)}`, per_page: MAX_RUNS,
   });
   const runs = data.workflow_runs ?? [];
   if (runs.length >= MAX_RUNS) log(`The lookback returned ${MAX_RUNS} runs: the count is capped at ${MAX_RUNS} runs.`);
-  const found = [];
-  for (const other of runs) {
-    if (!countable(other, run, base, since)) continue;
-    const names = await removedNames({ github, base, other, fetchImpl, log });
-    if (names) found.push({ run: other, pr: queuedPr(other), names });
+  const budget = { left: MAX_ARTIFACTS, exhausted: false };
+  for (const other of runs.filter((item) => countable(item, run, base))) {
+    const names = await removedNames({ github, base, other, fetchImpl, log, budget });
+    if (budget.exhausted) return log(`The lookback read ${MAX_ARTIFACTS} artifacts: the count stops at run ${other.id}.`);
+    if (names) yield { run: other, pr: queuedPr(other), names };
   }
-  return found;
+}
+
+// file -> the time (ms) the latest closed bot report that names it was closed, or 0. Closing a
+// report means the test is fixed: a removal from a run created before that does not count again.
+async function closeTimes({ github, base, run, names }) {
+  const closed = (await listReports(github, base, { state: 'closed', since: iso(Date.parse(run.created_at) - WINDOW_MS) })).filter(ours);
+  return new Map(names.map((name) => [name, Math.max(0, ...closed.filter((item) => item.body.includes(MARK.file(name))).map((item) => Date.parse(item.closed_at) || 0))]));
 }
 
 // file -> (pull request number -> the run that removed it). The same pull request counts once.
+// Reading stops once every file of `run` has THRESHOLD pull requests.
 async function countRemovals({ github, base, run, pr, names, fetchImpl, log }) {
-  const counts = new Map(names.map((name) => [name, new Map([[pr, run]])]));
-  for (const earlier of await earlierRemovals({ github, base, run, fetchImpl, log })) {
-    for (const name of earlier.names) {
-      if (counts.has(name) && !counts.get(name).has(earlier.pr)) counts.get(name).set(earlier.pr, earlier.run);
+  const closedAt = await closeTimes({ github, base, run, names });
+  const counts = new Map(names.map((name) => [name, new Map()]));
+  const add = (from, number, found) => {
+    for (const name of found) {
+      if (counts.has(name) && !counts.get(name).has(number) && Date.parse(from.created_at) >= closedAt.get(name)) counts.get(name).set(number, from);
     }
+  };
+  add(run, pr, names);
+  for await (const earlier of earlierRemovals({ github, base, run, fetchImpl, log })) {
+    add(earlier.run, earlier.pr, earlier.names);
+    if ([...counts.values()].every((prs) => prs.size >= THRESHOLD)) break;
   }
   return counts;
 }
 
+// At most MAX_SHOWN pull requests for a file: a long list must not pass GitHub's body limit.
 function removalLines(base, files) {
   return [...files].map(([name, prs]) => {
-    const removed = [...prs].map(([pr, run]) => `${base.owner}/${base.repo}#${pr} ([run ${run.id}](${repoUrl(base)}/actions/runs/${run.id}/attempts/${run.run_attempt}))`);
-    return `- \`${name}\`: removed ${removed.join(' and ')}`;
+    const removed = [...prs].slice(0, MAX_SHOWN).map(([pr, run]) => `${base.owner}/${base.repo}#${pr} ([run ${run.id}](${repoUrl(base)}/actions/runs/${run.id}/attempts/${run.run_attempt}))`);
+    const more = prs.size > MAX_SHOWN ? ` and ${prs.size - MAX_SHOWN} more` : '';
+    return `- \`${name}\`: removed ${removed.join(' and ')}${more}`;
   });
 }
 
