@@ -27,8 +27,10 @@ worktree. Tear each one down in this order:
    ([Owned workers](../../../../docs/workers.md)). The checkpoint refs of step 3
    do not count as such refs. Compare the refusal's `work` field
    (`uncommittedFiles`, `unreached`) with the checkpoint record. The verified
-   checkpoint holds an unreached SHA when the SHA is `sha`, an ancestor of
-   `sha`, or listed in the record's unreached commits with its ref; it holds
+   checkpoint holds an unreached SHA when, for `sha` or one of the record's
+   unreached commits as `<kept>`,
+   `git -C "$coordinator" merge-base --is-ancestor <SHA> <kept>` succeeds: the
+   bundle holds each kept commit with its ancestors; it holds
    the uncommitted files through its index and worktree patches and its file
    copies. The refusal lists at most 10 SHAs; the checkpoint covers the rest
    because it saved a ref for every reflog commit outside the head's history.

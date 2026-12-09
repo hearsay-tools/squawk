@@ -26,8 +26,8 @@ procedure.
    copy.
 3. Inventory required reports, proof and artifacts from the collected result
    and campaign state. Write their worktree-relative paths, including required
-   ignored files, as NUL-separated entries in `$checkpoint/required.paths`;
-   use an empty file when there are none. Expand directories to their files.
+   ignored files, in `$checkpoint/required.paths`, each entry ending with a
+   NUL, the last one too; use an empty file when there are none. Expand directories to their files.
    Include symlinks themselves and any target bytes a required artifact needs.
    Review the list before copying; credentials
    stay in the environment. For required artifacts outside the worktree, make
@@ -37,17 +37,19 @@ procedure.
    ```bash
    test -z "$(git -C "$worker" ls-files -u)"
    git -C "$worker" ls-files --others --exclude-standard -z > "$checkpoint/untracked.paths"
-   git -C "$worker" ls-files -v -z | { grep -z '^[a-zS] ' || test $? -eq 1; } | cut -z -c3- > "$checkpoint/hidden.paths"
-   cat "$checkpoint/untracked.paths" "$checkpoint/required.paths" "$checkpoint/hidden.paths" > "$checkpoint/files.paths"
+   git -C "$worker" ls-files -v -z | { grep -z '^[a-z] ' || test $? -eq 1; } | cut -z -c3- > "$checkpoint/assume.paths"
+   git -C "$worker" ls-files -v -z | { grep -z '^[sS] ' || test $? -eq 1; } | cut -z -c3- > "$checkpoint/skip.paths"
+   cat "$checkpoint/untracked.paths" "$checkpoint/assume.paths" "$checkpoint/skip.paths" "$checkpoint/required.paths" > "$checkpoint/files.paths"
    ```
 
    A failed `ls-files -u` check means the index holds conflict stages, which no
    patch carries: stop, retain the worker and record the blocker. Resume the
    worker to resolve or commit the conflict, collect again and restart at
-   step 1. `hidden.paths` lists tracked files marked assume-unchanged
-   (lowercase tag) or skip-worktree (`S`): no diff shows their edits, so the
-   file copy holds them. `grep` exits 1 when it finds none; only that exit
-   passes. Review the untracked inventory too. Expand directory
+   step 1. `assume.paths` lists tracked files marked assume-unchanged
+   (lowercase tag) and `skip.paths` those marked skip-worktree (`s` or `S`):
+   no diff shows their edits, so the file copy holds them, and the restore
+   sets the same flags again. `grep` exits 1 when it finds none; only that
+   exit passes. Review the untracked inventory too. Expand directory
    entries to checked files before continuing; checkpoint nested repositories
    separately.
 4. Save the exact commit, every commit only the reflog keeps, index changes,
@@ -93,11 +95,13 @@ procedure.
      git -C "$checkpoint/restore" apply "$checkpoint/worktree.patch"
    fi
    tar -C "$checkpoint/restore" -xf "$checkpoint/files.tar"
+   xargs -0 -r git -C "$checkpoint/restore" update-index --assume-unchanged -- < "$checkpoint/assume.paths"
+   xargs -0 -r git -C "$checkpoint/restore" update-index --skip-worktree -- < "$checkpoint/skip.paths"
    tar -C "$checkpoint/restore" --compare -f "$checkpoint/files.tar"
    ```
 
-   Re-read the worker's head, both binary diffs, the untracked and hidden
-   inventories and the reflog list; require exact equality with `sha` and the
+   Re-read the worker's head, both binary diffs, the untracked, assume-unchanged
+   and skip-worktree inventories and the reflog list; require exact equality with `sha` and the
    saved files, and require `ls-files -u` to stay empty. Compare both restored diffs
    with the saved patches too. Verify every required artifact against its
    inventory and archive. Any mismatch or failed command stops checkout and
