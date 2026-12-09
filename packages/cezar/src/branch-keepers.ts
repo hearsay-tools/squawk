@@ -33,6 +33,10 @@ export async function retainingRef(raw: RefGit, sha: string, excluded: ReadonlyS
 /** A second proof for a commit no ref contains: a ref that already holds its changes. */
 export type ContentWitness = (sha: string) => Promise<RefWitness | null>;
 
+/** A third proof for an entry: an entry kept before it, mapped to its witness, that replaced its
+ * changes (hearsay-tools/squawk#5192). */
+export type SupersedingWitness = (sha: string, kept: ReadonlyMap<string, RefWitness>) => Promise<RefWitness | null>;
+
 export interface KeeperOptions {
   /** The branch's own ref: never its own witness. */
   branchRef: string;
@@ -44,26 +48,36 @@ export interface KeeperOptions {
   all?: boolean;
   /** Proves an entry that no ref contains by its content (worker destroy only). */
   content?: ContentWitness;
+  /** Proves an entry by an entry kept before it (worker destroy only). Pass entries newest first. */
+  superseded?: SupersedingWitness;
 }
 
 /** The witnesses that keep each of `shas`, and the entries nothing keeps. An entry is unkept when
- * no ref contains it and `content` finds no ref that holds its changes, or when its witness ref was
- * read at another tip for an earlier entry: no single state of that ref keeps both. */
+ * no ref contains it, `content` finds no ref that holds its changes and `superseded` finds no kept
+ * entry that replaced them, or when its witness ref was read at another tip for an earlier entry:
+ * no single state of that ref keeps both. */
 export async function branchKeepers(raw: RefGit, shas: Iterable<string>, options: KeeperOptions): Promise<{ witnesses: RefWitness[]; kept: string[]; unkept: string[] }> {
   const run = stored(raw);
   const refs = new Map<string, string>();
   const kept: string[] = [];
   const unkept: string[] = [];
+  const keptBy = new Map<string, RefWitness>();
   let tipKept = options.tipKept;
   for (const sha of new Set(shas)) {
-    if (sha !== options.tip && tipKept && (await run(['merge-base', '--is-ancestor', sha, options.tip])).ok) continue;
-    const witness = await retainingRef(raw, sha, new Set([options.branchRef])) ?? await options.content?.(sha) ?? null;
+    if (sha !== options.tip && tipKept && (await run(['merge-base', '--is-ancestor', sha, options.tip])).ok) {
+      const tipWitness = keptBy.get(options.tip);
+      if (tipWitness) keptBy.set(sha, tipWitness);
+      continue;
+    }
+    const witness = await retainingRef(raw, sha, new Set([options.branchRef])) ?? await options.content?.(sha) ??
+      await options.superseded?.(sha, keptBy) ?? null;
     if (!witness || (refs.has(witness.ref) && refs.get(witness.ref) !== witness.sha)) {
       unkept.push(sha);
       if (!options.all) break;
       continue;
     }
     refs.set(witness.ref, witness.sha);
+    keptBy.set(sha, witness);
     kept.push(sha);
     if (sha === options.tip) tipKept = true;
   }
@@ -72,8 +86,13 @@ export async function branchKeepers(raw: RefGit, shas: Iterable<string>, options
 
 /** At most this many refs are tried as content witnesses. */
 export const CONTENT_CANDIDATES = 8;
-/** At most this many `git diff-tree` calls in one proof; past it, entries stay unkept. */
-export const CONTENT_CALLS = 32;
+/** At most this many Git calls in one proof; past it, entries stay unkept. */
+export const CONTENT_CALLS = 64;
+/** At most this many commits of each candidate's history are compared with an entry. */
+export const CONTENT_HISTORY = 16;
+/** An entry that changed more paths than this is compared with candidate tips only: the paths
+ * go on the `rev-list` command line. */
+export const CONTENT_HISTORY_PATHS = 1000;
 
 /** The refs a content proof tries, in order: each remote's default branch, the local branch of the
  * same name, then the refs that contain `baseline`, newest first (the parent's branch is one).
@@ -99,27 +118,81 @@ export async function contentCandidates(raw: RefGit, baseline: string, branchRef
 
 /** A content proof against `candidates`: a candidate keeps an entry when it holds the entry's own
  * blob and mode at every path the entry changed since `baseline` (renames count as a delete and an
- * add, and a submodule pointer is a path too). Git compares trees only: no merge, so no merge driver
- * or attribute can drop a change, and no `diff.ignoreSubmodules` or `submodule.*.ignore` setting
- * hides one. A
- * candidate that changed one of those paths again, or a spent call budget, proves nothing, and the
- * entry stays unkept. */
+ * add, and a submodule pointer is a path too). Each candidate tip is tried first; then up to
+ * `CONTENT_HISTORY` commits of each candidate since `baseline` that changed those paths, so a squash
+ * that a later commit edited again still proves its entry (hearsay-tools/squawk#5192): the commit
+ * stays reachable from the candidate, which is the witness. Git compares trees only: no merge, so no
+ * merge driver or attribute can drop a change, and no `diff.ignoreSubmodules` or
+ * `submodule.*.ignore` setting hides one. A spent call budget proves nothing, and the entry stays
+ * unkept. */
 export function contentWitness(raw: RefGit, baseline: string, candidates: readonly RefWitness[]): ContentWitness {
   const run = stored(raw);
   let calls = 0;
+  const spent = () => ++calls > CONTENT_CALLS;
   const changedPaths = async (from: string, to: string) => {
     // Plumbing with every option explicit, so no diff or submodule config hides a changed path.
     const res = await run(['diff-tree', '-r', '--no-renames', '--ignore-submodules=none', '--name-only', '-z', from, to]);
     return res.ok ? res.stdout.split('\0').filter(Boolean) : null;
   };
+  /** Whether `commit` holds `sha`'s version of every path in `changed`; null once the budget is spent. */
+  const holds = async (commit: string, sha: string, changed: readonly string[]) => {
+    if (spent()) return null;
+    const differs = await changedPaths(commit, sha);
+    return !!differs && !differs.some(path => changed.includes(path));
+  };
+  const history = async (candidate: RefWitness, changed: readonly string[]) => {
+    if (spent()) return null;
+    const res = await run(['--literal-pathspecs', 'rev-list', `--max-count=${CONTENT_HISTORY}`, candidate.sha, `^${baseline}`, '--', ...changed]);
+    return res.ok ? res.stdout.split('\n').filter(commit => commit && commit !== candidate.sha) : [];
+  };
   return async (sha) => {
-    if (++calls > CONTENT_CALLS) return null;
+    if (spent()) return null;
     const changed = await changedPaths(baseline, sha);
     if (!changed) return null;
     for (const candidate of candidates) {
-      if (++calls > CONTENT_CALLS) return null;
-      const differs = await changedPaths(candidate.sha, sha);
-      if (differs && !differs.some(path => changed.includes(path))) return candidate;
+      const held = await holds(candidate.sha, sha, changed);
+      if (held === null) return null;
+      if (held) return candidate;
+    }
+    if (!changed.length || changed.length > CONTENT_HISTORY_PATHS) return null;
+    for (const candidate of candidates) {
+      const commits = await history(candidate, changed);
+      if (commits === null) return null;
+      for (const commit of commits) {
+        const held = await holds(commit, sha, changed);
+        if (held === null) return null;
+        if (held) return candidate;
+      }
+    }
+    return null;
+  };
+}
+
+/** An entry is superseded when an entry kept before it (newer, as the caller orders them) changed,
+ * since `baseline`, every path the entry changed: an amend or a rebase that rewrote those paths.
+ * The older versions of those paths are given up, but an entry that changed a path no kept entry
+ * changed stays unkept, so an amend that dropped a file still refuses. Reads no reflog message.
+ * A spent call budget proves nothing. */
+export function supersedingWitness(raw: RefGit, baseline: string): SupersedingWitness {
+  const run = stored(raw);
+  let calls = 0;
+  const paths = new Map<string, Promise<string[] | null>>();
+  const changed = (sha: string) => {
+    let found = paths.get(sha);
+    if (!found) {
+      found = ++calls > CONTENT_CALLS ? Promise.resolve(null)
+        : run(['diff-tree', '-r', '--no-renames', '--ignore-submodules=none', '--name-only', '-z', baseline, sha])
+          .then(res => res.ok ? res.stdout.split('\0').filter(Boolean) : null);
+      paths.set(sha, found);
+    }
+    return found;
+  };
+  return async (sha, kept) => {
+    const own = await changed(sha);
+    if (!own) return null;
+    for (const [entry, witness] of kept) {
+      const theirs = await changed(entry);
+      if (theirs && own.every(path => theirs.includes(path))) return witness;
     }
     return null;
   };

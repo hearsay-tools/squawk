@@ -1,6 +1,8 @@
 // hearsay-tools/squawk#4659: a worker's commits count as landed when another ref holds their
 // changes, though no ref contains their SHAs: a cherry-pick, a squash merge, a squash of the
-// parent's branch, or an amend whose new tip another branch keeps. Work nothing holds still refuses.
+// parent's branch, or an amend whose new tip another branch keeps. hearsay-tools/squawk#5192: also
+// a squash a later commit edited again, a pre-amend or pre-rebase entry a kept entry replaced, and a
+// worktree left on another local branch. Work nothing holds still refuses.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
@@ -118,8 +120,9 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     const path = await integration(root, 'integration', first);
     git(path, 'merge', '-q', '--squash', workspace.branch);
     git(path, 'commit', '-qm', 'squash');
-    // The witness ref is read in the proof; a revert lands on it before the ref transaction.
-    const moved = async () => { git(path, 'revert', '--no-edit', 'HEAD'); };
+    // The witness ref is read in the proof; it is reset past the squash before the ref transaction,
+    // so no commit it reaches holds the worker changes any more.
+    const moved = async () => { git(path, 'reset', '-q', '--hard', 'HEAD~1'); };
     const result = await removeOwnedWorkspace(root, workspace, undefined, moved, undefined, EXPLICIT);
     expect(result.state).toBe('incomplete');
     expect(branchExists(root, workspace.branch)).toBe(true);
@@ -145,13 +148,80 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     expect(branchExists(root, workspace.branch)).toBe(true);
   });
 
-  it('refuses when the candidate changed a file again after it landed', async () => {
+  it('completes when the candidate changed a file again after the squash landed (hearsay-tools/squawk#5192)', async () => {
     const { root, first, workspace } = await workerWithCommits();
     const path = await integration(root, 'integration', first);
     git(path, 'merge', '-q', '--squash', workspace.branch);
     git(path, 'commit', '-qm', 'squash');
     await commitFiles(path, { 'one.txt': 'one, edited later' }, 'later edit');
+    await expectDestroyed(root, workspace);
+  });
+
+  it('refuses when no commit in the candidate history ever held the worker changes', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    await commitFiles(path, { 'one.txt': 'other', 'two.txt': 'two' }, 'different content');
+    await commitFiles(path, { 'one.txt': 'other again' }, 'later edit');
     expect(await workspaceWork(root, workspace)).toMatchObject({ uncommittedFiles: 0, commits: 2 });
+    expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete' });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('completes when an amend rewrote a file and the amended tip squash-landed: the pre-amend entry is superseded', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    await commitFiles(workspace.path, { 'two.txt': 'two, fixed in review' }, 'worker two');
+    git(workspace.path, 'commit', '-q', '--amend', '-m', 'worker two, amended');
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    await expectDestroyed(root, workspace);
+  });
+
+  it('completes when a rebase resolved a conflict by hand and the rebased tip squash-landed', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    await commitFiles(path, { 'two.txt': 'two from integration' }, 'integration edit');
+    expect(() => git(workspace.path, 'rebase', '-q', 'integration')).toThrow();
+    await writeFile(join(workspace.path, 'two.txt'), 'two, merged by hand');
+    git(workspace.path, 'add', 'two.txt');
+    git(workspace.path, '-c', 'core.editor=true', 'rebase', '--continue');
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    await expectDestroyed(root, workspace);
+  });
+
+  it('refuses a new commit after the amend that nothing holds, though the pre-amend entry is superseded', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    git(workspace.path, 'commit', '-q', '--amend', '-m', 'worker two, amended');
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    const unlanded = await commitFiles(workspace.path, { 'three.txt': 'three' }, 'worker three');
+    expect(await workspaceWork(root, workspace)).toEqual({ uncommittedFiles: 0, commits: 1, unreached: [{ sha: unlanded, reflogOnly: false }] });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('completes when the worktree HEAD is on another local branch, and keeps that branch with its commits', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    git(workspace.path, 'switch', '-q', '-c', `${workspace.branch}-docs`);
+    const docs = await commitFiles(workspace.path, { 'docs.txt': 'docs' }, 'docs only on the extra branch');
+    await expectDestroyed(root, workspace);
+    expect(git(root, 'rev-parse', `${workspace.branch}-docs`)).toBe(docs);
+  });
+
+  it('still refuses a worktree whose HEAD is detached off its task branch', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    git(workspace.path, 'switch', '-q', '--detach', 'HEAD~1');
+    const result = await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT);
+    expect(result).toMatchObject({ state: 'incomplete' });
+    expect(result.error).toContain('detached');
+    expect(branchExists(root, workspace.branch)).toBe(true);
   });
 
   it('refuses a worker commit that only moves a submodule pointer, though Git config hides submodule changes', async () => {

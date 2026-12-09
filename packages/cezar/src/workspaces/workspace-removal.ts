@@ -237,6 +237,19 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
         remaining = [];
       }
 
+      /** Why HEAD blocks the removal, or undefined. An explicit destroy removes a worktree whose HEAD
+       *  is on another local branch: that branch keeps its commits and is never deleted
+       *  (hearsay-tools/squawk#5192). A detached HEAD still refuses. */
+      async function headRefusal(): Promise<string | undefined> {
+        if (options.allowHeadOffTaskBranch) return undefined;
+        if (options.landedContent) {
+          const head = await mutationGit(workspace.path, ['symbolic-ref', '-q', 'HEAD']);
+          const ref = head.stdout.trim();
+          if (head.ok && ref.startsWith('refs/heads/') && ref !== `refs/heads/${workspace.branch}`) return undefined;
+        }
+        return headLeftTaskBranch(workspace.path, workspace.branch);
+      }
+
       function keepBranch(state: string): string {
         return `Owned branch ${workspace.branch} ${state}; keep what you need, delete the branch, then retry destroy`;
       }
@@ -286,10 +299,8 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
           refuse(`the Git admin directory or identity marker of ${workspace.path} changed since the worker was made`);
           return undefined;
         }
-        if (!options.allowHeadOffTaskBranch) {
-          named = await headLeftTaskBranch(workspace.path, workspace.branch);
-          if (named) return undefined;
-        }
+        named = await headRefusal();
+        if (named) return undefined;
         // Git permits duplicate checkouts with --force. Preserve both resources
         // before the first removal if another registered path uses this branch.
         let registeredPath: string | undefined;

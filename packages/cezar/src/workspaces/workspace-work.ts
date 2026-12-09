@@ -5,7 +5,7 @@
  * (`.ai/specs/2026-07-18-worktree-retention.md` § Family end). */
 import { WORKER_DESTROY_UNREACHED_MAX } from '@open-mercato/cezar-contract/delegation';
 import type { WorkerDestroyWork, OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { branchKeepers, contentCandidates, contentWitness, type ContentWitness, type RefGit, type RefWitness } from '../branch-keepers.ts';
+import { branchKeepers, contentCandidates, contentWitness, supersedingWitness, type ContentWitness, type RefGit, type RefWitness } from '../branch-keepers.ts';
 import { countPorcelainEntries } from '../git-worktree.ts';
 import { entryExists } from './entry-exists.ts';
 import { branchLog, workspaceGit } from './workspace-git.ts';
@@ -25,10 +25,12 @@ function reflogTips(branch: BranchState): string[] {
  * contains it. */
 export interface LandingProof { content: boolean }
 
-/** Proves the branch tip and each reflog entry that is not the baseline: a ref other than this
- * branch contains it, or, with `proof.content`, holds its changes since the baseline (the remote
- * default branch, its local branch, or a ref that contains the baseline, such as the parent's
- * branch). The candidate refs are read only when an entry needs them. */
+/** Proves the branch tip and each reflog entry that is not the baseline, newest first: a ref other
+ * than this branch contains it, or, with `proof.content`, holds its changes since the baseline (the
+ * remote default branch, its local branch, or a ref that contains the baseline, such as the parent's
+ * branch, at its tip or in its history), or a newer kept entry changed every path it changed (a
+ * pre-amend or pre-rebase entry, hearsay-tools/squawk#5192). The candidate refs are read only when
+ * an entry needs them. */
 function proveBranch(git: RefGit, workspace: OwnedWorkerWorkspace, branch: BranchState, all: boolean, landing: LandingProof) {
   const branchRef = `refs/heads/${workspace.branch}`;
   let proof: ContentWitness | undefined;
@@ -36,8 +38,9 @@ function proveBranch(git: RefGit, workspace: OwnedWorkerWorkspace, branch: Branc
     proof ??= contentWitness(git, workspace.baselineSha, await contentCandidates(git, workspace.baselineSha, branchRef));
     return proof(sha);
   };
-  const entries = [branch.sha, ...reflogTips(branch)].filter(sha => sha !== workspace.baselineSha);
-  return branchKeepers(git, entries, { branchRef, tip: branch.sha, tipKept: false, all, ...(landing.content ? { content } : {}) });
+  const entries = [branch.sha, ...reflogTips(branch).reverse()].filter(sha => sha !== workspace.baselineSha);
+  return branchKeepers(git, entries, { branchRef, tip: branch.sha, tipKept: false, all,
+    ...(landing.content ? { content, superseded: supersedingWitness(git, workspace.baselineSha) } : {}) });
 }
 
 /** For the branch tip and each reflog entry that is not the baseline, a ref that keeps it, other
