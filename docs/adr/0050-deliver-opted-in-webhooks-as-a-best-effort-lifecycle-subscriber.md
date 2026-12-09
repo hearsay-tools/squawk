@@ -23,6 +23,6 @@ field, so the stored token stays. In the API, an omitted token keeps the stored 
 separate on-demand delivery through such a webhook; agents never see its URL or token. Selected-state filters and question projection remain shared with
 the contract; a raw waiting status does not alone mean a reportable human question.
 
-Implementation: [webhook.ts](../../packages/cezar/src/runs/webhook.ts), [webhooks.ts](../../packages/cezar/src/workspace/webhooks.ts), [webhooks-section.tsx](../../packages/web/src/routes/settings/webhooks/webhooks-section.tsx), [attention.ts](../../packages/contract/src/attention.ts).
+Implementation: [webhook.ts](../../packages/cezar/src/features/webhooks/webhook.ts), [webhooks.ts](../../packages/cezar/src/workspace/webhooks.ts), [webhooks-section.tsx](../../packages/web/src/routes/settings/webhooks/webhooks-section.tsx), [attention.ts](../../packages/contract/src/attention.ts).
 
-Coverage: [webhook.test.ts](../../packages/cezar/src/runs/webhook.test.ts), [project-webhooks-api.test.ts](../../packages/cezar/src/server/project-webhooks-api.test.ts).
+Coverage: [webhook.test.ts](../../packages/cezar/src/features/webhooks/webhook.test.ts), [project-webhooks-api.test.ts](../../packages/cezar/src/server/project-webhooks-api.test.ts).

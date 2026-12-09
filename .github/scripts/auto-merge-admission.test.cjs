@@ -31,7 +31,7 @@ function checkChange(t, relative, before, after) {
 for (const name of [
   'auto-merge-check', 'merge-queue-admission', 'queue-ci-proof', 'pr-test-proof', 'pr-test-input',
   'pr-readiness', 'review-threads', 'review-signal', 'release-bump-pr',
-  'check-clones', 'check-spec-status', 'check-citations', 'change-coupling', 'api-budget',
+  'check-clones', 'check-spec-status', 'check-citations', 'check-markdown-links', 'change-coupling', 'api-budget',
   'missing-patches', 'failure-diagnostics', 'vitest-worker-count',
 ]) test(`a small ${name} change requires owner review`, t => {
   const relative = `.github/scripts/${name}.cjs`;
