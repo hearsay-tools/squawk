@@ -115,12 +115,15 @@ export interface WaitRequestContext {
   /** One registration per key at a time: a second caller joins the first and repeats its wait. */
   inFlight(key: string, timeoutSeconds: number, start: (signal: AbortSignal) => Promise<Wait>): Promise<Wait>;
 }
+/** Why the wait engine disarmed an armed watch: final abandonment releases cockpit slots even if stored waits remain open. */
+export type WaitDisarmReason = 'resolved' | 'refreshed' | 'cancelled' | 'disposed';
+
 /** Hooks use core wait values, so feature adapters need no private engine entry point. */
 export interface WaitLifecycle {
   /** Start what resolves the wait. Built-in kinds run it at every arm and keep it idempotent;
    *  a plugin kind's runs once per watch. */
   arm?(context: WaitWatchContext): void;
-  disarm?(context: WaitWatchContext): void;
+  disarm?(context: WaitWatchContext, reason?: WaitDisarmReason): void;
   dispose?(): void;
   /** Replaces `arm` when the wait opens unsettled. */
   open?(context: WaitWatchContext): void;

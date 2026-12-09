@@ -35,7 +35,6 @@ interface EncodedCursorPayload {
   r: Array<[string, string]>;
   t: Array<[string, number, number, string?]>;
   c: string[];
-  a?: string[];
 }
 
 function threadFlags(isResolved: boolean, isOutdated: boolean): number {
@@ -66,6 +65,7 @@ function tryEncodePayload(payload: EncodedCursorPayload): string | undefined {
 
 /** Encode a cursor snapshot into a compact `v1:` / `v1z:` token for delivery in `watchSnapshot.cursor`.
  *  Always writes `d` (`reviewDecision ?? 'NONE'`) so even an empty-PR token decodes as baseline-initialized,
+ *  omits pending `acknowledgedIds` (kept strictly in live persisted state so older tokens never revive consumed acks),
  *  and guarantees both inflated JSON size (`<= MAX_INFLATED_BYTES`) and token length (`<= MAX_CURSOR_BYTES`). */
 export function encodeWatchCursor(cursor: PrWatchCursor): string {
   let reviews = cursor.reviews.slice(-MAX_REVIEWS).map(r => [r.id, r.state] as [string, string]);
@@ -75,27 +75,18 @@ export function encodeWatchCursor(cursor: PrWatchCursor): string {
       : [t.id, threadFlags(t.isResolved, t.isOutdated), t.commentCount]
   ) as [string, number, number, string?]);
   let comments = cursor.commentIds.slice(-MAX_COMMENTS);
-  let acks = cursor.acknowledgedIds?.length ? cursor.acknowledgedIds.slice(-MAX_ACK_IDS) : [];
   const decision = cursor.reviewDecision ?? 'NONE';
   for (;;) {
-    const payload: EncodedCursorPayload = {
-      v: 1,
-      d: decision,
-      r: reviews,
-      t: threads,
-      c: comments,
-      ...(acks.length ? { a: acks } : {}),
-    };
+    const payload: EncodedCursorPayload = { v: 1, d: decision, r: reviews, t: threads, c: comments };
     const encoded = tryEncodePayload(payload);
     if (encoded !== undefined) return encoded;
-    if (!reviews.length && !threads.length && !comments.length && !acks.length) {
+    if (!reviews.length && !threads.length && !comments.length) {
       return `${CURSOR_PREFIX_RAW}${Buffer.from(JSON.stringify({ v: 1, d: decision, r: [], t: [], c: [] }), 'utf8').toString('base64url')}`;
     }
     const halve = <T>(arr: readonly T[]): T[] => (arr.length <= 1 ? [] : arr.slice(-Math.floor(arr.length / 2)));
     reviews = halve(reviews);
     threads = halve(threads);
     comments = halve(comments);
-    acks = halve(acks);
   }
 }
 
@@ -126,13 +117,13 @@ function parseEncodedPayload(raw: unknown): PrWatchCursor {
       })
     : [];
   const commentIds = Array.isArray(obj.c) ? obj.c.filter((id): id is string => typeof id === 'string') : [];
-  const acknowledgedIds = Array.isArray(obj.a) ? obj.a.filter((id): id is string => typeof id === 'string') : undefined;
+  // Never restore `acknowledgedIds` from delivery tokens (even legacy tokens carrying `a`):
+  // explicit raw node IDs in `watch.seen` are the sole source of new acknowledgements.
   const parsed = prWatchCursorSchema.safeParse({
     ...(typeof obj.d === 'string' ? { reviewDecision: obj.d } : {}),
     reviews,
     threads,
     commentIds,
-    ...(acknowledgedIds?.length ? { acknowledgedIds } : {}),
   });
   if (!parsed.success) throw new Error('cursor failed schema validation');
   return parsed.data;
@@ -210,7 +201,6 @@ export function mergeCursors(base: PrWatchCursor | undefined, incoming: PrWatchC
     }
   }
   const commentIds = dedupeCapped([...prev.commentIds, ...incoming.commentIds], MAX_COMMENTS);
-  const acknowledgedIds = dedupeCapped([...(prev.acknowledgedIds ?? []), ...(incoming.acknowledgedIds ?? [])], MAX_ACK_IDS);
   const reviewDecision = baseInitialized ? prev.reviewDecision : (incoming.reviewDecision ?? prev.reviewDecision);
   return {
     ...prev,
@@ -218,7 +208,6 @@ export function mergeCursors(base: PrWatchCursor | undefined, incoming: PrWatchC
     reviews: [...reviews.values()].slice(-MAX_REVIEWS),
     threads: [...threads.values()].slice(-MAX_THREADS),
     commentIds,
-    ...(acknowledgedIds.length ? { acknowledgedIds } : {}),
   };
 }
 
@@ -568,4 +557,14 @@ export function diffFeedbackAgainstCursor(
     ...(reviewDecisionChanged ? { reviewDecisionChanged: true } : {}),
   };
   return { hasUnseen, newFeedback, answeredThreads, advancedCursor: buildDeliveredCursor(prev, fingerprint, newFeedback) };
+}
+
+/** Strip per-head check settlement and failure-channel fingerprints when head, base, or check scope changes. */
+export function stripCheckCursorState(cursor: PrWatchCursor): PrWatchCursor {
+  const {
+    checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff,
+    cancelledChecksFingerprint: _cfp, stuckChecksFingerprint: _sfp, workflowFailureFingerprint: _wf,
+    ...rest
+  } = cursor;
+  return rest;
 }

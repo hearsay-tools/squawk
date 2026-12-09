@@ -838,4 +838,162 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(trimOut.nextState.seenCursor?.digest).toBeUndefined();
     expect(decodeWatchCursor(trimOut.result.watchSnapshot!.cursor!).threads).toHaveLength(deliveredCount);
   });
+
+  it('tracks fail/cancel/stuck fingerprints independently, wakes checks_settled on passed->failed, preserves saved baseRefName, omits pending acks in tokens, and dates BLOCKED debounce on read completion', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+
+    // 1. Fail + cancel masking & B3 settled outcome alignment: fail already reported, test newly cancelled on settled tick -> wakes cancel, records settledOutcome='failed', no extra checks_settled wake.
+    const fakeFc = makeFakePort();
+    let fcRows: ForgeCheck[] = [
+      { name: 'build', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/f1', required: true },
+      { name: 'lint', state: 'IN_PROGRESS', bucket: 'pending', link: 'https://github.com/org/repo/runs/l1', required: true },
+    ];
+    fakeFc.setLifecycle(() => makeLifecycle());
+    fakeFc.setChecks(() => fcRows);
+    const supFc = track(new CiWatcherSupervisor({ port: fakeFc.port }));
+    const wFc1 = makeStandingWait(['check_failed', 'checks_settled']);
+    const fc1 = await supFc.watchStanding(wFc1, signal());
+    expect(fc1.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+    fcRows = [
+      fcRows[0]!,
+      { name: 'test', state: 'CANCELLED', bucket: 'cancel', link: 'https://github.com/org/repo/runs/c1', required: true },
+      { name: 'lint', state: 'SUCCESS', bucket: 'pass', link: 'https://github.com/org/repo/runs/l1', required: true },
+    ];
+    const wFc2 = buildStandingSuccessor(wFc1, fc1.result, fc1.nextState, Date.now())!;
+    const fc2 = await supFc.watchStanding(wFc2, signal());
+    expect(fc2.result).toMatchObject({ outcome: 'cancelled', watchTrigger: 'check_failed' });
+    expect(fc2.nextState.seenCursor?.checksSettledOutcome).toBe('failed');
+    // Next polls with unchanged fail+cancel+pass must NOT repeat fail, cancel, or checks_settled.
+    let fc3Fired = false;
+    const pFc3 = supFc.watchStanding(buildStandingSuccessor(wFc2, fc2.result, fc2.nextState, Date.now())!, signal());
+    void pFc3.then(() => { fc3Fired = true; });
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS * 2 + 1);
+    expect(fc3Fired).toBe(false);
+    // Same-tick fail-fast matrix + coexisting failed workflow run: 1 wake total, zero oscillation.
+    const fakeFf = makeFakePort();
+    fakeFf.setLifecycle(() => makeLifecycle());
+    fakeFf.setChecks(() => [
+      { name: 'm1', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/m1', required: true },
+      { name: 'm2', state: 'CANCELLED', bucket: 'cancel', link: 'https://github.com/org/repo/runs/m2', required: true },
+    ]);
+    fakeFf.port.workflowRuns = async () => ({ active: false, failures: [{ workflow: 'CI', conclusion: 'failure', id: 88, url: 'https://github.com/org/repo/actions/runs/88' }] });
+    const supFf = track(new CiWatcherSupervisor({ port: fakeFf.port }));
+    const wFf1 = makeStandingWait(['check_failed', 'checks_settled']);
+    const ff1 = await supFf.watchStanding(wFf1, signal());
+    expect(ff1.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+    expect(ff1.nextState.seenCursor?.cancelledChecksFingerprint).toBeDefined();
+    let ff2Fired = false;
+    const pFf2 = supFf.watchStanding(buildStandingSuccessor(wFf1, ff1.result, ff1.nextState, Date.now())!, signal());
+    void pFf2.then(() => { ff2Fired = true; });
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS * 3 + 1);
+    expect(ff2Fired).toBe(false);
+
+    // B1: coexisting fail check row + startup_failure workflow run wakes once each (disjoint fingerprints), then stays silent.
+    const fakeSf = makeFakePort(); let sfRunReads = 0;
+    fakeSf.setLifecycle(() => makeLifecycle());
+    fakeSf.setChecks(() => [{ name: 'unit', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/u1', required: true }]);
+    fakeSf.port.workflowRuns = async () => { sfRunReads++; return { active: false, failures: [{ workflow: 'Deploy', conclusion: 'startup_failure', id: 77, url: 'https://github.com/org/repo/actions/runs/77' }] }; };
+    const supSf = track(new CiWatcherSupervisor({ port: fakeSf.port }));
+    const wSf1 = makeStandingWait(['check_failed', 'checks_settled']);
+    const sf1 = await supSf.watchStanding(wSf1, signal());
+    expect(sf1.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+    const wSf2 = buildStandingSuccessor(wSf1, sf1.result, sf1.nextState, Date.now())!;
+    const sf2 = await supSf.watchStanding(wSf2, signal());
+    expect(sf2.result).toMatchObject({ outcome: 'startup_failure', watchTrigger: 'check_failed' });
+    let sf3Fired = false;
+    const pSf3 = supSf.watchStanding(buildStandingSuccessor(wSf2, sf2.result, sf2.nextState, Date.now())!, signal());
+    void pSf3.then(() => { sf3Fired = true; });
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS * 4);
+    expect(sfRunReads).toBeGreaterThanOrEqual(4); expect(sf3Fired).toBe(false);
+
+    // 2. checks_settled-only: passed -> rerun finishes failed between polls (no pending observed) -> fires checks_settled.
+    const fakePf = makeFakePort(); let pfBucket: 'pass' | 'fail' = 'pass';
+    fakePf.setLifecycle(() => makeLifecycle());
+    fakePf.setChecks(() => [{ name: 'build', state: pfBucket === 'pass' ? 'SUCCESS' : 'FAILURE', bucket: pfBucket, link: '', required: true }]);
+    const supPf = track(new CiWatcherSupervisor({ port: fakePf.port }));
+    const wPf1 = makeStandingWait(['checks_settled']);
+    const pf1 = await supPf.watchStanding(wPf1, signal());
+    expect(pf1.result).toMatchObject({ outcome: 'passed', watchTrigger: 'checks_settled' });
+    pfBucket = 'fail';
+    expect((await supPf.watchStanding(buildStandingSuccessor(wPf1, pf1.result, pf1.nextState, Date.now())!, signal())).result).toMatchObject({ outcome: 'failed', watchTrigger: 'checks_settled' });
+
+    // 3 & B2: Stuck attempt stays deduplicated on checks_settled-only watches across sibling QUEUED/IN_PROGRESS changes, and wakes on new stuck attempt.
+    const fakeStuck = makeFakePort(); let stuckRun = 's1'; let siblingState: 'QUEUED' | 'IN_PROGRESS' | 'SUCCESS' = 'IN_PROGRESS';
+    fakeStuck.setLifecycle(() => makeLifecycle());
+    fakeStuck.setChecks(() => [
+      { name: 'build', state: 'QUEUED', bucket: 'pending', link: `https://github.com/org/repo/runs/${stuckRun}`, required: true },
+      { name: 'lint', state: siblingState, bucket: siblingState === 'SUCCESS' ? 'pass' : 'pending', link: 'https://github.com/org/repo/runs/l2', required: true },
+    ]);
+    const supStuck = track(new CiWatcherSupervisor({ port: fakeStuck.port }));
+    const wSt1 = makeStandingWait(['checks_settled']);
+    const pSt1 = supStuck.watchStanding(wSt1, signal());
+    await vi.advanceTimersByTimeAsync(15 * 60_000 + STANDING_POLL_FAST_MS);
+    const st1 = await pSt1;
+    expect(st1.result).toMatchObject({ outcome: 'stuck', watchTrigger: 'checks_settled' });
+    let st2Fired = false;
+    const wSt2 = buildStandingSuccessor(wSt1, st1.result, st1.nextState, Date.now())!;
+    const pSt2 = supStuck.watchStanding(wSt2, signal());
+    void pSt2.then(() => { st2Fired = true; });
+    siblingState = 'QUEUED'; await vi.advanceTimersByTimeAsync(5 * 60_000);
+    siblingState = 'SUCCESS'; await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(st2Fired).toBe(false);
+    stuckRun = 's2';
+    await vi.advanceTimersByTimeAsync(16 * 60_000);
+    expect((await pSt2).result).toMatchObject({ outcome: 'stuck', watchTrigger: 'checks_settled' });
+
+    // 4 & B1: Seeding feedback baseline preserves saved baseRefName and fireHeadChanged strips prior-head check state.
+    const fakeSeed = makeFakePort();
+    fakeSeed.setFeedback(() => makeFeedback(makeLifecycle({ baseRefName: 'release' }), { commentIds: ['IC_old'] }));
+    const seedOut = await track(new CiWatcherSupervisor({ port: fakeSeed.port })).watchStanding(
+      makeStandingWait(['head_changed', 'feedback'], {
+        seenCursor: { reviews: [], threads: [], commentIds: [], baseRefName: 'main', checksHeadSha: HEAD_1, checksSettledOutcome: 'passed', failedChecksFingerprint: 'old' },
+      }), signal(),
+    );
+    expect(seedOut.result).toMatchObject({ outcome: 'head_changed', watchTrigger: 'head_changed' });
+    expect(seedOut.result.diagnostic).toContain('main to release');
+    expect(seedOut.result.watchSnapshot?.newFeedback).toBeUndefined();
+    const sc = seedOut.nextState.seenCursor;
+    expect([sc?.checksHeadSha, sc?.checksSettledOutcome, sc?.failedChecksFingerprint]).toEqual([undefined, undefined, undefined]);
+
+    // 6. Delivery token never exports/restores pending acknowledgedIds: older token resubmitted after reopen cannot suppress external re-resolve.
+    const tOpen = makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }] }).fingerprint;
+    const tResolved = makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: true, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }] }).fingerprint;
+    const baseWithPendingAck = mergeSeenAck(buildBaselineCursor(undefined, tOpen), 'T1');
+    const oldTokenFromCheckWake = encodeWatchCursor(baseWithPendingAck);
+    expect(decodeWatchCursor(oldTokenFromCheckWake).acknowledgedIds).toBeUndefined();
+    const afterSelfRes = diffFeedbackAgainstCursor(baseWithPendingAck, tResolved);
+    expect(afterSelfRes.hasUnseen).toBe(false);
+    const afterExtReopen = diffFeedbackAgainstCursor(afterSelfRes.advancedCursor, tOpen);
+    expect(afterExtReopen.hasUnseen).toBe(true);
+    const afterOldTokenUpsert = mergeSeenAck(afterExtReopen.advancedCursor, oldTokenFromCheckWake);
+    expect(diffFeedbackAgainstCursor(afterOldTokenUpsert, tResolved).hasUnseen).toBe(true);
+
+    // 7. BLOCKED debounce measures from completed forge read, not tick start before a slow 40 s read.
+    const fakeSlow = makeFakePort();
+    let slowReads = 0;
+    fakeSlow.port.readFeedback = async () => {
+      slowReads++;
+      // bound: simulated slow forge read on fake timers
+      if (slowReads === 1) await new Promise(r => setTimeout(r, 40_000));
+      return makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED' }));
+    };
+    const supSlow = track(new CiWatcherSupervisor({ port: fakeSlow.port }));
+    const persistedFirstSeen: string[] = [];
+    const wSlow1 = makeStandingWait(['merge_blocked']);
+    const tSlowStart = Date.now();
+    const pSlow1 = supSlow.watchStanding(wSlow1, signal(), { onPersistProgress: u => { if (u.blockerFirstSeenAt) persistedFirstSeen.push(u.blockerFirstSeenAt); } });
+    await vi.advanceTimersByTimeAsync(40_500);
+    expect(persistedFirstSeen[0]).toBe(new Date(tSlowStart + 40_000).toISOString());
+    // Successor read 2 just 1 s after read 1 completed must stay debouncing, then fire at >= 30 s after read 1 completed.
+    let slow2Fired = false;
+    const pSlow2 = supSlow.watchStanding(makeStandingWait(['merge_blocked'], { blockerFirstSeenAt: persistedFirstSeen[0] }), signal());
+    void pSlow2.then(() => { slow2Fired = true; });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(slow2Fired).toBe(false);
+    await vi.advanceTimersByTimeAsync(BLOCKED_DEBOUNCE_MS);
+    expect((await pSlow2).result.mergeBlock?.reason).toBe('merge_state_blocked');
+
+    for (const c of controllers.splice(0)) c.abort();
+    await Promise.all([pFc3, pFf2, pSf3, pSlow1]);
+  });
 });

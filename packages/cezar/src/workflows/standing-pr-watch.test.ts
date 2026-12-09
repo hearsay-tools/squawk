@@ -409,5 +409,48 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(manager.cancelWait(run.id, succ.id, toolGenerationOf(run.id))).toEqual({ cancelled: true });
     expect(realSup.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT - 1);
     expect(realSup.canRegisterStandingWatch()).toBe(true);
+
+    // 5a: Disposing WaitEngine/RunManager during a pending checkpoint retry frees all 16-watch slots while preserving saved waits.
+    const w14 = entries[STANDING_WATCH_LIMIT - 2]!;
+    let retryFailDisposed = false;
+    const retrySpy = vi.spyOn(store, 'commitOutcome').mockImplementation((id, outcome, opts) => {
+      if ('kind' in outcome && outcome.kind === 'wait-resolved') {
+        retryFailDisposed = true;
+        throw new Error('transient failure before dispose');
+      }
+      return origCommit(id, outcome, opts);
+    });
+    const wNew = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr: `https://github.com/acme/repo/pull/${100 + STANDING_WATCH_LIMIT - 1}`,
+      watch: { wake_on: ['feedback', 'conflict'] }, timeout_seconds: 1800,
+    }, WAIT_VIA.squawk_wait, toolGenerationOf(run.id)) as PrWaitEntry;
+    expect(realSup.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT);
+    await until(() => retryFailDisposed);
+    expect(realSup.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT);
+    const savedOpenBeforeDispose = prEntries(run.id).length;
+    manager.dispose();
+    retrySpy.mockRestore();
+    expect(realSup.activeStandingWatchCount()).toBe(0);
+    expect(realSup.canRegisterStandingWatch()).toBe(true);
+    expect(prEntries(run.id).length).toBe(savedOpenBeforeDispose);
+
+    // 5b: cancelAll (Stop) frees the 16-watch slot even when cancellation persistence fails and stored waits remain open.
+    const realSup2 = new CiWatcherSupervisor({ port });
+    externalResource.supervisor = realSup2;
+    reopenRuntime();
+    await manager.recover();
+    await until(() => realSup2.activeStandingWatchCount() > 0);
+    const origCommit2 = store.commitOutcome.bind(store);
+    const failCancelSpy = vi.spyOn(store, 'commitOutcome').mockImplementation((id, outcome, opts) => {
+      if ('kind' in outcome && outcome.kind === 'cancelled') throw new Error('store unavailable on stop');
+      return origCommit2(id, outcome, opts);
+    });
+    manager.cancel(run.id);
+    failCancelSpy.mockRestore();
+    expect(realSup2.activeStandingWatchCount()).toBe(0);
+    expect(realSup2.canRegisterStandingWatch()).toBe(true);
+    expect(prEntries(run.id).some(w => w.phase === WAIT_PHASE.open)).toBe(true);
+    expect(w14.watchId).toBeDefined();
+    expect(wNew.watchId).toBeDefined();
   });
 });

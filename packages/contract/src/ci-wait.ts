@@ -154,6 +154,9 @@ export interface PrWatchCursor {
   checksHeadSha?: string | undefined;
   checksSettledOutcome?: string | undefined;
   failedChecksFingerprint?: string | undefined;
+  cancelledChecksFingerprint?: string | undefined;
+  stuckChecksFingerprint?: string | undefined;
+  workflowFailureFingerprint?: string | undefined;
   conflictHeadSha?: string | undefined;
   lastDeliveredMergeEvent?: string | undefined;
 }
@@ -182,6 +185,9 @@ export const prWatchCursorSchema: z.ZodType<PrWatchCursor> = z.object({
   checksHeadSha: sha.optional(),
   checksSettledOutcome: z.string().max(64).optional(),
   failedChecksFingerprint: z.string().max(128).optional(),
+  cancelledChecksFingerprint: z.string().max(128).optional(),
+  stuckChecksFingerprint: z.string().max(128).optional(),
+  workflowFailureFingerprint: z.string().max(128).optional(),
   conflictHeadSha: sha.optional(),
   lastDeliveredMergeEvent: z.string().max(512).optional(),
 }).strict();

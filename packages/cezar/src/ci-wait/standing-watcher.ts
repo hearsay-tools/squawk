@@ -31,6 +31,7 @@ import {
   fingerprintFromCursor,
   isCursorBaselineInitialized,
   mergeFeedbackIntoCursor,
+  stripCheckCursorState,
   type FeedbackDiffResult,
 } from './standing-cursor.ts';
 import {
@@ -270,10 +271,15 @@ async function readLifecycleOrFeedback(ctx: WatchCtx, identity: CiPrIdentity): P
     ctx.state.pendingFeedbackDelta = mergeBurstDelta(ctx.state.pendingFeedbackDelta, obs.delta);
     const rawDiff = diffFeedbackAgainstCursor(ctx.state.cursor, obs.fingerprint, ctx.state.pendingFeedbackDelta);
     // Fresh watch registered without `seen`: seed baseline cursor from the first observation so existing PR history does not wake.
+    // Preserve any saved `baseRefName` so `handleHeadAndBaseChanges` still detects a base retarget on the same tick.
     if (ctx.state.needsFeedbackBaseline) {
       ctx.state.needsFeedbackBaseline = false;
       ctx.state.pendingFeedbackDelta = undefined;
-      ctx.state.cursor = { ...buildBaselineCursor(ctx.state.cursor, obs.fingerprint), baseRefName: obs.lifecycle.baseRefName };
+      const savedBase = ctx.state.cursor?.baseRefName;
+      ctx.state.cursor = {
+        ...buildBaselineCursor(ctx.state.cursor, obs.fingerprint),
+        ...(savedBase !== undefined ? { baseRefName: savedBase } : {}),
+      };
       return {
         lifecycle: obs.lifecycle,
         fingerprint: obs.fingerprint,
@@ -326,7 +332,8 @@ function fireHeadChanged(
   observedHeadSha?: string,
 ): StandingWatchOutcome {
   const { ctx, lifecycle, feedbackDiff, makeSummary } = input;
-  const nextCursor = mergeFeedbackIntoCursor(ctx.state.cursor, feedbackDiff?.advancedCursor, lifecycle.baseRefName);
+  const merged = mergeFeedbackIntoCursor(ctx.state.cursor, feedbackDiff?.advancedCursor, lifecycle.baseRefName);
+  const { conflictHeadSha: _cf, ...nextCursor } = stripCheckCursorState(merged);
   return finalizeTrigger(
     ctx, 'head_changed', 'head_changed', [], makeSummary(), nextCursor,
     { ...(observedHeadSha ? { observedHeadSha } : {}), ...mergeabilityExtra(lifecycle), diagnostic },
@@ -373,7 +380,7 @@ function resetBaseCheckState(ctx: WatchCtx, baseRefName: string, tickNow: number
   state.required = new RequiredChecks();
   state.queued = new QueuedCheckClock();
   state.discoveryDeadlineMs = Math.min(ctx.watchExpiresMs, tickNow + CI_DISCOVERY_MS);
-  const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, ...rest } = state.cursor ?? { reviews: [], threads: [], commentIds: [] };
+  const { conflictHeadSha: _cf, ...rest } = stripCheckCursorState(state.cursor ?? { reviews: [], threads: [], commentIds: [] });
   state.cursor = { ...rest, baseRefName };
 }
 
@@ -409,7 +416,7 @@ function resetHeadState(ctx: WatchCtx, remoteHead: string, baseRefName: string, 
   state.discoveryDeadlineMs = Math.min(ctx.watchExpiresMs, tickNow + CI_DISCOVERY_MS);
   state.blockerFingerprint = undefined;
   state.blockerFirstSeenAt = undefined;
-  const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, conflictHeadSha: _cf, ...rest } = state.cursor ?? { reviews: [], threads: [], commentIds: [] };
+  const { conflictHeadSha: _cf, ...rest } = stripCheckCursorState(state.cursor ?? { reviews: [], threads: [], commentIds: [] });
   state.cursor = { ...rest, baseRefName, firedTriggersHeadSha: remoteHead, firedTriggers: [] };
   const summary = makeSummary();
   state.lastSummary = summary;
@@ -556,6 +563,32 @@ function evaluateNonCheckTriggers(
   return { ...feedback, debouncingBlocked: blocked.debouncingBlocked };
 }
 
+function applyCheckClears(cursor: PrWatchCursor, clears: Pick<ChecksEval, 'clearSettled' | 'clearFailed' | 'clearCancelled' | 'clearStuck' | 'clearWorkflowFailure'>): PrWatchCursor {
+  const next = { ...cursor };
+  if (clears.clearSettled) delete next.checksSettledOutcome;
+  if (clears.clearFailed) delete next.failedChecksFingerprint;
+  if (clears.clearCancelled) delete next.cancelledChecksFingerprint;
+  if (clears.clearStuck) delete next.stuckChecksFingerprint;
+  if (clears.clearWorkflowFailure) delete next.workflowFailureFingerprint;
+  return next;
+}
+
+function mergeCheckFingerprints(cleaned: PrWatchCursor, fired: NonNullable<ChecksEval['fired']>): Partial<PrWatchCursor> {
+  const clearAllOnGreen = fired.settledOutcome === 'passed' || fired.settledOutcome === 'skipped';
+  const pick = (fresh: string | undefined, prev: string | undefined) => fresh ?? (clearAllOnGreen ? undefined : prev);
+  const failedChecksFingerprint = pick(fired.failedFp, cleaned.failedChecksFingerprint);
+  const cancelledChecksFingerprint = pick(fired.cancelledFp, cleaned.cancelledChecksFingerprint);
+  const stuckChecksFingerprint = pick(fired.stuckFp, cleaned.stuckChecksFingerprint);
+  const workflowFailureFingerprint = pick(fired.workflowFailureFp, cleaned.workflowFailureFingerprint);
+  return {
+    ...(fired.settledOutcome !== undefined ? { checksSettledOutcome: fired.settledOutcome } : {}),
+    ...(failedChecksFingerprint !== undefined ? { failedChecksFingerprint } : {}),
+    ...(cancelledChecksFingerprint !== undefined ? { cancelledChecksFingerprint } : {}),
+    ...(stuckChecksFingerprint !== undefined ? { stuckChecksFingerprint } : {}),
+    ...(workflowFailureFingerprint !== undefined ? { workflowFailureFingerprint } : {}),
+  };
+}
+
 function finalizeFiredChecks(
   ctx: WatchCtx,
   lifecycle: ForgePrLifecycle,
@@ -567,14 +600,13 @@ function finalizeFiredChecks(
   const mergedCursor = feedbackDiff?.hasUnseen
     ? mergeFeedbackIntoCursor(ctx.state.cursor, feedbackDiff.advancedCursor, lifecycle.baseRefName)
     : ctx.state.cursor;
-  const { failedChecksFingerprint: prevFailedFp, ...baseCursor } = mergedCursor ?? { reviews: [], threads: [], commentIds: [] };
-  const clearFailedOnGreen = fired.settledOutcome === 'passed' || fired.settledOutcome === 'skipped';
-  const nextFailedFp = fired.failedFp ?? (clearFailedOnGreen ? undefined : prevFailedFp);
+  const baseCleaned = applyCheckClears(mergedCursor ?? { reviews: [], threads: [], commentIds: [] }, checksEval);
+  const cleaned = baseCleaned.checksHeadSha === ctx.state.headSha ? baseCleaned : stripCheckCursorState(baseCleaned);
+  const { failedChecksFingerprint: _f, cancelledChecksFingerprint: _c, stuckChecksFingerprint: _s, workflowFailureFingerprint: _w, ...baseCursor } = cleaned;
   const nextCursor: PrWatchCursor = {
     ...baseCursor,
     baseRefName: lifecycle.baseRefName, checksHeadSha: ctx.state.headSha,
-    ...(fired.settledOutcome !== undefined ? { checksSettledOutcome: fired.settledOutcome } : {}),
-    ...(nextFailedFp !== undefined ? { failedChecksFingerprint: nextFailedFp } : {}),
+    ...mergeCheckFingerprints(cleaned, fired),
   };
   return finalizeTrigger(ctx, fired.trigger, fired.outcome, checksEval.rows, summary, nextCursor, {
     ...mergeabilityExtra(lifecycle), ...(fired.diagnostic ? { diagnostic: fired.diagnostic } : {}),
@@ -595,12 +627,8 @@ async function runChecksStep(
     queued: ctx.state.queued, required: ctx.state.required, progress: ctx.options.progress,
     waitId: ctx.options.wait.id, discoveryDeadlineMs: ctx.state.discoveryDeadlineMs, nowMs: tickNow, signal: ctx.signal,
   });
-  if (checksEval?.clearSettled && ctx.state.cursor) {
-    const { checksSettledOutcome: _cleared, failedChecksFingerprint: _clearedFailed, ...rest } = ctx.state.cursor;
-    ctx.state.cursor = rest;
-  } else if (checksEval?.clearFailed && ctx.state.cursor) {
-    const { failedChecksFingerprint: _clearedFailed, ...rest } = ctx.state.cursor;
-    ctx.state.cursor = rest;
+  if (checksEval && ctx.state.cursor && (checksEval.clearSettled || checksEval.clearFailed || checksEval.clearCancelled || checksEval.clearStuck || checksEval.clearWorkflowFailure)) {
+    ctx.state.cursor = applyCheckClears(ctx.state.cursor, checksEval);
   }
   return checksEval;
 }
@@ -632,43 +660,46 @@ function persistIdleProgress(ctx: WatchCtx, tickNow: number, observedAt: string,
   });
 }
 
-async function runSingleTick(ctx: WatchCtx, tickNow: number, observedAt: string): Promise<{ outcome?: StandingWatchOutcome; nextDelayMs?: number }> {
+async function runSingleTick(ctx: WatchCtx): Promise<{ outcome?: StandingWatchOutcome; nextDelayMs?: number }> {
   const { state, options } = ctx;
   const identity: CiPrIdentity = { prUrl: options.wait.prUrl, repository: options.wait.repository, prNumber: options.wait.prNumber, headSha: state.headSha };
   const { lifecycle, fingerprint, feedbackDiff } = await readLifecycleOrFeedback(ctx, identity);
+  // Measure persistent BLOCKED debounce from when the forge observation actually completed, not when the tick started.
+  const readCompletedAtMs = ctx.now();
+  const readObservedAt = new Date(readCompletedAtMs).toISOString();
 
   const counts = {
     unresolvedThreads: fingerprint?.unresolvedThreads ?? 0,
     outdatedThreads: fingerprint?.outdatedThreads ?? 0,
     answeredThreads: feedbackDiff?.answeredThreads ?? 0,
   };
-  const makeSummary = (checksSummary?: PrWatchChecksSummary) => buildWatchSummary({ lifecycle, headSha: state.headSha, ...counts, checksSummary, observedAt });
+  const makeSummary = (checksSummary?: PrWatchChecksSummary) => buildWatchSummary({ lifecycle, headSha: state.headSha, ...counts, checksSummary, observedAt: readObservedAt });
 
   const terminal = checkTerminalPrState(ctx, lifecycle, makeSummary(), feedbackDiff);
   if (terminal) return { outcome: terminal };
 
-  const headStep = await handleHeadAndBaseChanges({ ctx, lifecycle, feedbackDiff, makeSummary, tickNow, observedAt });
+  const headStep = await handleHeadAndBaseChanges({ ctx, lifecycle, feedbackDiff, makeSummary, tickNow: readCompletedAtMs, observedAt: readObservedAt });
   if (headStep.outcome) return { outcome: headStep.outcome };
 
-  updateFeedbackCoalesce(ctx, lifecycle, fingerprint, feedbackDiff, tickNow);
-  const checksEval = await runChecksStep(ctx, identity, lifecycle, tickNow, headStep.headMismatch);
+  updateFeedbackCoalesce(ctx, lifecycle, fingerprint, feedbackDiff, readCompletedAtMs);
+  const checksEval = await runChecksStep(ctx, identity, lifecycle, readCompletedAtMs, headStep.headMismatch);
   const summary = makeSummary(checksEval?.summary);
   state.lastSummary = summary;
 
   if (checksEval?.fired) return { outcome: finalizeFiredChecks(ctx, lifecycle, summary, checksEval, feedbackDiff) };
 
-  const other = evaluateNonCheckTriggers(ctx, lifecycle, summary, checksEval, feedbackDiff, counts, tickNow);
+  const other = evaluateNonCheckTriggers(ctx, lifecycle, summary, checksEval, feedbackDiff, counts, readCompletedAtMs);
   if (other.outcome) return { outcome: other.outcome };
 
-  persistIdleProgress(ctx, tickNow, observedAt, summary);
+  persistIdleProgress(ctx, readCompletedAtMs, readObservedAt, summary);
   const settlingQueueMerge = isQueueMergedEvent(lifecycle.mergeRequest);
   const nextMs = standingWatchNextPollMs({
     wakeOn: ctx.wakeOn, lifecycle, checksPending: checksEval?.pending ?? false, awaitingHead: headStep.awaitingHead,
     debouncingBlocked: other.debouncingBlocked, coalesceRemainingMs: other.coalesceRemainingMs,
     settlingQueueMerge, settleAttempt: settlingQueueMerge ? state.settleAttempt++ : (state.settleAttempt = 0),
-    retryScheduleMs: CI_RETRY_MS, pausedUntilMs: ctx.pausedUntil(), nowMs: tickNow,
+    retryScheduleMs: CI_RETRY_MS, pausedUntilMs: ctx.pausedUntil(), nowMs: readCompletedAtMs,
   });
-  return { nextDelayMs: Math.max(0, Math.min(nextMs, Math.max(0, ctx.watchExpiresMs - tickNow))) };
+  return { nextDelayMs: Math.max(0, Math.min(nextMs, Math.max(0, ctx.watchExpiresMs - readCompletedAtMs))) };
 }
 
 async function sleepOrCancel(ms: number, signal: AbortSignal): Promise<boolean> {
@@ -786,7 +817,7 @@ export async function runStandingWatch(options: StandingWatchOptions): Promise<S
       const observedAt = new Date(tickNow).toISOString();
       advanceRollingEntryDeadline(ctx, tickNow, observedAt);
       try {
-        const step = await runSingleTick(ctx, tickNow, observedAt);
+        const step = await runSingleTick(ctx);
         // Reset backoff only after the entire tick (lifecycle + feedback + checks) succeeded.
         state.retry = 0;
         state.lastQueryError = undefined;

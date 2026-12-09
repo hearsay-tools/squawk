@@ -18,6 +18,14 @@ export class QueuedCheckClock {
   deadline(): number {
     return Math.min(...Array.from(this.checks.values(),check => check.since + CI_QUEUED_BOUND_MS));
   }
+  /** Sorted keys of checks currently at or past `CI_QUEUED_BOUND_MS` on this clock. */
+  stuckKeys(): string[] {
+    const now = Date.now();
+    return Array.from(this.checks.entries())
+      .filter(([, check]) => now - check.since >= CI_QUEUED_BOUND_MS)
+      .map(([key]) => key)
+      .sort();
+  }
   diagnostic(): string | undefined {
     const now = Date.now();
     const stuck = Array.from(this.checks.values()).filter(check => now - check.since >= CI_QUEUED_BOUND_MS);

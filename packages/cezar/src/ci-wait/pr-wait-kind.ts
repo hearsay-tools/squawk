@@ -6,7 +6,7 @@ import { registerWaitKind, type WaitKindRegistration, type WaitLifecycle, type W
 import { builtInWaitInputs } from '../workflows/run/wait-input-descriptors.ts';
 import { ENDS_WAITS, WAIT_KINDS, clipWaitSummary, identicalWait, waitSelectors, type BuiltInWaitKindRow } from '../workflows/run/wait-kinds.ts';
 import { ciWatchRequest } from '../workflows/waits.ts';
-import { mergeSeenAck } from './standing-cursor.ts';
+import { mergeSeenAck, stripCheckCursorState } from './standing-cursor.ts';
 import {
   buildStandingSuccessor,
   isStandingPrWatch,
@@ -99,11 +99,10 @@ function updatedStandingEntry(existing: PrWaitEntry, parsed: PrRequest, generati
   const checksScopeChanged = nextChecks !== (existing.checks ?? 'required');
   let nextCursor = watch.seen !== undefined ? mergeSeenAck(existing.seenCursor, watch.seen) : existing.seenCursor;
   if (headChanged && nextCursor) {
-    const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, conflictHeadSha: _cf, ...rest } = nextCursor;
+    const { conflictHeadSha: _cf, ...rest } = stripCheckCursorState(nextCursor);
     nextCursor = { ...rest, firedTriggersHeadSha: newHead, firedTriggers: [] };
   } else if (checksScopeChanged && nextCursor) {
-    const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, ...rest } = nextCursor;
-    nextCursor = rest;
+    nextCursor = stripCheckCursorState(nextCursor);
   }
   const { callerHead: _oldCallerHead, blockerFingerprint: _oldFp, blockerFirstSeenAt: _oldFirst, ...base } = existing;
   return {
@@ -258,9 +257,14 @@ const ciWatch: WaitLifecycle = {
       observedAt: new Date().toISOString(), checks: [], totalChecks: 0, truncated: false,
       diagnostic: 'CI watcher unavailable; inspect the pull request and retry the wait.' }));
   },
-  disarm(context) {
+  disarm(context, reason) {
     const wait = context.wait as PrWaitEntry;
     if (!isStandingPrWatch(wait) || !wait.watchId) return;
+    if (reason === 'disposed' || reason === 'cancelled') {
+      context.host.ciSupervisor().releaseStandingWatch?.(wait.watchId, wait.id);
+      return;
+    }
+    if (reason === 'refreshed') return;
     const stillOpenForChain = (context.store.getRun(context.runId)?.waits ?? []).some(
       entry => entry.kind === 'pr' && entry.phase === 'open' && entry.watchId === wait.watchId,
     );
