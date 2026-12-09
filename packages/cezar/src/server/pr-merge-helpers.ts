@@ -16,8 +16,9 @@ import { NO_FORGE_REASON, projectForgeWebRoot } from './project-forge.ts';
 
 export type MergeDriver = ForgeProjectClient & {
   prMergeState: NonNullable<ForgeProjectClient['prMergeState']>;
-  mergePR: NonNullable<ForgeProjectClient['mergePR']>;
 };
+
+export type MergeStrategy = 'enqueue' | 'auto-merge' | 'merge';
 
 export interface ResolvedMergeDriver {
   readonly driver: MergeDriver;
@@ -34,7 +35,7 @@ export function cannotMergeReason(forgeId: string): string {
   return `forge \`${forgeId}\` cannot merge pull requests`;
 }
 
-/** Verify that a resolved project forge supports both `prMergeState` and `mergePR`. */
+/** Verify that a resolved project forge supports `prMergeState` and at least one merge/queue mutation. */
 export function resolveMergeDriverFromForge(
   projectForge: CardProjectForge | null,
   missingForgeReason = NO_FORGE_REASON,
@@ -43,7 +44,7 @@ export function resolveMergeDriverFromForge(
     return { ok: false, code: 'unsupported_forge', reason: missingForgeReason };
   }
   const { client, forge } = projectForge;
-  if (!client.prMergeState || !client.mergePR) {
+  if (!client.prMergeState || (!client.mergePR && !client.enqueuePR && !client.enableAutoMerge)) {
     return { ok: false, code: 'unsupported_forge', reason: cannotMergeReason(forge.id) };
   }
   return {
@@ -51,6 +52,47 @@ export function resolveMergeDriverFromForge(
     driver: client as MergeDriver,
     forgeId: forge.id,
     repository: projectForgeWebRoot(projectForge),
+  };
+}
+
+/** True when a PR already has a merge in flight via the merge queue or armed auto-merge. */
+export function isMergeInFlight(state: ForgePrMergeState): boolean {
+  return state.isInMergeQueue === true || state.autoMergeEnabled === true;
+}
+
+/** Human-readable waiting status when a PR is already queued or auto-merge is armed. */
+export function mergeInFlightMessage(state: ForgePrMergeState): string {
+  return state.isInMergeQueue
+    ? 'PR is in the merge queue; waiting for merge to complete.'
+    : 'Auto-merge is enabled on the PR; waiting for merge to complete.';
+}
+
+/** Choose enqueuePR / enableAutoMerge on merge-queue branches, or direct mergePR fallback otherwise. */
+export function selectMergeStrategy(
+  driver: MergeDriver,
+  state: ForgePrMergeState,
+  opts: { readonly requirePassingChecks?: boolean | undefined } = {},
+): { readonly ok: true; readonly strategy: MergeStrategy } | { readonly ok: false; readonly code: 'unsupported_forge'; readonly reason: string } {
+  if (state.requiresMergeQueue) {
+    const allowAutoMergeForPending =
+      opts.requirePassingChecks === false &&
+      state.eligibility === 'pending' &&
+      state.autoMergeAllowed === true &&
+      Boolean(driver.enableAutoMerge);
+    if (allowAutoMergeForPending) return { ok: true, strategy: 'auto-merge' };
+    if (driver.enqueuePR) return { ok: true, strategy: 'enqueue' };
+    if (driver.enableAutoMerge) return { ok: true, strategy: 'auto-merge' };
+    return {
+      ok: false,
+      code: 'unsupported_forge',
+      reason: 'This forge cannot enqueue or enable auto-merge for merge-queue pull requests.',
+    };
+  }
+  if (driver.mergePR) return { ok: true, strategy: 'merge' };
+  return {
+    ok: false,
+    code: 'unsupported_forge',
+    reason: 'This forge cannot merge pull requests directly.',
   };
 }
 
@@ -105,6 +147,7 @@ export function prOwnedByTask(
 export interface MergeBlockerOptions {
   readonly requirePassingChecks?: boolean | undefined;
   readonly preferredMethod?: ForgeMergeMethod | undefined;
+  readonly strategy?: MergeStrategy | undefined;
 }
 
 /** Resolve the effective merge method for `state`, validating against repository-permitted methods. */
@@ -120,6 +163,28 @@ export function resolveMergeMethod(
     : undefined;
 }
 
+function autoMergePendingEligible(state: ForgePrMergeState, requirePassingChecks: boolean): boolean {
+  if (requirePassingChecks || state.eligibility !== 'pending') return false;
+  if (state.mergeable === 'conflicting') return false;
+  if (state.reviewDecision === 'changes-requested' || state.reviewDecision === 'review-required') return false;
+  return !state.checks.some((check) => check.required !== false && check.state === 'failing');
+}
+
+function mergeMethodBlocker(state: ForgePrMergeState, opts: MergeBlockerOptions): string | undefined {
+  if (opts.strategy === 'enqueue') return undefined;
+  if (opts.preferredMethod) {
+    if (!state.methods.includes(opts.preferredMethod)) {
+      return `Merge method "${opts.preferredMethod}" is not permitted by this repository.`;
+    }
+    return undefined;
+  }
+  if (opts.strategy === 'auto-merge') return undefined;
+  if (!state.defaultMethod || !state.methods.includes(state.defaultMethod)) {
+    return 'The repository has no permitted merge method. Merge manually.';
+  }
+  return undefined;
+}
+
 /** Evaluate draft, CI checks, mergeability blockers, and permitted merge methods. */
 export function mergeBlocker(
   state: ForgePrMergeState,
@@ -133,19 +198,15 @@ export function mergeBlocker(
       return 'Waiting for all CI checks on the current PR head to pass.';
     }
   }
-  const eligible = state.canMerge || (!requirePassingChecks && state.canMergeWithoutOptionalChecks === true);
+  const eligible =
+    state.canMerge ||
+    (!requirePassingChecks && state.canMergeWithoutOptionalChecks === true) ||
+    (opts.strategy === 'auto-merge' && autoMergePendingEligible(state, requirePassingChecks));
   if (!eligible) {
     return state.blockers.map((blocker) => blocker.message).join(' ')
       || 'Waiting for GitHub review and branch requirements.';
   }
-  if (opts.preferredMethod) {
-    if (!state.methods.includes(opts.preferredMethod)) {
-      return `Merge method "${opts.preferredMethod}" is not permitted by this repository.`;
-    }
-  } else if (!state.defaultMethod || !state.methods.includes(state.defaultMethod)) {
-    return 'The repository has no permitted merge method. Merge manually.';
-  }
-  return undefined;
+  return mergeMethodBlocker(state, opts);
 }
 
 /** Promote a draft PR to ready-for-review via `driver.readyPR` with head guards. */

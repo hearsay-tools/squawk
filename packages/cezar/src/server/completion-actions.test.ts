@@ -6,13 +6,25 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { setRunStatus, seedRuns, readPersistedRuns, blockRunWrites } from '../runs/run-store.testkit.ts';
-import type { ForgeDefinition, ForgeMergeInput, ForgePrMergeState, ForgePrMergeStateResult, ForgeProjectClient } from '../core/forge-registry.ts';
+import type {
+  ForgeDefinition,
+  ForgeEnableAutoMergeInput,
+  ForgeEnqueueInput,
+  ForgeMergeInput,
+  ForgePrMergeState,
+  ForgePrMergeStateResult,
+  ForgeProjectClient,
+} from '../core/forge-registry.ts';
 import type { ProjectForge } from './project-forge.ts';
 import { type CompletionActionDeps, CompletionActionCoordinator } from './completion-actions.ts';
 
 const cleanup: Array<() => void> = [];
 afterEach(() => cleanup.splice(0).forEach(fn => fn()));
-function fixture(patch: Partial<RunRecord> = {}, repository = 'https://github.com/o/r') {
+function fixture(
+  patch: Partial<RunRecord> = {},
+  repository = 'https://github.com/o/r',
+  capabilities: { enqueue?: boolean; enableAutoMerge?: boolean; merge?: boolean } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), 'cez-complete-actions-')), dir = join(root, '.ai/cezar');
   const id = randomUUID(), token = randomUUID(), sha = 'a'.repeat(40), branch = 'cez/task';
   const record = { id, title: 'task', task: 'task', workflow: 'quick-task', steps: [], status: RUN_STATUS.done, tokensUsed: 0,
@@ -28,8 +40,16 @@ function fixture(patch: Partial<RunRecord> = {}, repository = 'https://github.co
     eligibility: 'ready', blockers: [], canMerge: true, canOverride: false };
   const read = vi.fn(async (): Promise<ForgePrMergeStateResult> => ({ available: true, mergeState: state }));
   const merge = vi.fn(async (_number: number, _input: ForgeMergeInput) => ({ merged: true as const, number: 12, url: state.url, method: 'squash' as const }));
+  const enqueue = vi.fn(async (_number: number, _input: ForgeEnqueueInput) => ({ queued: true as const, number: 12, url: state.url, queueEntryId: 'MQE_12' }));
+  const enableAutoMerge = vi.fn(async (_number: number, _input: ForgeEnableAutoMergeInput) => ({ enabled: true as const, number: 12, url: state.url, method: 'squash' as const }));
   const ready = vi.fn(async (): Promise<ForgePrMergeStateResult> => { state = { ...state, isDraft: false }; return { available: true, mergeState: state }; });
-  const client = { prMergeState: read, mergePR: merge, readyPR: ready } as unknown as ForgeProjectClient;
+  const client = {
+    prMergeState: read,
+    readyPR: ready,
+    ...(capabilities.merge !== false ? { mergePR: merge } : {}),
+    ...(capabilities.enqueue ? { enqueuePR: enqueue } : {}),
+    ...(capabilities.enableAutoMerge ? { enableAutoMerge } : {}),
+  } as unknown as ForgeProjectClient;
   const url = new URL(repository), [owner = '', repo = ''] = url.pathname.split('/').filter(Boolean);
   const projectForge: ProjectForge = { forge: { id: 'github' } as ForgeDefinition, remote: { host: url.host, owner, repo }, client };
   const forge = vi.fn(async (): Promise<ProjectForge | null> => projectForge);
@@ -37,7 +57,7 @@ function fixture(patch: Partial<RunRecord> = {}, repository = 'https://github.co
   const deps: CompletionActionDeps = { projects: async () => [{ id: 'p', root }], forge, head,
     withStore: async (_project, work) => work(store, () => true) };
   const coordinator = () => new CompletionActionCoordinator(deps, 0);
-  return { id, token, dir, read, merge, ready, forge, head, coordinator, store: () => store,
+  return { id, token, dir, read, merge, enqueue, enableAutoMerge, ready, forge, head, coordinator, store: () => store,
     state: (patch: Partial<ForgePrMergeState>) => { state = { ...state, ...patch }; },
     restart: () => { store.close(); store = RunStore.open(dir, { keepLive: true, maintenance: true }); } };
 }
@@ -155,4 +175,53 @@ it('does not contact GitHub while its family claim cannot commit', async () => {
   expect(f.forge).not.toHaveBeenCalled();
   expect(f.merge).not.toHaveBeenCalled();
   expect(readPersistedRuns(f.dir)[0]).toMatchObject({ archived: false, completionAction: { phase: 'pending' } });
+});
+
+it('enqueues PRs on merge-queue branches, reconciles in-queue state across restart, and archives only after merged', async () => {
+  const f = fixture({}, 'https://github.com/o/r', { enqueue: true, enableAutoMerge: true });
+  f.state({ requiresMergeQueue: true });
+  const coord = f.coordinator();
+  await coord.tick();
+  expect(f.enqueue).toHaveBeenCalledWith(12, expect.objectContaining({ expectedHeadSha: 'a'.repeat(40), expectedHeadRef: 'cez/task', requirePassingChecks: true }));
+  expect(f.merge).not.toHaveBeenCalled();
+  expect(f.enableAutoMerge).not.toHaveBeenCalled();
+  expect(f.store().getRun(f.id)).toMatchObject({ archived: false, completionAction: { phase: 'blocked', message: expect.stringContaining('merge queue') } });
+
+  // After restart, live state reports isInMergeQueue: true -> reconciles without repeating mutation or archiving prematurely
+  f.restart();
+  f.state({ requiresMergeQueue: true, isInMergeQueue: true });
+  await f.coordinator().tick();
+  expect(f.enqueue).toHaveBeenCalledTimes(1);
+  expect(f.merge).not.toHaveBeenCalled();
+  expect(f.store().getRun(f.id)?.archived).toBe(false);
+
+  // Once GitHub finishes merging -> archives cleanly
+  f.state({ state: 'merged', isInMergeQueue: false });
+  await f.coordinator().tick();
+  expect(f.enqueue).toHaveBeenCalledTimes(1);
+  expect(f.store().getRun(f.id)).toMatchObject({ archived: true, completionAction: { phase: 'complete' } });
+});
+
+it('falls back to enableAutoMerge on merge-queue branches when enqueuePR is omitted and reconciles autoMergeEnabled', async () => {
+  const f = fixture({}, 'https://github.com/o/r', { enableAutoMerge: true });
+  f.state({ requiresMergeQueue: true });
+  await f.coordinator().tick();
+  expect(f.enableAutoMerge).toHaveBeenCalledWith(12, expect.objectContaining({ method: 'squash', expectedHeadSha: 'a'.repeat(40), expectedHeadRef: 'cez/task', requirePassingChecks: true }));
+  expect(f.merge).not.toHaveBeenCalled();
+  expect(f.store().getRun(f.id)?.archived).toBe(false);
+
+  // Reconcile autoMergeEnabled across restart without re-arming
+  f.restart();
+  f.state({ requiresMergeQueue: true, autoMergeEnabled: true });
+  await f.coordinator().tick();
+  expect(f.enableAutoMerge).toHaveBeenCalledTimes(1);
+  expect(f.store().getRun(f.id)).toMatchObject({ archived: false, completionAction: { phase: 'blocked', message: expect.stringContaining('Auto-merge') } });
+});
+
+it('surfaces an unsupported-forge blocker when a merge-queue repo lacks both enqueuePR and enableAutoMerge', async () => {
+  const f = fixture({}, 'https://github.com/o/r', { merge: true });
+  f.state({ requiresMergeQueue: true });
+  await f.coordinator().tick();
+  expect(f.merge).not.toHaveBeenCalled();
+  expect(f.store().getRun(f.id)).toMatchObject({ archived: false, completionAction: { phase: 'blocked', message: expect.stringContaining('merge-queue') } });
 });
