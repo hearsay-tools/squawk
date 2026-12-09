@@ -32,6 +32,7 @@ import {
   FEEDBACK_COALESCE_QUIET_MS,
   isQueueMergedEvent,
   STANDING_POLL_FAST_MS,
+  STANDING_WATCH_MAX_LIFETIME_MS,
   STANDING_WATCH_MAX_WAKES,
   standingWatchNextPollMs,
   summarizeChecks,
@@ -55,6 +56,7 @@ import {
 
 const CI_DISCOVERY_MS = 60_000;
 const CI_RETRY_MS = [1_000, 5_000, 15_000] as const;
+const IDLE_PROGRESS_HEARTBEAT_MS = 15 * 60_000;
 
 export interface StandingWatchProgressUpdate {
   headSha?: string;
@@ -116,10 +118,11 @@ function pickFailureTrigger(
   outcome: CiWaitResult['outcome'],
   fp: string,
   diagnostic: string | undefined,
-  flags: { wantsFailed: boolean; wantsSettled: boolean; alreadySettled: boolean; prevFailedFp?: string | undefined },
+  flags: CheckFlags,
 ): FiredCheck | undefined {
   if (flags.wantsFailed && fp !== flags.prevFailedFp) {
-    return { trigger: 'check_failed', outcome, ...(diagnostic ? { diagnostic } : {}), failedFp: fp };
+    // Also record `settledOutcome` so `checks_settled` does not emit a duplicate failure wake on the next poll.
+    return { trigger: 'check_failed', outcome, ...(diagnostic ? { diagnostic } : {}), failedFp: fp, settledOutcome: outcome };
   }
   if (flags.wantsSettled && !flags.alreadySettled) {
     return { trigger: 'checks_settled', outcome, ...(diagnostic ? { diagnostic } : {}), settledOutcome: outcome };
@@ -154,7 +157,7 @@ function evaluateSettledRows(
   required: RequiredChecks,
   discoveryDeadlineMs: number,
   nowMs: number,
-  flags: { wantsFailed: boolean; wantsSettled: boolean; alreadySettled: boolean; prevFailedFp?: string | undefined },
+  flags: CheckFlags,
 ): { pending: boolean; fired?: FiredCheck } {
   if (!rows.length) {
     if (required.holds() || nowMs < discoveryDeadlineMs) return { pending: true };
@@ -167,9 +170,10 @@ function evaluateSettledRows(
   if (required.holds() && (outcome === 'passed' || outcome === 'skipped')) return { pending: true };
   if (outcome === 'cancelled' && flags.wantsFailed) {
     const fp = failedChecksFingerprint(deciding(scoped).filter(c => c.bucket === 'cancel').map(c => c.name));
-    if (fp !== flags.prevFailedFp) return { pending: false, fired: { trigger: 'check_failed', outcome: 'cancelled', failedFp: fp } };
+    if (fp !== flags.prevFailedFp) return { pending: false, fired: { trigger: 'check_failed', outcome: 'cancelled', failedFp: fp, settledOutcome: 'cancelled' } };
   }
-  if (flags.wantsSettled && !flags.alreadySettled) {
+  const recoveredToGreen = (outcome === 'passed' || outcome === 'skipped') && flags.prevSettledOutcome !== outcome;
+  if (flags.wantsSettled && (!flags.alreadySettled || recoveredToGreen)) {
     return { pending: false, fired: { trigger: 'checks_settled', outcome, settledOutcome: outcome } };
   }
   return { pending: false };
@@ -179,6 +183,7 @@ interface CheckFlags {
   wantsFailed: boolean;
   wantsSettled: boolean;
   alreadySettled: boolean;
+  prevSettledOutcome?: string | undefined;
   prevFailedFp?: string | undefined;
 }
 
@@ -188,6 +193,7 @@ function buildCheckFlags(wakeOn: readonly PrWatchTrigger[], inMergeQueue: boolea
     wantsFailed: wakeOn.includes('check_failed') && !inMergeQueue,
     wantsSettled: wakeOn.includes('checks_settled'),
     alreadySettled: sameHead && cursor.checksSettledOutcome !== undefined,
+    prevSettledOutcome: sameHead ? cursor.checksSettledOutcome : undefined,
     prevFailedFp: sameHead ? cursor.failedChecksFingerprint : undefined,
   };
 }
@@ -258,6 +264,7 @@ async function evaluateChecksTick(input: {
 interface WatchState {
   headSha: string;
   headSeen: boolean;
+  needsFeedbackBaseline: boolean;
   entryDeadlineMs: number;
   discoveryDeadlineMs: number;
   cursor: PrWatchCursor | undefined;
@@ -272,6 +279,8 @@ interface WatchState {
   settleAttempt: number;
   lastQueryError: PrWaitError | undefined;
   lastSummary: PrWatchSummary | undefined;
+  lastPersistedKey: string | undefined;
+  lastPersistedAtMs: number;
   queued: QueuedCheckClock;
   required: RequiredChecks;
 }
@@ -286,6 +295,7 @@ interface WatchCtx {
   checksMode: 'required' | 'all';
   wakeCount: number;
   registeredAtMs: number;
+  watchStartedAtMs: number;
   watchExpiresMs: number;
   wantsFeedback: boolean;
   wantsMergeBlocked: boolean;
@@ -360,8 +370,18 @@ async function readLifecycleOrFeedback(ctx: WatchCtx, identity: CiPrIdentity): P
     const obs = await port.readFeedback(identity, ctx.signal, ctx.state.lastFingerprint ? { previous: ctx.state.lastFingerprint } : undefined);
     ctx.signal.throwIfAborted();
     ctx.state.lastFingerprint = obs.fingerprint;
-    const feedbackDiff = diffFeedbackAgainstCursor(ctx.state.cursor, obs.fingerprint, obs.delta);
-    return { lifecycle: obs.lifecycle, fingerprint: obs.fingerprint, feedbackDiff };
+    const rawDiff = diffFeedbackAgainstCursor(ctx.state.cursor, obs.fingerprint, obs.delta);
+    // Fresh watch registered without `seen`: seed baseline cursor from the first observation so existing PR history does not wake.
+    if (ctx.state.needsFeedbackBaseline) {
+      ctx.state.needsFeedbackBaseline = false;
+      ctx.state.cursor = { ...rawDiff.advancedCursor, baseRefName: obs.lifecycle.baseRefName };
+      return {
+        lifecycle: obs.lifecycle,
+        fingerprint: obs.fingerprint,
+        feedbackDiff: { hasUnseen: false, newFeedback: { reviews: [], reviewThreads: [], comments: [] }, answeredThreads: rawDiff.answeredThreads, advancedCursor: ctx.state.cursor },
+      };
+    }
+    return { lifecycle: obs.lifecycle, fingerprint: obs.fingerprint, feedbackDiff: rawDiff };
   }
   if (port.readLifecycle) {
     const lifecycle = await port.readLifecycle(identity, ctx.signal);
@@ -512,13 +532,17 @@ function evaluateMergeBlockedStep(
   const { state } = ctx;
   const blockedEval = evaluateMergeBlocked({
     lifecycle, headSha: state.headSha, unresolvedThreads: counts.unresolvedThreads, outdatedThreads: counts.outdatedThreads,
-    previousFingerprint: state.blockerFingerprint, blockerFirstSeenAt: state.blockerFirstSeenAt, nowMs: tickNow,
+    previousFingerprint: state.blockerFingerprint, blockerFirstSeenAt: state.blockerFirstSeenAt,
+    watchStartedAtMs: ctx.watchStartedAtMs, nowMs: tickNow,
   });
   state.blockerFirstSeenAt = blockedEval.nextBlockerFirstSeenAt;
   if (blockedEval.clearedFingerprint) state.blockerFingerprint = undefined;
   if (!blockedEval.fired) return { debouncingBlocked: blockedEval.debouncing };
   state.blockerFingerprint = blockedEval.fired.fingerprint;
-  const nextCursor = feedbackDiff?.hasUnseen ? { ...feedbackDiff.advancedCursor, baseRefName: lifecycle.baseRefName } : state.cursor;
+  const baseCursor = feedbackDiff?.hasUnseen ? feedbackDiff.advancedCursor : state.cursor;
+  const nextCursor: PrWatchCursor | undefined = blockedEval.fired.mergeBlock.reason === 'conflict'
+    ? { ...(baseCursor ?? { reviews: [], threads: [], commentIds: [] }), baseRefName: lifecycle.baseRefName, conflictHeadSha: state.headSha }
+    : (feedbackDiff?.hasUnseen ? { ...feedbackDiff.advancedCursor, baseRefName: lifecycle.baseRefName } : state.cursor);
   return {
     debouncingBlocked: false,
     outcome: finalizeTrigger(ctx, 'merge_blocked', 'blocked', rows, summary, nextCursor, {
@@ -624,8 +648,19 @@ async function runChecksStep(ctx: WatchCtx, identity: CiPrIdentity, lifecycle: F
   return checksEval;
 }
 
-function persistIdleProgress(ctx: WatchCtx, observedAt: string, summary: PrWatchSummary): void {
+function persistIdleProgress(ctx: WatchCtx, tickNow: number, observedAt: string, summary: PrWatchSummary): void {
   const { state } = ctx;
+  const { observedAt: _ignoredTime, ...stableSummary } = summary;
+  const key = JSON.stringify({
+    headSha: state.headSha,
+    cursor: state.cursor,
+    blockerFingerprint: state.blockerFingerprint,
+    blockerFirstSeenAt: state.blockerFirstSeenAt,
+    summary: stableSummary,
+  });
+  if (key === state.lastPersistedKey && tickNow - state.lastPersistedAtMs < IDLE_PROGRESS_HEARTBEAT_MS) return;
+  state.lastPersistedKey = key;
+  state.lastPersistedAtMs = tickNow;
   ctx.options.onPersistProgress?.({
     ...(state.cursor ? { seenCursor: state.cursor } : {}),
     blockerFingerprint: state.blockerFingerprint ?? null,
@@ -665,7 +700,7 @@ async function runSingleTick(ctx: WatchCtx, tickNow: number, observedAt: string)
   const other = evaluateNonCheckTriggers(ctx, lifecycle, summary, checksEval, feedbackDiff, counts, tickNow);
   if (other.outcome) return { outcome: other.outcome };
 
-  persistIdleProgress(ctx, observedAt, summary);
+  persistIdleProgress(ctx, tickNow, observedAt, summary);
   const settlingQueueMerge = isQueueMergedEvent(lifecycle.mergeRequest);
   const nextMs = standingWatchNextPollMs({
     wakeOn: ctx.wakeOn, lifecycle, checksPending: checksEval?.pending ?? false, awaitingHead: headStep.awaitingHead,
@@ -681,11 +716,22 @@ async function sleepOrCancel(ms: number, signal: AbortSignal): Promise<boolean> 
   catch { return false; }
 }
 
+function hasCursorContent(cursor: PrWatchCursor | undefined): boolean {
+  if (!cursor) return false;
+  return cursor.digest !== undefined
+    || (cursor.acknowledgedIds?.length ?? 0) > 0
+    || cursor.reviews.length > 0
+    || cursor.threads.length > 0
+    || cursor.commentIds.length > 0;
+}
+
 function initContext(options: StandingWatchOptions): WatchCtx {
   const { wait, callerSignal, lifetimeSignal } = options;
   const now = options.now ?? (() => Date.now());
   const wakeOn = wait.wakeOn ?? [];
+  const registeredAtMs = Date.parse(wait.registeredAt);
   const watchExpiresMs = wait.watchExpiresAt ? Date.parse(wait.watchExpiresAt) : Date.parse(wait.deadline);
+  const watchStartedAtMs = wait.watchExpiresAt ? watchExpiresMs - STANDING_WATCH_MAX_LIFETIME_MS : registeredAtMs;
   return {
     options,
     signal: AbortSignal.any([callerSignal, lifetimeSignal]),
@@ -695,7 +741,8 @@ function initContext(options: StandingWatchOptions): WatchCtx {
     wakeOn,
     checksMode: wait.checks ?? 'required',
     wakeCount: wait.watchWakeCount ?? 0,
-    registeredAtMs: Date.parse(wait.registeredAt),
+    registeredAtMs,
+    watchStartedAtMs,
     watchExpiresMs,
     wantsFeedback: wakeOn.includes('feedback'),
     wantsMergeBlocked: wakeOn.includes('merge_blocked'),
@@ -705,6 +752,7 @@ function initContext(options: StandingWatchOptions): WatchCtx {
     state: {
       headSha: wait.headSha.toLowerCase(),
       headSeen: !wait.callerHead,
+      needsFeedbackBaseline: !hasCursorContent(wait.seenCursor),
       entryDeadlineMs: Date.parse(wait.deadline),
       discoveryDeadlineMs: Math.min(watchExpiresMs, now() + CI_DISCOVERY_MS),
       cursor: wait.seenCursor ? { ...wait.seenCursor } : undefined,
@@ -719,6 +767,8 @@ function initContext(options: StandingWatchOptions): WatchCtx {
       settleAttempt: 0,
       lastQueryError: undefined,
       lastSummary: wait.lastObservationSummary,
+      lastPersistedKey: undefined,
+      lastPersistedAtMs: 0,
       queued: new QueuedCheckClock(),
       required: new RequiredChecks(),
     },

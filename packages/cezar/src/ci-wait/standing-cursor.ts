@@ -266,9 +266,10 @@ function threadDiffers(
   prev: PrWatchCursor['threads'][number] | undefined,
 ): boolean {
   if (!prev) return true;
+  // Pure `isOutdated` flips (e.g. after the agent pushes a fix) or thread resolutions are not unseen feedback.
+  const reopened = prev.isResolved && !curr.isResolved;
   return (
-    curr.isResolved !== prev.isResolved ||
-    curr.isOutdated !== prev.isOutdated ||
+    reopened ||
     curr.commentCount !== prev.commentCount ||
     curr.latestCommentId !== prev.latestCommentId
   );

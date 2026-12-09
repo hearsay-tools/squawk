@@ -60,6 +60,17 @@ const waitRequestInputSchema = z.union([builtInSquawkWaitRequestSchema, pluginWa
 /** Dispatch before validation so a malformed built-in retains its original Zod issues. */
 export const squawkWaitRequestSchema = z.custom<z.input<typeof waitRequestInputSchema>>().transform((request, ctx) => {
   const kind = request && typeof request === 'object' && 'kind' in request ? request.kind : undefined;
+  if (kind === 'pr' && request && typeof request === 'object') {
+    const raw = request as Record<string, unknown>;
+    if (raw.watch !== undefined && (raw.until !== undefined || raw.wake_on_conflict !== undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['watch'],
+        message: 'watch cannot be combined with until or wake_on_conflict; configure standing triggers inside watch.wake_on',
+      });
+      return z.NEVER;
+    }
+  }
   const schema = typeof kind === 'string' && builtInRequestKinds.has(kind) ? builtInSquawkWaitRequestSchema : pluginWaitRequestSchema;
   const parsed = schema.safeParse(request);
   if (!parsed.success) {

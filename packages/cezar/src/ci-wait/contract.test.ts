@@ -22,6 +22,14 @@ describe('CI wait contract', () => {
       kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12',
       watch: { wake_on: ['feedback', 'feedback'] },
     }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({
+      kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12',
+      until: 'merge', watch: { wake_on: ['feedback'] },
+    }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({
+      kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12',
+      wake_on_conflict: false, watch: { wake_on: ['feedback'] },
+    }).success).toBe(false);
     const blocked = { outcome: 'blocked', headSha: 'a'.repeat(40), observedAt: new Date().toISOString(), checks: [], totalChecks: 0, truncated: false,
       mergeBlock: { reason: 'no_pending_merge', isInMergeQueue: false, autoMergeEnabled: false,
         event: { kind: 'queue_removal', createdAt: '2026-11-04T06:33:39Z', reason: 'failed_checks' } } };

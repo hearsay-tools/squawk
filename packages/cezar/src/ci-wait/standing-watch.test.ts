@@ -19,6 +19,7 @@ import {
   standingChargesWake,
 } from './standing-triggers.ts';
 import { CiWatcherSupervisor } from './supervisor.ts';
+import { buildBoundedCiWaitResult, CI_RESULT_LIMIT } from './watch-helpers.ts';
 
 // Vitest does not virtualize node:timers/promises; keep AbortSignal semantics on the fake clock.
 vi.mock('node:timers/promises', () => ({
@@ -189,9 +190,13 @@ describe('Standing PR Watch cursor, seen ack, and answered-thread check (D7)', (
     expect(diff1.newFeedback.reviewThreads[0]).toMatchObject({ id: 'T1', latestCommentId: 'C1', latestCommentAuthor: 'alice' });
     const cursor1 = encodeWatchCursor(diff1.advancedCursor);
 
-    // Comment edit keeps identical node ID and count -> zero wake.
+    // Comment edit or pure isOutdated flip (after own push) keeps no unseen feedback -> zero wake.
     const editDiff = diffFeedbackAgainstCursor(diff1.advancedCursor, fp1.fingerprint);
     expect(editDiff.hasUnseen).toBe(false);
+    const outdatedFp = makeFeedback(makeLifecycle(), {
+      reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: true, commentCount: 1, latestCommentId: 'C1' }],
+    });
+    expect(diffFeedbackAgainstCursor(diff1.advancedCursor, outdatedFp.fingerprint).hasUnseen).toBe(false);
 
     // Delete+add preserves commentCount=1 but changes latestCommentId -> wakes.
     const replaceFp = makeFeedback(makeLifecycle(), {
@@ -221,10 +226,10 @@ describe('Standing PR Watch cursor, seen ack, and answered-thread check (D7)', (
 });
 
 describe('Standing PR Watch triggers, coalescing, head adoption, and safety bounds (SC3, D5–D7)', () => {
-  it('coalesces a multi-comment feedback burst across 60–120 s into one wake', async () => {
+  it('seeds baseline without waking on pre-existing history and coalesces new feedback bursts across 60–120 s', async () => {
     vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
     const fake = makeFakePort();
-    let comments = ['C1'];
+    let comments = ['C_old'];
     fake.setFeedback(() => makeFeedback(makeLifecycle(), { commentIds: [...comments] }, {
       reviews: [], reviewThreads: [], comments: comments.map(id => ({ id, author: 'reviewer' })),
     }));
@@ -233,10 +238,14 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     const promise = supervisor.watchStanding(makeStandingWait(['feedback']), signal());
     void promise.then(() => { settled = true; });
 
+    // Initial poll seeds C_old as baseline without waking; idle poll waits 180 s.
     await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toBe(false); // held during quiet window
-    // Second comment arrives at t=30s -> resets 60s quiet timer (now due at t=90s, under 120s cap).
-    comments = ['C1', 'C2'];
+    expect(settled).toBe(false);
+    comments = ['C_old', 'C1'];
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS);
+    expect(settled).toBe(false); // held during 60 s quiet window
+    // Second comment arrives 30 s later -> resets 60 s quiet timer (due at +90 s, under 120 s cap).
+    comments = ['C_old', 'C1', 'C2'];
     await vi.advanceTimersByTimeAsync(30_000);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(59_000);
@@ -429,5 +438,109 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(expOut.result.outcome).toBe('deadline');
     expect(expOut.result.diagnostic).toContain('7-day lifetime limit');
     expect(expOut.nextState.terminal).toBe(true);
+  });
+
+  it('prevents upsert-while-armed abort reuse, duplicate conflict/check wakes, stale pre-watch events, idle churn, and oversized snapshots', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    // B1: upsert-while-armed on the same wait.id aborts the old signal and starts a fresh watcher instead of reusing the aborted promise.
+    const fakeUpsert = makeFakePort();
+    let merged = false;
+    let progressCalls = 0;
+    fakeUpsert.setFeedback(() => makeFeedback(makeLifecycle({ state: merged ? 'MERGED' : 'OPEN' })));
+    fakeUpsert.setChecks(() => [{ name: 'ci', state: 'SUCCESS', bucket: 'pass', link: '', required: true }]);
+    const supUpsert = track(new CiWatcherSupervisor({ port: fakeUpsert.port }));
+    const baseWait = makeStandingWait(['checks_settled', 'merge_blocked'], {
+      seenCursor: { reviews: [], threads: [], commentIds: [], checksHeadSha: HEAD_1, checksSettledOutcome: 'passed' },
+    });
+    const ctrl1 = new AbortController();
+    const p1 = supUpsert.watchStanding(baseWait, ctrl1.signal, { onPersistProgress: () => { progressCalls++; } });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(progressCalls).toBe(1);
+    // E1+E2: idle PR with checks_settled/merge_blocked polls at 180 s (not 30 s) and skips unchanged progress writes.
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    expect(fakeUpsert.feedbackReads).toBe(1);
+    expect(progressCalls).toBe(1);
+    // Synchronously abort signal 1 and re-arm the exact same wait.id with signal 2 (as WaitEngine.refresh does).
+    ctrl1.abort();
+    const p2 = supUpsert.watchStanding({ ...baseWait, wakeOn: ['merge_blocked'] }, signal());
+    expect(p2).not.toBe(p1);
+    expect((await p1).result.outcome).toBe('cancelled');
+    merged = true;
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS);
+    expect((await p2).result.outcome).toBe('merged');
+
+    // B2 + B4: conflict+merge_blocked and check_failed+checks_settled do not double-wake on the next poll.
+    const fakeDup = makeFakePort();
+    fakeDup.setFeedback(() => makeFeedback(makeLifecycle({ mergeable: 'CONFLICTING' })));
+    const supDup = track(new CiWatcherSupervisor({ port: fakeDup.port }));
+    const wConflict = makeStandingWait(['merge_blocked', 'conflict']);
+    const firstConflict = await supDup.watchStanding(wConflict, signal());
+    expect(firstConflict.result.watchTrigger).toBe('merge_blocked');
+    expect(firstConflict.nextState.seenCursor?.conflictHeadSha).toBe(HEAD_1);
+    const succConflict = buildStandingSuccessor(wConflict, firstConflict.result, firstConflict.nextState, BASE_TIME)!;
+    let secondFired = false;
+    const pConflict2 = supDup.watchStanding(succConflict, signal());
+    void pConflict2.then(() => { secondFired = true; });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(secondFired).toBe(false);
+
+    const fakeCheck = makeFakePort();
+    fakeCheck.setLifecycle(() => makeLifecycle());
+    fakeCheck.setChecks(() => [{ name: 'ci', state: 'FAILURE', bucket: 'fail', link: '', required: true }]);
+    const supCheck = track(new CiWatcherSupervisor({ port: fakeCheck.port }));
+    const wCheck = makeStandingWait(['check_failed', 'checks_settled']);
+    const fail1 = await supCheck.watchStanding(wCheck, signal());
+    expect(fail1.result.watchTrigger).toBe('check_failed');
+    expect(fail1.nextState.seenCursor?.checksSettledOutcome).toBe('failed');
+    const succCheck = buildStandingSuccessor(wCheck, fail1.result, fail1.nextState, BASE_TIME)!;
+    let secondCheck = false;
+    const pCheck2 = supCheck.watchStanding(succCheck, signal());
+    void pCheck2.then(() => { secondCheck = true; });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(secondCheck).toBe(false);
+
+    // B6 + B7: historical queue_removal predating watch start is ignored; BLOCKED resets first-seen after firing.
+    const fakeOld = makeFakePort();
+    let threads = 1;
+    fakeOld.setFeedback(() => makeFeedback(makeLifecycle({
+      mergeStateStatus: 'BLOCKED',
+      mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false, event: { kind: 'queue_removal', createdAt: new Date(BASE_TIME - 60_000).toISOString(), reason: 'old' } },
+    }), { reviewThreads: Array.from({ length: threads }, (_, i) => ({ id: `T${i}`, isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: `C${i}` })) }));
+    const supOld = track(new CiWatcherSupervisor({ port: fakeOld.port }));
+    const wOld = makeStandingWait(['merge_blocked']);
+    let blockedFired = false;
+    const pOld = supOld.watchStanding(wOld, signal());
+    void pOld.then(() => { blockedFired = true; });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(blockedFired).toBe(false); // stale queue_removal ignored; BLOCKED read 1 debouncing
+    await vi.advanceTimersByTimeAsync(BLOCKED_DEBOUNCE_MS);
+    const outOld = await pOld;
+    expect(outOld.result.mergeBlock?.reason).toBe('merge_state_blocked');
+    expect(outOld.nextState.blockerFirstSeenAt).toBeUndefined(); // B7 reset!
+    threads = 2;
+    const succOld = buildStandingSuccessor(wOld, outOld.result, outOld.nextState, BASE_TIME + BLOCKED_DEBOUNCE_MS)!;
+    let rebounced = false;
+    const pOld2 = supOld.watchStanding(succOld, signal());
+    void pOld2.then(() => { rebounced = true; });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(rebounced).toBe(false); // requires fresh 2-read >= 30 s debounce
+
+    // D2: oversized watchSnapshot.newFeedback is trimmed to stay within CI_RESULT_LIMIT.
+    const bigSnapshot = {
+      state: 'OPEN' as const, isDraft: false, headSha: HEAD_1, baseRefName: 'main', reviewDecision: 'NONE' as const,
+      unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: false, autoMergeEnabled: false,
+      observedAt: new Date(BASE_TIME).toISOString(), watchId: crypto.randomUUID(), wakeCount: 1, trigger: 'feedback' as const,
+      newFeedback: {
+        reviews: [],
+        reviewThreads: Array.from({ length: 100 }, (_, i) => ({ id: `PRRT_${'x'.repeat(220)}_${i}`, isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: `PRRC_${'y'.repeat(220)}_${i}` })),
+        comments: [],
+      },
+    };
+    const bounded = buildBoundedCiWaitResult(HEAD_1, 'feedback', [], new Date(BASE_TIME).toISOString(), { watchSnapshot: bigSnapshot });
+    expect(Buffer.byteLength(JSON.stringify(bounded))).toBeLessThanOrEqual(CI_RESULT_LIMIT);
+    expect(bounded.truncated).toBe(true);
+
+    for (const c of controllers.splice(0)) c.abort();
+    await Promise.all([pConflict2, pCheck2, pOld2]);
   });
 });

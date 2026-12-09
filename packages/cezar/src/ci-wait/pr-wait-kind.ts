@@ -206,7 +206,11 @@ function armStandingPrWatch(context: WaitWatchContext, wait: PrWaitEntry): void 
     if (context.disposed() || context.signal.aborted) return;
     const current = context.store.getRun(context.runId)?.waits?.find(w => w.id === wait.id) as PrWaitEntry | undefined;
     if (!current || current.phase !== 'open') return;
-    context.refresh(current, applyProgressUpdate(current, update), { restart: false });
+    try {
+      context.refresh(current, applyProgressUpdate(current, update), { restart: false });
+    } catch {
+      // Progress snapshot persistence is best-effort; transient DB or ownership errors must not terminate the watch.
+    }
   };
   if (!supervisor.watchStanding) {
     settle({

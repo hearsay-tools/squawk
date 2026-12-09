@@ -111,6 +111,32 @@ export interface BlockerEvaluation {
   debouncing: boolean;
 }
 
+function evaluateMergeEventBlocker(
+  req: ForgeMergeRequest,
+  previousFingerprint: string | undefined,
+  watchStartedAtMs: number | undefined,
+): BlockerEvaluation | undefined {
+  if (req.isInMergeQueue || req.autoMergeEnabled || !req.event) return undefined;
+  const eventMs = Date.parse(req.event.createdAt);
+  if (watchStartedAtMs !== undefined && Number.isFinite(eventMs) && eventMs < watchStartedAtMs) return undefined;
+  const fingerprint = `event:${req.event.kind}:${req.event.createdAt}:${req.event.reason ?? ''}:${req.event.reasonCode ?? ''}`;
+  if (fingerprint === previousFingerprint) {
+    return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
+  }
+  return {
+    fired: {
+      fingerprint,
+      mergeBlock: { ...req, reason: 'no_pending_merge' },
+      diagnostic: req.event.kind === 'queue_removal'
+        ? 'The pull request was removed from the merge queue without merging. Inspect the PR before taking action.'
+        : 'Auto-merge was disabled on the pull request. Inspect the PR before taking action.',
+    },
+    nextBlockerFirstSeenAt: undefined,
+    clearedFingerprint: false,
+    debouncing: false,
+  };
+}
+
 /**
  * Evaluate `merge_blocked` trigger (spec §2, Decision D5):
  * - Immediate on: conflict, converted_to_draft, non-merge `RemovedFromMergeQueueEvent`, `AutoMergeDisabledEvent`.
@@ -124,91 +150,53 @@ export function evaluateMergeBlocked(input: {
   outdatedThreads: number;
   previousFingerprint?: string | undefined;
   blockerFirstSeenAt?: string | undefined;
+  watchStartedAtMs?: number | undefined;
   nowMs: number;
 }): BlockerEvaluation {
-  const { lifecycle, headSha, unresolvedThreads, outdatedThreads, previousFingerprint, blockerFirstSeenAt, nowMs } = input;
+  const { lifecycle, headSha, unresolvedThreads, outdatedThreads, previousFingerprint, blockerFirstSeenAt, watchStartedAtMs, nowMs } = input;
   const req = lifecycle.mergeRequest;
-  const settlingMerged = isQueueMergedEvent(req);
-  if (settlingMerged) {
+  if (isQueueMergedEvent(req)) {
     return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
   }
 
   // 1. Conflict blocks merge immediately.
   if (lifecycle.mergeable === 'CONFLICTING') {
     const fingerprint = `conflict:${headSha}`;
-    if (fingerprint === previousFingerprint) {
-      return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
-    }
+    if (fingerprint === previousFingerprint) return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
     return {
-      fired: {
-        fingerprint,
-        mergeBlock: { ...req, reason: 'conflict' },
-        diagnostic: 'The pull request conflicts with its base and cannot merge until resolved.',
-      },
-      nextBlockerFirstSeenAt: undefined,
-      clearedFingerprint: false,
-      debouncing: false,
+      fired: { fingerprint, mergeBlock: { ...req, reason: 'conflict' }, diagnostic: 'The pull request conflicts with its base and cannot merge until resolved.' },
+      nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false,
     };
   }
 
   // 2. Draft PR blocks merge immediately.
   if (lifecycle.isDraft) {
     const fingerprint = `draft:${headSha}`;
-    if (fingerprint === previousFingerprint) {
-      return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
-    }
+    if (fingerprint === previousFingerprint) return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
     return {
-      fired: {
-        fingerprint,
-        mergeBlock: { ...req, reason: 'draft' },
-        diagnostic: 'The pull request is a draft and cannot merge while draft.',
-      },
-      nextBlockerFirstSeenAt: undefined,
-      clearedFingerprint: false,
-      debouncing: false,
+      fired: { fingerprint, mergeBlock: { ...req, reason: 'draft' }, diagnostic: 'The pull request is a draft and cannot merge while draft.' },
+      nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false,
     };
   }
 
   // 3. Explicit non-merge queue removal or auto-merge disabled event (when neither queued nor armed).
-  if (!req.isInMergeQueue && !req.autoMergeEnabled && req.event) {
-    const fingerprint = `event:${req.event.kind}:${req.event.createdAt}:${req.event.reason ?? ''}:${req.event.reasonCode ?? ''}`;
-    if (fingerprint === previousFingerprint) {
-      return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
-    }
-    return {
-      fired: {
-        fingerprint,
-        mergeBlock: { ...req, reason: 'no_pending_merge' },
-        diagnostic: req.event.kind === 'queue_removal'
-          ? 'The pull request was removed from the merge queue without merging. Inspect the PR before taking action.'
-          : 'Auto-merge was disabled on the pull request. Inspect the PR before taking action.',
-      },
-      nextBlockerFirstSeenAt: undefined,
-      clearedFingerprint: false,
-      debouncing: false,
-    };
-  }
+  const eventEval = evaluateMergeEventBlocker(req, previousFingerprint, watchStartedAtMs);
+  if (eventEval) return eventEval;
 
   // 4. Persistent mergeStateStatus === BLOCKED across 2 consecutive reads >= 30 s apart (D5).
   if (lifecycle.mergeStateStatus === 'BLOCKED') {
     const fingerprint = `blocked:${headSha}:${lifecycle.reviewDecision}:${unresolvedThreads}:${outdatedThreads}:${req.isInMergeQueue ? 1 : 0}:${req.autoMergeEnabled ? 1 : 0}`;
-    if (fingerprint === previousFingerprint) {
-      return { nextBlockerFirstSeenAt: blockerFirstSeenAt, clearedFingerprint: false, debouncing: false };
-    }
+    if (fingerprint === previousFingerprint) return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
     const firstMs = blockerFirstSeenAt ? Date.parse(blockerFirstSeenAt) : Number.NaN;
-    if (!Number.isFinite(firstMs)) {
-      return { nextBlockerFirstSeenAt: new Date(nowMs).toISOString(), clearedFingerprint: false, debouncing: true };
-    }
-    if (nowMs - firstMs < BLOCKED_DEBOUNCE_MS) {
-      return { nextBlockerFirstSeenAt: blockerFirstSeenAt, clearedFingerprint: false, debouncing: true };
-    }
+    if (!Number.isFinite(firstMs)) return { nextBlockerFirstSeenAt: new Date(nowMs).toISOString(), clearedFingerprint: false, debouncing: true };
+    if (nowMs - firstMs < BLOCKED_DEBOUNCE_MS) return { nextBlockerFirstSeenAt: blockerFirstSeenAt, clearedFingerprint: false, debouncing: true };
     return {
       fired: {
         fingerprint,
         mergeBlock: { ...req, reason: 'merge_state_blocked' },
         diagnostic: `Pull request merge state remained BLOCKED across consecutive reads (reviewDecision=${lifecycle.reviewDecision}, unresolvedThreads=${unresolvedThreads}, outdatedThreads=${outdatedThreads}).`,
       },
-      nextBlockerFirstSeenAt: blockerFirstSeenAt,
+      nextBlockerFirstSeenAt: undefined,
       clearedFingerprint: false,
       debouncing: false,
     };
@@ -299,8 +287,8 @@ export function standingWatchNextPollMs(input: {
   ) {
     delayMs = STANDING_POLL_FAST_MS;
   } else {
-    const fastTriggers = input.wakeOn.some(t => t === 'checks_settled' || t === 'check_failed' || t === 'merge_blocked');
-    delayMs = fastTriggers ? STANDING_POLL_FAST_MS : STANDING_POLL_FEEDBACK_MS;
+    // Idle PR (no pending checks, not in merge queue, auto-merge not enabled): slow cadence (spec §3: 2–5 min).
+    delayMs = STANDING_POLL_FEEDBACK_MS;
   }
   if (input.pausedUntilMs !== undefined && input.pausedUntilMs > input.nowMs) {
     delayMs = Math.max(delayMs, input.pausedUntilMs - input.nowMs);

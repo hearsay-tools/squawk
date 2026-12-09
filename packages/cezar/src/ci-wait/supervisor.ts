@@ -116,10 +116,10 @@ export class CiWatcherSupervisor {
   private readonly lifetime = new AbortController();
   private readonly slots = new RequestPermits(CI_WATCHER_LIMIT);
   private readonly portFor: (url: string) => PrWaitPort;
-  private readonly current = new Map<string, Promise<CiWaitResult>>();
+  private readonly current = new Map<string, { signal: AbortSignal; promise: Promise<CiWaitResult> }>();
   /** Active Standing PR Watch chains keyed by `watchId` -> current `wait.id` (process-wide cap = 16). */
   private readonly standingWatches = new Map<string, string>();
-  private readonly standingCurrent = new Map<string, Promise<StandingWatchOutcome>>();
+  private readonly standingCurrent = new Map<string, { signal: AbortSignal; promise: Promise<StandingWatchOutcome> }>();
   /** The check progress of each watched wait, for the activity view. It never decides an outcome. */
   private readonly progress: CiProgressRegistry;
   private readonly pausedUntil: (() => number | undefined) | undefined;
@@ -195,7 +195,9 @@ export class CiWatcherSupervisor {
   /** Poll-only Standing PR Watch (never acquires a `CI_WATCHER_LIMIT = 4` permit or spawns `gh --watch`). */
   watchStanding(wait: PrWaitEntry, callerSignal: AbortSignal, hostContext: StandingWatchHostContext = {}): Promise<StandingWatchOutcome> {
     const existing = this.standingCurrent.get(wait.id);
-    if (existing) return existing;
+    // An upsert disarms the previous signal and synchronously re-arms the same wait.id with a fresh signal:
+    // never reuse a superseded or aborted promise (otherwise its `cancelled` result would end the refreshed watch).
+    if (existing && !existing.signal.aborted && existing.signal === callerSignal) return existing.promise;
     const watchId = wait.watchId!;
     const alreadyTracked = this.standingWatches.has(watchId);
     if (!alreadyTracked && this.standingWatches.size >= STANDING_WATCH_LIMIT) {
@@ -223,21 +225,25 @@ export class CiWatcherSupervisor {
       runBranch: hostContext.runBranch,
       ...(hostContext.onPersistProgress ? { onPersistProgress: hostContext.onPersistProgress } : {}),
     }).finally(() => {
-      this.standingCurrent.delete(wait.id);
-      this.progress.remove(wait.id);
-      if (this.standingWatches.get(watchId) === wait.id) this.standingWatches.delete(watchId);
+      if (this.standingCurrent.get(wait.id)?.promise === task) {
+        this.standingCurrent.delete(wait.id);
+        this.progress.remove(wait.id);
+        if (this.standingWatches.get(watchId) === wait.id) this.standingWatches.delete(watchId);
+      }
     });
-    this.standingCurrent.set(wait.id, task);
+    this.standingCurrent.set(wait.id, { signal: callerSignal, promise: task });
     return task;
   }
   watch(wait: CiWait, signal: AbortSignal): Promise<CiWaitResult> {
     const existing = this.current.get(wait.id);
-    if (existing) return existing;
+    if (existing && !existing.signal.aborted && existing.signal === signal) return existing.promise;
     const task = this.run(wait, signal).finally(() => {
-      this.current.delete(wait.id);
-      this.progress.remove(wait.id);
+      if (this.current.get(wait.id)?.promise === task) {
+        this.current.delete(wait.id);
+        this.progress.remove(wait.id);
+      }
     });
-    this.current.set(wait.id, task);
+    this.current.set(wait.id, { signal, promise: task });
     return task;
   }
   close(): void { this.lifetime.abort(); }

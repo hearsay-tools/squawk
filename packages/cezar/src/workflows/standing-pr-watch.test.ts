@@ -35,14 +35,26 @@ interface StandingScript {
 function installStandingSupervisor(): StandingScript {
   const watched: PrWaitEntry[] = [];
   const resolvers: Array<(outcome: StandingWatchOutcome) => void> = [];
+  const inFlight = new Map<string, { signal: AbortSignal; promise: Promise<StandingWatchOutcome> }>();
   externalResource.supervisor = {
     resolve: async () => identity,
     resolveStanding: async () => identity,
     canRegisterStandingWatch: () => true,
     watch: () => new Promise(() => undefined),
-    watchStanding: (wait: PrWaitEntry) => {
+    watchStanding: (wait: PrWaitEntry, signal: AbortSignal) => {
+      const existing = inFlight.get(wait.id);
+      if (existing && !existing.signal.aborted && existing.signal === signal) return existing.promise;
       watched.push(wait);
-      return new Promise<StandingWatchOutcome>(done => { resolvers.push(done); });
+      const promise = new Promise<StandingWatchOutcome>(done => {
+        const onAbort = () => done({
+          result: { outcome: 'cancelled', headSha: wait.headSha, observedAt: isoOffset(0), checks: [], totalChecks: 0, truncated: false },
+          nextState: { headSha: wait.headSha, lastObservedAt: isoOffset(0), terminal: true },
+        });
+        signal.addEventListener('abort', onAbort, { once: true });
+        resolvers.push(outcome => { signal.removeEventListener('abort', onAbort); done(outcome); });
+      }).finally(() => { if (inFlight.get(wait.id)?.promise === promise) inFlight.delete(wait.id); });
+      inFlight.set(wait.id, { signal, promise });
+      return promise;
     },
     close() {},
   };
@@ -122,18 +134,19 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(created.watchExpiresAt).toBeDefined();
     expect(hasPrWait(store.getRun(run.id)!)).toBe(false); // SC3: holdsConversationInput === false
 
-    // Upsert on the same PR updates in place via WaitEngine.refresh keeping id, watchId, and watchWakeCount.
+    // Upsert on the same PR while armed updates in place via WaitEngine.refresh without cancelling the chain (B1/G1).
     const token = encodeWatchCursor({ reviews: [], threads: [], commentIds: ['IC_1'] });
     const updated = await manager.registerWait(run.id, {
       kind: WAIT_KIND.pr, pr: pr.replace('acme/repo', 'ACME/REPO'),
       watch: { wake_on: ['feedback', 'merge_blocked'], checks: 'all', seen: `${token},IC_self` }, timeout_seconds: 3600,
     }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry;
+    await Promise.resolve();
     expect(updated.id).toBe(created.id);
     expect(updated.watchId).toBe(created.watchId);
     expect(updated.wakeOn).toEqual(['feedback', 'merge_blocked']);
     expect(updated.checks).toBe('all');
     expect(updated.seenCursor?.commentIds).toEqual(expect.arrayContaining(['IC_1', 'IC_self']));
-    expect(prEntries(run.id)).toHaveLength(1);
+    expect(prEntries(run.id)).toMatchObject([{ id: created.id, watchId: created.watchId, phase: WAIT_PHASE.open }]);
 
     // Withdraw the chain via squawk_cancel_wait.
     const cancelled = manager.cancelWait(run.id, created.id, gen);

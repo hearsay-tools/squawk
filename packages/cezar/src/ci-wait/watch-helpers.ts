@@ -67,6 +67,29 @@ export function workflowRunsOutcome(runs: ForgeWorkflowRuns): { outcome: 'startu
     : { outcome: 'failed', failure, diagnostic: `${workflow} concluded failure on this head.` };
 }
 
+function shrinkWatchSnapshot(value: CiWaitResult): void {
+  const snapshot = value.watchSnapshot;
+  if (!snapshot?.newFeedback) return;
+  const fb = {
+    ...snapshot.newFeedback,
+    reviews: [...snapshot.newFeedback.reviews],
+    reviewThreads: [...snapshot.newFeedback.reviewThreads],
+    comments: [...snapshot.newFeedback.comments],
+  };
+  value.watchSnapshot = { ...snapshot, newFeedback: fb };
+  while (Buffer.byteLength(JSON.stringify(value)) > CI_RESULT_LIMIT && (fb.reviewThreads.length || fb.comments.length || fb.reviews.length)) {
+    if (fb.reviewThreads.length) fb.reviewThreads.pop();
+    else if (fb.comments.length) fb.comments.pop();
+    else fb.reviews.pop();
+    value.truncated = true;
+  }
+  if (Buffer.byteLength(JSON.stringify(value)) > CI_RESULT_LIMIT) {
+    const { newFeedback: _dropped, ...slim } = value.watchSnapshot;
+    value.watchSnapshot = slim;
+    value.truncated = true;
+  }
+}
+
 /** Build and schema-validate a bounded `CiWaitResult` under `CI_RESULT_LIMIT`. */
 export function buildBoundedCiWaitResult(
   headSha: string,
@@ -91,5 +114,6 @@ export function buildBoundedCiWaitResult(
     checks.pop();
     value.truncated = true;
   }
+  if (Buffer.byteLength(JSON.stringify(value)) > CI_RESULT_LIMIT) shrinkWatchSnapshot(value);
   return ciWaitResultSchema.parse(value);
 }
