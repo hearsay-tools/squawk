@@ -2,7 +2,7 @@ import '../cli-boot.testkit.ts';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prepareHomeLifecycle, prepareOperatorHome } from './entry.ts';
 import { Home } from './home.ts';
@@ -25,6 +25,26 @@ function rolledBackHome() {
   rollbackLegacyMigration(f.target);
   return f;
 }
+
+// An older binary chose the default ~/.cezar as the source with only HSQ_HOME set, then rolled
+// back. This binary takes HSQ_HOME alone as its own source (hearsay-tools/squawk#5060), so only the
+// migration record still names the original source.
+describe('a rolled-back migration retried with only HSQ_HOME set', () => {
+  it('boot retries from the recorded source', () => {
+    const f = rolledBackHome();
+    const env = { HSQ_HOME: dirname(f.target.config) };
+    expect(prepareOperatorHome(f.target, 'serve', env)).toBe(f.target);
+    expect(readInstallMarker(f.target.config)).toMatchObject({ state: 'committed', migratedFrom: f.legacy.root });
+    expect(json(f.target.workspaceConfig).saved).toBe('original');
+  });
+
+  it('hsq migrate retries from the recorded source', async () => {
+    const f = rolledBackHome();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await runMigrationCommand([], { HSQ_HOME: dirname(f.target.config) }, f.target)).toBe(0);
+    expect(readInstallMarker(f.target.config)).toMatchObject({ state: 'committed', migratedFrom: f.legacy.root });
+  });
+});
 
 function targetSnapshot(home: Home) {
   return [home.config, home.state, home.data, home.cache, home.runtime].flatMap(root =>

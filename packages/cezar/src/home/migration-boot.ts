@@ -29,7 +29,7 @@ export function prepareMigrationHome(home: Home, env: NodeJS.ProcessEnv, {
   // The serve lifecycle prepares the selected home again. Never migrate a legacy fallback into itself.
   if (home.layout === 'legacy') return { kind: 'ready' };
   const marker = readInstallMarker(home.config);
-  legacy = recordedSource(legacy, marker);
+  legacy = recordedSource(home, legacy, marker);
   // Only a finished commit:false copy is a staged server group. A crashed or failed run leaves a
   // pending home without stagedAt, or a stale claim: restart it at step 4 (spec §4 step 3).
   if (isStagedHome(home, legacy, marker)) return { kind: 'staged' };
@@ -58,14 +58,17 @@ function legacySourceExists(home: Home, legacy: Home): boolean {
 
 /** The migration source for `home`: the one its install marker records, or the env's legacy home. */
 export function migrationSource(home: Home, env: NodeJS.ProcessEnv): Home {
-  return recordedSource(resolveHome({ purpose: 'cli', env, layout: 'legacy' }), readInstallMarker(home.config));
+  return recordedSource(home, resolveHome({ purpose: 'cli', env, layout: 'legacy' }), readInstallMarker(home.config));
 }
 
-/** A committed or pending home names its source. A later launch may name only HSQ_HOME, so the env
- *  no longer selects it; a pending migration resumes from the source it started with. */
-function recordedSource(legacy: Home, marker: InstallMarker | undefined): Home {
-  if (!marker?.state || !marker.migratedFrom || resolve(marker.migratedFrom) === resolve(legacy.root)) return legacy;
-  return resolveHome({ purpose: 'cli', env: { CEZ_HOME: marker.migratedFrom }, layout: 'legacy' });
+/** A committed, pending or rolled-back home names its source. A later launch may name only
+ *  HSQ_HOME, so the env no longer selects it; a pending or rolled-back migration continues from
+ *  the source it started with. A rollback keeps that source only in the migration record. */
+function recordedSource(home: Home, legacy: Home, marker: InstallMarker | undefined): Home {
+  const rolledBack = !marker && existsSync(join(home.config, 'install.json.failed'));
+  const source = marker?.state ? marker.migratedFrom : rolledBack ? readMigrationRecord(home)?.legacyRoot : undefined;
+  if (!source || resolve(source) === resolve(legacy.root)) return legacy;
+  return resolveHome({ purpose: 'cli', env: { CEZ_HOME: source }, layout: 'legacy' });
 }
 
 const UNWRITABLE = new Set(['EROFS', 'EACCES', 'EPERM']);
