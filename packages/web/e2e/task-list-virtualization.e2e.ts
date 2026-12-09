@@ -249,7 +249,10 @@ it.each([
     const after = waitForSettledSample(browser, `(() => {const row=document.querySelector('${route} [data-run-id="${before.id}"]');return row?row.getBoundingClientRect().top:null})()`) as number
     expect(Math.abs(after - before.top)).toBeLessThanOrEqual(2)
     expectEveryFrame(browser, before.top)
-  } finally { await large.stop() }
+  } finally {
+    // Folds persist per origin; a later fixture on a reused port would load with Working folded.
+    try { browser.evaluate(`localStorage.removeItem('cez-task-list-folds')`) } finally { await large.stop() }
+  }
 })
 
 it.each(['project', 'global'] as const)('keeps %s query scroll when the anchor survives or leaves the filtered list', (scope) => {
