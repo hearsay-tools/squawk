@@ -16,7 +16,7 @@ const ISSUE: GithubItem = {
 
 const TASK: GithubRowTask = {
   runId: 'run-7',
-  status: runStatusPresentation({ status: RUN_STATUS.running, archived: false, steps: [] }),
+  status: runStatusPresentation({ status: RUN_STATUS.running, archived: false }),
 }
 
 afterEach(cleanup)
