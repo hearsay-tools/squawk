@@ -133,13 +133,14 @@ export function isPushedRoute(pathname: string): boolean {
 /**
  * The list a pushed screen was opened from, as a flat path: where its Back goes when the app has
  * no history to step back through (a deep link, a reload). Null when `pathname` is not a pushed
- * screen.
+ * screen. `search` is the URL's query (`?filter=…`), which a GitHub list takes over.
  */
-export function pushedRouteList(pathname: string): string | null {
+export function pushedRouteList(pathname: string, search = ''): string | null {
   const flat = stripProjectPrefix(pathname)
   if (/^\/tasks\/[^/]+(?:\/|$)/.test(flat)) return '/'
   const item = /^\/github\/(issues|prs)\/\d+(?:\/|$)/.exec(flat)
-  if (item) return item[1] === 'prs' ? '/github/prs' : '/github'
+  // An item URL carries its list's filter and narrows as its own query, so the list keeps them.
+  if (item) return `${item[1] === 'prs' ? '/github/prs' : '/github'}${search}`
   return null
 }
 

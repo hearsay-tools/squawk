@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react'
 
 import type { GithubItem } from '@open-mercato/cezar-api-client'
-import { MobileRunBarPortal } from '@/components/mobile-run-bar'
+import { MobileRunBarPortal, useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
+
+/** The shell's top-bar slot on a phone, where the bar carries Back for the item page; null on a
+ *  desktop and outside the shell, where the page draws its own Back line. */
+export function useGithubItemBarSlot(): HTMLElement | null {
+  const slot = useMobileRunBarSlot()
+  const isDesktop = useIsDesktopViewport()
+  return slot !== null && !isDesktop ? slot : null
+}
 
 /**
  * A GitHub item's phone top bar, drawn into the shell's pushed-screen slot after its Back button:

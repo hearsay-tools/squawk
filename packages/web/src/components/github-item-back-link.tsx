@@ -43,7 +43,7 @@ export function GithubItemBackLink({ backLink, actions, sticky = false, title }:
       className={cn(
         'mb-3 flex flex-wrap items-center justify-between gap-2',
         // The line spans the pane, over its 24px inset, so nothing shows beside or above it.
-        sticky && 'md:sticky md:top-0 md:z-10 md:-mx-6 md:-mt-6 md:flex-nowrap md:rounded-t-lg md:border-b md:border-transparent md:bg-card md:px-6 md:py-2 md:data-[stuck]:border-border',
+        sticky && 'md:sticky md:top-0 md:z-10 md:-mx-[24px] md:-mt-[24px] md:flex-nowrap md:rounded-t-lg md:border-b md:border-transparent md:bg-card md:px-[24px] md:py-2 md:data-[stuck]:border-border',
       )}
     >
       {link}

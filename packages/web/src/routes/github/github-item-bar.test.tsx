@@ -70,6 +70,13 @@ describe('a GitHub item on a phone inside the shell', () => {
     expect(link.querySelector('[data-slot="status-dot"]')?.getAttribute('aria-hidden')).toBe('true')
   })
 
+  it('draws no Back line of its own while the item is not shown; the bar has Back', async () => {
+    stubFetch({})
+    renderAt('/github/issues/99999', phoneBar())
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-detail"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="gh-back"]')).toBeNull()
+  })
+
   it('keeps the bar when the PR Changes tab opens', async () => {
     stubFetch({})
     renderAt('/github/prs/137', phoneBar())
@@ -81,6 +88,13 @@ describe('a GitHub item on a phone inside the shell', () => {
 })
 
 describe('a GitHub item on a desktop', () => {
+  it('keeps its Back line while the item is not shown', async () => {
+    stubFetch({})
+    renderAt('/github/issues/99999')
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-detail"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="gh-detail"] [data-slot="gh-back"]')).not.toBeNull()
+  })
+
   it('names the item’s task, with its state, on the Back line', async () => {
     stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([RUN]) })
     renderAt('/github/issues/142')

@@ -207,4 +207,9 @@ describe('pushedRouteList', () => {
   ])('%s → %s', (pathname, list) => {
     expect(pushedRouteList(pathname)).toBe(list)
   })
+
+  it('keeps the filter of a GitHub item for its list, and gives a task none', () => {
+    expect(pushedRouteList('/github/prs/42', '?filter=review')).toBe('/github/prs?filter=review')
+    expect(pushedRouteList('/tasks/abc123', '?tab=x')).toBe('/')
+  })
 })

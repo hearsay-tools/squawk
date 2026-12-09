@@ -97,7 +97,7 @@ export function HandToAgent({
   /** Which backend runs it (#401) — route state, like the pickers above. */
   engine: EnginePick
   onEngineChange: (engine: EnginePick) => void
-  /** The run already queued from this item, if any — renders the "✓ queued" affordance. */
+  /** The run already queued from this item, if any — the row under the panel then offers its task. */
   queuedRunId: string | null
   onQueued: (url: string, runId: string) => void
   /** The list the page came from: after a run, "Back to the list" goes there. Absent (the task

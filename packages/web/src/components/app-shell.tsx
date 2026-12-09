@@ -951,11 +951,11 @@ function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: 
  */
 function useShellBack(): () => void {
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   return () => {
     const idx = (window.history.state as { idx?: unknown } | null)?.idx
     if (typeof idx === 'number' && idx > 0) navigate(-1)
-    else navigate(pushedRouteList(pathname) ?? '/')
+    else navigate(pushedRouteList(pathname, search) ?? '/')
   }
 }
 

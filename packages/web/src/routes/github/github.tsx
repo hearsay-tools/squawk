@@ -20,7 +20,6 @@ import { CenteredState } from '@/components/centered-state'
 import { GithubIcon } from '@/components/icons'
 import { GithubItemBackLink } from '@/components/github-item-back-link'
 import { GithubItemDetail } from '@/components/github-item-detail'
-import { useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TabLink } from '@/components/tab-link'
 import { Button } from '@/components/ui/button'
@@ -44,7 +43,7 @@ import {
 } from './github-sidebar-model'
 import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { GithubItemBar } from './github-item-bar'
+import { GithubItemBar, useGithubItemBarSlot } from './github-item-bar'
 import { HandToAgent } from './hand-to-agent'
 import { focusHandToAgentPrompt, HandoffHeaderAction } from './handoff-header-action'
 import { useHandToAgentState } from './use-hand-to-agent-state'
@@ -223,7 +222,7 @@ export function GithubRoute({
         route="github"
         density="full"
         headerSpacing="compact"
-        className="pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-4"
+        className="pb-4"
       >
         <GithubDetailPane
           view={view}
@@ -765,6 +764,7 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
   pageActions: ReactNode
 }) {
   const { exactWanted, exactItem } = exact
+  const barSlot = useGithubItemBarSlot()
   return (
     <section
       data-slot="gh-detail"
@@ -772,8 +772,9 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
       // page gutter is its only side inset.
       className="flex w-full min-w-0 flex-col md:rounded-lg md:border md:border-card-edge md:bg-card md:shadow-card"
     >
-      {/* Every state of the page keeps its way back; the item's own detail renders it itself. */}
-      {selected ? null : (
+      {/* Every state of the page keeps its way back: the phone top bar's, or this line. The item's
+          own detail renders it itself. */}
+      {selected || barSlot ? null : (
         <div className="pt-4 md:px-7 md:pt-5">
           <GithubItemBackLink backLink={{ to: listPath }} actions={pageActions} />
         </div>
@@ -826,9 +827,7 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent
   }, [focusHandoff, item.url])
   // On a phone inside the shell the top bar carries Back, the hand-off and Refresh, so the page
   // draws no Back line of its own, and its PR tabs replace one another in the history.
-  const mobileSlot = useMobileRunBarSlot()
-  const isDesktop = useIsDesktopViewport()
-  const barSlot = mobileSlot !== null && !isDesktop ? mobileSlot : null
+  const barSlot = useGithubItemBarSlot()
   const queuedRunId = queued.get(item.url) ?? null
   const task = rows.taskOf(item)
   return (

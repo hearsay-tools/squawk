@@ -13,7 +13,7 @@ import type { GithubRowTask } from './use-github-row-tasks'
  * task's state it reads `<state> · Open task` behind the state's dot; with only the id of a run
  * queued from this page it reads `Open queued task` behind a check. `compact` shortens the label
  * to `Open task` where the width is short (the phone top bar), keeping the full words in its
- * accessible name. The header action and the hand-off's bottom row both draw it.
+ * accessible name. The header action, the hand-off's bottom row and the list row's summary draw it.
  */
 export function ItemTaskButton({ runId, task, compact = false, size = 'sm', slot, action, className }: {
   runId: string
