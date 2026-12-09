@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { EFFORT_LEVELS } from '@open-mercato/cezar-contract/effort';
 import type { CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import {
   registerCardKind,
@@ -8,7 +7,6 @@ import {
   type CardReconcileContext,
   type CardReconcileOutcome,
 } from '../core/card-kind-registry.ts';
-import { registeredRunners, runnersSealed } from '../core/runner-registry.ts';
 
 /**
  * Built-in `start_task` operator card kind (`.ai/specs/2026-12-06-supervisor-cards.md` §1, §4, §5,
@@ -37,9 +35,11 @@ export const startTaskCardSubmitSchema = z.object({
   task: z.string().trim().min(1).max(200_000).optional(),
   title: z.string().max(160).optional(),
   workflow: z.string().max(120).optional(),
-  runner: z.string().max(80).optional(),
-  model: z.string().max(120).optional(),
-  effort: z.string().max(32).optional(),
+  engine: z.object({
+    runner: z.string().max(80).optional(),
+    model: z.string().max(120).optional(),
+    effort: z.string().max(32).optional(),
+  }).strict().optional(),
   worktree: z.boolean().optional(),
   autonomous: z.boolean().optional(),
 }).strict();
@@ -58,25 +58,10 @@ interface EffectiveStartTaskTarget extends Record<string, unknown> {
 }
 
 const DEFAULT_SENTINEL = 'default';
-const DEFAULT_RUNNER_OPTION = '__squawk_default__';
-const RUNNER_OPTION_PREFIX = 'runner:';
 
 function optionalTrimmed(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
-}
-
-function encodeRunnerOption(runnerId: string): string {
-  return `${RUNNER_OPTION_PREFIX}${runnerId}`;
-}
-
-function optionalRunner(value: string | undefined): string | undefined {
-  const trimmed = optionalTrimmed(value);
-  if (!trimmed || trimmed === DEFAULT_RUNNER_OPTION) return undefined;
-  if (trimmed.startsWith(RUNNER_OPTION_PREFIX)) {
-    return optionalTrimmed(trimmed.slice(RUNNER_OPTION_PREFIX.length));
-  }
-  return trimmed;
 }
 
 function optionalEffort(value: string | undefined): string | undefined {
@@ -92,9 +77,9 @@ function resolveStartTaskTarget(
   const task = optionalTrimmed(submit.task) ?? input.task.trim();
   const title = submit.title !== undefined ? optionalTrimmed(submit.title) : optionalTrimmed(input.title);
   const workflow = submit.workflow !== undefined ? optionalTrimmed(submit.workflow) : optionalTrimmed(input.workflow);
-  const runner = submit.runner !== undefined ? optionalRunner(submit.runner) : optionalTrimmed(input.runner);
-  const model = submit.model !== undefined ? optionalTrimmed(submit.model) : optionalTrimmed(input.model);
-  const effort = submit.effort !== undefined ? optionalEffort(submit.effort) : optionalEffort(input.effort);
+  const runner = optionalTrimmed(submit.engine ? submit.engine.runner : input.runner);
+  const model = optionalTrimmed(submit.engine ? submit.engine.model : input.model);
+  const effort = optionalEffort(submit.engine ? submit.engine.effort : input.effort);
   const defaultWorktree = input.noWorktree ? false : (input.worktree ?? true);
   const worktree = submit.worktree ?? defaultWorktree;
   const autonomous = submit.autonomous ?? (input.autonomous ?? false);
@@ -110,30 +95,11 @@ function resolveStartTaskTarget(
   };
 }
 
-function runnerOptions(proposedRunner: string | undefined): Array<{ value: string; label: string }> {
-  const options: Array<{ value: string; label: string }> = [{ value: DEFAULT_RUNNER_OPTION, label: 'Default' }];
-  const seen = new Set<string>();
-  if (runnersSealed()) {
-    for (const runner of registeredRunners()) {
-      seen.add(runner.id);
-      options.push({ value: encodeRunnerOption(runner.id), label: runner.id });
-    }
-  }
-  if (proposedRunner && !seen.has(proposedRunner)) {
-    options.push({ value: encodeRunnerOption(proposedRunner), label: proposedRunner });
-  }
-  return options;
-}
-
-function effortOptions(): Array<{ value: string; label: string }> {
-  return [
-    { value: DEFAULT_SENTINEL, label: 'Default' },
-    ...EFFORT_LEVELS.map((level) => ({ value: level, label: level[0]!.toUpperCase() + level.slice(1) })),
-  ];
-}
-
 function buildStartTaskFields(input: StartTaskCardInput): CardField[] {
   const defaultWorktree = input.noWorktree ? false : (input.worktree ?? true);
+  const runner = optionalTrimmed(input.runner);
+  const model = optionalTrimmed(input.model);
+  const effort = optionalEffort(input.effort);
   return [
     {
       id: 'task',
@@ -142,6 +108,7 @@ function buildStartTaskFields(input: StartTaskCardInput): CardField[] {
       defaultValue: input.task,
       placeholder: 'Describe the task to launch',
       multiline: true,
+      detail: true,
       required: true,
     },
     {
@@ -150,6 +117,7 @@ function buildStartTaskFields(input: StartTaskCardInput): CardField[] {
       label: 'Title',
       defaultValue: input.title ?? '',
       placeholder: 'Auto-generated from task',
+      detail: true,
     },
     {
       id: 'workflow',
@@ -157,42 +125,28 @@ function buildStartTaskFields(input: StartTaskCardInput): CardField[] {
       label: 'Workflow',
       defaultValue: input.workflow ?? 'quick-task',
       placeholder: 'quick-task',
+      detail: true,
     },
     {
-      id: 'runner',
-      type: 'single_select',
-      label: 'Runner',
-      header: 'Runner',
-      options: runnerOptions(input.runner),
-      defaultValue: input.runner ? encodeRunnerOption(input.runner) : DEFAULT_RUNNER_OPTION,
-    },
-    {
-      id: 'model',
-      type: 'text',
-      label: 'Model',
-      defaultValue: input.model ?? '',
-      placeholder: 'Runner default',
-    },
-    {
-      id: 'effort',
-      type: 'single_select',
-      label: 'Effort',
-      header: 'Effort',
-      options: effortOptions(),
-      defaultValue: optionalEffort(input.effort) ?? DEFAULT_SENTINEL,
+      id: 'engine',
+      type: 'engine',
+      label: 'Agent',
+      ...(runner !== undefined ? { runner } : {}),
+      ...(model !== undefined ? { model } : {}),
+      ...(effort !== undefined ? { effort } : {}),
     },
     {
       id: 'worktree',
       type: 'toggle',
-      label: 'Isolated worktree',
-      description: 'Run the new task in its own git worktree',
+      label: 'Worktree',
+      description: 'Changes stay in a separate working copy.',
       defaultValue: defaultWorktree,
     },
     {
       id: 'autonomous',
       type: 'toggle',
       label: 'Autonomous',
-      description: 'Auto-continue turns without pausing for user input',
+      description: 'Let the agent proceed without prompts',
       defaultValue: input.autonomous ?? false,
     },
   ];

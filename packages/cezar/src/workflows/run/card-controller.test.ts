@@ -484,8 +484,11 @@ describe('CardController, registry, and durability', () => {
       { task: 'Ship hotfix', title: 'Initial title', workflow: 'quick-task', effort: 'high', worktree: true },
       {} as never,
     );
-    expect(ui.fields.map((f) => f.id)).toEqual(['task', 'title', 'workflow', 'runner', 'model', 'effort', 'worktree', 'autonomous']);
+    expect(ui.fields.map((f) => f.id)).toEqual(['task', 'title', 'workflow', 'engine', 'worktree', 'autonomous']);
     expect(ui.submitLabel).toBe('Start');
+    expect(ui.fields.filter((f) => f.type === 'text').map((f) => f.type === 'text' && f.detail)).toEqual([true, true, true]);
+    expect(ui.fields.find((f) => f.id === 'engine')).toEqual({ id: 'engine', type: 'engine', label: 'Agent', effort: 'high' });
+    expect(ui.fields.filter((f) => f.type === 'toggle').map((f) => f.label)).toEqual(['Worktree', 'Autonomous']);
 
     const run = store.createRun({ title: 'proposer', workflow: 'quick-task', task: 'propose', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.running);
@@ -518,7 +521,7 @@ describe('CardController, registry, and durability', () => {
       runId: run.id,
       card: fakeCard,
       input: { task: 'Old prompt', title: 'Old title', worktree: true },
-      submit: { task: 'Edited prompt', title: 'Edited title', effort: 'high', worktree: false },
+      submit: { task: 'Edited prompt', title: 'Edited title', engine: { effort: 'high' }, worktree: false },
       actor: OPERATOR_ACTOR,
       submitToken: token1,
       services,
@@ -535,15 +538,18 @@ describe('CardController, registry, and durability', () => {
     const missingRec = await startTaskCardKind.reconcileSubmitting!({ ...fakeCard, submitToken: token2 }, { runId: run.id, services });
     expect(missingRec).toEqual({ state: CARD_OPEN });
 
-    // Runner ID "Default" stays distinct from the Default option, and effort "auto" normalizes to unset
-    const defaultRunnerUi = startTaskCardKind.describeUi({ task: 'Run', runner: 'Default', effort: 'auto' }, {} as never);
-    const runnerField = defaultRunnerUi.fields.find((f) => f.id === 'runner');
-    expect(runnerField && 'defaultValue' in runnerField ? runnerField.defaultValue : undefined).toBe('runner:Default');
+    // Engine defaults come from the input, the submitted engine object replaces them, and effort "auto" normalizes to unset
+    const engineUi = startTaskCardKind.describeUi({ task: 'Run', runner: 'Default', model: 'opus', effort: 'auto' }, {} as never);
+    expect(engineUi.fields.find((f) => f.id === 'engine')).toEqual({ id: 'engine', type: 'engine', label: 'Agent', runner: 'Default', model: 'opus' });
     expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'Default', effort: 'auto' }, {})).toMatchObject({ runner: 'Default' });
-    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'runner:claude' }, {})).toMatchObject({ runner: 'runner:claude' });
-    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: '__squawk_default__' }, {})).toMatchObject({ runner: '__squawk_default__' });
     expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', effort: 'auto' }, {})).not.toHaveProperty('effort');
-    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'Default' }, { runner: '__squawk_default__' })).not.toHaveProperty('runner');
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'claude', model: 'opus', effort: 'high' }, { engine: { runner: 'codex' } })).toEqual({
+      task: 'Run', runner: 'codex', worktree: true, autonomous: false,
+    });
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'claude' }, { engine: {} })).not.toHaveProperty('runner');
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'claude' }, { engine: { effort: 'auto' } })).not.toHaveProperty('runner');
+    expect(startTaskCardKind.submitSchema.safeParse({ runner: 'claude' }).success).toBe(false);
+    expect(startTaskCardKind.submitSchema.safeParse({ engine: { runner: 'claude', extra: 1 } }).success).toBe(false);
 
     // Clear on Stop preserves a submitting blocking card whose task already exists in store
     const stopRun = store.createRun({ title: 'stop-submitting', workflow: 'quick-task', task: 't', steps: [] });

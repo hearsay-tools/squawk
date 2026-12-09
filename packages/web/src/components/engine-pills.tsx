@@ -81,14 +81,16 @@ export interface ResolvedEngine {
   repoAccount?: Partial<Record<Runner, string>> | undefined
 }
 
-export function useResolvedEngine(pick: EnginePick): ResolvedEngine {
+/** `projectId` names the project whose config and accounts apply, for a surface that starts a
+ *  run in a project other than the active one; without it the active project's apply. */
+export function useResolvedEngine(pick: EnginePick, projectId?: string): ResolvedEngine {
   const providers = useProviderStatus()
-  const config = useConfig()
+  const config = useConfig(projectId)
   const registered = useRunners()
   // Agent accounts (spec 2026-07-29-agent-profiles), read through the shared hook the /new composer
   // and the thread's Continue read, so no start surface can disagree about which login runs — or
   // drop a runner whose default account is signed out while another account is connected.
-  const { runners, uninstalled, signedOut, accounts, repoAccount, accountFor } = useRunnerAvailability()
+  const { runners, uninstalled, signedOut, accounts, repoAccount, accountFor } = useRunnerAvailability(projectId)
   // `/api/health` is deliberately boot-project-only. Runner policy is per project, so every
   // scoped start surface must read the active project's `/api/config` instead (#699).
   const defaultRunner = config.data?.defaultRunner
@@ -188,6 +190,7 @@ export function EnginePills({
   disabled = false,
   accounts = false,
   layout,
+  projectId,
 }: {
   pick: EnginePick
   onChange: (pick: EnginePick) => void
@@ -204,6 +207,8 @@ export function EnginePills({
    * so a caller that styles the flat pills itself keeps exactly today's markup.
    */
   layout?: 'row'
+  /** The project the run starts in, when it is not the active one (see `useResolvedEngine`). */
+  projectId?: string | undefined
 }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const focusedBeforeFlip = useRef<HTMLElement | null>(null)
@@ -235,9 +240,9 @@ export function EnginePills({
     focusedBeforeFlip.current = null
     if (focused && focused.isConnected && document.activeElement !== focused) focused.focus()
   }, [compact])
-  const resolved = useResolvedEngine(pick)
+  const resolved = useResolvedEngine(pick, projectId)
   const { runner, model, effort, effortOptions, runners, canRun, modelsLocked } = resolved
-  const config = useConfig()
+  const config = useConfig(projectId)
   const registered = useRunners()
   const catalog = useRunnerModels(runner, true, resolved.account ?? resolved.repoAccount?.[runner])
   const models = modelsForRunner(runner, registered.data, catalog.data, [pick.model, config.data?.defaultModels?.[runner]])

@@ -14,7 +14,7 @@ import { CompletionControls } from '@/components/completion-controls'
 import { TaskAccessControls } from '@/components/task-access-controls'
 import { PickerPill, PickerPillGroup, RunnerPill } from '@/components/picker-pill'
 import { DisclosureSummary } from '@/components/ui/disclosure'
-import { Switch } from '@/components/ui/switch'
+import { SwitchRow } from '@/components/switch-row'
 import { toast } from '@/components/ui/toaster'
 import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
 import type { PromptTemplate } from '@/lib/prompt-templates'
@@ -303,43 +303,6 @@ export function ComposerFooterEnd({
         {submitShortcutHint()}
       </kbd>
     </>
-  )
-}
-
-/** One settings row: a label stack on the left, the shared Switch on the right. The row is a
- *  `<label>`, so a click on its text flips the switch. */
-function SwitchRow({
-  slot,
-  label,
-  hint,
-  title,
-  on,
-  disabled,
-  onChange,
-  hintSlot,
-  truncateHint,
-}: {
-  slot: string
-  label: string
-  hint: string
-  title: string | undefined
-  on: boolean
-  disabled?: boolean | undefined
-  onChange: (on: boolean) => void
-  hintSlot?: string
-  truncateHint?: boolean
-}) {
-  return (
-    <label
-      title={title}
-      className={cn('flex min-h-tap items-center justify-between gap-3 px-0 py-3 text-left', disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
-    >
-      <span className="min-w-0">
-        <span className="block text-[13px] font-medium">{label}</span>
-        <span data-slot={hintSlot} className={cn('block text-[12px] text-muted-foreground', truncateHint && 'truncate')}>{hint}</span>
-      </span>
-      <Switch data-slot={slot} aria-label={label} checked={on} disabled={disabled} onCheckedChange={onChange} />
-    </label>
   )
 }
 

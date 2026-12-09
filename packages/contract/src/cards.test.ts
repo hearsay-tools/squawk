@@ -54,6 +54,9 @@ describe('Supervisor Cards contract', () => {
     expect(validateCardPolicy({ blocking: true, notify: 'while-open' }, { allowBlocking: false }).ok).toBe(false);
     for (const field of [
       { id: 't', type: 'text', label: 'Note', multiline: true },
+      { id: 'dt', type: 'text', label: 'Detail', multiline: true, detail: true },
+      { id: 'e', type: 'engine', label: 'Agent', runner: 'claude', model: 'opus', effort: 'high' },
+      { id: 'e2', type: 'engine', label: 'Agent' },
       { id: 's', type: 'single_select', label: 'Pick', header: 'Short', options: [{ value: 'a', label: 'A' }] },
       { id: 'm', type: 'multi_select', label: 'Many', options: [{ value: 'a', label: 'A' }], allowFreeText: true },
       { id: 'g', type: 'toggle', label: 'Flag', defaultValue: true },
@@ -62,6 +65,9 @@ describe('Supervisor Cards contract', () => {
       expect(cardFieldSchema.safeParse(field).success).toBe(true);
     }
     expect(cardFieldSchema.safeParse({ id: 'bad', type: 'single_select', label: 'Pick', header: 'TooLongHeader13', options: [{ value: 'a', label: 'A' }] }).success).toBe(false);
+    expect(cardFieldSchema.safeParse({ id: 'e', type: 'engine', label: 'Agent', extra: 1 }).success).toBe(false);
+    expect(cardFieldSchema.safeParse({ id: 'e', type: 'engine', label: 'Agent', effort: 'x'.repeat(33) }).success).toBe(false);
+    expect(cardFieldSchema.safeParse({ id: 'e', type: 'engine', label: 'Agent', runner: '' }).success).toBe(false);
     expect(CARD_OPEN_LIMIT).toBe(5);
     expect(CARD_CLOSED_RETENTION_LIMIT).toBe(16);
   });
