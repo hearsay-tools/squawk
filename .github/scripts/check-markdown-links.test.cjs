@@ -50,6 +50,14 @@ test('fails on a missing heading anchor and passes on a defined one', (t) => {
   assert.deepEqual(result.stderr.split('\n').filter(line => line.startsWith('a.md')), ['a.md:3: missing anchor: b.md#gone']);
 });
 
+test('a tracked file deleted only from the working tree is not read, and links to it are dead', (t) => {
+  const root = repository(t, { 'a.md': '[gone](gone.md)\n', 'gone.md': '# Gone\n' });
+  rmSync(join(root, 'gone.md'));
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^a\.md:1: missing file: gone\.md$/m);
+});
+
 test('a file that exists but is not tracked is dead', (t) => {
   const root = repository(t, { 'a.md': '[local](notes.txt)\n' });
   writeFileSync(join(root, 'notes.txt'), 'local only');
@@ -76,11 +84,13 @@ test('reads inline links, images and definitions, and skips external links, code
     '[fenced](fenced.md)',
     '```',
     '[ref]: ref.md#part',
+    '[^1]: A footnote, [with a link](note.md).',
   ].join('\n');
   assert.deepEqual(linksOf(text), [
     { line: 1, target: 'a.md' },
     { line: 1, target: 'img dir/p.png' },
     { line: 9, target: 'ref.md#part' },
+    { line: 10, target: 'note.md' },
   ]);
 });
 
@@ -92,9 +102,12 @@ test('anchors follow GitHub slugs, duplicate suffixes, setext headings and expli
     'Setext title',
     '------------',
     '<a id="Custom-Id"></a>',
+    '## ✨ Features & more',
+    '> ### Quoted',
+    '- ## Listed',
     '```',
     '# not a heading',
     '```',
   ].join('\n'));
-  assert.deepEqual([...anchors].sort(), ['custom-id', 'remote-hosts-hsq-host', 'same', 'same-1', 'setext-title']);
+  assert.deepEqual([...anchors].sort(), ['custom-id', 'listed', 'quoted', 'remote-hosts-hsq-host', 'same', 'same-1', 'setext-title', '✨-features--more']);
 });

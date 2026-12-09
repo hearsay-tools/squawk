@@ -12,14 +12,16 @@
 'use strict';
 
 const { execFileSync } = require('node:child_process');
-const { readFileSync, realpathSync } = require('node:fs');
+const { existsSync, readFileSync, realpathSync } = require('node:fs');
 const path = require('node:path');
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const INLINE = /\]\(\s*(<[^>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
-const DEFINITION = /^ {0,3}\[[^\]\n]+\]:\s*(<[^>\n]*>|\S+)/;
-const ATX = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+// A footnote definition (`[^1]: text`) holds prose, not a target.
+const DEFINITION = /^ {0,3}\[(?!\^)[^\]\n]+\]:\s*(<[^>\n]*>|\S+)/;
+// A heading may sit in a blockquote or a list item; GitHub gives it an anchor there too.
+const ATX = /^\s*(?:>\s?)*(?:(?:[-*+]|\d+[.)])\s+)?#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 const SETEXT = /^ {0,3}(?:=+|-+)[ \t]*$/;
 const HTML_ID = /<[a-z][^>]*?\s(?:id|name)=["']([^"']+)["']/gi;
 
@@ -77,13 +79,13 @@ function proseLines(text, keepCode = false) {
   return lines;
 }
 
-/** GitHub's heading slug: lowercase rendered text, punctuation dropped, spaces to hyphens. */
+/** GitHub's heading slug: lowercase rendered text, punctuation and ASCII symbols dropped (emoji stay), spaces to hyphens. */
 function slug(heading) {
   const text = heading
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, '')
     .replace(/[`*]/g, '');
-  return text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
+  return text.trim().toLowerCase().replace(/[\p{P}$+<=>^`|~]/gu, mark => (mark === '-' || mark === '_' ? mark : '')).replace(/ /g, '-');
 }
 
 /** Every anchor a Markdown file defines: heading slugs with GitHub's `-N` duplicate suffix, and explicit ids. */
@@ -177,7 +179,8 @@ function trackedFiles(root) {
 }
 
 function main(root = process.cwd()) {
-  const tracked = trackedFiles(root);
+  // A tracked file deleted from the working tree but not from the index is gone: links to it are dead.
+  const tracked = trackedFiles(root).filter(file => existsSync(path.join(root, file)));
   const files = tracked.filter(file => file.endsWith('.md'));
   const dead = checkLinks(root, files, new Set(tracked));
   for (const { file, line, target, reason } of dead) console.error(`${file}:${line}: ${reason}: ${target}`);
