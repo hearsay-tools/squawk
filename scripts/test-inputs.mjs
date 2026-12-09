@@ -232,6 +232,7 @@ function callArguments(text, open) {
   return [...args, text.slice(start).trim()];
 }
 
+const beforeGlob = path => path.split('/').filter((_, i, parts) => !parts.slice(0, i + 1).some(part => /[*?[{]/.test(part))).join('/') || '.';
 const repoPath = path => {
   const normal = posix.normalize(path).replace(/\/$/, '');
   return normal === '.' ? '' : normal;
@@ -239,15 +240,32 @@ const repoPath = path => {
 
 const define = (definitions, name, value) => definitions.set(name, [...(definitions.get(name) ?? []), value]);
 
-// One function head's parameter names and default values.
-function parameters(line, head) {
+// One function head's parameter names and default values, or null when a `const x = (` head is a
+// parenthesized value rather than an arrow function.
+function parameters(text, head) {
+  const open = head.index + head[0].length - 1;
+  const args = callArguments(text, open);
+  if (head[2] && !/^\s*(?::[^=;]*?)?=>/.test(text.slice(closingParen(text, open) + 1))) return null;
   const defaults = new Map();
-  const names = callArguments(line, head.index + head[0].length - 1).map(param => {
+  const params = args.map(param => {
     const [, name, value] = /^([A-Za-z_$][\w$]*)\??\s*(?::[^=]+)?(?:=\s*([\s\S]+))?$/.exec(param) ?? [];
     if (name && value) defaults.set(name, value.trim());
     return name ?? null;
   });
-  return { names, defaults };
+  return { params, defaults };
+}
+
+// The index of the parenthesis that closes the one at `open`, outside strings.
+function closingParen(text, open) {
+  let depth = 0, quote = null;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    if (quote) { if (c === quote && text[i - 1] !== '\\') quote = null; continue; }
+    if (`'"\``.includes(c)) quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return i;
+  }
+  return text.length;
 }
 
 // What the scan knows of one file: its definitions, named relative imports and function heads.
@@ -259,7 +277,8 @@ function scanModule(root, file) {
   lines.forEach((line, index) => {
     const head = FUNCTION_HEAD.exec(line);
     // A head's parameter list may span lines.
-    if (head) functions.push({ name: head[1] ?? head[2], line: index, ...paramsOf(lines.slice(index, index + HEAD_LINES).join('\n'), head) });
+    const fn = head && parameters(lines.slice(index, index + HEAD_LINES).join('\n'), head);
+    if (fn) functions.push({ name: head[1] ?? head[2], line: index, ...fn });
     const [, name, value] = DEFINITION.exec(line) ?? [];
     if (name) define(definitions, name, value);
   });
@@ -274,10 +293,6 @@ function scanModule(root, file) {
   return { file, lines, definitions, imports, functions };
 }
 
-const paramsOf = (line, head) => {
-  const { names, defaults } = parameters(line, head);
-  return { params: names, defaults };
-};
 const enclosing = (module, index) => module.functions.findLast(fn => fn.line <= index);
 
 // `{ dir }` for a repo directory the expression names (dir null when it cannot be read statically),
@@ -300,7 +315,7 @@ function joinedDirectory(expr, open, at, depth) {
   const found = repoDirectory(base, at, depth + 1);
   if (!found || found.param) return found;
   const literals = rest.map(arg => /^['"`]([^'"`$]*)['"`]$/.exec(arg)?.[1]);
-  return { dir: found.dir !== null && literals.every(part => part !== undefined) ? repoPath(posix.join(found.dir || '.', ...literals)) : null };
+  return { dir: found.dir !== null && literals.every(part => part !== undefined) ? repoPath(beforeGlob(posix.join(found.dir || '.', ...literals))) : null };
 }
 
 // An identifier: a parameter of the enclosing function first, then its same-file definitions, the
@@ -331,7 +346,8 @@ function listedExpression(name, args) {
   if (!name.startsWith('glob')) return args[0];
   const options = /^\{([\s\S]*)\}$/.exec(args[1] ?? '')?.[1];
   const cwd = options === undefined ? undefined : callArguments(`(${options})`, 0).find(entry => /^cwd\s*:/.test(entry));
-  return cwd?.replace(/^cwd\s*:\s*/, '');
+  // Without `cwd`, a pattern rooted in the repository names the directory before its first glob segment.
+  return cwd === undefined ? args[0] : cwd.replace(/^cwd\s*:\s*/, '');
 }
 
 // A copy of one tracked file is a read Squeal records; a path outside the repository is no input.

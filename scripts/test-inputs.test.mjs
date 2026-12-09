@@ -314,6 +314,42 @@ test('the lister tripwire follows path.join, glob cwd, imports, helper parameter
   ]);
 });
 
+test('the lister tripwire walks imports to every reaching test and skips what Squeal records or no test reads', t => {
+  const root = fixture(t, {
+    'squeal.config.json': JSON.stringify({ inputs: { 'packages/cezar/src/far.test.ts': ['packages/cezar/src/runs/*.ts'] } }),
+    'packages/cezar/src/runs/a.ts': '',
+    // Two imports away: only the test at the end of the chain declares the helper's listing.
+    'packages/cezar/src/list.testkit.ts': "const runs = new URL('./runs', import.meta.url);\nexport const list = () => readdirSync(runs);\n",
+    'packages/cezar/src/middle.testkit.ts': "export { list } from './list.testkit.ts';\n",
+    'packages/cezar/src/shared.testkit.ts': "export const shared = () => readdirSync(new URL('./runs', import.meta.url));\n",
+    'packages/cezar/src/far.test.ts': "import { list } from './middle.testkit.ts';\nimport { shared } from './shared.testkit.ts';\n",
+    'packages/cezar/src/skips.test.ts': [
+      "const scratch = mkdtempSync(join(import.meta.dirname, 'tmp-'));",
+      'readdirSync(scratch);',
+      "cpSync(new URL('./runs/a.ts', import.meta.url), out);",
+      "// readdirSync(new URL('./runs', import.meta.url));",
+      "globSync('**/*.ts');",
+      "const groups = (readdirSync(new URL('./runs', import.meta.url))).length;",
+      '',
+    ].join('\n'),
+    // A setup file and the helpers it imports run for every test: a declaring test does not cover them.
+    'packages/cezar/vitest.setup.ts': "import { shared } from './src/shared.testkit.ts';\nreaddirSync(realpathSync(new URL('./src/runs', import.meta.url)));\n",
+    'packages/cezar/src/glob.test.ts': "globSync('**/*.ts');\nglobSync(join(import.meta.dirname, 'runs/*.ts'));\n",
+    // A parenthesized value is no function head: `dir` stays the parameter of `names`.
+    'packages/cezar/src/names.testkit.ts': 'export function names(dir) {\n  const all = (readdirSync(dir)).length;\n  return all;\n}\n',
+    'packages/cezar/src/names.test.ts': "import { names } from './names.testkit.ts';\nnames(new URL('./runs', import.meta.url));\n",
+  });
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '.'], { cwd: root });
+  assert.deepEqual(undeclaredListers(root), [
+    'packages/cezar/src/glob.test.ts:2 lists packages/cezar/src/runs',
+    'packages/cezar/src/names.test.ts:2 lists packages/cezar/src/runs',
+    'packages/cezar/src/shared.testkit.ts:1 lists packages/cezar/src/runs',
+    'packages/cezar/src/skips.test.ts:6 lists packages/cezar/src/runs',
+    'packages/cezar/vitest.setup.ts:2 lists packages/cezar/src/runs',
+  ]);
+});
+
 test('the tripwire finds the declared reader of .github/scripts/baseline-growth.cjs', () => {
   const source = readFileSync(join(repoRoot, 'packages/cezar/src/lint/home-boundary.test.ts'), 'utf8');
   assert.ok([...source.matchAll(TOKEN)].some(([, raw]) => raw.endsWith('.github/scripts/baseline-growth.cjs')));

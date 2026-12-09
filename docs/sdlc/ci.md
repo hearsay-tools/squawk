@@ -233,14 +233,18 @@ deleted and renamed paths take the same rules:
 | A `__snapshots__/*.snap` file | Its test |
 | A `*.baseline.json` that a test declares by its exact path | The tests that declare it |
 | Any other path under `packages/`, `packages/contract` included | Full Vitest |
-| A path that `squeal.config.json` `inputs` declares for a Vitest test | That test |
+| A path that `squeal.config.json` `inputs` declares for a Vitest test | That test. A key may be a glob or a brace list, and it selects every test file it matches |
 | `.github/{mutants,workflows,scripts}/**`, `.github/cockpit-test-durations.json`, `.ai/skills/**`, `scripts/*.test.mjs` | Nothing: no Vitest test reads them |
 | Anything else | Full Vitest |
 
 Every path also selects the Vitest tests whose declared `inputs` match it, so a source
 change runs the scanner tests that read every source file. A Vitest test that reads a
 path from the "Nothing" row declares it in `inputs`; `scripts/test-inputs.test.mjs`
-fails when a test reads one without that declaration. An unusual path, a missing base or
+fails when a test reads one without that declaration. It also fails when test code lists or
+copies a repo directory (`readdir`, `opendir`, `cp`, `glob`) and a test that reaches that code
+has no `inputs` glob for the directory's files. Squeal records such a copy as one read of the
+directory, and its per-path selection does not use a listing to select a test for a new file
+(hearsay-tools/squawk#5194). An unusual path, a missing base or
 failed Git inspection runs full Vitest. Clean changes, and changes confined to CI's docs-only
 list (`isDocsPath` in `.github/scripts/change-surface.cjs`, which includes Markdown
 under `packages/` outside fixture directories but not the Markdown a test reads),
