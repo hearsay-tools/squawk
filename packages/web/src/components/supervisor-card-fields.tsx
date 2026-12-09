@@ -23,7 +23,7 @@ export function CardFieldControl({
   value: unknown
   disabled: boolean
   /** Rows of a multiline text field; the phone sheet gives it more room. */
-  multilineRows?: number
+  multilineRows?: number | undefined
   onChange: (next: unknown) => void
 }) {
   const inputId = useId()
