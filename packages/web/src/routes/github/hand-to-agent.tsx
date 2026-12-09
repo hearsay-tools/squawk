@@ -358,7 +358,7 @@ function HandoffActions({ kindLabel, queuedRunId, listPath, task, disabled, onRu
               </Link>
             </Button>
           ) : null}
-          <ItemTaskButton runId={queuedRunId} task={task} size="default" slot="gh-view-run" className="max-md:min-w-0 max-md:flex-1" />
+          <ItemTaskButton runId={queuedRunId} task={task?.runId === queuedRunId ? task : null} size="default" slot="gh-view-run" className="max-md:min-w-0 max-md:flex-1" />
         </div>
       ) : null}
       <Button
