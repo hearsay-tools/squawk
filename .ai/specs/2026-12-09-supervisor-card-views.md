@@ -103,6 +103,7 @@ export interface CardViewDefinition<P = unknown> {
 - `cardViewFor(card, ui)` returns the `fields` view when `ui.view` is absent, its id is unknown, or its `props` fail `propsSchema`. An error boundary around `Open` draws the `fields` view when a view throws.
 - The dock owns submit and dismiss calls, in-flight state, errors and resume-refusal notices. A view calls `submit()`; the dock sends the card's `values`, or the values the view passes, to `POST /runs/:id/cards/:cardId/submit`. A view adds no route and no authority.
 - Form values stay in the dock, by card id, so a card keeps its draft while another card is open.
+- **Errors:** the error boundary covers render errors only. A failed submit or dismiss is caught by the dock, as `handleSubmit` and `handleDismiss` do today: it clears `busy`, sets `error` and keeps the card's `values`. An error thrown in a view's own event handler is not caught and does not switch the card to the `fields` view.
 - **Submit label:** every view labels its submit button with `submitLabel`. The `& continue` rule of Supervisor Cards §5 and D1 holds in every view; in the `question` view it replaces `Send answer`.
 - **Host data:** a surface gives the dock what a view needs beyond the card through one typed `CardViewHost` value: `{ ask?: ThreadAsk; replyDelivery?: AskAnswerDelivery; onShowOrigin?; stop?; finish? }`. The thread passes its pinned ask and its reply delivery. The Activity drawer loads the ask from the run's history context (it no longer skips that query for a run with a `question` card) and passes no `replyDelivery`.
 - **A view that cannot draw:** `cardViewFor` also returns the `fields` view while the `question` view has no `host.ask` for the card's `askRequestId` (the ask is still loading, or the history holds none).
@@ -112,11 +113,13 @@ Views:
 | View | Kind | Drawn with | Notes |
 | --- | --- | --- | --- |
 | `fields` | fallback, `merge_pr`, plugin kinds | `CardFieldsGrid`, `CardFieldControl` | Today's card, unchanged. |
-| `question` | `question` linked to an ask | `AskCard` | `frame: 'own'`. Keeps the answer draft (`useAnswerDraft`). `AskCard` gains two optional props: `optionsDelivery`, which replaces `delivery.send` for an **Options** answer, and `sendLabel`, which replaces `Send answer`. The view sets `optionsDelivery` to `submit(questionDraftToValues(fields, draft))` and `sendLabel` to `submitLabel`. So an **Options** answer goes through the card route, and the barrier rule of Supervisor Cards §2 holds (a live native ask is answered at once, as today). **Write a reply** uses `host.replyDelivery`, the ask seam, as before `hearsay-tools/squawk#5114`. In the thread: `surface="decision-zone"`. In the drawer: `surface="question"`, no **Write a reply**, context above the card, as its `QuestionView` shows a question today. |
+| `question` | `question` linked to an ask | `AskCard` | `frame: 'own'`. Keeps the answer draft (`useAnswerDraft`). `AskCard` gains two optional props: `optionsDelivery`, which replaces `delivery.send` for an **Options** answer, and `sendLabel`, which replaces `Send answer`. `optionsDelivery(answers)` receives the structured answers of the current action, including a one-tap option that the draft does not hold (`ask-card.tsx:390-394`). The view maps them to card values and calls `submit(values)`; it sets `sendLabel` to `submitLabel`. So an **Options** answer goes through the card route, and the barrier rule of Supervisor Cards §2 holds (a live native ask is answered at once, as today). **Write a reply** uses `host.replyDelivery`, the ask seam, as before `hearsay-tools/squawk#5114`. In the thread: `surface="decision-zone"`. In the drawer: `surface="question"`, no **Write a reply**, context above the card, as its `QuestionView` shows a question today. |
 | `task-launch` | `start_task` | `Composer`, `EnginePills`, `DisclosureSummary`, `SwitchRow`, `Button` | `Composer` edits `task`; it gains a prop that refuses attachments: no button, and paste and drop stage no file. `EnginePills` edits `engine`. One **Execution settings** disclosure holds text inputs for `title` and `workflow` and `SwitchRow`s for `worktree` and `autonomous`; it is a new small component, not `ExecutionSettings`, which carries base-branch, webhook, completion and access controls the card cannot submit. **Dismiss** and the submit button. Dictation and **Template** stay. No skill pick or **Plan first**. On a phone it keeps the layout of `hearsay-tools/squawk#5197`: the preview row, the pickers and the submit button, with the editor in the bottom sheet. |
 | `checklist` | `manual` | Today's checklist row | `group: 'todo'`. |
 
 The kind checks of §Evidence leave the generic code: the question draft binding, the context clamp and `questionPayloadFields` move into the `question` view. `resolveQuestionStackBinding` goes; the dock draws the `AskCard` through the view.
+
+**A pending ask without a card.** A run can hold a pending ask and no `question` card: a run saved before `hearsay-tools/squawk#5114`, or a run whose five card slots were full when the ask arrived (`syncQuestionCardForAsk` skips the card at `CARD_OPEN_LIMIT`). The thread keeps today's guarantee that such an ask has its answer controls: the dock shows it as a **Question** entry drawn with `AskCard` and the ask seam for both modes, with no card route. A test covers a pending ask without a card, including a restored run from before the cards.
 
 ### 3. Card dock: one strip, one card
 
@@ -130,7 +133,7 @@ Rules:
 - **Order:** blocking cards, then non-blocking `operator` cards, then other non-blocking cards outside the `todo` group, then **To do**. A blocking card of the `todo` group counts under **To do** and gives that link its dot.
 - **Arrival:** in the thread on desktop the first blocking card is open; with no blocking card the first card is open. In the thread on a phone no card is open. In the Activity drawer the first card is open at every width.
 - **Fold:** a click on the active link folds the card; the strip stays.
-- **After a submit or dismiss:** the next blocking card opens. With no blocking card left the dock folds to the strip. With no open card left the dock is not drawn.
+- **After a submit or dismiss:** the next blocking card opens. With no blocking card left the dock folds to the strip. With no open card left the dock is not drawn, except while a resume-refusal notice is pending: the notice stays until the user dismisses it, as today (`supervisor-card-stack.tsx:90,139-142`).
 - **Memory:** the dock keeps the open card per run for the page's life, as `askFolds` does today (see State restore cases).
 - **Beside the Question view:** while the side pane shows the Question view, the **Question** link moves focus to that view instead of opening the card (today's `BESIDE_QUESTION_FOLD`).
 - **Composer:** the thread composer below the dock behaves as before. It is hidden while a question is open in **Options** mode and joins the card in **Write a reply** mode.
@@ -161,7 +164,7 @@ Paragraphs of [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 that the sl
 ## Structural checks
 
 - No file under `packages/web/src/components/card-views/` other than the `question` and `task-launch` views reads `card.kind`; a guard test pins it.
-- The registry lists every view id a built-in kind returns; a test compares the two sets.
+- Every view id a built-in kind returns is in the registry; a test checks the containment (the registry also holds `fields`, which no kind names).
 
 ## Case tables
 
