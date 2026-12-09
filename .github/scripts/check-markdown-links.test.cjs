@@ -176,6 +176,7 @@ test('duplicate headings take GitHub suffixes, including a collision with a lite
 
 test('heading text is slugged as rendered: entities, emoji, code and emphasis', () => {
   assert.deepEqual([...anchorsOf('# Fish &amp; Chips\n')], ['fish--chips']);
+  assert.deepEqual([...anchorsOf('# A <em>B</em>\n')], ['a-b']);
   assert.deepEqual([...anchorsOf('## ✨ Features\n')], ['-features']);
   assert.deepEqual([...anchorsOf('## Plugins (`<config>/plugins/`)\n')], ['plugins-configplugins']);
   assert.deepEqual([...anchorsOf('### `_meta.antigravity`\n')], ['_metaantigravity']);

@@ -42,7 +42,7 @@ function anchorsOf(text) {
   const anchors = new Set();
   const slugger = new GithubSlugger();
   for (const node of nodesOf(parse(text))) {
-    if (node.type === 'heading') anchors.add(slugger.slug(toString(node)));
+    if (node.type === 'heading') anchors.add(slugger.slug(toString(node, { includeHtml: false })));
     if (node.type === 'html') {
       for (const match of node.value.replace(HTML_COMMENT, '').matchAll(HTML_ID)) anchors.add(match[1].toLowerCase());
     }
