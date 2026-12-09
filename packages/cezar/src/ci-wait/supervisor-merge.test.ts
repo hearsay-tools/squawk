@@ -23,8 +23,7 @@ vi.mock('node:timers/promises', () => ({setTimeout: (ms: number, value: unknown,
 const identity: CiPrIdentity = {prUrl: 'https://github.com/org/repo/pull/12', repository: 'org/repo', prNumber: 12, headSha: 'a'.repeat(40)};
 const wait = (over: Partial<CiWait> = {}): CiWait => ({...identity, id: crypto.randomUUID(), generation: 'g', turnId: 't', timeoutSeconds: 1800,
   until: 'merge', wakeOnConflict: true, registeredAt: new Date().toISOString(), deadline: new Date(Date.now() + 1_800_000).toISOString(), phase: 'registered', ...over});
-const standingWait = (over: Partial<PrWaitEntry> = {}): PrWaitEntry => {
-  const now = Date.now();
+const standingWait = (over: Partial<PrWaitEntry> = {}, now = Date.now()): PrWaitEntry => {
   return {
     ...identity, id: crypto.randomUUID(), kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, generation: 'g', turnId: 't',
     timeoutSeconds: 1800, until: 'merge', wakeOnConflict: true, registeredAt: new Date(now).toISOString(),
@@ -138,11 +137,11 @@ it('keeps waiting through a head change and reports the last head seen', async (
   expect(await result).toMatchObject({outcome: 'merged', headSha: identity.headSha, observedHeadSha: 'c'.repeat(40)});
 });
 
-function startStanding(github: GithubCiClient, over: Partial<PrWaitEntry> = {}, supervisor?: CiWatcherSupervisor) {
-  const service = supervisor ?? new CiWatcherSupervisor({port: github});
+function startStanding(github: GithubCiClient, over: Partial<PrWaitEntry> = {}, supervisor?: CiWatcherSupervisor, now?: () => number) {
+  const service = supervisor ?? new CiWatcherSupervisor({ port: github, ...(now ? { now } : {}) });
   if (!supervisor) services.push(service);
   const controller = new AbortController(); controllers.push(controller);
-  return {service, controller, result: service.watchStanding(standingWait(over), controller.signal).then(out => out.result)};
+  return {service, controller, result: service.watchStanding(standingWait(over, now?.()), controller.signal).then(out => out.result)};
 }
 
 it('retries a transient merge query failure and names it at the deadline', async () => {
@@ -182,7 +181,7 @@ it('holds no watcher slot, so a checks wait settles beside many open merge waits
 // Preserved merge-supervision guarantees now served by Standing PR Watch `wake_on: ['merge_blocked']` (hearsay-tools/squawk#5189).
 it('wakes the standing watch when a queued merge is removed, within one poll', async () => {
   vi.useFakeTimers(); const github = new ScriptedGithub();
-  const event = { kind: 'queue_removal' as const, reason: 'failed_checks', createdAt: '2026-11-04T06:33:39Z' };
+  const event = { kind: 'queue_removal' as const, reason: 'failed_checks', createdAt: new Date(Date.now() + 1_000).toISOString() };
   github.requests = [{ isInMergeQueue: true, autoMergeEnabled: false }, { isInMergeQueue: false, autoMergeEnabled: false, event }];
   const { result } = startStanding(github);
   let settled = false; void result.then(() => { settled = true; });
@@ -194,9 +193,10 @@ it('wakes the standing watch when a queued merge is removed, within one poll', a
 
 it('observes auto_merge_disabled on a standing merge_blocked watch without inventing a missing reason', async () => {
   const removed = new ScriptedGithub();
+  const disabledAt = '2026-11-04T06:33:39Z';
   removed.requests = [{ isInMergeQueue: false, autoMergeEnabled: false,
-    event: { kind: 'auto_merge_disabled', reason: 'Disabled by GitHub', createdAt: '2026-11-04T06:33:39Z' } }];
-  expect(await startStanding(removed).result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked',
+    event: { kind: 'auto_merge_disabled', reason: 'Disabled by GitHub', createdAt: disabledAt } }];
+  expect(await startStanding(removed, {}, undefined, () => Date.parse(disabledAt) - 39_000).result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked',
     mergeBlock: { reason: 'no_pending_merge', event: { kind: 'auto_merge_disabled', reason: 'Disabled by GitHub' } } });
 });
 
@@ -235,13 +235,14 @@ it('keeps a dependency merge wait independent from a rejected merge', async () =
  *  23:18:30Z, a read at 23:18:31.887Z still returned `OPEN`, and `mergedAt` is 23:18:31Z. */
 const queued: CiPrIdentity = { prUrl: 'https://github.com/hearsay-tools/squawk/pull/3844', repository: 'hearsay-tools/squawk',
   prNumber: 3844, headSha: '4263aace10dd9e98ab662f502bc13aefcb12bbc7' };
+const recordedRemovedAt = '2026-11-17T23:18:30Z';
 const recordedRead = (state: 'OPEN' | 'MERGED', reason: string) => JSON.stringify({ data: { repository: { pullRequest: {
   url: queued.prUrl, number: queued.prNumber, headRefOid: queued.headSha, baseRefName: 'main', isDraft: false, state, mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN',
   reviewDecision: 'NONE',
   mergedAt: state === 'MERGED' ? '2026-11-17T23:18:31Z' : null,
   mergeCommit: state === 'MERGED' ? { oid: 'F645796E7D9B533CC3E9D98DF9556B78C80C7ACC' } : null,
   isInMergeQueue: false, autoMergeRequest: null,
-  timelineItems: { nodes: [{ __typename: 'RemovedFromMergeQueueEvent', createdAt: '2026-11-17T23:18:30Z', reason }] },
+  timelineItems: { nodes: [{ __typename: 'RemovedFromMergeQueueEvent', createdAt: recordedRemovedAt, reason }] },
   reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
   reviews: { nodes: [] },
   comments: { totalCount: 0, nodes: [] },
@@ -271,7 +272,7 @@ it('reads again after a queue removal for a merge until GitHub reports the PR me
 
 it('blocks on the first read after a queue removal for any other reason', async () => {
   const github = new RecordedGithub([recordedRead('OPEN', 'failed_checks')]);
-  expect(await startStanding(github, { ...queued }).result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked',
+  expect(await startStanding(github, { ...queued }, undefined, () => Date.parse(recordedRemovedAt) - 30_000).result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked',
     mergeBlock: { reason: 'no_pending_merge', event: { kind: 'queue_removal', reason: 'failed_checks' } } });
   expect(github.calls).toBe(1);
 });

@@ -115,10 +115,13 @@ function evaluateMergeEventBlocker(
   req: ForgeMergeRequest,
   previousFingerprint: string | undefined,
   watchStartedAtMs: number | undefined,
+  observedPendingMerge: boolean | undefined,
 ): BlockerEvaluation | undefined {
   if (req.isInMergeQueue || req.autoMergeEnabled || !req.event) return undefined;
   const eventMs = Date.parse(req.event.createdAt);
-  if (watchStartedAtMs !== undefined && Number.isFinite(eventMs) && eventMs < watchStartedAtMs) return undefined;
+  if (!observedPendingMerge && watchStartedAtMs !== undefined && Number.isFinite(eventMs) && eventMs < watchStartedAtMs) {
+    return undefined;
+  }
   const fingerprint = `event:${req.event.kind}:${req.event.createdAt}:${req.event.reason ?? ''}:${req.event.reasonCode ?? ''}`;
   if (fingerprint === previousFingerprint) {
     return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
@@ -151,9 +154,10 @@ export function evaluateMergeBlocked(input: {
   previousFingerprint?: string | undefined;
   blockerFirstSeenAt?: string | undefined;
   watchStartedAtMs?: number | undefined;
+  observedPendingMerge?: boolean | undefined;
   nowMs: number;
 }): BlockerEvaluation {
-  const { lifecycle, headSha, unresolvedThreads, outdatedThreads, previousFingerprint, blockerFirstSeenAt, watchStartedAtMs, nowMs } = input;
+  const { lifecycle, headSha, unresolvedThreads, outdatedThreads, previousFingerprint, blockerFirstSeenAt, watchStartedAtMs, observedPendingMerge, nowMs } = input;
   const req = lifecycle.mergeRequest;
   if (isQueueMergedEvent(req)) {
     return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
@@ -180,7 +184,7 @@ export function evaluateMergeBlocked(input: {
   }
 
   // 3. Explicit non-merge queue removal or auto-merge disabled event (when neither queued nor armed).
-  const eventEval = evaluateMergeEventBlocker(req, previousFingerprint, watchStartedAtMs);
+  const eventEval = evaluateMergeEventBlocker(req, previousFingerprint, watchStartedAtMs, observedPendingMerge);
   if (eventEval) return eventEval;
 
   // 4. Persistent mergeStateStatus === BLOCKED across 2 consecutive reads >= 30 s apart (D5).

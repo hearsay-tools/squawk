@@ -271,6 +271,7 @@ interface WatchState {
   lastFingerprint: ForgePrFeedbackFingerprint | undefined;
   blockerFingerprint: string | undefined;
   blockerFirstSeenAt: string | undefined;
+  observedPendingMerge: boolean;
   pendingFeedbackFirstAt: number | undefined;
   pendingFeedbackLatestAt: number | undefined;
   pendingFeedbackDigest: string | undefined;
@@ -533,8 +534,9 @@ function evaluateMergeBlockedStep(
   const blockedEval = evaluateMergeBlocked({
     lifecycle, headSha: state.headSha, unresolvedThreads: counts.unresolvedThreads, outdatedThreads: counts.outdatedThreads,
     previousFingerprint: state.blockerFingerprint, blockerFirstSeenAt: state.blockerFirstSeenAt,
-    watchStartedAtMs: ctx.watchStartedAtMs, nowMs: tickNow,
+    watchStartedAtMs: ctx.watchStartedAtMs, observedPendingMerge: state.observedPendingMerge, nowMs: tickNow,
   });
+  if (lifecycle.mergeRequest.isInMergeQueue || lifecycle.mergeRequest.autoMergeEnabled) state.observedPendingMerge = true;
   state.blockerFirstSeenAt = blockedEval.nextBlockerFirstSeenAt;
   if (blockedEval.clearedFingerprint) state.blockerFingerprint = undefined;
   if (!blockedEval.fired) return { debouncingBlocked: blockedEval.debouncing };
@@ -759,6 +761,7 @@ function initContext(options: StandingWatchOptions): WatchCtx {
       lastFingerprint: fingerprintFromCursor(wait.seenCursor),
       blockerFingerprint: wait.blockerFingerprint,
       blockerFirstSeenAt: wait.blockerFirstSeenAt,
+      observedPendingMerge: Boolean(wait.lastObservationSummary?.isInMergeQueue || wait.lastObservationSummary?.autoMergeEnabled),
       pendingFeedbackFirstAt: undefined,
       pendingFeedbackLatestAt: undefined,
       pendingFeedbackDigest: undefined,

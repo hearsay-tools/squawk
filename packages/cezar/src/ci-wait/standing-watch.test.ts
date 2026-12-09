@@ -198,6 +198,20 @@ describe('Standing PR Watch cursor, seen ack, and answered-thread check (D7)', (
     });
     expect(diffFeedbackAgainstCursor(diff1.advancedCursor, outdatedFp.fingerprint).hasUnseen).toBe(false);
 
+    // External/owner thread resolution wakes feedback; self-resolution with thread ID in seen advances silently; reopen wakes.
+    const resolvedFp = makeFeedback(makeLifecycle(), {
+      reviewThreads: [{ id: 'T1', isResolved: true, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }],
+    });
+    const externalResolved = diffFeedbackAgainstCursor(diff1.advancedCursor, resolvedFp.fingerprint);
+    expect(externalResolved.hasUnseen).toBe(true);
+    expect(externalResolved.newFeedback.reviewThreads[0]).toMatchObject({ id: 'T1', isResolved: true });
+    const selfResolvedCursor = mergeSeenAck(diff1.advancedCursor, `${cursor1},T1`);
+    expect(diffFeedbackAgainstCursor(selfResolvedCursor, resolvedFp.fingerprint).hasUnseen).toBe(false);
+    const reopenedFp = makeFeedback(makeLifecycle(), {
+      reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }],
+    });
+    expect(diffFeedbackAgainstCursor(externalResolved.advancedCursor, reopenedFp.fingerprint).hasUnseen).toBe(true);
+
     // Delete+add preserves commentCount=1 but changes latestCommentId -> wakes.
     const replaceFp = makeFeedback(makeLifecycle(), {
       reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1_new' }],

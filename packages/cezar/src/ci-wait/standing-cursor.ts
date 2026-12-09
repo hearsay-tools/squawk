@@ -266,10 +266,10 @@ function threadDiffers(
   prev: PrWatchCursor['threads'][number] | undefined,
 ): boolean {
   if (!prev) return true;
-  // Pure `isOutdated` flips (e.g. after the agent pushes a fix) or thread resolutions are not unseen feedback.
-  const reopened = prev.isResolved && !curr.isResolved;
+  // Spec §2: wake on new comment or thread resolved/reopened (self-resolution is suppressed via `seen` thread ID);
+  // pure `isOutdated` flips (e.g. after the agent pushes a fix) do not wake.
   return (
-    reopened ||
+    curr.isResolved !== prev.isResolved ||
     curr.commentCount !== prev.commentCount ||
     curr.latestCommentId !== prev.latestCommentId
   );
