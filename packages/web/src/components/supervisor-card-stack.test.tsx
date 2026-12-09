@@ -362,7 +362,7 @@ function stubStartFetch() {
     if (init?.method === 'POST') return jsonResponse({ submitted: true, card: submitted, resumed: false })
     if (path === '/api/v1/providers/status') return jsonResponse({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] })
     if (path === RUNNERS_PATH) return jsonResponse(RUNNERS_RESPONSE)
-    if (path === '/api/v1/config') return jsonResponse({ defaultRunner: 'claude', defaultModels: {}, modelsLocked: false })
+    if (path.endsWith('/config')) return jsonResponse({ defaultRunner: 'claude', defaultModels: {}, modelsLocked: false })
     if (path.startsWith('/api/v1/models?runner=claude')) return jsonResponse({ runner: 'claude', models: [], source: 'unavailable', stale: false })
     return jsonResponse({})
   })
@@ -381,7 +381,7 @@ describe('SupervisorCardStack start_task layout', () => {
   it('submits the engine value the pills show and reads the toggles as one list of switch rows', async () => {
     stubStartFetch()
     const { container } = renderStartCard()
-    await waitFor(() => expect((screen.getByRole('button', { name: /^Model · / }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
     const toggles = container.querySelector('[data-slot="card-toggles"]') as HTMLElement
     expect(within(toggles).getAllByRole('switch').map((el) => el.getAttribute('aria-label'))).toEqual(['Worktree', 'Autonomous'])
     expect(container.querySelectorAll('[role="switch"]')).toHaveLength(2)
@@ -404,12 +404,41 @@ describe('SupervisorCardStack start_task layout', () => {
   it('names the runner the pills show when the card proposes none', async () => {
     stubStartFetch()
     renderStartCard({}, startFields.map((field) => (field.type === 'engine' ? { id: 'engine', type: 'engine', label: 'Agent' } : field)))
-    await waitFor(() => expect((screen.getByRole('button', { name: /^Model · / }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
     const body = JSON.parse(String(post[1]?.body)) as { values: { engine: unknown } }
     expect(body.values.engine).toEqual({ runner: 'claude' })
+  })
+
+  it('keeps Start disabled until the provider status answers and the engine value is what the pills show', async () => {
+    stubStartFetch()
+    const settled = fetchMock.getMockImplementation()!
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/v1/providers/status') await gate
+      return settled(input, init)
+    })
+    renderStartCard({}, startFields.map((field) => (field.type === 'engine' ? { ...field, runner: 'codex' } : field)))
+    const start = screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/v1/providers/status')).toBe(true))
+    expect(start.disabled).toBe(true)
+    release()
+    await waitFor(() => expect(start.disabled).toBe(false))
+    fireEvent.click(start)
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+    const body = JSON.parse(String(post[1]?.body)) as { values: { engine: { runner: string } } }
+    expect(body.values.engine.runner).toBe('claude')
+  })
+
+  it('reads the config of the card\'s project, not of the active one', async () => {
+    stubStartFetch()
+    renderStartCard()
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/p/acme/') && String(input).endsWith('/config'))).toBe(true))
+    expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/v1/config')).toBe(false)
   })
 
   it('follows new proposed defaults when an open card is updated in place', async () => {
@@ -432,6 +461,7 @@ describe('SupervisorCardStack start_task layout', () => {
       return field
     })))
     await waitFor(() => expect(screen.getByRole('button', { name: /^Model · claude-custom-10/ })).toBeTruthy())
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!

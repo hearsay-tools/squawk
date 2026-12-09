@@ -17,11 +17,17 @@ export function CardFieldControl({
   value,
   disabled,
   multilineRows = 2,
+  projectId,
   onChange,
+  onReadyChange,
 }: {
   field: CardField
   value: unknown
   disabled: boolean
+  /** The project the card belongs to, when it is not the active one. */
+  projectId?: string | undefined
+  /** An `engine` field reports false until its form value is what its pills show. */
+  onReadyChange?: ((ready: boolean) => void) | undefined
   /** Rows of a multiline text field; the phone sheet gives it more room. */
   multilineRows?: number | undefined
   onChange: (next: unknown) => void
@@ -102,7 +108,16 @@ export function CardFieldControl({
     )
   }
   if (field.type === 'engine') {
-    return <CardEngineField field={field} value={value} disabled={disabled} onChange={onChange} />
+    return (
+      <CardEngineField
+        field={field}
+        value={value}
+        disabled={disabled}
+        projectId={projectId}
+        onChange={onChange}
+        onReadyChange={onReadyChange}
+      />
+    )
   }
   if (field.type === 'single_select' || field.type === 'multi_select') {
     return (
@@ -126,12 +141,16 @@ function CardEngineField({
   field,
   value,
   disabled,
+  projectId,
   onChange,
+  onReadyChange,
 }: {
   field: Extract<CardField, { type: 'engine' }>
   value: unknown
   disabled: boolean
+  projectId: string | undefined
   onChange: (next: unknown) => void
+  onReadyChange: ((ready: boolean) => void) | undefined
 }) {
   // Until the operator picks, the pills follow the field's proposed defaults, so an updated
   // card shows its new proposal.
@@ -142,18 +161,21 @@ function CardEngineField({
     effort: field.effort ?? null,
     account: null,
   }
-  const resolved = useResolvedEngine(pick)
-  // The runner is always named: the pills may resolve against another project's defaults than
-  // the one the task starts in, and the task must start on what they show.
+  const resolved = useResolvedEngine(pick, projectId)
+  // The runner is always named, so the task starts on the runner the pills show.
   const shown = engineValueOf({ ...engineRunBody(resolved), runner: resolved.runner })
   const settled = resolved.canRun
   useEffect(() => {
     if (settled && !sameEngineValue(value, shown)) onChange(shown)
   }, [settled, value, shown.runner, shown.model, shown.effort])
+  const ready = settled && sameEngineValue(value, shown)
+  useEffect(() => {
+    onReadyChange?.(ready)
+  }, [ready])
   return (
     <div data-slot="card-engine" className="flex min-w-0 flex-col gap-1">
       <span className="sr-only">{field.label}</span>
-      <EnginePills pick={pick} onChange={setTouched} disabled={disabled} layout="row" />
+      <EnginePills pick={pick} onChange={setTouched} disabled={disabled} layout="row" projectId={projectId} />
     </div>
   )
 }

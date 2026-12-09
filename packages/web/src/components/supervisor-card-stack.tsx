@@ -175,6 +175,7 @@ export function SupervisorCardStack({
         card={card}
         ui={ui}
         runStatus={run.status}
+        projectId={projectId}
         variant={variant}
         inFlight={inFlight[card.id]}
         error={errors[card.id]}
@@ -264,6 +265,7 @@ interface SupervisorCardItemProps {
   card: SupervisorCard
   ui?: CardUiDescriptor | undefined
   runStatus: ApiRun['status']
+  projectId: string | undefined
   variant: 'blocking' | 'operator' | 'checklist'
   inFlight: 'submit' | 'dismiss' | undefined
   error: string | undefined
@@ -346,10 +348,21 @@ function QuestionCardFoldedRow({
   )
 }
 
+/** Submit waits for every required field and until every engine field's form value is what its pills show. */
+function submitBlocked(
+  fields: readonly CardField[],
+  values: Record<string, unknown>,
+  engineReady: Readonly<Record<string, boolean>>,
+): boolean {
+  return hasMissingRequiredField(fields, values)
+    || fields.some((field) => field.type === 'engine' && engineReady[field.id] !== true)
+}
+
 function SupervisorCardItem({
   card,
   ui,
   runStatus,
+  projectId,
   variant,
   inFlight,
   error,
@@ -360,6 +373,7 @@ function SupervisorCardItem({
   onSubmit,
   onDismiss,
 }: SupervisorCardItemProps) {
+  const [engineReady, setEngineReady] = useState<Record<string, boolean>>({})
   if (fold?.folded) {
     return <QuestionCardFoldedRow card={card} askId={askId} onOpen={() => fold.onFoldChange(false)} />
   }
@@ -373,7 +387,7 @@ function SupervisorCardItem({
   const busy = inFlight !== undefined || serverSubmitting
   const submitting = inFlight === 'submit' || serverSubmitting
   const dismissing = inFlight === 'dismiss'
-  const missingRequired = hasMissingRequiredField(fields, values)
+  const missingRequired = submitBlocked(fields, values, engineReady)
   const submitLabel = submitting ? submittingButtonLabel(card, runStatus) : submitButtonLabel(card, runStatus, ui)
   const dismissLabel = ui?.dismissLabel?.trim() || 'Dismiss'
   const allowDismiss = !card.blocking
@@ -443,7 +457,9 @@ function SupervisorCardItem({
           fields={fields}
           values={values}
           disabled={busy}
+          projectId={projectId}
           onFieldChange={(fieldId, next) => onFieldChange(fields, fieldId, next)}
+          onEngineReady={(fieldId, ready) => setEngineReady((prev) => (prev[fieldId] === ready ? prev : { ...prev, [fieldId]: ready }))}
         />
       ) : null}
 
@@ -476,13 +492,17 @@ function CardFieldsGrid({
   fields,
   values,
   disabled,
+  projectId,
   onFieldChange,
+  onEngineReady,
 }: {
   cardTitle: string
   fields: readonly CardField[]
   values: Record<string, unknown>
   disabled: boolean
+  projectId: string | undefined
   onFieldChange: (fieldId: string, next: unknown) => void
+  onEngineReady: (fieldId: string, ready: boolean) => void
 }) {
   const desktop = useIsDesktop()
   const renderControl = (field: CardField, multilineRows?: number) => (
@@ -492,7 +512,9 @@ function CardFieldsGrid({
         value={values[field.id]}
         disabled={disabled}
         multilineRows={multilineRows}
+        projectId={projectId}
         onChange={(next) => onFieldChange(field.id, next)}
+        onReadyChange={(ready) => onEngineReady(field.id, ready)}
       />
     </div>
   )
