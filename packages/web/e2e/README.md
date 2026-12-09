@@ -531,6 +531,16 @@ temporary root. A forgotten fixture stops on its own when its worktree, its `.ai
 temporary root is deleted, and so does a server whose `up` was interrupted during boot.
 Linux and macOS only.
 
+For a check that needs seeded state, run `node .ai/scripts/qa-fixture.mjs up --seed=audit`.
+It serves the state that `.ai/scripts/cockpit-audit-screenshots/capture.mjs` takes its
+screenshots of, but keeps the server up until `down`. The projects are `acme-api` (served, so
+`QA_FIXTURE_PROJECT_URL` opens it) and `acme-web`. They hold tasks with transcripts, a waiting
+question, a review task with a diff and commits, a parent task with a worker, automations,
+prompt templates and published HTML reports. The task ids are fixed: `RUN_IDS` in
+`.ai/scripts/cockpit-audit-screenshots/manifest.mjs` names them, and `SHOTS` there lists a
+route for each screen. `HOME` and the XDG directories are inside the temporary root, and mock
+`claude` and `gh` binaries come first on `PATH`, so no personal skill or setting shows.
+
 The shared test env is not a fixed address. A boot after a source edit, an input change or
 an idle exit starts a new server on a new port. A script that drives it reads `baseUrl` from
 `.ai/qa/test-env.json` again at the start of each run, and never keeps a port from an
@@ -553,8 +563,8 @@ automations, skills, workflows and HTML reports) and captures the fixed shot lis
 `manifest.mjs`. Each shot there has one theme and one viewport, and most are dark: a light
 or mobile capture exists only where the list names one. `--only <pattern>`, `--group`,
 `--theme` and `--viewport` select from that list and create no other variant; `--help`
-lists them. It exits after the capture. No command starts a seeded cockpit that stays up: for any other
-state, start `qa-fixture.mjs up` and build the state you need in it.
+lists them. It exits after the capture. For the same state in a cockpit that stays up, run
+`qa-fixture.mjs up --seed=audit` ([Checking a UI change by hand](#checking-a-ui-change-by-hand)).
 
 ## Selectors and DOM moves
 
@@ -568,12 +578,12 @@ the element by its own `data-action` or `data-slot`, not by its position under a
 
 Each CDP `Input.dispatchTouchEvent` round trip takes tens of milliseconds, so touch events
 sent 16 ms apart arrive much further apart and a fast fling reads as a slow drag. CDP sets
-the event's `timeStamp` from the `timestamp` it is sent with. A fling spec sends its own
-timed stream through `browser.withCdp`, as `phone-sheet-swipe.e2e.ts` does, and gesture code
-reads `event.timeStamp`, not `Date.now()`. Code that reads `Date.now()` measures the CDP
-delay instead of the gesture, so a timed stream does not control its velocity. Today
-`use-swipe-to-close.ts` reads `event.timeStamp`; `use-edge-swipe.ts` and
-`use-swipe-to-archive.ts` still read `Date.now()` (hearsay-tools/squawk#5117).
+the event's `timeStamp` from the `timestamp` it is sent with. A fling spec passes
+`inputGapMs` to `browser.touchDrag`, which stamps each event that many ms after the one
+before it, as `phone-sheet-swipe.e2e.ts` does. Gesture code reads `event.timeStamp`, not
+`Date.now()`: code that reads `Date.now()` measures the CDP delay instead of the gesture, so
+stamped events do not control its velocity. `use-swipe-to-close.ts`, `use-edge-swipe.ts` and
+`use-swipe-to-archive.ts` read `event.timeStamp`.
 
 Radix moves focus into a portal menu during React's commit, so React fires no `onFocus` for
 it, and a phone focuses a tapped button late or never. jsdom shows neither. Code that must
@@ -671,7 +681,8 @@ shared env and for fixture servers, and the spec stays unchanged.
 The tab fixture's control listener (`createTabFixture(...).control`, served by
 `packages/web/scripts/tab-fixture-server.mjs`) refuses a request body longer than 16,384 UTF-16 code units (JavaScript string `length`;
 a character outside the Basic Multilingual Plane, such as an emoji, counts as two).
-It answers `413` with an empty body, so the caller sees only `Unexpected end of JSON input`.
+It answers `413` with `{"error":"control body over 16384 characters"}`, and `control` throws
+an error that contains it.
 Send large updates in batches, as `finishRuns` in `task-list-virtualization.e2e.ts` does.
 
 1. Boot once so the build exists, as in step 1 above. Keep a copy of the built module, and

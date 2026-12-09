@@ -116,7 +116,8 @@ function currentCommit(repoRoot) {
   }
 }
 
-class AuditCockpit {
+/** A cockpit server in its own process group, for seeding and capture. `stop` ends the group. */
+export class AuditCockpit {
   static async start({ repo, env, logFile, cli }) {
     ensureTestInstallMarker(env.CEZ_HOME);
     const child = spawn(process.execPath, [cli, 'serve', '--repo', repo, '--port', '0', '--no-open'], {
