@@ -431,6 +431,39 @@ test('the watcher stops the server when up is interrupted during boot', async (t
   assert.equal(existsSync(descriptorPath(f.worktree)), false);
 });
 
+test('the watcher stops the seeding server when up is interrupted during the seed', async (t) => {
+  const f = fixture(t);
+  const starter = await upProcess(t);
+  const started = [];
+  const readIdentity = (pid) => {
+    started.push(pid);
+    return identity(pid);
+  };
+  t.after(() => started.filter(groupAlive).forEach((pid) => process.kill(-pid, 'SIGKILL')));
+  let release;
+  const held = new Promise((done) => { release = done; });
+  const seeders = {
+    audit: async ({ root, env, serve }) => {
+      const repo = join(root, 'projects/acme-api');
+      mkdirSync(repo, { recursive: true });
+      execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, env });
+      await serve(repo, env, 'seed.log');
+      await held; // Seeding: up's process dies here.
+      throw new Error('seed interrupted');
+    },
+  };
+  const seeding = up(f.options({ args: ['--seed=audit'], seeders, starter: starter.identity, readIdentity, watchIntervalMs: 100 }));
+  const failed = assert.rejects(seeding, /seed interrupted/);
+  await until(() => started.length === 2, 'the seeding server and its watcher to start');
+  // What Ctrl-C or a SIGKILL does to up's process: none of its cleanup runs.
+  starter.exit();
+  await until(() => !groupAlive(started[0]), 'the watcher to stop the seeding server');
+  await until(() => !started.some(groupAlive), 'the watcher to exit');
+  assert.deepEqual(readdirSync(f.tmp), []);
+  release();
+  await failed;
+});
+
 test('up refuses a bad flag before it creates anything', async (t) => {
   const f = fixture(t);
   for (const [args, message] of [

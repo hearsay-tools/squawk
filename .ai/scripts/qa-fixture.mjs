@@ -102,15 +102,13 @@ function createRepo(repo, env) {
 }
 
 /** The cockpit UI audit's seeded projects under `root`, for the build in `buildDir`. A short-lived
- *  server registers acme-web and writes the API-owned state, then the run store, transcripts and
- *  reports are written directly. Mock `claude` and `gh` binaries go first on PATH, and HOME and
+ *  server from `serve` registers acme-web and writes the API-owned state, then the run store,
+ *  transcripts and reports are written directly. Mock `claude` and `gh` binaries go first on PATH, and HOME and
  *  the XDG directories move into `root`, so no personal skill or setting shows. Returns the
  *  repository to serve and the environment to serve it with. */
-async function seedAudit({ root, buildDir, env }) {
+async function seedAudit({ root, buildDir, env, serve }) {
   const audit = (name) => import(pathToFileURL(join(import.meta.dirname, 'cockpit-audit-screenshots', name)).href);
-  const [{ AuditCockpit }, { createAuditRepos, seedApiState, seedRunsAndReports }, { writeMockBins }] = await Promise.all([
-    audit('capture.mjs'), audit('fixture.mjs'), audit('mock-bins.mjs'),
-  ]);
+  const [{ createAuditRepos, seedApiState, seedRunsAndReports }, { writeMockBins }] = await Promise.all([audit('fixture.mjs'), audit('mock-bins.mjs')]);
   const user = join(root, 'user');
   const { binDir, claudePath } = writeMockBins(root);
   const seeded = {
@@ -127,14 +125,13 @@ async function seedAudit({ root, buildDir, env }) {
   };
   mkdirSync(user);
   const repos = createAuditRepos({ root, env: seeded });
-  const cli = join(buildDir, 'dist/index.js');
-  const cockpit = await AuditCockpit.start({ repo: repos.acmeApi, env: seeded, logFile: join(root, 'seed.log'), cli });
+  const cockpit = await serve(repos.acmeApi, seeded, 'seed.log');
   try {
-    await seedApiState({ cockpit, repos });
+    await seedApiState({ cockpit: { url: cockpit.baseUrl }, repos });
   } finally {
     await cockpit.stop();
   }
-  await seedRunsAndReports({ buildDir, repos, work: root, cli, env: seeded });
+  await seedRunsAndReports({ buildDir, repos, work: root, cli: join(buildDir, 'dist/index.js'), env: seeded });
   return { repo: repos.acmeApi, env: seeded };
 }
 
@@ -152,14 +149,14 @@ function buildE2e(repoRoot, out, logPath) {
 
 /** Builds the cockpit into `root`, with the project it serves: the `seed` projects, or one empty
  *  repository. Returns that repository and the server environment. */
-async function buildProject({ root, env, seed, seeders, build, stderr }) {
+async function buildProject({ root, env, seed, seeders, build, serve, stderr }) {
   const buildDir = join(root, 'build/cezar');
   if (!seed) createRepo(join(root, 'repo'), env);
   log(stderr, `building the e2e cockpit into ${buildDir}`);
   await build(buildDir, join(root, 'build.log'));
   if (!seed) return { repo: join(root, 'repo'), env };
   log(stderr, `seeding the ${seed} projects`);
-  return seeders[seed]({ root, buildDir, env });
+  return seeders[seed]({ root, buildDir, env, serve });
 }
 
 /** The start identity test-env-lease.mjs reads, so a reused pid is never signalled. */
@@ -280,7 +277,8 @@ export async function up({
   stdout = process.stdout,
   stderr = process.stderr,
   build = (out, logPath) => buildE2e(repoRoot, out, logPath),
-  // Seeds a project for `--seed`; returns the repository to serve and its environment. Tests pass a stand-in.
+  // Seeds a project for `--seed`, given `serve` for a short-lived server; returns the repository to
+  // serve and its environment. Tests pass a stand-in.
   seeders = { audit: seedAudit },
   tmp = tmpdir(),
   bootTimeoutMs = BOOT_TIMEOUT_MS,
@@ -296,19 +294,36 @@ export async function up({
   }
   await stopFixture(repoRoot, stderr, stopGraceMs);
   const root = mkdtempSync(join(realpathSync(tmp), ROOT_PREFIX));
+  const stop = (group) => stopGroup(group, { graceMs: stopGraceMs, readStart });
+  // `hsq serve` on `repo` with its watcher, started at once: an up that dies, from Ctrl-C or
+  // SIGKILL, runs none of its cleanup. The watcher leaves the server alone while up's process
+  // runs; after that it stops any server no descriptor names. `stop` ends the watcher first, so it
+  // cannot clean up at the same time.
+  const serve = async (repo, childEnv, logName) => {
+    const logPath = join(root, logName);
+    const started = { server: await detach([join(root, 'build/cezar/dist/index.js'), 'serve', '--repo', repo, '--port', '0', '--no-open'],
+      { cwd: repo, env: childEnv, logPath, readIdentity }) };
+    const stopBoth = async () => {
+      if (started.watcher) await stop(started.watcher);
+      await stop(started.server);
+    };
+    try {
+      started.watcher = await detach([import.meta.filename, 'watch', repoRoot, root, String(started.server.pid), started.server.start, String(watchIntervalMs), String(starter.pid), starter.start],
+        { cwd: dirname(root), env, logPath: join(root, 'watch.log'), readIdentity });
+      return { ...started, baseUrl: await waitForCockpit(started.server, logPath, bootTimeoutMs), stop: stopBoth };
+    } catch (error) {
+      await stopBoth();
+      throw error;
+    }
+  };
   let server;
   let watcher;
   try {
     writeFileSync(join(root, 'gitconfig'), '');
-    const { repo, env: childEnv } = await buildProject({ root, env: serverEnv(env, root, optIns), seed, seeders, build, stderr });
-    server = await detach([join(root, 'build/cezar/dist/index.js'), 'serve', '--repo', repo, '--port', '0', '--no-open'],
-      { cwd: repo, env: childEnv, logPath: join(root, 'server.log'), readIdentity });
-    // Started at once: an up that dies during the boot, from Ctrl-C or SIGKILL, runs none of its
-    // cleanup. The watcher leaves the server alone while up's process runs, and up writes the
-    // descriptor before it exits, or stops both.
-    watcher = await detach([import.meta.filename, 'watch', repoRoot, root, String(server.pid), server.start, String(watchIntervalMs), String(starter.pid), starter.start],
-      { cwd: dirname(root), env, logPath: join(root, 'watch.log'), readIdentity });
-    const baseUrl = await waitForCockpit(server, join(root, 'server.log'), bootTimeoutMs);
+    const { repo, env: childEnv } = await buildProject({ root, env: serverEnv(env, root, optIns), seed, seeders, build, serve, stderr });
+    let baseUrl;
+    // up writes the descriptor before it exits, or stops both.
+    ({ server, watcher, baseUrl } = await serve(repo, childEnv, 'server.log'));
     const projectId = await registeredProject(baseUrl, repo);
     const fixture = { root, baseUrl, projectId, server, watcher, startedAt: new Date().toISOString() };
     // The owner record goes first, so no descriptor exists without its confirmation.
@@ -325,8 +340,8 @@ export async function up({
     ].join('\n') + '\n');
   } catch (error) {
     // The watcher first, so it cannot clean up at the same time.
-    if (watcher) await stopGroup(watcher, { graceMs: stopGraceMs, readStart });
-    if (server) await stopGroup(server, { graceMs: stopGraceMs, readStart });
+    if (watcher) await stop(watcher);
+    if (server) await stop(server);
     printLogTail(stderr, root);
     removeRoot(root);
     rmSync(join(repoRoot, DESCRIPTOR), { force: true });
