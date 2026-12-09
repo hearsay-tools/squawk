@@ -186,4 +186,5 @@ test('heading text is slugged as rendered: entities, emoji, code and emphasis', 
 test('explicit ids and names count, and ids inside a comment do not', () => {
   assert.deepEqual([...anchorsOf('<a id="One"></a>\n\n<!-- <a id="gone"></a> -->\n\ntext <a name="two"></a>\n')].sort(), ['one', 'two']);
   assert.deepEqual([...anchorsOf("<a id=bare></a>\n\n<a id = 'spaced'></a>\n\n<a name = \"Both\"></a>\n")].sort(), ['bare', 'both', 'spaced']);
+  assert.deepEqual([...anchorsOf(`<a title="use id=phantom" data-x='name=ghost' id="Real"></a>\n`)], ['real']);
 });

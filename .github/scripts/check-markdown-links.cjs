@@ -22,8 +22,10 @@ const GithubSlugger = require('github-slugger').default;
 
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
-// An `id` or `name` attribute, double-quoted, single-quoted or unquoted, with optional spaces around `=`.
-const HTML_ID = /<[a-z][^>]*?\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
+// An HTML open tag and its attributes, by CommonMark's open-tag grammar, so a quoted value is never read as an attribute.
+const ATTRIBUTE = String.raw`[a-zA-Z_:][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>\x60]+))?`;
+const OPEN_TAG = new RegExp(String.raw`<[a-zA-Z][a-zA-Z\d-]*((?:\s+${ATTRIBUTE})*)\s*\/?>`, 'g');
+const ID_ATTRIBUTE = /([a-zA-Z_:][\w.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const LINK_TYPES = new Set(['link', 'image', 'definition']);
 const SYMLINK_DEPTH = 8;
 
@@ -38,6 +40,18 @@ function* nodesOf(node) {
   for (const child of node.children ?? []) yield* nodesOf(child);
 }
 
+/** The lowercased `id` and `name` values of every HTML open tag in a fragment. */
+function htmlIds(html) {
+  const ids = [];
+  for (const tag of html.matchAll(OPEN_TAG)) {
+    for (const [, name, double, single, bare] of tag[1].matchAll(ID_ATTRIBUTE)) {
+      const value = double ?? single ?? bare;
+      if (/^(?:id|name)$/i.test(name) && value) ids.push(value.toLowerCase());
+    }
+  }
+  return ids;
+}
+
 /** Every anchor a Markdown file defines: heading slugs with GitHub's `-N` duplicate suffix, and explicit ids. */
 function anchorsOf(text) {
   const anchors = new Set();
@@ -45,7 +59,7 @@ function anchorsOf(text) {
   for (const node of nodesOf(parse(text))) {
     if (node.type === 'heading') anchors.add(slugger.slug(toString(node, { includeHtml: false })));
     if (node.type === 'html') {
-      for (const match of node.value.replace(HTML_COMMENT, '').matchAll(HTML_ID)) anchors.add((match[1] ?? match[2] ?? match[3]).toLowerCase());
+      for (const id of htmlIds(node.value.replace(HTML_COMMENT, ''))) anchors.add(id);
     }
   }
   return anchors;
