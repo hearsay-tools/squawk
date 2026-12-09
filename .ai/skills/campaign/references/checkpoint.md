@@ -19,7 +19,8 @@ procedure.
    to `$prefix/head`. Require the directory and every ref under `prefix` to be
    new. Submodules or nested repositories with local work need separate
    checkpoints using this procedure before teardown can proceed. For each one,
-   set `worker` and `repo` to the nested repository's own path: the coordinator
+   set `worker` and `repo` to the nested repository's own path and `sha` to its
+   own `HEAD`: the coordinator
    does not hold its objects, so `git -C "$coordinator" update-ref` cannot name
    its commits. Its refs leave with the worktree, so its bundle is the recovery
    copy.
@@ -36,7 +37,7 @@ procedure.
    ```bash
    test -z "$(git -C "$worker" ls-files -u)"
    git -C "$worker" ls-files --others --exclude-standard -z > "$checkpoint/untracked.paths"
-   git -C "$worker" ls-files -v -z | grep -z '^[a-zS] ' | cut -z -c3- > "$checkpoint/hidden.paths"
+   git -C "$worker" ls-files -v -z | { grep -z '^[a-zS] ' || test $? -eq 1; } | cut -z -c3- > "$checkpoint/hidden.paths"
    cat "$checkpoint/untracked.paths" "$checkpoint/required.paths" "$checkpoint/hidden.paths" > "$checkpoint/files.paths"
    ```
 
@@ -45,7 +46,8 @@ procedure.
    worker to resolve or commit the conflict, collect again and restart at
    step 1. `hidden.paths` lists tracked files marked assume-unchanged
    (lowercase tag) or skip-worktree (`S`): no diff shows their edits, so the
-   file copy holds them. Review the untracked inventory too. Expand directory
+   file copy holds them. `grep` exits 1 when it finds none; only that exit
+   passes. Review the untracked inventory too. Expand directory
    entries to checked files before continuing; checkpoint nested repositories
    separately.
 4. Save the exact commit, every commit only the reflog keeps, index changes,

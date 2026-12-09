@@ -59,7 +59,8 @@ exit and every structural criterion has an executable check in Phase 1. Design a
    owner can start a root task: inside a task, `hsq task start` creates a
    supervised task, which may start only one shared-workspace worker at a time.
    Propose the coordinator with an operator card: `squawk_action` with action
-   `set`, kind `start_task`, `blocking: true`, `notify: "while-open"`, and a
+   `set`, kind `start_task`, a `title` such as `Epic <N> phase <M>
+   coordinator`, `blocking: true`, `notify: "while-open"`, and a
    payload holding the prompt below as `task` and a freshly discovered
    `runner`, `model` and `effort`. The owner submits the card in the cockpit,
    and the card's outcome names the new task's `taskId`. When the owner wants
