@@ -67,6 +67,8 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
     defaultValue: z.string().optional(),
     placeholder: z.string().max(160).optional(),
     multiline: z.boolean().optional(),
+    /** On a phone the field is edited in a bottom sheet behind one preview row instead of inline. */
+    detail: z.boolean().optional(),
     required: z.boolean().optional(),
   }).strict(),
   z.object({
@@ -85,6 +87,18 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
     label: z.string().min(1).max(160),
     description: z.string().max(ASK_LIMITS.description).optional(),
     defaultValue: z.boolean().optional(),
+  }).strict(),
+  /**
+   * Runner, model and effort pickers. The three strings are the proposed defaults; the submitted
+   * value is `{ runner?, model?, effort? }` and a missing key means "use the default".
+   */
+  z.object({
+    id: z.string().min(1).max(64),
+    type: z.literal('engine'),
+    label: z.string().min(1).max(160),
+    runner: z.string().min(1).max(64).optional(),
+    model: z.string().min(1).max(120).optional(),
+    effort: z.string().min(1).max(32).optional(),
   }).strict(),
   z.object({
     id: z.string().min(1).max(64),

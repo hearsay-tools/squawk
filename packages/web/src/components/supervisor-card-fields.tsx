@@ -1,23 +1,35 @@
-import { type ChangeEvent, useId, useState } from 'react'
+import { type ChangeEvent, useEffect, useId, useState } from 'react'
 import { CheckIcon, ExternalLinkIcon, XIcon } from 'lucide-react'
 import type { CardField } from '@open-mercato/cezar-api-client'
+import { EnginePills, engineRunBody, useResolvedEngine, type EnginePick } from '@/components/engine-pills'
+import { SwitchRow } from '@/components/switch-row'
 import { Textarea } from '@/components/ui/textarea'
+import { engineValueOf, sameEngineValue } from '@/lib/supervisor-cards'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 /**
  * Declarative field controls rendered inside `SupervisorCardStack` (`display`, `text`, `toggle`,
- * `single_select`, `multi_select`), extracted to keep both components concise and maintainable.
+ * `engine`, `single_select`, `multi_select`), extracted to keep both components concise and maintainable.
  */
 
 export function CardFieldControl({
   field,
   value,
   disabled,
+  multilineRows = 2,
+  projectId,
   onChange,
+  onReadyChange,
 }: {
   field: CardField
   value: unknown
   disabled: boolean
+  /** The project the card belongs to, when it is not the active one. */
+  projectId?: string | undefined
+  /** An `engine` field reports false until its form value is what its pills show. */
+  onReadyChange?: ((ready: boolean) => void) | undefined
+  /** Rows of a multiline text field; the phone sheet gives it more room. */
+  multilineRows?: number | undefined
   onChange: (next: unknown) => void
 }) {
   const inputId = useId()
@@ -70,7 +82,7 @@ export function CardFieldControl({
         {field.multiline ? (
           <Textarea
             {...textControlProps}
-            rows={2}
+            rows={multilineRows}
             className="min-h-tap bg-background text-base md:text-[13px]"
           />
         ) : (
@@ -84,24 +96,27 @@ export function CardFieldControl({
     )
   }
   if (field.type === 'toggle') {
-    const checked = Boolean(value)
     return (
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
+      <SwitchRow
+        label={field.label}
+        hint={field.description}
+        on={Boolean(value)}
         disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className="flex min-h-9 w-full items-center justify-between gap-3 rounded-md border border-border bg-background px-2.5 py-1.5 text-start text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 max-md:min-h-tap touch:min-h-tap"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium text-foreground">{field.label}</span>
-          {field.description ? <span className="block text-muted-foreground">{field.description}</span> : null}
-        </span>
-        <span className={cn('inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 motion-safe:transition-colors', checked ? 'bg-accent-strong' : 'bg-muted')}>
-          <span className={cn('size-4 rounded-full bg-card motion-safe:transition-transform', checked && 'translate-x-4')} />
-        </span>
-      </button>
+        onChange={onChange}
+        dense
+      />
+    )
+  }
+  if (field.type === 'engine') {
+    return (
+      <CardEngineField
+        field={field}
+        value={value}
+        disabled={disabled}
+        projectId={projectId}
+        onChange={onChange}
+        onReadyChange={onReadyChange}
+      />
     )
   }
   if (field.type === 'single_select' || field.type === 'multi_select') {
@@ -116,6 +131,53 @@ export function CardFieldControl({
     )
   }
   return null
+}
+
+/**
+ * Runner, model and effort pickers: the shared `EnginePills`. The pick starts from the field's
+ * proposed defaults; once the provider data settles, the form value is what the pills show.
+ */
+function CardEngineField({
+  field,
+  value,
+  disabled,
+  projectId,
+  onChange,
+  onReadyChange,
+}: {
+  field: Extract<CardField, { type: 'engine' }>
+  value: unknown
+  disabled: boolean
+  projectId: string | undefined
+  onChange: (next: unknown) => void
+  onReadyChange: ((ready: boolean) => void) | undefined
+}) {
+  // Until the operator picks, the pills follow the field's proposed defaults, so an updated
+  // card shows its new proposal.
+  const [touched, setTouched] = useState<EnginePick | null>(null)
+  const pick: EnginePick = touched ?? {
+    runner: field.runner ?? null,
+    model: field.model ?? null,
+    effort: field.effort ?? null,
+    account: null,
+  }
+  const resolved = useResolvedEngine(pick, projectId)
+  // The runner is always named, so the task starts on the runner the pills show.
+  const shown = engineValueOf({ ...engineRunBody(resolved), runner: resolved.runner })
+  const settled = resolved.canRun
+  useEffect(() => {
+    if (settled && !sameEngineValue(value, shown)) onChange(shown)
+  }, [settled, value, shown.runner, shown.model, shown.effort])
+  const ready = settled && sameEngineValue(value, shown)
+  useEffect(() => {
+    onReadyChange?.(ready)
+  }, [ready])
+  return (
+    <div data-slot="card-engine" className="flex min-w-0 flex-col gap-1">
+      <span className="sr-only">{field.label}</span>
+      <EnginePills pick={pick} onChange={setTouched} disabled={disabled} layout="row" projectId={projectId} />
+    </div>
+  )
 }
 
 function updateMultiSelectCustom(

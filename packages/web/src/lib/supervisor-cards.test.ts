@@ -1,7 +1,7 @@
 // @vitest-environment node
 // real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
 import { describe, expect, it } from 'vitest'
-import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import type { CardField, SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { ApiError } from '@/api/client'
 import {
   barrierCounterLabel,
@@ -10,7 +10,10 @@ import {
   describeResumeRefusal,
   groupOpenCards,
   hasMissingRequiredField,
+  engineFieldDefaults,
   initialCardValues,
+  layoutCardFields,
+  sameEngineValue,
   submitButtonLabel,
   submittingButtonLabel,
 } from './supervisor-cards'
@@ -83,5 +86,30 @@ describe('supervisor-cards helpers', () => {
     const fields = [{ id: 'branch', type: 'text' as const, label: 'Branch', required: true }]
     expect(hasMissingRequiredField(fields, initialCardValues(fields))).toBe(true)
     expect(hasMissingRequiredField(fields, { branch: 'main' })).toBe(false)
+  })
+
+  it('seeds an engine field with its proposed defaults and compares engine values by key', () => {
+    expect(initialCardValues([{ id: 'engine', type: 'engine', label: 'Agent', runner: 'codex', effort: 'high' }])).toEqual({ engine: { runner: 'codex', effort: 'high' } })
+    expect(initialCardValues([{ id: 'engine', type: 'engine', label: 'Agent' }])).toEqual({ engine: {} })
+    expect(engineFieldDefaults({ runner: 'claude', model: undefined, effort: undefined })).toEqual({ runner: 'claude' })
+    expect(sameEngineValue({ runner: 'a' }, { runner: 'a' })).toBe(true)
+    expect(sameEngineValue({ runner: 'a' }, { runner: 'a', model: 'm' })).toBe(false)
+    expect(sameEngineValue(undefined, {})).toBe(true)
+  })
+
+  it('lays out detail fields as one item on a phone and groups consecutive toggles', () => {
+    const fields: CardField[] = [
+      { id: 'task', type: 'text', label: 'Task', detail: true },
+      { id: 'note', type: 'text', label: 'Note' },
+      { id: 'title', type: 'text', label: 'Title', detail: true },
+      { id: 'engine', type: 'engine', label: 'Agent' },
+      { id: 'a', type: 'toggle', label: 'A' },
+      { id: 'b', type: 'toggle', label: 'B' },
+    ]
+    expect(layoutCardFields(fields, false).map((item) => item.kind)).toEqual(['field', 'field', 'field', 'field', 'toggles'])
+    const phone = layoutCardFields(fields, true)
+    expect(phone.map((item) => item.kind)).toEqual(['detail', 'field', 'field', 'toggles'])
+    expect(phone[0]).toEqual({ kind: 'detail', fields: [fields[0], fields[2]] })
+    expect(phone[3]).toMatchObject({ kind: 'toggles', fields: [{ id: 'a' }, { id: 'b' }] })
   })
 })
