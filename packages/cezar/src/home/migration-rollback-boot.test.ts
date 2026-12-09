@@ -1,7 +1,7 @@
 import '../cli-boot.testkit.ts';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prepareHomeLifecycle, prepareOperatorHome } from './entry.ts';
@@ -36,6 +36,13 @@ describe('a rolled-back migration retried with only HSQ_HOME set', () => {
     expect(prepareOperatorHome(f.target, 'serve', env)).toBe(f.target);
     expect(readInstallMarker(f.target.config)).toMatchObject({ state: 'committed', migratedFrom: f.legacy.root });
     expect(json(f.target.workspaceConfig).saved).toBe('original');
+  });
+
+  it('boot retries from the rolled-back marker when the rollback came before the migration record', () => {
+    const f = rolledBackHome();
+    rmSync(join(f.target.state, 'migration.json')); // An archive failure rolls back before the record is published.
+    expect(prepareOperatorHome(f.target, 'serve', { HSQ_HOME: dirname(f.target.config) })).toBe(f.target);
+    expect(readInstallMarker(f.target.config)).toMatchObject({ state: 'committed', migratedFrom: f.legacy.root });
   });
 
   it('hsq migrate retries from the recorded source', async () => {

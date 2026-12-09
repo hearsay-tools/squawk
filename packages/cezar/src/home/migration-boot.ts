@@ -1,6 +1,6 @@
 import { commandText } from './command.ts';
 import type { Home } from './home.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { resolveHome } from './resolve.ts';
 import { assertNoMigration } from './migration-guard.ts';
@@ -63,12 +63,23 @@ export function migrationSource(home: Home, env: NodeJS.ProcessEnv): Home {
 
 /** A committed, pending or rolled-back home names its source. A later launch may name only
  *  HSQ_HOME, so the env no longer selects it; a pending or rolled-back migration continues from
- *  the source it started with. A rollback keeps that source only in the migration record. */
+ *  the source it started with. A rollback renames the marker to `install.json.failed`, which keeps
+ *  `migratedFrom` even when the rollback came before the migration record was written. */
 function recordedSource(home: Home, legacy: Home, marker: InstallMarker | undefined): Home {
   const rolledBack = !marker && existsSync(join(home.config, 'install.json.failed'));
-  const source = marker?.state ? marker.migratedFrom : rolledBack ? readMigrationRecord(home)?.legacyRoot : undefined;
+  const source = marker?.state ? marker.migratedFrom
+    : rolledBack ? failedMarkerSource(home) ?? readMigrationRecord(home)?.legacyRoot : undefined;
   if (!source || resolve(source) === resolve(legacy.root)) return legacy;
   return resolveHome({ purpose: 'cli', env: { CEZ_HOME: source }, layout: 'legacy' });
+}
+
+/** The `migratedFrom` a rolled-back marker kept. A marker that does not parse names no source. */
+function failedMarkerSource(home: Home): string | undefined {
+  try {
+    const value: unknown = JSON.parse(readFileSync(join(home.config, 'install.json.failed'), 'utf8'));
+    const source = (value as { migratedFrom?: unknown } | null)?.migratedFrom;
+    return typeof source === 'string' && source ? source : undefined;
+  } catch { return undefined; }
 }
 
 const UNWRITABLE = new Set(['EROFS', 'EACCES', 'EPERM']);
