@@ -187,4 +187,5 @@ test('explicit ids and names count, and ids inside a comment do not', () => {
   assert.deepEqual([...anchorsOf('<a id="One"></a>\n\n<!-- <a id="gone"></a> -->\n\ntext <a name="two"></a>\n')].sort(), ['one', 'two']);
   assert.deepEqual([...anchorsOf("<a id=bare></a>\n\n<a id = 'spaced'></a>\n\n<a name = \"Both\"></a>\n")].sort(), ['bare', 'both', 'spaced']);
   assert.deepEqual([...anchorsOf(`<a title="use id=phantom" data-x='name=ghost' id="Real"></a>\n`)], ['real']);
+  assert.deepEqual([...anchorsOf('<a id="a&amp;b"></a>\n\n<a id="c&#38;d&#x26;e"></a>\n\n<a id="f&nosuch;"></a>\n')], ['a&b', 'c&d&e', 'f&nosuch;']);
 });

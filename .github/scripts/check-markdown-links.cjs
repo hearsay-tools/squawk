@@ -18,6 +18,7 @@ const { fromMarkdown } = require('mdast-util-from-markdown');
 const { gfmFromMarkdown } = require('mdast-util-gfm');
 const { toString } = require('mdast-util-to-string');
 const { gfm } = require('micromark-extension-gfm');
+const { decodeNamedCharacterReference } = require('decode-named-character-reference');
 const GithubSlugger = require('github-slugger').default;
 
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
@@ -40,13 +41,22 @@ function* nodesOf(node) {
   for (const child of node.children ?? []) yield* nodesOf(child);
 }
 
+/** An attribute value with its character references (`&amp;`, `&#38;`, `&#x26;`) decoded, as a browser reads it. */
+function decodeReferences(value) {
+  return value.replace(/&(?:#(\d{1,7})|#[xX]([\da-fA-F]{1,6})|([a-zA-Z\d]+));/g, (reference, decimal, hex, name) => {
+    if (name) return decodeNamedCharacterReference(name) || reference;
+    const code = decimal ? Number(decimal) : Number.parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : reference;
+  });
+}
+
 /** The lowercased `id` and `name` values of every HTML open tag in a fragment. */
 function htmlIds(html) {
   const ids = [];
   for (const tag of html.matchAll(OPEN_TAG)) {
     for (const [, name, double, single, bare] of tag[1].matchAll(ID_ATTRIBUTE)) {
       const value = double ?? single ?? bare;
-      if (/^(?:id|name)$/i.test(name) && value) ids.push(value.toLowerCase());
+      if (/^(?:id|name)$/i.test(name) && value) ids.push(decodeReferences(value).toLowerCase());
     }
   }
   return ids;
