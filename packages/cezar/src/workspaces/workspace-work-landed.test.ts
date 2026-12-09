@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { createOwnedWorkspace } from './workspace.ts';
 import { fixture, git, roots, WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
 import { removeOwnedWorkspace } from './workspace-removal.ts';
-import { describeWork, rewrittenTips, workspaceWork } from './workspace-work.ts';
+import { describeWork, reflogSteps, workspaceWork } from './workspace-work.ts';
 
 /** An explicit destroy proves landed commits by content; the family-end sweep does not. */
 const EXPLICIT = { landedContent: true };
@@ -214,6 +214,49 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     expect(branchExists(root, workspace.branch)).toBe(true);
   });
 
+  it('refuses an amended entry that a later restore and reset abandoned, though its rewrite is kept', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const amended = await commitFiles(workspace.path, { 'two.txt': 'two, first try' }, 'try');
+    await writeFile(join(workspace.path, 'two.txt'), 'two, amended try');
+    git(workspace.path, 'commit', '-q', '-a', '--amend', '-m', 'try, amended');
+    git(root, 'branch', 'keeper', workspace.branch);
+    git(workspace.path, 'reset', '-q', '--hard', amended);
+    git(workspace.path, 'reset', '-q', '--hard', 'HEAD~1');
+    await commitFiles(workspace.path, { 'two.txt': 'two, another try' }, 'another try');
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    expect(await workspaceWork(root, workspace)).toMatchObject({ commits: 1, unreached: [{ sha: amended, reflogOnly: true }] });
+  });
+
+  it('refuses a reset-abandoned entry though an ancestor of the kept tip changed the same path', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const old = await commitFiles(workspace.path, { 'g.txt': 'old attempt' }, 'old attempt');
+    git(workspace.path, 'reset', '-q', '--hard', 'HEAD~1');
+    await commitFiles(workspace.path, { 'g.txt': 'new attempt' }, 'new attempt');
+    git(workspace.path, 'rm', '-q', 'g.txt');
+    await commitFiles(workspace.path, { 'f.txt': 'final' }, 'final');
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    expect(await workspaceWork(root, workspace)).toMatchObject({ commits: 1, unreached: [{ sha: old, reflogOnly: true }] });
+  });
+
+  it('refuses a pre-amend entry whose own amend dropped its path, though an older entry changed that path', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const before = await commitFiles(workspace.path, { 'f.txt': 'p' }, 'p');
+    const edited = await commitFiles(workspace.path, { 'f.txt': 'a' }, 'a');
+    git(workspace.path, 'rm', '-q', 'f.txt');
+    git(workspace.path, 'commit', '-q', '--amend', '-m', 'b drops f');
+    const amended = git(workspace.path, 'rev-parse', 'HEAD');
+    git(workspace.path, 'reset', '-q', '--hard', before);
+    git(workspace.path, 'reset', '-q', '--hard', amended);
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    expect(await workspaceWork(root, workspace)).toMatchObject({ commits: 1, unreached: [{ sha: edited, reflogOnly: true }] });
+  });
+
   it('refuses a worktree on another local branch that holds uncommitted changes', async () => {
     const { root, first, workspace } = await workerWithCommits();
     const path = await integration(root, 'integration', first);
@@ -280,21 +323,29 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
   });
 });
 
-describe('rewrittenTips', () => {
-  const old = 'a'.repeat(40), next = 'b'.repeat(40);
-  const tips = (message: string) => rewrittenTips({ sha: next, log: { content: Buffer.from(`${old} ${next} p <a@b> 1 +0000\t${message}\n`) } });
+describe('reflogSteps', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map(ch => ch.repeat(40)) as [string, string, string];
+  const log = (...lines: string[]) => ({ sha: c, log: { content: Buffer.from(lines.map(l => `${l}\n`).join('')) } });
+  const step = (message: string) => reflogSteps(log(`${a} ${b} p <a@b> 1 +0000\t${message}`)).get(a);
   it.each([
     ['commit (amend): reworded'],
     ['rebase (finish): refs/heads/w onto c'],
     ['rebase -i (finish): refs/heads/w onto c'],
     ['pull --rebase (finish): refs/heads/w onto c'],
     ['pull -q --rebase . main (finish): refs/heads/w onto c'],
-  ])('takes the replaced tip of %s', (message) => { expect(tips(message)).toEqual([old]); });
+    ['pull --rebase https://example.com/r.git main (finish): refs/heads/w onto c'],
+    ['pull --rebase git@example.com:o/r.git main (finish): refs/heads/w onto c'],
+  ])('reads %s as a rewrite', (message) => { expect(step(message)).toEqual({ next: b, rewrite: true }); });
   it.each([
     ['commit: w1'],
     ['reset: moving to HEAD~1'],
-    ['branch: Created from HEAD'],
     ['pull --no-rebase origin main: Merge made by the \'ort\' strategy.'],
     ['merge main: Fast-forward'],
-  ])('ignores %s', (message) => { expect(tips(message)).toEqual([]); });
+  ])('reads %s as another move', (message) => { expect(step(message)).toEqual({ next: b, rewrite: false }); });
+  it('keeps only the last move away from an entry, and skips creation and no-op lines', () => {
+    const steps = reflogSteps(log(`${'0'.repeat(40)} ${a} p <a@b> 1 +0000\tbranch: Created from HEAD`,
+      `${a} ${b} p <a@b> 2 +0000\tcommit (amend): w`, `${b} ${a} p <a@b> 3 +0000\treset: moving to a`,
+      `${a} ${c} p <a@b> 4 +0000\treset: moving to c`, `${c} ${c} p <a@b> 5 +0000\treset: moving to HEAD`));
+    expect(Object.fromEntries(steps)).toEqual({ [a]: { next: c, rewrite: false }, [b]: { next: a, rewrite: false } });
+  });
 });

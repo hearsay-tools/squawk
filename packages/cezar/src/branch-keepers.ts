@@ -168,46 +168,36 @@ export function contentWitness(raw: RefGit, baseline: string, candidates: readon
   };
 }
 
-/** At most this many rewritten entries are tried as descendants of one entry. */
-export const REWRITTEN_ENTRIES = 16;
+/** How the branch last moved away from a reflog entry: to `next`, by an amend or a rebase
+ * (`rewrite`) or by any other move, such as a commit, a fast-forward or a reset. */
+export interface ReflogStep { next: string; rewrite: boolean }
 
-/** An entry is superseded when an amend or a rebase rewrote it, or a commit it is an ancestor of,
- * and an entry kept before it (newer, as the caller orders them) changed, since `baseline`, every
- * path the entry changed. `rewritten` names the commits an amend or a rebase replaced (the old side
- * of those reflog transitions). The older versions of those paths are given up, but a commit a
- * reset abandoned is not rewritten, and an entry that changed a path no kept entry changed stays
- * unkept, so an amend that dropped a file still refuses. A spent call budget proves nothing. */
-export function supersedingWitness(raw: RefGit, baseline: string, rewritten: readonly string[]): SupersedingWitness {
+/** An entry is superseded when the branch's last move away from it kept its work in a newer entry
+ * that is itself kept (newer, as the caller orders them) (hearsay-tools/squawk#5192):
+ * - an amend or a rebase to `next`, when `next` changed, since `baseline`, every path the entry
+ *   changed: the older versions of those paths are given up, but an amend that dropped a path refuses;
+ * - any other move to a descendant `next`, such as the next commit, which contains the entry.
+ * A last move that went anywhere else, such as a reset that abandoned the entry, proves nothing, even
+ * when an earlier amend rewrote it. Only the move's own `next` can witness, never another entry with
+ * the same paths. A spent call budget proves nothing. */
+export function supersedingWitness(raw: RefGit, baseline: string, steps: ReadonlyMap<string, ReflogStep>): SupersedingWitness {
   const run = stored(raw);
   let calls = 0;
-  const paths = new Map<string, Promise<string[] | null>>();
-  const changed = (sha: string) => {
-    let found = paths.get(sha);
-    if (!found) {
-      found = ++calls > CONTENT_CALLS ? Promise.resolve(null)
-        : run(['diff-tree', '-r', '--no-renames', '--ignore-submodules=none', '--name-only', '-z', baseline, sha])
-          .then(res => res.ok ? res.stdout.split('\0').filter(Boolean) : null);
-      paths.set(sha, found);
-    }
-    return found;
+  const spent = () => ++calls > CONTENT_CALLS;
+  const changed = async (sha: string) => {
+    if (spent()) return null;
+    const res = await run(['diff-tree', '-r', '--no-renames', '--ignore-submodules=none', '--name-only', '-z', baseline, sha]);
+    return res.ok ? new Set(res.stdout.split('\0').filter(Boolean)) : null;
   };
-  const wasRewritten = async (sha: string) => {
-    if (rewritten.includes(sha)) return true;
-    for (const commit of rewritten.slice(0, REWRITTEN_ENTRIES)) {
-      if (++calls > CONTENT_CALLS) return false;
-      if ((await run(['merge-base', '--is-ancestor', sha, commit])).ok) return true;
-    }
-    return false;
+  const replaces = async (sha: string, step: ReflogStep) => {
+    if (!step.rewrite) return !spent() && (await run(['merge-base', '--is-ancestor', sha, step.next])).ok;
+    const own = await changed(sha);
+    const theirs = own && await changed(step.next);
+    return !!theirs && [...own].every(path => theirs.has(path));
   };
   return async (sha, kept) => {
-    if (!rewritten.length || !await wasRewritten(sha)) return null;
-    const own = await changed(sha);
-    if (!own) return null;
-    for (const [entry, witness] of kept) {
-      const theirs = await changed(entry);
-      const replaced = theirs && new Set(theirs);
-      if (replaced && own.every(path => replaced.has(path))) return witness;
-    }
-    return null;
+    const step = steps.get(sha);
+    const witness = step && kept.get(step.next);
+    return witness && await replaces(sha, step) ? witness : null;
   };
 }

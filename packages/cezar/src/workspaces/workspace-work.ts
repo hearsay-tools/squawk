@@ -5,7 +5,7 @@
  * (`.ai/specs/2026-07-18-worktree-retention.md` § Family end). */
 import { WORKER_DESTROY_UNREACHED_MAX } from '@open-mercato/cezar-contract/delegation';
 import type { WorkerDestroyWork, OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { branchKeepers, contentCandidates, contentWitness, supersedingWitness, type ContentWitness, type RefGit, type RefWitness } from '../branch-keepers.ts';
+import { branchKeepers, contentCandidates, contentWitness, supersedingWitness, type ContentWitness, type RefGit, type ReflogStep, type RefWitness } from '../branch-keepers.ts';
 import { countPorcelainEntries } from '../git-worktree.ts';
 import { entryExists } from './entry-exists.ts';
 import { branchLog, workspaceGit } from './workspace-git.ts';
@@ -26,16 +26,21 @@ function reflogTips(branch: BranchState): string[] {
 
 /** A reflog message Git writes when an amend or a rebase replaces the branch tip:
  * `commit (amend): …`, `rebase (finish): …`, `rebase -i (finish): …`, and a rebasing pull, which
- * carries its command line (`pull -q --rebase . main (finish): …`). Only a rebase writes `(finish)`. */
-const REWRITE = /^(?:commit \(amend\)|(?:pull|rebase)\b[^:\t]*\(finish\)):/;
+ * carries its command line, URLs included (`pull -q --rebase https://h/r main (finish): …`). Only a
+ * rebase writes `(finish)`. */
+const REWRITE = /^(?:commit \(amend\)|(?:pull|rebase)\b.*? \(finish\)):/;
+const SHA = /^[0-9a-f]{40,64}$/;
 
-/** The tips an amend or a rebase replaced, newest first: the old side of those transitions. */
-export function rewrittenTips(branch: BranchState): string[] {
-  return reflogLines(branch).flatMap(entry => {
-    const [head, message = ''] = entry.split('\t');
-    const old = head?.split(' ')[0] ?? '';
-    return REWRITE.test(message) && /^[0-9a-f]{40,64}$/.test(old) && !/^0+$/.test(old) ? [old] : [];
-  }).reverse();
+/** For each reflog entry, the branch's last move away from it: the newest reflog line whose old
+ * side is the entry and whose new side differs. */
+export function reflogSteps(branch: BranchState): Map<string, ReflogStep> {
+  const steps = new Map<string, ReflogStep>();
+  for (const entry of reflogLines(branch)) {
+    const [head = '', message = ''] = entry.split('\t');
+    const [old = '', next = ''] = head.split(' ');
+    if (SHA.test(old) && SHA.test(next) && !/^0+$/.test(old) && old !== next) steps.set(old, { next, rewrite: REWRITE.test(message) });
+  }
+  return steps;
 }
 
 /** Which proofs a check runs. `content`: an explicit destroy also counts a commit as landed when a
@@ -46,8 +51,9 @@ export interface LandingProof { content: boolean }
 /** Proves the branch tip and each reflog entry that is not the baseline, newest first: a ref other
  * than this branch contains it, or, with `proof.content`, holds its changes since the baseline (the
  * remote default branch, its local branch, or a ref that contains the baseline, such as the parent's
- * branch, at its tip or in its history), or an amend or a rebase replaced it and a newer kept entry
- * changed every path it changed (hearsay-tools/squawk#5192). The candidate refs are read only when
+ * branch, at its tip or in its history), or the branch's last move away from it kept its work in
+ * a newer kept entry: an amend or a rebase that changed every path it changed, or a move to a
+ * descendant (hearsay-tools/squawk#5192). The candidate refs are read only when
  * an entry needs them. */
 function proveBranch(git: RefGit, workspace: OwnedWorkerWorkspace, branch: BranchState, all: boolean, landing: LandingProof) {
   const branchRef = `refs/heads/${workspace.branch}`;
@@ -58,7 +64,7 @@ function proveBranch(git: RefGit, workspace: OwnedWorkerWorkspace, branch: Branc
   };
   const entries = [branch.sha, ...reflogTips(branch).reverse()].filter(sha => sha !== workspace.baselineSha);
   return branchKeepers(git, entries, { branchRef, tip: branch.sha, tipKept: false, all,
-    ...(landing.content ? { content, superseded: supersedingWitness(git, workspace.baselineSha, rewrittenTips(branch)) } : {}) });
+    ...(landing.content ? { content, superseded: supersedingWitness(git, workspace.baselineSha, reflogSteps(branch)) } : {}) });
 }
 
 /** For the branch tip and each reflog entry that is not the baseline, a ref that keeps it, other

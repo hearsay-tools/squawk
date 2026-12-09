@@ -86,28 +86,34 @@ describe('branchKeepers', () => {
 });
 
 describe('supersedingWitness', () => {
-  const run: RefGit = async (args) => args.includes('merge-base') ? (args.at(-2) === 'below' && args.at(-1) === 'old' ? ok() : fail)
-    : ok({ old: 'f.txt\0', below: 'f.txt\0', abandoned: 'f.txt\0', dropped: 'f.txt\0g.txt\0', tip: 'f.txt\0h.txt\0' }[args.at(-1)!] ?? '');
-  const kept = new Map([['tip', { ref: 'refs/heads/main', sha: 'm' }]]);
+  const paths: Record<string, string> = { old: 'f.txt\0', dropped: 'f.txt\0g.txt\0', tip: 'f.txt\0h.txt\0', child: 'f.txt\0' };
+  const run: RefGit = async (args) => args.includes('merge-base') ? (args.at(-2) === 'parent' && args.at(-1) === 'child' ? ok() : fail) : ok(paths[args.at(-1)!] ?? '');
+  const kept = new Map([['tip', { ref: 'refs/heads/main', sha: 'm' }], ['child', { ref: 'refs/heads/main', sha: 'm' }]]);
+  const steps = new Map([
+    ['old', { next: 'tip', rewrite: true }], ['dropped', { next: 'tip', rewrite: true }],
+    ['parent', { next: 'child', rewrite: false }], ['abandoned', { next: 'base', rewrite: false }], ['sibling', { next: 'tip', rewrite: false }],
+  ]);
+  const prove = (sha: string, keptNow = kept) => supersedingWitness(run, 'base', steps)(sha, keptNow);
 
-  it('keeps a rewritten entry, or one under it, when a kept entry changed every path it changed, with that entry\'s witness', async () => {
-    expect(await supersedingWitness(run, 'base', ['old'])('old', kept)).toEqual({ ref: 'refs/heads/main', sha: 'm' });
-    expect(await supersedingWitness(run, 'base', ['old'])('below', kept)).toEqual({ ref: 'refs/heads/main', sha: 'm' });
+  it('keeps an entry an amend or a rebase replaced by a kept entry that changed every path it changed', async () => {
+    expect(await prove('old')).toEqual({ ref: 'refs/heads/main', sha: 'm' });
   });
 
-  it('proves nothing for an entry no amend or rebase replaced, such as one a reset abandoned', async () => {
-    expect(await supersedingWitness(run, 'base', ['old'])('abandoned', kept)).toBeNull();
-    expect(await supersedingWitness(run, 'base', [])('old', kept)).toBeNull();
+  it('keeps an entry the branch left for a kept descendant', async () => {
+    expect(await prove('parent')).toEqual({ ref: 'refs/heads/main', sha: 'm' });
   });
 
-  it('proves nothing for an entry that changed a path no kept entry changed', async () => {
-    expect(await supersedingWitness(run, 'base', ['dropped'])('dropped', kept)).toBeNull();
-    expect(await supersedingWitness(run, 'base', ['old'])('old', new Map())).toBeNull();
+  it('proves nothing for a rewrite that dropped a path, a move to a non-descendant, an unkept successor or no move', async () => {
+    expect(await prove('dropped')).toBeNull();
+    expect(await prove('sibling')).toBeNull();
+    expect(await prove('abandoned')).toBeNull();
+    expect(await prove('old', new Map())).toBeNull();
+    expect(await prove('unknown')).toBeNull();
   });
 
   it('keeps an older entry through branchKeepers when entries come newest first', async () => {
     const git: RefGit = async (args) => args.includes('for-each-ref') ? ok(args.includes('tip') ? line('refs/heads/main', 'm') : '') : args.includes('merge-base') ? fail : run(args);
-    const proof = await branchKeepers(git, ['tip', 'old', 'dropped'], { branchRef: 'refs/heads/w', tip: 'tip', tipKept: false, all: true, superseded: supersedingWitness(git, 'base', ['old', 'dropped']) });
+    const proof = await branchKeepers(git, ['tip', 'old', 'dropped'], { branchRef: 'refs/heads/w', tip: 'tip', tipKept: false, all: true, superseded: supersedingWitness(git, 'base', steps) });
     expect(proof).toEqual({ witnesses: [{ ref: 'refs/heads/main', sha: 'm' }], kept: ['tip', 'old'], unkept: ['dropped'] });
   });
 });
@@ -119,7 +125,7 @@ describe('stored objects', () => {
     await branchKeepers(run, ['t'], { branchRef: 'refs/heads/w', tip: 't', tipKept: false });
     await contentCandidates(run, 'b', 'refs/heads/w');
     await contentWitness(run, 'b', [{ ref: 'refs/heads/a', sha: 's' }])('e');
-    await supersedingWitness(run, 'b', ['r'])('e', new Map([['t', { ref: 'refs/heads/a', sha: 's' }]]));
+    await supersedingWitness(run, 'b', new Map([['e', { next: 't', rewrite: true }]]))('e', new Map([['t', { ref: 'refs/heads/a', sha: 's' }]]));
     expect(seen.length).toBeGreaterThan(3);
     for (const args of seen) expect(args.filter(arg => arg === '--no-replace-objects')).toEqual(['--no-replace-objects']);
     for (const args of seen) expect(args[0]).toBe('--no-replace-objects');
