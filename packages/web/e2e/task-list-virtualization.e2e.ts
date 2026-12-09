@@ -251,8 +251,7 @@ it.each([
     expectEveryFrame(browser, before.top)
   } finally {
     // Folds persist per origin; a later fixture on a reused port would load with Working folded.
-    browser.evaluate(`localStorage.removeItem('cez-task-list-folds')`)
-    await large.stop()
+    try { browser.evaluate(`localStorage.removeItem('cez-task-list-folds')`) } finally { await large.stop() }
   }
 })
 
