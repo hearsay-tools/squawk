@@ -18,7 +18,9 @@ import type {
 } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { GithubIcon } from '@/components/icons'
-import { GithubItemBackLink, GithubItemDetail } from '@/components/github-item-detail'
+import { GithubItemBackLink } from '@/components/github-item-back-link'
+import { GithubItemDetail } from '@/components/github-item-detail'
+import { useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TabLink } from '@/components/tab-link'
 import { Button } from '@/components/ui/button'
@@ -42,6 +44,7 @@ import {
 } from './github-sidebar-model'
 import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { GithubItemBar } from './github-item-bar'
 import { HandToAgent } from './hand-to-agent'
 import { focusHandToAgentPrompt, HandoffHeaderAction } from './handoff-header-action'
 import { useHandToAgentState } from './use-hand-to-agent-state'
@@ -821,7 +824,23 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent
   useEffect(() => {
     if (focusHandoff) focusHandToAgentPrompt()
   }, [focusHandoff, item.url])
+  // On a phone inside the shell the top bar carries Back, the hand-off and Refresh, so the page
+  // draws no Back line of its own, and its PR tabs replace one another in the history.
+  const mobileSlot = useMobileRunBarSlot()
+  const isDesktop = useIsDesktopViewport()
+  const barSlot = mobileSlot !== null && !isDesktop ? mobileSlot : null
+  const queuedRunId = queued.get(item.url) ?? null
+  const task = rows.taskOf(item)
   return (
+    <>
+    {barSlot ? (
+      <GithubItemBar
+        slot={barSlot}
+        item={item}
+        action={<HandoffHeaderAction item={item} task={task} queuedRunId={queuedRunId} compact />}
+        pageActions={pageActions}
+      />
+    ) : null}
     <GithubItemDetail
       item={item}
       heading="h1"
@@ -830,11 +849,11 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent
       afterHeading={item.kind === 'issue' ? (
         <IssueLinkedTasks key={item.url} number={item.number} repo={repo} />
       ) : undefined}
-      backLink={{ to: listPath }}
-      pageActions={pageActions}
-      subNav={{ filter: rows.filter, narrows: rows.narrows, changes }}
+      backLink={barSlot ? null : { to: listPath }}
+      pageActions={barSlot ? undefined : pageActions}
+      subNav={{ filter: rows.filter, narrows: rows.narrows, changes, replace: barSlot !== null }}
       onRunAgent={focusHandToAgentPrompt}
-      headerAction={<HandoffHeaderAction item={item} queuedRunId={queued.get(item.url) ?? null} />}
+      headerAction={barSlot ? undefined : <HandoffHeaderAction item={item} task={task} queuedRunId={queuedRunId} />}
       colors={rows.colors}
       checks={resolvedChecks(item, rows.checksMap)}
     >
@@ -849,10 +868,13 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent
         onSkillsChange={setSelectedSkills}
         engine={engine}
         onEngineChange={setEngine}
-        queuedRunId={queued.get(item.url) ?? null}
+        queuedRunId={queuedRunId}
         onQueued={onQueued}
+        listPath={listPath}
+        task={task}
       />
     </GithubItemDetail>
+    </>
   )
 }
 

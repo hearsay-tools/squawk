@@ -10,7 +10,6 @@ import { seedRuns } from './seed-runs'
 import { clickInView, waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
-import { revealControl } from './control-ready'
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 // fixture-server starts: 1
@@ -613,11 +612,10 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     expect(browser.waitForValue(locationJs, (value) => value === detailUrl)).toBe(detailUrl)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
     expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= innerWidth`)).toBe(true)
-    expect(browser.waitForValue(`document.querySelector('[data-slot="gh-back"]')?.getAttribute('href')`)).toBe(listUrl)
-    // Back can sit under the tab bar on a phone: scroll it into main's visible area and wait
-    // until its centre takes the tap.
-    revealControl(browser, '[data-slot="gh-back"]')
-    browser.click('[data-slot="gh-back"]')
+    // A phone's detail is a pushed screen: Back is the shell's top-bar button, and the app has
+    // history, so it steps back to the list entry the row was opened from.
+    browser.waitForFunction(`document.querySelector('[data-slot="mobile-back"]') !== null`)
+    browser.click('[data-slot="mobile-back"]')
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
     expect(browser.waitForValue(rowNumbersJs, sameJson([203, 210]))).toEqual([203, 210])
     expect(browser.waitForValue(currentJs(PILLS), sameJson(['review']))).toEqual(['review'])

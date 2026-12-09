@@ -232,13 +232,14 @@ describe('the GitHub tab against the live dry-run server', () => {
       browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
       expect(browser.count('[data-slot="gh-list"]')).toBe(0)
       expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true)
-      // An unfiltered detail goes back to the bare list: a phone's /github is the list too
+      // A phone's detail is a pushed screen: the shell's top bar holds Back and the page draws no
+      // Back line. Opened cold, Back goes to the bare list: a phone's /github is the list too
       // (hearsay-tools/squawk#5169).
-      expect(
-        browser.evaluate(`document.querySelector('[data-slot="gh-back"]').getAttribute('href')`),
-      ).toBe(scoped('/github'))
+      expect(browser.count('[data-slot="gh-back"]')).toBe(0)
+      expect(browser.count('[data-slot="mobile-tab-bar"]')).toBe(0)
       browser.screenshot(`${artifactsDir}/github-iphone.png`)
-      browser.click('[data-slot="gh-back"]')
+      browser.click('[data-slot="mobile-back"]')
+      browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/github'))}`)
       browser.waitForFunction(`document.querySelector('[data-slot="gh-row"][data-number="${first.number}"]') !== null`)
     } finally {
       browser.setViewport(DESKTOP.width, DESKTOP.height)

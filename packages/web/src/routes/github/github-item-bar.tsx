@@ -1,0 +1,29 @@
+import type { ReactNode } from 'react'
+
+import type { GithubItem } from '@open-mercato/cezar-api-client'
+import { MobileRunBarPortal } from '@/components/mobile-run-bar'
+
+/**
+ * A GitHub item's phone top bar, drawn into the shell's pushed-screen slot after its Back button:
+ * the title block (`#<number>` in the quiet colour, then the title, two lines at most, as a
+ * task's bar title), then the hand-off or its task, then the page's Refresh. Back, the hand-off
+ * and Refresh are always in reach; the page below keeps the heading and the full facts line.
+ */
+export function GithubItemBar({ slot, item, action, pageActions }: {
+  slot: HTMLElement
+  item: Pick<GithubItem, 'number' | 'title'>
+  action: ReactNode
+  pageActions: ReactNode
+}) {
+  return (
+    <MobileRunBarPortal slot={slot}>
+      <div data-slot="mobile-item-title" className="flex min-w-0 flex-1 flex-col">
+        <p className="line-clamp-2 break-words text-[15px] leading-[18px] font-semibold text-foreground" title={item.title}>
+          <span className="font-medium text-muted-foreground tabular-nums">#{item.number}</span> {item.title}
+        </p>
+      </div>
+      {action}
+      {pageActions}
+    </MobileRunBarPortal>
+  )
+}

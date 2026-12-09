@@ -8,6 +8,7 @@ import { expect, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import type { GithubComment, GithubCommentsData, GithubData, GithubItem, HealthResponse, ProviderStatusResponse, Runner, WorkflowsResponse } from '@open-mercato/cezar-api-client'
+import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 import { Toaster } from '@/components/ui/toaster'
 import { githubTaskRef } from '@/lib/github-task'
 import { GithubRoute } from './github'
@@ -255,11 +256,12 @@ function LocationProbe() {
 /** The URL the router shows now (`pathname` + `search`). */
 export const currentUrl = () => document.querySelector('[data-testid="location"]')?.textContent ?? ''
 
-export function renderAt(entry: string) {
+export function renderAt(entry: string, barSlot: HTMLElement | null = null) {
   const client = createQueryClient()
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
+        <MobileRunBarSlotContext.Provider value={barSlot}>
         <Routes>
           <Route path="/p/:projectId/tasks/:id" element={<p>Task destination</p>} />
           <Route path="/github" element={<GithubRoute view="issues" index />} />
@@ -273,6 +275,7 @@ export function renderAt(entry: string) {
           <Route path="/p/:projectId/github/prs/:n" element={<GithubRoute view="prs" />} />
           <Route path="/p/:projectId/github/prs/:n/changes" element={<GithubRoute view="prs" changes />} />
         </Routes>
+        </MobileRunBarSlotContext.Provider>
         <LocationProbe />
         <Toaster />
       </MemoryRouter>
