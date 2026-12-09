@@ -380,6 +380,6 @@ it('a frozen document releases its demand and rehydrates after native resume', a
   })
 })
 
-it('names the control body limit when a command is too large', async () => {
-  await expect(fixture.control({ publish: 'x'.repeat(16_385) })).rejects.toThrow('fixture control answered 413: {"error":"control body over 16384 characters"}')
+it.each([16_385, 1_000_000])('names the control body limit when a command is %i characters', async (size) => {
+  await expect(fixture.control({ publish: 'x'.repeat(size) })).rejects.toThrow('fixture control answered 413: {"error":"control body over 16384 characters"}')
 })
