@@ -124,7 +124,8 @@ const builtIns: readonly CliCommandDefinition[] = [
   { name: 'server-migrate', usage: [],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'always',
     load: async () => async (argv, env) => {
-      const legacy = resolveHome({ purpose: 'cli', env, layout: 'legacy' }), target = resolveHome({ purpose: 'cli', env, layout: 'split' });
+      const target = resolveHome({ purpose: 'cli', env, layout: 'split' });
+      const legacy = (await import('./home/migration-boot.ts')).migrationSource(target, env);
       return (await import('./server-install/migrate-cli.ts')).runServerMigrateCommand(argv, env, { legacy, target });
     },
   },

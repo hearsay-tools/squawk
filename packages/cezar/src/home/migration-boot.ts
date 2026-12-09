@@ -56,9 +56,15 @@ function legacySourceExists(home: Home, legacy: Home): boolean {
   return !ownRoot || !legacyHomeEmpty(legacy);
 }
 
-/** A committed home names its source. A later launch may name only HSQ_HOME, so the env no longer selects it. */
+/** The migration source for `home`: the one its install marker records, or the env's legacy home. */
+export function migrationSource(home: Home, env: NodeJS.ProcessEnv): Home {
+  return recordedSource(resolveHome({ purpose: 'cli', env, layout: 'legacy' }), readInstallMarker(home.config));
+}
+
+/** A committed or pending home names its source. A later launch may name only HSQ_HOME, so the env
+ *  no longer selects it; a pending migration resumes from the source it started with. */
 function recordedSource(legacy: Home, marker: InstallMarker | undefined): Home {
-  if (marker?.state !== 'committed' || !marker.migratedFrom || resolve(marker.migratedFrom) === resolve(legacy.root)) return legacy;
+  if (!marker?.state || !marker.migratedFrom || resolve(marker.migratedFrom) === resolve(legacy.root)) return legacy;
   return resolveHome({ purpose: 'cli', env: { CEZ_HOME: marker.migratedFrom }, layout: 'legacy' });
 }
 
