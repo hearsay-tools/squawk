@@ -1175,7 +1175,7 @@ describe('a row under width contention, in a column the user can widen', () => {
     expect(painted.tooltip).toBe(FULL_TITLE)
   })
 
-  it('gives the name real width at the default 264px, and drops the diff pair to do it', () => {
+  it('gives the name real width at the default 264px, and keeps the diff pair dropped there', () => {
     expect(sidebarWidth()).toBe(264)
 
     const measured = waitForSettledSample(browser, `(() => {
@@ -1200,9 +1200,10 @@ describe('a row under width contention, in a column the user can widen', () => {
   })
 
   it('grows the name as the column grows, without ever shrinking it', () => {
-    // The cliff this guards against: a threshold placed where the diff pair merely *fits* makes
-    // dragging the column WIDER produce a SHORTER name, which is the exact bargain #788 exists
-    // to stop making. At every width the name is at least as long as it was at the default.
+    // The cliff this guards against: dragging the column WIDER produces a SHORTER name, the
+    // exact bargain #788 exists to stop making. The diff pair is on the meta line now, so its
+    // threshold takes nothing from the name. At every width the name is at least as long as it
+    // was at the default.
     const baseline = titleWidth()
     let previousBelowThreshold = baseline
     for (const width of [280, 320, 360, 368, 400, 420]) {
@@ -1427,7 +1428,8 @@ describe('archive from the sidebar (#780)', () => {
   } satisfies Partial<RunRecord>)
   const ARCHIVE_FIXTURE = [
     finishedRun('arc-review', 'Review the release checklist', 5, { status: RUN_STATUS.review }),
-    finishedRun('arc-a', 'Tidy the release notes', 10),
+    // Two title lines in any column; `arc-b`, the next row, has one in a 320px column.
+    finishedRun('arc-a', 'Tidy the release notes for the next minor version and its changelog entries', 10),
     finishedRun('arc-b', 'Rename the config loader', 20),
     finishedRun('arc-pinned', 'Pinned and finished', 30, { pinned: true, pinnedAt: ago(5 * 60_000) }),
     finishedRun('arc-scheduled', 'Waiting out a usage limit', 40, { status: RUN_STATUS.waiting, finishedAt: undefined, autoResumeAt: new Date(Date.now() + 86_400_000).toISOString() }),
@@ -1491,6 +1493,50 @@ describe('archive from the sidebar (#780)', () => {
     // A scheduled run is archivable from its thread only.
     expect(browser.count(archiveBtn('arc-scheduled'))).toBe(0)
     expect(browser.count(archiveBtn('arc-a'))).toBe(1)
+  })
+
+  it('keeps the next row\'s archive button under the pointer after an archive, whatever the title lengths', () => {
+    type Spot = { lines: number; height: number; top: number; pin: { x: number; y: number }; archive: { x: number; y: number } }
+    // Where a row's controls are, as viewport points and relative to the row's own top.
+    const spot = (id: string) => `(() => {
+      const row = document.querySelector('[data-bucket="Finished"] ${rowSel(id)}')
+      const title = row?.querySelector('[data-slot="task-row-title"]')
+      const pin = row?.querySelector('[data-slot="pin-toggle"]'), archive = row?.querySelector('[data-action="archive-run"]')
+      if (!row || !title || !pin || !archive) return null
+      const box = row.getBoundingClientRect()
+      const centre = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }
+      return {
+        lines: Math.round(title.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(title).lineHeight)),
+        height: box.height, top: box.top, pin: centre(pin), archive: centre(archive),
+      }
+    })()`
+    const read = (id: string) => waitForSettledSample<Spot>(browser, spot(id))
+    // 320px: wide enough for the short title to stay on one line beside the buttons.
+    browser.evaluate(`localStorage.setItem('cez-sidebar-width', '320')`)
+    browser.goto(`${archiveUrl}${archiveScoped('/')}`)
+    browser.waitForFunction(`document.querySelector('${rowSel('arc-a')}') !== null`)
+    browser.evaluate(`localStorage.removeItem('cez-sidebar-width')`)
+    const long = read('arc-a')
+    const short = read('arc-b')
+    // The fixture holds the case: rows of different heights, one after the other.
+    expect(long.lines).toBe(2)
+    expect(short.lines).toBe(1)
+    expect(long.height).toBeGreaterThan(short.height)
+    expect(ids('Finished')).toEqual(['arc-pinned', 'arc-a', 'arc-b'])
+    // On the first line: one offset from the row's top in both rows.
+    expect(short.archive.y - short.top).toBe(long.archive.y - long.top)
+    expect(short.pin.y - short.top).toBe(long.pin.y - long.top)
+
+    browser.hover(rowSel('arc-a'))
+    browser.click(archiveBtn('arc-a'))
+    browser.waitForFunction(`document.querySelector('${rowSel('arc-a')}') === null`)
+    // The next row moved up into the archived row's place, and its button is where the click landed.
+    const next = read('arc-b')
+    expect(next.archive).toEqual(long.archive)
+    expect(next.pin).toEqual(long.pin)
+
+    browser.click('[data-slot="toast-action"]')
+    browser.waitForFunction(`document.querySelector('[data-bucket="Finished"] ${rowSel('arc-a')}') !== null`)
   })
 
   it('archives on click with no dialog, offers Undo, and Undo puts the row back', async () => {

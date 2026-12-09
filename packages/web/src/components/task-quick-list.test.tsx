@@ -322,7 +322,7 @@ describe('TaskQuickList', () => {
     expect(screen.getByRole('link', { name: 'Finished: showing 0 of 1, see all' })).toBeTruthy()
   })
 
-  it('wraps a title to two lines before the ellipsis, above the meta line that carries the actions', () => {
+  it('wraps a title to two lines before the ellipsis, beside the actions on its first line', () => {
     renderList({ runs: [run({ id: 'long', title: 'Add 5s grace window to refresh rotation for every token family', pinned: true })], onTogglePin: vi.fn() })
 
     const title = document.querySelector('[data-run-id="long"] [data-slot="task-row-title"]') as HTMLElement
@@ -334,12 +334,15 @@ describe('TaskQuickList', () => {
     expect(link.className).toContain('min-h-[19px]')
     expect(link.className).toContain('items-start')
     expect(link.className).not.toMatch(/(^|\s)h-\[19px\]/)
-    // The pin sits in the action group on the meta line, so the title keeps the whole row width.
+    // The pin sits in the action group at the end of the title's first line, not on the meta
+    // line: its offset from the row's top does not depend on the title's length.
     const actions = document.querySelector('[data-run-id="long"] [data-slot="task-row-actions"]') as HTMLElement
     expect(actions.className).toContain('shrink-0')
     expect(actions.contains(title)).toBe(false)
     expect(actions.querySelector('button')).not.toBeNull()
-    expect(actions.parentElement?.querySelector('[data-slot="task-row-meta"]')).not.toBeNull()
+    expect(actions.parentElement).toBe(link.parentElement)
+    expect(actions.parentElement?.className).toContain('items-start')
+    expect(actions.parentElement?.querySelector('[data-slot="task-row-meta"]')).toBeNull()
     expect(document.querySelector('[data-run-id="long"] [data-slot="task-row-trailing"]')).toBeNull()
     // The meta line stays one truncated line below the title.
     const meta = document.querySelector('[data-run-id="long"] [data-slot="task-row-meta"]') as HTMLElement
@@ -446,6 +449,9 @@ describe('TaskQuickList', () => {
 
     const pair = row('diffed')?.querySelector('[data-slot="diff-stat"]')
     expect(pair?.textContent).toBe('+42 −7')
+    // An optional piece: it ends the meta line, outside the title's link.
+    expect(pair?.previousElementSibling?.getAttribute('data-slot')).toBe('task-row-meta')
+    expect(pair?.closest('a')).toBeNull()
     // A sidebar row has no ± column to hold an em dash open for — absence is just absence.
     expect(row('plain')?.querySelector('[data-slot="diff-stat"]')).toBeNull()
     expect(metadataText(row('plain'))).not.toContain('—')
@@ -633,10 +639,9 @@ describe('TaskQuickList', () => {
       )
     })
 
-    it('gives the title a floor and makes the diff pair the element that drops', () => {
-      // The worst case from the issue: a title competing with a 5-digit diff pair, a PR chip and
-      // the unread dot all at once. The title must still be the growing element with a floor,
-      // and the diff pair must be the one carrying the container query that drops it.
+    it('keeps the name on line one and the droppable diff pair on the meta line', () => {
+      // The worst case from the issue: a long title, a 5-digit diff pair, a PR chip and the
+      // unread dot all at once. The diff pair is off the title's line; it ends the meta line.
       renderList({
         runs: [
           run({
@@ -658,9 +663,9 @@ describe('TaskQuickList', () => {
       // Dropped from view, never from reach — the exact numbers stay in its tooltip.
       expect(diff.getAttribute('title')).toBe('+59514 −12160 across 208 files')
 
-      // Everything the row paints, in reading order: name and diff on line one; reference and
-      // age on the meta line (a done row has no state word — its green dot says it).
-      expect(rowsIn('Finished')).toEqual(['implementing comment threads across the whole thread view+59,514 −12,160#775 · 1m'])
+      // Everything the row paints, in reading order: the name on line one; reference, age and
+      // diff on the meta line (a done row has no state word — its green dot says it).
+      expect(rowsIn('Finished')).toEqual(['implementing comment threads across the whole thread view#775 · 1m+59,514 −12,160'])
     })
 
   })
@@ -812,6 +817,10 @@ describe('TaskQuickList', () => {
         const pin = slot.querySelector('[data-slot="pin-toggle"]') as HTMLElement
         expect(slot.className).toContain('w-tap')
         expect(pin.className).toContain('min-h-tap')
+        // At the row's top, not its middle: one offset whatever the title's length.
+        expect(slot.className).toContain('-my-1.5')
+        expect(pin.className).toContain('top-0')
+        expect(pin.className).not.toContain('top-1/2')
         expect(pin.className).not.toContain('opacity-')
         // Archive is a swipe there, not a button.
         expect(row('plain')?.querySelector('[data-slot="task-row-actions"]')).toBeNull()

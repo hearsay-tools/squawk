@@ -415,12 +415,18 @@ function MetaSeparator() {
 /**
  * One run — a title of one or two lines, then one meta line:
  *
- *   [dot slot] [title ........................ diff] [unread]
- *              [title, second line .................]
- *              [state word · references · age] [+N] [pin][archive]
+ *   [dot slot] [title .................] [unread] [pin][archive]
+ *              [title, second line ....]
+ *              [state word · references · age] [+N] [diff]
+ *
+ * The controls a person clicks row after row (pin, archive) sit on the FIRST line, so they are at
+ * the same offset from the row's top whatever the title's length: when a row leaves the list, the
+ * next row's control is under the pointer. What a row may or may not have (the reference overflow,
+ * the diff numbers) ends the LAST line, where a missing piece moves nothing.
  *
  * On a device that cannot hover, and in the mobile shell, the action group gives way to a 44px
- * slot at the row's end that holds the pin; archive is a swipe there.
+ * slot at the row's end that holds the pin, at the row's top for the same reason; archive is a
+ * swipe there.
  *
  * The whole row opens `/tasks/:id` — empty space and the status dot included — but a click that
  * lands on any nested anchor or button (a reference, the title's real `<Link>`, the pin) belongs
@@ -433,7 +439,9 @@ function MetaSeparator() {
  * the ONLY thing here a person scans for, so:
  *
  *  1. The title is the only element on its line allowed to GROW (`flex-1`) and it has a floor
- *     (`min-w-[7rem]`) that no other element may push it below.
+ *     (`min-w-[7rem]`) that no other element may push it below. The action group beside it is
+ *     one 18px button per action the row has: 18px on a row that only pins, 36px on one that
+ *     also archives.
  *  2. Every other element is metadata and must be DROPPABLE beneath that floor. The mechanism is
  *     the `@container/sidebar` the app shell declares: metadata that does not fit a narrow column
  *     is hidden by a container query and comes back when the user drags the column wider. The
@@ -535,18 +543,21 @@ function RunRow({
           <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={runStatusPresentation(run, attention).label} title={runStatusPresentation(run, attention).label} role="img" />
         </span>
         <div className="relative flex min-w-0 flex-1 flex-col">
-          <RunRowTitleLink
-            run={run}
-            to={to}
-            title={title}
-            displayTitle={displayTitle}
-            isActive={isActive}
-            unread={unread}
-            swipeable={swipeable}
-            onNavigate={onNavigate}
-          />
-          {/* Line 2: the meta line, then what trails it. Where a pointer can hover that is the
-              reference overflow and the action group; elsewhere both sit in the row's 44px slot. */}
+          {/* Line 1: the title, then the action group where a pointer can hover. */}
+          <div className="flex min-w-0 items-start gap-1">
+            <RunRowTitleLink
+              to={to}
+              title={title}
+              displayTitle={displayTitle}
+              isActive={isActive}
+              unread={unread}
+              swipeable={swipeable}
+              onNavigate={onNavigate}
+            />
+            <RunRowTitleEnd run={run} title={title} inertReferences={inertReferences} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
+          </div>
+          {/* The meta line, then the optional pieces: the reference overflow (where a pointer can
+              hover; elsewhere it sits beside the row's 44px slot) and the diff numbers. */}
           <div className="flex min-w-0 items-center gap-1">
             <RunRowMetaLine
               run={run}
@@ -558,7 +569,7 @@ function RunRow({
               overflowContainer={overflowContainer}
               webhooks={webhooks}
             />
-            <RunRowLineEnd run={run} title={title} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
+            <RunRowMetaEnd run={run} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} />
           </div>
         </div>
         {run.delegation?.role === 'worker' ? <span className="sr-only">Worker · {runStatusPresentation(run, attention).label}</span> : null}
@@ -568,21 +579,43 @@ function RunRow({
   )
 }
 
-/** What ends the meta line where a pointer can hover: the reference overflow, then the actions. */
-function RunRowLineEnd({ run, title, inertReferences, overflowRef, onTogglePin, onArchiveRun }: {
+/** What ends the title line where a pointer can hover: the action group. Elsewhere nothing: the
+ *  row's 44px slot holds the pin. */
+function RunRowTitleEnd({ run, title, inertReferences, onTogglePin, onArchiveRun }: {
   run: RunSummary
   title: string
   inertReferences: boolean
-  /** Present when the row has references: binds the overflow slot. */
-  overflowRef: ((element: HTMLSpanElement | null) => void) | undefined
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
 }) {
   if (inertReferences) return null
+  return <RunRowActions run={run} title={title} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
+}
+
+/**
+ * What ends the meta line: the reference overflow where a pointer can hover, then the diff
+ * numbers, once a turn has changed a line (R2 #389). Nothing before that: a sidebar row has no
+ * column to hold an em dash open for.
+ *
+ * The diff numbers are droppable metadata, per the width-priority rule: `+59,514 −12,160` is
+ * ~82px, which the meta line of the default 264px column cannot spend and still show its
+ * references and age. The exact numbers stay in the `title` tooltip and in the Tasks table's ±
+ * column either way. The 23rem threshold dates from when the pair sat on the title line (#788);
+ * it has not been re-derived for the meta line.
+ */
+function RunRowMetaEnd({ run, inertReferences, overflowRef }: {
+  run: RunSummary
+  inertReferences: boolean
+  /** Present when the row has references: binds the overflow slot. */
+  overflowRef: ((element: HTMLSpanElement | null) => void) | undefined
+}) {
+  const stat = run.diffStat
   return (
     <>
-      {overflowRef ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="shrink-0 empty:hidden" /> : null}
-      <RunRowActions run={run} title={title} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
+      {overflowRef && !inertReferences ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="shrink-0 empty:hidden" /> : null}
+      {stat && stat.adds + stat.dels > 0 ? (
+        <DiffStatLabel stat={stat} className="ml-1 hidden shrink-0 leading-[16px] @min-[23rem]/sidebar:inline" />
+      ) : null}
     </>
   )
 }
@@ -602,15 +635,15 @@ function RunRowEnd({ run, inertReferences, overflowRef, onTogglePin }: {
   if (!inertReferences) return null
   return (
     <>
-      {overflowRef ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="-my-1.5 shrink-0 self-center empty:hidden" /> : null}
+      {/* At the row's top, like the pin beside it. */}
+      {overflowRef ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="-my-1.5 shrink-0 self-start empty:hidden" /> : null}
       <RunRowTouchSlot run={run} onTogglePin={onTogglePin} />
     </>
   )
 }
 
-/** The row's title line: the title as a true `<Link>`, then the diff numbers. */
+/** The row's title as a true `<Link>`, then the unread dot. */
 function RunRowTitleLink({
-  run,
   to,
   title,
   displayTitle,
@@ -619,7 +652,6 @@ function RunRowTitleLink({
   swipeable,
   onNavigate,
 }: {
-  run: RunSummary
   to: React.ComponentProps<typeof Link>['to']
   /** The FULL stored title, for the link's tooltip. */
   title: string
@@ -640,13 +672,13 @@ function RunRowTitleLink({
       aria-current={isActive ? 'page' : undefined}
       // A mouse drag on a swipeable row is the swipe, not a native link drag.
       draggable={swipeable ? false : undefined}
-      className={cn('flex min-h-[19px] min-w-0 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground')}
+      className="flex min-h-[19px] min-w-0 flex-1 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
     >
       <span
         data-slot="task-row-title"
         className={cn(
           // `min-w-[7rem]`: the floor of the width-priority rule above. The title never gives
-          // way past ~17 characters; the diff pair drops instead. Two lines before the ellipsis
+          // way past ~17 characters. Two lines before the ellipsis
           // (hearsay-tools/squawk#4883); `break-words` splits a long unbroken word, such as a path.
           'line-clamp-2 min-w-[7rem] flex-1 text-[13px] leading-[1.45] font-medium break-words text-muted-foreground',
           unread && 'font-semibold text-foreground',
@@ -658,22 +690,6 @@ function RunRowTitleLink({
       </span>
       {/* The unread dot sits after the title, centred on its first 19px line. */}
       {unread ? <UnreadMark className="mt-[6.5px]" /> : null}
-      {/* The diff numbers, once a turn has changed a line (R2 #389). Nothing before that — a
-          sidebar row has no column to hold an em dash open for.
-
-          Droppable metadata, per the width-priority rule: `+59514 −12160` is ~82px, which the
-          default 264px column cannot spend and still name the task, and its exact numbers stay
-          in the `title` tooltip and in the Tasks table's ± column either way.
-
-          23rem is not the width at which the pair merely *fits* — it is the width at which it
-          fits AND the name keeps the length it has in the default column. It was derived when
-          that default was 232px (#788) and has not been re-derived for 264px. */}
-      {run.diffStat && run.diffStat.adds + run.diffStat.dels > 0 ? (
-        <DiffStatLabel
-          stat={run.diffStat}
-          className="hidden shrink-0 text-[12px] leading-[19px] @min-[23rem]/sidebar:inline"
-        />
-      ) : null}
     </Link>
   )
 }
