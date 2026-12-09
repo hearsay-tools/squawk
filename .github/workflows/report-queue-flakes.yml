@@ -1,9 +1,11 @@
 # Files a `flake-report` issue when a merge-queue shard failed its first test run and passed
 # its whole-shard rerun (docs/sdlc/ci.md § Flake reports from the merge queue;
-# hearsay-tools/cezarion#3291). The shard runs queued code with a read-only token, so it only
-# uploads the names of the files that failed. This job runs trusted default-branch code: it
-# never checks out or runs the queued commit, and reads the names as untrusted text. A report
-# starts no task; a maintainer who confirms it adds `flaky-test`.
+# hearsay-tools/cezarion#3291). The shard runs queued code with a
+# read-only token, so it only uploads the names of the files that failed. This job runs trusted
+# default-branch code: it never checks out or runs the queued commit, and reads the names as
+# untrusted text. A report starts no task; a maintainer who confirms it adds `flaky-test`, and
+# the job adds it itself when one test file removes 2 distinct pull requests from the queue
+# within 24 hours.
 name: Report Merge Queue Flakes
 
 on:
@@ -55,7 +57,7 @@ jobs:
                   core.summary.addRaw(message + '\n');
                 },
               });
-              core.summary.addRaw(`Flake reporting completed: ${result.flakes} flaked shard(s), ${result.reported} new write(s).\n`);
+              core.summary.addRaw(`Flake reporting completed: ${result.flakes} flaked shard(s), ${result.reported} new write(s), ${result.removals} removed shard(s), ${result.escalated} escalation(s).\n`);
             } catch (error) {
               // Never print API error objects: they can include request headers or signed URLs.
               const message = error?.visible === true

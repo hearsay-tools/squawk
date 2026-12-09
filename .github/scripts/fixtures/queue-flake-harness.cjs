@@ -33,6 +33,29 @@ function run(id = 501) {
   };
 }
 
+const MANAGER = 'packages/cezar/src/runs/manager.test.ts';
+const HOUR = 3_600_000;
+const shift = (iso, hours) => new Date(Date.parse(iso) - hours * HOUR).toISOString();
+
+// An earlier merge-group run that removed pull request `pr` `hours` before the current run: its
+// Vitest `shards` failed twice and each uploaded `names`.
+function earlierRun({ id, pr, hours = 2, names = [MANAGER], shards = [2] }) {
+  const jobs = shards.map((shard) => {
+    const job = vitestJob(shard, 'failure');
+    job.started_at = shift(job.started_at, hours);
+    job.completed_at = shift(job.completed_at, hours);
+    return job;
+  });
+  const base = run(id);
+  const artifact = (shard) => `failed-test-files-vitest-shard-${shard}`;
+  return {
+    run: { ...base, conclusion: 'failure', created_at: shift(base.created_at, hours), head_branch: `gh-readonly-queue/main/pr-${pr}-${'c'.repeat(40)}` },
+    jobs,
+    artifacts: Object.fromEntries(shards.map((shard) => [artifact(shard), listArchive(names)])),
+    artifactTimes: Object.fromEntries(shards.map((shard) => [artifact(shard), shift('2026-11-12T01:20:00Z', hours)])),
+  };
+}
+
 function apiError(status) { return Object.assign(new Error(`secret ${status}`), { status }); }
 
 function filterIssues(issues, args) {
@@ -40,24 +63,32 @@ function filterIssues(issues, args) {
     && (args.state === 'all' || issue.state === args.state) && (!args.since || issue.updated_at >= args.since));
 }
 
-const artifactList = (state) => Object.entries(state.artifacts).map(([name, bytes], index) => ({ id: 9000 + index, name, bytes }));
+// The current run and every earlier run in `state.history` each hold their own jobs and artifacts.
+const scopes = (state) => [state, ...state.history];
+const scopeOf = (state, runId) => scopes(state).find((scope) => scope.run.id === runId) ?? assert.fail(`unknown run ${runId}`);
+const artifactList = (scope) => Object.entries(scope.artifacts).map(([name, bytes], index) => ({ id: scope.run.id * 100 + index, name, bytes, scope }));
 
 function routes(state) {
   return {
     'GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs': (args) => {
-      assert.equal(args.run_id, state.run.id); assert.equal(args.attempt_number, state.run.run_attempt);
-      return state.jobs;
+      const scope = scopeOf(state, args.run_id); assert.equal(args.attempt_number, scope.run.run_attempt);
+      return scope.jobs;
     },
     'GET /repos/{owner}/{repo}/labels/{name}': (args) => {
       if (!state.labels.includes(args.name)) throw apiError(404);
       return { name: args.name };
     },
-    'GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts': (args) => artifactList(state)
+    'GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts': (args) => artifactList(scopeOf(state, args.run_id))
       .filter((artifact) => artifact.name === args.name)
-      .map(({ id, name, bytes }) => ({
-        id, name, expired: false, size_in_bytes: bytes.length, workflow_run: { id: state.run.id },
-        created_at: state.artifactTimes[name] ?? '2026-11-12T01:20:00Z',
+      .map(({ id, name, bytes, scope }) => ({
+        id, name, expired: Boolean(scope.expired), size_in_bytes: bytes.length, workflow_run: { id: scope.run.id },
+        created_at: scope.artifactTimes[name] ?? '2026-11-12T01:20:00Z',
       })),
+    // GitHub applies `created`; this fake returns every earlier run so that the reporter's own window check is tested.
+    'GET /repos/{owner}/{repo}/actions/workflows/ci.yml/runs': (args) => {
+      assert.equal(args.event, 'merge_group'); assert.equal(args.status, 'failure'); assert.equal(args.per_page, 50);
+      return { workflow_runs: state.history.map((scope) => scope.run) };
+    },
     'GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/{archive_format}': (args) => {
       assert.equal(args.archive_format, 'zip'); assert.equal(args.request.redirect, 'manual');
       return { headers: { location: `https://blob.example/${args.artifact_id}` } };
@@ -70,12 +101,20 @@ function routes(state) {
     'GET /repos/{owner}/{repo}/issues/{issue_number}/comments': (args) => state.comments.filter((comment) => comment.issue_number === args.issue_number),
     'POST /repos/{owner}/{repo}/issues': (args) => {
       if (state.failCreate) throw apiError(500);
-      const issue = { number: state.issues.length + 1, state: 'open', user: BOT, updated_at: '2026-11-12T01:20:00Z', title: args.title, body: args.body, labels: args.labels };
+      const issue = { number: state.issues.length + 1, state: 'open', user: BOT, updated_at: '2026-11-12T01:20:00Z', title: args.title, body: args.body, labels: [...args.labels] };
       state.issues.push(issue);
       if (state.loseCreate) { state.loseCreate = false; throw apiError(502); }
       return issue;
     },
+    'POST /repos/{owner}/{repo}/issues/{issue_number}/labels': (args) => {
+      if (state.failLabel) throw apiError(500);
+      const issue = state.issues.find((item) => item.number === args.issue_number);
+      issue.labels.push(...args.labels);
+      if (state.loseLabel) { state.loseLabel = false; throw apiError(502); }
+      return issue.labels.map((name) => ({ name }));
+    },
     'POST /repos/{owner}/{repo}/issues/{issue_number}/comments': (args) => {
+      if (state.failComment) throw apiError(500);
       const comment = { id: state.comments.length + 1, issue_number: args.issue_number, user: BOT, body: args.body };
       state.comments.push(comment);
       return comment;
@@ -91,6 +130,7 @@ function harness({ jobs = [vitestJob(2)], artifacts, tree } = {}) {
     tree: tree ?? [...names, 'packages/web/src/board.test.tsx', 'packages/web/e2e/activity.e2e.ts', 'README.md'],
     blobs: {},
     artifactTimes: {},
+    history: [],
   };
   const calls = [];
   const fetches = [];
@@ -112,7 +152,7 @@ function harness({ jobs = [vitestJob(2)], artifacts, tree } = {}) {
   const fetchImpl = async (url, options) => {
     fetches.push([String(url), options]);
     assert.equal(options.headers, undefined, 'no token goes to blob storage');
-    const artifact = artifactList(state).find((item) => `https://blob.example/${item.id}` === String(url));
+    const artifact = scopes(state).flatMap(artifactList).find((item) => `https://blob.example/${item.id}` === String(url));
     if (state.blobs[artifact.name] === null) return new Response(null, { status: 404 });
     return new Response(artifact.bytes);
   };
@@ -122,4 +162,4 @@ function harness({ jobs = [vitestJob(2)], artifacts, tree } = {}) {
   return { state, calls, fetches, messages, options, writes: () => calls.filter(([route]) => route.startsWith('POST ')) };
 }
 
-module.exports = { harness, vitestJob, browserJob, listArchive, run, SHA, OWNER, REPO };
+module.exports = { harness, vitestJob, browserJob, listArchive, run, earlierRun, SHA, OWNER, REPO };
