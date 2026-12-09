@@ -12,18 +12,13 @@ import type {
   ForgeReviewFingerprint,
   ForgeReviewThreadFingerprint,
 } from '../../../core/forge-pr-wait.ts';
+import { stripTerminal } from '../../../ci-wait/text.ts';
 import { MERGE_PROGRESS_TIMELINE_FRAGMENT, mergeProgressSchema, mergeRequestObservation } from './merge-progress.ts';
 
 const MAX_THREAD_PAGES = 10;
 const DELTA_NODE_CHUNK = 100;
 
-function sanitizeText(value: string, max: number): string {
-  return value
-    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '')
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
-    .replace(/[\x00-\x1f\x7f-\x9f]/g, '')
-    .slice(0, max);
-}
+const sanitizeText = (value: string, max: number): string => stripTerminal(value).slice(0, max);
 
 const reviewDecisionSchema = z.string().nullish().transform((value): ForgeReviewDecision => {
   if (value === 'APPROVED' || value === 'CHANGES_REQUESTED' || value === 'REVIEW_REQUIRED') return value;

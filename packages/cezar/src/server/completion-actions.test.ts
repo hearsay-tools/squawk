@@ -225,3 +225,28 @@ it('surfaces an unsupported-forge blocker when a merge-queue repo lacks both enq
   expect(f.merge).not.toHaveBeenCalled();
   expect(f.store().getRun(f.id)).toMatchObject({ archived: false, completionAction: { phase: 'blocked', message: expect.stringContaining('merge-queue') } });
 });
+
+it('does not re-enqueue the same head after merge-queue eviction, including across restart, until a new head is pushed', async () => {
+  const f = fixture({}, 'https://github.com/o/r', { enqueue: true });
+  f.state({ requiresMergeQueue: true });
+  const coord = f.coordinator();
+  await coord.tick();
+  expect(f.enqueue).toHaveBeenCalledTimes(1);
+  // Same-process eviction: PR leaves queue while still looking canMerge on same head -> never re-enqueues
+  f.state({ requiresMergeQueue: true, isInMergeQueue: false, canMerge: true });
+  await coord.tick();
+  expect(f.enqueue).toHaveBeenCalledTimes(1);
+  expect(f.store().getRun(f.id)).toMatchObject({ archived: false, completionAction: { phase: 'blocked', message: expect.stringContaining('removed from the merge queue') } });
+  // Across restart with forge-reported mergeQueueEvicted -> still refuses re-enqueue
+  f.restart();
+  f.state({ requiresMergeQueue: true, isInMergeQueue: false, mergeQueueEvicted: true, canMerge: true });
+  await f.coordinator().tick();
+  expect(f.enqueue).toHaveBeenCalledTimes(1);
+  // New commit clears eviction -> allows enqueueing the new head once
+  const nextSha = 'b'.repeat(40);
+  f.head.mockResolvedValue(nextSha);
+  f.state({ headSha: nextSha, requiresMergeQueue: true, isInMergeQueue: false, mergeQueueEvicted: false, canMerge: true });
+  await coord.tick();
+  expect(f.enqueue).toHaveBeenCalledTimes(2);
+  expect(f.enqueue).toHaveBeenLastCalledWith(12, expect.objectContaining({ expectedHeadSha: nextSha }));
+});

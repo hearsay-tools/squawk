@@ -391,6 +391,8 @@ export const githubPrMergeStateSchema = z.object({
   autoMergeEnabled: z.boolean().optional(),
   /** True when repository settings permit enabling auto-merge. */
   autoMergeAllowed: z.boolean().optional(),
+  /** True when the PR was evicted from the merge queue on its current head without a subsequent commit or re-enqueue. */
+  mergeQueueEvicted: z.boolean().optional(),
 });
 export type GithubPrMergeState = z.infer<typeof githubPrMergeStateSchema>;
 

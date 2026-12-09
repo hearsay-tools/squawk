@@ -28,6 +28,7 @@ export const mergePrSchema = z.object({
   statusCheckRollup: z.array(mergeCheckSchema).nullish(),
   isInMergeQueue: z.boolean().optional(),
   autoMergeRequest: z.unknown().nullish(),
+  mergeQueueEvicted: z.boolean().optional(),
 });
 const repoMergePolicySchema = z.object({
   allow_merge_commit: z.boolean().default(false),
@@ -276,6 +277,7 @@ export function normalizeMergeState(
   const isInMergeQueue = pr.isInMergeQueue === true || requirements.isInMergeQueue === true;
   const autoMergeEnabled = pr.autoMergeRequest !== null && pr.autoMergeRequest !== undefined;
   const autoMergeAllowed = policy.allow_auto_merge === true;
+  const mergeQueueEvicted = !isInMergeQueue && (pr.mergeQueueEvicted === true || requirements.mergeQueueEvicted === true);
   return {
     number: pr.number,
     title: pr.title,
@@ -299,5 +301,6 @@ export function normalizeMergeState(
     ...(isInMergeQueue ? { isInMergeQueue: true } : {}),
     ...(autoMergeEnabled ? { autoMergeEnabled: true } : {}),
     ...(autoMergeAllowed ? { autoMergeAllowed: true } : {}),
+    ...(mergeQueueEvicted ? { mergeQueueEvicted: true } : {}),
   };
 }

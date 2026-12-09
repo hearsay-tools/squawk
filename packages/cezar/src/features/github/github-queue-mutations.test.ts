@@ -147,6 +147,18 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
     expect(calls.filter(args => args[1] === 'graphql')).toHaveLength(1);
   });
 
+  it('sets mergeQueueEvicted on prMergeState after non-MERGED removal and clears it after a new commit or MERGED reason', async () => {
+    const withTimeline = (nodes: unknown[]) => () => ({ output: { data: { repository: { pullRequest: { isInMergeQueue: false, timelineItems: { nodes } } } } } });
+    graphqlHandler = withTimeline([{ __typename: 'RemovedFromMergeQueueEvent', reason: 'failed_checks' }]);
+    expect(await driver.prMergeState!(42, { refresh: true })).toMatchObject({ available: true, mergeState: { mergeQueueEvicted: true } });
+    graphqlHandler = withTimeline([{ __typename: 'RemovedFromMergeQueueEvent', reason: 'MERGED' }]);
+    const mergedEvict = await driver.prMergeState!(42, { refresh: true });
+    expect(mergedEvict.available && mergedEvict.mergeState.mergeQueueEvicted).toBeUndefined();
+    graphqlHandler = withTimeline([{ __typename: 'PullRequestCommit' }]);
+    const pushed = await driver.prMergeState!(42, { refresh: true });
+    expect(pushed.available && pushed.mergeState.mergeQueueEvicted).toBeUndefined();
+  });
+
   it('enqueues a pull request via GraphQL enqueuePullRequest with expectedHeadOid through GithubRequestGate', async () => {
     const runSpy = vi.spyOn(githubRequestGate, 'run');
     const result = await driver.enqueuePR!(42, {
