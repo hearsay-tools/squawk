@@ -49,6 +49,7 @@ const fixtureIds = () => ({
   },
 })
 type FixtureIds = ReturnType<typeof fixtureIds>
+interface Box { x: number; y: number; w: number; h: number }
 
 // The server is shared by every test in this file, and the tests run in any order
 // (--sequence.shuffle, hearsay-tools/squawk#5155). The read-only tests read `shown`; the tests
@@ -256,6 +257,54 @@ describe('Supervisor Cards S1b', () => {
 
     snap('thread-stack-mobile-dark', '[data-slot="supervisor-card-stack"]', 'dark')
     snap('thread-stack-mobile-light', '[data-slot="supervisor-card-stack"]', 'light')
+    browser.setViewport(1280, 800)
+  })
+
+  it('lays out the start_task card on a phone: switch rows span the card, no field overlaps another, engine pills render', () => {
+    browser.setViewport(360, 640)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`)
+    const sample = waitForSettledSample(browser, `(() => {
+      const card = document.querySelector('[data-card-id="${shown.card.opOnly}"]');
+      const fields = card?.querySelector('[data-slot="card-fields"]');
+      if (!card || !fields || !card.querySelector('[data-slot="engine-row"] [data-slot$="pill"]')) return null;
+      const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+      return {
+        card: box(card),
+        items: [...fields.children].map((el) => box(el)),
+        rows: [...fields.querySelectorAll('[data-slot="card-toggles"] label')].map((el) => box(el)),
+        switches: [...card.querySelectorAll('[role="switch"]')].map((el) => box(el)),
+        switchRowRoles: [...fields.querySelectorAll('[data-slot="card-toggles"] label')].map((el) => el.getAttribute('role')),
+        pills: [...card.querySelectorAll('[data-slot="engine-row"] [data-slot$="pill"]')].length,
+        inlineTask: card.querySelector('[data-field-id="task"]') !== null,
+        preview: card.querySelector('[data-slot="card-detail-preview"]')?.textContent ?? null,
+      };
+    })()`) as {
+      card: Box
+      items: Box[]
+      rows: Box[]
+      switches: Box[]
+      switchRowRoles: (string | null)[]
+      pills: number
+      inlineTask: boolean
+      preview: string | null
+    }
+    expect(sample.rows).toHaveLength(2)
+    expect(sample.switches).toHaveLength(2)
+    expect(sample.switchRowRoles).toEqual([null, null])
+    for (const row of sample.rows) {
+      expect(row.w).toBeGreaterThanOrEqual(sample.card.w - 32)
+      expect(row.h).toBeGreaterThanOrEqual(44)
+    }
+    for (const toggle of sample.switches) expect(toggle.w).toBeLessThan(sample.card.w / 2)
+    expect(sample.pills).toBeGreaterThanOrEqual(2)
+    expect(sample.inlineTask).toBe(false)
+    expect(sample.preview).toContain('Task prompt')
+    sample.items.forEach((a, i) => {
+      for (const b of sample.items.slice(i + 1)) {
+        const apart = a.y + a.h <= b.y + 1 || b.y + b.h <= a.y + 1 || a.x + a.w <= b.x + 1 || b.x + b.w <= a.x + 1
+        expect(apart).toBe(true)
+      }
+    })
     browser.setViewport(1280, 800)
   })
 

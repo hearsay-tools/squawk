@@ -278,7 +278,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     const submitted = await manager.submitCard(
       run.id,
       created.card.id,
-      { task: 'Run full smoke suite', title: 'Operator smoke suite', effort: 'auto', worktree: false },
+      { task: 'Run full smoke suite', title: 'Operator smoke suite', engine: { effort: 'auto' }, worktree: false },
       OPERATOR_ACTOR,
     );
     const taskId = String(submitted.card.outcomeData?.taskId);

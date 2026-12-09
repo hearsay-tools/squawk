@@ -164,21 +164,26 @@ Built-in kinds by layer (`packages/cezar/src/lint/layers.json`):
 
 ### 5. Declarative UI schema and grouped card stack
 
-Every card renders inside one shared cockpit card shell (header, optional Markdown `context`, body `fields`, controller-derived footer buttons) using five server-described field types:
+Every card renders inside one shared cockpit card shell (header, optional Markdown `context`, body `fields`, controller-derived footer buttons) using six server-described field types:
 
 ```ts
 export type CardField =
-  | { id: string; type: 'text'; label: string; defaultValue?: string; placeholder?: string; multiline?: boolean; required?: boolean }
+  | { id: string; type: 'text'; label: string; defaultValue?: string; placeholder?: string; multiline?: boolean; detail?: boolean; required?: boolean }
   | { id: string; type: 'single_select'; label: string; header?: string; options: { value: string; label: string; description?: string }[]; defaultValue?: string; allowFreeText?: boolean }
   | { id: string; type: 'multi_select'; label: string; header?: string; options: { value: string; label: string; description?: string }[]; defaultValues?: string[]; allowFreeText?: boolean }
   | { id: string; type: 'toggle'; label: string; description?: string; defaultValue?: boolean }
+  | { id: string; type: 'engine'; label: string; runner?: string; model?: string; effort?: string }
   | { id: string; type: 'display'; label: string; value: string; href?: string };
 ```
 
 - `header` on `single_select` / `multi_select` keeps the 12-character chip limit (`ASK_LIMITS.header`).
+- **`engine`:** The agent pickers (runner, model, effort), drawn with the shared `EnginePills` in the row layout. `runner`, `model` and `effort` are the proposed defaults. The submitted value is `{ runner?, model?, effort? }` under the field id; a missing key means "use the default". The form value is always what the pills show.
+- **`detail` on `text`:** On a phone a detail field is not drawn inline. The card shows one preview row (the first detail field's label and value, two lines) at the position of the first detail field, and the detail fields are edited in a bottom sheet. On desktop a detail field is an ordinary inline text field.
+- **`toggle`:** Drawn with the shared `SwitchRow` (a `<label>` row whose `Switch` is the only element with `role="switch"`). Consecutive toggle fields read as one divided list.
+- **Phone context:** For every card kind except `question`, a `context` longer than three lines shows three lines on a phone and expands on tap.
 - **`question`:** Agent dynamically supplies 1–4 questions (preserving `ASK_LIMITS` and `ask-schema.ts`).
 - **`manual`:** Zero input fields (optional `display` link pill if `url` is given). Compact checkable row.
-- **`start_task` / `merge_pr` / plugins:** The kind owns the fixed `fields` list; the agent supplies prefilled values validated by `inputSchema`, editable by the human before submit.
+- **`start_task` / `merge_pr` / plugins:** The kind owns the fixed `fields` list (`start_task`: `task`, `title`, `workflow` as detail text fields, one `engine` field, the `worktree` and `autonomous` toggles); the agent supplies prefilled values validated by `inputSchema`, editable by the human before submit.
 - **Button copy safety:** Whenever submitting a card can trigger `Continue` on a settled task (`notify: 'always'` and `run.status` is `'done'`, `'review'`, or `'failed'`), the cockpit renders an explicit resume label (`Done & continue`, `Start & continue`, `Merge & continue`, `Answer & continue`), matching Recorded Decision D1.
 - **Grouped card stack:** One task renders all open cards in one ordered stack above the composer and in the Activity drawer: (1) blocking cards (showing a barrier counter when more than one is open, e.g. `"3 required items · task resumes when all 3 are done"`), (2) non-blocking operator cards, (3) non-blocking manual checklist rows.
 

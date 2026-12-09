@@ -254,6 +254,71 @@ export function cardFieldsOf(
   return []
 }
 
+type TextCardField = Extract<CardField, { type: 'text' }>
+type ToggleCardField = Extract<CardField, { type: 'toggle' }>
+
+/** One drawn unit of a card's field grid. */
+export type CardFieldItem =
+  | { kind: 'field'; field: CardField }
+  | { kind: 'toggles'; fields: ToggleCardField[] }
+  | { kind: 'detail'; fields: TextCardField[] }
+
+/** A text field the server marked as detail: edited behind a preview row on a phone. */
+export function isDetailField(field: CardField): field is TextCardField {
+  return field.type === 'text' && field.detail === true
+}
+
+/**
+ * The grid items of a card. With `collapseDetail` every detail field folds into one `detail`
+ * item at the position of the first; consecutive toggle fields read as one list.
+ */
+export function layoutCardFields(fields: readonly CardField[], collapseDetail: boolean): CardFieldItem[] {
+  const items: CardFieldItem[] = []
+  for (const field of fields) {
+    if (collapseDetail && isDetailField(field)) {
+      const existing = items.find((item): item is Extract<CardFieldItem, { kind: 'detail' }> => item.kind === 'detail')
+      if (existing) existing.fields.push(field)
+      else items.push({ kind: 'detail', fields: [field] })
+      continue
+    }
+    const last = items[items.length - 1]
+    if (field.type === 'toggle' && last?.kind === 'toggles') last.fields.push(field)
+    else if (field.type === 'toggle') items.push({ kind: 'toggles', fields: [field] })
+    else items.push({ kind: 'field', field })
+  }
+  return items
+}
+
+/** The submitted value of an `engine` field; a missing key means "use the default". */
+export interface CardEngineValue {
+  runner?: string
+  model?: string
+  effort?: string
+}
+
+type EngineCardField = Extract<CardField, { type: 'engine' }>
+
+/** The proposed defaults of an `engine` field as a form value (absent keys stay absent). */
+export function engineFieldDefaults(field: Pick<EngineCardField, 'runner' | 'model' | 'effort'>): CardEngineValue {
+  return {
+    ...(field.runner ? { runner: field.runner } : {}),
+    ...(field.model ? { model: field.model } : {}),
+    ...(field.effort ? { effort: field.effort } : {}),
+  }
+}
+
+/** Project a resolved run body (`engineRunBody`) onto an `engine` field value, dropping empty keys. */
+export function engineValueOf(body: { runner?: string | undefined; model?: string | undefined; effort?: string | undefined }): CardEngineValue {
+  return engineFieldDefaults(body)
+}
+
+/** True when two `engine` field values name the same runner, model and effort. */
+export function sameEngineValue(a: unknown, b: unknown): boolean {
+  const left = (a && typeof a === 'object' ? a : {}) as CardEngineValue
+  const right = (b && typeof b === 'object' ? b : {}) as CardEngineValue
+  return left.runner === right.runner && left.model === right.model && left.effort === right.effort
+}
+
 /** Seed initial form state from declarative `CardField[]` defaults. */
 export function initialCardValues(fields: readonly CardField[]): Record<string, unknown> {
   const values: Record<string, unknown> = {}
@@ -262,6 +327,7 @@ export function initialCardValues(fields: readonly CardField[]): Record<string, 
     else if (field.type === 'single_select') values[field.id] = field.defaultValue ?? ''
     else if (field.type === 'multi_select') values[field.id] = [...(field.defaultValues ?? [])]
     else if (field.type === 'toggle') values[field.id] = field.defaultValue ?? false
+    else if (field.type === 'engine') values[field.id] = engineFieldDefaults(field)
   }
   return values
 }

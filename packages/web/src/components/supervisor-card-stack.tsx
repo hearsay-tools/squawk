@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
-import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, PencilIcon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { toast } from '@/components/ui/toaster'
 import {
   applyQuestionFieldToDraft,
@@ -15,11 +16,13 @@ import {
   groupOpenCards,
   hasMissingRequiredField,
   initialCardValues,
+  layoutCardFields,
   openQuestionAskRequestId,
   questionDraftToValues,
   submitButtonLabel,
   submittingButtonLabel,
 } from '@/lib/supervisor-cards'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 import { useAnswerDraft } from '@/routes/task-thread/answer-draft'
 import { Markdown } from '@/routes/task-thread/markdown'
@@ -192,7 +195,7 @@ export function SupervisorCardStack({
       aria-label="Action items"
       className={cn(
         'flex min-w-0 flex-col gap-2',
-        surface === 'thread' && 'max-h-[min(42dvh,17rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
+        surface === 'thread' && 'max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
       )}
     >
       {notices.map((notice) => (
@@ -416,11 +419,7 @@ function SupervisorCardItem({
               </h3>
               <CardLinkPill link={link} />
             </div>
-            {card.context ? (
-              <div data-slot="card-context" className="min-w-0 text-xs leading-relaxed break-words text-muted-foreground">
-                <Markdown breaks>{card.context}</Markdown>
-              </div>
-            ) : null}
+            {card.context ? <CardContext context={card.context} clampable={card.kind !== 'question'} /> : null}
           </div>
         </div>
         {fields.length === 0 ? actions : null}
@@ -439,28 +438,13 @@ function SupervisorCardItem({
       </div>
 
       {fields.length > 0 ? (
-        <div data-slot="card-fields" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {fields.map((field) => (
-            <div
-              key={field.id}
-              data-field-id={field.id}
-              className={cn(
-                'min-w-0',
-                (field.type === 'display'
-                  || field.type === 'single_select'
-                  || field.type === 'multi_select'
-                  || (field.type === 'text' && field.multiline)) && 'sm:col-span-2',
-              )}
-            >
-              <CardFieldControl
-                field={field}
-                value={values[field.id]}
-                disabled={busy}
-                onChange={(next) => onFieldChange(fields, field.id, next)}
-              />
-            </div>
-          ))}
-        </div>
+        <CardFieldsGrid
+          cardTitle={card.title}
+          fields={fields}
+          values={values}
+          disabled={busy}
+          onFieldChange={(fieldId, next) => onFieldChange(fields, fieldId, next)}
+        />
       ) : null}
 
       {fields.length > 0 ? (
@@ -473,6 +457,182 @@ function SupervisorCardItem({
         </p>
       ) : null}
     </article>
+  )
+}
+
+const WIDE_FIELD_TYPES: ReadonlySet<CardField['type']> = new Set(['display', 'single_select', 'multi_select', 'engine'])
+
+function isWideField(field: CardField): boolean {
+  return WIDE_FIELD_TYPES.has(field.type) || (field.type === 'text' && field.multiline === true)
+}
+
+function CardFieldsGrid({
+  cardTitle,
+  fields,
+  values,
+  disabled,
+  onFieldChange,
+}: {
+  cardTitle: string
+  fields: readonly CardField[]
+  values: Record<string, unknown>
+  disabled: boolean
+  onFieldChange: (fieldId: string, next: unknown) => void
+}) {
+  const desktop = useIsDesktop()
+  const renderControl = (field: CardField, multilineRows?: number) => (
+    <div key={field.id} data-field-id={field.id} className="min-w-0">
+      <CardFieldControl
+        field={field}
+        value={values[field.id]}
+        disabled={disabled}
+        multilineRows={multilineRows}
+        onChange={(next) => onFieldChange(field.id, next)}
+      />
+    </div>
+  )
+  return (
+    <div data-slot="card-fields" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {layoutCardFields(fields, !desktop).map((item) => {
+        if (item.kind === 'toggles') {
+          return (
+            <div key={`toggles:${item.fields[0]!.id}`} data-slot="card-toggles" className="min-w-0 divide-y divide-border sm:col-span-2">
+              {item.fields.map((field) => renderControl(field))}
+            </div>
+          )
+        }
+        if (item.kind === 'detail') {
+          return (
+            <div key={`detail:${item.fields[0]!.id}`} className="min-w-0 sm:col-span-2">
+              <CardDetailSheet
+                cardTitle={cardTitle}
+                fields={item.fields}
+                values={values}
+                disabled={disabled}
+                renderControl={renderControl}
+              />
+            </div>
+          )
+        }
+        return (
+          <div key={item.field.id} className={cn('min-w-0', isWideField(item.field) && 'sm:col-span-2')}>
+            {renderControl(item.field)}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function isMissingText(field: Extract<CardField, { type: 'text' }>, values: Record<string, unknown>): boolean {
+  const value = values[field.id]
+  return field.required === true && (typeof value !== 'string' || value.trim().length === 0)
+}
+
+/** Phone: one preview row for the detail fields; the fields themselves are edited in a bottom sheet. */
+function CardDetailSheet({
+  cardTitle,
+  fields,
+  values,
+  disabled,
+  renderControl,
+}: {
+  cardTitle: string
+  fields: Extract<CardField, { type: 'text' }>[]
+  values: Record<string, unknown>
+  disabled: boolean
+  renderControl: (field: CardField, multilineRows?: number) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const first = fields[0]!
+  const firstValue = values[first.id]
+  const preview = typeof firstValue === 'string' && firstValue.trim().length > 0 ? firstValue : undefined
+  const missing = fields.some((field) => isMissingText(field, values))
+  return (
+    <>
+      <button
+        type="button"
+        data-slot="card-detail-preview"
+        aria-haspopup="dialog"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+        className="flex min-h-tap w-full min-w-0 items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs leading-tight font-normal text-muted-foreground">
+            {first.label}
+            {missing ? <span className="text-semantic-amber" aria-hidden="true"> *</span> : null}
+          </span>
+          <span className={cn('line-clamp-2 text-xs leading-snug font-normal break-words', preview ? 'text-foreground' : 'text-muted-foreground')}>
+            {preview ?? first.placeholder ?? 'Empty'}
+          </span>
+        </span>
+        <PencilIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      </button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          side="bottom"
+          showCloseButton={false}
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="max-h-[88dvh] gap-0 rounded-t-2xl pt-2"
+        >
+          <div className="px-4 pt-2 pb-3">
+            <SheetTitle className="text-[15px]">{cardTitle}</SheetTitle>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 pb-3">
+            {fields.map((field) => renderControl(field, field.multiline ? 8 : undefined))}
+          </div>
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3">
+            <Button type="button" size="sm" variant="outline" onClick={() => setOpen(false)}>Done</Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
+  )
+}
+
+/**
+ * Card context. On a phone a long context of a non-question card shows three lines with a
+ * "Show more" row below it; expanded, the full Markdown shows with a "Show less" row. The
+ * Markdown (its links render as buttons) never sits inside the fold button.
+ */
+function CardContext({ context, clampable }: { context: string; clampable: boolean }) {
+  const desktop = useIsDesktop()
+  const clamp = clampable && !desktop
+  const [expanded, setExpanded] = useState(false)
+  const [overflowing, setOverflowing] = useState(false)
+  const clampedRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = clampedRef.current
+    if (!clamp || !node) return
+    const measure = () => setOverflowing(node.scrollHeight > node.clientHeight + 1)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [clamp, context, expanded])
+
+  const textClass = 'min-w-0 text-xs leading-relaxed break-words text-muted-foreground'
+  if (!clamp) {
+    return <div data-slot="card-context" className={textClass}><Markdown breaks>{context}</Markdown></div>
+  }
+  return (
+    <div data-slot="card-context" data-expanded={expanded || undefined} className={cn('flex shrink-0 flex-col', textClass)}>
+      <div ref={clampedRef} className={cn(!expanded && 'line-clamp-3 [&_p]:inline')}>
+        <Markdown breaks>{context}</Markdown>
+      </div>
+      {expanded || overflowing ? (
+        <DisclosureButton
+          open={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="min-h-tap w-full shrink-0 text-start text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-link-foreground"
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </DisclosureButton>
+      ) : null}
+    </div>
   )
 }
 

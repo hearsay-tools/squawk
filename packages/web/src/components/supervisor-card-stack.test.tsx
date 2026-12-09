@@ -8,6 +8,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { createQueryClient } from '@/api/query-client'
 import { ProposedByLink } from '@/routes/task-thread/parent-task-link'
 import { jsonResponse } from '@/test/fetch-routes'
+import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
 import { SupervisorCardStack } from './supervisor-card-stack'
 
@@ -45,6 +46,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -328,5 +330,154 @@ describe('SupervisorCardStack', () => {
     const unrelatedRun = { cards: [card('00000000-0000-4000-8000-000000000064', { kind: 'question', payload: { questions: [] } })] }
     expect(hasOpenQuestionCard(unrelatedRun, { id: 'ask-other', askSeq: 9 })).toBe(false)
     expect(hasOpenQuestionCard({ cards: [qCard] }, { id: 'ask-draft-1', askSeq: 99 })).toBe(true)
+  })
+})
+
+const START_ID = '00000000-0000-4000-8000-000000000071'
+const LONG_CONTEXT = 'Epic context with a [link](https://example.com/epic) and many more words. '.repeat(12)
+
+const startFields: CardUiDescriptor['fields'] = [
+  { id: 'task', type: 'text', label: 'Task prompt', defaultValue: 'Coordinate phase 1', placeholder: 'Describe the task', multiline: true, detail: true, required: true },
+  { id: 'title', type: 'text', label: 'Title', defaultValue: 'Phase 1', detail: true },
+  { id: 'workflow', type: 'text', label: 'Workflow', defaultValue: 'campaign', detail: true },
+  { id: 'engine', type: 'engine', label: 'Agent', runner: 'claude', model: 'claude-custom-9', effort: 'high' },
+  { id: 'worktree', type: 'toggle', label: 'Worktree', description: 'Changes stay in a separate working copy.', defaultValue: true },
+  { id: 'autonomous', type: 'toggle', label: 'Autonomous', description: 'Let the agent proceed without prompts', defaultValue: false },
+]
+
+function renderStartCard(over: Partial<SupervisorCard> = {}, fields = startFields) {
+  const startCard = card(START_ID, { kind: 'start_task', authority: 'operator', title: 'Epic phase coordinator', ...over })
+  return renderStack({
+    id: 'run-start',
+    status: RUN_STATUS.running,
+    cards: [startCard],
+    cardUis: { [START_ID]: { submitLabel: 'Start', fields } },
+  })
+}
+
+function stubStartFetch() {
+  const submitted = card(START_ID, { kind: 'start_task', phase: CARD_SUBMITTED })
+  fetchMock.mockImplementation(async (input, init) => {
+    const path = String(input)
+    if (init?.method === 'POST') return jsonResponse({ submitted: true, card: submitted, resumed: false })
+    if (path === '/api/v1/providers/status') return jsonResponse({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] })
+    if (path === RUNNERS_PATH) return jsonResponse(RUNNERS_RESPONSE)
+    if (path === '/api/v1/config') return jsonResponse({ defaultRunner: 'claude', defaultModels: {}, modelsLocked: false })
+    if (path.startsWith('/api/v1/models?runner=claude')) return jsonResponse({ runner: 'claude', models: [], source: 'unavailable', stale: false })
+    return jsonResponse({})
+  })
+}
+
+function stubPhone() {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+}
+
+describe('SupervisorCardStack start_task layout', () => {
+  it('submits the engine value the pills show and reads the toggles as one list of switch rows', async () => {
+    stubStartFetch()
+    const { container } = renderStartCard()
+    await waitFor(() => expect((screen.getByRole('button', { name: /^Model · / }) as HTMLButtonElement).disabled).toBe(false))
+    const toggles = container.querySelector('[data-slot="card-toggles"]') as HTMLElement
+    expect(within(toggles).getAllByRole('switch').map((el) => el.getAttribute('aria-label'))).toEqual(['Worktree', 'Autonomous'])
+    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(2)
+    expect(toggles.querySelectorAll('label')).toHaveLength(2)
+    fireEvent.click(within(toggles).getByRole('switch', { name: 'Autonomous' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+    const body = JSON.parse(String(post[1]?.body)) as { values: Record<string, unknown> }
+    expect(body.values).toEqual({
+      task: 'Coordinate phase 1',
+      title: 'Phase 1',
+      workflow: 'campaign',
+      engine: { runner: 'claude', model: 'claude-custom-9', effort: 'high' },
+      worktree: true,
+      autonomous: true,
+    })
+  })
+
+  it('draws detail fields inline on desktop', () => {
+    stubStartFetch()
+    const { container } = renderStartCard()
+    expect(screen.getByLabelText(/Task prompt/)).toBeTruthy()
+    expect(screen.getByLabelText('Title')).toBeTruthy()
+    expect(container.querySelector('[data-slot="card-detail-preview"]')).toBeNull()
+  })
+
+  it('folds detail fields into one preview row and a bottom sheet on a phone', async () => {
+    stubPhone()
+    stubStartFetch()
+    const { container } = renderStartCard()
+    expect(screen.queryByLabelText(/Task prompt/)).toBeNull()
+    const preview = container.querySelector('[data-slot="card-detail-preview"]') as HTMLButtonElement
+    expect(container.querySelectorAll('[data-slot="card-detail-preview"]')).toHaveLength(1)
+    expect(preview.textContent).toContain('Task prompt')
+    expect(preview.textContent).toContain('Coordinate phase 1')
+
+    fireEvent.click(preview)
+    const dialog = await screen.findByRole('dialog', { name: 'Epic phase coordinator' })
+    expect(within(dialog).getByLabelText('Title')).toBeTruthy()
+    expect(within(dialog).getByLabelText('Workflow')).toBeTruthy()
+    fireEvent.change(within(dialog).getByLabelText(/Task prompt/), { target: { value: 'Edited in the sheet' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(preview.textContent).toContain('Edited in the sheet')
+  })
+
+  it('marks an empty required detail field on the preview row and keeps Start disabled', () => {
+    stubPhone()
+    stubStartFetch()
+    const fields = startFields.map((field) => (field.id === 'task' && field.type === 'text' ? { ...field, defaultValue: '' } : field))
+    const { container } = renderStartCard({}, fields)
+    const preview = container.querySelector('[data-slot="card-detail-preview"]') as HTMLButtonElement
+    expect(preview.textContent).toContain('*')
+    expect(preview.textContent).toContain('Describe the task')
+    expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('clamps a long context on a phone, expands on demand, and keeps the Markdown out of the fold button', () => {
+    stubPhone()
+    stubStartFetch()
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60)
+    const { container } = renderStartCard({ context: LONG_CONTEXT })
+    const context = container.querySelector('[data-slot="card-context"]') as HTMLElement
+    expect(context.firstElementChild?.className).toContain('line-clamp-3')
+    const more = within(context).getByRole('button', { name: 'Show more' })
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    expect(more.className).toContain('shrink-0')
+    expect(more.querySelector('[data-streamdown="link"]')).toBeNull()
+    fireEvent.click(more)
+    expect(context.getAttribute('data-expanded')).toBe('true')
+    expect(context.firstElementChild?.className ?? '').not.toContain('line-clamp')
+    const less = within(context).getByRole('button', { name: 'Show less' })
+    expect(less.getAttribute('aria-expanded')).toBe('true')
+    expect(less.querySelector('[data-streamdown="link"]')).toBeNull()
+    fireEvent.click(less)
+    expect(within(context).getByRole('button', { name: 'Show more' })).toBeTruthy()
+  })
+
+  it('shows no fold row when the phone context fits in three lines', () => {
+    stubPhone()
+    stubStartFetch()
+    const { container } = renderStartCard({ context: 'Short context.' })
+    expect(within(container.querySelector('[data-slot="card-context"]') as HTMLElement).queryByRole('button')).toBeNull()
+  })
+
+  it('does not clamp context on desktop or on a question card', () => {
+    stubStartFetch()
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60)
+    const desktop = renderStartCard({ context: LONG_CONTEXT })
+    expect(within(desktop.container.querySelector('[data-slot="card-context"]') as HTMLElement).queryByRole('button', { name: 'Show more' })).toBeNull()
+    desktop.unmount()
+    stubPhone()
+    const question = renderStartCard({ kind: 'question', context: LONG_CONTEXT })
+    expect(within(question.container.querySelector('[data-slot="card-context"]') as HTMLElement).queryByRole('button', { name: 'Show more' })).toBeNull()
   })
 })
