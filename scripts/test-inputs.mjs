@@ -210,7 +210,7 @@ export function nodeTestReaders(paths, cwd) {
 // one relative import, a glob's `cwd` option, and a helper that lists its parameter to the call sites that
 // pass a repo directory. A path built any other way is missed.
 const LIST_CALL = /(?<![\w$])(?:[\w$]+\.)*(readdirSync|readdir|opendirSync|opendir|cpSync|cp|globSync|glob)\(/g;
-const DEFINITION = /^\s*(?:(?:export\s+)?(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*=\s*(.+?)[;,]?\s*$/;
+const DEFINITION = /^\s*(?:(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?|([A-Za-z_$][\w$]*)\s*)=\s*(.*?)[;,]?\s*$/;
 const FUNCTION_HEAD = /(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\()/;
 const NAMED_IMPORT = /import\s*(?:type\s+)?\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/g;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
@@ -279,8 +279,10 @@ function scanModule(root, file) {
     // A head's parameter list may span lines.
     const fn = head && parameters(lines.slice(index, index + HEAD_LINES).join('\n'), head);
     if (fn) functions.push({ name: head[1] ?? head[2], line: index, ...fn });
-    const [, name, value] = DEFINITION.exec(line) ?? [];
-    if (name) define(definitions, name, value);
+    const [, declared, assigned, value] = DEFINITION.exec(line) ?? [];
+    // A value may start on the next line.
+    const read = value || lines[index + 1]?.trim().replace(/[;,]$/, '');
+    if ((declared ?? assigned) && read) define(definitions, declared ?? assigned, read);
   });
   const imports = new Map();
   for (const [, names, specifier] of text.matchAll(NAMED_IMPORT)) {
@@ -356,20 +358,25 @@ const CODE = /^packages\/[^/]+\/(?:src|test|e2e)\/.+\.[cm]?[jt]sx?$/;
 const isTestCode = file => /\.(?:test|testkit)\.[cm]?[jt]sx?$/.test(file) || /(?:^|\/)(?:test|e2e|__fixtures__)\//.test(file);
 const shown = (dir, fallback) => dir === null ? fallback : dir || '.';
 
+// Each match of `pattern` in `module` outside comments, with the text from its line on: a call's arguments
+// may continue on the next lines.
+function codeCalls(module, pattern, visit) {
+  module.lines.forEach((line, index) => {
+    if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) return;
+    const text = module.lines.slice(index, index + HEAD_LINES).join('\n');
+    for (const call of line.matchAll(pattern)) {
+      if (!/(?:^|[^:])\/\//.test(line.slice(0, call.index))) visit(call, index, callArguments(text, call.index + call[0].length - 1));
+    }
+  });
+}
+
 // Each list call in `module`: `{ index, verb, expr, found }`.
 function listCalls(module, modules) {
   const calls = [];
-  module.lines.forEach((line, index) => {
-    if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) return;
-    // A call's arguments may continue on the next lines.
-    const text = module.lines.slice(index, index + HEAD_LINES).join('\n');
-    for (const call of line.matchAll(LIST_CALL)) {
-      if (/(?:^|[^:])\/\//.test(line.slice(0, call.index))) continue;
-      const expr = listedExpression(call[1], callArguments(text, call.index + call[0].length - 1));
-      if (!expr) continue;
-      const found = repoDirectory(expr, { module, fn: enclosing(module, index), modules });
-      if (found) calls.push({ index, verb: call[1].startsWith('cp') ? 'copies' : 'lists', expr, found });
-    }
+  codeCalls(module, LIST_CALL, (call, index, args) => {
+    const expr = listedExpression(call[1], args);
+    const found = expr && repoDirectory(expr, { module, fn: enclosing(module, index), modules });
+    if (found) calls.push({ index, verb: call[1].startsWith('cp') ? 'copies' : 'lists', expr, found });
   });
   return calls;
 }
@@ -381,15 +388,13 @@ function helperCalls(helper, module, modules) {
   const calls = [];
   // A method call (`x.name(`) is another function; a spread (`...name(`) is this one.
   const pattern = new RegExp(`(?<![\\w$])(?<![^.]\\.)${local.replace(/\$/g, '\\$')}\\(`, 'g');
-  module.lines.forEach((line, index) => {
-    if (FUNCTION_HEAD.exec(line)?.slice(1).includes(local)) return;
-    for (const call of line.matchAll(pattern)) {
-      const passed = callArguments(line, call.index + call[0].length - 1)[helper.index];
-      // An omitted argument takes the helper's default, read in the helper's own file.
-      const [expr, at] = passed ? [passed, { module, fn: enclosing(module, index), modules }] : [helper.fallback, { module: modules(helper.file), fn: undefined, modules }];
-      const found = expr ? repoDirectory(expr, at) : null;
-      if (found && !found.param) calls.push({ index, verb: helper.verb, expr: `${expr} through ${helper.name}`, found });
-    }
+  codeCalls(module, pattern, (call, index, args) => {
+    if (FUNCTION_HEAD.exec(module.lines[index])?.slice(1).includes(local)) return;
+    const passed = args[helper.index];
+    // An omitted or `undefined` argument takes the helper's default, read in the helper's own file.
+    const [expr, at] = passed && passed !== 'undefined' ? [passed, { module, fn: enclosing(module, index), modules }] : [helper.fallback, { module: modules(helper.file), fn: undefined, modules }];
+    const found = expr ? repoDirectory(expr, at) : null;
+    if (found && !found.param) calls.push({ index, verb: helper.verb, expr: `${expr} through ${helper.name}`, found });
   });
   return calls;
 }
