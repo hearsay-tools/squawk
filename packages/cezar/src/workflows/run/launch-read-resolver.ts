@@ -304,7 +304,7 @@ function readPersistedAttachments(context: RunModuleContext,
         }
         attachments.push({ name, url, path });
       } catch {
-        // Degrade, never fail the boot (AGENTS.md): the user deleted `.ai/cezar/`
+        // Degrade, never fail the boot: the user deleted `.ai/cezar/`
         // or the file is unreadable — start with the text and say which attachment went.
         context.store.eventLog.appendEvent(runId, {
           type: 'note',

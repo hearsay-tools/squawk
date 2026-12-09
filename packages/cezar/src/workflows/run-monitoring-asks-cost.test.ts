@@ -325,8 +325,8 @@ describe('squawk_ask parks as waiting and emits ask.requested (#473)', () => {
     expect(events.filter((e) => e.type === 'turn.started')).toHaveLength(1);
   }, 30_000);
 
-  // `runContinuation`'s turn end must raise the card as `runAgentStep`'s does: AGENTS.md's standing
-  // warning that a lifecycle change applied to one of them ships half a fix.
+  // `runContinuation`'s turn end must raise the card as `runAgentStep`'s does: a lifecycle change
+  // applied to only one of them ships half a fix.
   it('a squawk_ask on a continuation turn raises one card on the continuation step', async () => {
     const record = manager.startRun(SINGLE_STEP, { task: 'do the first thing', worktree: false });
     currentId = record.id;

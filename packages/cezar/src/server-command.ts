@@ -7,7 +7,7 @@ import type { Home } from './home/home.ts';
 // ---- server-install / server-uninstall --------------------------------------
 // The whole server-install module (and its @clack/prompts dependency) is loaded
 // lazily here so it never enters the `serve`/`run`/`init` import graph — the
-// runtime server stack stays tiny (AGENTS.md).
+// runtime server stack stays tiny.
 
 /**
  * Prepend the operator's login-shell PATH to this process's PATH so tool

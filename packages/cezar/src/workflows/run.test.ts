@@ -1339,7 +1339,7 @@ describe('QueuedInput.hydrateQueuedInput (#472)', () => {
     expect(JSON.stringify(images)).not.toContain(Buffer.from('%PDF-1.4 the-document-bytes').toString('base64'));
   });
 
-  /** Degrade, never fail the boot (AGENTS.md). */
+  /** Degrade, never fail the boot. */
   it('skips an unreadable attachment, notes it, and still starts', () => {
     const r = store.createRun({ title: 't', workflow: 'w', task: 'look at this', steps: [] });
     stack(r.id, { text: 'see the mock', images: [`/api/v1/runs/${r.id}/images/gone-1.png`] });

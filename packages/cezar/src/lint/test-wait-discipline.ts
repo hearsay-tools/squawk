@@ -5,7 +5,8 @@
  * SHORT_BOUND_MS. The last three load flakes under hearsay-tools/cezarion#902 had that one cause
  * (hearsay-tools/cezarion#1144, hearsay-tools/cezarion#1145, hearsay-tools/cezarion#1146): a
  * fixed bound on a fixture's own startup, or one bound for a whole sequence of steps, which a
- * loaded host overruns. The rule for authors is in AGENTS.md § Validation.
+ * loaded host overruns. The fix at a site: wait on the product's own signal, or state why the
+ * bound holds in a `// bound: <reason>` comment.
  *
  * It reads oxlint's syntax tree (hearsay-tools/squawk#3774), and keeps the forms the source scan it
  * replaced read: each form below is the shape that scan matched, so a site it accepted or reported
@@ -408,8 +409,8 @@ export const scannedServerFile = (file: string): boolean => file.startsWith('pac
   && !['test-wait-discipline.test.ts', 'test-wait-discipline.testkit.ts'].includes(file.slice('packages/cezar/src/'.length));
 
 export const waitRemedy = (rule: Rule): string => rule === 'poll-deadline'
-  ? 'A poll loop needs a deadline above 10 s, read from the clock in the loop or its function (or attempts x interval with literals). Add one, or state why the loop ends as a `// bound: <reason>` comment on its first line (AGENTS.md § Validation)'
-  : "Wait on the product's own signal, or state the bound's reason at the site as a `// bound: <reason>` comment (AGENTS.md § Validation)";
+  ? 'A poll loop needs a deadline above 10 s, read from the clock in the loop or its function (or attempts x interval with literals). Add one, or state why the loop ends as a `// bound: <reason>` comment on its first line. A fixed short bound turns a loaded host into a flake'
+  : "Wait on the product's own signal, or state the bound's reason at the site as a `// bound: <reason>` comment. A fixed short bound turns a loaded host into a flake";
 
 export const testWaitDiscipline: AstRule = {
   name: 'test-wait-discipline',

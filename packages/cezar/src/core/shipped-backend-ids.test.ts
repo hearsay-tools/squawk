@@ -4,7 +4,7 @@ import { sealTestRunners } from './runner-registry.testkit.ts';
  *
  * Run records and transcripts on users' disks carry the backend id that started them, so removing
  * or repurposing one makes that history unreadable, and saved runs on disk must stay readable
- * after an upgrade (AGENTS.md, Changing what already works). `claude-cli` is the legacy id of
+ * after an upgrade. `claude-cli` is the legacy id of
  * `claude`.
  */
 import { claudeRunner } from '../runners/claude/definition.ts';
