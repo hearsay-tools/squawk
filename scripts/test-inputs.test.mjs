@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { NO_VITEST_READER, VITEST_TEST, classify, configurationClosure, existingTests, nodeTestReaders, readInputs, SOURCE_PATHSPECS, testsReaching } from './test-inputs.mjs';
+import { NO_VITEST_READER, VITEST_TEST, classify, configurationClosure, existingTests, nodeTestReaders, readInputs, SOURCE_PATHSPECS, testsReaching, undeclaredListers } from './test-inputs.mjs';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -235,6 +235,41 @@ test('the tripwire checks each reading test file against its own declaration', t
     'packages/cezar/src/second.test.ts:1 reads .github/scripts/growth.cjs',
     'packages/cezar/src/shared.testkit.ts:1 reads .github/scripts/shared.json',
     'packages/cezar/vitest.setup.ts:1 reads .github/scripts/setup-data.json',
+  ]);
+});
+
+// hearsay-tools/squawk#5194: Squeal records a recursive copy as one read of its source directory, and its
+// per-path selection leaves out a test that lists the directory a new file joins.
+test('every Vitest lister or copier of a repo directory is declared', () => {
+  assert.deepEqual(undeclaredListers(repoRoot), [], 'declare the listed or copied files in squeal.config.json inputs');
+});
+
+test('the lister tripwire flags repo-rooted listings and copies with no covering row, and skips temporary directories', t => {
+  const root = fixture(t, {
+    'squeal.config.json': JSON.stringify({ inputs: {
+      'packages/cezar/src/plugin/declared.test.ts': ['packages/cezar/src/plugin/__fixtures__/declared/**'],
+      'packages/cezar/src/plugin/elsewhere.test.ts': ['docs/**'],
+      'packages/cezar/src/scan-declared.test.ts': ['docs/**'],
+    } }),
+    'packages/cezar/src/plugin/__fixtures__/declared/index.mjs': '',
+    'packages/cezar/src/plugin/__fixtures__/bare/index.mjs': '',
+    'packages/cezar/src/plugin/__fixtures__/elsewhere/index.mjs': '',
+    'packages/cezar/src/plugin/declared.test.ts': "const fixture = fileURLToPath(new URL('./__fixtures__/declared', import.meta.url));\ncpSync(fixture, plugin, { recursive: true });\n",
+    'packages/cezar/src/plugin/bare.test.ts': "const fixture = fileURLToPath(new URL('./__fixtures__/bare', import.meta.url));\ncpSync(fixture, plugin, { recursive: true });\n",
+    'packages/cezar/src/plugin/elsewhere.test.ts': "const fixture = fileURLToPath(new URL('./__fixtures__/elsewhere', import.meta.url));\ncpSync(fixture, plugin, { recursive: true });\n",
+    'packages/cezar/src/scan.test.ts': "const ROOT = fileURLToPath(new URL('../../..', import.meta.url));\nfunction files(path) {\n  const absolute = join(ROOT, path);\n  return readdirSync(absolute, { recursive: true });\n}\n",
+    'packages/cezar/src/scan-declared.test.ts': "const ROOT = fileURLToPath(new URL('../../..', import.meta.url));\nconst absolute = join(ROOT, path);\nreaddirSync(absolute, { recursive: true });\n",
+    'packages/cezar/src/src-list.testkit.ts': "const src = join(import.meta.dirname, '..');\nexport const list = () => readdirSync(src);\n",
+    'packages/cezar/src/src-list.test.ts': "import { list } from './src-list.testkit.ts'\n",
+    'packages/cezar/src/temp.test.ts': "const root = mkdtempSync(join(tmpdir(), 'x-'));\nconst dir = join(root, 'a');\nreaddirSync(dir);\ncpSync(dir, other, { recursive: true });\nconst child = fileURLToPath(new URL('.', import.meta.url));\nfs.cp(...args);\n",
+  });
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '.'], { cwd: root });
+  assert.deepEqual(undeclaredListers(root), [
+    'packages/cezar/src/plugin/bare.test.ts:2 copies packages/cezar/src/plugin/__fixtures__/bare',
+    'packages/cezar/src/plugin/elsewhere.test.ts:2 copies packages/cezar/src/plugin/__fixtures__/elsewhere',
+    'packages/cezar/src/scan.test.ts:4 lists absolute',
+    'packages/cezar/src/src-list.testkit.ts:2 lists packages/cezar',
   ]);
 });
 

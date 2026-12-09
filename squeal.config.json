@@ -67,6 +67,78 @@
     ]
   },
   "inputs": {
+    "packages/cezar/src/cli-references.test.ts": [
+      "AGENTS.md",
+      "README.md",
+      ".ai/skills/**",
+      "docs/**",
+      "packages/{cezar,contract,api-client,web}/src/**"
+    ],
+    "packages/cezar/src/boot.test.ts": [
+      "packages/cezar/src/**/*.ts"
+    ],
+    "packages/cezar/src/ci-wait/no-bot-heuristics.test.ts": [
+      "packages/cezar/src/ci-wait/**",
+      "packages/cezar/src/features/github/ci-wait/**"
+    ],
+    "packages/cezar/src/core/harness-parity-closure.test.ts": [
+      "packages/cezar/src/core/harness-parity-*.rows.testkit.ts"
+    ],
+    "packages/cezar/src/core/parity-classes.test.ts": [
+      "packages/cezar/src/{core,workflows,server}/*.test.ts",
+      "packages/cezar/src/runners/**/*.test.ts"
+    ],
+    "packages/cezar/src/core/{parity-partition-registration,*-registration-parity}.test.ts": [
+      "packages/cezar/src/core/*.test.ts"
+    ],
+    "packages/cezar/src/core/parity-rows.test.ts": [
+      "packages/cezar/src/**/*.testkit.ts"
+    ],
+    "packages/cezar/src/{core,runners/*}/ui-mapper-robustness*.test.ts": [
+      "packages/cezar/src/runners/*/__fixtures__/*.ndjson"
+    ],
+    "packages/cezar/src/core/ui-parity.test.ts": [
+      "packages/cezar/src/runners/*/__fixtures__/*.expected.json"
+    ],
+    "packages/cezar/src/core/workflow-{ask,final-message,followup}-parity.test.ts": [
+      "packages/cezar/src/core/workflow-*-parity.test.ts"
+    ],
+    "packages/cezar/src/plugin/external-acp-runner-plugin.test.ts": [
+      "packages/cezar/src/plugin/__fixtures__/external-acp-runner/**"
+    ],
+    "packages/cezar/src/plugin/external-forge-plugin.test.ts": [
+      "packages/cezar/src/plugin/__fixtures__/external-forge/**"
+    ],
+    "packages/cezar/src/plugin/external-runner-plugin.test.ts": [
+      "packages/cezar/src/plugin/__fixtures__/external-runner/**"
+    ],
+    "packages/cezar/src/project-migration/engine.test.ts": [
+      "packages/cezar/src/**/*.ts"
+    ],
+    "packages/cezar/src/runner-class-rule.test.ts": [
+      "packages/cezar/src/{core,runners}/**/*.ts"
+    ],
+    "packages/cezar/src/runners/antigravity/antigravity-ui-mapper.test.ts": [
+      "packages/cezar/src/runners/antigravity/__fixtures__/*"
+    ],
+    "packages/cezar/src/runs/worker-sidecars-compat.test.ts": [
+      "packages/cezar/src/runs/fixtures/worker-sidecars/*"
+    ],
+    "packages/cezar/src/workflows/automation-tools-files.test.ts": [
+      "packages/cezar/src/runners/*/automation-tools-*-parity.test.ts"
+    ],
+    "packages/cezar/src/workflows/{ci-wait-failure-parity,monitoring-turn-coverage,worker-parent-attention,worker-restart-parity,ci-wait-conflict-parity,ci-wait-rerun-parity,worker-reboot-parity}.test.ts": [
+      "packages/cezar/src/workflows/*.test.ts"
+    ],
+    "packages/cezar/src/workflows/run-states.test.ts": [
+      "packages/cezar/src/workflows/run/*.ts"
+    ],
+    "packages/cezar/src/{workflows/waits-parity,lint/runner-fact-combination}.test.ts": [
+      "packages/cezar/src/runners/*/waits-*-parity.test.ts"
+    ],
+    "packages/web/src/test/{agent-browser-interact,fixture-server-start}.test.ts": [
+      "packages/web/e2e/*.ts"
+    ],
     "packages/cezar/src/core/module-imports.testkit.test.ts": [
       "squeal.config.json",
       "packages/*/package.json",
@@ -186,7 +258,9 @@
     ],
     "packages/cezar/src/core/harness-parity.test.ts": [
       "AGENT_PROTOCOL.md",
-      ".ai/specs/2026-09-04-harness-parity-matrix.md"
+      ".ai/specs/2026-09-04-harness-parity-matrix.md",
+      "packages/cezar/src/core/harness-parity-*.rows.testkit.ts",
+      "packages/cezar/src/core/harness-autosave-settlement*.test.ts"
     ],
     "packages/cezar/src/lint/home-boundary.test.ts": [
       ".github/scripts/baseline-growth.cjs"

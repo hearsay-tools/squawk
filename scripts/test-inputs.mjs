@@ -191,3 +191,105 @@ export function nodeTestReaders(paths, cwd) {
   const files = tests.filter(test => paths.includes(test) || rows.some(row => matchesGlob(test, row.test)));
   return { argv: project.argv ?? [], files: [...new Set(files)].sort() };
 }
+
+// Tripwire for directory listings and copies (hearsay-tools/squawk#5194). Squeal records a recursive copy as
+// one read of its source directory, and its per-path selection leaves out a test whose only record of a new
+// file is a listing. So a Vitest file that lists or copies a repo directory declares that directory's files
+// in squeal.config.json `inputs`. A text scan: it follows same-file `const` and assignment chains from the
+// call's first argument to `import.meta` or `repoRoot`; a path built any other way is missed.
+const LIST_CALL = /(?<![\w$])(?:[\w$]+\.)*(readdirSync|readdir|opendirSync|opendir|cpSync|cp|globSync|glob)\(/g;
+const DEFINITION = /^\s*(?:(?:export\s+)?(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*=\s*(.+?);?\s*$/;
+const RESOLVE_DEPTH = 6;
+
+// The text between `(` at `open` and its closing parenthesis, split at top-level commas.
+function callArguments(text, open) {
+  const args = [];
+  let depth = 0, start = open + 1, quote = null;
+  for (let i = open + 1; i < text.length; i++) {
+    const c = text[i];
+    if (quote) { if (c === quote && text[i - 1] !== '\\') quote = null; continue; }
+    if (`'"\``.includes(c)) quote = c;
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c) && depth-- === 0) { args.push(text.slice(start, i).trim()); return args; }
+    else if (c === ',' && depth === 0) { args.push(text.slice(start, i).trim()); start = i + 1; }
+  }
+  return [...args, text.slice(start).trim()];
+}
+
+const repoPath = path => {
+  const normal = posix.normalize(path).replace(/\/$/, '');
+  return normal === '.' ? '' : normal;
+};
+
+// `{ dir }` for a repo directory the expression names (null when it cannot be read statically), or null
+// when the expression is no repo path: a temporary directory, an argument, or nothing anchored.
+function repoDirectory(expr, file, definitions, depth = 0) {
+  if (depth > RESOLVE_DEPTH || /tmpdir|mkdtemp|^\.\.\./.test(expr)) return null;
+  const url = /^(?:fileURLToPath\()?new URL\(\s*['"`]([^'"`]*)['"`]\s*,\s*import\.meta\.url\s*\)\)?$/.exec(expr);
+  if (url) return { dir: url[1].includes('${') ? null : repoPath(posix.join(posix.dirname(file), url[1])) };
+  if (expr === 'import.meta.dirname') return { dir: posix.dirname(file) };
+  if (/^(?:repoRoot|REPO_ROOT)$/.test(expr)) return { dir: '' };
+  const wrapped = /^(?:fileURLToPath|realpathSync|String)\(([\s\S]*)\)$/.exec(expr);
+  if (wrapped) return repoDirectory(wrapped[1].trim(), file, definitions, depth + 1);
+  const joined = /^(?:posix\.)?(?:join|resolve)\(/.exec(expr);
+  if (joined) {
+    const [base, ...rest] = callArguments(expr, joined[0].length - 1);
+    const found = repoDirectory(base, file, definitions, depth + 1);
+    if (!found) return null;
+    const literals = rest.map(arg => /^['"`]([^'"`$]*)['"`]$/.exec(arg)?.[1]);
+    return { dir: found.dir !== null && literals.every(part => part !== undefined) ? repoPath(posix.join(found.dir || '.', ...literals)) : null };
+  }
+  if (/^[A-Za-z_$][\w$]*$/.test(expr)) {
+    const found = (definitions.get(expr) ?? []).map(value => repoDirectory(value, file, definitions, depth + 1));
+    if (!found.length || found.some(entry => !entry)) return null;
+    const dirs = new Set(found.map(entry => entry.dir));
+    return { dir: dirs.size === 1 ? [...dirs][0] : null };
+  }
+  return /import\.meta\.(?:url|dirname)/.test(expr) ? { dir: null } : null;
+}
+
+// A copy of one tracked file is a read Squeal records; a path outside the repository is no input.
+const isRepoDirectory = (dir, tracked) => dir === null || (!dir.startsWith('..') && !tracked.has(dir));
+
+// `file:line lists|copies <dir>` for each Vitest file that lists or copies a repo directory that every test
+// reaching it does not declare. A test declares a directory with an `inputs` glob that matches a tracked file
+// under it; a directory the scan cannot read needs only some row for the test.
+export function undeclaredListers(root) {
+  const inputs = readInputs(root).filter(({ test }) => matchesGlob(test, VITEST_TEST));
+  const tracked = execFileSync('git', ['ls-files', '-z', '--others', '--cached', '--exclude-standard'],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean);
+  const trackedSet = new Set(tracked);
+  const setup = configurationClosure(root);
+  const covers = (test, dir) => {
+    const globs = inputs.filter(({ test: key }) => matchesGlob(test, key)).flatMap(({ globs }) => globs);
+    const under = dir === null ? [] : tracked.filter(path => dir === '' || path.startsWith(`${dir}/`));
+    return under.length ? under.some(path => globs.some(glob => matchesGlob(path, glob))) : globs.length > 0;
+  };
+  const declares = (file, dir) => {
+    if (setup.has(file)) return false;
+    // Past the walk limit, the tests that name the helper directly declare its listing.
+    const tests = matchesGlob(file, VITEST_TEST) ? [file] : testsReaching(root, [file]) ?? namers(root, [file]).filter(path => matchesGlob(path, VITEST_TEST));
+    return tests.length > 0 && tests.every(test => covers(test, dir));
+  };
+  const files = tracked.filter(file => (SOURCE_PATHSPECS.some(spec => matchesGlob(file, spec.replace('/*.', '/**/*.'))) || matchesGlob(file, 'packages/*/vitest.setup.ts'))
+    && existsSync(join(root, file)));
+  const undeclared = [];
+  for (const file of files) {
+    const lines = readFileSync(join(root, file), 'utf8').split('\n');
+    const definitions = new Map();
+    for (const line of lines) {
+      const [, name, value] = DEFINITION.exec(line) ?? [];
+      if (name) definitions.set(name, [...(definitions.get(name) ?? []), value]);
+    }
+    lines.forEach((line, index) => {
+      if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) return;
+      for (const call of line.matchAll(LIST_CALL)) {
+        const [first] = callArguments(line, call.index + call[0].length - 1);
+        const found = first ? repoDirectory(first, file, definitions) : null;
+        if (!found || !isRepoDirectory(found.dir, trackedSet) || declares(file, found.dir)) continue;
+        undeclared.push(`${file}:${index + 1} ${call[1].startsWith('cp') ? 'copies' : 'lists'} ${found.dir ?? first}`);
+      }
+    });
+  }
+  return undeclared.sort();
+}
