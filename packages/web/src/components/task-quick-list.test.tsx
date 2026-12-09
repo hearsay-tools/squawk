@@ -639,10 +639,9 @@ describe('TaskQuickList', () => {
       )
     })
 
-    it('gives the title a floor and makes the diff pair the element that drops', () => {
-      // The worst case from the issue: a title competing with a 5-digit diff pair, a PR chip and
-      // the unread dot all at once. The title must still be the growing element with a floor,
-      // and the diff pair must be the one carrying the container query that drops it.
+    it('keeps the name on line one and the droppable diff pair on the meta line', () => {
+      // The worst case from the issue: a long title, a 5-digit diff pair, a PR chip and the
+      // unread dot all at once. The diff pair is off the title's line; it ends the meta line.
       renderList({
         runs: [
           run({

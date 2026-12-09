@@ -439,8 +439,9 @@ function MetaSeparator() {
  * the ONLY thing here a person scans for, so:
  *
  *  1. The title is the only element on its line allowed to GROW (`flex-1`) and it has a floor
- *     (`min-w-[7rem]`) that no other element may push it below. The action group beside it has
- *     one fixed width (two 18px buttons), so the title's width does not depend on the row's data.
+ *     (`min-w-[7rem]`) that no other element may push it below. The action group beside it is
+ *     one 18px button per action the row has: 18px on a row that only pins, 36px on one that
+ *     also archives.
  *  2. Every other element is metadata and must be DROPPABLE beneath that floor. The mechanism is
  *     the `@container/sidebar` the app shell declares: metadata that does not fit a narrow column
  *     is hidden by a container query and comes back when the user drags the column wider. The

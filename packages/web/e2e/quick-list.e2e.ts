@@ -1175,7 +1175,7 @@ describe('a row under width contention, in a column the user can widen', () => {
     expect(painted.tooltip).toBe(FULL_TITLE)
   })
 
-  it('gives the name real width at the default 264px, and drops the diff pair to do it', () => {
+  it('gives the name real width at the default 264px, and keeps the diff pair dropped there', () => {
     expect(sidebarWidth()).toBe(264)
 
     const measured = waitForSettledSample(browser, `(() => {
@@ -1200,9 +1200,10 @@ describe('a row under width contention, in a column the user can widen', () => {
   })
 
   it('grows the name as the column grows, without ever shrinking it', () => {
-    // The cliff this guards against: a threshold placed where the diff pair merely *fits* makes
-    // dragging the column WIDER produce a SHORTER name, which is the exact bargain #788 exists
-    // to stop making. At every width the name is at least as long as it was at the default.
+    // The cliff this guards against: dragging the column WIDER produces a SHORTER name, the
+    // exact bargain #788 exists to stop making. The diff pair is on the meta line now, so its
+    // threshold takes nothing from the name. At every width the name is at least as long as it
+    // was at the default.
     const baseline = titleWidth()
     let previousBelowThreshold = baseline
     for (const width of [280, 320, 360, 368, 400, 420]) {
