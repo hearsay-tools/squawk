@@ -198,9 +198,17 @@ export function mergeBlocker(
       return 'Waiting for all CI checks on the current PR head to pass.';
     }
   }
+  const useQueueEligibility =
+    opts.strategy === 'enqueue' || (opts.strategy === 'auto-merge' && state.requiresMergeQueue === true);
+  const baseEligible = useQueueEligibility ? (state.canEnqueue ?? state.canMerge) : state.canMerge;
+  const optionalEligible = !requirePassingChecks && (
+    useQueueEligibility
+      ? (state.canEnqueueWithoutOptionalChecks ?? state.canMergeWithoutOptionalChecks) === true
+      : state.canMergeWithoutOptionalChecks === true
+  );
   const eligible =
-    state.canMerge ||
-    (!requirePassingChecks && state.canMergeWithoutOptionalChecks === true) ||
+    baseEligible ||
+    optionalEligible ||
     (opts.strategy === 'auto-merge' && autoMergePendingEligible(state, requirePassingChecks));
   if (!eligible) {
     return state.blockers.map((blocker) => blocker.message).join(' ')

@@ -383,6 +383,10 @@ export const githubPrMergeStateSchema = z.object({
   canOverride: z.boolean(),
   /** True when only non-required checks block `canMerge` (every required check and branch rule passes). */
   canMergeWithoutOptionalChecks: z.boolean().optional(),
+  /** True when the pull request is eligible to enter the merge queue (allows BEHIND on queue-protected branches). */
+  canEnqueue: z.boolean().optional(),
+  /** True when only non-required checks block `canEnqueue` on a queue-protected branch. */
+  canEnqueueWithoutOptionalChecks: z.boolean().optional(),
   /** True when the base branch rules require landing through a merge queue. */
   requiresMergeQueue: z.boolean().optional(),
   /** True when the pull request is currently queued in the merge queue. */

@@ -214,10 +214,17 @@ function mergePrPendingBlocker(input: MergeEligibilityInput, requireOptionalChec
   };
 }
 
-function mergePrUnknownBlocker(input: MergeEligibilityInput, requireOptionalChecks = true): MergeEligibility | null {
+function mergePrUnknownBlocker(
+  input: MergeEligibilityInput,
+  requireOptionalChecks = true,
+  allowBehind = false,
+): MergeEligibility | null {
   // GitHub's aggregate still enforces other rules and required check provider identities.
   // UNSTABLE specifically means required rules and required checks passed while an optional check is failing/pending.
-  const okStatuses = requireOptionalChecks ? ['CLEAN', 'HAS_HOOKS'] : ['CLEAN', 'HAS_HOOKS', 'UNSTABLE'];
+  // Merge queues validate against the latest base branch, so BEHIND is eligible to enqueue (not direct merge).
+  const okStatuses = requireOptionalChecks
+    ? (allowBehind ? ['CLEAN', 'HAS_HOOKS', 'BEHIND'] : ['CLEAN', 'HAS_HOOKS'])
+    : (allowBehind ? ['CLEAN', 'HAS_HOOKS', 'UNSTABLE', 'BEHIND'] : ['CLEAN', 'HAS_HOOKS', 'UNSTABLE']);
   if (
     input.mergeable === 'mergeable' &&
     okStatuses.includes(input.mergeStateStatus?.toUpperCase() ?? '') &&
@@ -229,7 +236,11 @@ function mergePrUnknownBlocker(input: MergeEligibilityInput, requireOptionalChec
   };
 }
 
-function mergePrEligibility(input: MergeEligibilityInput, requireOptionalChecks = true): MergeEligibility {
+function mergePrEligibility(
+  input: MergeEligibilityInput,
+  requireOptionalChecks = true,
+  allowBehind = false,
+): MergeEligibility {
   return mergePrTerminalBlocker(input)
     ?? mergePrDraftBlocker(input)
     ?? mergePrConflictsBlocker(input)
@@ -238,8 +249,36 @@ function mergePrEligibility(input: MergeEligibilityInput, requireOptionalChecks 
     ?? mergePrReviewThreadsBlocker(input)
     ?? mergePrRulesUnknownBlocker(input)
     ?? mergePrPendingBlocker(input, requireOptionalChecks)
-    ?? mergePrUnknownBlocker(input, requireOptionalChecks)
+    ?? mergePrUnknownBlocker(input, requireOptionalChecks, allowBehind)
     ?? { eligibility: 'ready', blockers: [] };
+}
+
+function mergeQueueStateFlags(
+  pr: z.infer<typeof mergePrSchema>,
+  policy: z.infer<typeof repoMergePolicySchema>,
+  requirements: GithubMergeRequirements,
+  eligibilityInput: MergeEligibilityInput,
+): Partial<Pick<
+  ForgePrMergeState,
+  'canEnqueue' | 'canEnqueueWithoutOptionalChecks' | 'requiresMergeQueue' | 'isInMergeQueue' | 'autoMergeEnabled' | 'autoMergeAllowed' | 'mergeQueueEvicted'
+>> {
+  const requiresMergeQueue = requirements.requiresMergeQueue === true;
+  const canEnqueue = requiresMergeQueue && mergePrEligibility(eligibilityInput, true, true).eligibility === 'ready';
+  const canEnqueueWithoutOptionalChecks =
+    requiresMergeQueue && !canEnqueue && mergePrEligibility(eligibilityInput, false, true).eligibility === 'ready';
+  const isInMergeQueue = pr.isInMergeQueue === true || requirements.isInMergeQueue === true;
+  const autoMergeEnabled = pr.autoMergeRequest !== null && pr.autoMergeRequest !== undefined;
+  const autoMergeAllowed = policy.allow_auto_merge === true;
+  const mergeQueueEvicted = !isInMergeQueue && (pr.mergeQueueEvicted === true || requirements.mergeQueueEvicted === true);
+  return {
+    ...(canEnqueue ? { canEnqueue: true } : {}),
+    ...(canEnqueueWithoutOptionalChecks ? { canEnqueueWithoutOptionalChecks: true } : {}),
+    ...(requiresMergeQueue ? { requiresMergeQueue: true } : {}),
+    ...(isInMergeQueue ? { isInMergeQueue: true } : {}),
+    ...(autoMergeEnabled ? { autoMergeEnabled: true } : {}),
+    ...(autoMergeAllowed ? { autoMergeAllowed: true } : {}),
+    ...(mergeQueueEvicted ? { mergeQueueEvicted: true } : {}),
+  };
 }
 
 export function normalizeMergeState(
@@ -273,11 +312,6 @@ export function normalizeMergeState(
     !pr.isDraft &&
     mergeable !== 'conflicting' &&
     methods.length > 0;
-  const requiresMergeQueue = requirements.requiresMergeQueue === true;
-  const isInMergeQueue = pr.isInMergeQueue === true || requirements.isInMergeQueue === true;
-  const autoMergeEnabled = pr.autoMergeRequest !== null && pr.autoMergeRequest !== undefined;
-  const autoMergeAllowed = policy.allow_auto_merge === true;
-  const mergeQueueEvicted = !isInMergeQueue && (pr.mergeQueueEvicted === true || requirements.mergeQueueEvicted === true);
   return {
     number: pr.number,
     title: pr.title,
@@ -297,10 +331,6 @@ export function normalizeMergeState(
     canMerge,
     canOverride,
     ...(canMergeWithoutOptionalChecks ? { canMergeWithoutOptionalChecks: true } : {}),
-    ...(requiresMergeQueue ? { requiresMergeQueue: true } : {}),
-    ...(isInMergeQueue ? { isInMergeQueue: true } : {}),
-    ...(autoMergeEnabled ? { autoMergeEnabled: true } : {}),
-    ...(autoMergeAllowed ? { autoMergeAllowed: true } : {}),
-    ...(mergeQueueEvicted ? { mergeQueueEvicted: true } : {}),
+    ...mergeQueueStateFlags(pr, policy, requirements, eligibilityInput),
   };
 }

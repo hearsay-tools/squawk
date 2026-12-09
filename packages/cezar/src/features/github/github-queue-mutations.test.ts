@@ -82,20 +82,9 @@ beforeEach(() => {
   mergedPullRequestObservations.clear();
   githubRequestGate.record(false);
   pr = {
-    id: prNodeId,
-    number: 42,
-    title: 'Queue PR',
-    url: 'https://github.com/org/repo/pull/42',
-    state: 'OPEN',
-    isDraft: false,
-    headRefName: 'cez/task',
-    baseRefName: 'main',
-    headRefOid: sha,
-    mergeable: 'MERGEABLE',
-    mergeStateStatus: 'CLEAN',
-    reviewDecision: '',
-    statusCheckRollup: [{ name: 'test', conclusion: 'SUCCESS' }],
-    autoMergeRequest: null,
+    id: prNodeId, number: 42, title: 'Queue PR', url: 'https://github.com/org/repo/pull/42', state: 'OPEN',
+    isDraft: false, headRefName: 'cez/task', baseRefName: 'main', headRefOid: sha, mergeable: 'MERGEABLE',
+    mergeStateStatus: 'CLEAN', reviewDecision: '', statusCheckRollup: [{ name: 'test', conclusion: 'SUCCESS' }], autoMergeRequest: null,
   };
   rules = [[{ type: 'merge_queue', parameters: {} }]];
   repoPolicy = { allow_squash_merge: true, allow_merge_commit: true, allow_auto_merge: true };
@@ -120,27 +109,14 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
     const result = await driver.prMergeState!(42, { refresh: true });
     expect(result.available).toBe(true);
     if (!result.available) throw new Error(result.reason);
-    expect(result.mergeState).toMatchObject({
-      requiresMergeQueue: true,
-      isInMergeQueue: true,
-      autoMergeEnabled: true,
-      autoMergeAllowed: true,
-    });
+    expect(result.mergeState).toMatchObject({ requiresMergeQueue: true, isInMergeQueue: true, autoMergeEnabled: true, autoMergeAllowed: true });
   });
 
   it('reads isInMergeQueue in the same GraphQL query when thread resolution is also required', async () => {
     isInMergeQueue = true;
     rules = [[
       { type: 'merge_queue', parameters: {} },
-      {
-        type: 'pull_request',
-        parameters: {
-          required_approving_review_count: 0,
-          require_code_owner_review: false,
-          require_last_push_approval: false,
-          required_review_thread_resolution: true,
-        },
-      },
+      { type: 'pull_request', parameters: { required_approving_review_count: 0, require_code_owner_review: false, require_last_push_approval: false, required_review_thread_resolution: true } },
     ]];
     const result = await driver.prMergeState!(42, { refresh: true });
     expect(result).toMatchObject({ available: true, mergeState: { requiresMergeQueue: true, isInMergeQueue: true } });
@@ -161,24 +137,11 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
 
   it('enqueues a pull request via GraphQL enqueuePullRequest with expectedHeadOid through GithubRequestGate', async () => {
     const runSpy = vi.spyOn(githubRequestGate, 'run');
-    const result = await driver.enqueuePR!(42, {
-      expectedHeadSha: sha.toUpperCase(),
-      expectedHeadRef: 'cez/task',
-      requirePassingChecks: true,
-    });
-    expect(result).toEqual({
-      queued: true,
-      number: 42,
-      url: 'https://github.com/org/repo/pull/42',
-      queueEntryId: 'MQE_1',
-    });
+    const result = await driver.enqueuePR!(42, { expectedHeadSha: sha.toUpperCase(), expectedHeadRef: 'cez/task', requirePassingChecks: true });
+    expect(result).toEqual({ queued: true, number: 42, url: 'https://github.com/org/repo/pull/42', queueEntryId: 'MQE_1' });
     expect(runSpy).toHaveBeenCalled();
     const mutationCall = calls.find(args => args.some(arg => arg.includes('enqueuePullRequest')));
-    expect(mutationCall).toEqual(expect.arrayContaining([
-      'api', 'graphql',
-      '-f', `pullRequestId=${prNodeId}`,
-      '-f', `expectedHeadOid=${sha}`,
-    ]));
+    expect(mutationCall).toEqual(expect.arrayContaining(['api', 'graphql', '-f', `pullRequestId=${prNodeId}`, '-f', `expectedHeadOid=${sha}`]));
   });
 
   it('resolves the pull request node id via GraphQL when pr view omits id', async () => {
@@ -186,6 +149,50 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
     const result = await driver.enqueuePR!(42, { expectedHeadSha: sha, expectedHeadRef: 'cez/task' });
     expect(result).toMatchObject({ queued: true, queueEntryId: 'MQE_1' });
     expect(calls.some(args => args.some(arg => arg.includes('pullRequest(number:$number){id}')))).toBe(true);
+  });
+
+  it('allows BEHIND pull requests to enqueue and arm auto-merge on merge-queue branches while blocking failing checks', async () => {
+    pr.mergeStateStatus = 'BEHIND';
+    expect(await driver.enqueuePR!(42, { expectedHeadSha: sha, expectedHeadRef: 'cez/task', requirePassingChecks: true })).toMatchObject({ queued: true, queueEntryId: 'MQE_1' });
+    expect(await driver.enableAutoMerge!(42, { expectedHeadSha: sha, expectedHeadRef: 'cez/task', requirePassingChecks: true })).toMatchObject({ enabled: true, number: 42 });
+    pr.statusCheckRollup = [{ name: 'test', conclusion: 'FAILURE' }];
+    expect(await driver.enqueuePR!(42, { expectedHeadSha: sha, requirePassingChecks: true })).toMatchObject({ queued: false, status: 409, code: 'checks-not-passing' });
+  });
+
+  it('rechecks canProceed after acquiring a GithubRequestGate permit and after resolving PR node id', async () => {
+    const origRun = githubRequestGate.run.bind(githubRequestGate);
+    for (const op of ['enqueue', 'autoMerge'] as const) {
+      let proceed = true;
+      let onGate!: () => void;
+      const gateEntered = new Promise<void>(r => { onGate = r; });
+      const runSpy = vi.spyOn(githubRequestGate, 'run').mockImplementation((req, opts) => { onGate(); return origRun(req, opts); });
+      const releases = await Promise.all([0, 1, 2, 3].map(() => githubRequestGate.admit()));
+      try {
+        const before = calls.length;
+        const pending = op === 'enqueue'
+          ? driver.enqueuePR!(42, { expectedHeadSha: sha, canProceed: () => proceed })
+          : driver.enableAutoMerge!(42, { expectedHeadSha: sha, canProceed: () => proceed });
+        await gateEntered;
+        await Promise.resolve();
+        proceed = false;
+        releases.splice(0).forEach(r => r());
+        expect(await pending).toMatchObject(op === 'enqueue' ? { queued: false, status: 409, code: 'cancelled' } : { enabled: false, status: 409, code: 'cancelled' });
+        expect(calls.slice(before).some(a => a.some(s => s.includes('enqueuePullRequest') || s.includes('enablePullRequestAutoMerge')))).toBe(false);
+      } finally {
+        releases.splice(0).forEach(r => r());
+        runSpy.mockRestore();
+      }
+    }
+    evictGithubProjectCaches(root);
+    delete pr.id;
+    let proceedAfterResolve = true;
+    const before = calls.length;
+    graphqlHandler = args => {
+      if (args.some(a => a.includes('pullRequest(number:$number){id}'))) { proceedAfterResolve = false; return { output: { data: { repository: { pullRequest: { id: prNodeId } } } } }; }
+      return {};
+    };
+    expect(await driver.enqueuePR!(42, { expectedHeadSha: sha, canProceed: () => proceedAfterResolve })).toMatchObject({ queued: false, status: 409, code: 'cancelled' });
+    expect(calls.slice(before).some(a => a.some(s => s.includes('enqueuePullRequest')))).toBe(false);
   });
 
   it('refuses stale head SHA, stale branch, draft, active CI, and invalid input before mutating', async () => {
@@ -201,83 +208,51 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
   });
 
   it('classifies GraphQL expectedHeadOid mismatch, permission errors, and rate limits on enqueuePR', async () => {
-    graphqlHandler = args => {
-      if (!args.some(arg => arg.includes('enqueuePullRequest'))) return {};
-      return { output: { errors: [{ message: 'Head branch was modified. Expected head OID mismatch.' }] } };
-    };
+    graphqlHandler = args => args.some(a => a.includes('enqueuePullRequest'))
+      ? { output: { errors: [{ message: 'Head branch was modified. Expected head OID mismatch.' }] } } : {};
     expect(await driver.enqueuePR!(42, { expectedHeadSha: sha })).toMatchObject({ queued: false, status: 409, code: 'stale-head' });
 
-    graphqlHandler = args => {
-      if (!args.some(arg => arg.includes('enqueuePullRequest'))) return {};
-      const err = Object.assign(new Error('gh failed'), { stderr: 'HTTP 403: API rate limit exceeded' });
-      return { err };
-    };
+    graphqlHandler = args => args.some(a => a.includes('enqueuePullRequest'))
+      ? { err: Object.assign(new Error('gh failed'), { stderr: 'HTTP 403: API rate limit exceeded' }) } : {};
     expect(await driver.enqueuePR!(42, { expectedHeadSha: sha })).toMatchObject({ queued: false, status: 429, code: 'rate-limited' });
-    // Subsequent call sees the paused gate and returns 429 immediately without mutating.
     const beforeCalls = calls.length;
     expect(await driver.enqueuePR!(42, { expectedHeadSha: sha })).toMatchObject({ queued: false, status: 429, code: 'rate-limited' });
     expect(calls.slice(beforeCalls).some(args => args.some(arg => arg.includes('enqueuePullRequest')))).toBe(false);
   });
 
   it('enables auto-merge via GraphQL with optional mergeMethod and expectedHeadOid', async () => {
-    const withMethod = await driver.enableAutoMerge!(42, {
-      method: 'squash',
-      expectedHeadSha: sha,
-      expectedHeadRef: 'cez/task',
-      requirePassingChecks: true,
-    });
-    expect(withMethod).toEqual({
-      enabled: true,
-      number: 42,
-      url: 'https://github.com/org/repo/pull/42',
-      method: 'squash',
-    });
+    const withMethod = await driver.enableAutoMerge!(42, { method: 'squash', expectedHeadSha: sha, expectedHeadRef: 'cez/task', requirePassingChecks: true });
+    expect(withMethod).toEqual({ enabled: true, number: 42, url: 'https://github.com/org/repo/pull/42', method: 'squash' });
     const methodCall = calls.find(args => args.some(arg => arg.includes('mergeMethod:$mergeMethod')));
     expect(methodCall).toEqual(expect.arrayContaining(['-f', 'mergeMethod=SQUASH', '-f', `expectedHeadOid=${sha}`]));
 
-    // Pending checks allowed when requirePassingChecks is false (e.g., arming auto-merge while CI finishes).
     pr.mergeStateStatus = 'BLOCKED';
     pr.statusCheckRollup = [{ name: 'test', status: 'IN_PROGRESS', conclusion: '' }];
-    const withoutMethod = await driver.enableAutoMerge!(42, {
-      expectedHeadSha: sha,
-      requirePassingChecks: false,
-    });
-    expect(withoutMethod).toEqual({
-      enabled: true,
-      number: 42,
-      url: 'https://github.com/org/repo/pull/42',
-    });
+    const withoutMethod = await driver.enableAutoMerge!(42, { expectedHeadSha: sha, requirePassingChecks: false });
+    expect(withoutMethod).toEqual({ enabled: true, number: 42, url: 'https://github.com/org/repo/pull/42' });
   });
 
   it('refuses conflicts, changes requested, and GraphQL failures on enableAutoMerge', async () => {
     pr.mergeable = 'CONFLICTING';
-    expect(await driver.enableAutoMerge!(42, { expectedHeadSha: sha, requirePassingChecks: false }))
-      .toMatchObject({ enabled: false, status: 409, code: 'blocked' });
+    expect(await driver.enableAutoMerge!(42, { expectedHeadSha: sha, requirePassingChecks: false })).toMatchObject({ enabled: false, status: 409, code: 'blocked' });
     pr.mergeable = 'MERGEABLE';
     pr.reviewDecision = 'CHANGES_REQUESTED';
-    expect(await driver.enableAutoMerge!(42, { expectedHeadSha: sha, requirePassingChecks: false }))
-      .toMatchObject({ enabled: false, status: 409, code: 'blocked' });
+    expect(await driver.enableAutoMerge!(42, { expectedHeadSha: sha, requirePassingChecks: false })).toMatchObject({ enabled: false, status: 409, code: 'blocked' });
     pr.reviewDecision = 'APPROVED';
-    graphqlHandler = args => {
-      if (!args.some(arg => arg.includes('enablePullRequestAutoMerge'))) return {};
-      return { output: { errors: [{ message: 'Pull request auto merge is not allowed for this repository' }] } };
-    };
-    expect(await driver.enableAutoMerge!(42, { expectedHeadSha: sha }))
-      .toMatchObject({ enabled: false, status: 409, code: 'github-blocked' });
+    graphqlHandler = args => args.some(a => a.includes('enablePullRequestAutoMerge'))
+      ? { output: { errors: [{ message: 'Pull request auto merge is not allowed for this repository' }] } } : {};
+    expect(await driver.enableAutoMerge!(42, { expectedHeadSha: sha })).toMatchObject({ enabled: false, status: 409, code: 'github-blocked' });
   });
 
   it('supports dry-run enqueuePR and enableAutoMerge without shelling out and wires them on githubForge.open', async () => {
     const client = githubForge.open({ repoRoot: root, remote: { host: 'github.com', owner: 'org', repo: 'repo' } });
     expect(client.enqueuePR).toBeTypeOf('function');
     expect(client.enableAutoMerge).toBeTypeOf('function');
-
     vi.stubEnv('CEZ_DRY_RUN', '1');
     const dry = createGithubDriver('/dry', null);
     const expectedSha = '0123456789abcdef0123456789abcdef01234567';
-    expect(await dry.enqueuePR!(42, { expectedHeadSha: expectedSha, expectedHeadRef: 'feat/dry-run' }))
-      .toMatchObject({ queued: true, number: 42 });
-    expect(await dry.enableAutoMerge!(42, { method: 'squash', expectedHeadSha: expectedSha, expectedHeadRef: 'feat/dry-run' }))
-      .toMatchObject({ enabled: true, number: 42, method: 'squash' });
+    expect(await dry.enqueuePR!(42, { expectedHeadSha: expectedSha, expectedHeadRef: 'feat/dry-run' })).toMatchObject({ queued: true, number: 42 });
+    expect(await dry.enableAutoMerge!(42, { method: 'squash', expectedHeadSha: expectedSha, expectedHeadRef: 'feat/dry-run' })).toMatchObject({ enabled: true, number: 42, method: 'squash' });
     expect(calls).toEqual([]);
   });
 });

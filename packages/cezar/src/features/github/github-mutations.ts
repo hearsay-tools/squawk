@@ -276,7 +276,12 @@ function parseGraphqlErrorFromStdout(stdout: unknown): string | undefined {
   }
 }
 
+class MutationCancelledError extends Error {}
+
 function classifyQueueMutationError(error: unknown, fallbackMessage: string, current?: ForgePrMergeState): QueueMutationFailure {
+  if (error instanceof MutationCancelledError) {
+    return { status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
+  }
   if (error instanceof ForgeRateLimitedError) {
     return { status: 429, code: 'rate-limited', error: error.message };
   }
@@ -298,17 +303,31 @@ function classifyQueueMutationError(error: unknown, fallbackMessage: string, cur
   return { status: 502, error: fallbackMessage };
 }
 
-async function runGatedGraphql(repoRoot: string, query: string, variables: Record<string, string | number>): Promise<string> {
+async function runGatedGraphql(
+  repoRoot: string,
+  query: string,
+  variables: Record<string, string | number>,
+  canProceed?: () => boolean,
+): Promise<string> {
+  if (canProceed?.() === false) throw new MutationCancelledError('Automatic merging was cancelled.');
   const context = githubContext(repoRoot);
   const args = ghGraphqlArgs(query, variables);
-  return githubRequestGate.run(() => gh(repoRoot, args, 15_000, undefined, context), { whenPaused: 'throw' });
+  return githubRequestGate.run(() => {
+    if (canProceed?.() === false) throw new MutationCancelledError('Automatic merging was cancelled.');
+    return gh(repoRoot, args, 15_000, undefined, context);
+  }, { whenPaused: 'throw' });
 }
 
-async function resolvePullRequestNodeId(repoRoot: string, repoRef: GithubRepoRef, number: number): Promise<string | null> {
+async function resolvePullRequestNodeId(
+  repoRoot: string,
+  repoRef: GithubRepoRef,
+  number: number,
+  canProceed?: () => boolean,
+): Promise<string | null> {
   const key = `${repoRoot}:${number}`;
   const cached = prNodeIdCache.get(key);
   if (cached) return cached;
-  const out = await runGatedGraphql(repoRoot, PR_NODE_ID_QUERY, { owner: repoRef.owner, repo: repoRef.repo, number });
+  const out = await runGatedGraphql(repoRoot, PR_NODE_ID_QUERY, { owner: repoRef.owner, repo: repoRef.repo, number }, canProceed);
   const parsed = prNodeIdResponseSchema.parse(JSON.parse(out));
   if (parsed.errors?.length) throw new Error(parsed.errors[0]!.message);
   const id = parsed.data?.repository?.pullRequest?.id ?? null;
@@ -341,7 +360,9 @@ function queueCommonPreflight(
 function enqueuePreflight(current: ForgePrMergeState, input: ForgeEnqueueInput): QueueMutationFailure | null {
   const common = queueCommonPreflight(current, input);
   if (common) return common;
-  const allowed = current.canMerge || (input.requirePassingChecks === false && current.canMergeWithoutOptionalChecks === true);
+  const canEnqueue = current.canEnqueue ?? current.canMerge;
+  const canEnqueueWithoutOptional = current.canEnqueueWithoutOptionalChecks ?? current.canMergeWithoutOptionalChecks;
+  const allowed = canEnqueue || (input.requirePassingChecks === false && canEnqueueWithoutOptional === true);
   if (!allowed) {
     return { status: 409, code: current.eligibility, error: current.blockers[0]?.message ?? 'The pull request is not eligible to enter the merge queue.', current };
   }
@@ -360,7 +381,8 @@ function enableAutoMergePreflight(current: ForgePrMergeState, input: ForgeEnable
   if (current.reviewDecision === 'changes-requested') {
     return { status: 409, code: 'blocked', error: 'Changes were requested.', current };
   }
-  if (input.requirePassingChecks && !current.canMerge) {
+  const canArm = current.requiresMergeQueue ? (current.canEnqueue ?? current.canMerge) : current.canMerge;
+  if (input.requirePassingChecks && !canArm) {
     return { status: 409, code: current.eligibility, error: current.blockers[0]?.message ?? 'The pull request is not eligible for auto-merge.', current };
   }
   return null;
@@ -388,10 +410,12 @@ async function executeEnqueueGraphql(
   number: number,
   expectedSha: string,
   current: ForgePrMergeState,
+  canProceed?: () => boolean,
 ): Promise<ForgeEnqueueResult> {
-  const pullRequestId = await resolvePullRequestNodeId(repoRoot, repoRef, number);
+  const pullRequestId = await resolvePullRequestNodeId(repoRoot, repoRef, number, canProceed);
+  if (canProceed?.() === false) return { queued: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
   if (!pullRequestId) return { queued: false, status: 404, error: 'Pull request not found.' };
-  const out = await runGatedGraphql(repoRoot, ENQUEUE_PR_MUTATION, { pullRequestId, expectedHeadOid: expectedSha });
+  const out = await runGatedGraphql(repoRoot, ENQUEUE_PR_MUTATION, { pullRequestId, expectedHeadOid: expectedSha }, canProceed);
   const parsed = enqueueResponseSchema.parse(JSON.parse(out));
   if (parsed.errors?.length) {
     return { queued: false, ...classifyGraphqlMutationMessage(parsed.errors[0]!.message, current) };
@@ -434,7 +458,7 @@ export async function enqueuePullRequest(
     }
     if (!ref) return { queued: false, status: 404, error: 'GitHub repository not found.' };
     if (input.canProceed?.() === false) return { queued: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
-    return await executeEnqueueGraphql(repoRoot, ref, number, input.expectedHeadSha.toLowerCase(), current);
+    return await executeEnqueueGraphql(repoRoot, ref, number, input.expectedHeadSha.toLowerCase(), current, input.canProceed);
   } catch (error) {
     return { queued: false, ...classifyQueueMutationError(error, 'GitHub could not enqueue the pull request.', current) };
   } finally {
@@ -449,14 +473,16 @@ async function executeEnableAutoMergeGraphql(
   expectedSha: string,
   method: ForgeMergeMethod | undefined,
   current: ForgePrMergeState,
+  canProceed?: () => boolean,
 ): Promise<ForgeEnableAutoMergeResult> {
-  const pullRequestId = await resolvePullRequestNodeId(repoRoot, repoRef, number);
+  const pullRequestId = await resolvePullRequestNodeId(repoRoot, repoRef, number, canProceed);
+  if (canProceed?.() === false) return { enabled: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
   if (!pullRequestId) return { enabled: false, status: 404, error: 'Pull request not found.' };
   const query = method ? ENABLE_AUTO_MERGE_WITH_METHOD_MUTATION : ENABLE_AUTO_MERGE_MUTATION;
   const variables: Record<string, string | number> = method
     ? { pullRequestId, expectedHeadOid: expectedSha, mergeMethod: GRAPHQL_MERGE_METHOD[method] }
     : { pullRequestId, expectedHeadOid: expectedSha };
-  const out = await runGatedGraphql(repoRoot, query, variables);
+  const out = await runGatedGraphql(repoRoot, query, variables, canProceed);
   const parsed = enableAutoMergeResponseSchema.parse(JSON.parse(out));
   if (parsed.errors?.length) {
     return { enabled: false, ...classifyGraphqlMutationMessage(parsed.errors[0]!.message, current) };
@@ -499,7 +525,7 @@ export async function enablePullRequestAutoMerge(
     }
     if (!ref) return { enabled: false, status: 404, error: 'GitHub repository not found.' };
     if (input.canProceed?.() === false) return { enabled: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
-    return await executeEnableAutoMergeGraphql(repoRoot, ref, number, input.expectedHeadSha.toLowerCase(), input.method, current);
+    return await executeEnableAutoMergeGraphql(repoRoot, ref, number, input.expectedHeadSha.toLowerCase(), input.method, current, input.canProceed);
   } catch (error) {
     return { enabled: false, ...classifyQueueMutationError(error, 'GitHub could not enable auto-merge on the pull request.', current) };
   } finally {

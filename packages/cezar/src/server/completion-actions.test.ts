@@ -250,3 +250,14 @@ it('does not re-enqueue the same head after merge-queue eviction, including acro
   expect(f.enqueue).toHaveBeenCalledTimes(2);
   expect(f.enqueue).toHaveBeenLastCalledWith(12, expect.objectContaining({ expectedHeadSha: nextSha }));
 });
+
+it('enqueues passing BEHIND PRs on merge-queue branches when canEnqueue is true and blocks failing ones', async () => {
+  const f = fixture({}, 'https://github.com/o/r', { enqueue: true });
+  f.state({ requiresMergeQueue: true, canMerge: false, canEnqueue: true, eligibility: 'unknown', blockers: [{ code: 'unknown', message: 'Branch is behind.' }] });
+  await f.coordinator().tick();
+  expect(f.enqueue).toHaveBeenCalledTimes(1);
+  const fBlocked = fixture({}, 'https://github.com/o/r', { enqueue: true });
+  fBlocked.state({ requiresMergeQueue: true, canMerge: false, eligibility: 'blocked', blockers: [{ code: 'checks-failing', message: 'Checks failing.' }] });
+  await fBlocked.coordinator().tick();
+  expect(fBlocked.enqueue).not.toHaveBeenCalled();
+});

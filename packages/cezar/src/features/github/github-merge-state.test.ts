@@ -220,4 +220,28 @@ describe('normalizeMergeState', () => {
     expect(directQueue.isInMergeQueue).toBe(true);
     expect(directQueue.autoMergeEnabled).toBeUndefined();
   });
+
+  it('evaluates merge-queue enqueue eligibility separately from direct merge for BEHIND pull requests', () => {
+    const queueRules: GithubMergeRequirements = { ...readableRules, requiresMergeQueue: true };
+    const behindPr = { ...readyPr, mergeStateStatus: 'BEHIND' };
+    expect(normalizeMergeState(behindPr, allMethodsPolicy, queueRules)).toMatchObject({ canMerge: false, canEnqueue: true });
+    const nonQueue = normalizeMergeState(behindPr, allMethodsPolicy, readableRules);
+    expect(nonQueue.canMerge).toBe(false);
+    expect(nonQueue.canEnqueue).toBeUndefined();
+    const behindOptFail = normalizeMergeState({
+      ...behindPr,
+      statusCheckRollup: [...readyPr.statusCheckRollup, { __typename: 'CheckRun', name: 'opt', status: 'COMPLETED', conclusion: 'FAILURE' }],
+    }, allMethodsPolicy, queueRules);
+    expect(behindOptFail).toMatchObject({ canMerge: false, canEnqueueWithoutOptionalChecks: true });
+    expect(behindOptFail.canEnqueue).toBeUndefined();
+    for (const blockedPr of [
+      { ...behindPr, statusCheckRollup: [failingCheck] },
+      { ...behindPr, mergeable: 'CONFLICTING' },
+      { ...behindPr, reviewDecision: 'REVIEW_REQUIRED' },
+    ]) {
+      const state = normalizeMergeState(blockedPr, allMethodsPolicy, queueRules);
+      expect(state.canEnqueue).toBeUndefined();
+      expect(state.canEnqueueWithoutOptionalChecks).toBeUndefined();
+    }
+  });
 });

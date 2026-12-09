@@ -631,6 +631,23 @@ describe('merge_pr operator card kind', () => {
     releaseQueue();
     expect((await first).card.phase).toBe('submitted');
     expect(slowEnqueue).toHaveBeenCalledTimes(1);
+
+    // 6. Passing BEHIND PR on merge-queue branch enqueues via canEnqueue; BEHIND with failing required check blocks
+    const behindEnqueue = vi.fn(async (number: number) => ({ queued: true as const, number, url: PR_URL(number), queueEntryId: 'MQE_BEHIND' }));
+    currentForge = makeForge({
+      prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, canMerge: false, canEnqueue: true, eligibility: 'unknown', blockers: [{ code: 'unknown', message: 'Branch is behind.' }] }) })),
+      enqueuePR: behindEnqueue,
+    });
+    const c5 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind #42', payload: { prUrl: PR_URL(42) } }, gen);
+    if (!c5.ok) throw new Error(c5.message);
+    expect((await controller.submitCard(run.id, c5.card.id, {}, OPERATOR_ACTOR)).card).toMatchObject({ phase: 'submitted', outcomeData: { number: 42, queued: true, queueEntryId: 'MQE_BEHIND' } });
+    currentForge = makeForge({
+      prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, canMerge: false, eligibility: 'blocked', blockers: [{ code: 'checks-failing', message: 'One or more checks are failing.' }] }) })),
+      enqueuePR: behindEnqueue,
+    });
+    const c6 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind fail #42', payload: { prUrl: PR_URL(42) } }, gen);
+    if (!c6.ok) throw new Error(c6.message);
+    await expect(controller.submitCard(run.id, c6.card.id, {}, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'merge_blocked' });
   });
 
   it('reconciles crashes for submitting merge_pr cards when PR is in merge queue or has auto-merge enabled', async () => {
