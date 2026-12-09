@@ -5,7 +5,7 @@ import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { PrWaitError, PrWaitRefusal, type ForgeCheck } from '../core/forge-pr-wait.ts';
 import { fakeForge, type FakeForge } from '../server/forge-fixture.testkit.ts';
 import { CiWatcherSupervisor } from './supervisor.ts';
-import { prWaitPortOf } from './pr-wait-port.ts';
+import { prWaitCapabilityRefusal, prWaitPortOf, requireFeedbackRead, requireLifecycleRead } from './pr-wait-port.ts';
 
 // real-clock: a wait's deadline is an AbortSignal.timeout, which runs on the real clock.
 
@@ -160,5 +160,62 @@ describe('a host forge with readChecks only', () => {
     rows[0] = { name: 'build', state: 'SUCCESS', link: '', bucket: 'pass' };
     await vi.advanceTimersByTimeAsync(30_000);
     await expect(result).resolves.toMatchObject({ outcome: 'passed', totalChecks: 1 });
+  });
+
+  it('preserves ForgeRunFailure.url through prWaitPortOf on startup_failure', async () => {
+    const runUrl = 'https://git.example.com/o/r/actions/runs/777';
+    const workflowRuns = vi.fn(async () => ({
+      active: false,
+      failures: [{ id: 777, workflow: 'CI', conclusion: 'startup_failure' as const, url: runUrl }],
+    }));
+    const readChecks = vi.fn(async () => ({ headSha: HEAD, checks: [] as ForgeCheck[] }));
+    const runsForge = Object.assign(Object.create(forge) as FakeForge, { readChecks, workflowRuns });
+    const port = prWaitPortOf(runsForge);
+    await expect(port.workflowRuns!(wait(), signal())).resolves.toEqual({
+      active: false,
+      failures: [{ id: 777, workflow: 'CI', conclusion: 'startup_failure', url: runUrl }],
+    });
+    const observed = await supervisor(runsForge).watch(wait({ until: 'checks' }), signal());
+    expect(observed).toMatchObject({ outcome: 'startup_failure' });
+    expect(observed.diagnostic).toContain(runUrl);
+  });
+});
+
+describe('optional readLifecycle and readFeedback on ForgePrWaitMethods / PrWaitPort', () => {
+  it('refuses cleanly with unsupported_host when a forge omits readLifecycle or readFeedback', () => {
+    const port = prWaitPortOf(forge);
+    expect(port.readLifecycle).toBeUndefined();
+    expect(port.readFeedback).toBeUndefined();
+
+    const lifecycleRefusal = prWaitCapabilityRefusal(port, 'lifecycle');
+    expect(lifecycleRefusal).toBeInstanceOf(PrWaitRefusal);
+    expect(lifecycleRefusal).toMatchObject({ code: 'unsupported_host' });
+    expect(lifecycleRefusal?.message).toMatch(/^Forge `fake` cannot report pull request lifecycle state/);
+    expect(() => requireLifecycleRead(port)).toThrow(PrWaitRefusal);
+
+    const feedbackRefusal = prWaitCapabilityRefusal(port, 'feedback');
+    expect(feedbackRefusal).toBeInstanceOf(PrWaitRefusal);
+    expect(feedbackRefusal).toMatchObject({ code: 'unsupported_host' });
+    expect(feedbackRefusal?.message).toMatch(/^Forge `fake` cannot report pull request feedback/);
+    expect(() => requireFeedbackRead(port)).toThrow(PrWaitRefusal);
+  });
+
+  it('passes readLifecycle and readFeedback through guarded when the forge implements them', async () => {
+    const readLifecycle = vi.fn(async () => ({
+      headSha: HEAD,
+      state: 'OPEN' as const,
+      isDraft: false,
+      baseRefName: 'main',
+      reviewDecision: 'APPROVED' as const,
+      mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false },
+    }));
+    const readFeedback = vi.fn(async () => { throw new Error('network reset'); });
+    const fullForge = Object.assign(Object.create(forge) as FakeForge, { readLifecycle, readFeedback });
+    const port = prWaitPortOf(fullForge);
+
+    expect(prWaitCapabilityRefusal(port, 'lifecycle')).toBeUndefined();
+    expect(prWaitCapabilityRefusal(port, 'feedback')).toBeUndefined();
+    await expect(requireLifecycleRead(port)(wait(), signal())).resolves.toMatchObject({ baseRefName: 'main', reviewDecision: 'APPROVED' });
+    await expect(requireFeedbackRead(port)(wait(), signal())).rejects.toMatchObject({ code: 'command_failed', transient: true });
   });
 });

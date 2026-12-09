@@ -3,9 +3,38 @@ import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merge-observations.ts';
 import { mergeProgressArgs, mergeProgressResponseSchema, mergeRequestObservation, type GithubMergeRequest } from './merge-progress.ts';
+import {
+  MAX_THREAD_PAGES,
+  buildFeedbackDelta,
+  buildFeedbackFingerprint,
+  chunkIds,
+  deltaNodeIds,
+  feedbackLevel1Args,
+  feedbackLevel1ResponseSchema,
+  feedbackLevel2Args,
+  feedbackLevel2ResponseSchema,
+  feedbackThreadsPageArgs,
+  level1ThreadsPageSchema,
+  lifecycleFromPr,
+  lifecycleQueryArgs,
+  lifecycleResponseSchema,
+  toThreadFingerprints,
+  type ParsedLevel1Pr,
+  type ParsedLevel2Response,
+} from './feedback.ts';
 import { GITHUB_REQUEST_LIMIT, GithubRequestGate, isGithubRateLimit } from '../../../core/github-request-gate.ts';
 import { ciPrIdentitySchema, ciWaitRequestSchema, type CiPrIdentity, type CiWaitErrorCode } from '@open-mercato/cezar-contract/ci-wait';
-import { PrWaitError, type ForgeCheck, type ForgePrWaitMethods, type ForgeRunFailure, type ForgeWorkflowRuns } from '../../../core/forge-pr-wait.ts';
+import {
+  PrWaitError,
+  type ForgeCheck,
+  type ForgeFeedbackReadOptions,
+  type ForgePrFeedbackObservation,
+  type ForgePrLifecycle,
+  type ForgePrWaitMethods,
+  type ForgeReviewThreadFingerprint,
+  type ForgeRunFailure,
+  type ForgeWorkflowRuns,
+} from '../../../core/forge-pr-wait.ts';
 import type { PrWaitPort } from '../../../ci-wait/pr-wait-port.ts';
 
 export const CI_QUERY_TIMEOUT_MS = 10_000;
@@ -341,6 +370,96 @@ export class GithubCiClient implements PrWaitPort {
     if (result.code !== 0) throw commandError(result);
     return parseChecksObservation(result.stdout);
   }
+  private validateGithubPrUrl(prUrl: string, hostMessage: string): void {
+    const parsedUrl = ciWaitRequestSchema.safeParse({ pr: prUrl });
+    if (!parsedUrl.success) throw new CiGithubError('invalid_request', 'Provide an HTTPS GitHub pull request URL.');
+    if (new URL(prUrl).hostname !== 'github.com') throw new CiGithubError('unsupported_host', hostMessage);
+  }
+  private async paginateReviewThreads(pr: CiPrIdentity, initial: ParsedLevel1Pr['reviewThreads'], signal: AbortSignal): Promise<ForgeReviewThreadFingerprint[]> {
+    const threads = toThreadFingerprints(initial.nodes);
+    if (initial.totalCount <= 100 || !initial.pageInfo.hasNextPage) return threads;
+    let cursor = initial.pageInfo.endCursor;
+    const seen = new Set<string>();
+    for (let page = 0; page < MAX_THREAD_PAGES; page++) {
+      if (!cursor || seen.has(cursor)) throw new CiGithubError('malformed_data', 'GitHub returned incomplete review thread pagination; retry the PR read.');
+      seen.add(cursor);
+      const response = await this.query(feedbackThreadsPageArgs(pr, cursor), signal);
+      if (response.code !== 0) throw commandError(response);
+      const next = parseJson(response.stdout, level1ThreadsPageSchema).data.repository.pullRequest.reviewThreads;
+      threads.push(...toThreadFingerprints(next.nodes));
+      if (!next.pageInfo.hasNextPage) return threads;
+      cursor = next.pageInfo.endCursor;
+    }
+    throw new CiGithubError('malformed_data', 'GitHub review thread pagination exceeded the safety cap; inspect the PR and retry.');
+  }
+  private async readFeedbackDelta(ids: readonly string[], signal: AbortSignal): Promise<ParsedLevel2Response[]> {
+    const responses: ParsedLevel2Response[] = [];
+    for (const batch of chunkIds(ids)) {
+      const response = await this.query(feedbackLevel2Args(batch), signal);
+      if (response.code !== 0) throw commandError(response);
+      responses.push(parseJson(response.stdout, feedbackLevel2ResponseSchema));
+    }
+    return responses;
+  }
+  /** Full PR lifecycle state in one bounded GraphQL query through GithubRequestGate. */
+  async readLifecycle(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgePrLifecycle> {
+    this.validateGithubPrUrl(pr.prUrl, 'PR lifecycle supervision supports github.com.');
+    if (productEnv('DRY_RUN', this.env) === '1') {
+      return { ...await this.mergeState(pr, signal), mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false }, isDraft: false, baseRefName: 'main', reviewDecision: 'NONE' };
+    }
+    const response = await this.query(lifecycleQueryArgs(pr), signal);
+    if (response.code !== 0) throw commandError(response);
+    const raw = parseJson(response.stdout, lifecycleResponseSchema).data.repository.pullRequest;
+    const [owner, repo] = pr.repository.split('/');
+    if (!matchesGithubPullRequest({ owner: owner!, repo: repo!, number: pr.prNumber }, raw)) {
+      throw new CiGithubError('malformed_data', 'GitHub returned inconsistent PR lifecycle state; inspect the PR and retry.');
+    }
+    mergedPullRequestObservations.observe({ owner: owner!, repo: repo!, number: pr.prNumber }, raw);
+    return lifecycleFromPr(raw);
+  }
+  /** Two-level PR feedback read: cheap Level 1 fingerprint tick, plus Level 2 ID/author delta only on fingerprint change. */
+  async readFeedback(pr: CiPrIdentity, signal: AbortSignal, options?: ForgeFeedbackReadOptions): Promise<ForgePrFeedbackObservation> {
+    this.validateGithubPrUrl(pr.prUrl, 'PR feedback supervision supports github.com.');
+    if (productEnv('DRY_RUN', this.env) === '1') {
+      const lifecycle = await this.readLifecycle(pr, signal);
+      const fingerprint = buildFeedbackFingerprint(
+        {
+          url: pr.prUrl, number: pr.prNumber, headRefOid: lifecycle.headSha, baseRefName: lifecycle.baseRefName,
+          isDraft: lifecycle.isDraft, state: lifecycle.state, mergeable: lifecycle.mergeable ?? 'UNKNOWN',
+          mergeStateStatus: lifecycle.mergeStateStatus ?? 'UNKNOWN', mergedAt: lifecycle.mergedAt ?? null,
+          mergeCommit: lifecycle.mergeCommitSha ? { oid: lifecycle.mergeCommitSha } : null,
+          reviewDecision: lifecycle.reviewDecision, isInMergeQueue: false, autoMergeRequest: null,
+          timelineItems: { nodes: [] },
+          reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+          reviews: { nodes: [] },
+          comments: { totalCount: 0, nodes: [] },
+        },
+        [],
+      );
+      const changed = options?.previous?.digest !== fingerprint.digest;
+      return { lifecycle, fingerprint, changed, ...(changed ? { delta: { reviews: [], reviewThreads: [], comments: [] } } : {}) };
+    }
+    const response = await this.query(feedbackLevel1Args(pr), signal);
+    if (response.code !== 0) throw commandError(response);
+    const raw = parseJson(response.stdout, feedbackLevel1ResponseSchema).data.repository.pullRequest;
+    const [owner, repo] = pr.repository.split('/');
+    if (!matchesGithubPullRequest({ owner: owner!, repo: repo!, number: pr.prNumber }, raw)) {
+      throw new CiGithubError('malformed_data', 'GitHub returned inconsistent PR feedback state; inspect the PR and retry.');
+    }
+    mergedPullRequestObservations.observe({ owner: owner!, repo: repo!, number: pr.prNumber }, raw);
+    const lifecycle = lifecycleFromPr(raw);
+    const threads = await this.paginateReviewThreads(pr, raw.reviewThreads, signal);
+    const fingerprint = buildFeedbackFingerprint(raw, threads);
+    if (options?.previous?.digest === fingerprint.digest) {
+      return { lifecycle, fingerprint, changed: false };
+    }
+    const ids = deltaNodeIds(fingerprint, options?.previous);
+    if (ids.length === 0) {
+      return { lifecycle, fingerprint, changed: true, delta: { reviews: [], reviewThreads: [], comments: [] } };
+    }
+    const delta = buildFeedbackDelta(await this.readFeedbackDelta(ids, signal));
+    return { lifecycle, fingerprint, changed: true, delta };
+  }
   /** The merge wait read of the port. */
   readPullRequest(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubPrMergeState> { return this.mergeState(pr, signal); }
   /** The checks read of the port. */
@@ -368,5 +487,7 @@ export function githubPrWaitMethods(client: () => GithubCiClient): Required<Forg
     workflowRuns: (pr, signal) => client().workflowRuns(pr, signal),
     mergeProgress: (pr, signal) => client().mergeProgress(pr, signal),
     requiredContexts: (pr, signal) => client().requiredContexts(pr, signal),
+    readLifecycle: (pr, signal) => client().readLifecycle(pr, signal),
+    readFeedback: (pr, signal, options) => client().readFeedback(pr, signal, options),
   };
 }
