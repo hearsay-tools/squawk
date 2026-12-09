@@ -1,0 +1,433 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CiPrIdentity, PrWaitEntry, PrWatchTrigger } from '@open-mercato/cezar-contract';
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { ForgeRateLimitedError } from '../core/forge-registry.ts';
+import { PrWaitRefusal, type ForgeCheck, type ForgePrFeedbackObservation, type ForgePrLifecycle, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
+import { clearRecordedBranchPushes, recordBranchPushed } from './head-adoption.ts';
+import type { PrWaitPort } from './pr-wait-port.ts';
+import { decodeWatchCursor, diffFeedbackAgainstCursor, encodeWatchCursor, mergeSeenAck } from './standing-cursor.ts';
+import {
+  BLOCKED_DEBOUNCE_MS,
+  buildStandingSuccessor,
+  FEEDBACK_COALESCE_MAX_MS,
+  FEEDBACK_COALESCE_QUIET_MS,
+  STANDING_POLL_FAST_MS,
+  STANDING_POLL_FEEDBACK_MS,
+  STANDING_WATCH_LIMIT,
+  STANDING_WATCH_MAX_LIFETIME_MS,
+  STANDING_WATCH_MAX_WAKES,
+  standingChargesWake,
+} from './standing-triggers.ts';
+import { CiWatcherSupervisor } from './supervisor.ts';
+
+// Vitest does not virtualize node:timers/promises; keep AbortSignal semantics on the fake clock.
+vi.mock('node:timers/promises', () => ({
+  setTimeout: (ms: number, value: unknown, options: { signal: AbortSignal }) => new Promise((resolve, reject) => {
+    const signal = options.signal;
+    if (signal.aborted) { reject(signal.reason); return; }
+    const done = () => { signal.removeEventListener('abort', abort); resolve(value); };
+    const timer = setTimeout(done, ms);
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    signal.addEventListener('abort', abort, { once: true });
+  }),
+}));
+
+const BASE_TIME = Date.parse('2026-12-09T10:00:00.000Z');
+const HEAD_1 = 'a'.repeat(40);
+const HEAD_2 = 'b'.repeat(40);
+const PR_URL = 'https://github.com/org/repo/pull/42';
+const IDENTITY: CiPrIdentity = { prUrl: PR_URL, repository: 'org/repo', prNumber: 42, headSha: HEAD_1 };
+
+function makeLifecycle(patch: Partial<ForgePrLifecycle> = {}): ForgePrLifecycle {
+  return {
+    headSha: HEAD_1,
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'CLEAN',
+    state: 'OPEN',
+    mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false },
+    isDraft: false,
+    baseRefName: 'main',
+    headRefName: 'feat/watch',
+    isCrossRepository: false,
+    reviewDecision: 'NONE',
+    ...patch,
+  };
+}
+
+function makeFeedback(
+  lifecycle: ForgePrLifecycle,
+  patch: Partial<ForgePrFeedbackObservation['fingerprint']> = {},
+  delta?: ForgePrFeedbackObservation['delta'],
+): ForgePrFeedbackObservation {
+  const reviewThreads = patch.reviewThreads ?? [];
+  const reviews = patch.reviews ?? [];
+  const commentIds = patch.commentIds ?? [];
+  const fingerprint = {
+    digest: patch.digest ?? JSON.stringify({ d: lifecycle.reviewDecision, r: reviews, t: reviewThreads, c: commentIds }),
+    reviewDecision: lifecycle.reviewDecision,
+    reviewThreadsTotal: reviewThreads.length,
+    unresolvedThreads: reviewThreads.filter(t => !t.isResolved).length,
+    outdatedThreads: reviewThreads.filter(t => t.isOutdated).length,
+    reviewThreads,
+    reviews,
+    commentsTotal: commentIds.length,
+    commentIds,
+    ...patch,
+  };
+  return { lifecycle, fingerprint, changed: true, ...(delta ? { delta } : {}) };
+}
+
+function makeStandingWait(wakeOn: PrWatchTrigger[], over: Partial<PrWaitEntry> = {}): PrWaitEntry {
+  const now = Date.now();
+  return {
+    ...IDENTITY,
+    id: crypto.randomUUID(),
+    kind: WAIT_KIND.pr,
+    source: WAIT_SOURCE.agent,
+    via: WAIT_VIA.squawk_wait,
+    generation: 'gen-1',
+    turnId: 'turn-1',
+    timeoutSeconds: 1800,
+    until: wakeOn.includes('checks_settled') ? 'checks' : 'merge',
+    wakeOnConflict: wakeOn.includes('conflict') || wakeOn.includes('merge_blocked'),
+    checks: 'required',
+    registeredAt: new Date(now).toISOString(),
+    deadline: new Date(now + 1_800_000).toISOString(),
+    phase: WAIT_PHASE.open,
+    watchId: crypto.randomUUID(),
+    wakeOn,
+    watchWakeCount: 0,
+    watchExpiresAt: new Date(now + STANDING_WATCH_MAX_LIFETIME_MS).toISOString(),
+    ...over,
+  };
+}
+
+interface FakePortControls {
+  port: PrWaitPort;
+  lifecycleReads: number;
+  feedbackReads: number;
+  checksReads: number;
+  watchChecksCalls: number;
+  setLifecycle: (fn: () => Promise<ForgePrLifecycle> | ForgePrLifecycle) => void;
+  setFeedback: (fn: () => Promise<ForgePrFeedbackObservation> | ForgePrFeedbackObservation) => void;
+  setChecks: (fn: () => Promise<ForgeCheck[]> | ForgeCheck[]) => void;
+  setWorkflowRuns: (fn: () => Promise<ForgeWorkflowRuns> | ForgeWorkflowRuns) => void;
+}
+
+function makeFakePort(): FakePortControls {
+  let lifecycleFn: () => Promise<ForgePrLifecycle> | ForgePrLifecycle = () => makeLifecycle();
+  let feedbackFn: () => Promise<ForgePrFeedbackObservation> | ForgePrFeedbackObservation = () => makeFeedback(makeLifecycle());
+  let checksFn: () => Promise<ForgeCheck[]> | ForgeCheck[] = () => [];
+  let runsFn: () => Promise<ForgeWorkflowRuns> | ForgeWorkflowRuns = () => ({ active: false, failures: [] });
+  const ctrl: FakePortControls = {
+    lifecycleReads: 0,
+    feedbackReads: 0,
+    checksReads: 0,
+    watchChecksCalls: 0,
+    setLifecycle: fn => { lifecycleFn = fn; },
+    setFeedback: fn => { feedbackFn = fn; },
+    setChecks: fn => { checksFn = fn; },
+    setWorkflowRuns: fn => { runsFn = fn; },
+    port: {
+      forge: 'github',
+      label: 'GitHub',
+      resolve: async () => IDENTITY,
+      readPullRequest: async () => makeLifecycle(),
+      readLifecycle: async () => { ctrl.lifecycleReads++; return await lifecycleFn(); },
+      readFeedback: async () => { ctrl.feedbackReads++; return await feedbackFn(); },
+      readChecks: async pr => {
+        ctrl.checksReads++;
+        const checks = await checksFn();
+        return { headSha: pr.headSha, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', checks };
+      },
+      watchChecks: async () => { ctrl.watchChecksCalls++; },
+      workflowRuns: async () => await runsFn(),
+      requiredContexts: async () => [],
+    },
+  };
+  return ctrl;
+}
+
+const supervisors: CiWatcherSupervisor[] = [];
+const controllers: AbortController[] = [];
+function track<T extends CiWatcherSupervisor>(s: T): T { supervisors.push(s); return s; }
+function signal(): AbortSignal { const c = new AbortController(); controllers.push(c); return c.signal; }
+
+afterEach(() => {
+  for (const s of supervisors.splice(0)) s.close();
+  for (const c of controllers.splice(0)) c.abort();
+  clearRecordedBranchPushes();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('Standing PR Watch cursor, seen ack, and answered-thread check (D7)', () => {
+  it('round-trips compact raw and compressed cursor tokens and rejects invalid tokens', () => {
+    const small = { reviews: [{ id: 'R1', state: 'COMMENTED' }], threads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }], commentIds: ['IC1'] };
+    const smallToken = encodeWatchCursor(small);
+    expect(smallToken.startsWith('v1:')).toBe(true);
+    expect(decodeWatchCursor(smallToken)).toEqual(small);
+
+    const large = {
+      reviews: [],
+      threads: Array.from({ length: 40 }, (_, i) => ({ id: `PRRT_${i}`, isResolved: false, isOutdated: false, commentCount: 2, latestCommentId: `PRRC_${i}` })),
+      commentIds: [],
+    };
+    const compressed = encodeWatchCursor(large);
+    expect(compressed.startsWith('v1z:')).toBe(true);
+    expect(decodeWatchCursor(compressed).threads).toHaveLength(40);
+    expect(() => decodeWatchCursor('v1:!!!not-json!!!')).toThrow(PrWaitRefusal);
+    expect(() => mergeSeenAck(undefined, '   ')).toThrow(PrWaitRefusal);
+  });
+
+  it('keeps mid-turn C2 pending after seen(C1), ignores comment edits, catches delete+add, and advances silently on answered threads', () => {
+    const fp1 = makeFeedback(makeLifecycle(), {
+      reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }],
+    }, { reviews: [], reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1', latestCommentAuthor: 'alice' }], comments: [] });
+    const diff1 = diffFeedbackAgainstCursor(undefined, fp1.fingerprint, fp1.delta);
+    expect(diff1.hasUnseen).toBe(true);
+    expect(diff1.newFeedback.reviewThreads[0]).toMatchObject({ id: 'T1', latestCommentId: 'C1', latestCommentAuthor: 'alice' });
+    const cursor1 = encodeWatchCursor(diff1.advancedCursor);
+
+    // Comment edit keeps identical node ID and count -> zero wake.
+    const editDiff = diffFeedbackAgainstCursor(diff1.advancedCursor, fp1.fingerprint);
+    expect(editDiff.hasUnseen).toBe(false);
+
+    // Delete+add preserves commentCount=1 but changes latestCommentId -> wakes.
+    const replaceFp = makeFeedback(makeLifecycle(), {
+      reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1_new' }],
+    });
+    expect(diffFeedbackAgainstCursor(diff1.advancedCursor, replaceFp.fingerprint).hasUnseen).toBe(true);
+
+    // Mid-turn C2 arrives while agent acknowledges only cursor1 -> C2 stays unseen!
+    const ackedC1 = mergeSeenAck(diff1.advancedCursor, cursor1);
+    const fpC2 = makeFeedback(makeLifecycle(), {
+      reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 2, latestCommentId: 'C2' }],
+    });
+    const diffC2 = diffFeedbackAgainstCursor(ackedC1, fpC2.fingerprint);
+    expect(diffC2.hasUnseen).toBe(true);
+    expect(diffC2.newFeedback.reviewThreads[0]?.latestCommentId).toBe('C2');
+
+    // Agent replies with R_self AFTER C2 and acknowledges R_self -> answered-thread check advances silently!
+    const ackedReply = mergeSeenAck(ackedC1, `${cursor1},R_self,IC_self`);
+    const fpAnswered = makeFeedback(makeLifecycle(), {
+      reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 3, latestCommentId: 'R_self' }],
+      commentIds: ['IC_self'],
+    });
+    const diffAnswered = diffFeedbackAgainstCursor(ackedReply, fpAnswered.fingerprint);
+    expect(diffAnswered.hasUnseen).toBe(false);
+    expect(diffAnswered.answeredThreads).toBe(1);
+  });
+});
+
+describe('Standing PR Watch triggers, coalescing, head adoption, and safety bounds (SC3, D5–D7)', () => {
+  it('coalesces a multi-comment feedback burst across 60–120 s into one wake', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    let comments = ['C1'];
+    fake.setFeedback(() => makeFeedback(makeLifecycle(), { commentIds: [...comments] }, {
+      reviews: [], reviewThreads: [], comments: comments.map(id => ({ id, author: 'reviewer' })),
+    }));
+    const supervisor = track(new CiWatcherSupervisor({ port: fake.port }));
+    let settled = false;
+    const promise = supervisor.watchStanding(makeStandingWait(['feedback']), signal());
+    void promise.then(() => { settled = true; });
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(false); // held during quiet window
+    // Second comment arrives at t=30s -> resets 60s quiet timer (now due at t=90s, under 120s cap).
+    comments = ['C1', 'C2'];
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const out = await promise;
+    expect(out.result.outcome).toBe('feedback');
+    expect(out.result.watchTrigger).toBe('feedback');
+    expect(out.result.watchSnapshot?.newFeedback?.comments.map(c => c.id)).toEqual(['C1', 'C2']);
+    expect(out.result.watchSnapshot?.cursor).toMatch(/^v1z?:/);
+    expect(FEEDBACK_COALESCE_QUIET_MS).toBe(60_000);
+    expect(FEEDBACK_COALESCE_MAX_MS).toBe(120_000);
+  });
+
+  it('suppresses check_failed while isInMergeQueue is true and fires with startup_failure URL when not queued', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    let queued = true;
+    fake.setLifecycle(() => makeLifecycle({ mergeRequest: { isInMergeQueue: queued, autoMergeEnabled: false } }));
+    fake.setChecks(() => [{ name: 'ci', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/1', required: true }]);
+    const supervisor = track(new CiWatcherSupervisor({ port: fake.port }));
+    let settled = false;
+    const promise = supervisor.watchStanding(makeStandingWait(['check_failed']), signal());
+    void promise.then(() => { settled = true; });
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(false); // suppressed while in merge queue!
+    queued = false;
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    const failed = await promise;
+    expect(failed.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+
+    // Preserves ForgeRunFailure.url on startup_failure.
+    const fake2 = makeFakePort();
+    fake2.setLifecycle(() => makeLifecycle());
+    fake2.setChecks(() => []);
+    fake2.setWorkflowRuns(() => ({ active: false, failures: [{ id: 99, workflow: 'CI', conclusion: 'startup_failure', url: 'https://github.com/org/repo/actions/runs/99' }] }));
+    const sup2 = track(new CiWatcherSupervisor({ port: fake2.port }));
+    const startup = await sup2.watchStanding(makeStandingWait(['check_failed']), signal());
+    expect(startup.result.outcome).toBe('startup_failure');
+    expect(startup.result.diagnostic).toContain('https://github.com/org/repo/actions/runs/99');
+  });
+
+  it('debounces persistent BLOCKED merge_blocked across 2 consecutive reads >= 30 s apart even with auto-merge armed (D5)', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setFeedback(() => makeFeedback(makeLifecycle({
+      mergeStateStatus: 'BLOCKED',
+      reviewDecision: 'REVIEW_REQUIRED',
+      mergeRequest: { isInMergeQueue: false, autoMergeEnabled: true },
+    }), {
+      reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: true, commentCount: 1, latestCommentId: 'C1' }],
+    }));
+    const supervisor = track(new CiWatcherSupervisor({ port: fake.port }));
+    let settled = false;
+    const promise = supervisor.watchStanding(makeStandingWait(['merge_blocked']), signal());
+    void promise.then(() => { settled = true; });
+
+    // Read 1 at t=0: records blockerFirstSeenAt, does NOT fire yet.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(false);
+    // Read 2 at t=30s (>= BLOCKED_DEBOUNCE_MS): fires merge_blocked with structured counts!
+    await vi.advanceTimersByTimeAsync(BLOCKED_DEBOUNCE_MS);
+    const out = await promise;
+    expect(out.result).toMatchObject({
+      outcome: 'blocked',
+      watchTrigger: 'merge_blocked',
+      mergeBlock: { reason: 'merge_state_blocked', autoMergeEnabled: true },
+      watchSnapshot: { reviewDecision: 'REVIEW_REQUIRED', unresolvedThreads: 1, outdatedThreads: 1, answeredThreads: 0 },
+    });
+  });
+
+  it('silently adopts own-branch ancestor head changes and refuses adoption for foreign branches or forks (F14, D7)', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    let step = 0;
+    fake.setLifecycle(() => step++ === 0
+      ? makeLifecycle({ headSha: HEAD_2, headRefName: 'feat/watch', isCrossRepository: false })
+      : makeLifecycle({ headSha: HEAD_2, state: 'MERGED', headRefName: 'feat/watch' }));
+    const adoptedUpdates: string[] = [];
+    const sup = track(new CiWatcherSupervisor({ port: fake.port, isAncestor: async (_dir, sha) => sha === HEAD_2 }));
+    const out = await (async () => {
+      const p = sup.watchStanding(makeStandingWait(['head_changed']), signal(), {
+        worktreeDir: '/tmp/wt', runBranch: 'feat/watch',
+        onPersistProgress: u => { if (u.headSha) adoptedUpdates.push(u.headSha); },
+      });
+      await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS);
+      return p;
+    })();
+    expect(adoptedUpdates).toEqual([HEAD_2]);
+    expect(out.result.outcome).toBe('merged');
+
+    // Foreign branch MUST NOT adopt and fires head_changed!
+    const fakeForeign = makeFakePort();
+    fakeForeign.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'other/branch', isCrossRepository: false }));
+    const supForeign = track(new CiWatcherSupervisor({ port: fakeForeign.port, isAncestor: async () => true }));
+    const foreignOut = await supForeign.watchStanding(makeStandingWait(['head_changed']), signal(), { worktreeDir: '/tmp/wt', runBranch: 'feat/watch' });
+    expect(foreignOut.result).toMatchObject({ outcome: 'head_changed', observedHeadSha: HEAD_2, watchTrigger: 'head_changed' });
+
+    // Cross-repo fork PR MUST NOT adopt even if branch name matches!
+    recordBranchPushed('org/repo', [42], Date.now());
+    const fakeFork = makeFakePort();
+    fakeFork.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'feat/watch', isCrossRepository: true }));
+    const supFork = track(new CiWatcherSupervisor({ port: fakeFork.port, isAncestor: async () => true }));
+    const forkOut = await supFork.watchStanding(makeStandingWait(['head_changed']), signal(), { worktreeDir: '/tmp/wt', runBranch: 'feat/watch' });
+    expect(forkOut.result).toMatchObject({ outcome: 'head_changed', observedHeadSha: HEAD_2 });
+  });
+
+  it('never takes a CI_WATCHER_LIMIT permit, never spawns watchChecks, adapts cadence, backs off on rate limit, and enforces the 16-watch cap (SC3)', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    let rateLimitedOnce = true;
+    fake.setFeedback(() => {
+      if (rateLimitedOnce) { rateLimitedOnce = false; throw new ForgeRateLimitedError('rate limit', Date.now() + 90_000); }
+      return makeFeedback(makeLifecycle());
+    });
+    fake.setChecks(() => [{ name: 'build', state: 'SUCCESS', bucket: 'pass', link: '', required: true }]);
+    const supervisor = track(new CiWatcherSupervisor({ port: fake.port }));
+
+    // Open 16 standing watches simultaneously (4x CI_WATCHER_LIMIT = 4).
+    const activeWaits = Array.from({ length: STANDING_WATCH_LIMIT }, (_, i) =>
+      makeStandingWait(['feedback'], { prNumber: 100 + i, prUrl: `https://github.com/org/repo/pull/${100 + i}` }));
+    const promises = activeWaits.map(w => supervisor.watchStanding(w, signal()));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(supervisor.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT);
+    expect(fake.watchChecksCalls).toBe(0);
+
+    // A one-shot checks wait STILL runs immediately because standing watches hold zero watcher permits!
+    const oneShot = await supervisor.watch({
+      ...IDENTITY, id: crypto.randomUUID(), generation: 'g', turnId: 't', timeoutSeconds: 1800,
+      until: 'checks', wakeOnConflict: true, checks: 'required', registeredAt: new Date(BASE_TIME).toISOString(),
+      deadline: new Date(BASE_TIME + 1_800_000).toISOString(), phase: 'parked',
+    }, signal());
+    expect(oneShot.outcome).toBe('passed');
+
+    // 17th standing watch refuses with capacity; updating an existing watchId is still permitted!
+    await expect(supervisor.resolveStanding('https://github.com/org/repo/pull/999', ['feedback'], signal())).rejects.toMatchObject({ code: 'capacity' });
+    expect(supervisor.canRegisterStandingWatch(activeWaits[0]!.watchId)).toBe(true);
+    expect(supervisor.canRegisterStandingWatch()).toBe(false);
+
+    // Feedback-only adaptive cadence is 180 s (not 30 s) after rate-limit backoff completes.
+    const before = fake.feedbackReads;
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS - 1_000);
+    expect(fake.feedbackReads).toBeLessThanOrEqual(before + 1); // only the rate-limited retry ran
+
+    for (const c of controllers.splice(0)) c.abort();
+    await Promise.all(promises);
+    expect(supervisor.activeStandingWatchCount()).toBe(0);
+  });
+
+  it('charges 0 wakes for first trigger per headSha and terminals, 1 for repeat on same head, and stops at 20 deliveries or 7-day expiry (D6)', async () => {
+    const base = makeStandingWait(['feedback', 'conflict']);
+    // First feedback on HEAD_1 -> 0 wakes.
+    const first = { ...base, phase: WAIT_PHASE.resolved, result: { outcome: 'feedback' as const, watchTrigger: 'feedback' as const, headSha: HEAD_1, observedAt: new Date(BASE_TIME).toISOString(), checks: [], totalChecks: 0, truncated: false } };
+    expect(standingChargesWake(first)).toBe(false);
+    const succ1 = buildStandingSuccessor(first, first.result, { headSha: HEAD_1, seenCursor: base.seenCursor, lastObservedAt: new Date(BASE_TIME).toISOString(), terminal: false }, BASE_TIME)!;
+    expect(succ1).toMatchObject({ watchId: base.watchId, watchWakeCount: 1, phase: WAIT_PHASE.open });
+
+    // Repeat feedback on same HEAD_1 -> 1 wake!
+    const second = { ...succ1, phase: WAIT_PHASE.resolved, result: { outcome: 'feedback' as const, watchTrigger: 'feedback' as const, headSha: HEAD_1, observedAt: new Date(BASE_TIME + 1000).toISOString(), checks: [], totalChecks: 0, truncated: false } };
+    expect(standingChargesWake(second)).toBe(true);
+
+    // Different trigger (conflict) on same HEAD_1 -> 0 wakes (first of that trigger on HEAD_1)!
+    const firstConflict = { ...succ1, phase: WAIT_PHASE.resolved, result: { outcome: 'conflicting' as const, watchTrigger: 'conflict' as const, headSha: HEAD_1, observedAt: new Date(BASE_TIME + 1000).toISOString(), checks: [], totalChecks: 0, truncated: false } };
+    expect(standingChargesWake(firstConflict)).toBe(false);
+
+    // First feedback on new HEAD_2 -> 0 wakes!
+    const newHead = { ...succ1, phase: WAIT_PHASE.resolved, result: { outcome: 'feedback' as const, watchTrigger: 'feedback' as const, headSha: HEAD_2, observedAt: new Date(BASE_TIME + 1000).toISOString(), checks: [], totalChecks: 0, truncated: false } };
+    expect(standingChargesWake(newHead)).toBe(false);
+
+    // Terminal merged/closed -> 0 wakes and NO successor!
+    const mergedRes = { ...succ1, phase: WAIT_PHASE.resolved, result: { outcome: 'merged' as const, headSha: HEAD_1, observedAt: new Date(BASE_TIME + 1000).toISOString(), checks: [], totalChecks: 0, truncated: false } };
+    expect(standingChargesWake(mergedRes)).toBe(false);
+    expect(buildStandingSuccessor(mergedRes, mergedRes.result, { headSha: HEAD_1, lastObservedAt: new Date(BASE_TIME + 1000).toISOString(), terminal: true }, BASE_TIME + 1000)).toBeUndefined();
+
+    // 20-delivery cap -> resolves wake_cap with diagnostic and NO successor!
+    const fakeCap = makeFakePort();
+    fakeCap.setLifecycle(() => makeLifecycle({ mergeable: 'CONFLICTING' }));
+    const supCap = track(new CiWatcherSupervisor({ port: fakeCap.port }));
+    const capOut = await supCap.watchStanding(makeStandingWait(['conflict'], { watchWakeCount: STANDING_WATCH_MAX_WAKES - 1 }), signal());
+    expect(capOut.result.outcome).toBe('wake_cap');
+    expect(capOut.result.diagnostic).toContain('20-delivery safety cap');
+    expect(capOut.nextState.terminal).toBe(true);
+
+    // 7-day absolute watchExpiresAt -> resolves deadline with NO successor!
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fakeExp = makeFakePort();
+    const supExp = track(new CiWatcherSupervisor({ port: fakeExp.port }));
+    const expOut = await supExp.watchStanding(makeStandingWait(['conflict'], { watchExpiresAt: new Date(BASE_TIME).toISOString() }), signal());
+    expect(expOut.result.outcome).toBe('deadline');
+    expect(expOut.result.diagnostic).toContain('7-day lifetime limit');
+    expect(expOut.nextState.terminal).toBe(true);
+  });
+});

@@ -1,34 +1,90 @@
 # Waiting for PR checks, merges and timers
 
 An agent waits on something outside its turn with `squawk_wait`. With `kind: "pr"` and
-a PR URL in `pr`, Squawk watches the PR outside the model: its checks
-(`until: "checks"`, the default), its eventual merge (`until: "merge"`), or a merge
-the agent has requested (`until: "merge_or_blocked"`). The last target wakes when
-the PR merges, closes, conflicts, or is neither queued nor scheduled for auto-merge.
-It includes any known queue-removal or auto-merge-disable reason. A pending queue
-slot or enabled auto-merge keeps it open. A queue removal because the PR merged also
-keeps it open: GitHub can read the PR as open for a moment after the queue merges it,
-so while the PR still reads as open, Squawk reads it again after 1, 5 and 15 seconds,
-then every 30 seconds. The wait still ends on `merged`, a closure, a conflict or its
-deadline, whichever comes first. The ordinary merge target ignores queue
-removal; use `wake_on_conflict: false` for a dependency wait that also ignores
-conflicts. Only `merged` confirms success. The optional
-`timeout_seconds` defaults to 1,800 and accepts 1–7,200. With `kind: "timer"`,
-`seconds` (60–7,200) and an optional `note`, Squawk wakes the agent at that time and
-hands the note back. No authored configuration or worker delegation permission is
-needed. A PR wait reads the PR through the forge that serves the URL's host: the
-bundled GitHub forge serves `github.com` and needs `gh` and access to the repository;
-a forge plugin can add another host, with `/pull/N` or `/pulls/N` URLs. A host that no
-forge serves is refused with `unsupported_host`. `until: "merge"` works on every forge.
-`until: "checks"` needs a forge that reports checks, and `until: "merge_or_blocked"`
-one that reports merge progress; a forge without them refuses the wait with
-`unsupported_host` and names itself. A forge read that fails is retried inside the
-deadline. Tool startup itself makes no forge request. With **Monitoring
-wake-up** turned off in **Settings → Resources**, `squawk_wait` refuses a timer
-(`timers_disabled`); once the automatic-wake budget of 40 is spent, it refuses one
-with `wake_budget_spent`, and a run with nothing else to wait on waits for you. The
-budget is kept on the task, so a cockpit restart keeps it; a message from you or a
-Continue starts it again.
+a PR URL in `pr`, Squawk watches the PR outside the model in one of two modes:
+
+- **Standing PR Watch (`watch`):** For a PR this task owns, pass `watch: { wake_on, checks?, seen? }`.
+  Squawk maintains one chained, poll-only subscription per `(task, PR)` across turns. Calling
+  `squawk_wait` again for the same PR updates `wake_on`, `checks`, `seen`, `head_sha`, or
+  `timeout_seconds` in place via `WaitEngine.refresh`, keeping the same `watchId`, cursor, and
+  wake counter. `squawk_cancel_wait` withdraws the chain.
+- **One-shot wait (`until`):** For an external or dependency PR this task does not own, pass
+  `until: "checks"` (the default) or `until: "merge"`. The ordinary merge target ignores queue
+  removal; use `wake_on_conflict: false` to ignore conflicts too. (`until: "merge_or_blocked"`
+  was removed in hearsay-tools/squawk#5189; use Standing PR Watch with `merge_blocked` instead.
+  Saved runs written by earlier versions still load cleanly.)
+
+Only `merged` confirms success. The optional `timeout_seconds` defaults to 1,800 and accepts
+1–7,200 (the per-entry park bound). With `kind: "timer"`, `seconds` (60–7,200) and an optional
+`note`, Squawk wakes the agent at that time and hands the note back. No authored configuration
+or worker delegation permission is needed. A PR wait reads the PR through the forge that serves
+the URL's host: the bundled GitHub forge serves `github.com` and needs `gh` and access to the
+repository; a forge plugin can add another host, with `/pull/N` or `/pulls/N` URLs. A host that
+no forge serves is refused with `unsupported_host`. `until: "merge"` works on every forge.
+`until: "checks"` (or a standing watch with `checks_settled` / `check_failed`) needs a forge
+that reports checks (`readChecks`), a standing watch needs `readLifecycle`, and `feedback` needs
+`readFeedback`; a forge without them refuses the wait with `unsupported_host` and names itself.
+A forge read that fails is retried inside the deadline or watch lifetime. Tool startup itself
+makes no forge request. With **Monitoring wake-up** turned off in **Settings → Resources**,
+`squawk_wait` refuses a timer (`timers_disabled`); once the automatic-wake budget of 40 is spent,
+it refuses one with `wake_budget_spent`, and a run with nothing else to wait on waits for you.
+The budget is kept on the task, so a cockpit restart keeps it; a message from you or a Continue
+starts it again.
+
+### Standing PR Watch
+
+A Standing PR Watch uses chained one-shot wait entries sharing a stable `watchId`. When a
+non-terminal trigger fires, Squawk atomically resolves the current entry (producing its unique
+lifecycle input `id === entry.id`) and inserts a successor `open` entry with the same `watchId`,
+updated cursor/fingerprint state, and incremented `watchWakeCount`. The chain ends only on
+`merged`, `closed`, `squawk_cancel_wait`, the 20-delivery safety cap (`wake_cap`), the 7-day
+lifetime limit (`watchExpiresAt`), a fatal forge error, or run Stop/Cancel.
+
+Supported `watch.wake_on` triggers (`merged`, `closed`, `deadline`, and `error` are always active):
+
+- `checks_settled`: Checks in scope (`required` or `all`) finish on the current head (pass, fail,
+  cancel, stuck, `startup_failure` with the run URL, or `no_checks`).
+- `check_failed`: A deciding check fails, cancels, sticks, or hits `startup_failure`; stays
+  asleep on pass. Suppressed while `isInMergeQueue` is true so merge-group re-grouping never
+  causes false wakes.
+- `feedback`: New submitted review, review dismissal, `reviewDecision` change, new review thread,
+  new thread reply, thread resolved/reopened, or new PR conversation comment absent from
+  `seenCursor`. Comment edits never wake. Feedback deliveries coalesce across a 60-second quiet
+  window (capped at 120 seconds from the first unseen event) so multi-comment reviews produce one
+  wake.
+- `merge_blocked`: Edge-triggered by blocker fingerprint; fires immediately on non-merge
+  `RemovedFromMergeQueueEvent`, `AutoMergeDisabledEvent`, draft state, or conflict, and after
+  two consecutive `mergeStateStatus === BLOCKED` reads at least 30 seconds apart (including when
+  auto-merge is armed). A queue removal with `reason: "merged"` keeps the watch open and retries
+  after 1, 5, and 15 seconds until GitHub reports `MERGED`.
+- `conflict`: `mergeable === CONFLICTING`.
+- `head_changed`: Unadopted remote `headSha` change or `baseRefName` change. When the PR is not a
+  fork, its head ref equals this run's branch, and `git merge-base --is-ancestor <remote> HEAD`
+  succeeds in the task worktree (or a push was recorded via `branchPushed`), Squawk silently
+  adopts the new head and resets check tracking without firing `head_changed`.
+
+Every standing watch wake delivers a bounded PR snapshot (counts, review decision, queue/auto-merge
+state, new feedback IDs and author logins — never comment bodies) and a compact `cursor` token.
+Pass `watch.seen` with that `cursor` token (and comma-separated node IDs of replies/comments/threads
+you wrote or resolved) on the next `squawk_wait` upsert to acknowledge seen items without
+self-echoing or losing mid-turn arrivals (`C2`). If you replied after `C2` on a thread and
+acknowledged your reply ID, the answered-thread check advances past `C2` silently.
+
+Resource and budget guarantees:
+
+- **Non-blocking input:** Standing watches do not hold queued peer, parent, worker, or Supervisor
+  Card inputs (`holdsConversationInput: false`).
+- **Slotless park:** Standing watches park via `park-release` (no agent slot held past idle
+  timeout; idle sessions close after 15 minutes and reopen on wake), keeping a slot only while
+  `checks_settled` is armed and checks are actively pending.
+- **Poll-only:** Standing watches never consume a `CI_WATCHER_LIMIT = 4` permit and never spawn
+  `gh pr checks --watch`. They poll through the shared GitHub request gate (30 seconds during
+  active checks/queue/auto-merge, 3 minutes when idle/feedback-only, backing off on rate limits),
+  capped at 16 concurrent standing watches per cockpit process.
+- **Wake accounting:** First delivery of each trigger kind per `headSha`, plus terminal `merged`
+  and `closed`, costs `0` automatic wakes. Repeat deliveries of the same trigger on the same
+  `headSha` charge `1` wake against the 40-wake budget. Each chain allows at most 20 deliveries
+  and 7 days total lifetime.
 
 A checks wait waits on the checks GitHub requires for the PR (`checks:
 "required"`, the default), as branch protection or rulesets mark them. A check

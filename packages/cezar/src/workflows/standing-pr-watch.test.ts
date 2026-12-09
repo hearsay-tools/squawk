@@ -1,0 +1,276 @@
+// real-clock: drives real RunManager sessions with selective observationClock for IDLE_TIMEOUT_MS; fixture timestamps are not calendar-dependent.
+import '../features/conversations/boot.testkit.ts';
+import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { observationClock } from '../core/observation-clock.testkit.ts';
+import { externalResource, pr, identity, acquireExternalCiResources } from './ci-wait-fixture.testkit.ts';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { waitingOnSchema } from '@open-mercato/cezar-contract/waits';
+import type { PrWaitEntry, Wait } from '@open-mercato/cezar-contract';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RUN_DATABASE_SCHEMA_VERSION } from '../runs/run-database-version.ts';
+import { upgradeLegacyWaits } from '../runs/legacy-waits.ts';
+import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
+import { RunStore } from '../runs/store.ts';
+import { readPersistedRuns } from '../runs/run-store.testkit.ts';
+import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import type { StandingWatchOutcome } from '../ci-wait/standing-watcher.ts';
+import { encodeWatchCursor } from '../ci-wait/standing-cursor.ts';
+import { IDLE_TIMEOUT_MS } from './run.ts';
+import { hasPrWait } from './waits.ts';
+import {
+  manager, parent, root, restart, semaphore, store, until,
+  useWorkerWaitFixture, toolGenerationOf, reopenRuntime,
+} from './worker-wait-claude.testkit.ts';
+import { heldParent } from './worker-waits-shared.testkit.ts';
+
+sealTestRunners();
+
+interface StandingScript {
+  watched: PrWaitEntry[];
+  settleNext: (outcome: StandingWatchOutcome) => void;
+}
+
+function installStandingSupervisor(): StandingScript {
+  const watched: PrWaitEntry[] = [];
+  const resolvers: Array<(outcome: StandingWatchOutcome) => void> = [];
+  externalResource.supervisor = {
+    resolve: async () => identity,
+    resolveStanding: async () => identity,
+    canRegisterStandingWatch: () => true,
+    watch: () => new Promise(() => undefined),
+    watchStanding: (wait: PrWaitEntry) => {
+      watched.push(wait);
+      return new Promise<StandingWatchOutcome>(done => { resolvers.push(done); });
+    },
+    close() {},
+  };
+  manager.dispose();
+  reopenRuntime();
+  return {
+    watched,
+    settleNext: outcome => {
+      const next = resolvers.shift();
+      if (!next) throw new Error('no active standing watch waiting to settle');
+      next(outcome);
+    },
+  };
+}
+
+function prEntries(runId: string): PrWaitEntry[] {
+  return (store.getRun(runId)?.waits ?? []).filter((w): w is PrWaitEntry => w.kind === WAIT_KIND.pr);
+}
+
+function isoOffset(offsetMs: number): string {
+  return new Date(Date.now() + offsetMs).toISOString();
+}
+
+function makeFeedbackOutcome(wait: PrWaitEntry, commentId: string, observedAt = isoOffset(0)): StandingWatchOutcome {
+  const cursor = { reviews: [], threads: [], commentIds: [commentId], baseRefName: 'main' };
+  const summary = {
+    state: 'OPEN' as const, isDraft: false, headSha: wait.headSha, baseRefName: 'main',
+    reviewDecision: 'NONE' as const, unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0,
+    isInMergeQueue: false, autoMergeEnabled: false, observedAt,
+  };
+  return {
+    result: {
+      outcome: 'feedback',
+      watchTrigger: 'feedback',
+      headSha: wait.headSha,
+      observedAt,
+      checks: [],
+      totalChecks: 0,
+      truncated: false,
+      watchSnapshot: {
+        ...summary,
+        watchId: wait.watchId!,
+        wakeCount: (wait.watchWakeCount ?? 0) + 1,
+        trigger: 'feedback',
+        cursor: encodeWatchCursor(cursor),
+        newFeedback: { reviews: [], reviewThreads: [], comments: [{ id: commentId, author: 'reviewer' }] },
+      },
+    },
+    nextState: {
+      headSha: wait.headSha,
+      seenCursor: cursor,
+      blockerFingerprint: wait.blockerFingerprint,
+      lastObservedAt: observedAt,
+      lastObservationSummary: summary,
+      terminal: false,
+    },
+  };
+}
+
+describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { timeout: 45_000 }, () => {
+  useWorkerWaitFixture({ acquireCiResources: acquireExternalCiResources });
+  afterEach(() => vi.restoreAllMocks());
+
+  const idleClock = () => observationClock(delay => delay === IDLE_TIMEOUT_MS &&
+    /\bat (?:[^ (\n]+\.)?armIdleTimer \(/.test(new Error().stack ?? ''));
+
+  it('upserts one standing watch per (run, PR), updates wake_on/checks/seen in place, and withdraws via cancelWait', async () => {
+    installStandingSupervisor();
+    const { run, release } = await heldParent();
+    const gen = toolGenerationOf(run.id);
+
+    const created = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr, watch: { wake_on: ['checks_settled', 'feedback'], checks: 'required' }, timeout_seconds: 1800,
+    }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry;
+    expect(created.watchId).toBeDefined();
+    expect(created.watchWakeCount).toBe(0);
+    expect(created.watchExpiresAt).toBeDefined();
+    expect(hasPrWait(store.getRun(run.id)!)).toBe(false); // SC3: holdsConversationInput === false
+
+    // Upsert on the same PR updates in place via WaitEngine.refresh keeping id, watchId, and watchWakeCount.
+    const token = encodeWatchCursor({ reviews: [], threads: [], commentIds: ['IC_1'] });
+    const updated = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr: pr.replace('acme/repo', 'ACME/REPO'),
+      watch: { wake_on: ['feedback', 'merge_blocked'], checks: 'all', seen: `${token},IC_self` }, timeout_seconds: 3600,
+    }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry;
+    expect(updated.id).toBe(created.id);
+    expect(updated.watchId).toBe(created.watchId);
+    expect(updated.wakeOn).toEqual(['feedback', 'merge_blocked']);
+    expect(updated.checks).toBe('all');
+    expect(updated.seenCursor?.commentIds).toEqual(expect.arrayContaining(['IC_1', 'IC_self']));
+    expect(prEntries(run.id)).toHaveLength(1);
+
+    // Withdraw the chain via squawk_cancel_wait.
+    const cancelled = manager.cancelWait(run.id, created.id, gen);
+    expect(cancelled).toEqual({ cancelled: true });
+    expect(prEntries(run.id)).toHaveLength(0);
+    release();
+  });
+
+  it('SC3 acceptance: parks slotless (park-release), idle-closes after IDLE_TIMEOUT_MS, atomically chains successor, and resumes via parked-wake', async () => {
+    const script = installStandingSupervisor();
+    const { run, release } = await heldParent();
+    const clock = idleClock();
+    const entry = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr, watch: { wake_on: ['feedback', 'merge_blocked'] }, timeout_seconds: 1800,
+    }, WAIT_VIA.squawk_wait, toolGenerationOf(run.id)) as PrWaitEntry;
+    release();
+
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting && manager.isActive(run.id));
+    expect(semaphore.busy()).toBe(0); // slotless park-release!
+
+    // Verify non-blocking conversation input: an incoming message admits while the standing watch stays open unchanged.
+    const msgId = '44444444-4444-4444-8444-444444444444';
+    store.commitAgentInputs(run.id, [...(store.getRun(run.id)?.agentInputs ?? []), {
+      id: msgId, text: 'peer update while watching', parentRunId: run.id,
+      createdAt: isoOffset(0), source: WAIT_SOURCE.agent,
+      conversation: { senderRunId: '55555555-5555-4555-8555-555555555555', recipientRunId: run.id, kind: 'progress' },
+    }]);
+    manager.deliverConversationInput(run.id);
+    await until(() => Boolean(store.getRun(run.id)?.agentInputs?.find(i => i.id === msgId)?.deliveredAt));
+    expect(prEntries(run.id)).toMatchObject([{ id: entry.id, watchId: entry.watchId, phase: WAIT_PHASE.open }]);
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting && manager.isActive(run.id));
+
+    // Idle-close after IDLE_TIMEOUT_MS (15 min) while standing watch stays open.
+    await clock.advance(IDLE_TIMEOUT_MS);
+    await until(() => !manager.isActive(run.id));
+    expect(store.getRun(run.id)).toMatchObject({ status: RUN_STATUS.waiting });
+    expect(store.getRun(run.id)?.error).toBeUndefined();
+    expect(prEntries(run.id)).toMatchObject([{ id: entry.id, watchId: entry.watchId, phase: WAIT_PHASE.open }]);
+
+    // Trigger fires while session is closed: atomic resolve + successor open entry + parked-wake resume!
+    const resumed = vi.spyOn(manager, 'continueRun');
+    let committedWaits: Wait[] | undefined;
+    const stopObserve = onRunWrite(store.lifecycle, row => {
+      if (row.id === run.id && row.waits?.some(w => w.id === entry.id && w.phase === WAIT_PHASE.resolved)) {
+        committedWaits = [...row.waits];
+      }
+    });
+    script.settleNext(makeFeedbackOutcome(entry, 'IC_wake_1'));
+
+    await until(() => store.getRun(run.id)?.lastWaits?.some(w => w.id === entry.id && w.phase === WAIT_PHASE.delivered) === true);
+    stopObserve();
+
+    // Verify atomic commit wrote BOTH resolved entry and open successor with the same watchId!
+    expect(committedWaits?.find(w => w.id === entry.id)?.phase).toBe(WAIT_PHASE.resolved);
+    const successor = committedWaits?.find((w): w is PrWaitEntry => w.kind === WAIT_KIND.pr && w.phase === WAIT_PHASE.open);
+    expect(successor).toMatchObject({ watchId: entry.watchId, watchWakeCount: 1, phase: WAIT_PHASE.open });
+    expect(successor?.id).not.toBe(entry.id);
+    expect(resumed).toHaveBeenCalledWith(run.id, { waitWake: true }, true);
+    expect(script.watched.at(-1)?.id).toBe(successor?.id);
+  });
+
+  it('recovers persisted chained successor across restart with zero duplicate deliveries and refuses foreign-owner writes (Table 3)', async () => {
+    const script = installStandingSupervisor();
+    const { run, release } = await heldParent();
+    const entry = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr, watch: { wake_on: ['feedback', 'merge_blocked'] }, timeout_seconds: 1800,
+    }, WAIT_VIA.squawk_wait, toolGenerationOf(run.id)) as PrWaitEntry;
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+
+    // Trigger commits resolved + open successor; then restart from disk.
+    script.settleNext(makeFeedbackOutcome(entry, 'IC_restart_1'));
+    await until(() => store.getRun(run.id)?.lastWaits?.some(w => w.id === entry.id && w.phase === WAIT_PHASE.delivered) === true);
+    const openBefore = prEntries(run.id).find(w => w.phase === WAIT_PHASE.open)!;
+    expect(openBefore).toMatchObject({ watchId: entry.watchId, watchWakeCount: 1 });
+    store.persistence.flush();
+
+    const disk = readPersistedRuns(join(root, '.ai/cezar'));
+    await restart(false, disk);
+    expect(manager.isActive(run.id)).toBe(false);
+    const reloaded = prEntries(run.id).find(w => w.phase === WAIT_PHASE.open);
+    expect(reloaded).toMatchObject({ id: openBefore.id, watchId: entry.watchId, watchWakeCount: 1 });
+    expect(reloaded?.seenCursor?.commentIds).toContain('IC_restart_1');
+    expect(store.getRun(run.id)?.agentInputs?.filter(i => i.id === entry.id)).toHaveLength(1);
+
+    // Foreign RunStore cannot mutate a family owned by this process (RunWriteRefusedError).
+    const foreign = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    try {
+      expect(foreign.claims.runOwnership(run.id)).toBe('foreign');
+      expect(() => foreign.commitOutcome(run.id, { kind: 'cancelled', waitIds: [openBefore.id] })).toThrow(RunWriteRefusedError);
+    } finally {
+      foreign.close();
+    }
+  });
+
+  it('preserves SC2 (schema 17, zero extra keys on one-shot waits) and migrates saved legacy until: merge_or_blocked runs on read', async () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(17);
+    const t0 = isoOffset(-3_600_000);
+    const t1 = isoOffset(-1_800_000);
+    const t2 = isoOffset(-1_500_000);
+    const t3 = isoOffset(0);
+    const t4 = isoOffset(1_800_000);
+    const legacyRow: Record<string, unknown> = {
+      id: '11111111-1111-4111-8111-111111111111',
+      status: RUN_STATUS.waiting,
+      waits: [{
+        id: '22222222-2222-4222-8222-222222222222', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
+        registeredAt: t3, deadline: t4, phase: WAIT_PHASE.open,
+        turnId: 't1', prUrl: pr, repository: identity.repository, prNumber: identity.prNumber, headSha: identity.headSha,
+        generation: 'g1', timeoutSeconds: 1800, until: 'merge_or_blocked', wakeOnConflict: true,
+      }],
+      lastWaits: [{
+        id: '33333333-3333-4333-8333-333333333333', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
+        registeredAt: t0, deadline: t1, phase: WAIT_PHASE.delivered,
+        deliveredAt: t2, turnId: 't0', prUrl: pr, repository: identity.repository,
+        prNumber: identity.prNumber, headSha: identity.headSha, generation: 'g0', timeoutSeconds: 1800,
+        until: 'merge_or_blocked', wakeOnConflict: true,
+      }],
+    };
+    upgradeLegacyWaits(legacyRow);
+    expect((legacyRow.waits as PrWaitEntry[])[0]?.until).toBe('merge');
+    expect((legacyRow.lastWaits as PrWaitEntry[])[0]?.until).toBe('merge');
+    expect(waitingOnSchema.parse({
+      kind: WAIT_KIND.pr, until: 'merge_or_blocked', waitId: '22222222-2222-4222-8222-222222222222',
+      prUrl: pr, repository: identity.repository, prNumber: identity.prNumber, deadline: t4,
+    })).toMatchObject({ kind: WAIT_KIND.pr, until: 'merge' });
+
+    // One-shot PR wait carries zero standing-watch keys.
+    installStandingSupervisor();
+    const run = await parent();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    const oneShot = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr, until: 'merge', timeout_seconds: 1800,
+    }, WAIT_VIA.squawk_wait, toolGenerationOf(run.id)) as PrWaitEntry;
+    expect(oneShot).not.toHaveProperty('watchId');
+    expect(oneShot).not.toHaveProperty('wakeOn');
+    expect(oneShot).not.toHaveProperty('seenCursor');
+    expect(hasPrWait(store.getRun(run.id)!)).toBe(true); // one-shot still holds conversation input!
+  });
+});
