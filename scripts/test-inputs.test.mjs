@@ -106,14 +106,22 @@ test('a glob or brace test key selects each test file it matches', t => {
     'squeal.config.json': JSON.stringify({ inputs: {
       'packages/cezar/src/{a,b}.test.ts': ['tools/rules/**'],
       'packages/cezar/src/c-*.test.ts': ['tools/rules/**'],
+      'packages/cezar/src/{workflows/d,lint/e}.test.ts': ['tools/rules/**'],
+      'packages/cezar/src/{core,runners/*}/f.test.ts': ['tools/rules/**'],
     } }),
     'packages/cezar/src/a.test.ts': '', 'packages/cezar/src/b.test.ts': '', 'packages/cezar/src/c-one.test.ts': '',
+    'packages/cezar/src/workflows/d.test.ts': '', 'packages/cezar/src/lint/e.test.ts': '',
+    'packages/cezar/src/core/f.test.ts': '', 'packages/cezar/src/runners/x/f.test.ts': '',
     'packages/cezar/src/other.test.ts': '',
   });
   execFileSync('git', ['init', '-q'], { cwd });
   execFileSync('git', ['add', '.'], { cwd });
   assert.deepEqual(classify(['tools/rules/no-x.yml'], cwd),
-    { sources: [], tests: ['packages/cezar/src/a.test.ts', 'packages/cezar/src/b.test.ts', 'packages/cezar/src/c-one.test.ts'] });
+    { sources: [], tests: [
+      'packages/cezar/src/a.test.ts', 'packages/cezar/src/b.test.ts', 'packages/cezar/src/c-one.test.ts',
+      'packages/cezar/src/core/f.test.ts', 'packages/cezar/src/lint/e.test.ts', 'packages/cezar/src/runners/x/f.test.ts',
+      'packages/cezar/src/workflows/d.test.ts',
+    ] });
 });
 
 test('a snapshot selects its test and a lint baseline selects its declared readers', t => {
@@ -290,8 +298,17 @@ test('the lister tripwire flags repo-rooted listings and copies with no covering
 
 test('the lister tripwire follows path.join, glob cwd, imports, helper parameters and their defaults', t => {
   const root = fixture(t, {
-    'squeal.config.json': JSON.stringify({ inputs: { 'packages/cezar/src/declared-helper.test.ts': ['packages/cezar/src/runs/*.ts'] } }),
-    'packages/cezar/src/runs/a.ts': '', 'packages/web/e2e/a.e2e.ts': '',
+    'squeal.config.json': JSON.stringify({ inputs: {
+      'packages/cezar/src/declared-helper.test.ts': ['packages/cezar/src/runs/*.ts'],
+      'packages/cezar/src/here.test.ts': ['docs/**'], 'packages/cezar/src/uses-root.test.ts': ['docs/**'],
+    } }),
+    'packages/cezar/src/runs/a.ts': '', 'packages/web/e2e/a.e2e.ts': '', 'docs/a.md': '', 'packages/cezar/src/__fixtures__/seed/a.txt': '',
+    'packages/cezar/src/here.test.ts': "const HERE = dirname(fileURLToPath(import.meta.url));\nreaddirSync(join(HERE, 'runs'));\nreaddirSync(join(dirname(import.meta.filename), 'runs'));\n",
+    // A temporary definition does not hide a repo one.
+    'packages/cezar/src/mixed.test.ts': "let target = mkdtempSync(join(tmpdir(), 'x-'));\ntarget = new URL('./runs', import.meta.url);\nreaddirSync(target);\n",
+    // An imported `repoRoot` is followed before the name is taken as the repository root.
+    'packages/cezar/src/seed.testkit.ts': "export const repoRoot = join(import.meta.dirname, '__fixtures__/seed');\n",
+    'packages/cezar/src/uses-root.test.ts': "import { repoRoot } from './seed.testkit.ts';\nreaddirSync(repoRoot);\n",
     // A typed value on the next line.
     'packages/cezar/src/path-join.test.ts': "const ROOT: string =\n  fileURLToPath(new URL('../../..', import.meta.url));\nreaddirSync(path.resolve(ROOT, 'packages/cezar/src/runs'));\n",
     'packages/cezar/src/glob-cwd.test.ts': "const sources = globSync('**/*.ts', { cwd: new URL('./runs', import.meta.url) });\n",
@@ -309,8 +326,12 @@ test('the lister tripwire follows path.join, glob cwd, imports, helper parameter
     'packages/cezar/src/bare-helper.test.ts:2 lists packages/cezar/src/runs',
     'packages/cezar/src/bare-helper.test.ts:4 lists packages/cezar/src/runs',
     'packages/cezar/src/glob-cwd.test.ts:1 lists packages/cezar/src/runs',
+    'packages/cezar/src/here.test.ts:2 lists packages/cezar/src/runs',
+    'packages/cezar/src/here.test.ts:3 lists packages/cezar/src/runs',
+    'packages/cezar/src/mixed.test.ts:3 lists packages/cezar/src/runs',
     'packages/cezar/src/path-join.test.ts:3 lists packages/cezar/src/runs',
     'packages/cezar/src/shadow.test.ts:3 lists .',
+    'packages/cezar/src/uses-root.test.ts:2 lists packages/cezar/src/__fixtures__/seed',
     'packages/web/src/test/imported.test.ts:2 lists packages/web/e2e',
     'packages/web/src/test/imported.test.ts:3 lists packages/web/e2e',
     'packages/web/src/test/imported.test.ts:5 lists packages/web/e2e',
@@ -348,6 +369,11 @@ test('the lister tripwire walks imports to every reaching test and skips what Sq
       "const groups = (readdirSync(new URL('./runs', import.meta.url))).length;",
       "readdirSync(new URL('../../../..', import.meta.url));",
       "done(); // readdirSync(new URL('./runs', import.meta.url))",
+      '/* Lists the runs:',
+      "   readdirSync(new URL('./runs', import.meta.url))",
+      '*/',
+      // A directory with no tracked file, such as a build output, is no input.
+      "cpSync(new URL('../dist', import.meta.url), out, { recursive: true });",
       '',
     ].join('\n'),
     // A setup file and the helpers it imports run for every test: a declaring test does not cover them.

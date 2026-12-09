@@ -303,7 +303,9 @@ function repoDirectory(expr, at, depth = 0) {
   if (depth > RESOLVE_DEPTH || /tmpdir|mkdtemp|^\.\.\./.test(expr)) return null;
   const url = /^(?:fileURLToPath\()?new URL\(\s*['"`]([^'"`]*)['"`]\s*,\s*import\.meta\.url\s*\)\)?$/.exec(expr);
   if (url) return { dir: url[1].includes('${') ? null : repoPath(posix.join(posix.dirname(at.module.file), url[1])) };
-  if (expr === 'import.meta.dirname') return { dir: posix.dirname(at.module.file) };
+  if (/^(?:import\.meta\.dirname|(?:path\.)?dirname\(\s*(?:fileURLToPath\(\s*import\.meta\.url\s*\)|import\.meta\.filename)\s*\))$/.test(expr)) {
+    return { dir: posix.dirname(at.module.file) };
+  }
   const wrapped = /^(?:fileURLToPath|realpathSync|String)\(([\s\S]*)\)$/.exec(expr);
   if (wrapped) return repoDirectory(wrapped[1].trim(), at, depth + 1);
   const joined = /^(?:path\.|posix\.)?(?:join|resolve)\(/.exec(expr);
@@ -326,17 +328,18 @@ function namedDirectory(name, at, depth) {
   if (at.fn?.params.includes(name)) return { param: name };
   const values = at.module.definitions.get(name);
   if (values) return mergeDirectories(values.map(value => repoDirectory(value, at, depth + 1)));
-  if (/^(?:repoRoot|REPO_ROOT)$/.test(name)) return { dir: '' };
   const imported = at.module.imports.get(name);
   if (imported) {
     const module = at.modules(imported.file);
     return repoDirectory(imported.name, { module, fn: undefined, modules: at.modules }, depth + 1);
   }
-  return null;
+  return /^(?:repoRoot|REPO_ROOT)$/.test(name) ? { dir: '' } : null;
 }
 
-function mergeDirectories(found) {
-  if (!found.length || found.some(entry => !entry)) return null;
+// A definition that names no repo path, such as a temporary directory, does not hide one that does.
+function mergeDirectories(all) {
+  const found = all.filter(Boolean);
+  if (!found.length) return null;
   const param = found.find(entry => entry.param);
   if (param) return param;
   const dirs = new Set(found.map(entry => entry.dir));
@@ -352,8 +355,10 @@ function listedExpression(name, args) {
   return cwd === undefined ? args[0] : cwd.replace(/^cwd\s*:\s*/, '');
 }
 
-// A copy of one tracked file is a read Squeal records; a path outside the repository is no input.
-const isRepoDirectory = (dir, tracked) => dir === null || (!dir.startsWith('..') && !tracked.has(dir));
+// A copy of one tracked file is a read Squeal records; a path outside the repository, or a Git-ignored
+// directory such as a build output, is no input.
+const isRepoDirectory = (dir, tracked, files) => dir === null || (!dir.startsWith('..') && !tracked.has(dir)
+  && (dir === '' || files.some(path => path.startsWith(`${dir}/`))));
 const CODE = /^packages\/[^/]+\/(?:src|test|e2e)\/.+\.[cm]?[jt]sx?$/;
 const isTestCode = file => /\.(?:test|testkit)\.[cm]?[jt]sx?$/.test(file) || /(?:^|\/)(?:test|e2e|__fixtures__)\//.test(file);
 const shown = (dir, fallback) => dir === null ? fallback : dir || '.';
@@ -361,12 +366,16 @@ const shown = (dir, fallback) => dir === null ? fallback : dir || '.';
 // Each match of `pattern` in `module` outside comments, with the text from its line on: a call's arguments
 // may continue on the next lines.
 function codeCalls(module, pattern, visit) {
+  let block = false;
   module.lines.forEach((line, index) => {
-    if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) return;
+    // A block comment's lines need no `*` prefix.
+    const inBlock = block || /^\s*\/\*/.test(line);
+    if (inBlock) block = !line.slice(block ? 0 : line.indexOf('/*') + 2).includes('*/');
+    if (inBlock || /^\s*(?:\/\/|\*)/.test(line)) return;
+    const calls = [...line.matchAll(pattern)].filter(call => !/(?:^|[^:])\/\//.test(line.slice(0, call.index)));
+    if (!calls.length) return;
     const text = module.lines.slice(index, index + HEAD_LINES).join('\n');
-    for (const call of line.matchAll(pattern)) {
-      if (!/(?:^|[^:])\/\//.test(line.slice(0, call.index))) visit(call, index, callArguments(text, call.index + call[0].length - 1));
-    }
+    for (const call of calls) visit(call, index, callArguments(text, call.index + call[0].length - 1));
   });
 }
 
@@ -448,7 +457,7 @@ export function undeclaredListers(root) {
   const files = tracked.filter(file => (CODE.test(file) && isTestCode(file) || matchesGlob(file, 'packages/*/vitest.setup.ts')) && existsSync(join(root, file)));
   const undeclared = [];
   const report = (file, { index, verb, expr, found }) => {
-    const missing = isRepoDirectory(found.dir, trackedSet) ? undeclaredIn(file, found.dir) : null;
+    const missing = isRepoDirectory(found.dir, trackedSet, tracked) ? undeclaredIn(file, found.dir) : null;
     if (missing) undeclared.push(`${file}:${index + 1} ${verb} ${shown(found.dir, expr)}${missing === file ? '' : missing === 'setup' ? ' (setup code)' : ` (no row in ${missing})`}`);
   };
   const helpers = [];
