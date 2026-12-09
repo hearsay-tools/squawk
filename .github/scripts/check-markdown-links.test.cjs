@@ -83,14 +83,17 @@ test('reads inline links, images and definitions, and skips external links, code
     '```md',
     '[fenced](fenced.md)',
     '```',
+    '> ```',
+    '> [quoted fence](quoted.md)',
+    '> ```',
     '[ref]: ref.md#part',
     '[^1]: A footnote, [with a link](note.md).',
   ].join('\n');
   assert.deepEqual(linksOf(text), [
     { line: 1, target: 'a.md' },
     { line: 1, target: 'img dir/p.png' },
-    { line: 9, target: 'ref.md#part' },
-    { line: 10, target: 'note.md' },
+    { line: 12, target: 'ref.md#part' },
+    { line: 13, target: 'note.md' },
   ]);
 });
 
@@ -103,11 +106,13 @@ test('anchors follow GitHub slugs, duplicate suffixes, setext headings and expli
     '------------',
     '<a id="Custom-Id"></a>',
     '## ✨ Features & more',
+    '## 🖥️ System',
+    '## ℹ️ About',
     '> ### Quoted',
     '- ## Listed',
     '```',
     '# not a heading',
     '```',
   ].join('\n'));
-  assert.deepEqual([...anchors].sort(), ['custom-id', 'listed', 'quoted', 'remote-hosts-hsq-host', 'same', 'same-1', 'setext-title', '✨-features--more']);
+  assert.deepEqual([...anchors].sort(), ['custom-id', 'listed', 'quoted', 'remote-hosts-hsq-host', 'same', 'same-1', 'setext-title', '-features--more', '\uFE0F-system', 'ℹ\uFE0F-about'].sort());
 });

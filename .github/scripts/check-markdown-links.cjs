@@ -15,7 +15,9 @@ const { execFileSync } = require('node:child_process');
 const { existsSync, readFileSync, realpathSync } = require('node:fs');
 const path = require('node:path');
 
-const FENCE = /^\s*(`{3,}|~{3,})/;
+// A fence may sit in a list item or a blockquote.
+const QUOTE = /^\s*(?:>\s*)*/;
+const FENCE = /^\s*(?:>\s*)*(`{3,}|~{3,})/;
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const INLINE = /\]\(\s*(<[^>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
 // A footnote definition (`[^1]: text`) holds prose, not a target.
@@ -70,7 +72,7 @@ function proseLines(text, keepCode = false) {
   text.split(/\r?\n/).forEach((line, index) => {
     const marker = FENCE.exec(line);
     if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && line.trim() === marker[1]) fence = null;
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && line.replace(QUOTE, '').trim() === marker[1]) fence = null;
       return;
     }
     if (marker && !state.comment) { fence = marker[1]; return; }
@@ -79,13 +81,13 @@ function proseLines(text, keepCode = false) {
   return lines;
 }
 
-/** GitHub's heading slug: lowercase rendered text, punctuation and ASCII symbols dropped (emoji stay), spaces to hyphens. */
+/** GitHub's heading slug: lowercase rendered text, punctuation and symbols (emoji too) dropped, spaces to hyphens. */
 function slug(heading) {
   const text = heading
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, '')
     .replace(/[`*]/g, '');
-  return text.trim().toLowerCase().replace(/[\p{P}$+<=>^`|~]/gu, mark => (mark === '-' || mark === '_' ? mark : '')).replace(/ /g, '-');
+  return text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
 }
 
 /** Every anchor a Markdown file defines: heading slugs with GitHub's `-N` duplicate suffix, and explicit ids. */
