@@ -66,7 +66,7 @@ export function useEdgeSwipe({ rootRef, enabled, onSwipe }: {
         gesture = null
         if (touch.clientX > contentLeft(root) + EDGE_PX) return false
         if (startsInIgnoredTarget(event.target, root)) return false
-        gesture = { axis: null, offset: 0, samples: [{ at: touch.clientX, t: Date.now() }] }
+        gesture = { axis: null, offset: 0, samples: [{ at: touch.clientX, t: event.timeStamp }] }
         return true
       },
       move: (dx, dy, touch, event) => {
@@ -85,11 +85,11 @@ export function useEdgeSwipe({ rootRef, enabled, onSwipe }: {
         const past = g.offset >= COMMIT_PX
         if (past && !pastNow) vibrate()
         pastNow = past
-        g.samples.push({ at: touch.clientX, t: Date.now() })
+        g.samples.push({ at: touch.clientX, t: event.timeStamp })
         if (g.samples.length > 8) g.samples.shift()
         setState({ offset: g.offset, dragging: true, past })
       },
-      end: () => {
+      end: (event) => {
         const g = gesture
         if (!g || g.axis !== 'x') {
           gesture = null
@@ -98,7 +98,7 @@ export function useEdgeSwipe({ rootRef, enabled, onSwipe }: {
         releaseSwallow?.()
         releaseSwallow = swallowNextClick(root)
         const lastSample = g.samples[g.samples.length - 1]!
-        const velocity = releaseVelocity(g.samples, { at: lastSample.at, t: Date.now() })
+        const velocity = releaseVelocity(g.samples, { at: lastSample.at, t: event.timeStamp })
         const commit = g.offset >= COMMIT_PX || (velocity >= FLING_PX_PER_MS && g.offset >= FLING_MIN_PX)
         reset()
         if (commit) onSwipeRef.current()

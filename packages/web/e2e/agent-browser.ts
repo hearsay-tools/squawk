@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { attached, rememberReadiness, rememberRoute, rememberViewport } from './browser-page'
 export { lastAttachedBrowser } from './browser-page'
 import { visualSampleExpression } from './visual-ready'
+import { OPEN_OVERLAY_PROBE } from './open-overlay-probe'
 import { clearField } from './clear-field'
 import { type FailureReason, layoutScript, probeScript } from './failure-probe'
 import { blockedStateExpression, type InteractOptions, interactableExpression, isCssSelector } from './interactable'
@@ -131,22 +132,6 @@ export class WaitForValueError extends Error {
     this.name = 'WaitForValueError'
   }
 }
-
-/**
- * What `screenshot({ full: true })` refuses to resize the window under
- * (hearsay-tools/cezarion#1046): dialogs, menus, listboxes, Radix popper content and anything
- * Radix marks `data-state="open"` (popovers, selects, collapsibles), plus native popovers.
- * Evaluates to a short description of the first match, or null.
- */
-export const OPEN_OVERLAY_PROBE = `(() => {
-  const selectors = ['[role="dialog"]', '[role="alertdialog"]', '[role="menu"]', '[role="listbox"]', '[data-radix-popper-content-wrapper]', '[data-state="open"]', ':popover-open']
-  for (const selector of selectors) {
-    let el = null
-    try { el = document.querySelector(selector) } catch { continue }
-    if (el) return selector + ' <' + el.tagName.toLowerCase() + (el.getAttribute('data-slot') ? ' data-slot=' + el.getAttribute('data-slot') : '') + '>'
-  }
-  return null
-})()`
 
 type EnvDescriptor = {
   baseUrl: string
@@ -702,8 +687,6 @@ export class AgentBrowser {
 
   /** operation: interact (`mouse move`/`down`/`up`) — a tap at a viewport coordinate.
    *
-   *  Coordinates must be integers: agent-browser's `mouse move` rejects decimals with
-   *  "Missing arguments for: mouse move". Round measured coordinates before calling.
    *  `click` checks for interception when resolving the centre, but does not recheck before
    *  pressing (see `click` below). A modal backdrop spans the viewport, so its centre sits under the drawer it is dimming; tap
    *  the backdrop *beside* the drawer by coordinate. */
@@ -751,16 +734,31 @@ export class AgentBrowser {
    *  `WaitForValueError` naming the expression and its last sample.
    *
    *  `whileHeld` runs once `whileDown` matched (or after the last move), before the finger lifts:
-   *  a screenshot of a state that exists only under a held finger. */
+   *  a screenshot of a state that exists only under a held finger.
+   *
+   *  `inputGapMs` stamps each event with an input time `inputGapMs` after the one before it, the
+   *  lift included. The page reads that stamp as the event's `timeStamp`, whatever the real
+   *  `stepMs` pauses and the protocol's round trips, which take tens of ms. Gesture code that
+   *  reads `timeStamp` then sees a fast fling. */
   async touchDrag(
     points: ReadonlyArray<{ x: number; y: number }>,
-    { stepMs = 40, whileDown, whileHeld }: { stepMs?: number; whileDown?: string | undefined; whileHeld?: (() => void) | undefined } = {},
+    { stepMs = 40, inputGapMs, whileDown, whileHeld }: {
+      stepMs?: number
+      inputGapMs?: number | undefined
+      whileDown?: string | undefined
+      whileHeld?: (() => void) | undefined
+    } = {},
   ): Promise<unknown> {
     if (points.length < 2) throw new Error('touchDrag needs a start and at least one move')
     const matched = (value: unknown) => value !== null && value !== undefined && value !== false
     const outcome = await this.withPageSession(async (request) => {
-      const touch = (type: string, point?: { x: number; y: number }) =>
-        request('Input.dispatchTouchEvent', { type, touchPoints: point ? [{ x: Math.round(point.x), y: Math.round(point.y), id: 1 }] : [] })
+      const start = Date.now() / 1000
+      let index = 0
+      const touch = (type: string, point?: { x: number; y: number }) => request('Input.dispatchTouchEvent', {
+        type,
+        ...(inputGapMs === undefined ? {} : { timestamp: start + (index++ * inputGapMs) / 1000 }),
+        touchPoints: point ? [{ x: Math.round(point.x), y: Math.round(point.y), id: 1 }] : [],
+      })
       const pause = () => new Promise((done) => setTimeout(done, stepMs))
       let sample: unknown = null
       let lastError: string | undefined
