@@ -4,161 +4,59 @@
 //
 //   node .github/scripts/check-markdown-links.cjs
 //
-// It reads inline links, images and reference definitions outside code fences, code
-// spans and HTML comments. A target with a URL scheme (`https:`, `mailto:`) is external
-// and is not read. A target must be a tracked file or a folder that holds one, so a file
-// that exists only in this checkout still fails. An anchor on a Markdown target must
+// Each file is parsed as CommonMark with GitHub extensions, so links, images and reference
+// definitions are read as GitHub reads them. A target with a URL scheme (`https:`, `mailto:`)
+// is external and is not read. A target must be a tracked file or a folder that holds one, so
+// a file that exists only in this checkout still fails. An anchor on a Markdown target must
 // match a heading's GitHub slug or an explicit `id`/`name` in that file.
 'use strict';
 
 const { execFileSync } = require('node:child_process');
-const { existsSync, readFileSync, realpathSync } = require('node:fs');
+const { existsSync, lstatSync, readFileSync, realpathSync } = require('node:fs');
 const path = require('node:path');
+const { fromMarkdown } = require('mdast-util-from-markdown');
+const { gfmFromMarkdown } = require('mdast-util-gfm');
+const { toString } = require('mdast-util-to-string');
+const { gfm } = require('micromark-extension-gfm');
+const GithubSlugger = require('github-slugger').default;
 
-// A fence may sit in a blockquote or a list item, on the marker's line too.
-const QUOTE_MARK = /^ {0,3}> ?/;
-const FENCE = /^( *)((?:[-*+]|\d+[.)]) +)?(`{3,}|~{3,})/;
-const FENCE_CLOSE = /^ *(`{3,}|~{3,}) *$/;
-// Code text in a heading keeps its underscores, which GitHub's slug keeps too.
-const CODE_UNDERSCORE = '\u0001';
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
-const INLINE = /\]\(\s*(<[^>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
-// A footnote definition (`[^1]: text`) holds prose, not a target.
-const DEFINITION = /^ {0,3}\[(?!\^)[^\]\n]+\]:\s*(<[^>\n]*>|\S+)/;
-// A heading may sit in a blockquote or a list item; GitHub gives it an anchor there too.
-const ATX = /^\s*(?:>\s?)*(?:(?:[-*+]|\d+[.)])\s+)?#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
-const SETEXT = /^ {0,3}(?:=+|-+)[ \t]*$/;
+const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
 const HTML_ID = /<[a-z][^>]*?\s(?:id|name)=["']([^"']+)["']/gi;
+const LINK_TYPES = new Set(['link', 'image', 'definition']);
+const SYMLINK_DEPTH = 8;
 
-/**
- * Drop HTML comments from one line, and drop code spans or, with `keepCode`, keep their text;
- * `state.comment` carries an open comment to the next line.
- */
-function prose(line, state, keepCode) {
-  let out = '';
-  let at = 0;
-  while (at < line.length) {
-    if (state.comment) {
-      const close = line.indexOf('-->', at);
-      if (close < 0) return out;
-      at = close + 3;
-      state.comment = false;
-      continue;
-    }
-    const rest = line.slice(at);
-    const tick = /^`+/.exec(rest);
-    if (tick) {
-      const close = new RegExp(`(?<!\`)\`{${tick[0].length}}(?!\`)`, 'g');
-      close.lastIndex = tick[0].length;
-      const end = close.exec(rest);
-      if (end) {
-        // GitHub drops `<` and `>` from code text in a slug and keeps its `_`.
-        if (keepCode) out += rest.slice(tick[0].length, end.index).replace(/[<>]/g, '').replace(/_/g, CODE_UNDERSCORE);
-        at += end.index + tick[0].length;
-        continue;
-      }
-      out += tick[0];
-      at += tick[0].length;
-      continue;
-    }
-    if (rest.startsWith('<!--')) { state.comment = true; at += 4; continue; }
-    out += line[at];
-    at += 1;
-  }
-  return out;
+/** The syntax tree of one Markdown file. */
+function parse(text) {
+  return fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
 }
 
-/** A line's blockquote depth and the text after its `>` markers. */
-function container(line) {
-  let rest = line;
-  let depth = 0;
-  for (let mark = QUOTE_MARK.exec(rest); mark; mark = QUOTE_MARK.exec(rest)) {
-    depth += 1;
-    rest = rest.slice(mark[0].length);
-  }
-  return { depth, rest };
-}
-
-/**
- * Whether a line keeps an open fence open (`true`), closes it (`'close'`), or ends it with its
- * container (`false`): a shallower blockquote, or a non-blank line indented less than the list item's content.
- */
-function insideFence(fence, line) {
-  const { depth, rest } = container(line);
-  if (depth < fence.depth) return false;
-  if (depth > fence.depth) return true;
-  if (rest.trim() && rest.length - rest.trimStart().length < fence.indent) return false;
-  const close = FENCE_CLOSE.exec(rest);
-  return close && close[1][0] === fence.mark[0] && close[1].length >= fence.mark.length ? 'close' : true;
-}
-
-/** The fence a line opens, or null. */
-function fenceOf(line) {
-  const { depth, rest } = container(line);
-  const open = FENCE.exec(rest);
-  return open ? { depth, mark: open[3], indent: open[1].length + (open[2]?.length ?? 0) } : null;
-}
-
-/** The lines of a Markdown file outside fences, comments removed, and their 1-based numbers. */
-function proseLines(text, keepCode = false) {
-  const lines = [];
-  const state = { comment: false };
-  let fence = null;
-  text.split(/\r?\n/).forEach((line, index) => {
-    if (fence) {
-      const inside = insideFence(fence, line);
-      if (inside) { if (inside === 'close') fence = null; return; }
-      fence = null;
-    }
-    fence = state.comment ? null : fenceOf(line);
-    if (!fence) lines.push({ number: index + 1, text: prose(line, state, keepCode) });
-  });
-  return lines;
-}
-
-/** GitHub's heading slug: lowercase rendered text, punctuation and symbols (emoji too) dropped, spaces to hyphens. */
-function slug(heading) {
-  const text = heading
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, '')
-    .replace(/[`*]/g, '')
-    // `_emphasis_` markers render as nothing; `snake_case` keeps its underscore.
-    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
-    .replaceAll(CODE_UNDERSCORE, '_');
-  return text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
+/** Every node of a tree in document order. */
+function* nodesOf(node) {
+  yield node;
+  for (const child of node.children ?? []) yield* nodesOf(child);
 }
 
 /** Every anchor a Markdown file defines: heading slugs with GitHub's `-N` duplicate suffix, and explicit ids. */
 function anchorsOf(text) {
   const anchors = new Set();
-  const seen = new Map();
-  const add = (heading) => {
-    const base = slug(heading);
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    anchors.add(count ? `${base}-${count}` : base);
-  };
-  const lines = proseLines(text, true);
-  lines.forEach(({ number, text: line }, index) => {
-    for (const match of line.matchAll(HTML_ID)) anchors.add(match[1].toLowerCase());
-    const atx = ATX.exec(line);
-    if (atx) { add(atx[1]); return; }
-    const previous = lines[index - 1];
-    if (SETEXT.test(line) && previous && previous.number === number - 1 && previous.text.trim() && !ATX.test(previous.text)) add(previous.text.trim());
-  });
+  const slugger = new GithubSlugger();
+  for (const node of nodesOf(parse(text))) {
+    if (node.type === 'heading') anchors.add(slugger.slug(toString(node)));
+    if (node.type === 'html') {
+      for (const match of node.value.replace(HTML_COMMENT, '').matchAll(HTML_ID)) anchors.add(match[1].toLowerCase());
+    }
+  }
   return anchors;
 }
 
-/** Each relative link target in a Markdown file, with its line number. */
+/** Each relative link target in a Markdown file, with its line number, in document order. */
 function linksOf(text) {
   const links = [];
-  for (const { number, text: line } of proseLines(text)) {
-    const definition = DEFINITION.exec(line);
-    const targets = definition ? [definition[1]] : [...line.matchAll(INLINE)].map(match => match[1]);
-    for (const raw of targets) {
-      const target = raw.replace(/^<|>$/g, '');
-      if (target && !SCHEME.test(target) && !target.startsWith('//')) links.push({ line: number, target });
-    }
+  for (const node of nodesOf(parse(text))) {
+    if (!LINK_TYPES.has(node.type)) continue;
+    const target = node.url;
+    if (target && !SCHEME.test(target) && !target.startsWith('//')) links.push({ line: node.position.start.line, target });
   }
   return links;
 }
@@ -167,13 +65,57 @@ function decode(part) {
   try { return decodeURIComponent(part); } catch { return part; }
 }
 
+/** The folders that hold a tracked file. */
+function foldersOf(tracked) {
+  const folders = new Set();
+  for (const file of tracked) for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) folders.add(dir);
+  return folders;
+}
+
+/** Whether a path is a tracked symbolic link in the working tree. */
+function trackedLink(root, tracked, relative) {
+  try { return tracked.has(relative) && lstatSync(path.join(root, relative)).isSymbolicLink(); } catch { return false; }
+}
+
+/**
+ * A function that maps a repository-relative path to the tracked file or folder it names, or null.
+ * A path through a symbolic link counts only when the link itself is tracked.
+ */
+function resolverFor(root, tracked) {
+  const folders = foldersOf(tracked);
+  const realRoot = realpathSync(root);
+  const resolve = (relative, depth = 0) => {
+    if (tracked.has(relative) || folders.has(relative) || relative === '') return relative;
+    const parts = relative.split('/');
+    for (let size = parts.length - 1; size > 0 && depth < SYMLINK_DEPTH; size -= 1) {
+      const link = parts.slice(0, size).join('/');
+      if (!trackedLink(root, tracked, link)) continue;
+      const real = path.relative(realRoot, realpathSync(path.join(root, link))).split(path.sep).join('/');
+      return resolve(path.posix.join(real, ...parts.slice(size)), depth + 1);
+    }
+    return null;
+  };
+  return (relative) => {
+    try { return resolve(relative); } catch { return null; }
+  };
+}
+
+/** The repository-relative path, query-free file part and lowercased anchor of a link target in `file`. */
+function splitTarget(file, target) {
+  const hash = target.indexOf('#');
+  const pathPart = decode((hash < 0 ? target : target.slice(0, hash)).replace(/\?.*$/, ''));
+  const anchor = hash < 0 ? '' : decode(target.slice(hash + 1)).toLowerCase();
+  const joined = pathPart.startsWith('/') ? pathPart.slice(1) : path.posix.join(path.posix.dirname(file), pathPart);
+  const relative = path.posix.normalize(pathPart ? joined : file).replace(/\/$/, '').replace(/^\.$/, '');
+  return { relative, anchor };
+}
+
 /**
  * Check every link in the given Markdown files. `files` are paths relative to `root`, and
  * `tracked` is the set of tracked file paths. Returns one `{ file, line, target, reason }` per dead link.
  */
 function checkLinks(root, files, tracked) {
-  const folders = new Set();
-  for (const file of tracked) for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) folders.add(dir);
+  const resolve = resolverFor(root, tracked);
   const texts = new Map();
   const read = (file) => {
     if (!texts.has(file)) texts.set(file, readFileSync(path.join(root, file), 'utf8'));
@@ -184,30 +126,19 @@ function checkLinks(root, files, tracked) {
     if (!anchorCache.has(file)) anchorCache.set(file, anchorsOf(read(file)));
     return anchorCache.get(file);
   };
-  // A path through a tracked symbolic link (`.claude/skills/<name>`) resolves to its tracked target.
-  const resolve = (relative) => {
-    if (tracked.has(relative) || folders.has(relative) || relative === '') return relative;
-    try {
-      const real = path.relative(realpathSync(root), realpathSync(path.join(root, relative))).split(path.sep).join('/');
-      return tracked.has(real) || folders.has(real) ? real : null;
-    } catch {
-      return null;
-    }
+  const reasonFor = (file, target) => {
+    const { relative, anchor } = splitTarget(file, target);
+    if (relative.startsWith('../')) return 'points outside the repository';
+    const resolved = resolve(relative);
+    if (resolved === null) return 'missing file';
+    const anchored = anchor && resolved.endsWith('.md') && tracked.has(resolved);
+    return anchored && !anchors(resolved).has(anchor) ? 'missing anchor' : null;
   };
   const dead = [];
   for (const file of files) {
     for (const { line, target } of linksOf(read(file))) {
-      const hash = target.indexOf('#');
-      const pathPart = decode((hash < 0 ? target : target.slice(0, hash)).replace(/\?.*$/, ''));
-      const anchor = hash < 0 ? '' : decode(target.slice(hash + 1)).toLowerCase();
-      const joined = pathPart.startsWith('/') ? pathPart.slice(1) : path.posix.join(path.posix.dirname(file), pathPart);
-      const relative = path.posix.normalize(pathPart ? joined : file).replace(/\/$/, '').replace(/^\.$/, '');
-      if (relative.startsWith('../')) { dead.push({ file, line, target, reason: 'points outside the repository' }); continue; }
-      const resolved = resolve(relative);
-      if (resolved === null) { dead.push({ file, line, target, reason: 'missing file' }); continue; }
-      if (anchor && resolved.endsWith('.md') && tracked.has(resolved) && !anchors(resolved).has(anchor)) {
-        dead.push({ file, line, target, reason: 'missing anchor' });
-      }
+      const reason = reasonFor(file, target);
+      if (reason) dead.push({ file, line, target, reason });
     }
   }
   return dead;
@@ -232,6 +163,6 @@ function main(root = process.cwd()) {
   return 0;
 }
 
-module.exports = { anchorsOf, checkLinks, linksOf, slug };
+module.exports = { anchorsOf, checkLinks, linksOf };
 
 if (require.main === module) process.exitCode = main();

@@ -4,14 +4,13 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } = require('node:fs');
-const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { anchorsOf, checkLinks, linksOf } = require('./check-markdown-links.cjs');
 
 const script = join(__dirname, 'check-markdown-links.cjs');
 
 function repository(t, files) {
-  const root = mkdtempSync(join(tmpdir(), 'markdown-links-'));
+  const root = mkdtempSync(join('/tmp', 'markdown-links-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(join(root, file, '..'), { recursive: true });
@@ -73,6 +72,17 @@ test('accepts folders, root paths, links through a tracked symbolic link and a l
   assert.deepEqual(checkLinks(root, ['a.md'], tracked).map(d => `${d.target} ${d.reason}`), ['../x.md points outside the repository']);
 });
 
+test('a path through an untracked symbolic link is missing, and through a tracked one passes', (t) => {
+  const root = repository(t, { 'skills/one/SKILL.md': '# One\n', 'a.md': '[alias](mirror/one/SKILL.md#one) [bad](mirror/one/SKILL.md#nope)\n' });
+  symlinkSync('skills', join(root, 'mirror'));
+  const files = ['skills/one/SKILL.md', 'a.md'];
+  assert.deepEqual(checkLinks(root, ['a.md'], new Set(files)).map(d => `${d.target} ${d.reason}`), [
+    'mirror/one/SKILL.md#one missing file',
+    'mirror/one/SKILL.md#nope missing file',
+  ]);
+  assert.deepEqual(checkLinks(root, ['a.md'], new Set([...files, 'mirror'])).map(d => `${d.target} ${d.reason}`), ['mirror/one/SKILL.md#nope missing anchor']);
+});
+
 test('reads inline links, images and definitions, and skips external links, code and comments', () => {
   const text = [
     '[a](a.md "title") ![img](<img dir/p.png>) [x](https://example.com/y) [m](mailto:me@example.com)',
@@ -103,6 +113,7 @@ test('reads inline links, images and definitions, and skips external links, code
     '> ```',
     '> [quoted](quoted2.md)',
     '[ends with quote](quote-end.md)',
+    '',
     '[ref]: ref.md#part',
     '[^1]: A footnote, [with a link](note.md).',
   ].join('\n');
@@ -112,8 +123,8 @@ test('reads inline links, images and definitions, and skips external links, code
     { line: 18, target: 'after-item.md' },
     { line: 25, target: 'item-end.md' },
     { line: 28, target: 'quote-end.md' },
-    { line: 29, target: 'ref.md#part' },
-    { line: 30, target: 'note.md' },
+    { line: 30, target: 'ref.md#part' },
+    { line: 31, target: 'note.md' },
   ]);
 });
 
@@ -137,4 +148,40 @@ test('anchors follow GitHub slugs, duplicate suffixes, setext headings and expli
     '```',
   ].join('\n'));
   assert.deepEqual([...anchors].sort(), ['custom-id', 'listed', 'quoted', 'remote-hosts-hsq-host', 'same', 'same-1', 'setext-title', '-features--more', 'plugins-configplugins', 'emphasis-and-snake_case-and-_metax', '\uFE0F-system', 'ℹ\uFE0F-about'].sort());
+});
+
+const targets = (text) => linksOf(text).map(link => `${link.line}:${link.target}`);
+
+test('code is not read: indented code, a code span over two lines, an escaped bracket, a line of inline fence marks', () => {
+  assert.deepEqual(targets('    [x](missing.md)\n'), []);
+  assert.deepEqual(targets('a `code\n[x](missing.md)` b\n'), []);
+  assert.deepEqual(targets('\\[x](missing.md)\n'), []);
+  assert.deepEqual(targets('```literal```\n[after](after.md)\n'), ['2:after.md']);
+});
+
+test('a fence indented two spaces hides its unindented content lines', () => {
+  assert.deepEqual(targets('  ```\n[x](hidden.md)\n  ```\n[y](shown.md)\n'), ['4:shown.md']);
+});
+
+test('links with a destination on the next line, a parenthesised title or the image form are read', () => {
+  assert.deepEqual(targets('[x](\nmissing.md)\n'), ['1:missing.md']);
+  assert.deepEqual(targets('text\n\n[ref]:\n  ref.md\n'), ['3:ref.md']);
+  assert.deepEqual(targets('[x](missing.md (Title))\n'), ['1:missing.md']);
+  assert.deepEqual(targets('![x](missing.png (Title))\n'), ['1:missing.png']);
+});
+
+test('duplicate headings take GitHub suffixes, including a collision with a literal suffix', () => {
+  assert.deepEqual([...anchorsOf('# Same\n\n# Same\n\n# Same-1\n')], ['same', 'same-1', 'same-1-1']);
+});
+
+test('heading text is slugged as rendered: entities, emoji, code and emphasis', () => {
+  assert.deepEqual([...anchorsOf('# Fish &amp; Chips\n')], ['fish--chips']);
+  assert.deepEqual([...anchorsOf('## ✨ Features\n')], ['-features']);
+  assert.deepEqual([...anchorsOf('## Plugins (`<config>/plugins/`)\n')], ['plugins-configplugins']);
+  assert.deepEqual([...anchorsOf('### `_meta.antigravity`\n')], ['_metaantigravity']);
+  assert.deepEqual([...anchorsOf('## _Emphasis_ and snake_case\n')], ['emphasis-and-snake_case']);
+});
+
+test('explicit ids and names count, and ids inside a comment do not', () => {
+  assert.deepEqual([...anchorsOf('<a id="One"></a>\n\n<!-- <a id="gone"></a> -->\n\ntext <a name="two"></a>\n')].sort(), ['one', 'two']);
 });

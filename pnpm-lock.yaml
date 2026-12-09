@@ -181,9 +181,24 @@ importers:
       esbuild:
         specifier: ^0.28.1
         version: 0.28.1
+      github-slugger:
+        specifier: ^2.0.0
+        version: 2.0.0
       jscpd:
         specifier: 5.4.2
         version: 5.4.2
+      mdast-util-from-markdown:
+        specifier: 2.0.3
+        version: 2.0.3(supports-color@7.2.0)
+      mdast-util-gfm:
+        specifier: 3.1.0
+        version: 3.1.0(supports-color@7.2.0)
+      mdast-util-to-string:
+        specifier: 4.0.0
+        version: 4.0.0
+      micromark-extension-gfm:
+        specifier: 3.0.0
+        version: 3.0.0
       oxlint:
         specifier: 1.90.0
         version: 1.90.0
@@ -3117,6 +3132,9 @@ packages:
   get-stream@9.0.1:
     resolution: {integrity: sha512-kVCxPF3vQM/N0B1PmoqVUqgHP+EeVjmZSQn+1oCRPxd2P21P2F19lIgbR3HBosbB1PUhOAoctJnfEn2GbN2eZA==}
     engines: {node: '>=18'}
+
+  github-slugger@2.0.0:
+    resolution: {integrity: sha512-IaOQ9puYtjrkq7Y0Ygl9KDZnrf/aiUJYUpVf89y8kyaxbRG7Y1SrX/jaumrv81vc61+kiMempujsM3Yw7w5qcw==}
 
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
@@ -7087,6 +7105,8 @@ snapshots:
     dependencies:
       '@sec-ant/readable-stream': 0.4.1
       is-stream: 4.0.1
+
+  github-slugger@2.0.0: {}
 
   gopd@1.2.0: {}
 
