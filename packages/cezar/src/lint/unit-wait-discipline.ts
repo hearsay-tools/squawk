@@ -352,7 +352,7 @@ export const unitWaitDiscipline: AstRule = {
     const { added } = compareToBaseline(tally(sites), readBaseline(baselinePath))
     for (const entry of added) {
       for (const site of sites.filter(each => each.rule === entry.rule && each.site === entry.site)) {
-        report(program, `[${site.rule}] ${site.site}. New wait-discipline sites. Give each a product signal, a bound of at least ${FLOOR_MS} ms, or a "// bound: <reason>" comment, rather than adding it to ${baselinePath}. A fixed short bound turns a loaded host into a flake`, { line: site.line, column: 0 })
+        report(program, `[${site.rule}] ${site.site}. New wait-discipline sites. Give each a product signal, a bound of at least ${FLOOR_MS} ms, or a "// bound: <reason>" comment, rather than adding it to ${baselinePath}. A fixed short bound turns a loaded host into a flake (hearsay-tools/cezarion#1203)`, { line: site.line, column: 0 })
       }
     }
   }),

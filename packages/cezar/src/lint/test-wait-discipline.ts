@@ -409,8 +409,8 @@ export const scannedServerFile = (file: string): boolean => file.startsWith('pac
   && !['test-wait-discipline.test.ts', 'test-wait-discipline.testkit.ts'].includes(file.slice('packages/cezar/src/'.length));
 
 export const waitRemedy = (rule: Rule): string => rule === 'poll-deadline'
-  ? 'A poll loop needs a deadline above 10 s, read from the clock in the loop or its function (or attempts x interval with literals). Add one, or state why the loop ends as a `// bound: <reason>` comment on its first line. A fixed short bound turns a loaded host into a flake'
-  : "Wait on the product's own signal, or state the bound's reason at the site as a `// bound: <reason>` comment. A fixed short bound turns a loaded host into a flake";
+  ? 'A poll loop needs a deadline above 10 s, read from the clock in the loop or its function (or attempts x interval with literals). Add one, or state why the loop ends as a `// bound: <reason>` comment on its first line. A fixed short bound turns a loaded host into a flake (hearsay-tools/cezarion#1144)'
+  : "Wait on the product's own signal, or state the bound's reason at the site as a `// bound: <reason>` comment. A fixed short bound turns a loaded host into a flake (hearsay-tools/cezarion#1144)";
 
 export const testWaitDiscipline: AstRule = {
   name: 'test-wait-discipline',
