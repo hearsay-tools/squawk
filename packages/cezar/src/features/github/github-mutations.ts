@@ -224,33 +224,22 @@ const ENQUEUE_PR_MUTATION = `mutation($pullRequestId:ID!,$expectedHeadOid:GitObj
 const ENABLE_AUTO_MERGE_MUTATION = `mutation($pullRequestId:ID!,$expectedHeadOid:GitObjectID!){enablePullRequestAutoMerge(input:{pullRequestId:$pullRequestId,expectedHeadOid:$expectedHeadOid}){pullRequest{id number url isInMergeQueue autoMergeRequest{enabledAt}}}}`;
 const ENABLE_AUTO_MERGE_WITH_METHOD_MUTATION = `mutation($pullRequestId:ID!,$expectedHeadOid:GitObjectID!,$mergeMethod:PullRequestMergeMethod!){enablePullRequestAutoMerge(input:{pullRequestId:$pullRequestId,expectedHeadOid:$expectedHeadOid,mergeMethod:$mergeMethod}){pullRequest{id number url isInMergeQueue autoMergeRequest{enabledAt}}}}`;
 
-const graphqlErrorsSchema = z.object({
-  errors: z.array(z.object({ message: z.string() }).passthrough()).optional(),
-}).passthrough();
-const prNodeIdResponseSchema = z.object({
-  data: z.object({ repository: z.object({ pullRequest: z.object({ id: z.string().min(1) }).nullable() }).nullable() }).optional(),
-  errors: z.array(z.object({ message: z.string() }).passthrough()).optional(),
-});
-const enqueueResponseSchema = z.object({
-  data: z.object({
-    enqueuePullRequest: z.object({
-      mergeQueueEntry: z.object({ id: z.string().min(1) }).passthrough().nullable(),
-    }).nullable(),
-  }).optional(),
-  errors: z.array(z.object({ message: z.string() }).passthrough()).optional(),
-});
-const enableAutoMergeResponseSchema = z.object({
-  data: z.object({
+const graphqlErrorList = z.array(z.object({ message: z.string() }).passthrough()).optional();
+const graphqlErrorsSchema = z.object({ errors: graphqlErrorList }).passthrough();
+const graphqlEnvelope = <T extends z.ZodTypeAny>(data: T) => z.object({ data: data.optional(), errors: graphqlErrorList });
+const prNodeIdResponseSchema = graphqlEnvelope(
+  z.object({ repository: z.object({ pullRequest: z.object({ id: z.string().min(1) }).nullable() }).nullable() }),
+);
+const enqueueResponseSchema = graphqlEnvelope(
+  z.object({ enqueuePullRequest: z.object({ mergeQueueEntry: z.object({ id: z.string().min(1) }).passthrough().nullable() }).nullable() }),
+);
+const enableAutoMergeResponseSchema = graphqlEnvelope(
+  z.object({
     enablePullRequestAutoMerge: z.object({
-      pullRequest: z.object({
-        id: z.string().min(1),
-        isInMergeQueue: z.boolean().optional(),
-        autoMergeRequest: z.unknown().nullish(),
-      }).passthrough().nullable(),
+      pullRequest: z.object({ id: z.string().min(1), isInMergeQueue: z.boolean().optional(), autoMergeRequest: z.unknown().nullish() }).passthrough().nullable(),
     }).nullable(),
-  }).optional(),
-  errors: z.array(z.object({ message: z.string() }).passthrough()).optional(),
-});
+  }),
+);
 
 type QueueMutationFailure = {
   status: 403 | 404 | 409 | 429 | 502;

@@ -6,35 +6,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GithubRequestGate } from '../../../core/github-request-gate.ts';
 import { GithubCiClient } from './github.ts';
 
-const pr = {
-  prUrl: 'https://github.com/org/repo/pull/12',
-  repository: 'org/repo',
-  prNumber: 12,
-  headSha: 'a'.repeat(40),
-};
-
+const pr = { prUrl: 'https://github.com/org/repo/pull/12', repository: 'org/repo', prNumber: 12, headSha: 'a'.repeat(40) };
 const cleanup: Array<() => void> = [];
 afterEach(() => {
   for (const fn of cleanup.splice(0)) fn();
   vi.restoreAllMocks();
 });
 
+const wrapPr = (pullRequest: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+  stdout: { data: { repository: { pullRequest } }, ...extra },
+});
+const wrapNodes = (nodes: unknown[]) => ({ stdout: { data: { nodes } } });
+
 function makeLifecycleSnapshot(patch: Record<string, unknown> = {}) {
   return {
-    url: pr.prUrl,
-    number: 12,
-    headRefOid: pr.headSha,
-    baseRefName: 'main',
-    isDraft: false,
-    state: 'OPEN',
-    mergeable: 'MERGEABLE',
-    mergeStateStatus: 'CLEAN',
-    mergedAt: null,
-    mergeCommit: null,
-    reviewDecision: 'APPROVED',
-    isInMergeQueue: false,
-    autoMergeRequest: null,
-    timelineItems: { nodes: [] },
+    url: pr.prUrl, number: 12, headRefOid: pr.headSha, baseRefName: 'main', isDraft: false,
+    state: 'OPEN', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', mergedAt: null, mergeCommit: null,
+    reviewDecision: 'APPROVED', isInMergeQueue: false, autoMergeRequest: null, timelineItems: { nodes: [] },
     ...patch,
   };
 }
@@ -43,24 +31,11 @@ function makeLevel1Snapshot(patch: Record<string, unknown> = {}) {
   return {
     ...makeLifecycleSnapshot(),
     reviewThreads: {
-      totalCount: 1,
-      pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: [
-        {
-          id: 'PRRT_1',
-          isResolved: false,
-          isOutdated: false,
-          comments: { totalCount: 1, nodes: [{ id: 'PRRC_1' }] },
-        },
-      ],
+      totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: [{ id: 'PRRT_1', isResolved: false, isOutdated: false, comments: { totalCount: 1, nodes: [{ id: 'PRRC_1' }] } }],
     },
-    reviews: {
-      nodes: [{ id: 'PRR_1', state: 'COMMENTED', submittedAt: '2026-11-04T06:00:00Z' }],
-    },
-    comments: {
-      totalCount: 1,
-      nodes: [{ id: 'IC_1' }],
-    },
+    reviews: { nodes: [{ id: 'PRR_1', state: 'COMMENTED', submittedAt: '2026-11-04T06:00:00Z' }] },
+    comments: { totalCount: 1, nodes: [{ id: 'IC_1' }] },
     ...patch,
   };
 }
@@ -93,11 +68,8 @@ function queuedClient(
     ...(options.env ? { env: options.env } : {}),
   });
   const calls = (): string[][] => {
-    try {
-      return readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as string[]);
-    } catch {
-      return [];
-    }
+    try { return readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as string[]); }
+    catch { return []; }
   };
   return { client, calls };
 }
@@ -106,39 +78,18 @@ describe('GithubCiClient.readLifecycle', () => {
   it('reads lifecycle, draft, base branch, reviewDecision, and queue/auto-merge state in one GraphQL call through GithubRequestGate', async () => {
     const gate = new GithubRequestGate();
     const runSpy = vi.spyOn(gate, 'run');
-    const { client, calls } = queuedClient([
-      {
-        stdout: {
-          data: {
-            repository: {
-              pullRequest: makeLifecycleSnapshot({
-                isDraft: true,
-                baseRefName: 'release/v2',
-                reviewDecision: 'CHANGES_REQUESTED',
-                isInMergeQueue: false,
-                autoMergeRequest: { enabledAt: '2026-11-04T07:00:00Z' },
-                timelineItems: {
-                  nodes: [{ __typename: 'RemovedFromMergeQueueEvent', createdAt: '2026-11-04T06:33:39Z', reason: 'failed_checks' }],
-                },
-              }),
-            },
-          },
-        },
-      },
-    ], { gate });
+    const { client, calls } = queuedClient([wrapPr(makeLifecycleSnapshot({
+      isDraft: true, baseRefName: 'release/v2', reviewDecision: 'CHANGES_REQUESTED',
+      isInMergeQueue: false, autoMergeRequest: { enabledAt: '2026-11-04T07:00:00Z' },
+      timelineItems: { nodes: [{ __typename: 'RemovedFromMergeQueueEvent', createdAt: '2026-11-04T06:33:39Z', reason: 'failed_checks' }] },
+    }))], { gate });
 
     const result = await client.readLifecycle(pr, new AbortController().signal);
     expect(result).toEqual({
-      headSha: pr.headSha,
-      mergeable: 'MERGEABLE',
-      mergeStateStatus: 'CLEAN',
-      state: 'OPEN',
-      isDraft: true,
-      baseRefName: 'release/v2',
-      reviewDecision: 'CHANGES_REQUESTED',
+      headSha: pr.headSha, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', state: 'OPEN',
+      isDraft: true, baseRefName: 'release/v2', reviewDecision: 'CHANGES_REQUESTED',
       mergeRequest: {
-        isInMergeQueue: false,
-        autoMergeEnabled: true,
+        isInMergeQueue: false, autoMergeEnabled: true,
         event: { kind: 'queue_removal', createdAt: '2026-11-04T06:33:39Z', reason: 'failed_checks' },
       },
     });
@@ -148,8 +99,8 @@ describe('GithubCiClient.readLifecycle', () => {
 
   it('rejects partial GraphQL errors, foreign PR identity, and non-github hosts', async () => {
     const { client } = queuedClient([
-      { stdout: { data: { repository: { pullRequest: makeLifecycleSnapshot() } }, errors: [{ message: 'partial' }] } },
-      { stdout: { data: { repository: { pullRequest: makeLifecycleSnapshot({ url: 'https://github.com/other/repo/pull/12' }) } } } },
+      wrapPr(makeLifecycleSnapshot(), { errors: [{ message: 'partial' }] }),
+      wrapPr(makeLifecycleSnapshot({ url: 'https://github.com/other/repo/pull/12' })),
     ]);
     await expect(client.readLifecycle(pr, new AbortController().signal)).rejects.toMatchObject({ code: 'malformed_data' });
     await expect(client.readLifecycle(pr, new AbortController().signal)).rejects.toMatchObject({ code: 'malformed_data' });
@@ -160,10 +111,7 @@ describe('GithubCiClient.readLifecycle', () => {
   it('supports dry-run without network requests', async () => {
     const client = new GithubCiClient({ env: { ...process.env, CEZ_DRY_RUN: '1' } });
     expect(await client.readLifecycle(pr, new AbortController().signal)).toMatchObject({
-      state: 'MERGED',
-      isDraft: false,
-      baseRefName: 'main',
-      reviewDecision: 'NONE',
+      state: 'MERGED', isDraft: false, baseRefName: 'main', reviewDecision: 'NONE',
     });
   });
 });
@@ -171,33 +119,19 @@ describe('GithubCiClient.readLifecycle', () => {
 describe('GithubCiClient.readFeedback (two-level GraphQL poll)', () => {
   it('runs Level 1 + Level 2 on first read, fetches only IDs/authors (never bodies), and skips Level 2 when fingerprint is unchanged', async () => {
     const { client, calls } = queuedClient([
-      // Read 1 Level 1
-      { stdout: { data: { repository: { pullRequest: makeLevel1Snapshot() } } } },
-      // Read 1 Level 2
-      {
-        stdout: {
-          data: {
-            nodes: [
-              { __typename: 'PullRequestReview', id: 'PRR_1', state: 'COMMENTED', submittedAt: '2026-11-04T06:00:00Z', author: { login: 'alice' } },
-              { __typename: 'PullRequestReviewThread', id: 'PRRT_1', isResolved: false, isOutdated: false, comments: { totalCount: 1, nodes: [{ id: 'PRRC_1', author: { login: 'bob' } }] } },
-              { __typename: 'IssueComment', id: 'IC_1', author: null },
-            ],
-          },
-        },
-      },
-      // Read 2 Level 1 (identical fingerprint -> Level 2 must NOT run!)
-      { stdout: { data: { repository: { pullRequest: makeLevel1Snapshot() } } } },
+      wrapPr(makeLevel1Snapshot()),
+      wrapNodes([
+        { __typename: 'PullRequestReview', id: 'PRR_1', state: 'COMMENTED', submittedAt: '2026-11-04T06:00:00Z', author: { login: 'alice' } },
+        { __typename: 'PullRequestReviewThread', id: 'PRRT_1', isResolved: false, isOutdated: false, comments: { totalCount: 1, nodes: [{ id: 'PRRC_1', author: { login: 'bob' } }] } },
+        { __typename: 'IssueComment', id: 'IC_1', author: null },
+      ]),
+      wrapPr(makeLevel1Snapshot()),
     ]);
 
     const first = await client.readFeedback(pr, new AbortController().signal);
     expect(first.changed).toBe(true);
     expect(first.fingerprint).toMatchObject({
-      reviewDecision: 'APPROVED',
-      reviewThreadsTotal: 1,
-      unresolvedThreads: 1,
-      outdatedThreads: 0,
-      commentsTotal: 1,
-      commentIds: ['IC_1'],
+      reviewDecision: 'APPROVED', reviewThreadsTotal: 1, unresolvedThreads: 1, outdatedThreads: 0, commentsTotal: 1, commentIds: ['IC_1'],
     });
     expect(first.delta).toEqual({
       reviews: [{ id: 'PRR_1', author: 'alice', state: 'COMMENTED', submittedAt: '2026-11-04T06:00:00Z' }],
@@ -205,7 +139,6 @@ describe('GithubCiClient.readFeedback (two-level GraphQL poll)', () => {
       comments: [{ id: 'IC_1', author: '?' }],
     });
 
-    // Verify neither Level 1 nor Level 2 ever requests comment/review body fields.
     const recorded = calls();
     expect(recorded).toHaveLength(2);
     for (const argv of recorded) {
@@ -223,61 +156,29 @@ describe('GithubCiClient.readFeedback (two-level GraphQL poll)', () => {
   });
 
   it('catches delete-plus-add replacement on conversation comments and thread comments even when totalCount is unchanged', async () => {
-    const initial = makeLevel1Snapshot();
-    const replacedConversationComment = makeLevel1Snapshot({
-      comments: { totalCount: 1, nodes: [{ id: 'IC_2' }] },
-    });
-    const replacedThreadComment = makeLevel1Snapshot({
+    const replacedConv = makeLevel1Snapshot({ comments: { totalCount: 1, nodes: [{ id: 'IC_2' }] } });
+    const replacedThread = makeLevel1Snapshot({
       comments: { totalCount: 1, nodes: [{ id: 'IC_2' }] },
       reviewThreads: {
-        totalCount: 1,
-        pageInfo: { hasNextPage: false, endCursor: null },
-        nodes: [
-          {
-            id: 'PRRT_1',
-            isResolved: false,
-            isOutdated: false,
-            comments: { totalCount: 1, nodes: [{ id: 'PRRC_2' }] },
-          },
-        ],
+        totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null },
+        nodes: [{ id: 'PRRT_1', isResolved: false, isOutdated: false, comments: { totalCount: 1, nodes: [{ id: 'PRRC_2' }] } }],
       },
     });
 
     const { client, calls } = queuedClient([
-      // Baseline read (Level 1 + Level 2)
-      { stdout: { data: { repository: { pullRequest: initial } } } },
-      { stdout: { data: { nodes: [] } } },
-      // Delete IC_1 + add IC_2 (totalCount still 1) -> Level 2 requests ONLY IC_2
-      { stdout: { data: { repository: { pullRequest: replacedConversationComment } } } },
-      { stdout: { data: { nodes: [{ __typename: 'IssueComment', id: 'IC_2', author: { login: 'carol' } }] } } },
-      // Delete PRRC_1 + add PRRC_2 in thread PRRT_1 (totalCount still 1) -> Level 2 requests ONLY PRRT_1
-      { stdout: { data: { repository: { pullRequest: replacedThreadComment } } } },
-      {
-        stdout: {
-          data: {
-            nodes: [
-              {
-                __typename: 'PullRequestReviewThread',
-                id: 'PRRT_1',
-                isResolved: false,
-                isOutdated: false,
-                comments: { totalCount: 1, nodes: [{ id: 'PRRC_2', author: { login: '\u001b[31mdave\u001b[0m' } }] },
-              },
-            ],
-          },
-        },
-      },
+      wrapPr(makeLevel1Snapshot()),
+      wrapNodes([]),
+      wrapPr(replacedConv),
+      wrapNodes([{ __typename: 'IssueComment', id: 'IC_2', author: { login: 'carol' } }]),
+      wrapPr(replacedThread),
+      wrapNodes([{ __typename: 'PullRequestReviewThread', id: 'PRRT_1', isResolved: false, isOutdated: false, comments: { totalCount: 1, nodes: [{ id: 'PRRC_2', author: { login: '\u001b[31mdave\u001b[0m' } }] } }]),
     ]);
 
     const r1 = await client.readFeedback(pr, new AbortController().signal);
     const r2 = await client.readFeedback(pr, new AbortController().signal, { previous: r1.fingerprint });
     expect(r2.changed).toBe(true);
     expect(r2.fingerprint.digest).not.toBe(r1.fingerprint.digest);
-    expect(r2.delta).toEqual({
-      reviews: [],
-      reviewThreads: [],
-      comments: [{ id: 'IC_2', author: 'carol' }],
-    });
+    expect(r2.delta).toEqual({ reviews: [], reviewThreads: [], comments: [{ id: 'IC_2', author: 'carol' }] });
 
     const r3 = await client.readFeedback(pr, new AbortController().signal, { previous: r2.fingerprint });
     expect(r3.changed).toBe(true);
@@ -297,64 +198,27 @@ describe('GithubCiClient.readFeedback (two-level GraphQL poll)', () => {
 
   it('paginates only reviewThreads when totalCount > 100 and rejects incomplete thread cursors', async () => {
     const firstPageNodes = Array.from({ length: 100 }, (_, i) => ({
-      id: `PRRT_${i + 1}`,
-      isResolved: i < 98,
-      isOutdated: i === 99,
-      comments: { totalCount: 1, nodes: [{ id: `PRRC_${i + 1}` }] },
+      id: `PRRT_${i + 1}`, isResolved: i < 98, isOutdated: i === 99, comments: { totalCount: 1, nodes: [{ id: `PRRC_${i + 1}` }] },
     }));
     const secondPageNodes = [
       { id: 'PRRT_101', isResolved: false, isOutdated: true, comments: { totalCount: 2, nodes: [{ id: 'PRRC_101' }] } },
     ];
 
     const { client, calls } = queuedClient([
-      {
-        stdout: {
-          data: {
-            repository: {
-              pullRequest: makeLevel1Snapshot({
-                reviewThreads: {
-                  totalCount: 101,
-                  pageInfo: { hasNextPage: true, endCursor: 'cursor-1' },
-                  nodes: firstPageNodes,
-                },
-                reviews: { nodes: [] },
-                comments: { totalCount: 0, nodes: [] },
-              }),
-            },
-          },
-        },
-      },
-      {
-        stdout: {
-          data: {
-            repository: {
-              pullRequest: {
-                reviewThreads: {
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: secondPageNodes,
-                },
-              },
-            },
-          },
-        },
-      },
-      // Level 2 chunks: 101 IDs -> chunk 1 (100 IDs) + chunk 2 (1 ID)
-      { stdout: { data: { nodes: [null] } } },
-      {
-        stdout: {
-          data: {
-            nodes: [
-              { __typename: 'PullRequestReviewThread', id: 'PRRT_101', isResolved: false, isOutdated: true, comments: { totalCount: 2, nodes: [{ id: 'PRRC_101', author: { login: 'erin' } }] } },
-            ],
-          },
-        },
-      },
+      wrapPr(makeLevel1Snapshot({
+        reviewThreads: { totalCount: 101, pageInfo: { hasNextPage: true, endCursor: 'cursor-1' }, nodes: firstPageNodes },
+        reviews: { nodes: [] },
+        comments: { totalCount: 0, nodes: [] },
+      })),
+      wrapPr({ reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: secondPageNodes } }),
+      wrapNodes([null]),
+      wrapNodes([{ __typename: 'PullRequestReviewThread', id: 'PRRT_101', isResolved: false, isOutdated: true, comments: { totalCount: 2, nodes: [{ id: 'PRRC_101', author: { login: 'erin' } }] } }]),
     ]);
 
     const result = await client.readFeedback(pr, new AbortController().signal);
     expect(result.fingerprint.reviewThreads).toHaveLength(101);
-    expect(result.fingerprint.unresolvedThreads).toBe(3); // 99, 100, 101
-    expect(result.fingerprint.outdatedThreads).toBe(2); // 100, 101
+    expect(result.fingerprint.unresolvedThreads).toBe(3);
+    expect(result.fingerprint.outdatedThreads).toBe(2);
     expect(result.delta?.reviewThreads).toEqual([
       { id: 'PRRT_101', isResolved: false, isOutdated: true, commentCount: 2, latestCommentId: 'PRRC_101', latestCommentAuthor: 'erin' },
     ]);
@@ -366,30 +230,17 @@ describe('GithubCiClient.readFeedback (two-level GraphQL poll)', () => {
     expect(page2Query).not.toContain('reviews(');
     expect(page2Query).not.toContain('comments(last: 50)');
 
-    // Null/repeated endCursor with hasNextPage: true fails closed with malformed_data
-    const bad = queuedClient([
-      {
-        stdout: {
-          data: {
-            repository: {
-              pullRequest: makeLevel1Snapshot({
-                reviewThreads: { totalCount: 105, pageInfo: { hasNextPage: true, endCursor: null }, nodes: firstPageNodes },
-              }),
-            },
-          },
-        },
-      },
-    ]);
+    const bad = queuedClient([wrapPr(makeLevel1Snapshot({
+      reviewThreads: { totalCount: 105, pageInfo: { hasNextPage: true, endCursor: null }, nodes: firstPageNodes },
+    }))]);
     await expect(bad.client.readFeedback(pr, new AbortController().signal)).rejects.toMatchObject({ code: 'malformed_data' });
   });
 
   it('skips Level 2 when fingerprint changes only due to reviewDecision or deletions with zero new/changed items', async () => {
-    const initial = makeLevel1Snapshot({ reviews: { nodes: [] }, reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] }, comments: { totalCount: 0, nodes: [] }, reviewDecision: 'REVIEW_REQUIRED' });
-    const approved = makeLevel1Snapshot({ reviews: { nodes: [] }, reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] }, comments: { totalCount: 0, nodes: [] }, reviewDecision: 'APPROVED' });
-
+    const empty = { reviews: { nodes: [] }, reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] }, comments: { totalCount: 0, nodes: [] } };
     const { client, calls } = queuedClient([
-      { stdout: { data: { repository: { pullRequest: initial } } } },
-      { stdout: { data: { repository: { pullRequest: approved } } } },
+      wrapPr(makeLevel1Snapshot({ ...empty, reviewDecision: 'REVIEW_REQUIRED' })),
+      wrapPr(makeLevel1Snapshot({ ...empty, reviewDecision: 'APPROVED' })),
     ]);
 
     const r1 = await client.readFeedback(pr, new AbortController().signal);

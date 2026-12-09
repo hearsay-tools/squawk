@@ -2,15 +2,8 @@ import type { GithubData, GithubItemResponse, GithubCommentCountsData } from '@o
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
 import type { GithubChecksData, GithubRefStatusData, ReferenceStatus, RepoHandleDiscovery } from './github.ts';
 import type {
-  ForgeEnableAutoMergeInput,
-  ForgeEnableAutoMergeResult,
-  ForgeEnqueueInput,
-  ForgeEnqueueResult,
   ForgeListOptions,
-  ForgeMergeInput,
-  ForgeMergeResult,
-  ForgePrDiffResult,
-  ForgePrMergeStateResult,
+  ForgeProjectClientOptional,
 } from '../../core/forge-registry.ts';
 
 /**
@@ -154,7 +147,12 @@ export interface ForgePrCheck {
 
 export type ForgeRefKind = 'repo' | 'issue' | 'pr' | 'branch' | 'commit';
 
-export interface ForgeDriver {
+type DriverMutationMembers = Pick<
+  ForgeProjectClientOptional,
+  'prMergeState' | 'readyPR' | 'mergePR' | 'enqueuePR' | 'enableAutoMerge' | 'prDiff'
+>;
+
+export interface ForgeDriver extends DriverMutationMembers {
   discoverRepository(signal?: AbortSignal): Promise<RepoHandleDiscovery>;
   resolveRepository(signal?: AbortSignal): Promise<{ owner: string; name: string } | null>;
   mergedPullRequests(identities: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]>;
@@ -189,13 +187,6 @@ export interface ForgeDriver {
   viewItem?(kind: 'issue' | 'pr', number: number): Promise<ForgeItem | null>;
   /** The branch's open/merged PR, or null when none (or the forge is down). */
   prStatus(branch: string): Promise<ForgePrStatus | null>;
-  prMergeState?(number: number, opts?: { refresh?: boolean }): Promise<ForgePrMergeStateResult>;
-  readyPR?(number: number, input: { expectedHeadSha: string; expectedHeadRef: string; canProceed?: () => boolean }): Promise<ForgePrMergeStateResult>;
-  mergePR?(number: number, input: ForgeMergeInput): Promise<ForgeMergeResult>;
-  enqueuePR?(number: number, input: ForgeEnqueueInput): Promise<ForgeEnqueueResult>;
-  enableAutoMerge?(number: number, input: ForgeEnableAutoMergeInput): Promise<ForgeEnableAutoMergeResult>;
-  /** Bounded, read-only file changes for a pull request. */
-  prDiff?(number: number, opts?: { refresh?: boolean }): Promise<ForgePrDiffResult>;
   /** Web URL for a ref on the forge, or null when the remote isn't parseable. */
   viewUrl(kind: ForgeRefKind, ref: string | number): string | null;
 }

@@ -12,7 +12,7 @@ import type {
   ForgeReviewFingerprint,
   ForgeReviewThreadFingerprint,
 } from '../../../core/forge-pr-wait.ts';
-import { mergeRequestObservation } from './merge-progress.ts';
+import { MERGE_PROGRESS_TIMELINE_FRAGMENT, mergeProgressSchema, mergeRequestObservation } from './merge-progress.ts';
 
 const MAX_THREAD_PAGES = 10;
 const DELTA_NODE_CHUNK = 100;
@@ -25,34 +25,22 @@ function sanitizeText(value: string, max: number): string {
     .slice(0, max);
 }
 
-const cleanReason = z.string().transform(value => sanitizeText(value, 256));
-const createdAt = z.iso.datetime({ offset: true });
-const timelineEventSchema = z.discriminatedUnion('__typename', [
-  z.object({ __typename: z.literal('RemovedFromMergeQueueEvent'), createdAt, reason: cleanReason.nullable() }),
-  z.object({ __typename: z.literal('AutoMergeDisabledEvent'), createdAt, reason: cleanReason.nullable(), reasonCode: cleanReason.nullable() }),
-  z.object({ __typename: z.enum(['AddedToMergeQueueEvent', 'AutoMergeEnabledEvent']), createdAt }),
-]);
-
 const reviewDecisionSchema = z.string().nullish().transform((value): ForgeReviewDecision => {
   if (value === 'APPROVED' || value === 'CHANGES_REQUESTED' || value === 'REVIEW_REQUIRED') return value;
   return 'NONE';
 });
 
-const lifecyclePrSchema = z.object({
+const lifecyclePrSchema = mergeProgressSchema.extend({
   url: z.string(),
   number: z.number().int().positive(),
   headRefOid: z.string().regex(/^[0-9a-f]{40}$/i),
   baseRefName: z.string().min(1).transform(value => sanitizeText(value, 256)),
   isDraft: z.boolean(),
-  state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
   mergeable: z.string().nullish().transform(value => value === 'MERGEABLE' || value === 'CONFLICTING' ? value : 'UNKNOWN' as const),
   mergeStateStatus: z.string().nullish().transform(value => sanitizeText(value ?? 'UNKNOWN', 64)),
   mergedAt: z.iso.datetime({ offset: true }).nullish(),
   mergeCommit: z.object({ oid: z.string().regex(/^[0-9a-f]{40}$/i) }).nullish(),
   reviewDecision: reviewDecisionSchema,
-  isInMergeQueue: z.boolean(),
-  autoMergeRequest: z.object({ enabledAt: createdAt.nullable() }).nullable(),
-  timelineItems: z.object({ nodes: z.array(timelineEventSchema).max(1) }),
 });
 
 export const lifecycleResponseSchema = z.object({
@@ -60,15 +48,19 @@ export const lifecycleResponseSchema = z.object({
   data: z.object({ repository: z.object({ pullRequest: lifecyclePrSchema }) }),
 });
 
-const level1ThreadNodeSchema = z.object({
-  id: z.string().min(1),
-  isResolved: z.boolean(),
-  isOutdated: z.boolean(),
-  comments: z.object({
-    totalCount: z.number().int().nonnegative(),
-    nodes: z.array(z.object({ id: z.string().min(1) })),
-  }),
-});
+function threadShape<T extends z.ZodTypeAny>(commentNode: T) {
+  return z.object({
+    id: z.string().min(1),
+    isResolved: z.boolean(),
+    isOutdated: z.boolean(),
+    comments: z.object({
+      totalCount: z.number().int().nonnegative(),
+      nodes: z.array(commentNode),
+    }),
+  });
+}
+
+const level1ThreadNodeSchema = threadShape(z.object({ id: z.string().min(1) }));
 
 const level1ThreadsConnectionSchema = z.object({
   totalCount: z.number().int().nonnegative(),
@@ -121,15 +113,8 @@ const deltaNodeSchema = z.union([
     submittedAt: z.iso.datetime({ offset: true }).nullish(),
     author: deltaAuthorSchema,
   }),
-  z.object({
+  threadShape(z.object({ id: z.string().min(1), author: deltaAuthorSchema })).extend({
     __typename: z.literal('PullRequestReviewThread'),
-    id: z.string().min(1),
-    isResolved: z.boolean(),
-    isOutdated: z.boolean(),
-    comments: z.object({
-      totalCount: z.number().int().nonnegative(),
-      nodes: z.array(z.object({ id: z.string().min(1), author: deltaAuthorSchema })),
-    }),
   }),
   z.object({
     __typename: z.literal('IssueComment'),
@@ -153,17 +138,7 @@ const LIFECYCLE_FIELDS = `
   url number headRefOid baseRefName isDraft state mergeable mergeStateStatus mergedAt
   mergeCommit { oid }
   reviewDecision
-  isInMergeQueue
-  autoMergeRequest { enabledAt }
-  timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT, AUTO_MERGE_ENABLED_EVENT, AUTO_MERGE_DISABLED_EVENT]) {
-    nodes {
-      __typename
-      ... on AddedToMergeQueueEvent { createdAt }
-      ... on RemovedFromMergeQueueEvent { createdAt reason }
-      ... on AutoMergeEnabledEvent { createdAt }
-      ... on AutoMergeDisabledEvent { createdAt reason reasonCode }
-    }
-  }
+  ${MERGE_PROGRESS_TIMELINE_FRAGMENT}
 `;
 
 export function lifecycleQueryArgs(pr: CiPrIdentity): string[] {
