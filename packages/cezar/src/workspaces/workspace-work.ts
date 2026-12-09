@@ -16,8 +16,25 @@ export type RepoGit = RefGit;
 /** The branch state the work checks read: its tip and its reflog. */
 export interface BranchState { sha: string; log: { content: Buffer } }
 
+function reflogLines(branch: BranchState): string[] {
+  return branch.log.content.toString('utf8').split('\n').filter(Boolean);
+}
+
 function reflogTips(branch: BranchState): string[] {
-  return branch.log.content.toString('utf8').split('\n').filter(Boolean).map(entry => entry.split(' ')[1] ?? '').filter(Boolean);
+  return reflogLines(branch).map(entry => entry.split(' ')[1] ?? '').filter(Boolean);
+}
+
+/** A reflog message Git writes when an amend or a rebase replaces the branch tip:
+ * `commit (amend): …`, `rebase (finish): …`, `rebase -i (finish): …`, `pull --rebase (finish): …`. */
+const REWRITE = /^(?:commit \(amend\)|(?:[\w-]+ )*(?:--)?rebase(?: -i)? \(finish\)):/;
+
+/** The tips an amend or a rebase replaced, newest first: the old side of those transitions. */
+function rewrittenTips(branch: BranchState): string[] {
+  return reflogLines(branch).flatMap(entry => {
+    const [head, message = ''] = entry.split('\t');
+    const old = head?.split(' ')[0] ?? '';
+    return REWRITE.test(message) && /^[0-9a-f]{40,64}$/.test(old) && !/^0+$/.test(old) ? [old] : [];
+  }).reverse();
 }
 
 /** Which proofs a check runs. `content`: an explicit destroy also counts a commit as landed when a
@@ -28,8 +45,8 @@ export interface LandingProof { content: boolean }
 /** Proves the branch tip and each reflog entry that is not the baseline, newest first: a ref other
  * than this branch contains it, or, with `proof.content`, holds its changes since the baseline (the
  * remote default branch, its local branch, or a ref that contains the baseline, such as the parent's
- * branch, at its tip or in its history), or a newer kept entry changed every path it changed (a
- * pre-amend or pre-rebase entry, hearsay-tools/squawk#5192). The candidate refs are read only when
+ * branch, at its tip or in its history), or an amend or a rebase replaced it and a newer kept entry
+ * changed every path it changed (hearsay-tools/squawk#5192). The candidate refs are read only when
  * an entry needs them. */
 function proveBranch(git: RefGit, workspace: OwnedWorkerWorkspace, branch: BranchState, all: boolean, landing: LandingProof) {
   const branchRef = `refs/heads/${workspace.branch}`;
@@ -40,7 +57,7 @@ function proveBranch(git: RefGit, workspace: OwnedWorkerWorkspace, branch: Branc
   };
   const entries = [branch.sha, ...reflogTips(branch).reverse()].filter(sha => sha !== workspace.baselineSha);
   return branchKeepers(git, entries, { branchRef, tip: branch.sha, tipKept: false, all,
-    ...(landing.content ? { content, superseded: supersedingWitness(git, workspace.baselineSha) } : {}) });
+    ...(landing.content ? { content, superseded: supersedingWitness(git, workspace.baselineSha, rewrittenTips(branch)) } : {}) });
 }
 
 /** For the branch tip and each reflog entry that is not the baseline, a ref that keeps it, other

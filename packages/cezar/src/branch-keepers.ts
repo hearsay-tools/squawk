@@ -168,12 +168,16 @@ export function contentWitness(raw: RefGit, baseline: string, candidates: readon
   };
 }
 
-/** An entry is superseded when an entry kept before it (newer, as the caller orders them) changed,
- * since `baseline`, every path the entry changed: an amend or a rebase that rewrote those paths.
- * The older versions of those paths are given up, but an entry that changed a path no kept entry
- * changed stays unkept, so an amend that dropped a file still refuses. Reads no reflog message.
- * A spent call budget proves nothing. */
-export function supersedingWitness(raw: RefGit, baseline: string): SupersedingWitness {
+/** At most this many rewritten entries are tried as descendants of one entry. */
+export const REWRITTEN_ENTRIES = 16;
+
+/** An entry is superseded when an amend or a rebase rewrote it, or a commit it is an ancestor of,
+ * and an entry kept before it (newer, as the caller orders them) changed, since `baseline`, every
+ * path the entry changed. `rewritten` names the commits an amend or a rebase replaced (the old side
+ * of those reflog transitions). The older versions of those paths are given up, but a commit a
+ * reset abandoned is not rewritten, and an entry that changed a path no kept entry changed stays
+ * unkept, so an amend that dropped a file still refuses. A spent call budget proves nothing. */
+export function supersedingWitness(raw: RefGit, baseline: string, rewritten: readonly string[]): SupersedingWitness {
   const run = stored(raw);
   let calls = 0;
   const paths = new Map<string, Promise<string[] | null>>();
@@ -187,12 +191,22 @@ export function supersedingWitness(raw: RefGit, baseline: string): SupersedingWi
     }
     return found;
   };
+  const wasRewritten = async (sha: string) => {
+    if (rewritten.includes(sha)) return true;
+    for (const commit of rewritten.slice(0, REWRITTEN_ENTRIES)) {
+      if (++calls > CONTENT_CALLS) return false;
+      if ((await run(['merge-base', '--is-ancestor', sha, commit])).ok) return true;
+    }
+    return false;
+  };
   return async (sha, kept) => {
+    if (!rewritten.length || !await wasRewritten(sha)) return null;
     const own = await changed(sha);
     if (!own) return null;
     for (const [entry, witness] of kept) {
       const theirs = await changed(entry);
-      if (theirs && own.every(path => theirs.includes(path))) return witness;
+      const replaced = theirs && new Set(theirs);
+      if (replaced && own.every(path => replaced.has(path))) return witness;
     }
     return null;
   };

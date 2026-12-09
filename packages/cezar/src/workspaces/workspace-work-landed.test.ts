@@ -201,6 +201,30 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     expect(branchExists(root, workspace.branch)).toBe(true);
   });
 
+  it('refuses a commit a reset abandoned, though a later kept commit changed the same files', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const abandoned = await commitFiles(workspace.path, { 'two.txt': 'two, abandoned' }, 'abandoned');
+    git(workspace.path, 'reset', '-q', '--hard', 'HEAD~1');
+    await commitFiles(workspace.path, { 'two.txt': 'two, kept' }, 'kept');
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    expect(await workspaceWork(root, workspace)).toEqual({ uncommittedFiles: 0, commits: 1, unreached: [{ sha: abandoned, reflogOnly: true }] });
+    expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete' });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('refuses a worktree on another local branch that holds uncommitted changes', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    git(workspace.path, 'switch', '-q', '-c', `${workspace.branch}-docs`);
+    await writeFile(join(workspace.path, 'draft.txt'), 'draft');
+    expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete', work: { uncommittedFiles: 1, commits: 0 } });
+    expect(existsSync(join(workspace.path, 'draft.txt'))).toBe(true);
+  });
+
   it('completes when the worktree HEAD is on another local branch, and keeps that branch with its commits', async () => {
     const { root, first, workspace } = await workerWithCommits();
     const path = await integration(root, 'integration', first);
