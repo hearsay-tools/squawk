@@ -18,9 +18,8 @@ import { workerOutcomeSchema } from './worker-outcome.ts';
  * One line of a run transcript.
  *
  * Open by design: `type` is a plain string and unknown keys pass through, because old NDJSON
- * recordings on disk must keep replaying after an upgrade (AGENTS.md, Changing what already
- * works). A closed schema would reject a recording that carries a type or key this build does
- * not list.
+ * recordings on disk must keep replaying after an upgrade. A closed schema would reject a
+ * recording that carries a type or key this build does not list.
  */
 export const runEventSchema = z.looseObject({
   seq: z.number(),

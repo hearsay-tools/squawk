@@ -803,7 +803,7 @@ describe('TaskQuickList', () => {
       expect(pinOf('kept').className).toContain('data-[pinned=true]:text-semantic-amber')
     })
 
-    // Rule: Touch and phone rules: a finger can reach every control.
+    // Rule: Touch and phone rules (styles/accessibility.css): a finger can reach every control.
     it('is a 44px target in the row slot on a device that cannot hover', () => {
       vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('hover: none'), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
       try {
@@ -2012,7 +2012,7 @@ describe('swipe to archive on touch (#780 §7)', () => {
   it('snaps with a motion-safe transition, never while the finger drags', () => {
     renderList({ runs: [run({ id: 'fin' })], onArchiveRun: vi.fn() })
     // Tailwind compiles `motion-safe:` into a prefers-reduced-motion query: under reduced
-    // motion the row snaps with no transition (Accessibility rules).
+    // motion the row snaps with no transition (Accessibility rules in styles/accessibility.css).
     expect(layer('fin').className).toContain('motion-safe:transition-transform')
     swipe('fin', -50, { release: false })
     expect(layer('fin').className).not.toContain('motion-safe:transition-transform')

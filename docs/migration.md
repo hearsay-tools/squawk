@@ -217,8 +217,10 @@ After success, use `HSQ_HOME=/srv/squawk-home` for future launches. The migrated
 home records its source, so a launch without `CEZ_HOME` keeps the same home and
 the same old-home canary; keeping `CEZ_HOME` set also works. If source and
 destination differ, keep `CEZ_HOME` set to the old source and set `HSQ_HOME` to
-the new destination during migration. Setting only the destination does not
-identify a custom legacy source. A `CEZ_HOME` equal to the default `~/.cezar`
+the new destination during migration. Setting only `HSQ_HOME` imports nothing:
+that home is its own source, and the default `~/.cezar` is not read. To move the
+default `~/.cezar` into a custom home, set `CEZ_HOME=~/.cezar` with `HSQ_HOME`
+for the first launch. A `CEZ_HOME` equal to the default `~/.cezar`
 does not override the platform split layout.
 
 Update a container's persistent volume mounts to cover all resolved roots, or

@@ -20,7 +20,10 @@ export function resolveHome({ env = process.env, layout = 'split',
   const userHome = homedir();
   const legacyDefault = join(userHome, '.cezar');
   if (layout === 'legacy') {
-    const root = legacyHome || legacyDefault;
+    // The migration source. An explicit HSQ_HOME without CEZ_HOME is its own source, so a new
+    // home never imports the default ~/.cezar and its projects. To import that home into a
+    // custom HSQ_HOME, set CEZ_HOME to it for one launch.
+    const root = legacyHome || preferredHome || legacyDefault;
     return kindHomePaths({ config: root, state: root, data: root, runtime: root,
       cache: join(userHome, '.cache', 'cez') }, layout, platform, legacyHome || undefined);
   }

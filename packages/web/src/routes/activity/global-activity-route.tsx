@@ -29,7 +29,7 @@ import './activity-motion.css'
 
 /**
  * `/activity`: the Activity page across every loaded project, ordered by who holds the work
- * (docs/areas/web-ui.md, "Activity view"), with an explicit `Group by project` toggle,
+ * (Activity view rules, `activity-flow-model.ts`), with an explicit `Group by project` toggle,
  * unloaded/unavailable project notices and the idle line.
  */
 

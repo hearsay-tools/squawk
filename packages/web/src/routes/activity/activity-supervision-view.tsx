@@ -15,7 +15,7 @@ import { ActivityOutside } from './activity-outside'
 
 /**
  * The Activity page's body, shared by Project Activity (`/p/:projectId/activity`) and Global
- * Activity (`/activity`), ordered by who holds the work (docs/areas/web-ui.md, "Activity view"):
+ * Activity (`/activity`), ordered by who holds the work (Activity view rules, `activity-flow-model.ts`):
  *  - `Needs your decision`: the Attention queue with the right-hand triage drawer.
  *  - `Waiting outside`: tasks that CI, a merge, a timer, a command or a limit starts again.
  *  - `Agents at work`: one tile for each working agent, under the tasks that wait for it.

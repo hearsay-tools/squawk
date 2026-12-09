@@ -16,7 +16,7 @@ import { rootNow, type NowContext } from './now-box'
 import { PeerLinks } from './peer-links'
 
 /**
- * The parts the three Activity sections share (docs/areas/web-ui.md, "Activity view"): the task
+ * The parts the three Activity sections share (Activity view rules, `activity-flow-model.ts`): the task
  * link, the section heading, the time in the current state, the settled-worker count and the
  * rows of the tasks that wait behind a held row.
  */

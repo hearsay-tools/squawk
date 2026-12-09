@@ -12,7 +12,7 @@ import { waitForSettledSample } from './visual-ready'
 
 // Real application controls and computed CSS, not copies of primitive class strings.
 // Rules: Touch and phone rules (16px text, 44px targets) and
-// § Accessibility rules (contrast, focus and its forced-colors outline).
+// Accessibility rules (contrast, focus and its forced-colors outline; styles/accessibility.css).
 let browser: AgentBrowser
 let baseUrl: string
 let server: ChildProcess

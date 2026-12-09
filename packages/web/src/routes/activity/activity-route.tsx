@@ -22,7 +22,7 @@ import './activity-motion.css'
 
 /**
  * `/p/:projectId/activity` (hearsay-tools/squawk#4376): the Activity page of one
- * project, ordered by who holds the work (docs/areas/web-ui.md, "Activity view").
+ * project, ordered by who holds the work (Activity view rules, `activity-flow-model.ts`).
  */
 
 export function ProjectActivityRoute() {

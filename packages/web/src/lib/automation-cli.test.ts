@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import type { CreateAutomationInput } from '@open-mercato/cezar-api-client'
 
 // Test-only reach into the service: the round trip must run the CLI's own parser and body
-// builder, not a copy of them (AGENTS.md: cross-package test reaches are ugly on purpose).
+// builder, not a copy of them. A cross-package test reach is ugly on purpose, so it stays rare.
 import { runAutomationCommand } from '../../../cezar/src/features/automations/automation-cli.ts'
 import { fromDefinition, toCreateBody, type AutomationDraft } from '../routes/automations/editor-draft'
 import { cliOf, flagExpressible, shellQuote } from './automation-cli'

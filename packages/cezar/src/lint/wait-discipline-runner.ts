@@ -33,7 +33,7 @@ export function serverWaitProblems(mode = baselineMode(process.env.TEST_WAIT_DIS
   const problems: string[] = [];
   if (files.length <= 300 || !files.includes('core/harness-parity.testkit.ts')
     || files.some(file => file.startsWith('test-wait-discipline.') || file.includes('__fixtures__/') || file.includes('node_modules/'))) {
-    problems.push('packages/cezar/src:1:1 cez/test-wait-discipline: scan scope changed; scan every test and testkit except the scanner fixtures, node_modules and __fixtures__ (AGENTS.md § Validation)');
+    problems.push('packages/cezar/src:1:1 cez/test-wait-discipline: scan scope changed; scan every test and testkit except the scanner fixtures, node_modules and __fixtures__');
   }
   for (const baseline of lists) {
     const actual = tally(scanSuite(dir, namedFiles(baseline.path, files)).filter(site => baseline.rules.includes(site.rule)));

@@ -3,6 +3,9 @@
  * `POST /runs/:id/remove-worktree`, `DELETE /runs/:id`, and directory-only `reclaimWorktree`).
  * Implements E4 Decision 2 (pre-E4 legacy proof), Decision 3 (seven phases + reversible reclaim),
  * and ADR 0032 (prove ownership and process stop before destructive removal).
+ *
+ * This is the one task removal path. A new caller that removes a task's worktree, branch or
+ * history calls it and gets its delete proofs; it never adds a second removal path.
  */
 import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';

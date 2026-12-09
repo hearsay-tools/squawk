@@ -294,7 +294,7 @@ export const unitBaseline = {
     'Bare sleeps, short wait bounds and unbounded poll loops the cockpit unit tests carried when the ratchet landed (hearsay-tools/cezarion#1203). ' +
     'Keyed by file, rule and the line text so a moved line does not churn it. ' +
     'This list only shrinks: fix a site, and npm run lint shrinks it; commit this file then. ' +
-    'Rules: AGENTS.md § Validation.',
+    'Why: a test that waits on the wall clock, not on a product signal, flakes on a loaded host.',
 };
 
 /** The cockpit scanner's original traversal scope, expressed for oxlint paths. */
@@ -352,7 +352,7 @@ export const unitWaitDiscipline: AstRule = {
     const { added } = compareToBaseline(tally(sites), readBaseline(baselinePath))
     for (const entry of added) {
       for (const site of sites.filter(each => each.rule === entry.rule && each.site === entry.site)) {
-        report(program, `[${site.rule}] ${site.site}. New wait-discipline sites. Give each a product signal, a bound of at least ${FLOOR_MS} ms, or a "// bound: <reason>" comment, rather than adding it to ${baselinePath} (AGENTS.md § Validation)`, { line: site.line, column: 0 })
+        report(program, `[${site.rule}] ${site.site}. New wait-discipline sites. Give each a product signal, a bound of at least ${FLOOR_MS} ms, or a "// bound: <reason>" comment, rather than adding it to ${baselinePath}. A fixed short bound turns a loaded host into a flake (hearsay-tools/cezarion#1203)`, { line: site.line, column: 0 })
       }
     }
   }),

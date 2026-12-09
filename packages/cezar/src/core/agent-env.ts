@@ -207,8 +207,8 @@ export const MULTI_PROVIDER_PREFIXES: readonly string[] = [
 ];
 
 /** `gh` handoff (draft PRs) works in every backend — the one credential the
- *  project deliberately keeps in the environment (AGENTS.md "No secrets in
- *  state files": GITHUB_TOKEN stays in env, never on disk). */
+ *  project deliberately keeps in the environment: no secret goes into a state
+ *  file, so GITHUB_TOKEN stays in env, never on disk. */
 const GH_ALLOW_NAMES: ReadonlySet<string> = upperSet([
   'GITHUB_TOKEN',
   'GH_TOKEN',

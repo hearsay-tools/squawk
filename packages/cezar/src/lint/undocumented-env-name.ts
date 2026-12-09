@@ -5,7 +5,7 @@ import { child, nameOf, stringOf, type AstRule, type EsNode, type Visitors } fro
 import { scanSource, staticNodeText } from './ast-tree.ts';
 
 /**
- * `.env.example` is the env contract (AGENTS.md § Zero config): every `CEZ_*` or `HSQ_*` name a shipped source
+ * `.env.example` is the env contract, the one list of settings an operator reads: every `CEZ_*` or `HSQ_*` name a shipped source
  * or runner script reads or writes is documented there. This proves documentation coverage, not
  * correct default behavior.
  */
@@ -113,7 +113,7 @@ function envNameVisitors(report: Parameters<AstRule['create']>[0]): Visitors {
       documented ??= documentedNames();
       for (const [name, { node }] of scan.sites()) {
         if (name.startsWith('CEZ_MOCK_') || documented.has(name)) continue;
-        report(node, `${name} is not in .env.example. Document it there in the same commit (AGENTS.md § Zero config; hearsay-tools/cezarion#2970).`);
+        report(node, `${name} is not in .env.example. It is the one list of settings an operator reads, so document it there in the same commit (hearsay-tools/cezarion#2970).`);
       }
     },
   };

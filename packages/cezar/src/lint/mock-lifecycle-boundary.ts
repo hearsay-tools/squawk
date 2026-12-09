@@ -2,7 +2,7 @@ import { child, children, nameOf, stringOf, type AstRule } from './ast-rule.ts';
 
 const NAMES = new Set(['watchdogStall', 'watchdogWritePid', 'waitForMockRelease', 'waitForRelease']);
 const PID = /(?:^|[/\\])watchdog\.pid(?:$|[/\\])/;
-const MESSAGE = 'Use mock-lifecycle.mjs for the stall, readiness pid and release wait (hearsay-tools/cezarion#1529).';
+const MESSAGE = 'Use mock-lifecycle.mjs for the stall, readiness pid and release wait. A copy in one mock drifts from the others, and the tests that wait on them flake (hearsay-tools/cezarion#1529).';
 
 /** Stall ordering and readiness belong to the lifecycle module, never its callers. */
 export const mockLifecycleBoundary: AstRule = {

@@ -16,7 +16,7 @@ import { rootNow, workerLine, type NowContext } from './now-box'
 import { Heartbeat } from './now-box-view'
 
 /**
- * "Agents at work" (docs/areas/web-ui.md, "Activity view"): every agent that works is one tile.
+ * "Agents at work" (Activity view rules, `activity-flow-model.ts`): every agent that works is one tile.
  * A task that waits for a task or for its workers is a stop on a line; the line runs down to
  * what it waits for. A task drawn in another card shows here as a link row.
  */

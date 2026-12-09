@@ -12,7 +12,7 @@ import { ActivityPulse } from './activity-pulse'
 import { ActivitySupervisionView } from './activity-supervision-view'
 import { ACTIVITY_WAIT_KIND, NOW, RUN_STATUS, TOOL_STATUS, iso, project, rate, run, worker } from './activity.testkit'
 
-// Rule: docs/areas/web-ui.md § Activity view (sections by who holds the work).
+// Rule: Activity view rules in `activity-flow-model.ts` (sections by who holds the work).
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse({ error: 'not found' }, 404)))

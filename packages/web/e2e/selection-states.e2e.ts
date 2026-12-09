@@ -395,7 +395,7 @@ describe('selection and control states (#171)', () => {
       browser.screenshot(`${artifacts}/states-composer-${variant.id}.png`, { viewport: true })
     })
   }
-  // Rule: Accessibility rules (contrast, focus).
+  // Rule: Accessibility rules (contrast, focus; styles/accessibility.css).
   it('keeps the same selection cue in the multi-project navigation', () => {
     const home = Home.sandbox(join(root, '.cez-home'))
     const config = JSON.parse(new HomeStore(home).read(home.workspaceConfig))

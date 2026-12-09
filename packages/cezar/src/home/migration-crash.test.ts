@@ -11,6 +11,8 @@ import { cleanStoreRoots, childEnv } from './store.testkit.ts';
 import { getHomeRecovery } from './recovery.ts';
 import { HomeStore } from './store.ts';
 import { runCrashMigration } from './migration-process.fixture.testkit.ts';
+import { prepareMigrationHome } from './migration-boot.ts';
+import { runMigrationCommand } from './migration-cli.ts';
 
 afterEach(() => { vi.restoreAllMocks(); cleanStoreRoots(); });
 const fixture = fileURLToPath(new URL('./migration-process.fixture.testkit.ts', import.meta.url));
@@ -44,6 +46,26 @@ it.each([['recovered', undefined, 'migrated'], ['pending', 'pending', 'migrated'
     expect(readInstallMarker(target.config)?.state).toBe('committed');
     expect(json(target.workspaceConfig)).toEqual({ projects: [], saved: 'original' });
   });
+
+// An older binary chose the default ~/.cezar as the source with only HSQ_HOME set, then crashed.
+// This binary takes HSQ_HOME alone as its own source (hearsay-tools/squawk#5060), so only the
+// pending marker still names the original source.
+it('resumes a pending migration from its recorded source when only HSQ_HOME is set', () => {
+  const { legacy, target } = migrationFixture();
+  expect(() => runCrashMigration(legacy.root, dirname(target.config), 'copied', () => { throw new Error('injected'); })).toThrow('injected');
+  expect(readInstallMarker(target.config)).toMatchObject({ state: 'pending', migratedFrom: legacy.root });
+  expect(prepareMigrationHome(target, { HSQ_HOME: dirname(target.config) })).toEqual({ kind: 'ready' });
+  expect(readInstallMarker(target.config)?.state).toBe('committed');
+  expect(json(target.workspaceConfig)).toEqual({ projects: [], saved: 'original' });
+});
+
+it('hsq migrate resumes a pending migration from its recorded source when only HSQ_HOME is set', async () => {
+  const { legacy, target } = migrationFixture();
+  expect(() => runCrashMigration(legacy.root, dirname(target.config), 'copied', () => { throw new Error('injected'); })).toThrow('injected');
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  expect(await runMigrationCommand([], { HSQ_HOME: dirname(target.config) }, target)).toBe(0);
+  expect(readInstallMarker(target.config)).toMatchObject({ state: 'committed', migratedFrom: legacy.root });
+});
 
 it('an operator migration from a legacy test marker creates a live target marker and a test process still cannot write it', () => {
   const { legacy, target } = migrationFixture();

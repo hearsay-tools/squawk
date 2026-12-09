@@ -13,7 +13,7 @@ import { rootNow, type NowBox, type NowContext } from './now-box'
 import { CheckSegments } from './now-box-view'
 
 /**
- * "Waiting outside" (docs/areas/web-ui.md, "Activity view"): tasks that no agent and no person
+ * "Waiting outside" (Activity view rules, `activity-flow-model.ts`): tasks that no agent and no person
  * holds. CI, a merge, a timer, a command, a usage limit or the queue starts them again. One line
  * each, and under it the tasks that wait behind it.
  */

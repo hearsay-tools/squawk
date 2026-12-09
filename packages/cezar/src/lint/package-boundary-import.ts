@@ -7,9 +7,9 @@ import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './
  * `@open-mercato/cezar-api-client` outside tests.
  */
 const CROSS_PACKAGE_MESSAGE =
-  'Import workspace packages by package name, never a relative path across package boundaries (hearsay-tools/squawk#4917).';
+  'Import workspace packages by package name, never a relative path across package boundaries. A relative path reaches past the package\'s exports into its source, so its public surface stops being the boundary (hearsay-tools/squawk#4917).';
 const API_CLIENT_MESSAGE =
-  'The service package must not import @open-mercato/cezar-api-client outside tests (hearsay-tools/squawk#4917).';
+  'The service package must not import @open-mercato/cezar-api-client outside tests. The client is for callers of the service; the server would depend on its own client (hearsay-tools/squawk#4917).';
 
 const API_CLIENT_PKG = '@open-mercato/cezar-api-client';
 const PACKAGE_SRC = /^packages\/([^/]+)\/src\/.*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;

@@ -237,7 +237,7 @@ describe('the cez rules under oxlint', () => {
   });
 
   it.each(Object.entries(VIOLATIONS))('%s reports its seeded violation with file, line and rule', (rule, [file]) => {
-    expect(problems.filter((p) => p.startsWith(`${file}:`))).toEqual([expect.stringMatching(new RegExp(`^${file.replaceAll('.', '\\.')}:\\d+:\\d+ cez\\(${rule}\\): .+(?:hearsay-tools/(?:cezarion|squawk)#|open-mercato/cezar#|AGENTS\\.md)`))]);
+    expect(problems.filter((p) => p.startsWith(`${file}:`))).toEqual([expect.stringMatching(new RegExp(`^${file.replaceAll('.', '\\.')}:\\d+:\\d+ cez\\(${rule}\\): .+(?:hearsay-tools/(?:cezarion|squawk)#|open-mercato/cezar#)`))]);
   });
 
   it('passes every approved exception', () => {
