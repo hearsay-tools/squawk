@@ -22,7 +22,8 @@ const GithubSlugger = require('github-slugger').default;
 
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
-const HTML_ID = /<[a-z][^>]*?\s(?:id|name)=["']([^"']+)["']/gi;
+// An `id` or `name` attribute, double-quoted, single-quoted or unquoted, with optional spaces around `=`.
+const HTML_ID = /<[a-z][^>]*?\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 const LINK_TYPES = new Set(['link', 'image', 'definition']);
 const SYMLINK_DEPTH = 8;
 
@@ -44,7 +45,7 @@ function anchorsOf(text) {
   for (const node of nodesOf(parse(text))) {
     if (node.type === 'heading') anchors.add(slugger.slug(toString(node, { includeHtml: false })));
     if (node.type === 'html') {
-      for (const match of node.value.replace(HTML_COMMENT, '').matchAll(HTML_ID)) anchors.add(match[1].toLowerCase());
+      for (const match of node.value.replace(HTML_COMMENT, '').matchAll(HTML_ID)) anchors.add((match[1] ?? match[2] ?? match[3]).toLowerCase());
     }
   }
   return anchors;
