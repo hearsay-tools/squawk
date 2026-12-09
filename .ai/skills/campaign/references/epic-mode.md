@@ -1,10 +1,10 @@
 # Epic mode
 
 The planner owns the epic's approved plan, phase dependencies and phase exits.
-Each phase runs the campaign loop in its own coordinator task. This separates
-planning from day-to-day worker supervision. Product decisions stay with the
-owner; the planner relays approved decisions and coordinates their effect on
-the plan.
+Each phase runs the campaign loop in its own coordinator task, which the owner
+starts. This separates planning from day-to-day worker supervision. Product
+decisions stay with the owner; the planner relays approved decisions and
+coordinates their effect on the plan.
 
 ## Who asks the owner
 
@@ -55,12 +55,18 @@ exit and every structural criterion has an executable check in Phase 1. Design a
 3. **File.** File the verified issues as epic sub-issues, with board and labels.
    Update the phase's dependency/wave table. Land material plan updates before
    affected implementation starts.
-4. **Start.** Start a phase coordinator as a root Squawk task with the prompt
-   below and a freshly discovered runner/model/effort. Use `hsq task start`
-   with `--task-file <prompt>` and the selected execution controls. A worker
-   may start only one shared-workspace worker at a time; a phase coordinator
-   needs a root task's rights.
-5. **Wait.** Keep one long peer wait per active coordinator: register
+4. **Start.** A phase coordinator needs a root task's rights, and only the
+   owner can start a root task: inside a task, `hsq task start` creates a
+   supervised task, which may start only one shared-workspace worker at a time.
+   Propose the coordinator with an operator card: `squawk_action` with action
+   `set`, kind `start_task`, `blocking: true`, `notify: "while-open"`, and a
+   payload holding the prompt below as `task` and a freshly discovered
+   `runner`, `model` and `effort`. The owner submits the card in the cockpit,
+   and the card's outcome names the new task's `taskId`. When the owner wants
+   one task instead, run each phase yourself with the campaign loop, in
+   order, after the previous phase exit holds.
+5. **Wait.** Keep one long peer wait per active coordinator, on the `taskId`
+   the card returned: `task_wait` on it with a 7200-second timeout, or
    `hsq message wait --peer <coordinator id> --timeout-seconds 7200`, rather
    than renewing 30-minute waits. Put the request deadline in the first line
    of each coordinator request and set its matching `--timeout-seconds`. Answer

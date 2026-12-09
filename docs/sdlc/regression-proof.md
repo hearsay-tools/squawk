@@ -102,8 +102,9 @@ comment that each push updates. The job runs only while the pull request carries
 add the label when you want the report as red proof. Without it the job is skipped; after the label
 is removed, the comment stays as last posted.
 
-A mutant that restores the behavior from before the fix can only be killed by a test the pull request
-adds or changes, because every older test passed against the pre-fix code on `main`. A killed
+A mutant that restores the behavior from before the fix can only be killed by a test whose code or
+fixtures the pull request adds or changes, because every older test passed against the pre-fix code
+on `main`. A killed
 mutant of that kind is the red proof, found by the job and not by hand.
 
 The report stands in for the proof when all of these hold:
@@ -118,6 +119,11 @@ The report stands in for the proof when all of these hold:
 4. The collapsed list of killed mutants holds one on a line of the fix that restores the old
    behavior: a guard's condition replaced by its old value, the guarded block emptied, or the new
    operator swapped back. A `Timed out` mutant does not count, because a hang is not a failing test.
+5. The pull request changes no older test, fixture or test helper of the package: only the new or
+   changed regression test can then kill the mutant. The report does not name the test that killed a
+   mutant, so an older test whose fixture the pull request changed can kill it in place of the
+   regression test. When the pull request changes such a file, use the [source fix](#source-fix)
+   proof: `squeal proof` names the test that must fail.
 
 Cite the comment in the PR body: the commit, then the file, line and mutator of the killed mutant.
 

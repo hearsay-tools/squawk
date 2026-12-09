@@ -19,6 +19,12 @@ git fetch origin main
 node .ai/skills/auto-merge/check.mjs --title "<PR title>"
 ```
 
+Without `--head` the script reads the `HEAD` of your checkout. That is right
+only before the PR opens. For an open PR, run the decision on its head:
+`git fetch origin main pull/<n>/head`, then
+`node .ai/skills/auto-merge/check.mjs --title "<PR title>" --head <headRefOid>`
+([`references/follow.md`](references/follow.md)).
+
 The script checks the title type, the size (at most 10 files and 400 lines) and
 the never-lists of paths and diff content. Its constants are the rules. Then
 confirm the rules the script cannot see:

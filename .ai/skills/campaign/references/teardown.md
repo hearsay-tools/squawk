@@ -24,10 +24,15 @@ worktree. Tear each one down in this order:
    another worker's spawn or Git operation ends. Destroy refuses a worker that
    holds work: uncommitted files, or commits that no branch and no
    remote-tracking ref reaches
-   ([Owned workers](../../../../docs/workers.md)). The checkpoint ref of step 3
-   does not count as such a ref. Compare the refusal's `work` field
-   (`uncommittedFiles`, `unreached`) with the checkpoint record. When the
-   verified checkpoint holds all of it, run
+   ([Owned workers](../../../../docs/workers.md)). The checkpoint refs of step 3
+   do not count as such refs. Compare the refusal's `work` field
+   (`uncommittedFiles`, `unreached`) with the checkpoint record. The verified
+   checkpoint holds an unreached SHA when the SHA is `sha`, an ancestor of
+   `sha`, or listed in the record's unreached commits with its ref; it holds
+   the uncommitted files through its index and worktree patches and its file
+   copies. The refusal lists at most 10 SHAs; the checkpoint covers the rest
+   because it saved a ref for every reflog commit outside the head's history.
+   When the checkpoint holds all of it, run
    `hsq worker destroy <id> --discard-work`. When it does not, return to
    step 3; never discard work that no checkpoint holds.
 7. When destroy still reports that resource identity could not be verified,
