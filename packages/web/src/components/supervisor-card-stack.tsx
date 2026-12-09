@@ -97,7 +97,7 @@ export function SupervisorCardStack({
   const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> =>
     isLinkedAskCard(card)
       ? questionDraftToValues(fields, questionDraft.draft)
-      : (formValues[card.id] ?? initialCardValues(fields))
+      : { ...initialCardValues(fields), ...formValues[card.id] }
 
   const setFieldValue = (card: SupervisorCard, fields: readonly CardField[], fieldId: string, next: unknown) => {
     if (isLinkedAskCard(card)) {
@@ -106,7 +106,7 @@ export function SupervisorCardStack({
     }
     setFormValues((prev) => ({
       ...prev,
-      [card.id]: { ...(prev[card.id] ?? initialCardValues(fields)), [fieldId]: next },
+      [card.id]: { ...prev[card.id], [fieldId]: next },
     }))
   }
 
@@ -549,6 +549,7 @@ function CardDetailSheet({
   renderControl: (field: CardField, multilineRows?: number) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  const previewRef = useRef<HTMLButtonElement>(null)
   const first = fields[0]!
   const firstValue = values[first.id]
   const preview = typeof firstValue === 'string' && firstValue.trim().length > 0 ? firstValue : undefined
@@ -557,6 +558,7 @@ function CardDetailSheet({
     <>
       <button
         type="button"
+        ref={previewRef}
         data-slot="card-detail-preview"
         aria-haspopup="dialog"
         disabled={disabled}
@@ -580,6 +582,13 @@ function CardDetailSheet({
           showCloseButton={false}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => {
+            // The preview row is a plain button, not a SheetTrigger: Radix has no trigger to refocus.
+            if (previewRef.current?.isConnected) {
+              event.preventDefault()
+              previewRef.current.focus()
+            }
+          }}
           className="max-h-[88dvh] gap-0 rounded-t-2xl pt-2"
         >
           <div className="px-4 pt-2 pb-3">

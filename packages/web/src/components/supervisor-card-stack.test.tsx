@@ -401,6 +401,45 @@ describe('SupervisorCardStack start_task layout', () => {
     })
   })
 
+  it('names the runner the pills show when the card proposes none', async () => {
+    stubStartFetch()
+    renderStartCard({}, startFields.map((field) => (field.type === 'engine' ? { id: 'engine', type: 'engine', label: 'Agent' } : field)))
+    await waitFor(() => expect((screen.getByRole('button', { name: /^Model · / }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+    const body = JSON.parse(String(post[1]?.body)) as { values: { engine: unknown } }
+    expect(body.values.engine).toEqual({ runner: 'claude' })
+  })
+
+  it('follows new proposed defaults when an open card is updated in place', async () => {
+    stubStartFetch()
+    const client = createQueryClient()
+    const startCard = card(START_ID, { kind: 'start_task', authority: 'operator', title: 'Epic phase coordinator' })
+    const stack = (fields: CardUiDescriptor['fields']) => (
+      <QueryClientProvider client={client}>
+        <SupervisorCardStack
+          run={{ id: 'run-start', status: RUN_STATUS.running, cards: [startCard], cardUis: { [START_ID]: { submitLabel: 'Start', fields } } }}
+          projectId="acme"
+        />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(stack(startFields))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Model · claude-custom-9/ })).toBeTruthy())
+    rerender(stack(startFields.map((field) => {
+      if (field.type === 'engine') return { ...field, model: 'claude-custom-10' }
+      if (field.id === 'task' && field.type === 'text') return { ...field, defaultValue: 'Coordinate phase 2' }
+      return field
+    })))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Model · claude-custom-10/ })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+    const body = JSON.parse(String(post[1]?.body)) as { values: Record<string, unknown> }
+    expect(body.values.task).toBe('Coordinate phase 2')
+    expect(body.values.engine).toEqual({ runner: 'claude', model: 'claude-custom-10', effort: 'high' })
+  })
+
   it('draws detail fields inline on desktop', () => {
     stubStartFetch()
     const { container } = renderStartCard()
@@ -427,6 +466,7 @@ describe('SupervisorCardStack start_task layout', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(preview.textContent).toContain('Edited in the sheet')
+    await waitFor(() => expect(document.activeElement).toBe(preview))
   })
 
   it('marks an empty required detail field on the preview row and keeps Start disabled', () => {

@@ -133,14 +133,19 @@ function CardEngineField({
   disabled: boolean
   onChange: (next: unknown) => void
 }) {
-  const [pick, setPick] = useState<EnginePick>(() => ({
+  // Until the operator picks, the pills follow the field's proposed defaults, so an updated
+  // card shows its new proposal.
+  const [touched, setTouched] = useState<EnginePick | null>(null)
+  const pick: EnginePick = touched ?? {
     runner: field.runner ?? null,
     model: field.model ?? null,
     effort: field.effort ?? null,
     account: null,
-  }))
+  }
   const resolved = useResolvedEngine(pick)
-  const shown = engineValueOf(engineRunBody(resolved))
+  // The runner is always named: the pills may resolve against another project's defaults than
+  // the one the task starts in, and the task must start on what they show.
+  const shown = engineValueOf({ ...engineRunBody(resolved), runner: resolved.runner })
   const settled = resolved.canRun
   useEffect(() => {
     if (settled && !sameEngineValue(value, shown)) onChange(shown)
@@ -148,7 +153,7 @@ function CardEngineField({
   return (
     <div data-slot="card-engine" className="flex min-w-0 flex-col gap-1">
       <span className="sr-only">{field.label}</span>
-      <EnginePills pick={pick} onChange={setPick} disabled={disabled} layout="row" />
+      <EnginePills pick={pick} onChange={setTouched} disabled={disabled} layout="row" />
     </div>
   )
 }
