@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One local gate before a PR opens (spec: .ai/specs/2026-11-11-one-full-run-delivery-pipeline.md,
 // § Before the PR). It reads Squeal's results for the changed files and for lint, and runs
-// what Squeal does not cover: repository lint checks, typecheck, citations, clones, spec statuses,
+// what Squeal does not cover: repository lint checks, typecheck, citations, clones, spec statuses, Markdown links,
 // the policy and anchor guards, the complexity ratchet and GitHub's per-file patch limits, and
 // reports the test line budget.
 // Edited test files and the test files that read a changed file directly need a current verdict;
@@ -416,6 +416,7 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, io 
     ['citations', 'node', ['.github/scripts/check-citations.cjs', '--base', base]],
     ['clones', 'node', ['.github/scripts/check-clones.cjs', '--base', base, '--head', 'HEAD']],
     ['spec statuses', 'node', ['.github/scripts/check-spec-status.cjs']],
+    ['markdown links', 'node', ['.github/scripts/check-markdown-links.cjs']],
     ['policy guards (auto-merge never-list, squeal.config.json inputs, readers.mjs anchors)', 'node', ['--import', './scripts/test-home-env.mjs', '--test', ...POLICY_GUARDS]],
   ];
   const directRuns = [...direct.map(([name, cmd, args]) => io.run(cmd, args).then(r => ({ ...r, name }))), complexityRun(base, io)];

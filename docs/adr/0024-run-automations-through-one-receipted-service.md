@@ -21,6 +21,6 @@ schedule state. In-flight reservations in this process stay distinct from crash 
 - **Store and evaluate arbitrary cron.** Bounded schedule forms make the editor and timer use the same finite semantics.
 - **Treat every reserved receipt as abandoned.** Rejected because lazy context construction can reconcile while its own launch is still running.
 
-Implementation: [service.ts](../../packages/cezar/src/automations/service.ts), [schedule-runner.ts](../../packages/cezar/src/automations/schedule-runner.ts), [task-template.ts](../../packages/cezar/src/automations/task-template.ts), [automation-schedule.ts](../../packages/contract/src/automation-schedule.ts).
+Implementation: [service.ts](../../packages/cezar/src/features/automations/service.ts), [schedule-runner.ts](../../packages/cezar/src/features/automations/schedule-runner.ts), [task-template.ts](../../packages/cezar/src/features/automations/task-template.ts), [automation-schedule.ts](../../packages/contract/src/automation-schedule.ts).
 
-Coverage: [schedule-runner.test.ts](../../packages/cezar/src/automations/schedule-runner.test.ts), [store.test.ts](../../packages/cezar/src/automations/store.test.ts).
+Coverage: [schedule-runner.test.ts](../../packages/cezar/src/features/automations/schedule-runner.test.ts), [store.test.ts](../../packages/cezar/src/features/automations/store.test.ts).
