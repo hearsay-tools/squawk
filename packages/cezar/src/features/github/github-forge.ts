@@ -85,7 +85,7 @@ function openProject(driverFactory: GithubDriverFactory, { repoRoot, remote }: {
 
 /** The driver's optional members, bound, so a fake driver without one leaves it out. */
 function optionalDriverMembers(driver: ForgeDriver): Partial<ForgeProjectClient> {
-  const { searchItems, viewItem, prDiff, prMergeState, readyPR, mergePR } = driver;
+  const { searchItems, viewItem, prDiff, prMergeState, readyPR, mergePR, enqueuePR, enableAutoMerge } = driver;
   return {
     ...(searchItems ? { searchItems: searchItems.bind(driver) } : {}),
     ...(viewItem ? { viewItem: viewItem.bind(driver) } : {}),
@@ -93,6 +93,8 @@ function optionalDriverMembers(driver: ForgeDriver): Partial<ForgeProjectClient>
     ...(prMergeState ? { prMergeState: prMergeState.bind(driver) } : {}),
     ...(readyPR ? { readyPR: readyPR.bind(driver) } : {}),
     ...(mergePR ? { mergePR: mergePR.bind(driver) } : {}),
+    ...(enqueuePR ? { enqueuePR: enqueuePR.bind(driver) } : {}),
+    ...(enableAutoMerge ? { enableAutoMerge: enableAutoMerge.bind(driver) } : {}),
   };
 }
 

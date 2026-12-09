@@ -192,4 +192,32 @@ describe('normalizeMergeState', () => {
     const { methods, defaultMethod } = normalizeMergeState(readyPr, policy, rules);
     expect({ methods, defaultMethod }).toEqual(expected);
   });
+
+  it('exposes merge-queue and auto-merge state flags only when true', () => {
+    const plain = normalizeMergeState(readyPr, allMethodsPolicy, readableRules);
+    expect(plain.requiresMergeQueue).toBeUndefined();
+    expect(plain.isInMergeQueue).toBeUndefined();
+    expect(plain.autoMergeEnabled).toBeUndefined();
+    expect(plain.autoMergeAllowed).toBeUndefined();
+
+    const queued = normalizeMergeState(
+      { ...readyPr, autoMergeRequest: { enabledAt: null } },
+      { ...allMethodsPolicy, allow_auto_merge: true },
+      { ...readableRules, requiresMergeQueue: true, isInMergeQueue: true },
+    );
+    expect(queued).toMatchObject({
+      requiresMergeQueue: true,
+      isInMergeQueue: true,
+      autoMergeEnabled: true,
+      autoMergeAllowed: true,
+    });
+
+    const directQueue = normalizeMergeState(
+      { ...readyPr, isInMergeQueue: true, autoMergeRequest: null },
+      allMethodsPolicy,
+      readableRules,
+    );
+    expect(directQueue.isInMergeQueue).toBe(true);
+    expect(directQueue.autoMergeEnabled).toBeUndefined();
+  });
 });

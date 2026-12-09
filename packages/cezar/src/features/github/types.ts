@@ -2,6 +2,10 @@ import type { GithubData, GithubItemResponse, GithubCommentCountsData } from '@o
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
 import type { GithubChecksData, GithubRefStatusData, ReferenceStatus, RepoHandleDiscovery } from './github.ts';
 import type {
+  ForgeEnableAutoMergeInput,
+  ForgeEnableAutoMergeResult,
+  ForgeEnqueueInput,
+  ForgeEnqueueResult,
   ForgeListOptions,
   ForgeMergeInput,
   ForgeMergeResult,
@@ -188,6 +192,8 @@ export interface ForgeDriver {
   prMergeState?(number: number, opts?: { refresh?: boolean }): Promise<ForgePrMergeStateResult>;
   readyPR?(number: number, input: { expectedHeadSha: string; expectedHeadRef: string; canProceed?: () => boolean }): Promise<ForgePrMergeStateResult>;
   mergePR?(number: number, input: ForgeMergeInput): Promise<ForgeMergeResult>;
+  enqueuePR?(number: number, input: ForgeEnqueueInput): Promise<ForgeEnqueueResult>;
+  enableAutoMerge?(number: number, input: ForgeEnableAutoMergeInput): Promise<ForgeEnableAutoMergeResult>;
   /** Bounded, read-only file changes for a pull request. */
   prDiff?(number: number, opts?: { refresh?: boolean }): Promise<ForgePrDiffResult>;
   /** Web URL for a ref on the forge, or null when the remote isn't parseable. */
@@ -196,6 +202,10 @@ export interface ForgeDriver {
 
 export type { GithubData } from '@open-mercato/cezar-contract/github';
 export type {
+  ForgeEnableAutoMergeInput,
+  ForgeEnableAutoMergeResult,
+  ForgeEnqueueInput,
+  ForgeEnqueueResult,
   ForgeListOptions,
   ForgeMergeInput,
   ForgeMergeMethod,

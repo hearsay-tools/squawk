@@ -383,6 +383,14 @@ export const githubPrMergeStateSchema = z.object({
   canOverride: z.boolean(),
   /** True when only non-required checks block `canMerge` (every required check and branch rule passes). */
   canMergeWithoutOptionalChecks: z.boolean().optional(),
+  /** True when the base branch rules require landing through a merge queue. */
+  requiresMergeQueue: z.boolean().optional(),
+  /** True when the pull request is currently queued in the merge queue. */
+  isInMergeQueue: z.boolean().optional(),
+  /** True when auto-merge is currently armed on the pull request. */
+  autoMergeEnabled: z.boolean().optional(),
+  /** True when repository settings permit enabling auto-merge. */
+  autoMergeAllowed: z.boolean().optional(),
 });
 export type GithubPrMergeState = z.infer<typeof githubPrMergeStateSchema>;
 

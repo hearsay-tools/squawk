@@ -12,6 +12,7 @@ const mergeCheckSchema = z.object({
   detailsUrl: z.string().nullish(),
 });
 export const mergePrSchema = z.object({
+  id: z.string().optional(),
   number: z.number(),
   title: z.string(),
   url: z.string(),
@@ -25,11 +26,14 @@ export const mergePrSchema = z.object({
   mergeStateStatus: z.string().nullish(),
   reviewDecision: z.string().nullish(),
   statusCheckRollup: z.array(mergeCheckSchema).nullish(),
+  isInMergeQueue: z.boolean().optional(),
+  autoMergeRequest: z.unknown().nullish(),
 });
 const repoMergePolicySchema = z.object({
   allow_merge_commit: z.boolean().default(false),
   allow_squash_merge: z.boolean().default(false),
   allow_rebase_merge: z.boolean().default(false),
+  allow_auto_merge: z.boolean().optional(),
   merge_commit_title: z.string().nullish(),
   squash_merge_commit_title: z.string().nullish(),
 });
@@ -268,6 +272,10 @@ export function normalizeMergeState(
     !pr.isDraft &&
     mergeable !== 'conflicting' &&
     methods.length > 0;
+  const requiresMergeQueue = requirements.requiresMergeQueue === true;
+  const isInMergeQueue = pr.isInMergeQueue === true || requirements.isInMergeQueue === true;
+  const autoMergeEnabled = pr.autoMergeRequest !== null && pr.autoMergeRequest !== undefined;
+  const autoMergeAllowed = policy.allow_auto_merge === true;
   return {
     number: pr.number,
     title: pr.title,
@@ -287,5 +295,9 @@ export function normalizeMergeState(
     canMerge,
     canOverride,
     ...(canMergeWithoutOptionalChecks ? { canMergeWithoutOptionalChecks: true } : {}),
+    ...(requiresMergeQueue ? { requiresMergeQueue: true } : {}),
+    ...(isInMergeQueue ? { isInMergeQueue: true } : {}),
+    ...(autoMergeEnabled ? { autoMergeEnabled: true } : {}),
+    ...(autoMergeAllowed ? { autoMergeAllowed: true } : {}),
   };
 }

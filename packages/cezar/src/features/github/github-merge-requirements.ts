@@ -8,6 +8,8 @@ const requirementsSchema = z.object({
   requiresThreadResolution: z.boolean().optional(),
   unresolvedThreads: z.number().int().nonnegative().nullable().optional(),
   allowedMergeMethods: z.array(z.enum(['merge', 'squash', 'rebase'])).optional(),
+  requiresMergeQueue: z.boolean().optional(),
+  isInMergeQueue: z.boolean().optional(),
 });
 export type GithubMergeRequirements = z.infer<typeof requirementsSchema>;
 
@@ -40,11 +42,20 @@ const protectionSchema = z.object({
   required_conversation_resolution: z.object({ enabled: z.boolean() }),
 });
 const threadsPageSchema = z.object({
-  data: z.object({ repository: z.object({ pullRequest: z.object({ reviewThreads: z.object({
-    nodes: z.array(z.object({ isResolved: z.boolean() })),
-    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
-  }) }) }) }),
+  data: z.object({ repository: z.object({ pullRequest: z.object({
+    isInMergeQueue: z.boolean().optional(),
+    reviewThreads: z.object({
+      nodes: z.array(z.object({ isResolved: z.boolean() })),
+      pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+    }),
+  }) }) }),
   // GraphQL can return partial data together with errors; it is not confirmation.
+  errors: z.array(z.unknown()).max(0).optional(),
+});
+const queueStateSchema = z.object({
+  data: z.object({ repository: z.object({ pullRequest: z.object({
+    isInMergeQueue: z.boolean(),
+  }) }) }),
   errors: z.array(z.unknown()).max(0).optional(),
 });
 type GithubRunner = (args: string[]) => Promise<string>;
@@ -53,6 +64,7 @@ type MergePolicyAcc = {
   approvals: number;
   resolveThreads: boolean;
   methods: NonNullable<GithubMergeRequirements['allowedMergeMethods']>;
+  requiresMergeQueue: boolean;
 };
 
 function legacyProtectionAbsent(branchState: z.infer<typeof branchSchema> | null): boolean {
@@ -73,6 +85,8 @@ function applyRulesetPolicy(rules: z.infer<typeof ruleSchema>[], acc: MergePolic
       acc.resolveThreads ||= review.required_review_thread_resolution;
       const allowed = review.allowed_merge_methods;
       if (allowed) acc.methods = acc.methods.filter((method) => allowed.includes(method));
+    } else if (rule.type === 'merge_queue') {
+      acc.requiresMergeQueue = true;
     }
   }
 }
@@ -87,30 +101,52 @@ function applyLegacyProtection(legacy: z.infer<typeof protectionSchema>, acc: Me
 }
 
 /** A capped/incomplete read stays unknown; outdated threads still require resolution. */
-async function unresolvedThreads(run: GithubRunner, owner: string, repo: string, number: number): Promise<number | null> {
+async function unresolvedThreads(
+  run: GithubRunner,
+  owner: string,
+  repo: string,
+  number: number,
+  includeQueue: boolean,
+): Promise<{ unresolved: number | null; isInMergeQueue?: boolean }> {
+  const queueField = includeQueue ? 'isInMergeQueue ' : '';
   const query = `query($owner:String!,$repo:String!,$number:Int!,$cursor:String) {
     repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
-      reviewThreads(first:100,after:$cursor) {
+      ${queueField}reviewThreads(first:100,after:$cursor) {
         nodes { isResolved } pageInfo { hasNextPage endCursor }
       }
     } }
   }`;
   let cursor: string | null = null;
+  let isInMergeQueue: boolean | undefined;
   const seen = new Set<string>();
   try {
     for (let page = 0; page < 10; page++) {
       const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `number=${number}`];
       if (cursor !== null) args.push('-f', `cursor=${cursor}`);
-      const { nodes, pageInfo } = threadsPageSchema.parse(JSON.parse(await run(args))).data.repository.pullRequest.reviewThreads;
+      const pr = threadsPageSchema.parse(JSON.parse(await run(args))).data.repository.pullRequest;
+      if (isInMergeQueue === undefined && pr.isInMergeQueue !== undefined) isInMergeQueue = pr.isInMergeQueue;
+      const { nodes, pageInfo } = pr.reviewThreads;
       const open = nodes.filter((thread) => !thread.isResolved).length;
-      if (open > 0) return open;
-      if (!pageInfo.hasNextPage) return 0;
-      if (!pageInfo.endCursor || seen.has(pageInfo.endCursor)) return null;
+      if (open > 0) return { unresolved: open, ...(isInMergeQueue !== undefined ? { isInMergeQueue } : {}) };
+      if (!pageInfo.hasNextPage) return { unresolved: 0, ...(isInMergeQueue !== undefined ? { isInMergeQueue } : {}) };
+      if (!pageInfo.endCursor || seen.has(pageInfo.endCursor)) return { unresolved: null, ...(isInMergeQueue !== undefined ? { isInMergeQueue } : {}) };
       cursor = pageInfo.endCursor;
       seen.add(cursor);
     }
   } catch { /* Read failures do not establish resolution. */ }
-  return null;
+  return { unresolved: null, ...(isInMergeQueue !== undefined ? { isInMergeQueue } : {}) };
+}
+
+async function readQueueMembership(run: GithubRunner, owner: string, repo: string, number: number): Promise<boolean | undefined> {
+  const query = `query($owner:String!,$repo:String!,$number:Int!) {
+    repository(owner:$owner,name:$repo) { pullRequest(number:$number) { isInMergeQueue } }
+  }`;
+  try {
+    const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `number=${number}`];
+    return queueStateSchema.parse(JSON.parse(await run(args))).data.repository.pullRequest.isInMergeQueue;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function fetchGithubMergeRequirements(
@@ -142,16 +178,22 @@ export async function fetchGithubMergeRequirements(
       approvals: 0,
       resolveThreads: false,
       methods: ['merge', 'squash', 'rebase'],
+      requiresMergeQueue: false,
     };
     applyRulesetPolicy(rules, acc);
     if (legacy) applyLegacyProtection(legacy, acc);
+    const threadResult = acc.resolveThreads
+      ? await unresolvedThreads(run, owner, repo, number, acc.requiresMergeQueue)
+      : { unresolved: 0, ...(acc.requiresMergeQueue ? { isInMergeQueue: await readQueueMembership(run, owner, repo, number) } : {}) };
     return {
       readable: true,
       requiredChecks: [...acc.checks],
       requiredApprovingReviews: acc.approvals,
       requiresThreadResolution: acc.resolveThreads,
-      unresolvedThreads: acc.resolveThreads ? await unresolvedThreads(run, owner, repo, number) : 0,
+      unresolvedThreads: threadResult.unresolved,
       allowedMergeMethods: acc.methods,
+      ...(acc.requiresMergeQueue ? { requiresMergeQueue: true } : {}),
+      ...(threadResult.isInMergeQueue !== undefined ? { isInMergeQueue: threadResult.isInMergeQueue } : {}),
     };
   } catch {
     return unknown;
