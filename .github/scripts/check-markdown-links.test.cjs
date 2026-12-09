@@ -83,6 +83,34 @@ test('a path through an untracked symbolic link is missing, and through a tracke
   assert.deepEqual(checkLinks(root, ['a.md'], new Set([...files, 'mirror'])).map(d => `${d.target} ${d.reason}`), ['mirror/one/SKILL.md#nope missing anchor']);
 });
 
+test('a chain through an untracked symbolic link is missing even when the first link is tracked', (t) => {
+  const root = repository(t, { 'skills/one/SKILL.md': '# One\n', 'a.md': '[chain](mirror/one/SKILL.md)\n' });
+  symlinkSync('skills', join(root, 'local'));
+  symlinkSync('local', join(root, 'mirror'));
+  const files = ['skills/one/SKILL.md', 'a.md', 'mirror'];
+  assert.deepEqual(checkLinks(root, ['a.md'], new Set(files)).map(d => d.reason), ['missing file']);
+  assert.deepEqual(checkLinks(root, ['a.md'], new Set([...files, 'local'])), []);
+});
+
+test('reads href and src in raw HTML with their source lines, and skips comments and quoted values', () => {
+  const text = [
+    'text',
+    '',
+    '<p>',
+    '<!-- <a href="hidden.md"> -->',
+    '<img alt="x" src="pic.png">',
+    '<a href="https://x.y">x</a> <a title="href=no.md" href="doc.md#part">d</a>',
+    '</p>',
+    '',
+    'Inline <a href="inline.md">i</a>.',
+  ].join('\n');
+  assert.deepEqual(linksOf(text), [
+    { line: 5, target: 'pic.png' },
+    { line: 6, target: 'doc.md#part' },
+    { line: 9, target: 'inline.md' },
+  ]);
+});
+
 test('reads inline links, images and definitions, and skips external links, code and comments', () => {
   const text = [
     '[a](a.md "title") ![img](<img dir/p.png>) [x](https://example.com/y) [m](mailto:me@example.com)',

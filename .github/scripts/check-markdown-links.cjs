@@ -12,7 +12,7 @@
 'use strict';
 
 const { execFileSync } = require('node:child_process');
-const { existsSync, lstatSync, readFileSync, realpathSync } = require('node:fs');
+const { existsSync, lstatSync, readFileSync, readlinkSync } = require('node:fs');
 const path = require('node:path');
 const { fromMarkdown } = require('mdast-util-from-markdown');
 const { gfmFromMarkdown } = require('mdast-util-gfm');
@@ -26,7 +26,7 @@ const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
 // An HTML open tag and its attributes, by CommonMark's open-tag grammar, so a quoted value is never read as an attribute.
 const ATTRIBUTE = String.raw`[a-zA-Z_:][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>\x60]+))?`;
 const OPEN_TAG = new RegExp(String.raw`<[a-zA-Z][a-zA-Z\d-]*((?:\s+${ATTRIBUTE})*)\s*\/?>`, 'g');
-const ID_ATTRIBUTE = /([a-zA-Z_:][\w.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+const ANY_ATTRIBUTE = /([a-zA-Z_:][\w.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const LINK_TYPES = new Set(['link', 'image', 'definition']);
 const SYMLINK_DEPTH = 8;
 
@@ -50,16 +50,19 @@ function decodeReferences(value) {
   });
 }
 
-/** The lowercased `id` and `name` values of every HTML open tag in a fragment. */
-function htmlIds(html) {
-  const ids = [];
-  for (const tag of html.matchAll(OPEN_TAG)) {
-    for (const [, name, double, single, bare] of tag[1].matchAll(ID_ATTRIBUTE)) {
+/** HTML with its comments blanked, newlines kept, so offsets still give source lines. */
+function withoutComments(html) {
+  return html.replace(HTML_COMMENT, comment => comment.replace(/[^\n]/g, ' '));
+}
+
+/** Every decoded attribute value of every HTML open tag in a fragment whose name matches `names`, with the tag's offset. */
+function* htmlAttributes(html, names) {
+  for (const tag of withoutComments(html).matchAll(OPEN_TAG)) {
+    for (const [, name, double, single, bare] of tag[1].matchAll(ANY_ATTRIBUTE)) {
       const value = double ?? single ?? bare;
-      if (/^(?:id|name)$/i.test(name) && value) ids.push(decodeReferences(value).toLowerCase());
+      if (names.test(name) && value) yield { value: decodeReferences(value), offset: tag.index };
     }
   }
-  return ids;
 }
 
 /** Every anchor a Markdown file defines: heading slugs with GitHub's `-N` duplicate suffix, and explicit ids. */
@@ -69,19 +72,28 @@ function anchorsOf(text) {
   for (const node of nodesOf(parse(text))) {
     if (node.type === 'heading') anchors.add(slugger.slug(toString(node, { includeHtml: false })));
     if (node.type === 'html') {
-      for (const id of htmlIds(node.value.replace(HTML_COMMENT, ''))) anchors.add(id);
+      for (const { value } of htmlAttributes(node.value, /^(?:id|name)$/i)) anchors.add(value.toLowerCase());
     }
   }
   return anchors;
+}
+
+/** The link targets of one node with their source lines: a Markdown link, image or definition, or `href`/`src` in raw HTML. */
+function* targetsOf(node) {
+  if (LINK_TYPES.has(node.type)) yield { line: node.position.start.line, target: node.url };
+  if (node.type !== 'html') return;
+  for (const { value, offset } of htmlAttributes(node.value, /^(?:href|src)$/i)) {
+    yield { line: node.position.start.line + (node.value.slice(0, offset).match(/\n/g)?.length ?? 0), target: value };
+  }
 }
 
 /** Each relative link target in a Markdown file, with its line number, in document order. */
 function linksOf(text) {
   const links = [];
   for (const node of nodesOf(parse(text))) {
-    if (!LINK_TYPES.has(node.type)) continue;
-    const target = node.url;
-    if (target && !SCHEME.test(target) && !target.startsWith('//')) links.push({ line: node.position.start.line, target });
+    for (const { line, target } of targetsOf(node)) {
+      if (target && !SCHEME.test(target) && !target.startsWith('//')) links.push({ line, target });
+    }
   }
   return links;
 }
@@ -104,19 +116,21 @@ function trackedLink(root, tracked, relative) {
 
 /**
  * A function that maps a repository-relative path to the tracked file or folder it names, or null.
- * A path through a symbolic link counts only when the link itself is tracked.
+ * A path through a symbolic link counts only when the link, and each link it points through, is tracked.
  */
 function resolverFor(root, tracked) {
   const folders = foldersOf(tracked);
-  const realRoot = realpathSync(root);
   const resolve = (relative, depth = 0) => {
     if (tracked.has(relative) || folders.has(relative) || relative === '') return relative;
     const parts = relative.split('/');
     for (let size = parts.length - 1; size > 0 && depth < SYMLINK_DEPTH; size -= 1) {
       const link = parts.slice(0, size).join('/');
       if (!trackedLink(root, tracked, link)) continue;
-      const real = path.relative(realRoot, realpathSync(path.join(root, link))).split(path.sep).join('/');
-      return resolve(path.posix.join(real, ...parts.slice(size)), depth + 1);
+      // One hop at a time, so the next link in a chain must be tracked too.
+      const target = readlinkSync(path.join(root, link)).split(path.sep).join('/');
+      if (path.posix.isAbsolute(target)) return null;
+      const next = path.posix.normalize(path.posix.join(path.posix.dirname(link), target, ...parts.slice(size)));
+      return next.startsWith('../') ? null : resolve(next.replace(/\/$/, ''), depth + 1);
     }
     return null;
   };
