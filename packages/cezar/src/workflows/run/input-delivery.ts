@@ -294,7 +294,7 @@ interface InputDeliveryHost {
   isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch): unknown;
   workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   hasUnansweredHumanAsk(id: string): boolean; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
-  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor): QuestionCardAnswer;
+  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, barrier?: 'outcome' | 'detach'): QuestionCardAnswer;
   recoveringRun(id: string): boolean; continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
   canProceedWithRun(id: string, run: RunRecord | undefined): boolean;
   parkForUser(id: string, state: ActiveRun, step: string | undefined): void;
@@ -405,15 +405,17 @@ export class InputDelivery {
 
   /** Shared core answer operation (hearsay-tools/squawk#4779): delegates to `pending-question-answer.ts`. */
   answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
-    const target = questionCardTarget(this.context.store.getRun(taskId), opts.askSeq);
-    if (target) return answerQuestionCardTarget(this.context, this.host, taskId, target, opts);
-    return executeAnswerPendingQuestion(this.context, {
+    const host = {
       workerQuestions: this.host.workerQuestions,
-      workerExecutionStopped: id => this.host.workerExecutionStopped(id),
-      sendMessage: (id, content) => this.sendMessage(id, content),
-      continueRun: (id, continueOpts, defer) => this.host.continueRun(id, continueOpts, defer),
-      answerRoutedQuestion: id => this.answerRoutedQuestion(id),
-    }, taskId, opts);
+      workerExecutionStopped: (id: string) => this.host.workerExecutionStopped(id),
+      sendMessage: (id: string, content: PastedContent[]) => this.sendMessage(id, content),
+      continueRun: (id: string, continueOpts: ContinueRunOptions, defer: boolean) => this.host.continueRun(id, continueOpts, defer),
+      answerRoutedQuestion: (id: string) => this.answerRoutedQuestion(id),
+      answerQuestionCard: (...args: Parameters<InputDeliveryHost['answerQuestionCard']>) => this.host.answerQuestionCard(...args),
+    };
+    const target = questionCardTarget(this.context.store.getRun(taskId), opts.askSeq);
+    if (target) return answerQuestionCardTarget(this.context, host, taskId, target, opts);
+    return executeAnswerPendingQuestion(this.context, host, taskId, opts);
   }
 
   /** The parent's reply answers the routed question like a human answer would: through the
