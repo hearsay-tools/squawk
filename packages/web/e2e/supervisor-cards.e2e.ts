@@ -438,6 +438,25 @@ describe('Supervisor Cards S1b', () => {
         expect(apart).toBe(true)
       }
     })
+    // Composer stays inside the 360×640 viewport and reachable while the tall Start task form is open.
+    browser.recordLayout('start-task-open-phone', {
+      dock: '[data-slot="thread-dock"]',
+      panel: '[data-slot="card-dock-panel"]',
+      composer: '[data-slot="composer"]',
+    })
+    const composerReach = browser.evaluate(`(() => {
+      const composer = document.querySelector('[data-slot="composer"]');
+      const field = composer?.querySelector('textarea');
+      if (!composer || !field) return null;
+      const box = composer.getBoundingClientRect();
+      const fb = field.getBoundingClientRect();
+      const hit = document.elementFromPoint(fb.x + fb.width / 2, fb.y + fb.height / 2);
+      return {
+        inView: box.top >= 0 && box.bottom <= 640 + 1,
+        fieldHit: !!hit && (hit === field || composer.contains(hit)),
+      };
+    })()`) as { inView: boolean; fieldHit: boolean } | null
+    expect(composerReach).toEqual({ inView: true, fieldHit: true })
     browser.setViewport(1280, 800)
   })
 

@@ -124,10 +124,13 @@
   min-block-size: 0;
   min-inline-size: 0;
 }
-[data-route='task-thread'] [data-slot='thread-footer-content'] > :not([data-slot='thread-composer-slot']):not(:has([data-slot='ask-card'])) {
+[data-route='task-thread'] [data-slot='thread-footer-content']:has([data-slot='card-dock-panel']) {
+  --thread-footer-limit: min(70dvh, calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - var(--spacing) * 5.5));
+}
+[data-route='task-thread'] [data-slot='thread-footer-content'] > :not([data-slot='thread-composer-slot']):not([data-slot='supervisor-card-stack']) {
   flex-shrink: 0;
 }
-[data-route='task-thread'] [data-slot='thread-footer-content'] > :has([data-slot='ask-card']) {
+[data-route='task-thread'] [data-slot='thread-footer-content'] > [data-slot='supervisor-card-stack'] {
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
@@ -152,6 +155,11 @@
   min-block-size: 0;
   min-inline-size: 0;
   inline-size: 100%;
+}
+/* While a non-question dock panel is open above the composer, keep the composer row reachable
+ * and let the card panel shrink and scroll inside --thread-footer-limit. */
+[data-route='task-thread'] [data-slot='thread-footer-content']:has(> [data-slot='supervisor-card-stack'][data-open-tab]:not(:has([data-slot='ask-card']))) > [data-slot='thread-composer-slot'] {
+  flex-shrink: 0;
 }
 [data-route='task-thread'] [data-slot='thread-footer-content'] [data-slot='thread-composer-slot'][hidden] {
   display: none;

@@ -363,8 +363,9 @@ function resolveOpenMemoryTab(
   phoneThread: boolean,
 ): string | null {
   const stillOpen = tabs.find((tab) => tab.id === memory.activeTabId)
-  if (stillOpen) {
-    if (phoneThread && allTabItemsUnknown(stillOpen, memory.knownItemIds)) return null
+  const replacedGroupOnPhone =
+    stillOpen !== undefined && phoneThread && allTabItemsUnknown(stillOpen, memory.knownItemIds)
+  if (stillOpen && !replacedGroupOnPhone) {
     if (memory.activeWasBlocking === true && !stillOpen.blocking) {
       return nextTabAfterSettle(tabs, stillOpen.id)
     }
@@ -376,9 +377,12 @@ function resolveOpenMemoryTab(
   }
   if (phoneThread) {
     const known = new Set(memory.knownTabIds)
-    if (tabs.every((tab) => !known.has(tab.id))) return null
+    const allFresh = tabs.every(
+      (tab) => !known.has(tab.id) || (replacedGroupOnPhone && tab.id === stillOpen.id),
+    )
+    if (allFresh) return null
   }
-  return nextTabAfterSettle(tabs, memory.activeTabId)
+  return nextTabAfterSettle(tabs, replacedGroupOnPhone ? null : memory.activeTabId)
 }
 
 /**

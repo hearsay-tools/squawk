@@ -446,5 +446,21 @@ describe('State restore cases (useCardDockState)', () => {
     // Another client settles mBlk, leaving mOpt in To do while qCard still blocks -> D3 opens qCard.
     hook.rerender({ cards: [qCard, mOpt] })
     expect(hook.result.current.activeTab?.id).toBe('q-ext-1')
+
+    // Phone: replacing all To do items while a known blocking Question remains still advances to Question per D3.
+    const mNew = mkCard('m-ext-new', { blocking: false, title: 'Brand new optional item' })
+    const phoneHook = renderHook(
+      ({ cards }) =>
+        useCardDockState(
+          mkRun('run-ext-phone-todo', cards, { ...uis, 'm-ext-new': checklistUi }),
+          'thread',
+          true,
+        ),
+      { initialProps: { cards: [qCard, mBlk] } },
+    )
+    act(() => phoneHook.result.current.clickTab(phoneHook.result.current.model.tabs.find((t) => t.id === TODO_TAB_ID)!))
+    expect(phoneHook.result.current.activeTab?.id).toBe(TODO_TAB_ID)
+    phoneHook.rerender({ cards: [qCard, mNew] })
+    expect(phoneHook.result.current.activeTab?.id).toBe('q-ext-1')
   })
 })

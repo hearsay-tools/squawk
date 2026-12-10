@@ -433,7 +433,7 @@ function CardDockPanel({
       ) : tab.kind === 'todo' ? (
         <div
           data-slot="card-dock-todo"
-          className="flex flex-col divide-y divide-border overflow-clip rounded-xl border border-border bg-card"
+          className="flex shrink-0 flex-col divide-y divide-border overflow-clip rounded-xl border border-border bg-card"
         >
           {tab.cards.map((entry) => renderCard(entry.card, 'checklist'))}
         </div>
@@ -456,7 +456,7 @@ function SingleCardPanel({
     return <>{renderCard(tab.card, variant)}</>
   }
   return (
-    <div className={cn('overflow-clip rounded-xl border bg-card', cardBorderClass(tab.card))}>
+    <div className={cn('shrink-0 overflow-clip rounded-xl border bg-card', cardBorderClass(tab.card))}>
       {renderCard(tab.card, variant)}
     </div>
   )
@@ -628,7 +628,7 @@ function DockCardShell({
         {fields.length > 0 ? (
           <div
             data-slot="card-actions"
-            className="flex flex-wrap items-center justify-end gap-2 max-md:sticky max-md:bottom-0 max-md:-mx-3 max-md:border-t max-md:border-border max-md:bg-card max-md:px-3 max-md:py-2"
+            className="sticky bottom-0 -mx-3 -mb-2.5 flex flex-wrap items-center justify-end gap-2 rounded-b-xl bg-card px-3 py-2 max-md:border-t max-md:border-border"
           >
             {actions}
           </div>
