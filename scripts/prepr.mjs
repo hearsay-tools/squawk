@@ -17,7 +17,7 @@ import { nodeTestReaders } from './test-inputs.mjs';
 const require = createRequire(import.meta.url);
 const { isDocsPath } = require('../.github/scripts/change-surface.cjs');
 const { GITHUB_PATCH_LIMITS, localPatches, patchEnv } = require('../.github/scripts/missing-patches.cjs');
-const { SECTION_LIMIT, countTestLines, requirement } = require('../.github/scripts/test-budget.cjs');
+const { SECTION_LIMIT, LABEL_LIMIT, LABEL, countTestLines, requirement, budgetSection } = require('../.github/scripts/test-budget.cjs');
 
 export const SQUEAL_WAIT_MS = 120_000;
 
@@ -342,12 +342,50 @@ export async function fallbackLines(base, files, io = realIo) {
 
 /** True when the branch's open PR carries the owner's baseline-growth label. Any failed read is false. */
 async function growthApproved(io) {
-  const r = await io.run('gh', ['pr', 'view', '--json', 'state,labels']);
-  // `gh pr view` falls back to a closed PR of the branch: only an open PR's label counts.
-  try {
-    const pr = JSON.parse(r.out);
-    return r.code === 0 && pr.state === 'OPEN' && pr.labels.some(l => l.name === 'baseline-growth');
-  } catch { return false; }
+  const { pr } = await openPullRequest(io);
+  return Boolean(pr?.labels.some(l => l.name === 'baseline-growth'));
+}
+
+// One `gh pr list` read per io, shared by the complexity ratchet and the test budget.
+const prReads = new WeakMap();
+
+/**
+ * The open PR for the checked-out branch as `{ pr }`; `{ none: true }` when the branch has no open PR;
+ * or `{ failed }` with the cause when `gh` cannot answer.
+ */
+function openPullRequest(io) {
+  if (!prReads.has(io)) prReads.set(io, readOpenPullRequest(io));
+  return prReads.get(io);
+}
+
+// PR branches live in this repository; a fork or upstream default remote must not pick the PR.
+const PR_REPO = 'hearsay-tools/squawk';
+const PR_READ_MS = 30_000;
+
+/** The branch name `git push` targets for a local branch: the remote name under `push.default=upstream`, else the local name. */
+function pushedBranch(io, local) {
+  const remote = io.git('for-each-ref', '--format=%(push:remotename)', `refs/heads/${local}`).trim();
+  const ref = io.git('rev-parse', '--symbolic-full-name', '@{push}').trim();
+  const prefix = `refs/remotes/${remote}/`;
+  return remote && ref.startsWith(prefix) ? ref.slice(prefix.length) : local;
+}
+
+async function readOpenPullRequest(io) {
+  const local = io.git('rev-parse', '--abbrev-ref', 'HEAD').trim();
+  if (!local || local === 'HEAD') return { failed: 'HEAD is detached, so no branch names the PR' };
+  const branch = pushedBranch(io, local);
+  // `--head` matches the branch name only: `gh pr view <branch>` reads a numeric name as a PR number.
+  const command = `gh pr list --head ${branch} --state open`;
+  const r = await io.run('gh', ['pr', 'list', '--head', branch, '--state', 'open', '--repo', PR_REPO, '--json', 'number,headRefName,isCrossRepository,body,labels'], { timeout: PR_READ_MS });
+  if (r.killed) return { failed: `\`${command}\` was stopped at the ${PR_READ_MS / 1000} s bound` };
+  if (r.code !== 0) return { failed: `\`${command}\` exited ${r.signal ?? r.code}: ${tail(r.err || r.out, 1) || 'no output'}` };
+  let prs;
+  try { prs = JSON.parse(r.out); } catch { return { failed: `\`${command}\` printed no JSON` }; }
+  if (!Array.isArray(prs)) return { failed: `\`${command}\` printed no list` };
+  // A fork's PR can share the branch name; only this repository's branch is ours.
+  const pr = prs.find(p => p?.headRefName === branch && p.isCrossRepository === false);
+  if (!pr) return { none: true };
+  return Array.isArray(pr.labels) ? { pr } : { failed: `\`${command}\` printed no labels` };
 }
 
 /** CI's complexity ratchet on the committed head, with --allow-growth when the owner approved growth. */
@@ -390,14 +428,25 @@ export function patchLimitLines(base, io = realIo) {
 }
 
 /**
- * The test line budget on the committed branch, counted as CI counts it. It reports and never fails:
- * the PR body and labels that decide CI's result do not exist yet (docs/sdlc/ci.md § Test line budget).
+ * The test line budget on the committed branch, counted as CI counts it. Over +400 it reads the open
+ * PR for this branch: a body without the `## Test budget` section fails, as CI would. No PR, or a
+ * failed `gh` read (named with its cause), leaves a note (docs/sdlc/ci.md § Test line budget).
  */
-export function testBudgetLines(base, io = realIo) {
+export async function testBudgetLines(base, io = realIo) {
   const { net, added, removed, files, newFiles } = countTestLines((...a) => io.gitBytes(...a).toString('utf8'), mergeBaseOf(base, io), 'HEAD');
-  const status = net > SECTION_LIMIT ? 'note' : 'pass';
   const created = newFiles.length ? ` New test files: ${newFiles.join(', ')}.` : '';
-  return [{ ok: true, text: `- ${status}: test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s). ${requirement(net)}${created}` }];
+  const counted = `test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s). ${requirement(net)}${created}`;
+  if (net <= SECTION_LIMIT) return [{ ok: true, text: `- pass: ${counted}` }];
+  const { pr, none, failed } = await openPullRequest(io);
+  const check = `Judge a body as CI would: \`node .github/scripts/test-budget.cjs --base ${base} --head HEAD --body-file <file>\`.`;
+  if (none) return [{ ok: true, text: `- note: ${counted} This branch has no open PR: write the section into the PR body you open. ${check}` }];
+  if (failed) return [{ ok: true, text: `- note: ${counted} The open PR's body was not checked: ${failed}. ${check}` }];
+  const labels = pr.labels.map(label => label.name);
+  if (!budgetSection(pr.body)) {
+    return [entry(false, `${counted} ${PR_REPO}#${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --repo ${PR_REPO} --body-file <file>\` before you push. ${check}`)];
+  }
+  if (net > LABEL_LIMIT && !labels.includes(LABEL)) return [{ ok: true, text: `- note: ${counted} ${PR_REPO}#${pr.number} has the section but no \`${LABEL}\` label; only the owner adds it.` }];
+  return [entry(true, `${counted} ${PR_REPO}#${pr.number}'s body has the section.`)];
 }
 
 function changedFiles(base, io) {
@@ -423,7 +472,7 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, io 
   const squeal = files.length ? await squealChecks(files, waitMs, io) : NO_SQUEAL;
   const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io);
   if (squeal.daemon && lintUnfinished(squeal.lint)) entries.push(lintFallbackLine(squeal.lint, await io.run('npm', ['run', '--silent', 'lint'])));
-  entries.push(...patchLimitLines(base, io), ...testBudgetLines(base, io));
+  entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io));
   for (const r of await Promise.all(directRuns)) entries.push(entry(r.code === 0, `${r.name}${detail(r)}${loweredNotes(r.out)}`));
   if (docsOnly) entries.push({ ok: true, text: '- skipped: typecheck (docs-only change)' });
   const failed = entries.some(e => !e.ok);

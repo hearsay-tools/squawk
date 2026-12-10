@@ -156,11 +156,12 @@ evidence block for the PR body. It reads Squeal's results for the changed files 
 oxlint, and always runs the lint runner’s repository-only checks (file length, design CSS,
 wait discipline and stale entries). It also runs typecheck (not for a docs-only change), citations, clones,
 spec statuses (`check-spec-status.cjs`), Markdown links (`check-markdown-links.cjs`), the policy and anchor guards, CI's function complexity ratchet and the
-[GitHub patch limits](#github-patch-limits). It reports the [test line budget](#test-line-budget)
-and never fails on it. Its exit code
+[GitHub patch limits](#github-patch-limits). It reports the [test line budget](#test-line-budget);
+over +400 it reads the branch's open PR. Its exit code
 is non-zero on a failing test, a missing direct test result (below), a lint finding, a type error, a bare citation, a new clone,
 a spec without a valid status, a relative Markdown link to a missing file or anchor, a failing policy or anchor guard, a changed function that grew over the complexity limit,
-or a committed file diff over the per-file patch limit or with a NUL byte.
+a committed file diff over the per-file patch limit or with a NUL byte,
+or an open PR over +400 net test lines whose body has no `## Test budget` section.
 
 - The Squeal wait is bounded at 2 minutes (`--wait-ms`). The gate waits first for the edited test
   files and the test files that import or name a changed file directly, then for the rest of
@@ -839,8 +840,11 @@ label.
 **In CI.** The `pr-label-gates` job (`Check baseline growth and test budget`) runs `Reject baseline growth`, `Check the test line budget`, and `Check auto-merge qualification` on pull requests and dispatched release PRs, separate from `classify-pr` so re-running a label gate does not re-run the eight Vitest shards. All three steps run the trusted base branch's scripts (`.github/scripts/baseline-growth.cjs`, `.github/scripts/test-budget.cjs`, `.github/scripts/auto-merge-check.cjs`, and `.ai/skills/auto-merge/check.mjs`) and read the head from Git objects, so no head code runs and a pull request cannot change its own gate. The step summary prints the net test-line count, the threshold that applies, and each counted file with its added and removed lines; for pull requests carrying the `auto-merge` label, it also prints the `check.mjs` qualification result and fails with `check.mjs`'s reasons on anything other than `QUALIFIES` (pull requests without `auto-merge` skip that step). `preflight` and `verify` require `pr-label-gates` on pull requests. The body, title, and labels are read live. Adding `test-budget` or `baseline-growth`, adding or removing `auto-merge`, or editing the title of an open `auto-merge` pull request triggers `.github/workflows/rerun-label-gates.yml`, which re-runs the failed jobs (or the `pr-label-gates` job for `auto-merge` label and title changes) on the PR head's latest native CI run automatically (waiting up to 20 minutes if that run is still in progress). Editing the PR body alone does not trigger a rerun: after adding or editing `## Test budget` without adding a label, re-run the failed `pr-label-gates` job manually.
 
 **Locally.** `npm run prepr` prints the same count for the committed branch against `origin/main`.
-It reports and never fails on the budget, because the body and labels do not exist yet. To judge a
-draft body as CI would:
+Over +400 it reads the branch's open pull request with `gh pr list --head <branch> --state open`. When that body has no
+non-empty `## Test budget` section, prepr fails, as CI would; a missing `test-budget` label stays a
+note, because only the owner adds it. With no open pull request, or no readable `gh` answer, it
+reports a note. Review-fix commits can take an open pull request over +400, so run `npm run prepr`
+before each push to it (hearsay-tools/squawk#5227). To judge a draft body as CI would:
 
 ```bash
 node .github/scripts/test-budget.cjs --base origin/main --head HEAD --body-file <body.md> [--label test-budget]
