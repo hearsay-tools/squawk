@@ -116,6 +116,31 @@ test('the Squeal ref warning appears only when the ref is missing', async () => 
   assert.equal((await squealRefWarning({ github: {}, owner: 'o', repo: 'r', sha: 'nope' })).state, 'invalid');
 });
 
+// The merge group publishes the ref beside the merge, so the push run looks again before it warns.
+test('the Squeal ref check waits for a late ref and warns only after its bound', async () => {
+  const sha = 'b'.repeat(40);
+  const clock = () => {
+    let t = 0;
+    const slept = [];
+    return { slept, now: () => t, sleep: async (ms) => { slept.push(ms); t += ms; } };
+  };
+  const notFound = () => { throw Object.assign(new Error('x'), { status: 404 }); };
+  let calls = 0;
+  const late = clock();
+  const found = await squealRefWarning({ github: { request: async () => { calls += 1; if (calls < 4) notFound(); return {}; } },
+    owner: 'o', repo: 'r', sha, waitMs: 600_000, everyMs: 15_000, ...late });
+  assert.deepEqual(found, { state: 'present' });
+  assert.deepEqual(late.slept, [15_000, 15_000, 15_000]);
+  const never = clock();
+  const missing = await squealRefWarning({ github: { request: async () => notFound() }, owner: 'o', repo: 'r', sha, waitMs: 40_000, everyMs: 15_000, ...never });
+  assert.equal(missing.state, 'missing');
+  assert.deepEqual(never.slept, [15_000, 15_000, 10_000], 'the last sleep ends at the bound');
+  assert.match(missing.warning, /does not exist 40 seconds after this check started/);
+  const broken = clock();
+  assert.equal((await squealRefWarning({ github: { request: async () => { throw Object.assign(new Error('x'), { status: 500 }); } }, owner: 'o', repo: 'r', sha, waitMs: 600_000, ...broken })).state, 'unknown');
+  assert.deepEqual(broken.slept, [], 'an unreadable ref is reported at once');
+});
+
 test('the escalation workflow is scheduled, default-branch only and holds only issue write and Actions read', () => {
   const wf = workflow('main-ci-escalation.yml');
   assert.ok(wf.on.schedule.length > 0);
@@ -133,6 +158,9 @@ test('the Squeal ref check runs on main pushes only, reads only, and is not requ
   const job = jobs['squeal-ref-check'];
   assert.equal(job.if, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
   assert.deepEqual(job.permissions, { contents: 'read' });
+  // It waits up to 10 minutes for the ref, inside the job's own timeout.
+  assert.match(job.steps.find((s) => s.id === 'check').with.script, /waitMs: 10 \* 60_000/);
+  assert.ok(job['timeout-minutes'] > 10);
   assert.equal(job['continue-on-error'], undefined);
   // A warning-only job never turns the push run red: each step continues on error instead.
   const work = job.steps.filter((s) => s.id);

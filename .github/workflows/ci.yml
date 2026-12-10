@@ -1328,9 +1328,8 @@ jobs:
 
   # Squeal shared results for node:test, merge groups only: both unit suites run once more on
   # the .node-version developers use, under `squeal ci record` with Squeal's node:test reporter
-  # added, and their parts join the export. unit-tests keeps the engines minimum. verify
-  # waits for it through squeal-export but never reads its result. See docs/sdlc/ci.md §
-  # Squeal shared results.
+  # added, and their parts join the export. unit-tests keeps the engines minimum. Only
+  # squeal-export waits for it; verify does not. See docs/sdlc/ci.md § Squeal shared results.
   squeal-node-test:
     name: Record node:test for Squeal
     if: github.event_name == 'merge_group'
@@ -1430,30 +1429,31 @@ jobs:
           retention-days: 3
           overwrite: true
 
-  # Squeal shared results, after passing merge-group shards: squeal-export keys the shard
-  # parts in a read-only checkout, squeal-publish pushes them as refs/squeal/<sha> for
-  # squeal.config.json `shared.ref`. verify waits for both, so the ref exists before main
-  # moves, but never reads their results: a failure never blocks a merge. See
-  # docs/sdlc/ci.md § Squeal shared results.
+  # Squeal shared results, after passing merge-group shards: one job keys the shard parts
+  # and pushes them as refs/squeal/<sha> for squeal.config.json `shared.ref`. It is off the
+  # merge queue's critical path: verify does not wait for it, so main can move before the
+  # ref exists, and a failure never blocks a merge. See docs/sdlc/ci.md § Squeal shared results.
   squeal-export:
-    name: Export Squeal shared results
+    name: Export and publish Squeal shared results
     needs: [vitest, squeal-node-test, cockpit-browser]
     if: >-
       !cancelled() && github.event_name == 'merge_group' && needs.vitest.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    outputs:
-      results: ${{ steps.results.outputs.exists }}
 
-    # Runs the queued code (install, `ci export`), so it only reads.
+    # The publish needs contents: write. The job also installs the queued code, so no
+    # credentials go on disk and only the publish step receives the token.
     permissions:
-      contents: read
+      contents: write
 
     steps:
+      # Full history: the publish prunes refs beyond the newest 100 main commits by their
+      # place on the first-parent line.
       - name: Check out the merge group commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.merge_group.head_sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up pnpm
@@ -1558,21 +1558,12 @@ jobs:
             squeal ci export --parts "$@" --out "$RUNNER_TEMP/squeal-results.json.gz"
           fi
 
-      # An export that writes nothing warns and exits 0. The job then passes with no upload and
-      # no publish, so its run stays successful (hearsay-tools/squawk#3701).
+      # An export that writes nothing warns and exits 0. The job then passes with no publish,
+      # so its run stays successful (hearsay-tools/squawk#3701).
       - name: Check for the Squeal results file
         id: results
         run: |
           if [ -s "$RUNNER_TEMP/squeal-results.json.gz" ]; then echo exists=true; else echo exists=false; fi >> "$GITHUB_OUTPUT"
-
-      - name: Upload Squeal results
-        if: steps.results.outputs.exists == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: squeal-results
-          path: ${{ runner.temp }}/squeal-results.json.gz
-          if-no-files-found: error
-          retention-days: 3
 
       # An export with all eight browser parts must hold every browser spec. Each one it left out
       # gets an error annotation and a summary line by name; the step never fails the job, so the
@@ -1582,70 +1573,27 @@ jobs:
         continue-on-error: true
         run: node .github/scripts/squeal-e2e-coverage.cjs "$RUNNER_TEMP/squeal-results.json.gz"
 
-  # The only job with contents: write. It runs no repository code: no install, build or
-  # package script; `squeal ci publish` runs git and reads squeal.config.json.
-  squeal-publish:
-    name: Publish Squeal shared results
-    needs: [squeal-export]
-    # A status function in the condition: without one GitHub adds success(), which is
-    # false in a merge group because a job further up (pr-test-input) is skipped there.
-    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.squeal-export.result == 'success' && needs.squeal-export.outputs.results == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-
-    permissions:
-      contents: write
-
-    steps:
-      # Full history: the publish prunes refs beyond the newest 100 main commits by their
-      # place on the first-parent line. No credentials on disk; only the publish step
-      # receives the token.
-      - name: Check out the merge group commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.merge_group.head_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      # The only contents-write job runs no repository code, so it skips the node-dist
-      # action. Without a token, setup-node's manifest read is unauthenticated or falls
-      # back to nodejs.org and spends none of the repository's API quota.
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .node-version
-          token: ''
-          package-manager-cache: false
-
-      # Squeal's action, as in the shards; a refusal or crash of the Squeal command is a
-      # warning (hearsay-tools/squeal spec 018 D20).
-      - name: Set up Squeal
-        uses: hearsay-tools/squeal/ci@11e79c7dc6360360cea3793213080c36bea1712d # v0.1.770
-
-      - name: Download Squeal results
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: squeal-results
-          path: ${{ runner.temp }}/squeal-results
-
       # The token reaches git as configuration in this step's environment only.
       - name: Publish Squeal results
+        if: steps.results.outputs.exists == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           echo "::add-mask::$basic"
           GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic" \
-            squeal ci publish "$RUNNER_TEMP/squeal-results/squeal-results.json.gz" --keep 100
+            squeal ci publish "$RUNNER_TEMP/squeal-results.json.gz" --keep 100
 
   # A merged commit with no refs/squeal/<sha> gets a warning in the main push run summary.
-  # The job reads the ref with a read-only token, never fails, and stays outside verify.needs
-  # and every required check. See docs/sdlc/ci.md § Squeal shared results.
+  # The merge group publishes the ref beside the merge, so the check looks again for up to
+  # 10 minutes before it warns. The job reads the ref with a read-only token, never fails,
+  # and stays outside verify.needs and every required check. See docs/sdlc/ci.md § Squeal
+  # shared results.
   squeal-ref-check:
     name: Check the Squeal shared results ref
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -1664,7 +1612,7 @@ jobs:
         with:
           script: |
             const { squealRefWarning } = require('./.github/scripts/squeal-ref-warning.cjs');
-            const { state, warning } = await squealRefWarning({ github, ...context.repo, sha: context.sha });
+            const { state, warning } = await squealRefWarning({ github, ...context.repo, sha: context.sha, waitMs: 10 * 60_000 });
             if (warning) {
               core.warning(warning);
               core.summary.addRaw(`> [!WARNING]\n> ${warning}\n`);
@@ -2076,12 +2024,11 @@ jobs:
 
   # Keep this aggregate job's name stable: branch protection uses it as the
   # required-check identity while the work runs in the build, Vitest, and
-  # cockpit browser jobs. It waits for squeal-export and squeal-publish, so a merge
-  # group's shared results are published before main moves to its commit, but it
-  # never reads their results.
+  # cockpit browser jobs. It does not wait for squeal-export: a merge group's shared
+  # results publish beside the merge, and main can move before its ref exists.
   verify:
     name: Unit, build, E2E, and package
-    needs: [queue-proof, change-surface, classify-pr, pr-label-gates, complexity-gate, clone-gate, typecheck, preflight, unit-tests, build-and-package, vitest, cockpit-browser, queue-admission, squeal-export, squeal-publish]
+    needs: [queue-proof, change-surface, classify-pr, pr-label-gates, complexity-gate, clone-gate, typecheck, preflight, unit-tests, build-and-package, vitest, cockpit-browser, queue-admission]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15

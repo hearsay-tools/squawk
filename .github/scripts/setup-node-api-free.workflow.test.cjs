@@ -11,8 +11,6 @@ const dir = path.resolve(__dirname, '../workflows');
 const ACTION = '.github/actions/node-dist';
 // The one job that follows lts/*: the release-candidate install leg (nightly and releases).
 const LTS_JOB = 'release-candidate-tests.yml install';
-// The only contents-write job, which runs no repository code (ci-squeal-results.workflow.test.cjs).
-const NO_REPO_CODE = 'ci.yml squeal-publish';
 // A checkout of any other ref can predate the action (a merge-group base, a PR merge ref, a
 // release or nightly candidate): the action then runs only when that tree holds it, and the
 // previous setup-node step is the fallback.
@@ -60,7 +58,7 @@ test('setup-node never gets the repository token, so a tool-cache miss spends no
 });
 
 test('the node-dist action installs the same exact version into the tool cache first', () => {
-  for (const { name, job, step } of setups.filter(({ name }) => name !== NO_REPO_CODE)) {
+  for (const { name, job, step } of setups) {
     const at = job.steps.indexOf(step);
     const installs = job.steps.slice(0, at).filter(isInstall);
     assert.equal(installs.length, 1, name);
@@ -73,12 +71,10 @@ test('the node-dist action installs the same exact version into the tool cache f
     else if (step.name === 'Retry Node.js setup') assert.equal(step.if, [install.if, "steps['node-dist-setup'].outcome != 'success'"].filter(Boolean).join(' && '), name);
     else assert.equal(install.if, step.if, `${name}: setup-node runs exactly when the install does`);
   }
-  const publish = setups.find(({ name }) => name === NO_REPO_CODE);
-  assert.equal(publish.job.steps.some((s) => s.uses?.endsWith(`/${ACTION}`)), false, 'the write job runs no repository code');
 });
 
 test('a checkout that holds the action precedes each node-dist step', () => {
-  for (const { name, job, step } of setups.filter(({ name }) => name !== NO_REPO_CODE)) {
+  for (const { name, job, step } of setups) {
     const steps = job.steps.slice(0, job.steps.indexOf(step));
     const install = steps.find(isInstall);
     const root = rootOf(install);

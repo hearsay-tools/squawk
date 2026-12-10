@@ -1,7 +1,8 @@
 'use strict';
 
 // Guards Squeal shared results (hearsay-tools/squeal spec 018 D17): merge-group Vitest shards run
-// their unchanged command under `squeal ci record`, and an optional job publishes refs/squeal/<sha>.
+// their unchanged command under `squeal ci record`, and one optional job off the merge queue's
+// critical path exports and publishes refs/squeal/<sha>.
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -26,14 +27,13 @@ function expression(raw, context) {
   return runInNewContext(code, context);
 }
 
-function context(event, { vitest = 'success', browser = 'success', exported = 'success', results = 'true', pr = '', steps = {} } = {}) {
+function context(event, { vitest = 'success', browser = 'success', pr = '', steps = {} } = {}) {
   return {
     github: { event_name: event },
     inputs: { pr_number: pr },
     needs: {
       vitest: { result: vitest },
       'cockpit-browser': { result: browser },
-      'squeal-export': { result: exported, outputs: { results } },
     },
     steps,
     cancelled: () => false,
@@ -54,7 +54,7 @@ test('the Vitest shards and the Squeal jobs read one exact Node version from .no
   const { jobs } = ci();
   const readers = Object.entries(jobs).filter(([, job]) => (job.steps ?? []).some((s) => s.with?.['node-version-file']))
     .map(([id]) => id);
-  assert.deepEqual(readers.sort(), ['cockpit-browser', 'crap-report', 'prepare-pr-snapshot', 'publish-snapshot', 'squeal-export', 'squeal-node-test', 'squeal-publish', 'vitest',
+  assert.deepEqual(readers.sort(), ['cockpit-browser', 'crap-report', 'prepare-pr-snapshot', 'publish-snapshot', 'squeal-export', 'squeal-node-test', 'vitest',
     'vitest-coverage-merge'], 'the minimum-Node jobs keep engines.node');
   for (const id of readers) {
     const setup = jobs[id].steps.find((s) => s.uses?.startsWith('actions/setup-node@'));
@@ -173,9 +173,9 @@ test('only merge groups run cockpit browser shards under squeal ci record after 
   }
 });
 
-const SQUEAL_JOBS = ['squeal-export', 'squeal-node-test', 'squeal-publish'];
+const SQUEAL_JOBS = ['squeal-export', 'squeal-node-test'];
 
-test('squeal-export runs after passing merge-group shards and only reads', () => {
+test('squeal-export runs after passing merge-group shards and alone writes contents', () => {
   const { jobs, permissions } = ci();
   const job = jobs['squeal-export'];
   // It waits for the node:test recording and browser shards, but runs without them: only the Vitest shards decide.
@@ -184,50 +184,42 @@ test('squeal-export runs after passing merge-group shards and only reads', () =>
   for (const event of EVENTS) assert.equal(expression(job.if, context(event)), event === 'merge_group', event);
   for (const vitest of ['failure', 'skipped', 'cancelled']) assert.equal(expression(job.if, context('merge_group', { vitest })), false, vitest);
   for (const browser of ['success', 'failure', 'skipped', 'cancelled']) assert.equal(expression(job.if, context('merge_group', { browser })), true, `browser ${browser}`);
-  assert.deepEqual(job.permissions, { contents: 'read' });
-  assert.deepEqual(permissions, { contents: 'read' });
-  const checkout = job.steps.find((s) => s.uses?.startsWith('actions/checkout@'));
-  assert.equal(checkout.with.ref, '${{ github.event.merge_group.head_sha }}');
-  assert.equal(checkout.with['persist-credentials'], false);
-});
-
-test('squeal-publish alone writes contents, after the export, and runs no repository code', () => {
-  const { jobs } = ci();
-  const job = jobs['squeal-publish'];
-  assert.deepEqual(job.needs, ['squeal-export']);
-  for (const event of EVENTS) assert.equal(expression(job.if, context(event)), event === 'merge_group', event);
-  for (const exported of ['failure', 'skipped', 'cancelled']) {
-    assert.equal(expression(job.if, context('merge_group', { exported })), false, exported);
-  }
-  // An export that wrote no file passes its job; the publish then has nothing to push.
-  for (const results of ['false', '']) assert.equal(expression(job.if, context('merge_group', { results })), false, `results ${results}`);
   // Without a status function GitHub adds success(), which a skipped job further up
   // (pr-test-input in a merge group) makes false: the publish was skipped in run 42843943744.
   assert.match(String(job.if), /!cancelled\(\)/, 'the condition carries its own status function');
   assert.deepEqual(job.permissions, { contents: 'write' });
+  assert.deepEqual(permissions, { contents: 'read' });
   for (const [id, other] of Object.entries(jobs)) {
-    if (id !== 'squeal-publish') assert.notEqual(other.permissions?.contents, 'write', `${id} writes contents`);
+    if (id !== 'squeal-export') assert.notEqual(other.permissions?.contents, 'write', `${id} writes contents`);
   }
   const checkout = job.steps.find((s) => s.uses?.startsWith('actions/checkout@'));
   assert.equal(checkout.with.ref, '${{ github.event.merge_group.head_sha }}');
   assert.equal(checkout.with['fetch-depth'], 0, 'pruning places refs on the first-parent line');
   assert.equal(checkout.with['persist-credentials'], false, 'no token on disk');
-  assert.deepEqual(job.steps.map((s) => s.uses?.split('@')[0]).filter(Boolean),
-    ['actions/checkout', 'actions/setup-node', 'hearsay-tools/squeal/ci', 'actions/download-artifact']);
-  assert.equal(job.steps.find((s) => s.uses?.startsWith('actions/setup-node@')).with['package-manager-cache'], false);
-  for (const s of job.steps.filter((s) => s.run)) {
-    assert.doesNotMatch(s.run, /\b(npm|pnpm|npx|yarn|corepack)\b|build|\.\/|node_modules/, `${s.name} runs repository code`);
-    assert.doesNotMatch(s.run, /^\s*node\b/m, `${s.name} runs a script outside Squeal's action`);
+});
+
+// One job exports and publishes: no second runner, checkout, Node and Squeal setup, or artifact
+// round-trip. It installs the queued code, so the token reaches only its last step.
+test('the publish step alone receives the token, runs last, and only when the export wrote a file', () => {
+  const { jobs } = ci();
+  const job = jobs['squeal-export'];
+  const publish = step(job, 'Publish Squeal results');
+  assert.equal(job.steps.at(-1), publish, 'no step runs after the token was handed out');
+  for (const [exists, runs] of [['true', true], ['false', false]]) {
+    assert.equal(expression(publish.if, context('merge_group', { steps: { results: { outputs: { exists } } } })), runs, exists);
   }
-  // The token reaches only the publish step, as git configuration in its environment.
   const tokened = Object.entries(jobs).flatMap(([id, other]) => (other.steps ?? []).map((s) => ({ id, s })))
     .filter(({ id, s }) => SQUEAL_JOBS.includes(id) && /github\.token|secrets\./.test(JSON.stringify(s)));
   assert.deepEqual(tokened.map(({ s }) => s.name), ['Publish Squeal results']);
-  assert.deepEqual(Object.keys(step(job, 'Publish Squeal results').env), ['GH_TOKEN']);
+  assert.deepEqual(Object.keys(publish.env), ['GH_TOKEN']);
+  // An action whose token input defaults to github.token gets an empty one.
+  for (const s of job.steps.filter((s) => s.uses?.startsWith('actions/setup-node@'))) assert.equal(s.with.token, '', s.name);
+  assert.equal(job.steps.some((s) => s.uses?.startsWith('actions/upload-artifact@')), false, 'the export stays on the runner');
+  assert.equal(jobs['squeal-publish'], undefined, 'no second job');
 });
 
 test('the publish step hands git the token as an extra header and masks it', () => {
-  const publish = step(ci().jobs['squeal-publish'], 'Publish Squeal results');
+  const publish = step(ci().jobs['squeal-export'], 'Publish Squeal results');
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-squeal-publish-'));
   try {
     fs.writeFileSync(path.join(temp, 'squeal'), '#!/bin/sh\necho "count=$GIT_CONFIG_COUNT key=$GIT_CONFIG_KEY_0 value=$GIT_CONFIG_VALUE_0 args=$*"\nexit 4\n', { mode: 0o755 });
@@ -237,29 +229,29 @@ test('the publish step hands git the token as an extra header and masks it', () 
     const basic = Buffer.from('x-access-token:tok').toString('base64');
     assert.equal(result.status, 4, 'the publish exit code is the step\'s');
     assert.equal(result.stdout, `::add-mask::${basic}\ncount=1 key=http.https://github.com/.extraheader value=AUTHORIZATION: basic ${basic} `
-      + 'args=ci publish /runner/temp/squeal-results/squeal-results.json.gz --keep 100\n');
+      + 'args=ci publish /runner/temp/squeal-results.json.gz --keep 100\n');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
 
-test('verify waits for the Squeal jobs but never reads their results', () => {
+test('verify neither waits for nor reads the Squeal jobs', () => {
   const { jobs } = ci();
   const { REQUIRED_QUEUE_JOBS } = require('./queue-ci-proof.cjs');
-  // The ref for a merge group's commit exists before main moves to it, so a worktree that
-  // fast-forwards or rebases onto the new main finds results to import.
-  for (const id of ['squeal-export', 'squeal-publish']) assert.ok(jobs.verify.needs.includes(id), `verify waits for ${id}`);
+  // Off the merge queue's critical path: main moves without waiting for the ref, and a worktree
+  // imports the nearest published ref until it appears (hearsay-tools/squeal spec 018 D13).
   const verify = JSON.stringify(jobs.verify.steps);
   for (const id of SQUEAL_JOBS) {
+    assert.equal(jobs.verify.needs.includes(id), false, `verify waits for ${id}`);
     for (const [other, job] of Object.entries(jobs)) {
-      if (![...SQUEAL_JOBS, 'verify'].includes(other)) assert.equal([job.needs ?? []].flat().includes(id), false, `${other} needs ${id}`);
+      if (!SQUEAL_JOBS.includes(other)) assert.equal([job.needs ?? []].flat().includes(id), false, `${other} needs ${id}`);
     }
     assert.ok(!verify.includes(id) && !verify.includes(`needs['${id}']`), `verify reads ${id}`);
     assert.equal(REQUIRED_QUEUE_JOBS.includes(jobs[id].name), false);
   }
 });
 
-test('squeal-export keys the shard parts in a fresh checkout; squeal-publish pushes that export', () => {
+test('squeal-export keys the shard parts in a fresh checkout and publishes that export', () => {
   const { jobs } = ci();
   const others = new Set(Object.entries(jobs).filter(([id]) => !SQUEAL_JOBS.includes(id))
     .flatMap(([, other]) => (other.steps ?? []).map((s) => s.uses?.split(' ')[0])).filter(Boolean));
@@ -297,12 +289,8 @@ test('squeal-export keys the shard parts in a fresh checkout; squeal-publish pus
   const browserParts = jobs['cockpit-browser'].strategy.matrix.shard.map((n) => browserUploaded.replace('${{ matrix.shard }}', String(n)));
   assert.equal(browserParts.length, 8);
   assert.deepEqual(browserParts.filter((name) => !name.startsWith(browserDownload.with.pattern.slice(0, -1))), []);
-  const upload = step(job, 'Upload Squeal results');
-  assert.equal(upload.with.path, '${{ runner.temp }}/squeal-results.json.gz');
-  assert.equal(upload.with['retention-days'], 3);
-  const download = step(jobs['squeal-publish'], 'Download Squeal results');
-  assert.equal(download.with.name, upload.with.name);
-  assert.equal(download.with.path, '${{ runner.temp }}/squeal-results');
+  assert.match(step(job, 'Publish Squeal results').run, /squeal ci publish "\$RUNNER_TEMP\/squeal-results\.json\.gz"/);
+  assert.match(step(job, 'Export Squeal results').run, /--out "\$RUNNER_TEMP\/squeal-results\.json\.gz"/);
 });
 
 test('every job that runs squeal sets up Squeal\'s pinned action once, after its Node and before the first squeal call', () => {
@@ -314,7 +302,7 @@ test('every job that runs squeal sets up Squeal\'s pinned action once, after its
   for (const pin of pins) assert.equal(pin.trim(), SQUEAL_PIN);
   const users = Object.entries(jobs).filter(([, job]) => (job.steps ?? []).some((s) => /(^|\s)squeal (ci|code)\b/m.test(s.run ?? '')))
     .map(([id]) => id);
-  assert.deepEqual(users.sort(), ['cockpit-browser', 'squeal-export', 'squeal-node-test', 'squeal-publish', 'vitest']);
+  assert.deepEqual(users.sort(), ['cockpit-browser', 'squeal-export', 'squeal-node-test', 'vitest']);
   for (const [id, job] of Object.entries(jobs)) {
     const { steps = [] } = job;
     const action = steps.filter((s) => s.uses?.startsWith('hearsay-tools/squeal/'));
@@ -334,7 +322,7 @@ test('every job that runs squeal sets up Squeal\'s pinned action once, after its
   }
 });
 
-test('squeal.config.json reads the shared results ref squeal-publish writes', () => {
+test('squeal.config.json reads the shared results ref squeal-export publishes', () => {
   const config = JSON.parse(fs.readFileSync(path.join(repoRoot, 'squeal.config.json'), 'utf8'));
   assert.deepEqual(config.shared, { ref: 'refs/squeal' });
 });
@@ -342,19 +330,14 @@ test('squeal.config.json reads the shared results ref squeal-publish writes', ()
 // `squeal ci export` warns and exits 0 when it writes nothing (hearsay-tools/squeal spec 018 D20).
 // The job then passes without a file: no upload, no publish, no failed run that costs main a full
 // CI run (hearsay-tools/squawk#3701).
-test('an export that writes no file skips the upload and the publish without failing the job', () => {
+test('an export that writes no file skips the publish without failing the job', () => {
   const job = ci().jobs['squeal-export'];
   const names = job.steps.map((s) => s.name);
   const check = step(job, 'results');
   assert.equal(check.name, 'Check for the Squeal results file');
   assert.equal(names.indexOf(check.name), names.indexOf('Export Squeal results') + 1);
-  assert.equal(names.indexOf('Upload Squeal results'), names.indexOf(check.name) + 1);
-  assert.equal(job.outputs.results, '${{ steps.results.outputs.exists }}');
-  const upload = step(job, 'Upload Squeal results');
-  assert.equal(upload.with['if-no-files-found'], 'error', 'a file the check saw must upload');
-  for (const [exists, runs] of [['true', true], ['false', false]]) {
-    assert.equal(expression(upload.if, context('merge_group', { steps: { results: { outputs: { exists } } } })), runs, exists);
-  }
+  assert.ok(names.indexOf('Publish Squeal results') > names.indexOf(check.name));
+  assert.equal(step(job, 'Publish Squeal results').if, "steps.results.outputs.exists == 'true'");
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-squeal-results-'));
   try {
     const output = path.join(temp, 'output');
@@ -375,12 +358,13 @@ test('an export that writes no file skips the upload and the publish without fai
 });
 
 // hearsay-tools/squawk#4768: an export with all eight browser parts names each browser spec it left
-// out, after the upload, without failing the job, so the publish still runs.
+// out, before the publish, without failing the job, so the publish still runs.
 test('the browser coverage check runs only on a browser export and never fails the job', () => {
   const job = ci().jobs['squeal-export'];
   const names = job.steps.map((s) => s.name);
   const check = step(job, 'Check browser specs in the Squeal export');
-  assert.equal(names.indexOf(check.name), names.indexOf('Upload Squeal results') + 1);
+  assert.equal(names.indexOf(check.name), names.indexOf('Check for the Squeal results file') + 1);
+  assert.equal(names.indexOf('Publish Squeal results'), names.indexOf(check.name) + 1);
   assert.equal(check['continue-on-error'], true);
   assert.equal(check.run, 'node .github/scripts/squeal-e2e-coverage.cjs "$RUNNER_TEMP/squeal-results.json.gz"');
   for (const [exists, browser, runs] of [['true', 'true', true], ['true', '', false], ['false', 'true', false]]) {
