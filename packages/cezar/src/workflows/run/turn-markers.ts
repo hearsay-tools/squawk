@@ -78,9 +78,10 @@ export function classifyTurnEnd(options: {
     (options.scheduledWake || options.liveWorkers);
   return { ask, done, monitoring, humanGate };
 }
-/** A surfaced question — a `squawk_ask` card or the human gate — means the user must answer. Drop
- *  follow-ups queued mid-turn so they cannot start a new turn the moment idle fires (OpenCode
- *  serializes `sendMessage` that way). */
+/** A surfaced human wait — a native ask's question or the human gate — means the user must answer.
+ *  Drop follow-ups queued mid-turn so they cannot start a new turn the moment idle fires (OpenCode
+ *  serializes `sendMessage` that way). A `squawk_ask` question card is not one: a plain message
+ *  beside it is delivered and closes no card (hearsay-tools/squawk#5226, spec R4). */
 export function discardQueuedMessagesOnAsk(session: AgentSession | undefined, outcome: Pick<TurnEndRead, 'ask' | 'humanGate'>): void {
   if (outcome.ask || outcome.humanGate) session?.discardQueuedMessages();
 }

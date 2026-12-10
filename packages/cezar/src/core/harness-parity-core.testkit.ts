@@ -223,7 +223,7 @@ export const NO_PROGRESS_CRITERIA = [
 /** #486: workflow-followup-cells.testkit.ts, real native wires on both turn-end paths. */
 export const FOLLOWUP_CRITERIA = [
   { id: 'H1', scenario: 'hold-cezar-done', name: 'keeps a mid-turn human follow-up across a squawk_done turn' },
-  { id: 'H2', scenario: 'hold-cezar-ask', name: 'drops a mid-turn human follow-up when the turn parks on squawk_ask' },
+  { id: 'H2', scenario: 'hold-cezar-ask', name: 'delivers a mid-turn human follow-up held to the turn end beside the squawk_ask question card' },
   { id: 'H3', scenario: 'hold-gated', name: 'does not park or nudge between a done-less turn and a mid-turn follow-up' },
   { id: 'H4', scenario: 'hold-gated', name: 'does not park before a held follow-up whose native turn starts late' },
   { id: 'H5', scenario: 'hold-gated', name: 'does not park before a late-acknowledged steer that runs after the turn' },
@@ -537,7 +537,7 @@ const FACT_EXEMPTION_RULES: readonly FactExemptionRule[] = [
   {
     criterion: 'H2', kind: 'capability-absent',
     matches: facts => facts.inputDelivery.humanInputAtTurnEnd !== 'always-held',
-    reason: () => 'This wire writes or steers a mid-turn human follow-up immediately; discardQueuedMessages cannot unwrite it. A runner that holds every mid-turn human message until the turn ends queues and drops it (H2 live rows).',
+    reason: () => 'This wire writes or steers a mid-turn human follow-up immediately, before the turn parks on its question. A runner that holds every mid-turn human message until the turn ends delivers it then, beside the open question card (H2 live rows).',
   },
   {
     criterion: 'F7', kind: 'scenario-unconstructible',
