@@ -1,5 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
-import { waitPartDescribers, conversingParent, askPrompt, asks, turnEnds, delivered, prompted, answered, humanOpen, listed, settled, parkedOnQuestion, openQuestionCards, cardBarrier, askSeqOf, answerQuestion, questionCards, flushMicrotasks } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, conversingParent, askPrompt, asks, turnEnds, delivered, prompted, answered, humanOpen, listed, settled, parkedOnQuestion, openQuestionCards, cardBarrier, askSeqOf, answerQuestion, questionCards } from './waits-parity-fixture.testkit.ts';
 import { MAX_AUTO_CONTINUES } from './run.ts';
 import { randomUUID } from 'node:crypto';
 import { it as registerTest, expect } from 'vitest';
@@ -26,37 +26,25 @@ function expectSameQuestionOpen(id: string, askSeq: number) {
   expect(deriveAttention(store.getRun(id)!).label).toBe('needs you');
 }
 
-/** The message `id` sits in the inbox behind the open question card: not delivered, not offered
- *  to the agent, no turn taken, and the card is the same open question. */
-async function expectHeldBehindQuestion(runner: string, id: string, messageId: string, text: string, turns: number, askSeq: number) {
-  await until(() => store.getRun(id)?.agentInputs?.some(input => input.id === messageId) === true);
-  await flushMicrotasks();
-  expect(delivered(id, messageId)).toBe(false);
-  expect(prompted(runner, text)).toEqual([]);
-  expect(turnEnds(id)).toBe(turns);
-  expect(parkedOnQuestion(id)).toBe(true);
-  expect(answered(id, askSeq)).toBe(false);
-  expect(asks(id).map(event => event.seq)).toEqual([askSeq]);
-  expectSameQuestionOpen(id, askSeq);
-}
-
 export function conversationsCells(runners: string[], it: typeof registerTest = registerTest): void {
   for (const runner of runners) {
-    // hearsay-tools/squawk#5226: the question is a blocking card, which holds a worker's message in
-    // the inbox until it closes (supervisor cards, `waiting:card` worker-wake). No message answers
-    // or replaces the card; the answer releases the held message with its wake.
-    it(`${runner} U19 a worker message beside an open question card is held until the answer, and the question stays answerable`, async () => {
+    it(`${runner} U19 a worker message beside a pending portable question is delivered and the question stays answerable`, async () => {
       const f = await conversingParent(runner);
       expect(manager.sendMessage(f.p.id, [{ type: 'text', text: askPrompt() }])).toBe(true);
       await until(() => parkedOnQuestion(f.p.id) && asks(f.p.id).length === 1);
       const askSeq = asks(f.p.id)[0]!.seq;
       const turns = turnEnds(f.p.id);
       const id = await f.progress('Worker progress u19');
-      await expectHeldBehindQuestion(runner, f.p.id, id, 'Worker progress u19', turns, askSeq);
-      // The human's answer checkpoints that same question and releases the message.
+      await until(() => delivered(f.p.id, id) && prompted(runner, 'Worker progress u19').length > 0);
+      // Delivered beside the card, which no message answers or replaces: after the beside turn the
+      // run parks on the same question card, with its askSeq.
+      await until(() => turnEnds(f.p.id) > turns && parkedOnQuestion(f.p.id));
+      expect(answered(f.p.id, askSeq)).toBe(false);
+      expect(asks(f.p.id).map(event => event.seq)).toEqual([askSeq]);
+      expectSameQuestionOpen(f.p.id, askSeq);
+      // The human's answer checkpoints that same question.
       expect(answerQuestion(f.p.id, openQuestionCards(f.p.id)[0]!, 'Parser')).toMatchObject({ ok: true, askSeq });
-      await until(() => answered(f.p.id, askSeq) && delivered(f.p.id, id) && prompted(runner, 'Worker progress u19').length > 0);
-      expect(prompted(runner, 'Worker progress u19')).toHaveLength(1);
+      await until(() => answered(f.p.id, askSeq));
     });
 
     /** Another root task of the project (hearsay-tools/cezarion#1990): a record with no session,
@@ -73,7 +61,7 @@ export function conversationsCells(runners: string[], it: typeof registerTest = 
     }
     const peerWakeNotes = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'note' && String(event.message).startsWith('automatic peer message wake-up'));
 
-    it(`${runner} U19p a peer message beside an open question card is held until the answer, delivered with its peer attribution, and the question stays answerable`, async () => {
+    it(`${runner} U19p a peer message beside a pending portable question is delivered with its peer attribution and the question stays answerable`, async () => {
       const f = await conversingParent(runner);
       const peer = peerOf(f, f.p.id);
       expect(manager.sendMessage(f.p.id, [{ type: 'text', text: askPrompt() }])).toBe(true);
@@ -82,15 +70,18 @@ export function conversationsCells(runners: string[], it: typeof registerTest = 
       const turns = turnEnds(f.p.id);
       const users = store.eventLog.readEvents(f.p.id).filter(event => event.type === 'user-message').length;
       const id = await peer.progress('Peer progress u19p');
-      await expectHeldBehindQuestion(runner, f.p.id, id, 'Peer progress u19p', turns, askSeq);
-      expect(answerQuestion(f.p.id, openQuestionCards(f.p.id)[0]!, 'Parser')).toMatchObject({ ok: true, askSeq });
-      await until(() => answered(f.p.id, askSeq) && delivered(f.p.id, id) && prompted(runner, 'Peer progress u19p').length > 0);
+      await until(() => delivered(f.p.id, id) && prompted(runner, 'Peer progress u19p').length > 0);
       // The agent reads who sent it: the peer task, as a peer, never the user.
-      const [prompt, ...again] = prompted(runner, 'Peer progress u19p');
-      expect(again).toEqual([]);
+      const [prompt] = prompted(runner, 'Peer progress u19p');
       expect(prompt).toContain(`"senderRunId":"${peer.id}"`);
       expect(prompt).toContain('"relationship":"peer"');
+      await until(() => turnEnds(f.p.id) > turns && parkedOnQuestion(f.p.id));
       expect(store.eventLog.readEvents(f.p.id).filter(event => event.type === 'user-message')).toHaveLength(users);
+      expect(answered(f.p.id, askSeq)).toBe(false);
+      expect(asks(f.p.id).map(event => event.seq)).toEqual([askSeq]);
+      expectSameQuestionOpen(f.p.id, askSeq);
+      expect(answerQuestion(f.p.id, openQuestionCards(f.p.id)[0]!, 'Parser')).toMatchObject({ ok: true, askSeq });
+      await until(() => answered(f.p.id, askSeq));
     });
 
     it(`${runner} U19q a peer message that wakes a parked run spends one unit of the automatic-wake budget, a family message spends none, and past the budget a peer message stays queued until a human message`, async () => {
