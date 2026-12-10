@@ -22,7 +22,7 @@ import { ArchiveIcon, CpuIcon, FileDiffIcon, GitBranchIcon, PlusIcon, WorkflowIc
 import * as React from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 import { archiveFinished, markAllRunsSeen, patchRun } from '@/api/client'
-import { useSidebarArchive } from '@/components/sidebar-archive'
+import { useStableArchiveOne } from '@/components/sidebar-archive'
 import { BoundedMetric, FoldedTd, TD_BASE, UsageTds } from './task-resource-cells'
 import {
   queryKeys,
@@ -48,6 +48,7 @@ import {
   TaskViewTabs,
   TasksLoading,
   areAllGroupsCollapsed,
+  answeredOnce,
   awaitingFirstAnswer,
   tasksOverviewDensity,
   tasksOverviewHeader,
@@ -96,8 +97,8 @@ import {
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
-import { useAutomationsAvailable } from '@/lib/capabilities'
-import { useTasksUrlState, type TasksQueryWriter } from './tasks-overview-url-state'
+import { useAutomationsAvailability } from '@/lib/capabilities'
+import { useTasksUrlState, useUrlQuery, type TasksQueryWriter } from './tasks-overview-url-state'
 import { useTaskListFoldsFromUrl } from '@/lib/use-task-list-folds'
 import {
   filterRuns,
@@ -167,6 +168,7 @@ export function TasksOverview({
   origin: originProp,
   onOriginChange,
   automations,
+  originsKnown,
   urlQuery = '',
   onQueryChange,
   foldScope = 'project',
@@ -200,6 +202,8 @@ export function TasksOverview({
   origin?: TaskOrigin
   onOriginChange?: (origin: TaskOrigin) => void
   automations: boolean
+  /** `TaskControlStrip`'s: false until health has answered. */
+  originsKnown?: boolean | undefined
   urlQuery?: string
   onQueryChange?: TasksQueryWriter
   foldScope?: string
@@ -277,6 +281,7 @@ export function TasksOverview({
             origin={origin}
             originCounts={derived.originTotals}
             automations={automations}
+            originsKnown={originsKnown}
             onOriginChange={setOrigin}
             showReferences={projectTaskReferencesVisible(groups, folds.isCollapsed, detailedTable)}
             columns={detailedTable ? resourceColumns : unifiedColumns}
@@ -328,29 +333,6 @@ export function TasksOverview({
       </TablePage>
     </TaskTitleEditorProvider>
   )
-}
-
-/** Hands the search text to the page; the page calls `written` with each trimmed text its
- *  debounced write puts in the URL. */
-function useUrlQuery(urlQuery: string, onQueryChange: TasksQueryWriter | undefined) {
-  const [query, setQuery] = React.useState(urlQuery)
-  const shown = React.useRef(urlQuery)
-  const typed = React.useRef(urlQuery)
-  const sent = React.useRef<string[]>([])
-  React.useEffect(() => {
-    if (urlQuery === shown.current) return
-    shown.current = urlQuery
-    const own = sent.current.indexOf(urlQuery)
-    sent.current = own === -1 ? [] : sent.current.slice(own + 1)
-    if (own === -1 && urlQuery !== typed.current) setQuery(urlQuery)
-  }, [urlQuery])
-  React.useEffect(() => {
-    typed.current = query.trim()
-    onQueryChange?.(query, (written) => {
-      sent.current.push(written)
-    })
-  }, [onQueryChange, query])
-  return [query, setQuery] as const
 }
 
 function deriveProjectTaskGroups({
@@ -1036,21 +1018,13 @@ function TitleCell({
   )
 }
 
-/** The sidebar row's archive (toast with Undo, one request per run), as one stable callback:
- *  the phone cards are memoised on their props. */
-function useStableArchiveOne(): (run: RunSummary) => Promise<boolean> {
-  const { archiveOne } = useSidebarArchive(projectAddress())
-  const latest = React.useRef(archiveOne)
-  latest.current = archiveOne
-  return React.useCallback((run: RunSummary) => latest.current(run), [])
-}
-
 export function TasksOverviewRoute() {
   const runs = useRuns()
   const runners = useRunners()
   const health = useHealth()
   const metricVisibility = usageMetricVisibility(health.data)
-  const automations = useAutomationsAvailable()
+  const automationsAvailability = useAutomationsAvailability()
+  const automations = automationsAvailability === 'available'
   const { view, setView, origin, setOrigin, urlQuery, writeQuery } = useTasksUrlState()
   const writer = useRunCacheWriter()
   const queryClient = useQueryClient()
@@ -1121,6 +1095,7 @@ export function TasksOverviewRoute() {
         origin={origin}
         onOriginChange={setOrigin}
         automations={automations}
+        originsKnown={automationsAvailability !== 'unknown' || answeredOnce(health)}
         urlQuery={urlQuery}
         onQueryChange={writeQuery}
         foldScope={`project:${projectId ?? 'default'}`}

@@ -185,3 +185,12 @@ export function useSidebarArchive(address: ProjectAddress | undefined, onArchive
 
   return { archiveOne, sweep, sweeping }
 }
+
+/** The sidebar row's archive (toast with Undo, one request per run), as one stable callback:
+ *  the phone cards are memoised on their props. */
+export function useStableArchiveOne(): (run: RunSummary) => Promise<boolean> {
+  const { archiveOne } = useSidebarArchive(projectAddress())
+  const latest = React.useRef(archiveOne)
+  latest.current = archiveOne
+  return React.useCallback((run: RunSummary) => latest.current(run), [])
+}

@@ -308,6 +308,57 @@ describe('TasksOverviewRoute — wired to the app', () => {
     } finally { observer.disconnect() }
   })
 
+  it('mounts the origin chips with the Automations chip already among them (hearsay-tools/squawk#5177)', async () => {
+    let releaseHealth!: () => void
+    const healthHeld = new Promise<void>((resolve) => { releaseHealth = resolve })
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/health') {
+        await healthHeld
+        return json({ bootProject: 'boot', capabilities: { automations: true } })
+      }
+      if (url === '/api/v1/projects') return json({ projects: [], bootProject: 'boot', projectsDir: '/projects' })
+      return json([])
+    })
+    // Every chip set the page ever showed: a chip that lands later moves the ones after the search.
+    const shown = new Set<string>()
+    const chips = () => [...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((chip) => (chip as HTMLElement).dataset.origin).join(',')
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('[data-slot="origin-filter"]')) shown.add(chips())
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    try {
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await waitFor(() => expect(tableRow('act')).not.toBeNull())
+      expect(document.querySelector('[data-slot="origin-filter"]')).toBeNull()
+      await act(async () => { releaseHealth() })
+      await waitFor(() => expect(chips()).toBe('all,direct,automations'))
+      expect([...shown]).toEqual(['all,direct,automations'])
+    } finally { observer.disconnect() }
+  })
+
+  it('still mounts the origin chips, without Automations, for a health request that fails (hearsay-tools/squawk#5177)', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/health') return json({ error: 'health unreadable' }, 500)
+      if (url === '/api/v1/projects') return json({ projects: [], bootProject: 'boot', projectsDir: '/projects' })
+      return json([])
+    })
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(document.querySelector('[data-slot="origin-filter"]')).not.toBeNull())
+    expect([...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((chip) => (chip as HTMLElement).dataset.origin)).toEqual(['all', 'direct'])
+  })
+
   it.each([
     ['a registry that fails and then never answers its retry', 'failing'],
     ['a registry without this project', 'unnamed'],
