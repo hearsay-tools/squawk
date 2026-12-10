@@ -286,6 +286,7 @@ describe('the state table', () => {
     ['waiting-on-subagents', { status: RUN_STATUS.waiting, waits: [makeSubagentWait()] },
       { kind: 'subagents', since: '2026-10-26T00:00:00.000Z', deadline: '2026-10-26T00:05:00.000Z', detail: { running: 1 } }],
     ['waiting-for-merge', { status: RUN_STATUS.waiting, waits: [makePrWait({ until: 'merge' })] }, { kind: WAIT_KIND.pr, detail: { number: 12, target: 'merge' } }],
+    ['waiting-for-feedback', { status: RUN_STATUS.waiting, waits: [makePrWait({ until: 'merge', watchId: '77777777-7777-4777-8777-777777777777', wakeOn: ['feedback'] })] }, { kind: WAIT_KIND.pr, detail: { number: 12, target: 'merge', wakeOn: ['feedback'] } }],
     ['waiting-for-command', { status: RUN_STATUS.waiting, waits: [makeProcessWait({ note: 'npm test' })] }, { kind: WAIT_KIND.process, detail: { pid: 4242, note: 'npm test' } }],
     ['monitoring', { status: RUN_STATUS.waiting, waits: [makeTimerWait({ note: 'check deploy', deadline: iso(60_000) })] },
       { kind: WAIT_KIND.timer, since: '2026-10-26T00:00:00.000Z', deadline: iso(60_000), detail: { wakeAt: iso(60_000), note: 'check deploy' } }],
@@ -318,7 +319,7 @@ describe('the state table', () => {
     ];
     const rungs = new Set(read(runs).tasks.map((task) => task.rung));
     const expected: AttentionRung[] = ['needs-permission', 'failed', 'needs-you', 'needs-review', 'running', 'usage-limit', 'waiting-on-workers',
-      'waiting-on-subagents', 'waiting-for-ci', 'waiting-for-merge', 'waiting-for-command', 'monitoring', 'waiting-for-capacity', 'queued', 'done', 'cancelled'];
+      'waiting-on-subagents', 'waiting-for-ci', 'waiting-for-merge', 'waiting-for-feedback', 'waiting-for-command', 'monitoring', 'waiting-for-capacity', 'queued', 'done', 'cancelled'];
     expect([...rungs].sort()).toEqual([...expected].sort());
     for (const task of read(runs).tasks) expect(task.rung).toBe(deriveAttention(runs.find((run) => run.id === task.runId)!).rung);
   });

@@ -9,7 +9,9 @@ import { createQueryClient } from '@/api/query-client'
 import { ProposedByLink } from '@/routes/task-thread/parent-task-link'
 import { jsonResponse } from '@/test/fetch-routes'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
-import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
+import { hasCardCoveringHostAsk } from '@/components/card-views'
+import type { ThreadAsk } from '@/routes/task-thread/thread-state'
+import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
 import { SupervisorCardStack } from './supervisor-card-stack'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -32,10 +34,22 @@ const card = (id: string, over: Partial<SupervisorCard> = {}): SupervisorCard =>
   ...over,
 })
 
+const fullRun = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>): ApiRun => ({
+  title: 'Task',
+  task: 'Task',
+  workflow: 'quick-task',
+  runner: 'claude',
+  createdAt: '2025-12-06T10:00:00.000Z',
+  tokensUsed: 0,
+  archived: false,
+  steps: [],
+  ...run,
+})
+
 const renderStack = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>, onAllResolved?: () => void) =>
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <SupervisorCardStack run={run} projectId="acme" onAllResolved={onAllResolved} />
+      <SupervisorCardStack run={fullRun(run)} projectId="acme" onAllResolved={onAllResolved} />
     </QueryClientProvider>,
   )
 
@@ -46,6 +60,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  resetCardDockMemoryForTests()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -60,39 +75,82 @@ describe('SupervisorCardStack', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('renders blocking barrier, operator, and manual checklist groups in order with D1 labels and safe links', () => {
+  it('renders the dock strip with Needs you count, ordered tabs, blocking dots, barrier text, and To do checklist', () => {
+    const mOptId = '00000000-0000-4000-8000-000000000011'
+    const opId = '00000000-0000-4000-8000-000000000012'
+    const blkOpId = '00000000-0000-4000-8000-000000000013'
+    const blkManId = '00000000-0000-4000-8000-000000000014'
     const cards: SupervisorCard[] = [
-      card('00000000-0000-4000-8000-000000000011', {
+      card(mOptId, {
         title: 'Confirm DNS cutover',
         notify: 'always',
         context: 'Check **staging** before flipping.',
         payload: { url: 'https://status.example.com/deploy', linkLabel: 'Status page' },
       }),
-      card('00000000-0000-4000-8000-000000000012', {
+      card(opId, {
         kind: 'start_task',
         authority: 'operator',
         notify: 'always',
         title: 'Launch follow-up task',
         payload: { url: 'javascript:void(0)' },
       }),
-      card('00000000-0000-4000-8000-000000000013', { blocking: true, title: 'Approve schema diff' }),
-      card('00000000-0000-4000-8000-000000000014', { blocking: true, title: 'Approve migration window' }),
+      card(blkOpId, { kind: 'merge_pr', authority: 'operator', blocking: true, title: 'Approve schema diff' }),
+      card(blkManId, { blocking: true, title: 'Approve migration window' }),
     ]
-    const { container } = renderStack({ id: 'run-stack', status: RUN_STATUS.done, cards })
-    const groups = [...container.querySelectorAll('[data-slot^="card-group-"]')].map((el) => el.getAttribute('data-slot'))
-    expect(groups).toEqual(['card-group-blocking', 'card-group-operator', 'card-group-supervisor'])
-    expect(screen.getByText('2 required items · task resumes when all 2 are done')).toBeTruthy()
+    const cardUis: Record<string, CardUiDescriptor> = {
+      [mOptId]: { view: { id: 'checklist' }, submitLabel: 'Done', fields: [] },
+      [blkManId]: { view: { id: 'checklist' }, submitLabel: 'Done', fields: [] },
+      [opId]: { tabLabel: 'Start task', submitLabel: 'Start', fields: [] },
+      [blkOpId]: { tabLabel: 'Merge PR', submitLabel: 'Merge', fields: [] },
+    }
+    const { container } = renderStack({ id: 'run-stack', status: RUN_STATUS.done, cards, cardUis })
+
+    expect(screen.getByText('Needs you · 4')).toBeTruthy()
+    expect(screen.getByText('2 required before the task resumes')).toBeTruthy()
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Merge PR (required)',
+      'Start task',
+      'To do2 (required)',
+    ])
+    // Blocking Merge PR opens first on arrival; at most one card panel is open.
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true')
+    expect(tabs[0]?.querySelector('[data-slot="card-dock-dot"]')).not.toBeNull()
+    expect(tabs[1]?.querySelector('[data-slot="card-dock-dot"]')).toBeNull()
+    expect(tabs[2]?.querySelector('[data-slot="card-dock-dot"]')).not.toBeNull()
+    expect(container.querySelectorAll('[data-slot="supervisor-card"]')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: /Dismiss/ })).toBeNull()
+
+    // ArrowRight / ArrowLeft / Home / End move focus across the tablist.
+    tabs[0]!.focus()
+    fireEvent.keyDown(tabs[0]!, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tabs[1])
+    fireEvent.keyDown(tabs[1]!, { key: 'End' })
+    expect(document.activeElement).toBe(tabs[2])
+    fireEvent.keyDown(tabs[2]!, { key: 'Home' })
+    expect(document.activeElement).toBe(tabs[0])
+
+    // Clicking Start task opens Start task with D1 "& continue" copy and blocks unsafe javascript: link.
+    fireEvent.click(tabs[1]!)
     expect(screen.getByRole('button', { name: 'Start & continue: Launch follow-up task' })).toBeTruthy()
+    expect(container.querySelectorAll('[data-slot="card-link-pill"]')).toHaveLength(0)
+
+    // Clicking To do opens both manual items with the blocking one first, safe link pill, and Markdown context.
+    fireEvent.click(tabs[2]!)
+    const todoCards = [...container.querySelectorAll('[data-slot="card-dock-todo"] [data-slot="supervisor-card"]')]
+    expect(todoCards.map((node) => node.getAttribute('data-card-id'))).toEqual([blkManId, mOptId])
     expect(screen.getByRole('button', { name: 'Done & continue: Confirm DNS cutover' })).toBeTruthy()
-    const blockingGroup = container.querySelector('[data-slot="card-group-blocking"]') as HTMLElement
-    expect(within(blockingGroup).queryByRole('button', { name: /Dismiss/ })).toBeNull()
     const link = screen.getByRole('link', { name: /Status page/ })
     expect(link.getAttribute('href')).toBe('https://status.example.com/deploy')
-    expect(container.querySelectorAll('[data-slot="card-link-pill"]')).toHaveLength(1)
     expect(screen.getByText('staging')).toBeTruthy()
+
+    // Clicking the active To do tab folds the panel while keeping the strip.
+    fireEvent.click(tabs[2]!)
+    expect(container.querySelector('[data-slot="card-dock-panel"]')).toBeNull()
+    expect(screen.getByText('Needs you · 4')).toBeTruthy()
   })
 
-  it('prevents double-submission while submitting and preserves field input on 409 error', async () => {
+  it('prevents double-submission while submitting and preserves field input across tab switches and 409 error', async () => {
     const c1 = card('00000000-0000-4000-8000-000000000021', {
       kind: 'start_task',
       authority: 'operator',
@@ -102,12 +160,25 @@ describe('SupervisorCardStack', () => {
     const c2 = card('00000000-0000-4000-8000-000000000022', { phase: CARD_SUBMITTING, title: 'Already running' })
     let rejectReq!: (res: Response) => void
     fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { rejectReq = resolve }))
-    renderStack({ id: 'run-err', status: RUN_STATUS.running, cards: [c1, c2] })
+    renderStack({
+      id: 'run-err',
+      status: RUN_STATUS.running,
+      cards: [c1, c2],
+      cardUis: {
+        [c1.id]: { tabLabel: 'Start task', fields: [{ id: 'branch', type: 'text', label: 'Branch', defaultValue: 'main', required: true }], submitLabel: 'Start' },
+        [c2.id]: { view: { id: 'checklist' }, fields: [], submitLabel: 'Done' },
+      },
+    })
 
-    expect((screen.getByRole('button', { name: 'Submitting…: Already running' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: 'Dismiss Already running' }) as HTMLButtonElement).disabled).toBe(true)
     const input = screen.getByLabelText(/Branch/) as HTMLInputElement
     fireEvent.change(input, { target: { value: 'release/v2' } })
+    // Switch to To do to inspect the server-submitting card, then return — draft stays in the dock.
+    fireEvent.click(screen.getByRole('tab', { name: /To do/ }))
+    expect((screen.getByRole('button', { name: 'Submitting…: Already running' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Dismiss Already running' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('tab', { name: /Start task/ }))
+    expect((screen.getByLabelText(/Branch/) as HTMLInputElement).value).toBe('release/v2')
     const btn = screen.getByRole('button', { name: 'Start: Start follow-up' }) as HTMLButtonElement
     fireEvent.click(btn)
     expect(btn.disabled).toBe(true)
@@ -116,10 +187,10 @@ describe('SupervisorCardStack', () => {
 
     rejectReq(jsonResponse({ code: 'card_already_submitting', error: 'Card is already submitting.' }, 409))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('already being submitted'))
-    expect(input.value).toBe('release/v2')
+    expect((screen.getByLabelText(/Branch/) as HTMLInputElement).value).toBe('release/v2')
   })
 
-  it('surfaces a dismissible notice when submit succeeds with resumeRefusal', async () => {
+  it('surfaces a dismissible notice when submit succeeds with resumeRefusal and stays drawn with zero open cards', async () => {
     const c1 = card('00000000-0000-4000-8000-000000000031', { notify: 'always', title: 'Confirm release' })
     const onAllResolved = vi.fn()
     fetchMock.mockResolvedValue(jsonResponse({
@@ -128,12 +199,35 @@ describe('SupervisorCardStack', () => {
       resumed: false,
       resumeRefusal: 'no_session',
     }))
-    renderStack({ id: 'run-refusal', status: RUN_STATUS.done, cards: [c1] }, onAllResolved)
+    const qc = createQueryClient()
+    const { rerender, container } = render(
+      <QueryClientProvider client={qc}>
+        <SupervisorCardStack
+          run={fullRun({ id: 'run-refusal', status: RUN_STATUS.done, cards: [c1] })}
+          projectId="acme"
+          onAllResolved={onAllResolved}
+        />
+      </QueryClientProvider>,
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Done & continue: Confirm release' }))
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('no resumable agent session'))
     expect(onAllResolved).not.toHaveBeenCalled()
+
+    // Even after the card closes on the run, the dock stays drawn while the notice is pending.
+    rerender(
+      <QueryClientProvider client={qc}>
+        <SupervisorCardStack
+          run={fullRun({ id: 'run-refusal', status: RUN_STATUS.done, cards: [{ ...c1, phase: CARD_SUBMITTED }] })}
+          projectId="acme"
+          onAllResolved={onAllResolved}
+        />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole('status').textContent).toContain('no resumable agent session')
+    expect(container.querySelector('[data-slot="card-dock-strip"]')).toBeNull()
+
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }))
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(container.firstChild).toBeNull()
   })
 
   it('renders server-projected cardUis declarative fields (all 5 types) without duplicating manual link pills', async () => {
@@ -197,7 +291,7 @@ describe('SupervisorCardStack', () => {
     const { rerender } = render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <SupervisorCardStack run={{ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('alpha') }} />
+          <SupervisorCardStack run={fullRun({ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('alpha') })} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -205,7 +299,7 @@ describe('SupervisorCardStack', () => {
     rerender(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <SupervisorCardStack run={{ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('beta') }} />
+          <SupervisorCardStack run={fullRun({ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('beta') })} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -251,7 +345,7 @@ describe('SupervisorCardStack', () => {
     fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...qCard, phase: CARD_SUBMITTED }, resumed: false }))
     renderStack({ id: 'run-q', status: RUN_STATUS.waiting, cards: [qCard, mCard] })
 
-    expect(screen.getByText('2 required items · task resumes when all 2 are done')).toBeTruthy()
+    expect(screen.getByText('2 required before the task resumes')).toBeTruthy()
     const submitBtn = screen.getByRole('button', { name: 'Answer: Target · Suites · Notes' }) as HTMLButtonElement
     expect(submitBtn.disabled).toBe(true)
 
@@ -269,67 +363,74 @@ describe('SupervisorCardStack', () => {
     })
   })
 
-  it('persists question card answers in shared draft across remounts and supports folding', () => {
+  it('persists question card answers in shared draft across remounts and folds via the dock strip tab', () => {
     const qId = '00000000-0000-4000-8000-000000000063'
+    const ask: ThreadAsk = {
+      kind: 'ask',
+      id: 'ask-draft-1',
+      askSeq: 99,
+      resolved: false,
+      questions: [
+        { header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] },
+        { header: 'Regions', question: 'Which regions?', options: [{ label: 'EU' }, { label: 'US' }], multiSelect: true },
+      ],
+    }
     const qCard = card(qId, {
       kind: 'question',
       blocking: true,
       notify: 'while-open',
       title: 'Target',
       payload: {
-        askRequestId: 'ask-draft-1',
-        questions: [
-          { header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] },
-          { header: 'Regions', question: 'Which regions?', options: [{ label: 'EU' }, { label: 'US' }], multiSelect: true },
-        ],
+        askRequestId: ask.id,
+        askSeq: ask.askSeq,
+        questions: ask.questions,
       },
     })
+    const cardUis: Record<string, CardUiDescriptor> = {
+      [qId]: {
+        view: { id: 'question' },
+        tabLabel: 'Question',
+        submitLabel: 'Answer',
+        fields: [
+          { id: 'q_0', type: 'single_select', label: 'Deploy target?', header: 'Target', options: [{ value: 'Staging', label: 'Staging' }, { value: 'Prod', label: 'Prod' }], allowFreeText: true, required: true },
+          { id: 'q_1', type: 'multi_select', label: 'Which regions?', header: 'Regions', options: [{ value: 'EU', label: 'EU' }, { value: 'US', label: 'US' }], allowFreeText: true, required: true },
+        ],
+      },
+    }
+    const run = fullRun({ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard], cardUis })
     const queryClient = createQueryClient()
-    const onFoldChange = vi.fn()
-    const { rerender, unmount } = render(
+    const { container, unmount } = render(
       <QueryClientProvider client={queryClient}>
-        <SupervisorCardStack
-          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
-          questionAskId="ask-draft-1"
-          questionFold={{ folded: false, onFoldChange }}
-        />
+        <MemoryRouter>
+          <SupervisorCardStack run={run} host={{ ask }} />
+        </MemoryRouter>
       </QueryClientProvider>,
     )
+    // Inside the dock, AskCard omits its duplicate fold chevron; clicking the strip tab folds it.
+    expect(container.querySelector('[data-slot="ask-fold"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
-    const customInput = screen.getByLabelText('Custom value for Regions') as HTMLInputElement
-    fireEvent.change(customInput, { target: { value: 'New ' } })
-    expect(customInput.value).toBe('New ')
-    fireEvent.change(customInput, { target: { value: 'New York' } })
-    expect(customInput.value).toBe('New York')
-    fireEvent.click(screen.getByRole('button', { name: 'Fold question' }))
-    expect(onFoldChange).toHaveBeenCalledWith(true)
+    const tab = screen.getByRole('tab', { name: /Question/ })
+    fireEvent.click(tab)
+    expect(container.querySelector('[data-slot="ask-card"]')).toBeNull()
+    expect(tab.getAttribute('aria-selected')).toBe('false')
 
-    rerender(
-      <QueryClientProvider client={queryClient}>
-        <SupervisorCardStack
-          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
-          questionAskId="ask-draft-1"
-          questionFold={{ folded: true, onFoldChange }}
-        />
-      </QueryClientProvider>,
-    )
-    fireEvent.click(screen.getByRole('button', { name: /Target/ }))
-    expect(onFoldChange).toHaveBeenCalledWith(false)
+    // Clicking the strip tab again reopens the question with the chosen draft intact.
+    fireEvent.click(tab)
+    expect(screen.getByRole('button', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
     unmount()
 
     render(
       <QueryClientProvider client={queryClient}>
-        <SupervisorCardStack
-          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
-          questionAskId="ask-draft-1"
-        />
+        <MemoryRouter>
+          <SupervisorCardStack run={run} host={{ ask }} />
+        </MemoryRouter>
       </QueryClientProvider>,
     )
     expect(screen.getByRole('button', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
-    // Unrelated direct question card must not suppress a different pending ask's legacy fallback.
-    const unrelatedRun = { cards: [card('00000000-0000-4000-8000-000000000064', { kind: 'question', payload: { questions: [] } })] }
-    expect(hasOpenQuestionCard(unrelatedRun, { id: 'ask-other', askSeq: 9 })).toBe(false)
-    expect(hasOpenQuestionCard({ cards: [qCard] }, { id: 'ask-draft-1', askSeq: 99 })).toBe(true)
+    // Unrelated direct question card must not suppress a different pending ask's standalone fallback.
+    const unrelatedCards = [card('00000000-0000-4000-8000-000000000064', { kind: 'question', payload: { questions: [] } })]
+    expect(hasCardCoveringHostAsk(unrelatedCards, { ...ask, id: 'ask-other', askSeq: 9 })).toBe(false)
+    expect(hasCardCoveringHostAsk([qCard], ask)).toBe(true)
   })
 })
 
@@ -448,7 +549,7 @@ describe('SupervisorCardStack start_task layout', () => {
     const stack = (fields: CardUiDescriptor['fields']) => (
       <QueryClientProvider client={client}>
         <SupervisorCardStack
-          run={{ id: 'run-start', status: RUN_STATUS.running, cards: [startCard], cardUis: { [START_ID]: { submitLabel: 'Start', fields } } }}
+          run={fullRun({ id: 'run-start', status: RUN_STATUS.running, cards: [startCard], cardUis: { [START_ID]: { submitLabel: 'Start', fields } } })}
           projectId="acme"
         />
       </QueryClientProvider>
@@ -478,10 +579,13 @@ describe('SupervisorCardStack start_task layout', () => {
     expect(container.querySelector('[data-slot="card-detail-preview"]')).toBeNull()
   })
 
-  it('folds detail fields into one preview row and a bottom sheet on a phone', async () => {
+  it('folds detail fields into one preview row and a bottom sheet on a phone after opening the strip tab', async () => {
     stubPhone()
     stubStartFetch()
     const { container } = renderStartCard()
+    // Phone arrival shows only the strip until the user taps a tab.
+    expect(container.querySelector('[data-slot="card-dock-panel"]')).toBeNull()
+    fireEvent.click(screen.getByRole('tab'))
     expect(screen.queryByLabelText(/Task prompt/)).toBeNull()
     const preview = container.querySelector('[data-slot="card-detail-preview"]') as HTMLButtonElement
     expect(container.querySelectorAll('[data-slot="card-detail-preview"]')).toHaveLength(1)
@@ -504,6 +608,7 @@ describe('SupervisorCardStack start_task layout', () => {
     stubStartFetch()
     const fields = startFields.map((field) => (field.id === 'task' && field.type === 'text' ? { ...field, defaultValue: '' } : field))
     const { container } = renderStartCard({}, fields)
+    fireEvent.click(screen.getByRole('tab'))
     const preview = container.querySelector('[data-slot="card-detail-preview"]') as HTMLButtonElement
     expect(preview.textContent).toContain('*')
     expect(preview.textContent).toContain('Describe the task')
@@ -516,6 +621,7 @@ describe('SupervisorCardStack start_task layout', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60)
     const { container } = renderStartCard({ context: LONG_CONTEXT })
+    fireEvent.click(screen.getByRole('tab'))
     const context = container.querySelector('[data-slot="card-context"]') as HTMLElement
     expect(context.firstElementChild?.className).toContain('line-clamp-3')
     const more = within(context).getByRole('button', { name: 'Show more' })
@@ -536,10 +642,11 @@ describe('SupervisorCardStack start_task layout', () => {
     stubPhone()
     stubStartFetch()
     const { container } = renderStartCard({ context: 'Short context.' })
+    fireEvent.click(screen.getByRole('tab'))
     expect(within(container.querySelector('[data-slot="card-context"]') as HTMLElement).queryByRole('button')).toBeNull()
   })
 
-  it('does not clamp context on desktop or on a question card', () => {
+  it('does not clamp context on desktop and skips dock CardContext for frame: own views', () => {
     stubStartFetch()
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60)
@@ -547,7 +654,126 @@ describe('SupervisorCardStack start_task layout', () => {
     expect(within(desktop.container.querySelector('[data-slot="card-context"]') as HTMLElement).queryByRole('button', { name: 'Show more' })).toBeNull()
     desktop.unmount()
     stubPhone()
-    const question = renderStartCard({ kind: 'question', context: LONG_CONTEXT })
-    expect(within(question.container.querySelector('[data-slot="card-context"]') as HTMLElement).queryByRole('button', { name: 'Show more' })).toBeNull()
+    const ask: ThreadAsk = {
+      kind: 'ask',
+      id: 'ask-ctx-1',
+      askSeq: 1,
+      context: LONG_CONTEXT,
+      resolved: false,
+      questions: [{ header: 'Env', question: 'Target?', options: [{ label: 'A' }, { label: 'B' }] }],
+    }
+    const qCard = card(START_ID, {
+      kind: 'question',
+      blocking: true,
+      context: LONG_CONTEXT,
+      payload: { askRequestId: ask.id, askSeq: ask.askSeq, questions: ask.questions },
+    })
+    const question = render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <SupervisorCardStack
+            run={fullRun({
+              id: 'run-q-ctx',
+              status: RUN_STATUS.waiting,
+              cards: [qCard],
+              cardUis: { [START_ID]: { view: { id: 'question' }, tabLabel: 'Question', fields: [] } },
+            })}
+            host={{ ask }}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: /Question/ }))
+    expect(question.container.querySelector('[data-slot="card-context"]')).toBeNull()
+    expect(question.container.querySelector('[data-slot="ask-card"]')).toBeTruthy()
+  })
+
+  it('keeps the newly selected blocking tab when a deferred To do submit resolves after switching tabs', async () => {
+    const qId = '00000000-0000-4000-8000-000000000101'
+    const m1Id = '00000000-0000-4000-8000-000000000102'
+    const m2Id = '00000000-0000-4000-8000-000000000103'
+    const qCard = card(qId, { kind: 'question', blocking: true, title: 'Pick target' })
+    const m1 = card(m1Id, { kind: 'manual', blocking: true, title: 'Check metrics' })
+    const m2 = card(m2Id, { kind: 'manual', blocking: true, title: 'Confirm rollout' })
+    let resolveSubmit: () => void = () => {}
+    const pendingSubmit = new Promise<void>((resolve) => { resolveSubmit = resolve })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'POST' && String(input).includes(`/cards/${m1Id}/submit`)) {
+        await pendingSubmit
+        return jsonResponse({ submitted: true, card: { ...m1, phase: CARD_SUBMITTED }, resumed: false, resumeRefusal: 'no_session' })
+      }
+      return jsonResponse({})
+    })
+    renderStack({
+      id: 'run-deferred-settle',
+      status: RUN_STATUS.waiting,
+      cards: [qCard, m1, m2],
+      cardUis: {
+        [qId]: { tabLabel: 'Question', fields: [] },
+        [m1Id]: { view: { id: 'checklist' }, fields: [] },
+        [m2Id]: { view: { id: 'checklist' }, fields: [] },
+      },
+    })
+    // Switch to To do, start submitting m1, then switch back to the blocking Question tab before POST resolves.
+    fireEvent.click(screen.getByRole('tab', { name: /To do/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done: Check metrics' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+    fireEvent.click(screen.getByRole('tab', { name: /Question/ }))
+    expect(screen.getByRole('tab', { name: /Question/ }).getAttribute('aria-selected')).toBe('true')
+
+    resolveSubmit()
+    // The resume-refusal notice renders only after `handleSubmit` resumes past `await` and runs `dock.settleCard`.
+    expect(await screen.findByRole('status')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /Question/ }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: /To do/ }).getAttribute('aria-selected')).toBe('false')
+  })
+
+  it('preserves an operator-edited engine selection across dock tab switches and submits it unchanged', async () => {
+    const manualId = '00000000-0000-4000-8000-000000000104'
+    const startCard = card(START_ID, { kind: 'start_task', authority: 'operator', title: 'Epic phase coordinator' })
+    const manualCard = card(manualId, { kind: 'manual', title: 'Review checklist' })
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (init?.method === 'POST') return jsonResponse({ submitted: true, card: { ...startCard, phase: CARD_SUBMITTED }, resumed: false })
+      if (path === '/api/v1/providers/status') {
+        return jsonResponse({
+          providers: [
+            { provider: 'claude', status: 'connected', enabled: true },
+            { provider: 'codex', status: 'connected', enabled: true },
+          ],
+        })
+      }
+      if (path === RUNNERS_PATH) return jsonResponse(RUNNERS_RESPONSE)
+      if (path.endsWith('/config')) return jsonResponse({ defaultRunner: 'claude', defaultModels: {}, modelsLocked: false })
+      if (path.startsWith('/api/v1/models?runner=')) return jsonResponse({ runner: path.split('runner=')[1], models: [], source: 'unavailable', stale: false })
+      return jsonResponse({})
+    })
+    renderStack({
+      id: 'run-engine-switch',
+      status: RUN_STATUS.running,
+      cards: [startCard, manualCard],
+      cardUis: {
+        [START_ID]: { tabLabel: 'Start task', submitLabel: 'Start', fields: startFields },
+        [manualId]: { view: { id: 'checklist' }, fields: [] },
+      },
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Runner · Claude Code/ })).toBeTruthy())
+    fireEvent.pointerDown(screen.getByRole('button', { name: /^Runner · Claude Code/ }))
+    const runnerOptions = await screen.findAllByRole('menuitemradio')
+    fireEvent.click(runnerOptions.find((option) => option.textContent?.includes('Codex')) as HTMLElement)
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Runner · Codex/ })).toBeTruthy())
+
+    // Switch to To do (unmounts CardEngineField), then switch back to Start task.
+    fireEvent.click(screen.getByRole('tab', { name: /To do/ }))
+    expect(screen.queryByRole('button', { name: /^Runner ·/ })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Start task' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Runner · Codex/ })).toBeTruthy())
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+    const body = JSON.parse(String(post[1]?.body)) as { values: { engine: { runner: string } } }
+    expect(body.values.engine.runner).toBe('codex')
   })
 })

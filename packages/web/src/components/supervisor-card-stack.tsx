@@ -1,56 +1,59 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, PencilIcon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
+import { type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
+import {
+  CardDockReadyContext,
+  CardViewErrorBoundary,
+  StandaloneAskView,
+  cardViewFor,
+  fieldsView,
+  resolveCardFields,
+  type CardViewDefinition,
+  type CardViewHost,
+  type CardViewProps,
+} from '@/components/card-views'
+import type { EnginePick } from '@/components/engine-pills'
+import { PillTab } from '@/components/pill-tab'
+import { StatusDot } from '@/components/status-dot'
+import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
-import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { toast } from '@/components/ui/toaster'
 import {
-  applyQuestionFieldToDraft,
+  useCardDockState,
+  type DockCardTab,
+  type DockTab,
+} from '@/lib/card-dock-state'
+import {
   barrierCounterLabel,
-  cardFieldsOf,
   cardLinkPill,
   describeCardActionError,
   describeResumeRefusal,
-  groupOpenCards,
   hasMissingRequiredField,
   initialCardValues,
-  layoutCardFields,
-  openQuestionAskRequestId,
-  questionDraftToValues,
   submitButtonLabel,
   submittingButtonLabel,
 } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
-import { useAnswerDraft } from '@/routes/task-thread/answer-draft'
 import { Markdown } from '@/routes/task-thread/markdown'
-import { CardFieldControl } from './supervisor-card-fields'
 
 /**
- * Shared grouped Supervisor Card stack rendered above the task-thread composer and inside the
- * Activity triage drawer (`.ai/specs/2026-12-06-supervisor-cards.md` §5, Recorded Decision D1).
+ * Supervisor Card dock rendered above the task-thread composer and inside the Activity triage
+ * drawer (`.ai/specs/2026-12-09-supervisor-card-views.md` §2–§3, Recorded Decisions D1–D5).
  *
- * Groups open/submitting cards into:
- *  (1) blocking cards (with barrier counter header when >1 open),
- *  (2) non-blocking `operator` cards,
- *  (3) non-blocking `supervisor` / `manual` compact checklist rows.
+ * Shows one compact strip (**Needs you · N**, one `PillTab` per card with a form, one **To do**
+ * tab for `group: 'todo'` cards, and desktop barrier copy for 2+ blocking items) and at most one
+ * open card panel at a time. Form drafts stay keyed by card id in the dock across tab switches.
  */
-export interface QuestionCardFold {
-  folded: boolean
-  onFoldChange: (folded: boolean) => void
-}
-
 export interface SupervisorCardStackProps {
-  run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>
+  run: ApiRun
   projectId?: string | undefined
   hostId?: string | undefined
   surface?: 'thread' | 'drawer'
-  /** Ask id backing the shared `useAnswerDraft` store for an open `question` card. */
-  questionAskId?: string | undefined
-  /** Fold state for an open `question` card in the thread dock (phone / beside Question view). */
-  questionFold?: QuestionCardFold | undefined
+  /** Surface-owned data (pinned ask, reply delivery, besideQuestion, secondary actions) for registered views. */
+  host?: CardViewHost | undefined
   /** Fired after the last open card settles cleanly without a resume refusal. */
   onAllResolved?: (() => void) | undefined
 }
@@ -60,50 +63,54 @@ interface RefusalNotice {
   message: string
 }
 
+type CardShellVariant = 'blocking' | 'operator' | 'checklist' | 'default'
+
 export function SupervisorCardStack({
   run,
   projectId,
   hostId,
   surface = 'thread',
-  questionAskId,
-  questionFold,
+  host,
   onAllResolved,
 }: SupervisorCardStackProps) {
+  const dockId = useId()
   const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
-  const effectiveQuestionAskId = questionAskId ?? openQuestionAskRequestId(run.cards)
-  const questionDraft = useAnswerDraft(run.id, effectiveQuestionAskId)
+  const compact = !useIsDesktop()
   const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({})
+  const [enginePicks, setEnginePicks] = useState<Record<string, EnginePick>>({})
   const [notices, setNotices] = useState<RefusalNotice[]>([])
+  const activeRunIdRef = useRef(run.id)
+  activeRunIdRef.current = run.id
 
   useEffect(() => {
     setInFlight({})
     setErrors({})
     setFormValues({})
+    setEnginePicks({})
     setNotices([])
   }, [run.id])
 
-  const grouped = groupOpenCards(run.cards)
-  const openCount = grouped.blocking.length + grouped.operator.length + grouped.supervisor.length
-  if (openCount === 0 && notices.length === 0) return null
+  const setEnginePick = useCallback((key: string, next: EnginePick) => {
+    setEnginePicks((prev) => ({ ...prev, [key]: next }))
+  }, [])
+  const engineDraftStore = useMemo(
+    () => ({ picks: enginePicks, setPick: setEnginePick }),
+    [enginePicks, setEnginePick],
+  )
 
-  const isLinkedAskCard = (card: SupervisorCard): boolean =>
-    card.kind === 'question'
-    && effectiveQuestionAskId !== undefined
-    && card.payload.askRequestId === effectiveQuestionAskId
+  const dock = useCardDockState(run, surface, compact, host)
+  const { tabs, totalItemCount, blockingCount } = dock.model
+  if (totalItemCount === 0 && notices.length === 0) return null
 
-  const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> =>
-    isLinkedAskCard(card)
-      ? questionDraftToValues(fields, questionDraft.draft)
-      : { ...initialCardValues(fields), ...formValues[card.id] }
+  const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> => ({
+    ...initialCardValues(fields),
+    ...formValues[card.id],
+  })
 
-  const setFieldValue = (card: SupervisorCard, fields: readonly CardField[], fieldId: string, next: unknown) => {
-    if (isLinkedAskCard(card)) {
-      questionDraft.update((prev) => applyQuestionFieldToDraft(fields, fieldId, next, prev))
-      return
-    }
+  const setFieldValue = (card: SupervisorCard, fieldId: string, next: unknown) => {
     setFormValues((prev) => ({
       ...prev,
       [card.id]: { ...prev[card.id], [fieldId]: next },
@@ -127,26 +134,42 @@ export function SupervisorCardStack({
     })
   }
 
-  const handleSubmit = async (card: SupervisorCard, fields: readonly CardField[]) => {
-    if (inFlight[card.id] !== undefined || card.phase === 'submitting') return
+  const handleSubmit = async (
+    card: SupervisorCard,
+    fields: readonly CardField[],
+    explicitValues?: Record<string, unknown>,
+  ): Promise<string | undefined> => {
+    if (inFlight[card.id] !== undefined || card.phase === 'submitting') {
+      return 'This item is already being submitted.'
+    }
     clearError(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'submit' }))
     const hasInteractive = fields.some((field) => field.type !== 'display')
-    const values = hasInteractive ? getValues(card, fields) : undefined
+    const values = explicitValues !== undefined
+      ? explicitValues
+      : hasInteractive
+        ? getValues(card, fields)
+        : undefined
+    const originRunId = run.id
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, values })
-      if (isLinkedAskCard(card)) questionDraft.clear()
+      if (activeRunIdRef.current !== originRunId) return undefined
+      dock.settleCard(card.id)
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
         setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
         if (surface === 'drawer') toast(message)
-      } else if (openCount <= 1) {
+      } else if (totalItemCount <= 1) {
         onAllResolved?.()
       }
+      return undefined
     } catch (error) {
-      setErrors((prev) => ({ ...prev, [card.id]: describeCardActionError(error, 'submit') }))
+      if (activeRunIdRef.current !== originRunId) return undefined
+      const message = describeCardActionError(error, 'submit')
+      setErrors((prev) => ({ ...prev, [card.id]: message }))
+      return message
     } finally {
-      clearInFlight(card.id)
+      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
 
@@ -154,131 +177,339 @@ export function SupervisorCardStack({
     if (card.blocking || inFlight[card.id] !== undefined || card.phase === 'submitting') return
     clearError(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'dismiss' }))
+    const originRunId = run.id
     try {
       await dismissMutation.mutateAsync(card.id)
-      if (openCount <= 1) onAllResolved?.()
+      if (activeRunIdRef.current !== originRunId) return
+      dock.settleCard(card.id)
+      if (totalItemCount <= 1) onAllResolved?.()
     } catch (error) {
+      if (activeRunIdRef.current !== originRunId) return
       setErrors((prev) => ({ ...prev, [card.id]: describeCardActionError(error, 'dismiss') }))
     } finally {
-      clearInFlight(card.id)
+      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
 
-  const barrierHeader = barrierCounterLabel(grouped.blocking.length)
-  const renderCard = (card: SupervisorCard, variant: 'blocking' | 'operator' | 'checklist') => {
+  const renderCard = (card: SupervisorCard, variant: CardShellVariant) => {
     const ui = run.cardUis?.[card.id]
-    const fields = cardFieldsOf(card, ui)
-    const linkedAsk = isLinkedAskCard(card)
+    const fields = resolveCardFields(card, ui)
     return (
       <SupervisorCardItem
         key={card.id}
+        run={run}
         card={card}
         ui={ui}
-        runStatus={run.status}
+        fields={fields}
         projectId={projectId}
+        surface={surface}
+        compact={compact}
+        host={host}
         variant={variant}
         inFlight={inFlight[card.id]}
         error={errors[card.id]}
         values={getValues(card, fields)}
-        fold={linkedAsk ? questionFold : undefined}
-        askId={linkedAsk ? effectiveQuestionAskId : undefined}
-        onFieldChange={(nextFields, fieldId, value) => setFieldValue(card, nextFields, fieldId, value)}
-        onSubmit={(nextFields) => void handleSubmit(card, nextFields)}
+        onFieldChange={(fieldId, value) => setFieldValue(card, fieldId, value)}
+        onSubmit={(nextFields, explicitValues) => handleSubmit(card, nextFields, explicitValues)}
         onDismiss={() => void handleDismiss(card)}
       />
     )
   }
 
+  const panelTab = dock.panelTab
+  const panelDomId = `${dockId}-panel`
+  const activeTabDomId = dock.activeTab ? `${dockId}-tab-${dock.activeTab.id}` : undefined
+  const barrierText = barrierCounterLabel(blockingCount)
+
   return (
-    <section
-      data-slot="supervisor-card-stack"
-      data-surface={surface}
-      aria-label="Action items"
-      className={cn(
-        'flex min-w-0 flex-col gap-2',
-        surface === 'thread' && 'max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
-      )}
-    >
-      {notices.map((notice) => (
-        <div
-          key={notice.id}
-          data-slot="card-resume-notice"
-          role="status"
-          className="flex items-start gap-2 rounded-lg border border-pending/40 bg-card px-3 py-2 text-xs text-semantic-amber"
-        >
-          <p className="min-w-0 flex-1 leading-relaxed break-words">{notice.message}</p>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Dismiss notice"
-            onClick={() => setNotices((prev) => prev.filter((item) => item.id !== notice.id))}
-          >
-            <XIcon aria-hidden="true" className="size-3.5" />
-          </Button>
-        </div>
-      ))}
+    <CardEngineDraftContext.Provider value={engineDraftStore}>
+      <section
+        data-slot="supervisor-card-stack"
+        data-surface={surface}
+        data-open-tab={panelTab?.id ?? undefined}
+        aria-label="Action items"
+        className={cn('flex min-w-0 flex-col gap-1.5', surface === 'thread' && 'min-h-0 flex-initial')}
+      >
+        <CardResumeNotices
+          notices={notices}
+          onDismiss={(id) => setNotices((prev) => prev.filter((item) => item.id !== id))}
+        />
 
-      {grouped.blocking.length > 0 ? (
-        <div
-          data-slot="card-group-blocking"
-          className="flex flex-col overflow-clip rounded-xl border border-pending/45 bg-card"
-        >
-          {barrierHeader ? (
-            <div
-              data-slot="card-barrier-header"
-              className="flex items-center gap-2 border-b border-pending/30 bg-pending/[0.08] px-3 py-2 text-xs font-semibold text-semantic-amber"
-            >
-              <ShieldAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
-              <span className="min-w-0 break-words">{barrierHeader}</span>
-            </div>
-          ) : null}
-          <div className="divide-y divide-border">
-            {grouped.blocking.map((card) => renderCard(card, 'blocking'))}
-          </div>
-        </div>
-      ) : null}
+        {tabs.length > 0 ? (
+          <CardDockStrip
+            dockId={dockId}
+            panelDomId={panelTab !== undefined ? panelDomId : undefined}
+            tabs={tabs}
+            activeTabId={dock.activeTab?.id ?? null}
+            totalItemCount={totalItemCount}
+            barrierText={barrierText}
+            onSelectTab={dock.clickTab}
+          />
+        ) : null}
 
-      {grouped.operator.length > 0 ? (
-        <div data-slot="card-group-operator" className="flex flex-col gap-2">
-          {grouped.operator.map((card) => (
-            <div key={card.id} className="overflow-clip rounded-xl border border-accent-strong/35 bg-card">
-              {renderCard(card, 'operator')}
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {grouped.supervisor.length > 0 ? (
-        <div
-          data-slot="card-group-supervisor"
-          className="flex flex-col divide-y divide-border overflow-clip rounded-xl border border-border bg-card"
-        >
-          {grouped.supervisor.map((card) => renderCard(card, 'checklist'))}
-        </div>
-      ) : null}
-    </section>
+        {panelTab !== undefined ? (
+          <CardDockPanel
+            panelDomId={panelDomId}
+            activeTabDomId={activeTabDomId}
+            tab={panelTab}
+            run={run}
+            projectId={projectId}
+            surface={surface}
+            compact={compact}
+            host={host}
+            totalItemCount={totalItemCount}
+            onAllResolved={onAllResolved}
+            renderCard={renderCard}
+          />
+        ) : null}
+      </section>
+    </CardEngineDraftContext.Provider>
   )
 }
 
+function CardDockStrip({
+  dockId,
+  panelDomId,
+  tabs,
+  activeTabId,
+  totalItemCount,
+  barrierText,
+  onSelectTab,
+}: {
+  dockId: string
+  panelDomId: string | undefined
+  tabs: readonly DockTab[]
+  activeTabId: string | null
+  totalItemCount: number
+  barrierText: string | undefined
+  onSelectTab: (tab: DockTab) => void
+}) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | undefined
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length
+    else if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = tabs.length - 1
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    tabRefs.current[nextIndex]?.focus()
+  }
+
+  return (
+    <div
+      data-slot="card-dock-strip"
+      className="flex min-w-0 shrink-0 flex-nowrap items-center gap-x-2 gap-y-1.5 md:flex-wrap"
+    >
+      <span
+        data-slot="card-dock-heading"
+        className="shrink-0 text-xs font-semibold whitespace-nowrap text-foreground tabular-nums"
+      >
+        Needs you · {totalItemCount}
+      </span>
+
+      <div
+        role="tablist"
+        aria-label="Needs you"
+        data-slot="card-dock-tablist"
+        className="-m-0.5 flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:none] md:flex-initial md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden"
+      >
+        {tabs.map((tab, index) => {
+          const isActive = activeTabId === tab.id
+          const tabIndex = isActive || (activeTabId === null && index === 0) ? 0 : -1
+          return (
+            <PillTab
+              key={tab.id}
+              ref={(node) => {
+                tabRefs.current[index] = node
+              }}
+              id={`${dockId}-tab-${tab.id}`}
+              role="tab"
+              aria-selected={isActive}
+              aria-controls={isActive ? panelDomId : undefined}
+              tabIndex={tabIndex}
+              active={isActive}
+              surface="filled"
+              data-slot="card-dock-tab"
+              data-tab-id={tab.id}
+              data-blocking={tab.blocking ? 'true' : undefined}
+              onClick={() => onSelectTab(tab)}
+              onKeyDown={(event) => handleKeyDown(event, index)}
+            >
+              {tab.blocking ? (
+                <StatusDot tone="pending" aria-hidden="true" data-slot="card-dock-dot" />
+              ) : null}
+              <span className="max-w-[180px] truncate">{tab.label}</span>
+              {tab.kind === 'todo' ? (
+                <span
+                  data-slot="card-dock-count"
+                  className="text-xs font-semibold text-muted-foreground tabular-nums"
+                >
+                  {tab.count}
+                </span>
+              ) : null}
+              {tab.blocking ? <span className="sr-only"> (required)</span> : null}
+            </PillTab>
+          )
+        })}
+      </div>
+
+      {barrierText ? (
+        <span
+          data-slot="card-dock-barrier"
+          className="ms-auto hidden shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-semantic-amber md:inline-flex"
+        >
+          <ShieldAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          <span>{barrierText}</span>
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+function cardBorderClass(card: SupervisorCard): string {
+  if (card.blocking) return 'border-pending/45'
+  if (card.authority === 'operator') return 'border-accent-strong/35'
+  return 'border-border'
+}
+
+function cardVariantOf(card: SupervisorCard): CardShellVariant {
+  if (card.blocking) return 'blocking'
+  if (card.authority === 'operator') return 'operator'
+  return 'default'
+}
+
+function CardDockPanel({
+  panelDomId,
+  activeTabDomId,
+  tab,
+  run,
+  projectId,
+  surface,
+  compact,
+  host,
+  totalItemCount,
+  onAllResolved,
+  renderCard,
+}: {
+  panelDomId: string
+  activeTabDomId: string | undefined
+  tab: DockTab
+  run: ApiRun
+  projectId: string | undefined
+  surface: 'thread' | 'drawer'
+  compact: boolean
+  host: CardViewHost | undefined
+  totalItemCount: number
+  onAllResolved: (() => void) | undefined
+  renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
+}) {
+  const selfScrolling = tab.kind === 'standalone-ask' || (tab.kind === 'card' && tab.view.frame === 'own')
+  const panelClass = cn(
+    'flex min-w-0 flex-col',
+    surface === 'thread' && !selfScrolling && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
+  )
+
+  return (
+    <div
+      id={panelDomId}
+      role="tabpanel"
+      aria-labelledby={activeTabDomId}
+      data-slot="card-dock-panel"
+      data-tab-id={tab.id}
+      className={panelClass}
+    >
+      {tab.kind === 'standalone-ask' && host !== undefined ? (
+        <StandaloneAskView
+          run={run}
+          projectId={projectId}
+          ask={tab.ask}
+          host={host}
+          surface={surface}
+          compact={compact}
+          onAnswered={totalItemCount <= 1 ? (host.onAnswered ?? onAllResolved) : undefined}
+        />
+      ) : tab.kind === 'todo' ? (
+        <div
+          data-slot="card-dock-todo"
+          className="flex shrink-0 flex-col divide-y divide-border overflow-clip rounded-xl border border-border bg-card"
+        >
+          {tab.cards.map((entry) => renderCard(entry.card, 'checklist'))}
+        </div>
+      ) : tab.kind === 'card' ? (
+        <SingleCardPanel tab={tab} renderCard={renderCard} />
+      ) : null}
+    </div>
+  )
+}
+
+function SingleCardPanel({
+  tab,
+  renderCard,
+}: {
+  tab: DockCardTab
+  renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
+}) {
+  const variant = cardVariantOf(tab.card)
+  if (tab.view.frame === 'own') {
+    return <>{renderCard(tab.card, variant)}</>
+  }
+  return (
+    <div className={cn('shrink-0 overflow-clip rounded-xl border bg-card', cardBorderClass(tab.card))}>
+      {renderCard(tab.card, variant)}
+    </div>
+  )
+}
+
+function CardResumeNotices({
+  notices,
+  onDismiss,
+}: {
+  notices: readonly RefusalNotice[]
+  onDismiss: (id: string) => void
+}) {
+  return notices.map((notice) => (
+    <div
+      key={notice.id}
+      data-slot="card-resume-notice"
+      role="status"
+      className="flex items-start gap-2 rounded-lg border border-pending/40 bg-card px-3 py-2 text-xs text-semantic-amber"
+    >
+      <p className="min-w-0 flex-1 leading-relaxed break-words">{notice.message}</p>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Dismiss notice"
+        onClick={() => onDismiss(notice.id)}
+      >
+        <XIcon aria-hidden="true" className="size-3.5" />
+      </Button>
+    </div>
+  ))
+}
+
 interface SupervisorCardItemProps {
+  run: ApiRun
   card: SupervisorCard
   ui?: CardUiDescriptor | undefined
-  runStatus: ApiRun['status']
+  fields: readonly CardField[]
   projectId: string | undefined
-  variant: 'blocking' | 'operator' | 'checklist'
+  surface: 'thread' | 'drawer'
+  compact: boolean
+  host: CardViewHost | undefined
+  variant: CardShellVariant
   inFlight: 'submit' | 'dismiss' | undefined
   error: string | undefined
   values: Record<string, unknown>
-  fold?: QuestionCardFold | undefined
-  askId?: string | undefined
-  onFieldChange: (fields: readonly CardField[], fieldId: string, value: unknown) => void
-  onSubmit: (fields: readonly CardField[]) => void
+  onFieldChange: (fieldId: string, value: unknown) => void
+  onSubmit: (fields: readonly CardField[], explicitValues?: Record<string, unknown>) => Promise<string | undefined>
   onDismiss: () => void
 }
 
-function CardVariantBadge({ variant }: { variant: 'blocking' | 'operator' | 'checklist' }) {
-  if (variant === 'blocking') {
+function CardVariantBadge({ variant, blocking }: { variant: CardShellVariant; blocking: boolean }) {
+  if (blocking || variant === 'blocking') {
     return (
       <span className="inline-flex shrink-0 items-center rounded-sm bg-inbox-count px-1.5 py-px text-xs font-semibold text-inbox-count-foreground">
         Required
@@ -312,330 +543,198 @@ function CardLinkPill({ link }: { link: { href: string; label: string } | undefi
   )
 }
 
-function QuestionCardFoldedRow({
-  card,
-  askId,
-  onOpen,
-}: {
-  card: SupervisorCard
-  askId: string | undefined
-  onOpen: () => void
-}) {
-  return (
-    <article
-      data-slot="supervisor-card"
-      data-card-id={card.id}
-      data-card-kind={card.kind}
-      data-card-authority={card.authority}
-      data-card-blocking={String(card.blocking)}
-      data-card-phase={card.phase}
-      data-folded="true"
-      data-ask-id={askId}
-    >
-      <DisclosureButton
-        data-slot="ask-folded-row"
-        open={false}
-        onClick={onOpen}
-        className="min-h-tap w-full min-w-0 justify-between px-3 py-2 text-start text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover"
-      >
-        <span className="inline-flex shrink-0 items-center rounded-sm bg-inbox-count px-1.5 py-px text-xs font-semibold text-inbox-count-foreground">
-          Question
-        </span>
-        <span className="min-w-0 flex-1 truncate">{card.title}</span>
-        <span className="sr-only">Open the question</span>
-      </DisclosureButton>
-    </article>
-  )
+function cardArticleAttrs(card: SupervisorCard, viewId: string, busy: boolean) {
+  return {
+    'data-slot': 'supervisor-card',
+    'data-card-id': card.id,
+    'data-card-kind': card.kind,
+    'data-card-view': viewId,
+    'data-card-authority': card.authority,
+    'data-card-blocking': String(card.blocking),
+    'data-card-phase': busy ? 'submitting' : card.phase,
+    'aria-busy': busy || undefined,
+  } as const
 }
 
-/** Submit waits for every required field and until every engine field's form value is what its pills show. */
-function submitBlocked(
-  fields: readonly CardField[],
-  values: Record<string, unknown>,
-  engineReady: Readonly<Record<string, boolean>>,
-): boolean {
-  return hasMissingRequiredField(fields, values)
-    || fields.some((field) => field.type === 'engine' && engineReady[field.id] !== true)
-}
-
-function SupervisorCardItem({
-  card,
+function DockCardShell({
+  view,
+  viewProps,
+  cardViewProps,
   ui,
-  runStatus,
-  projectId,
   variant,
   inFlight,
-  error,
-  values,
-  fold,
-  askId,
-  onFieldChange,
-  onSubmit,
-  onDismiss,
-}: SupervisorCardItemProps) {
-  const [engineReady, setEngineReady] = useState<Record<string, boolean>>({})
-  if (fold?.folded) {
-    return <QuestionCardFoldedRow card={card} askId={askId} onOpen={() => fold.onFoldChange(false)} />
-  }
-
-  const link = cardLinkPill(card)
-  const rawFields = cardFieldsOf(card, ui)
-  const fields = link
-    ? rawFields.filter((field) => !(field.type === 'display' && field.href === link.href))
-    : rawFields
+  link,
+}: {
+  view: CardViewDefinition<unknown>
+  viewProps: unknown
+  cardViewProps: Omit<CardViewProps<unknown>, 'viewProps'>
+  ui: CardUiDescriptor | undefined
+  variant: CardShellVariant
+  inFlight: 'submit' | 'dismiss' | undefined
+  link: { href: string; label: string } | undefined
+}) {
+  const [viewReady, setViewReady] = useState(
+    () => !cardViewProps.fields.some((field) => field.type === 'engine'),
+  )
+  const { run, card, fields, values, busy, error, submit, submitLabel, dismiss } = cardViewProps
   const serverSubmitting = card.phase === 'submitting'
-  const busy = inFlight !== undefined || serverSubmitting
   const submitting = inFlight === 'submit' || serverSubmitting
   const dismissing = inFlight === 'dismiss'
-  const missingRequired = submitBlocked(fields, values, engineReady)
-  const submitLabel = submitting ? submittingButtonLabel(card, runStatus) : submitButtonLabel(card, runStatus, ui)
+  const missingRequired = hasMissingRequiredField(fields, values) || !viewReady
+  const actionLabel = submitting ? submittingButtonLabel(card, run.status) : submitLabel
   const dismissLabel = ui?.dismissLabel?.trim() || 'Dismiss'
   const allowDismiss = !card.blocking
+  const ViewOpen = view.Open
   const actions = (
     <CardActionButtons
       cardTitle={card.title}
-      submitLabel={submitLabel}
+      submitLabel={actionLabel}
       dismissLabel={dismissLabel}
       allowDismiss={allowDismiss}
       busy={busy}
       submitting={submitting}
       dismissing={dismissing}
       missingRequired={missingRequired}
-      onSubmit={() => onSubmit(fields)}
-      onDismiss={onDismiss}
+      onSubmit={() => void submit()}
+      onDismiss={dismiss}
     />
   )
 
   return (
-    <article
-      data-slot="supervisor-card"
-      data-card-id={card.id}
-      data-card-kind={card.kind}
-      data-card-authority={card.authority}
-      data-card-blocking={String(card.blocking)}
-      data-card-phase={busy ? 'submitting' : card.phase}
-      data-folded={fold ? 'false' : undefined}
-      data-ask-id={askId}
-      aria-busy={busy || undefined}
-      className={cn(
-        'flex min-w-0 flex-col gap-2 px-3 py-2.5',
-        variant === 'checklist' && 'gap-2',
-      )}
-    >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-start gap-2">
-          <CardLeadingGlyph variant={variant} busy={submitting} />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <CardVariantBadge variant={variant} />
-              <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
-                {card.title}
-              </h3>
-              <CardLinkPill link={link} />
-            </div>
-            {card.context ? <CardContext context={card.context} clampable={card.kind !== 'question'} /> : null}
-          </div>
-        </div>
-        {fields.length === 0 ? actions : null}
-        {fold ? (
-          <DisclosureButton
-            data-slot="ask-fold"
-            open
-            title="Fold the question"
-            aria-label="Fold question"
-            onClick={() => fold.onFoldChange(true)}
-            className="shrink-0 rounded-md px-1.5 py-1 text-muted-foreground focus-visible:outline-2 focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover max-md:min-h-tap max-md:min-w-tap touch:min-h-tap touch:min-w-tap"
-          >
-            <span className="sr-only">Fold question</span>
-          </DisclosureButton>
-        ) : null}
-      </div>
-
-      {fields.length > 0 ? (
-        <CardFieldsGrid
-          cardTitle={card.title}
-          fields={fields}
-          values={values}
-          disabled={busy}
-          projectId={projectId}
-          onFieldChange={(fieldId, next) => onFieldChange(fields, fieldId, next)}
-          onEngineReady={(fieldId, ready) => setEngineReady((prev) => (prev[fieldId] === ready ? prev : { ...prev, [fieldId]: ready }))}
-        />
-      ) : null}
-
-      {fields.length > 0 ? (
-        <div
-          data-slot="card-actions"
-          className="flex flex-wrap items-center justify-end gap-2 max-md:sticky max-md:bottom-0 max-md:-mx-3 max-md:border-t max-md:border-border max-md:bg-card max-md:px-3 max-md:py-2"
-        >
-          {actions}
-        </div>
-      ) : null}
-
-      {error ? (
-        <p data-slot="card-error" role="alert" className="text-xs leading-snug break-words text-semantic-red">
-          {error}
-        </p>
-      ) : null}
-    </article>
-  )
-}
-
-const WIDE_FIELD_TYPES: ReadonlySet<CardField['type']> = new Set(['display', 'single_select', 'multi_select', 'engine'])
-
-function isWideField(field: CardField): boolean {
-  return WIDE_FIELD_TYPES.has(field.type) || (field.type === 'text' && field.multiline === true)
-}
-
-function CardFieldsGrid({
-  cardTitle,
-  fields,
-  values,
-  disabled,
-  projectId,
-  onFieldChange,
-  onEngineReady,
-}: {
-  cardTitle: string
-  fields: readonly CardField[]
-  values: Record<string, unknown>
-  disabled: boolean
-  projectId: string | undefined
-  onFieldChange: (fieldId: string, next: unknown) => void
-  onEngineReady: (fieldId: string, ready: boolean) => void
-}) {
-  const desktop = useIsDesktop()
-  const renderControl = (field: CardField, multilineRows?: number) => (
-    <div key={field.id} data-field-id={field.id} className="min-w-0">
-      <CardFieldControl
-        field={field}
-        value={values[field.id]}
-        disabled={disabled}
-        multilineRows={multilineRows}
-        projectId={projectId}
-        onChange={(next) => onFieldChange(field.id, next)}
-        onReadyChange={(ready) => onEngineReady(field.id, ready)}
-      />
-    </div>
-  )
-  return (
-    <div data-slot="card-fields" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {layoutCardFields(fields, !desktop).map((item) => {
-        if (item.kind === 'toggles') {
-          return (
-            <div key={`toggles:${item.fields[0]!.id}`} data-slot="card-toggles" className="min-w-0 divide-y divide-border sm:col-span-2">
-              {item.fields.map((field) => renderControl(field))}
-            </div>
-          )
-        }
-        if (item.kind === 'detail') {
-          return (
-            <div key={`detail:${item.fields[0]!.id}`} className="min-w-0 sm:col-span-2">
-              <CardDetailSheet
-                cardTitle={cardTitle}
-                fields={item.fields}
-                values={values}
-                disabled={disabled}
-                renderControl={renderControl}
-              />
-            </div>
-          )
-        }
-        return (
-          <div key={item.field.id} className={cn('min-w-0', isWideField(item.field) && 'sm:col-span-2')}>
-            {renderControl(item.field)}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function isMissingText(field: Extract<CardField, { type: 'text' }>, values: Record<string, unknown>): boolean {
-  const value = values[field.id]
-  return field.required === true && (typeof value !== 'string' || value.trim().length === 0)
-}
-
-/** Phone: one preview row for the detail fields; the fields themselves are edited in a bottom sheet. */
-function CardDetailSheet({
-  cardTitle,
-  fields,
-  values,
-  disabled,
-  renderControl,
-}: {
-  cardTitle: string
-  fields: Extract<CardField, { type: 'text' }>[]
-  values: Record<string, unknown>
-  disabled: boolean
-  renderControl: (field: CardField, multilineRows?: number) => ReactNode
-}) {
-  const [open, setOpen] = useState(false)
-  const previewRef = useRef<HTMLButtonElement>(null)
-  const first = fields[0]!
-  const firstValue = values[first.id]
-  const preview = typeof firstValue === 'string' && firstValue.trim().length > 0 ? firstValue : undefined
-  const missing = fields.some((field) => isMissingText(field, values))
-  return (
-    <>
-      <button
-        type="button"
-        ref={previewRef}
-        data-slot="card-detail-preview"
-        aria-haspopup="dialog"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-        className="flex min-h-tap w-full min-w-0 items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50"
+    <CardDockReadyContext.Provider value={setViewReady}>
+      <article
+        {...cardArticleAttrs(card, view.id, busy)}
+        className="flex min-w-0 flex-col gap-2 px-3 py-2.5"
       >
-        <span className="min-w-0 flex-1">
-          <span className="block text-xs leading-tight font-normal text-muted-foreground">
-            {first.label}
-            {missing ? <span className="text-semantic-amber" aria-hidden="true"> *</span> : null}
-          </span>
-          <span className={cn('line-clamp-2 text-xs leading-snug font-normal break-words', preview ? 'text-foreground' : 'text-muted-foreground')}>
-            {preview ?? first.placeholder ?? 'Empty'}
-          </span>
-        </span>
-        <PencilIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-      </button>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent
-          side="bottom"
-          showCloseButton={false}
-          aria-describedby={undefined}
-          onOpenAutoFocus={(event) => event.preventDefault()}
-          onCloseAutoFocus={(event) => {
-            // The preview row is a plain button, not a SheetTrigger: Radix has no trigger to refocus.
-            if (previewRef.current?.isConnected) {
-              event.preventDefault()
-              previewRef.current.focus()
-            }
-          }}
-          className="max-h-[88dvh] gap-0 rounded-t-2xl pt-2"
-        >
-          <div className="px-4 pt-2 pb-3">
-            <SheetTitle className="text-[15px]">{cardTitle}</SheetTitle>
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-[min(12rem,100%)] flex-1 items-start gap-2">
+            <CardLeadingGlyph variant={variant} busy={submitting} />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <CardVariantBadge variant={variant} blocking={card.blocking} />
+                <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
+                  {card.title}
+                </h3>
+                <CardLinkPill link={link} />
+              </div>
+              {card.context ? <CardContext context={card.context} /> : null}
+            </div>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 pb-3">
-            {fields.map((field) => renderControl(field, field.multiline ? 8 : undefined))}
+          {fields.length === 0 ? actions : null}
+        </div>
+
+        <ViewOpen {...cardViewProps} viewProps={viewProps} />
+
+        {fields.length > 0 ? (
+          <div
+            data-slot="card-actions"
+            className="sticky bottom-0 -mx-3 -mb-2.5 flex flex-wrap items-center justify-end gap-2 rounded-b-xl bg-card px-3 py-2 max-md:border-t max-md:border-border"
+          >
+            {actions}
           </div>
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3">
-            <Button type="button" size="sm" variant="outline" onClick={() => setOpen(false)}>Done</Button>
-          </div>
-        </SheetContent>
-      </Sheet>
-    </>
+        ) : null}
+
+        {error ? (
+          <p data-slot="card-error" role="alert" className="text-xs leading-snug break-words text-semantic-red">
+            {error}
+          </p>
+        ) : null}
+      </article>
+    </CardDockReadyContext.Provider>
+  )
+}
+
+function SupervisorCardItem({
+  run,
+  card,
+  ui,
+  fields: rawFields,
+  projectId,
+  surface,
+  compact,
+  host,
+  variant,
+  inFlight,
+  error,
+  values,
+  onFieldChange,
+  onSubmit,
+  onDismiss,
+}: SupervisorCardItemProps) {
+  const link = cardLinkPill(card)
+  const fields = link
+    ? rawFields.filter((field) => !(field.type === 'display' && field.href === link.href))
+    : rawFields
+  const busy = inFlight !== undefined || card.phase === 'submitting'
+  const submitLabel = submitButtonLabel(card, run.status, ui)
+  const { view, viewProps } = cardViewFor(card, ui, host)
+
+  const baseViewProps: Omit<CardViewProps<unknown>, 'viewProps'> = {
+    run,
+    projectId,
+    card,
+    fields,
+    values,
+    setValue: onFieldChange,
+    submit: (explicitValues) => onSubmit(fields, explicitValues),
+    submitLabel,
+    dismiss: onDismiss,
+    busy,
+    error,
+    surface,
+    compact,
+    host,
+  }
+
+  const fallback = (
+    <DockCardShell
+      view={fieldsView as CardViewDefinition<unknown>}
+      viewProps={{}}
+      cardViewProps={baseViewProps}
+      ui={ui}
+      variant={variant}
+      inFlight={inFlight}
+      link={link}
+    />
+  )
+
+  if (view.id === fieldsView.id) return fallback
+
+  const ViewOpen = view.Open
+  const rendered = view.frame === 'own' ? (
+    <article
+      {...cardArticleAttrs(card, view.id, busy)}
+      className="min-w-0"
+    >
+      <ViewOpen {...baseViewProps} viewProps={viewProps} />
+    </article>
+  ) : (
+    <DockCardShell
+      view={view}
+      viewProps={viewProps}
+      cardViewProps={baseViewProps}
+      ui={ui}
+      variant={variant}
+      inFlight={inFlight}
+      link={link}
+    />
+  )
+
+  return (
+    <CardViewErrorBoundary resetKey={`${card.id}:${view.id}`} fallback={fallback}>
+      {rendered}
+    </CardViewErrorBoundary>
   )
 }
 
 /**
- * Card context. On a phone a long context of a non-question card shows three lines with a
- * "Show more" row below it; expanded, the full Markdown shows with a "Show less" row. The
- * Markdown (its links render as buttons) never sits inside the fold button.
+ * Card context for views inside the shared dock shell (`frame: 'dock'`). On a phone a long
+ * context shows three lines with a "Show more" row below it; expanded, the full Markdown shows
+ * with a "Show less" row. The Markdown (its links render as buttons) never sits inside the button.
  */
-function CardContext({ context, clampable }: { context: string; clampable: boolean }) {
+function CardContext({ context }: { context: string }) {
   const desktop = useIsDesktop()
-  const clamp = clampable && !desktop
+  const clamp = !desktop
   const [expanded, setExpanded] = useState(false)
   const [overflowing, setOverflowing] = useState(false)
   const clampedRef = useRef<HTMLDivElement>(null)
@@ -672,7 +771,7 @@ function CardContext({ context, clampable }: { context: string; clampable: boole
   )
 }
 
-function CardLeadingGlyph({ variant, busy }: { variant: 'blocking' | 'operator' | 'checklist'; busy: boolean }) {
+function CardLeadingGlyph({ variant, busy }: { variant: CardShellVariant; busy: boolean }) {
   if (busy) {
     return (
       <span className="flex size-5 shrink-0 items-center justify-center text-semantic-amber" aria-hidden="true">
@@ -714,7 +813,7 @@ function CardActionButtons({
   onDismiss: () => void
 }) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2">
+    <div className="ms-auto flex shrink-0 flex-wrap items-center gap-2">
       {allowDismiss ? (
         <Button
           type="button"

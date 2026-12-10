@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom'
 import type { ApiRun, AttachmentInput, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
-import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
+import { useOnHostRecover } from '@/api/host-connection'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
@@ -20,6 +20,7 @@ import {
   DesktopStepPills,
   FoldedAskRow,
   PendingAskHeader,
+  PendingAskSecondaryActions,
   SingleAskFooterControls,
   SteppedFooterControls,
   SupervisorNotifiedPill,
@@ -53,6 +54,15 @@ export interface AskReplyDraft {
 }
 
 const NO_ATTACHMENTS: readonly PendingAttachment[] = []
+
+/** Structured answers submitted from `AskCard` in Options mode (including one-tap selections). */
+export interface AskOptionsAnswers {
+  selections: Readonly<Record<number, string[]>>
+  otherAnswers: Readonly<Record<number, string>>
+  additionalComment: string
+}
+
+export type AskOptionsDelivery = (answers: AskOptionsAnswers) => Promise<string | undefined> | void
 
 /** The fold of the pinned card: on a phone (hearsay-tools/squawk#4584), and on desktop beside the
  *  side pane's Question view (hearsay-tools/squawk#4711). The host owns the state. */
@@ -122,6 +132,8 @@ export function AskCard({
   replyDraft,
   hideReplyBody = false,
   delivery,
+  optionsDelivery,
+  sendLabel,
   surface = 'transcript',
   fold,
   compact,
@@ -151,6 +163,10 @@ export function AskCard({
   hideReplyBody?: boolean | undefined
   /** Optional shared delivery hook so option clicks and the reply composer share one in-flight guard. */
   delivery?: AskAnswerDelivery | undefined
+  /** Optional structured delivery for Options mode (replaces `delivery.send` for option answers and one-tap clicks). */
+  optionsDelivery?: AskOptionsDelivery | undefined
+  /** Optional submit button label replacing `Send answer` / `Send answer & reopen`. */
+  sendLabel?: string | undefined
   /** `decision-zone` pins the card at the viewport bottom and links its context to the Question
    *  tab; `question` leaves the context to the Question view and always offers `Show where it was
    *  asked`. */
@@ -210,6 +226,8 @@ export function AskCard({
         replyDraft={replyDraft}
         hideReplyBody={hideReplyBody}
         delivery={delivery}
+        optionsDelivery={optionsDelivery}
+        sendLabel={sendLabel}
         fold={fold}
         compact={compact ?? fold !== undefined}
         supervisorNotified={supervisorNotified}
@@ -250,11 +268,11 @@ function usePendingAskState(
   ask: ThreadAsk,
   runId: string,
   delivery: AskAnswerDelivery,
+  optionsDelivery: AskOptionsDelivery | undefined,
   showModeSwitch: boolean,
   replyDraft: AskReplyDraft | undefined,
   onAnswered?: () => void,
 ) {
-  const blocked = delivery.blockedBy !== undefined
   const questions = ask.questions
   const stepped = questions.length > 1
   const commentStepIndex = questions.length
@@ -262,6 +280,7 @@ function usePendingAskState(
   const patch = (next: Partial<AnswerDraft>) => update((previous) => ({ ...previous, ...next }))
   // A card that offers no `Write a reply` shows the options, whatever mode another card chose.
   const mode: AskMode = showModeSwitch ? draft.mode : 'options'
+  const blocked = mode === 'options' && optionsDelivery !== undefined ? false : delivery.blockedBy !== undefined
   const setMode = (next: AskMode) => patch({ mode: next })
   const stepIndex = draft.stepIndex
   const setStepIndex = (next: StepUpdate) =>
@@ -318,8 +337,19 @@ function usePendingAskState(
     }
     return error
   }
+  const sendOptions = async (answers: AskOptionsAnswers) => {
+    if (optionsDelivery !== undefined) {
+      const error = await optionsDelivery(answers)
+      if (error === undefined) {
+        clear()
+        onAnswered?.()
+      }
+      return error
+    }
+    return deliver(formatAskPayload(questions, answers.selections, answers.otherAnswers, answers.additionalComment))
+  }
   const sendAll = () =>
-    void deliver(formatAskPayload(questions, selections, otherAnswers, additionalComment))
+    void sendOptions({ selections, otherAnswers, additionalComment })
   const sendFreeText = () => {
     const trimmed = freeTextDraft.trim()
     if (!trimmed) return
@@ -337,7 +367,7 @@ function usePendingAskState(
     additionalComment, setAdditionalComment, singleCommentOpen, setSingleCommentOpen,
     freeTextDraft, setFreeTextDraft, replyAttachments, removeReplyAttachment,
     onCommentStep, oneTap, setQuestion, clearOtherAnswer, selectOther,
-    hasOtherAnswer, answeredCount, allAnswered, deliver, sendAll, sendFreeText,
+    hasOtherAnswer, answeredCount, allAnswered, deliver, sendOptions, sendAll, sendFreeText,
   }
 }
 
@@ -390,8 +420,17 @@ function PendingAskBody({
         onSelect={(labels) => {
           if (state.blocked) return
           state.clearOtherAnswer(activeIndex)
-          if (state.oneTap) void state.deliver(formatAnswer(activeQuestion, labels))
-          else state.setQuestion(activeIndex, labels)
+          if (state.oneTap) {
+            const otherAnswers = { ...state.otherAnswers }
+            delete otherAnswers[activeIndex]
+            void state.sendOptions({
+              selections: { ...state.selections, [activeIndex]: labels },
+              otherAnswers,
+              additionalComment: state.additionalComment,
+            })
+          } else {
+            state.setQuestion(activeIndex, labels)
+          }
         }}
         onOtherToggle={() => {
           if (state.blocked) return
@@ -439,64 +478,11 @@ interface PendingAskProps {
   replyDraft: AskReplyDraft | undefined
   hideReplyBody: boolean
   delivery: AskAnswerDelivery | undefined
+  optionsDelivery: AskOptionsDelivery | undefined
+  sendLabel: string | undefined
   fold: AskCardFold | undefined
   compact: boolean
   supervisorNotified: boolean
-}
-
-function PendingAskSecondaryActions({
-  onFinish,
-  finishing,
-  onStop,
-  stopping,
-  onActionError,
-}: {
-  onFinish: (() => void | Promise<unknown>) | undefined
-  finishing: boolean
-  onStop: (() => void | Promise<unknown>) | undefined
-  stopping: boolean
-  onActionError: (message: string | undefined, clearOnHostRecovery?: boolean) => void
-}) {
-  if (!onFinish && !onStop) return null
-  const runAction = (action: () => void | Promise<unknown>) => {
-    onActionError(undefined)
-    void Promise.resolve(action()).catch((err: unknown) => {
-      onActionError(
-        err instanceof Error ? err.message : String(err),
-        isHostConnectionError(err),
-      )
-    })
-  }
-  return (
-    <>
-      {onFinish ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-slot="ask-finish"
-          disabled={finishing || stopping}
-          title="Close the session and mark this task done"
-          className="px-3"
-          onClick={() => runAction(onFinish)}
-        >
-          {finishing ? 'Finishing…' : 'Finish'}
-        </Button>
-      ) : null}
-      {onStop ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={stopping || finishing}
-          className="px-3"
-          onClick={() => runAction(onStop)}
-        >
-          {stopping ? 'Stopping…' : 'Stop'}
-        </Button>
-      ) : null}
-    </>
-  )
 }
 
 /**
@@ -538,13 +524,15 @@ function PendingAskContent({
   replyDraft,
   hideReplyBody,
   delivery,
+  optionsDelivery,
+  sendLabel,
   fold,
   compact,
   supervisorNotified,
 }: Omit<PendingAskProps, 'delivery'> & { delivery: AskAnswerDelivery }) {
   const showModeSwitch = replyMode ?? (surface === 'decision-zone' || renderFreeTextReply !== undefined)
   const cardRef = useRef<HTMLDivElement>(null)
-  const draftState = usePendingAskState(ask, run.id, delivery, showModeSwitch, replyDraft, onAnswered)
+  const draftState = usePendingAskState(ask, run.id, delivery, optionsDelivery, showModeSwitch, replyDraft, onAnswered)
   // Every step change is a tap on Next, Back, a step pill or a summary row: show the new step.
   const state = {
     ...draftState,
@@ -608,6 +596,8 @@ function PendingAskContent({
           renderFreeTextReply={renderFreeTextReply}
           stopControl={stopControl}
           actionError={actionError}
+          hasOptionsDelivery={optionsDelivery !== undefined}
+          sendLabel={sendLabel}
         />
       )}
     </div>
@@ -628,6 +618,8 @@ function OpenPendingAsk({
   renderFreeTextReply,
   stopControl,
   actionError,
+  hasOptionsDelivery,
+  sendLabel,
 }: {
   state: ReturnType<typeof usePendingAskState>
   stepLabel: string
@@ -641,6 +633,8 @@ function OpenPendingAsk({
   renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
   stopControl: ReactNode
   actionError: string | undefined
+  hasOptionsDelivery: boolean
+  sendLabel: string | undefined
 }) {
   const hasComment = state.additionalComment.trim() !== ''
   return (
@@ -688,13 +682,14 @@ function OpenPendingAsk({
               state={state}
               hasComment={hasComment}
               resuming={state.delivery.mode === 'resume'}
+              sendLabel={sendLabel}
               hasCustomReply={renderFreeTextReply !== undefined}
               stopControl={stopControl}
               compact={compact}
             />
             <AskDeliveryNotices
-              blockedBy={state.delivery.blockedBy}
-              reason={state.delivery.reason}
+              blockedBy={state.mode === 'options' && hasOptionsDelivery ? undefined : state.delivery.blockedBy}
+              reason={state.mode === 'options' && hasOptionsDelivery ? undefined : state.delivery.reason}
               error={state.delivery.error ?? actionError}
             />
           </div>
@@ -735,6 +730,7 @@ function PendingAskFooter({
   state,
   hasComment,
   resuming,
+  sendLabel,
   hasCustomReply,
   stopControl,
   compact,
@@ -742,6 +738,7 @@ function PendingAskFooter({
   state: ReturnType<typeof usePendingAskState>
   hasComment: boolean
   resuming: boolean
+  sendLabel: string | undefined
   hasCustomReply: boolean
   stopControl: ReactNode
   compact: boolean
@@ -772,6 +769,7 @@ function PendingAskFooter({
         allAnswered={state.allAnswered}
         hasComment={hasComment}
         resuming={resuming}
+        sendLabel={sendLabel}
         disabled={state.delivery.isPending || state.blocked}
         onBack={() => state.setStepIndex((prev) => Math.max(0, prev - 1))}
         onNext={() => state.setStepIndex((prev) => Math.min(state.commentStepIndex, prev + 1))}
@@ -793,6 +791,7 @@ function PendingAskFooter({
       commentOpen={state.singleCommentOpen}
       hasComment={hasComment}
       resuming={resuming}
+      sendLabel={sendLabel}
       disabled={state.delivery.isPending || state.blocked || !state.allAnswered}
       onToggleComment={() => state.setSingleCommentOpen((open) => !open)}
       onSend={state.sendAll}

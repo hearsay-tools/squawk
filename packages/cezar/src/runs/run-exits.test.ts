@@ -94,7 +94,7 @@ describe('run exits: an undeclared transition is written, then reported (ADR 005
 // Decision 4: durability belongs to the exit. Today's call-site choices are their own exits, and
 // a plain Finish stays debounced so a locked database cannot stop cleanup.
 describe('run exits: each exit declares how its write persists', () => {
-  const COMMITTED = ['park-release', 'succeed-root', 'succeed-root-review', 'withdraw-hold', 'cancel-root', 'stop-worker'];
+  const COMMITTED = ['park-release', 'succeed-root', 'succeed-root-review', 'succeed-merged', 'withdraw-hold', 'cancel-root', 'stop-worker'];
 
   it('commits only the exits the call sites committed; every other exit is debounced', () => {
     const declared = Object.fromEntries(Object.entries(RUN_EXITS).map(([id, spec]) => [id, spec.durability]));

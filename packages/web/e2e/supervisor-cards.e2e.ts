@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
-import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
+import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
@@ -33,6 +35,7 @@ const fixtureIds = () => ({
     manualDone: randomUUID(),
     activityCard: randomUUID(),
     questionStack: randomUUID(),
+    askQuestion: randomUUID(),
   },
   card: {
     blk1: randomUUID(),
@@ -46,6 +49,11 @@ const fixtureIds = () => ({
     qCard: randomUUID(),
     qManual: randomUUID(),
     qStart: randomUUID(),
+    askQ: randomUUID(),
+    askStart: randomUUID(),
+    askManual: randomUUID(),
+    askManual2: randomUUID(),
+    askManual3: randomUUID(),
   },
 })
 type FixtureIds = ReturnType<typeof fixtureIds>
@@ -69,8 +77,32 @@ const mkRun = (id: string, title: string, over: Partial<RunRecord>): Partial<Run
   status: RUN_STATUS.done, createdAt: ts(-300), finishedAt: ts(-60), tokensUsed: 0, steps: [], ...over,
 })
 
-/** The six task runs of one fixture set; `age` shifts every timestamp back by that many seconds. */
-function cardRuns(f: FixtureIds, age: number): (Partial<RunRecord> & { id: string })[] {
+const ASK_VIEW_QUESTIONS = [
+  { header: 'Target', question: 'Which environment should receive this release?', options: [{ label: 'Staging', description: 'Safe soak' }, { label: 'Production', description: 'Live traffic' }] },
+  { header: 'Suites', question: 'Which verification suites must run?', options: [{ label: 'Unit' }, { label: 'E2E' }], multiSelect: true },
+]
+const ASK_VIEW_CONTEXT = 'Staging soak passed with zero regressions. Pick the release target and verification suites.'
+
+function seedAskQuestionTranscript(dataRoot: string, runId: string, requestId: string): number {
+  const baseMs = Date.now() - 120_000
+  const events: Array<Record<string, unknown>> = [
+    { type: 'step-start', stepId: 'task', name: 'Do the task', kind: STEP_KIND.agent, iteration: 1 },
+    { type: 'session.started', sessionId: `sess-${runId}`, backend: 'claude', stepId: 'task' },
+    { type: 'turn.started', turnId: 'turn_1', stepId: 'task' },
+    { type: 'ask.requested', stepId: 'task', requestId, context: ASK_VIEW_CONTEXT, questions: ASK_VIEW_QUESTIONS },
+  ]
+  const ndjson = events
+    .map((event, index) => JSON.stringify({ ...event, seq: index + 1, ts: new Date(baseMs + index * 100).toISOString(), runId }))
+    .join('\n') + '\n'
+  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${runId}.ndjson`), ndjson)
+  return events.length
+}
+
+/** The seven task runs of one fixture set; `age` shifts every timestamp back by that many seconds. */
+function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecord> & { id: string })[] {
+  const askRequestId = `ask-${f.run.askQuestion}`
+  const cardWaitId = randomUUID()
   return [
     mkRun(f.run.barrier, 'Release cutover checklist', {
       createdAt: ts(-500 - age),
@@ -139,6 +171,71 @@ function cardRuns(f: FixtureIds, age: number): (Partial<RunRecord> & { id: strin
         }),
       ],
     }),
+    mkRun(f.run.askQuestion, 'Release target question view', {
+      status: RUN_STATUS.waiting,
+      finishedAt: undefined,
+      createdAt: ts(-40 - age),
+      steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.running, iterations: 1, tokensUsed: 0, sessionId: `sess-${f.run.askQuestion}` }],
+      waits: [
+        {
+          id: randomUUID(),
+          kind: WAIT_KIND.human,
+          source: WAIT_SOURCE.agent,
+          via: WAIT_VIA['ask-line'],
+          registeredAt: ts(-40 - age),
+          phase: WAIT_PHASE.open,
+          turnId: 'turn_1',
+          askSeq,
+          context: ASK_VIEW_CONTEXT,
+          questions: ASK_VIEW_QUESTIONS,
+        },
+        {
+          id: cardWaitId,
+          kind: WAIT_KIND.card,
+          source: WAIT_SOURCE.agent,
+          via: WAIT_VIA.squawk_action,
+          turnId: 'turn_1',
+          cardIds: [f.card.askQ, f.card.askManual],
+          registeredAt: ts(-40 - age),
+          phase: WAIT_PHASE.open,
+        },
+      ],
+      cards: [
+        mkCard(f.card.askQ, f.run.askQuestion, {
+          kind: 'question',
+          blocking: true,
+          notify: 'while-open',
+          title: 'Target · Suites',
+          context: ASK_VIEW_CONTEXT,
+          waitId: cardWaitId,
+          payload: {
+            questions: ASK_VIEW_QUESTIONS,
+            askSeq,
+            askRequestId,
+          },
+        }),
+        mkCard(f.card.askStart, f.run.askQuestion, {
+          kind: 'start_task',
+          authority: 'operator',
+          notify: 'while-open',
+          title: 'Run post-release smoke suite',
+          payload: { task: 'Run the post-release smoke suite against staging and verify alerts', title: 'Post-release smoke suite', workflow: 'quick-task', worktree: true },
+        }),
+        mkCard(f.card.askManual, f.run.askQuestion, {
+          blocking: true,
+          title: 'Confirm canary alert dashboard',
+          waitId: cardWaitId,
+        }),
+        mkCard(f.card.askManual2, f.run.askQuestion, {
+          title: 'Verify production status page',
+          context: 'Confirm **all regions** show operational before posting notes.',
+          payload: { url: 'https://status.example.com/prod', linkLabel: 'Status page' },
+        }),
+        mkCard(f.card.askManual3, f.run.askQuestion, {
+          title: 'Notify release channel',
+        }),
+      ],
+    }),
   ]
 }
 
@@ -165,7 +262,13 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-qm', 'init')
 
-  seedRuns(root, [...cardRuns(shown, 0), ...cardRuns(live, LIVE_AGE_SEC).filter(run => run.id !== live.run.review)])
+  const shownAskSeq = seedAskQuestionTranscript(root, shown.run.askQuestion, `ask-${shown.run.askQuestion}`)
+  const liveAskSeq = seedAskQuestionTranscript(root, live.run.askQuestion, `ask-${live.run.askQuestion}`)
+  // Keep 6 `shown` runs (using `askQuestion` as the tier-1 question run) so all 6 stay inside
+  // the sidebar's 10-row Needs you cut alongside the older `live` runs.
+  const shownRuns = cardRuns(shown, 0, shownAskSeq).filter(run => run.id !== shown.run.questionStack)
+  const liveRuns = cardRuns(live, LIVE_AGE_SEC, liveAskSeq).filter(run => run.id !== live.run.review)
+  seedRuns(root, [...shownRuns, ...liveRuns])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
     { env: fixtureServeEnv(root), stdio: 'ignore' }, { deadline })
@@ -185,8 +288,11 @@ afterAll(async () => {
 describe('Supervisor Cards S1b', () => {
   it('orders Needs you by 5 tiers with amber section dot, honest done dots, urgent tint, and card badges', () => {
     browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    const shownRunIds = Object.entries(shown.run)
+      .filter(([key]) => key !== 'questionStack')
+      .map(([, id]) => id)
     const order = waitForSettledSample(browser, `(() => {
-      const own = new Set(${JSON.stringify(Object.values(shown.run))});
+      const own = new Set(${JSON.stringify(shownRunIds)});
       const count = (els, selector) => els.reduce((n, el) => n + el.querySelectorAll(selector).length, 0);
       const group = document.querySelector('[data-slot="task-status-group"][data-bucket="Needs you"]');
       if (!group) return null;
@@ -205,7 +311,7 @@ describe('Supervisor Cards S1b', () => {
     })()`) as { tone: string; ids: string[]; urgentCount: number; tableBadges: number; sidebarBadges: number; doneDotCount: number }
 
     expect(order.tone).toBe('pending')
-    expect(order.ids).toEqual([shown.run.questionStack, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
+    expect(order.ids).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
     expect(order.urgentCount).toBe(6)
     expect(order.tableBadges).toBe(5)
     expect(order.sidebarBadges).toBe(5)
@@ -215,33 +321,56 @@ describe('Supervisor Cards S1b', () => {
     snap('tasks-desktop-light', '[data-slot="task-status-group"][data-bucket="Needs you"]', 'light')
   })
 
-  it('renders the 3-tier grouped card stack in task thread across desktop and mobile light/dark themes', () => {
+  it('renders the card dock in task thread across desktop and mobile light/dark themes', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.barrier}`)
-    const stack = waitForSettledSample(browser, `(() => {
+    const dock = waitForSettledSample(browser, `(() => {
       const el = document.querySelector('[data-slot="supervisor-card-stack"]');
       if (!el) return null;
       return {
-        groups: [...el.querySelectorAll('[data-slot^="card-group-"]')].map(n => n.getAttribute('data-slot')),
-        barrier: el.querySelector('[data-slot="card-barrier-header"]')?.textContent?.trim() ?? null,
-        linkHref: el.querySelector('[data-slot="card-link-pill"]')?.getAttribute('href') ?? null,
+        heading: el.querySelector('[data-slot="card-dock-heading"]')?.textContent?.trim() ?? null,
+        barrier: el.querySelector('[data-slot="card-dock-barrier"]')?.textContent?.trim() ?? null,
+        tabs: [...el.querySelectorAll('[data-slot="card-dock-tab"]')].map(n => ({
+          label: n.textContent?.replace(/\\s+/g, ' ').trim() ?? '',
+          selected: n.getAttribute('aria-selected'),
+          blocking: n.getAttribute('data-blocking'),
+        })),
+        openCards: el.querySelectorAll('[data-slot="supervisor-card"]').length,
         hasContinue: [...el.querySelectorAll('[data-action="card-submit"]')].map(b => b.textContent?.trim()),
       };
-    })()`) as { groups: string[]; barrier: string | null; linkHref: string | null; hasContinue: string[] }
+    })()`) as { heading: string | null; barrier: string | null; tabs: { label: string; selected: string | null; blocking: string | null }[]; openCards: number; hasContinue: string[] }
 
-    expect(stack.groups).toEqual(['card-group-blocking', 'card-group-operator', 'card-group-supervisor'])
-    expect(stack.barrier).toBe('2 required items · task resumes when all 2 are done')
-    expect(stack.linkHref).toBe('https://status.example.com/dns')
-    expect(stack.hasContinue).toContain('Start & continue')
-    expect(stack.hasContinue).toContain('Done & continue')
+    expect(dock.heading).toBe('Needs you · 4')
+    expect(dock.barrier).toBe('2 required before the task resumes')
+    expect(dock.tabs).toEqual([
+      { label: 'Start task', selected: 'false', blocking: null },
+      { label: 'To do3 (required)', selected: 'true', blocking: 'true' },
+    ])
+    // Blocking manual items open under To do first, with the 2 blocking items above the non-blocking one.
+    expect(dock.openCards).toBe(3)
+    expect(dock.hasContinue).toContain('Done & continue')
+    expect(browser.evaluate(`document.querySelector('[data-slot="card-link-pill"]')?.getAttribute('href') ?? null`)).toBe('https://status.example.com/dns')
+
+    // Switch to Start task -> only Start task opens with D1 "& continue" copy.
+    browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.op1}"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.op1}"]') !== null`)
+    expect(browser.evaluate(`document.querySelectorAll('[data-slot="supervisor-card"]').length`)).toBe(1)
+    expect(browser.evaluate(`document.querySelector('[data-card-id="${shown.card.op1}"] [data-action="card-submit"]')?.textContent?.trim()`)).toBe('Start & continue')
 
     snap('thread-stack-desktop-dark', '[data-slot="supervisor-card-stack"]', 'dark')
     snap('thread-stack-desktop-light', '[data-slot="supervisor-card-stack"]', 'light')
 
+    // Switch back to To do and fold by clicking active tab -> strip stays, panel disappears.
+    browser.click('[data-slot="card-dock-tab"][data-tab-id="__todo__"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-todo"]') !== null`)
+    browser.click('[data-slot="card-dock-tab"][data-tab-id="__todo__"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"]') === null`)
+
     browser.setViewport(360, 640)
+    browser.click('[data-slot="card-dock-tab"][data-tab-id="__todo__"]')
     const mobile = waitForSettledSample(browser, `(() => {
       const el = document.querySelector('[data-slot="supervisor-card-stack"]');
-      if (!el) return null;
+      if (!el || !el.querySelector('[data-slot="card-dock-todo"]')) return null;
       const buttons = [...el.querySelectorAll('button')].map(b => {
         const r = b.getBoundingClientRect();
         return { w: Math.round(r.width), h: Math.round(r.height) };
@@ -260,9 +389,13 @@ describe('Supervisor Cards S1b', () => {
     browser.setViewport(1280, 800)
   })
 
-  it('lays out the start_task card on a phone: switch rows span the card, no field overlaps another, engine pills render', () => {
+  it('lays out the start_task card on a phone: arrives as strip only, then switch rows span the card with no overlap', () => {
     browser.setViewport(360, 640)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`)
+    // Phone arrival shows only the strip until tapped.
+    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-strip"]') !== null`)
+    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-panel"]') === null`)).toBe(true)
+    browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.opOnly}"]`)
     const sample = waitForSettledSample(browser, `(() => {
       const card = document.querySelector('[data-card-id="${shown.card.opOnly}"]');
       const fields = card?.querySelector('[data-slot="card-fields"]');
@@ -304,6 +437,38 @@ describe('Supervisor Cards S1b', () => {
         const apart = a.y + a.h <= b.y + 1 || b.y + b.h <= a.y + 1 || a.x + a.w <= b.x + 1 || b.x + b.w <= a.x + 1
         expect(apart).toBe(true)
       }
+    })
+    // Composer stays inside the 360×640 viewport and reachable while the tall Start task form is open.
+    browser.recordLayout('start-task-open-phone', {
+      dock: '[data-slot="thread-dock"]',
+      panel: '[data-slot="card-dock-panel"]',
+      composer: '[data-slot="composer"]',
+    })
+    const composerReach = browser.evaluate(`(() => {
+      const panel = document.querySelector('[data-slot="card-dock-panel"]');
+      const composer = document.querySelector('[data-slot="composer"]');
+      const field = composer?.querySelector('textarea');
+      const submit = composer?.querySelector('[data-slot="composer-submit-row"] button, button[type="submit"]');
+      if (!panel || !composer || !field || !submit) return null;
+      const box = composer.getBoundingClientRect();
+      const fb = field.getBoundingClientRect();
+      const sb = submit.getBoundingClientRect();
+      const fHit = document.elementFromPoint(fb.x + fb.width / 2, fb.y + fb.height / 2);
+      const sHit = document.elementFromPoint(sb.x + sb.width / 2, sb.y + sb.height / 2);
+      return {
+        panelScrolls: panel.clientHeight > 0 && panel.scrollHeight > panel.clientHeight,
+        inView: box.top >= 0 && box.bottom <= 640 + 1,
+        fieldHit: fHit === field,
+        submitInView: sb.top >= 0 && sb.bottom <= 640 + 1,
+        submitHit: !!sHit && (sHit === submit || submit.contains(sHit) || (submit.disabled && !!submit.parentElement?.contains(sHit))),
+      };
+    })()`) as { panelScrolls: boolean; inView: boolean; fieldHit: boolean; submitInView: boolean; submitHit: boolean } | null
+    expect(composerReach).toEqual({
+      panelScrolls: true,
+      inView: true,
+      fieldHit: true,
+      submitInView: true,
+      submitHit: true,
     })
     browser.setViewport(1280, 800)
   })
@@ -348,7 +513,9 @@ describe('Supervisor Cards S1b', () => {
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.blk1}"]') === null`)
     expect(browser.evaluate(`document.querySelector('[data-card-id="${live.card.blk2}"]') !== null`)).toBe(true)
     browser.click(`[data-card-id="${live.card.blk2}"] [data-action="card-submit"]`)
-    browser.waitForFunction(`document.querySelector('[data-slot="card-group-blocking"]') === null`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.blk2}"]') === null`)
+    // Both blocking items are closed, while non-blocking man1 remains in To do -> To do stays open (D3) with no blocking dot.
+    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-tab"][data-blocking="true"]') === null`)).toBe(true)
 
     // Edit start_task declarative fields on opOnly and submit to launch a top-level task with proposedByRunId provenance
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${live.run.opOnly}`)
@@ -386,7 +553,7 @@ describe('Supervisor Cards S1b', () => {
     snap('provenance-desktop-light', '[data-slot="run-header"]', 'light')
   })
 
-  it('renders combined question + action card stack with single/multi-select/free-text, zero duplicate chrome, 44px mobile targets, and resolves barrier', () => {
+  it('renders combined question + action card dock with single/multi-select/free-text, zero duplicate chrome, 44px mobile targets, and resolves barrier', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${live.run.questionStack}`)
     const initial = waitForSettledSample(browser, `(() => {
@@ -395,16 +562,16 @@ describe('Supervisor Cards S1b', () => {
       const qCard = stack.querySelector('[data-card-id="${live.card.qCard}"]');
       if (!qCard) return null;
       return {
-        barrier: stack.querySelector('[data-slot="card-barrier-header"]')?.textContent?.trim() ?? null,
+        barrier: stack.querySelector('[data-slot="card-dock-barrier"]')?.textContent?.trim() ?? null,
         duplicateAskCards: document.querySelectorAll('[data-slot="ask-card"]').length,
         submitDisabled: Boolean(qCard.querySelector('[data-action="card-submit"]')?.hasAttribute('disabled')),
-        groups: [...stack.querySelectorAll('[data-slot^="card-group-"]')].map(n => n.getAttribute('data-slot')),
+        tabCount: stack.querySelectorAll('[data-slot="card-dock-tab"]').length,
       };
-    })()`) as { barrier: string | null; duplicateAskCards: number; submitDisabled: boolean; groups: string[] }
-    expect(initial.barrier).toBe('2 required items · task resumes when all 2 are done')
+    })()`) as { barrier: string | null; duplicateAskCards: number; submitDisabled: boolean; tabCount: number }
+    expect(initial.barrier).toBe('2 required before the task resumes')
     expect(initial.duplicateAskCards).toBe(0)
     expect(initial.submitDisabled).toBe(true)
-    expect(initial.groups).toEqual(['card-group-blocking', 'card-group-operator'])
+    expect(initial.tabCount).toBe(3)
 
     // Interact with single-select, multi-select, and open text fields inside the unified question card
     browser.evaluate(`([...document.querySelectorAll('[data-card-id="${live.card.qCard}"] button')].find(b => b.textContent?.includes('Staging'))).click()`)
@@ -438,12 +605,174 @@ describe('Supervisor Cards S1b', () => {
     snap('question-stack-mobile-dark', '[data-slot="supervisor-card-stack"]', 'dark')
     snap('question-stack-mobile-light', '[data-slot="supervisor-card-stack"]', 'light')
 
-    // Submit both blocking cards (question + manual) and verify blocking barrier clears cleanly
+    // Submit question -> next blocking card (To do holding qManual) opens automatically; submitting qManual folds to the strip.
     browser.setViewport(1280, 800)
     browser.click(`[data-card-id="${live.card.qCard}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.qCard}"]') === null`)
-    expect(browser.evaluate(`document.querySelector('[data-card-id="${live.card.qManual}"]') !== null`)).toBe(true)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.qManual}"]') !== null`)
     browser.click(`[data-card-id="${live.card.qManual}"] [data-action="card-submit"]`)
-    browser.waitForFunction(`document.querySelector('[data-slot="card-group-blocking"]') === null`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.qManual}"]') === null`)
+    // With no blocking card left and To do closed, the dock folds to the strip showing only Start task.
+    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"]') === null`)
+    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-tab"][data-tab-id="${live.card.qStart}"]') !== null`)).toBe(true)
+  })
+
+  it('draws the 5-card dock (question, start_task, 3 manual items) in thread and Activity drawer across desktop and 360×640 light/dark', () => {
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.askQuestion}`)
+    const threadView = waitForSettledSample(browser, `(() => {
+      const card = document.querySelector('[data-card-id="${shown.card.askQ}"][data-card-view="question"]');
+      const ask = card?.querySelector('[data-slot="ask-card"]');
+      const composer = document.querySelector('[data-slot="thread-composer-slot"]');
+      const strip = document.querySelector('[data-slot="card-dock-strip"]');
+      if (!card || !ask || !composer || !strip) return null;
+      return {
+        heading: strip.querySelector('[data-slot="card-dock-heading"]')?.textContent?.trim() ?? null,
+        tabs: [...strip.querySelectorAll('[data-slot="card-dock-tab"]')].map(n => ({
+          label: n.textContent?.replace(/\\s+/g, ' ').trim() ?? '',
+          selected: n.getAttribute('aria-selected'),
+          blocking: n.getAttribute('data-blocking'),
+        })),
+        hasStepPills: ask.querySelector('[data-slot="ask-step-pills"]') !== null,
+        hasShowContext: ask.querySelector('[data-slot="ask-show-context"]') !== null,
+        hasWriteReply: ask.querySelector('[data-slot="ask-mode-reply"]') !== null,
+        composerHidden: composer.hasAttribute('hidden'),
+        barrier: strip.querySelector('[data-slot="card-dock-barrier"]')?.textContent?.trim() ?? null,
+      };
+    })()`) as {
+      heading: string | null
+      tabs: { label: string; selected: string | null; blocking: string | null }[]
+      hasStepPills: boolean
+      hasShowContext: boolean
+      hasWriteReply: boolean
+      composerHidden: boolean
+      barrier: string | null
+    }
+
+    expect(threadView.heading).toBe('Needs you · 5')
+    expect(threadView.tabs).toEqual([
+      { label: 'Question (required)', selected: 'true', blocking: 'true' },
+      { label: 'Start task', selected: 'false', blocking: null },
+      { label: 'To do3 (required)', selected: 'false', blocking: 'true' },
+    ])
+    expect(threadView.hasStepPills).toBe(true)
+    expect(threadView.hasShowContext).toBe(true)
+    expect(threadView.hasWriteReply).toBe(true)
+    expect(threadView.composerHidden).toBe(true)
+    expect(threadView.barrier).toBe('2 required before the task resumes')
+
+    snap('card-dock-desktop-dark', '[data-slot="thread-dock"]', 'dark')
+    snap('card-dock-desktop-light', '[data-slot="thread-dock"]', 'light')
+
+    // Write a reply mode shows and joins the composer cleanly; switching back hides it again.
+    browser.click(`[data-card-id="${shown.card.askQ}"] [data-slot="ask-mode-reply"]`)
+    browser.waitForFunction(`!document.querySelector('[data-slot="thread-composer-slot"]')?.hasAttribute('hidden')`)
+    browser.click(`[data-card-id="${shown.card.askQ}"] [data-slot="ask-mode-options"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="thread-composer-slot"]')?.hasAttribute('hidden') === true`)
+
+    // 360×640 phone: fresh arrival shows strip only (no open card); tapping Question opens the mobile card.
+    browser.setViewport(360, 640)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.askQuestion}`)
+    const mobileStrip = waitForSettledSample(browser, `(() => {
+      const strip = document.querySelector('[data-slot="card-dock-strip"]');
+      if (!strip) return null;
+      return {
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        panelOpen: document.querySelector('[data-slot="card-dock-panel"]') !== null,
+        heading: strip.querySelector('[data-slot="card-dock-heading"]')?.textContent?.trim() ?? null,
+        tabCount: strip.querySelectorAll('[data-slot="card-dock-tab"]').length,
+      };
+    })()`) as { overflow: boolean; panelOpen: boolean; heading: string | null; tabCount: number }
+    browser.recordLayout('card-dock-mobile-strip', {
+      dock: '[data-slot="thread-dock"]',
+      strip: '[data-slot="card-dock-strip"]',
+      tablist: '[data-slot="card-dock-tablist"]',
+    })
+    expect(mobileStrip.overflow).toBe(false)
+    expect(mobileStrip.panelOpen).toBe(false)
+    expect(mobileStrip.heading).toBe('Needs you · 5')
+    expect(mobileStrip.tabCount).toBe(3)
+
+    snap('card-dock-mobile-strip-dark', '[data-slot="thread-dock"]', 'dark')
+    snap('card-dock-mobile-strip-light', '[data-slot="thread-dock"]', 'light')
+
+    browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.askQ}"]`)
+    const mobileThread = waitForSettledSample(browser, `(() => {
+      const card = document.querySelector('[data-card-id="${shown.card.askQ}"][data-card-view="question"]');
+      const ask = card?.querySelector('[data-slot="ask-card"]');
+      if (!ask) return null;
+      return {
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        hasOptions: ask.querySelector('[data-slot="ask-options"]') !== null,
+      };
+    })()`) as { overflow: boolean; hasOptions: boolean }
+    expect(mobileThread.overflow).toBe(false)
+    expect(mobileThread.hasOptions).toBe(true)
+
+    snap('card-dock-mobile-open-dark', '[data-slot="thread-dock"]', 'dark')
+    snap('card-dock-mobile-open-light', '[data-slot="thread-dock"]', 'light')
+
+    // Short landscape viewport with no soft keyboard: dock strip stays visible so the user can
+    // still switch between open cards and fold the panel.
+    browser.setViewport(640, 360)
+    const landscape = waitForSettledSample(browser, `(() => {
+      const root = document.querySelector('[data-route="task-thread"]');
+      const strip = document.querySelector('[data-slot="card-dock-strip"]');
+      if (!root || !strip || root.dataset.compactViewport !== 'true') return null;
+      const box = strip.getBoundingClientRect();
+      return {
+        keyboardOpen: root.dataset.keyboardOpen ?? null,
+        stripVisible: box.height > 0 && getComputedStyle(strip).display !== 'none',
+      };
+    })()`) as { keyboardOpen: string | null; stripVisible: boolean }
+    expect(landscape.keyboardOpen).toBeNull()
+    expect(landscape.stripVisible).toBe(true)
+    browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.askStart}"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.askStart}"]') !== null`)
+    browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.askStart}"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"]') === null`)
+
+    // Activity drawer: arrives with Question open (even at 360px), shows context above AskCard with no Write a reply,
+    // and submits via card route automatically advancing to To do (holding the second blocking card).
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/activity`)
+    const rowSel = `[data-activity-row="${live.run.askQuestion}"]`
+    browser.waitForFunction(`document.querySelector('${rowSel} [data-slot="activity-triage-trigger"]') !== null`)
+    browser.click(`${rowSel} [data-slot="activity-triage-trigger"]`)
+    const drawerState = waitForSettledSample(browser, `(() => {
+      const drawer = document.querySelector('[data-slot="activity-triage-drawer"]');
+      const ask = drawer?.querySelector('[data-card-id="${live.card.askQ}"][data-card-view="question"] [data-slot="ask-card"]');
+      if (!drawer || !ask) return null;
+      return {
+        hasContext: drawer.querySelector('[data-slot="ask-context"]') !== null,
+        hasStepPills: ask.querySelector('[data-slot="ask-step-pills"]') !== null,
+        hasWriteReply: ask.querySelector('[data-slot="ask-mode-reply"]') !== null,
+        hasTodoTab: drawer.querySelector('[data-slot="card-dock-tab"][data-tab-id="__todo__"]') !== null,
+        onlyOnePanelCard: drawer.querySelectorAll('[data-slot="supervisor-card"]').length === 1,
+      };
+    })()`) as { hasContext: boolean; hasStepPills: boolean; hasWriteReply: boolean; hasTodoTab: boolean; onlyOnePanelCard: boolean }
+
+    expect(drawerState.hasContext).toBe(true)
+    expect(drawerState.hasStepPills).toBe(true)
+    expect(drawerState.hasWriteReply).toBe(false)
+    expect(drawerState.hasTodoTab).toBe(true)
+    expect(drawerState.onlyOnePanelCard).toBe(true)
+
+    snap('question-view-drawer-desktop-dark', '[data-slot="activity-triage-drawer"]', 'dark')
+    snap('question-view-drawer-desktop-light', '[data-slot="activity-triage-drawer"]', 'light')
+
+    browser.setViewport(360, 640)
+    snap('question-view-drawer-mobile-dark', '[data-slot="activity-triage-drawer"]', 'dark')
+    snap('question-view-drawer-mobile-light', '[data-slot="activity-triage-drawer"]', 'light')
+
+    browser.setViewport(1280, 800)
+    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.includes('Staging'))).click()`)
+    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.trim() === 'Next')).click()`)
+    browser.waitForFunction(`[...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].some(b => b.textContent?.trim() === 'Unit')`)
+    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.trim() === 'Unit')).click()`)
+    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.trim() === 'Answer')).click()`)
+    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"]') === null`)
+    // Second blocking card opens inside To do automatically and keeps the drawer open.
+    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askManual}"]') !== null`)
   })
 })

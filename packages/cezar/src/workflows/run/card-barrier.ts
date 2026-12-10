@@ -16,6 +16,7 @@ import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
 import { isNativeQuestionCard } from '../../core/question-card.ts';
 import { cardKind } from '../../core/card-kind-registry.ts';
+import { prWatchActiveCompletionObligation } from './pr-watch-obligation.ts';
 
 export { formatCardBarrierResultText };
 
@@ -304,4 +305,5 @@ export const blockingCardsCompletionObligation: CompletionObligationDefinition =
 
 export function registerCoreCompletionObligations(): void {
   registerCompletionObligation(blockingCardsCompletionObligation);
+  registerCompletionObligation(prWatchActiveCompletionObligation);
 }

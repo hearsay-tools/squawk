@@ -44,7 +44,7 @@ import { catalogModelChecker } from '../../discovery/choices.ts';
 import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { assertConversationIdFree, ConversationIdInUseError } from '../../runs/conversation-identity.ts';
-import { acceptedRequest } from '../../runs/conversation-ledger.ts';
+import { acceptedRequest, conversationHeader } from '../../runs/conversation-ledger.ts';
 import { FRESH_SESSION_NOTICE, freshWorkerSession } from '../../runs/delegation-state.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { conversationOf, familyRecordOf, grantsOf, historyDeleting, isFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
@@ -322,7 +322,7 @@ export class ConversationsService {
       }
       const fresh = freshWorkerSession(recipient) ? `${FRESH_SESSION_NOTICE}\n` : '';
       const result = project.manager.continueRun(recipient.id, {
-        text: `Your parent resumed this worker with a new instruction.\n${fresh}Agent conversation ${JSON.stringify({ id: input.id, ...input.conversation })}\n${input.text}`,
+        text: `Your parent resumed this worker with a new instruction.\n${fresh}${conversationHeader(input, next.messages.find(message => message.id === input.id)?.deadline)}\n${input.text}`,
         ...(resumeOverrides?.model === undefined ? {} : { model: resumeOverrides.model }),
         ...(resumeOverrides?.effort === undefined ? {} : { effort: resumeOverrides.effort }),
       }, true, { rootId: root.id, state: next, input });

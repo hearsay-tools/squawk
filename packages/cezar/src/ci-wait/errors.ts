@@ -160,6 +160,8 @@ export function askInvalidInput(error?: z.ZodError): string {
 const doneMessages: Record<Exclude<DoneErrorCode, 'workers_outstanding' | 'workers_uncollected' | 'worker_questions' | 'requests_outstanding' | 'requests_unanswered'>, string> = {
   human_question_pending: 'Your question to the user is still unanswered. End your turn to wait for the answer; call squawk_done after it if the task is then complete.',
   blocking_card_pending: 'A required supervisor card is still open. End your turn to wait for completion, or clear the card with squawk_action before finishing.',
+  pr_watch_active: 'An active standing PR watch cannot enter Pending Finish yet: either no merge in flight has been observed yet, or more than one unmerged standing watch is open (only a single eligible standing watch can enter Pending Finish). End your turn to keep watching until the PR enters the merge queue or auto-merge is armed, or withdraw extra or unwanted watches with squawk_cancel_wait before calling squawk_done.',
+  pr_unwatched_open: 'This task created a pull request that is not known to be merged and has no active PR watch. Register a standing watch with squawk_wait (kind: "pr", watch: ...) to supervise it, or call squawk_done again to confirm human hand-off.',
   worker_wait_pending: 'A worker wait is still pending, including any result awaiting delivery. End your turn to receive its result, then call squawk_done again.',
   // Never returned since hearsay-tools/cezarion#1620: every agent step accepts squawk_done.
   not_final_step: 'This workflow step is not the last one. Call squawk_done again once this step\'s work is complete.',

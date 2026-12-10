@@ -244,8 +244,7 @@ export function mergeSeenAck(existing: PrWatchCursor | undefined, seen: string):
   let next = parsed.cursor ? mergeCursors(existing, parsed.cursor) : { ...(existing ?? emptyCursor()) };
   if (parsed.nodeIds.length) {
     const acknowledgedIds = dedupeCapped([...(next.acknowledgedIds ?? []), ...parsed.nodeIds], MAX_ACK_IDS);
-    const commentIds = dedupeCapped([...next.commentIds, ...parsed.nodeIds], MAX_COMMENTS);
-    next = { ...next, acknowledgedIds, commentIds };
+    next = { ...next, acknowledgedIds };
   }
   return next;
 }
@@ -563,7 +562,8 @@ export function diffFeedbackAgainstCursor(
 export function stripCheckCursorState(cursor: PrWatchCursor): PrWatchCursor {
   const {
     checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff,
-    cancelledChecksFingerprint: _cfp, stuckChecksFingerprint: _sfp, workflowFailureFingerprint: _wf,
+    cancelledChecksFingerprint: _cfp, stuckChecksFingerprint: _sfp, stuckCheckKeys: _sk,
+    workflowFailureFingerprint: _wf,
     ...rest
   } = cursor;
   return rest;

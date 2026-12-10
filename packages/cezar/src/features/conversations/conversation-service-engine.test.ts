@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../../runs/store.ts';
 import { fixture } from './service-engine.testkit.ts';
 import { FRESH_SESSION_NOTICE } from '../../runs/delegation-state.ts';
+import { formatAgentInput } from '../../workflows/run/input-batch.ts';
 import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
@@ -68,6 +69,17 @@ describe('durable conversations', () => {
     expect(await f.service.send(f.caller, request)).toMatchObject({ delivery: 'queued', message: { state: 'accepted', resumed: true } });
     expect(f.store.getRun(w.id)).toMatchObject({ status: RUN_STATUS.queued, delegation: { executionRevision: 1 },
       continuationMessage: { text: expect.not.stringContaining(FRESH_SESSION_NOTICE) } });
+  });
+  // hearsay-tools/squawk#5228: the resumed worker reads the request's real deadline in its header.
+  it('names the request deadline in the resume header, and none for a progress resume', async () => {
+    const w = await completedWorker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+    const sent = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'request', text: 'Fix the findings', timeoutSeconds: 7200, resume: true });
+    expect(sent.message.deadline).toBeDefined();
+    expect(f.store.getRun(w.id)?.continuationMessage?.text).toContain(`"kind":"request","deadline":"${sent.message.deadline}"}`);
+    const other = await completedWorker();
+    await f.service.send(f.caller, { id: randomUUID(), recipientRunId: other.id, kind: 'progress', text: 'New instruction', timeoutSeconds: 600, resume: true });
+    expect(f.store.getRun(other.id)?.continuationMessage?.text).not.toContain('"deadline"');
   });
   it('parent --resume starts a fresh session for a failed worker with no recorded session', async () => {
     const w = await completedWorker('failed', null);
@@ -164,6 +176,15 @@ describe('durable conversations', () => {
     await expect(f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'progress', text: 'Work', timeoutSeconds: 600, resume: true })).rejects.toThrow(/human question/);
     setRunStatus(f.store, w.id, RUN_STATUS.running);
     await expect(f.service.send(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'progress', text: 'Work', timeoutSeconds: 600, resume: true })).rejects.toMatchObject({ code: 'denied_scope' });
+  });
+  // hearsay-tools/squawk#5228: a family request's input carries no deadline; the header reads it from the stored ledger.
+  it('names a delivered family request deadline from the stored ledger', async () => {
+    const w = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+    const sent = await f.service.send(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'request', text: 'Release head abc', timeoutSeconds: 7200 });
+    const input = f.store.getRun(f.parent.id)?.agentInputs?.find(entry => entry.id === sent.message.id);
+    expect(input?.deadline).toBeUndefined();
+    expect(formatAgentInput(input!, f.store.conversations)).toContain(`"deadline":"${sent.message.deadline}"}\nRelease head abc`);
   });
   it('cancels an accepted worker request and its wait without granting child management', async () => {
     const w = await worker();

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { INSTALL_WAIT_MS, PUBLISH_WAIT_MS, bootEnv, cockpitAsset, failureLine, killProcessTree, npmCli, parseArgs, registryInstall, removeRoot, run, runNpm, upgradeHoldsProjects } from './release-smoke.mjs';
+import { FETCH_ATTEMPT_MS, INSTALL_ATTEMPT_MS, INSTALL_WAIT_MS, PUBLISH_WAIT_MS, TARBALL_WAIT_MS, VIEW_ATTEMPT_MS, bootEnv, cockpitAsset, failureLine, killProcessTree, npmCli, parseArgs, registryInstall, removeRoot, run, runNpm, upgradeHoldsProjects } from './release-smoke.mjs';
 
 const { causesForStep, sanitize } = createRequire(import.meta.url)('../.github/scripts/failure-diagnostics.cjs');
 
@@ -38,9 +38,9 @@ test('no ambient product setting reaches the booted package', () => {
   assert.equal(env.HSQ_DRY_RUN, '1');
 });
 
-// A fake npm on a fake clock: `npm view` shows the version from `visibleAt` on, and
-// `npm install` fails until `installableAt`.
-function fakeRegistry({ visibleAt = 0, installableAt = visibleAt, version = '1.2.1' } = {}) {
+// A fake npm on a fake clock: `npm view` shows the version from `visibleAt` on, `npm cache add`
+// fetches the tarball from `servedAt` on, and `npm install` fails until `installableAt`.
+function fakeRegistry({ visibleAt = 0, servedAt = visibleAt, installableAt = servedAt, version = '1.2.1', dependencies } = {}) {
   const calls = [];
   let now = 0;
   const notFound = () => Object.assign(new Error('Command failed: npm'), { stderr: `npm error code E404\nnpm error 404 No match found for version ${version}\n` });
@@ -51,7 +51,9 @@ function fakeRegistry({ visibleAt = 0, installableAt = visibleAt, version = '1.2
         now: () => now, sleep: async ms => { now += ms; }, log: line => this.logs.push(line),
         exec: (args, { timeout } = {}) => {
           calls.push({ at: now, command: args[0], args, timeout });
+          if (args[0] === 'view' && args[2] === 'dependencies') return dependencies ? JSON.stringify(dependencies) : '';
           if (args[0] === 'view') { if (now < visibleAt) throw notFound(); return `${version}\n`; }
+          if (args[0] === 'cache') { if (now < servedAt) throw Object.assign(new Error('Command failed: npm cache add'), { stderr: 'npm error code E404\nnpm error 404 Not Found - GET https://registry.example/fake/-/fake-1.2.1.tgz\n', status: 1, signal: null }); return ''; }
           if (now < installableAt) throw Object.assign(new Error('Command failed: npm install'), { stderr: '', status: 1, signal: null });
           return null;
         },
@@ -72,7 +74,8 @@ test('the smoke install waits until the registry serves a version npm is still p
   assert.ok(installs[0].args.includes('--prefer-online') && installs[0].args.includes('fake@1.2.1'));
   assert.ok(registry.calls.filter(call => call.command === 'view').every(call => call.args.includes('--prefer-online')));
   assert.match(registry.logs[0], /fake@1\.2\.1 is not on the registry \(attempt 1, 0 s elapsed\): 404 No match found/);
-  assert.match(registry.logs.at(-1), /the registry serves fake@1\.2\.1/);
+  assert.ok(registry.logs.includes('release-smoke: the registry lists fake@1.2.1.'));
+  assert.equal(registry.logs.at(-1), 'release-smoke: the registry serves the fake@1.2.1 tarball.');
 });
 
 test('npm view must print the exact version before the install starts', async t => {
@@ -81,7 +84,7 @@ test('npm view must print the exact version before the install starts', async t 
   const registry = fakeRegistry();
   const options = registry.options();
   let views = 0;
-  const exec = (args, more) => (args[0] === 'view' && ++views < 3 ? '' : options.exec(args, more));
+  const exec = (args, more) => (args[0] === 'view' && args[2] === 'version' && ++views < 3 ? '' : options.exec(args, more));
   await registryInstall(prefix, 'fake@1.2.1', { ...options, exec });
   assert.equal(views, 3);
   assert.equal(registry.now, 30_000);
@@ -104,23 +107,84 @@ test('an install that keeps failing once the version is visible stops at the sho
   await assert.rejects(registryInstall(prefix, 'fake@1.2.1', registry.options()),
     new RegExp(`fake@1\\.2\\.1 did not install after ${INSTALL_WAIT_MS / 1000} s`));
   assert.equal(registry.now, INSTALL_WAIT_MS);
-  assert.equal(registry.calls.filter(call => call.command === 'view').length, 1);
+  assert.equal(registry.calls.filter(call => call.command === 'view' && call.args[2] === 'version').length, 1);
 });
 
-test('each npm call is bounded by what is left of its phase, and never by less than one poll', async t => {
+test('a tarball the registry never serves fails at the tarball bound, naming the 404, without an install', async t => {
   const prefix = mkdtempSync(join(tmpdir(), 'release-smoke-test-'));
   t.after(() => rmSync(prefix, { recursive: true, force: true }));
-  const registry = fakeRegistry({ visibleAt: 60_000, installableAt: Infinity });
-  await assert.rejects(registryInstall(prefix, 'fake@1.2.1', registry.options()), /did not install/);
-  const views = registry.calls.filter(call => call.command === 'view');
-  assert.deepEqual(views.map(call => call.timeout), [0, 15_000, 30_000, 45_000, 60_000].map(at => PUBLISH_WAIT_MS - at));
-  const installs = registry.calls.filter(call => call.command === 'install');
-  assert.equal(installs[0].timeout, INSTALL_WAIT_MS);
-  assert.ok(installs.every(call => call.timeout >= 15_000), 'a 0 timeout would mean no limit');
-  assert.equal(installs.at(-1).timeout, 15_000, 'the attempt at the deadline still gets one poll interval');
+  const registry = fakeRegistry({ servedAt: Infinity });
+  const error = await registryInstall(prefix, 'fake@1.2.1', registry.options()).then(() => assert.fail('the install must fail'), caught => caught);
+  assert.equal(failureLine(error), `release-smoke: Error: the registry does not serve the fake@1.2.1 tarball after ${TARBALL_WAIT_MS / 1000} s (21 attempts): 404 Not Found - GET https://registry.example/fake/-/fake-1.2.1.tgz`);
+  assert.equal(registry.calls.filter(call => call.command === 'install').length, 0);
 });
 
-test('an npm attempt that takes time before it fails still gets only what is left, and the pause stops at the bound', async t => {
+test('the tarball probe also fetches the dependencies a version pins to its own version', async t => {
+  const prefix = mkdtempSync(join(tmpdir(), 'release-smoke-test-'));
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  const registry = fakeRegistry({ dependencies: { '@scope/runtime': '1.2.1', 'other': '^2.0.0', 'older': '1.2.0' } });
+  await registryInstall(prefix, 'fake@1.2.1', registry.options());
+  const probe = registry.calls.find(call => call.command === 'cache');
+  assert.ok(probe, 'the tarball probe runs');
+  assert.deepEqual(probe.args.slice(0, 4), ['cache', 'add', 'fake@1.2.1', '@scope/runtime@1.2.1']);
+  assert.ok(!probe.args.some(arg => /^(other|older)@/.test(arg)));
+});
+
+test('a failed dependency lookup is retried with the tarball probe and its npm error is logged', async t => {
+  const prefix = mkdtempSync(join(tmpdir(), 'release-smoke-test-'));
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  const registry = fakeRegistry({ dependencies: { '@scope/runtime': '1.2.1' } });
+  const options = registry.options();
+  let lookups = 0;
+  const exec = (args, more) => {
+    if (args[2] === 'dependencies' && ++lookups === 1) throw Object.assign(new Error('Command failed: npm view'), { status: 1, signal: null, stderr: 'npm error code ECONNRESET\nnpm error network socket hang up\n' });
+    return options.exec(args, more);
+  };
+  await registryInstall(prefix, 'fake@1.2.1', { ...options, exec });
+  assert.equal(lookups, 2);
+  assert.ok(registry.logs.includes('release-smoke: npm: network socket hang up'));
+  assert.ok(registry.calls.some(call => call.command === 'install'));
+});
+
+// Nightly 48351569049 on Windows (hearsay-tools/squawk#5203): the registry listed the version
+// but answered 404 for its tarball for 4 min more. Each install that met the 404 ran 31-71 s,
+// and a working install runs 50-105 s.
+test('a tarball served late still gets an install with a full limit on a slow runner', async t => {
+  const prefix = mkdtempSync(join(tmpdir(), 'release-smoke-test-'));
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  const servedAt = 260_000;
+  let now = 0;
+  const calls = [];
+  const tarball404 = command => Object.assign(new Error(`Command failed: npm ${command}`), { status: 1, signal: null,
+    stderr: 'npm error code E404\nnpm error 404 Not Found - GET https://registry.example/fake/-/fake-1.2.1.tgz - Not found\n' });
+  const exec = async (args, { timeout }) => {
+    calls.push({ at: now, command: args[0], timeout });
+    if (args[0] === 'view') return args[2] === 'dependencies' ? '' : '1.2.1\n';
+    if (args[0] === 'cache') { now += 1_000; if (now < servedAt) throw tarball404('cache add'); return ''; }
+    if (now < servedAt) { now += 45_000; throw tarball404('install'); }
+    if (timeout < 60_000) { now += timeout; throw Object.assign(new Error('Command failed: npm install'), { status: null, signal: 'SIGKILL', timedOut: timeout }); }
+    now += 60_000;
+    return 'added 1 package in 60s\n';
+  };
+  await registryInstall(prefix, 'fake@1.2.1', { now: () => now, sleep: async ms => { now += ms; }, log: () => {}, exec });
+  const installs = calls.filter(call => call.command === 'install');
+  assert.equal(installs.length, 1, 'the install starts once the tarball is served');
+  assert.ok(installs[0].at >= servedAt);
+});
+
+test('each npm call runs with the fixed limit of its kind, however little of its phase is left', async t => {
+  const prefix = mkdtempSync(join(tmpdir(), 'release-smoke-test-'));
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  const registry = fakeRegistry({ visibleAt: 60_000, servedAt: 120_000, installableAt: Infinity });
+  await assert.rejects(registryInstall(prefix, 'fake@1.2.1', registry.options()), /did not install/);
+  const limits = command => [...new Set(registry.calls.filter(call => call.command === command).map(call => call.timeout))];
+  assert.deepEqual(limits('view'), [VIEW_ATTEMPT_MS]);
+  assert.deepEqual(limits('cache'), [FETCH_ATTEMPT_MS]);
+  assert.deepEqual(limits('install'), [INSTALL_ATTEMPT_MS]);
+  assert.ok(registry.calls.find(call => call.command === 'cache')?.args.includes('--prefer-online'), 'the tarball probe revalidates the registry documents');
+});
+
+test('an npm attempt that takes time before it fails keeps its fixed limit, and the pause stops at the bound', async t => {
   const prefix = mkdtempSync(join(tmpdir(), 'release-smoke-test-'));
   t.after(() => rmSync(prefix, { recursive: true, force: true }));
   // Each `npm view` runs 50 s and fails: attempts start 65 s apart, and the 14th ends 5 s before the bound.
@@ -136,10 +200,10 @@ test('an npm attempt that takes time before it fails still gets only what is lef
     },
   };
   await assert.rejects(registryInstall(prefix, 'fake@1.2.1', options), /is not on the registry after 950 s \(15 attempts\)/);
-  assert.deepEqual(views.map(v => v.timeout), views.map(v => Math.max(PUBLISH_WAIT_MS - v.at, 15_000)));
+  assert.ok(views.every(v => v.timeout === VIEW_ATTEMPT_MS));
   assert.ok(pauses.every(p => p.at + p.ms <= PUBLISH_WAIT_MS), 'no pause runs past the bound');
   assert.deepEqual(pauses.at(-1), { at: 895_000, ms: 5_000 }, 'the last pause is cut to what is left');
-  assert.deepEqual(views.at(-1), { at: PUBLISH_WAIT_MS, timeout: 15_000 }, 'the attempt at the bound gets one poll interval');
+  assert.deepEqual(views.at(-1), { at: PUBLISH_WAIT_MS, timeout: VIEW_ATTEMPT_MS }, 'the attempt at the bound gets the full limit');
 });
 
 test('the CI failure filer reads the failure the smoke ends on, not a wait line before it', async t => {
@@ -213,7 +277,7 @@ test('a child process failure ends on a line the filer reads, not on its `Comman
   const registry = fakeRegistry({ installableAt: Infinity });
   const error = await registryInstall(prefix, 'fake@1.2.1', registry.options()).then(() => assert.fail('the install must fail'), caught => caught);
   const install = failureLine(error);
-  assert.match(install, /^release-smoke: Error: fake@1\.2\.1 did not install after 300 s \(\d+ attempts\): npm install ended with code 1$/);
+  assert.match(install, /^release-smoke: Error: fake@1\.2\.1 did not install after 180 s \(\d+ attempts\): npm install ended with code 1$/);
   assert.deepEqual(filed([...registry.logs, install]), [sanitize(install)]);
   // A git or tool failure in run() reaches the same line without the deadline wrapper.
   const git = failureLine(Object.assign(new Error('Command failed: git init -q -b main\nfatal: boom'), { status: 128, signal: null }));
@@ -350,7 +414,7 @@ test('a registry install past its bound rejects only after the stalled npm call 
   npm.close();
   const error = await install;
   assert.deepEqual(npm.events.slice(1), ['kill', 'close', 'rejected']);
-  assert.match(failureLine(error), /fake@1\.2\.1 did not install after 300 s \(1 attempts\)/);
+  assert.match(failureLine(error), /fake@1\.2\.1 did not install after 180 s \(1 attempts\)/);
 });
 
 test('a kill that fails before npm closes is reported with the timeout, not as an unhandled rejection', async () => {

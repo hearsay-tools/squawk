@@ -76,8 +76,11 @@ export class NativeSkillInputQueue {
       id, text: snapshot.filter(block => block.type === 'text').map(block => block.text).join('\n'),
       images: persisted.map(file => file.url), createdAt: new Date().toISOString(), replayAfterOpen: true,
     };
-    this.context.store.updateRun(runId, { queuedMessages: existing
-      ? queued.map(entry => entry.id === id ? message : entry) : [...queued, message] });
+    this.context.store.updateRun(runId, {
+      queuedMessages: existing
+        ? queued.map(entry => entry.id === id ? message : entry) : [...queued, message],
+      ...(run?.pendingFinish !== undefined ? { pendingFinish: undefined } : {}),
+    });
     this.context.store.persistence.flush();
     pending.push({ session, content: snapshot, messageId: id, persisted });
     this.memory.write(runId, 'nativeSkillInputs', pending);

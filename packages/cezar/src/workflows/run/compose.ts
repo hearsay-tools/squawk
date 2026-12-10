@@ -320,6 +320,16 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       modules.line.removeWake(id, host.active.has(id));
       modules.line.retireAdmission(id);
     },
+    onPendingFinishMerged: id => {
+      const active = host.active.get(id);
+      if (active) {
+        modules.liveness.clear('idle-close', id);
+        active.liveSession.session?.end();
+        return;
+      }
+      void modules.runSettlement.enforceRetention();
+      modules.runSettlement.reapTerminalScratch(id);
+    },
   }, MAX_AUTO_CONTINUES);
   modules.waitRegistry = new WaitRegistry(context, {
     waitEngine: modules.waitEngine,
@@ -570,7 +580,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     workerExecutionStopped: id => host.workerExecutionStopped(id), executionBlockedByRootFinish: run => host.executionBlockedByRootFinish(run),
     submitAgentInput: (id, state, content) => modules.inputDelivery.submitAgentInput(id, state, content), flushAgentInputs: id => modules.inputDelivery.flushAgentInputs(id),
     hasQueuedAgentInputs: (id, except) => modules.inputDelivery.hasQueuedAgentInputs(id, except), armUnreadInputTimer: (id, state) => modules.inputDelivery.armUnreadInputTimer(id, state),
-    armHeldHumanInputTimer: (id, state) => modules.inputDelivery.armHeldHumanInputTimer(id, state), parkOnWaits: (id, state) => modules.wakeAdmission.parkOnWaits(id, state),
+    armHeldHumanInputTimer: (id, state) => modules.inputDelivery.armHeldHumanInputTimer(id, state), parkOnWaits: (id, state, patch) => modules.wakeAdmission.parkOnWaits(id, state, patch),
     queueWaitWake: id => modules.wakeAdmission.queueWaitWake(id), leaveMonitoringPool: id => modules.wakeAdmission.leaveMonitoringPool(id), chargeAutomaticWake: id => modules.wakeAdmission.chargeAutomaticWake(id),
     canAutoContinue: (id, state) => modules.turnNudges.canAutoContinue(id, state),
     sendTurnEndNudge: (id, state, step, text) => modules.turnNudges.sendTurnEndNudge(id, state, step, text),
@@ -600,7 +610,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     active: host.active, line: modules.line, workerExecutions: modules.workerExecutions, runSkills: modules.runSkills,
     attachments: modules.attachments, humanWaits: modules.humanWaits, workerQuestions: modules.workerQuestions,
     waitEngine: modules.waitEngine, inputReceiptHost: modules.inputReceiptHost,
-    isActive: id => host.isActive(id), move: (id, exit) => host.move(id, exit),
+    isActive: id => host.isActive(id), move: (id, exit, patch) => host.move(id, exit, patch),
     canProceedWithRun: (id, run) => host.canProceedWithRun(id, run),
     workerExecutionStopped: id => host.workerExecutionStopped(id), executionBlockedByRootFinish: run => host.executionBlockedByRootFinish(run),
     hasUnansweredHumanAsk: id => host.hasUnansweredHumanAsk(id), countAutomaticWakes: (id, budget) => modules.wakeAdmission.automaticWakes(id, budget),

@@ -700,6 +700,7 @@ export class RunStore {
     if (!run) throw new Error('missing queued message target');
     this.persistence.commitIndex(new Map([[id, { ...run, queuedMessages: [...(run.queuedMessages ?? []), queuedMessageSchema.parse(acceptedHumanMessage)],
       ...(run.continuationMessage ? { continuationMessage: { ...run.continuationMessage, origin: 'human' as const } } : {}),
+      ...(run.pendingFinish !== undefined ? { pendingFinish: undefined } : {}),
     }]]));
   }
 
@@ -729,7 +730,12 @@ export class RunStore {
       this.persistence.touch(live, before, staged.exit);
       return { committed: false, answered: staged.answered, settled: staged.settled };
     }
-    return { committed: true, answered: staged.answered, settled: staged.settled };
+    return {
+      committed: true,
+      answered: staged.answered,
+      settled: staged.settled,
+      ...(staged.clearedCards?.length ? { clearedCards: staged.clearedCards } : {}),
+    };
   }
 
   /** An acknowledged inactive-root Finish must survive the async diff and restart. */

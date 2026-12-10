@@ -15,7 +15,7 @@ import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
 import { contentBlocksOf, pastedAttachmentsNote } from '../pasted-content.ts';
 import { startCompletionCycle } from '../completion-policy.ts';
 import { hasPrWait, openWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
-import type { RunExitId } from '../../runs/run-exits.ts';
+import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { enqueueAgentInput, agentInputBatch } from '../../core/agent-input-queue.ts';
 import { acknowledgedBatch } from '../outcome-batches.ts';
@@ -291,7 +291,7 @@ interface InputDeliveryHost {
   line: RunLine; workerExecutions: TaskExecutions; runSkills: RunSkills; attachments: AttachmentWriter;
   humanWaits: HumanWaits; workerQuestions: WorkerQuestions; waitEngine: WaitEngine;
   inputReceiptHost: inputReceipts.InputReceiptsHost;
-  isActive(id: string): boolean; move(id: string, exit: RunExitId): unknown;
+  isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch): unknown;
   workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   hasUnansweredHumanAsk(id: string): boolean; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
   answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor): QuestionCardAnswer;
@@ -903,9 +903,9 @@ export class InputDelivery {
     const owing = this.context.store.getRun(runId);
     if (owing && this.host.owesWake(owing, beforeHumanReset) && this.host.line.isAdmitted(runId)) return;
     // Its waits stay open and a pool member keeps its slot: only a turn end or a terminal path
-    // changes either (hearsay-tools/cezarion#1233).
+    // changes either (hearsay-tools/cezarion#1233). Resuming out of waiting clears any Pending Finish.
     this.host.line.unpark(runId);
-    this.host.move(runId, 'resume');
+    this.host.move(runId, 'resume', owing?.pendingFinish !== undefined ? { pendingFinish: undefined } : {});
     if (state.liveSession.currentStepId) {
       this.context.store.updateStep(runId, state.liveSession.currentStepId, { status: 'running' });
     }

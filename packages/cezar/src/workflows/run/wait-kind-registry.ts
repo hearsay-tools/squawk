@@ -43,6 +43,8 @@ export interface CiWatchPort {
   canRegisterStandingWatch?(watchId?: string): boolean;
   /** Release a standing watch chain's cockpit slot when the chain ends without a successor. */
   releaseStandingWatch?(watchId: string, waitId?: string): void;
+  /** Filter standing watch triggers to the subset supported by the forge serving `pr`. */
+  supportedStandingTriggers?(pr: string, triggers: readonly PrWatchTrigger[]): PrWatchTrigger[];
   close(): void;
 }
 /** The ports the run manager offers feature wait kinds, beside the core host. */

@@ -15,6 +15,10 @@ export interface CompletionObligationContext {
   readonly humanFinish: boolean;
   readonly incomingRefused: boolean;
   readonly sentRefused: boolean;
+  /** True when `squawk_done` is completing a non-final workflow step rather than the whole task. */
+  readonly stepScoped?: boolean | undefined;
+  /** Once-per-cycle refusal codes already issued in the current completion cycle. */
+  readonly refusedOnceCodes?: ReadonlySet<DoneErrorCode> | undefined;
 }
 
 export interface CompletionObligationBlocker {
@@ -29,6 +33,9 @@ export interface CompletionObligationBlocker {
 export interface CompletionObligationDefinition {
   readonly id: string;
   readonly bypassOnHumanFinish?: boolean | undefined;
+  /** Whether a pending blocker from this obligation requires a bearer session credential at launch
+   *  (default true). Set false for local PR/watch gates that never use task-session delegation APIs. */
+  readonly requiresSessionCredential?: boolean | undefined;
   evaluate(ctx: CompletionObligationContext): CompletionObligationBlocker | undefined;
   hasFinishablePending?(store: RunStore, runId: string): boolean;
   noWaitNudge?(ctx: { readonly runId: string; readonly run: RunRecord; readonly store: RunStore }): string | undefined;
@@ -52,6 +59,9 @@ function checkShape(definition: CompletionObligationDefinition): void {
   }
   if (definition.bypassOnHumanFinish !== undefined && typeof definition.bypassOnHumanFinish !== 'boolean') {
     throw new Error(`Completion obligations: '${definition.id}' bypassOnHumanFinish must be a boolean.`);
+  }
+  if (definition.requiresSessionCredential !== undefined && typeof definition.requiresSessionCredential !== 'boolean') {
+    throw new Error(`Completion obligations: '${definition.id}' requiresSessionCredential must be a boolean.`);
   }
   if (definition.hasFinishablePending !== undefined && typeof definition.hasFinishablePending !== 'function') {
     throw new Error(`Completion obligations: '${definition.id}' hasFinishablePending must be a function.`);
@@ -103,16 +113,20 @@ export function hasFinishablePendingObligations(store: RunStore, runId: string):
   return obligations.values().some(obligation => obligation.hasFinishablePending?.(store, runId) === true);
 }
 
-/** Whether any registered obligation currently has pending or finishable work for `run`. */
+/** Whether any registered obligation currently has pending or finishable work for `run` that needs a session credential. */
 export function hasPendingCompletionObligations(store: RunStore, run: RunRecord): boolean {
-  return hasFinishablePendingObligations(store, run.id) || evaluateCompletionObligations({
+  if (hasFinishablePendingObligations(store, run.id)) return true;
+  const ctx: CompletionObligationContext = {
     runId: run.id,
     run,
     store,
     humanFinish: false,
     incomingRefused: false,
     sentRefused: false,
-  }) !== undefined;
+  };
+  return obligations.values().some(
+    obligation => obligation.requiresSessionCredential !== false && obligation.evaluate(ctx) !== undefined,
+  );
 }
 
 /** Additional no-wait nudge sentences contributed by registered obligations, in registration order. */

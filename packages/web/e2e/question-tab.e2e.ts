@@ -38,7 +38,6 @@ const CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${in
 const VIEW = '[data-slot="question-view"]'
 const VIEW_CARD = `${VIEW} [data-slot="ask-card"]`
 const PINNED = '[data-slot="ask-card"][data-pinned="true"]'
-const LIVE_PINNED = '[data-slot="supervisor-card"][data-card-kind="question"]'
 const SESSION = '[data-slot="task-main"] [data-slot="thread-transcript"]'
 const SIDE_QUESTION = '[data-slot="side-pane"][data-tab="question"]'
 
@@ -184,11 +183,11 @@ const path = (id: string, tab = '') => `/p/${project}/tasks/${id}${tab ? `/${tab
 const questionTab = (id: string) => `[data-slot="run-tabs"] a[href="${path(id, 'question')}"]`
 
 /** Open a task with the side-pane switch set first: `off` (the default), or `on`. */
-/** On a phone Session's question starts folded, so the transcript keeps the screen: tap it open. */
+/** On a phone Session's dock starts folded to the strip: tap the Question tab open. */
 function unfoldPinned() {
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'true'`)
-  browser.click('[data-slot="ask-folded-row"]')
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'false'`)
+  browser.waitForFunction(`document.querySelector('[data-slot="card-dock-tab"]') !== null && document.querySelector(${JSON.stringify(PINNED)}) === null`)
+  browser.click('[data-slot="card-dock-tab"]')
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
 }
 
 function open(id: string, width: number, height: number, pane: 'on' | 'off' = 'off', tab = '') {
@@ -263,16 +262,21 @@ function answerFromView(scope: string) {
   return label
 }
 
+const COMMENT = 'A comment typed in Session'
+
 /**
- * Choose the second option in Session's unified question card and keep it unsent so the shared
- * `useAnswerDraft` carries the choice over to the Question tab view.
+ * Choose the second option in Session's pinned card and keep it unsent. The live question has one
+ * question, so an option sends on one tap; an open comment turns that off, and the draft carries
+ * the comment too.
  */
 function chooseInSession() {
-  const option = `${LIVE_PINNED} [data-field-id] button:nth-of-type(2)`
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(option)}) !== null`)
-  const label = browser.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(option)}); return (el.querySelector('span span')?.textContent ?? el.textContent).trim(); })()`) as string
+  browser.click(`${PINNED} [data-slot="ask-add-comment"]`)
+  browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-additional-comment"]') !== null`)
+  browser.fill(`${PINNED} [data-slot="ask-additional-comment"]`, COMMENT)
+  const option = `${PINNED} [data-slot="ask-options"] > button:nth-of-type(2)`
+  const label = browser.evaluate(`document.querySelector('${option}').firstElementChild.textContent.trim()`) as string
   browser.click(option)
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(option)})?.getAttribute('aria-pressed') === 'true'`)
+  expect(pressedOptions(PINNED)).toEqual([label])
   return label
 }
 
@@ -284,22 +288,20 @@ function pressedOptions(scope: string) {
   })()`, (value): value is string[] => Array.isArray(value), { failure: `no option is chosen in ${scope}` })
 }
 
-/** The view shows Session's choice; confirming it sends the answer, and Session shows the answer. */
+/** The view shows Session's choice and comment; its Send answer sends them, and Session shows the answer. */
 function answerChoiceFromView(id: string, scope: string, label: string) {
   expect(pressedOptions(scope)).toEqual([label])
-  browser.evaluate(`(() => {
-    const send = [...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim() === 'Send answer');
-    if (send && !send.disabled) { send.click(); return; }
-    document.querySelector('${scope} [data-slot="ask-options"] > button[aria-pressed="true"]').click();
-  })()`)
+  expect(browser.waitForValue(`document.querySelector('${scope} [data-slot="ask-additional-comment"]')?.value ?? null`, (value): value is string => value === COMMENT))
+    .toBe(COMMENT)
+  browser.evaluate(`[...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim() === 'Send answer').click()`)
   pathname(path(id))
-  browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
+  browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}) && el.textContent.includes(${JSON.stringify(COMMENT)}))`)
 }
 
 describe('the Question tab', () => {
   it('answers a live question from the whole-page view at 1440 px with the side pane off', () => {
     open(livePage, 1440, 900, 'off')
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(LIVE_PINNED)}) !== null`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     expect(browser.count(`${questionTab(livePage)} [data-slot="question-tab-dot"]`)).toBe(1)
     browser.click(questionTab(livePage))
     pathname(path(livePage, 'question'))
@@ -319,14 +321,13 @@ describe('the Question tab', () => {
 
   it('answers a live question from the side pane at 1440 px: Session stays mounted, its card folds to one row', () => {
     open(liveSide, 1440, 900, 'on')
-    browser.waitForFunction(`document.querySelector('${SESSION}') !== null && document.querySelector(${JSON.stringify(LIVE_PINNED)}) !== null`)
+    browser.waitForFunction(`document.querySelector('${SESSION}') !== null && document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     expect(browser.evaluate(`(window.__sessionMount = document.querySelector('${SESSION}')) !== null`)).toBe(true)
     browser.click(questionTab(liveSide))
     pathname(path(liveSide, 'question'))
     browser.waitForFunction(`document.querySelector('${SIDE_QUESTION} ${VIEW}') !== null`)
-    // Session's own card folds to its one row; one answer form shows, in the side pane.
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(LIVE_PINNED)})?.dataset.folded === 'true'`)
-    expect(browser.count('[data-slot="ask-folded-row"]')).toBe(1)
+    // Session's dock shows only the strip with Question active; one answer form shows, in the side pane.
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) === null && document.querySelector('[data-slot="card-dock-tab"][aria-selected="true"]') !== null`)
     expect(browser.count('[data-slot="ask-question"]')).toBe(1)
     expect(browser.count(`${SIDE_QUESTION} [data-slot="ask-question"]`)).toBe(1)
     expect(browser.evaluate(`document.querySelector('${SESSION}') === window.__sessionMount`)).toBe(true)
@@ -343,7 +344,7 @@ describe('the Question tab', () => {
 
   it('answers from the whole-page view at 1440 px with the side pane off, after it chose an option in Session', () => {
     open(chosenPage, 1440, 900, 'off')
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(LIVE_PINNED)}) !== null`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     const label = chooseInSession()
     browser.click(questionTab(chosenPage))
     pathname(path(chosenPage, 'question'))
@@ -354,13 +355,13 @@ describe('the Question tab', () => {
 
   it('answers from the side pane at 1440 px, after it chose an option in Session: the view shows the choice', () => {
     open(chosenSide, 1440, 900, 'on')
-    browser.waitForFunction(`document.querySelector('${SESSION}') !== null && document.querySelector(${JSON.stringify(LIVE_PINNED)}) !== null`)
+    browser.waitForFunction(`document.querySelector('${SESSION}') !== null && document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     const label = chooseInSession()
     browser.click(questionTab(chosenSide))
     pathname(path(chosenSide, 'question'))
     browser.waitForFunction(`document.querySelector('${SIDE_QUESTION} ${VIEW_CARD}') !== null`)
-    // One answer form: Session's card is the folded row, the view beside it holds the choice.
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(LIVE_PINNED)})?.dataset.folded === 'true'`)
+    // One answer form: Session's dock shows only the strip with Question active, the view beside it holds the choice.
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) === null && document.querySelector('[data-slot="card-dock-tab"][aria-selected="true"]') !== null`)
     expect(browser.count('[data-slot="ask-question"]')).toBe(1)
     answerChoiceFromView(chosenSide, SIDE_QUESTION, label)
     expect(browser.count(SIDE_QUESTION)).toBe(0)
@@ -383,8 +384,8 @@ describe('the Question tab', () => {
   it('walks the tab at 1024 px with no side pane: the context scrolls and the card stays in view', () => {
     open(WAITING, 1024, 768, 'on')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
-    // Below 1280 px the side pane cannot show, so Session's card starts open rather than auto-folded.
-    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.folded ?? null`)).toBe('false')
+    // Below 1280 px the side pane cannot show, so Session's card starts open in the dock.
+    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-tab"]')?.getAttribute('aria-selected') ?? null`)).toBe('true')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
     pathname(path(WAITING, 'question'))
     const before = sampleView((value) => value.context !== null)
@@ -417,7 +418,7 @@ describe('the Question tab', () => {
 
   it('walks the tab at 390 px: Question tab is reachable without scrolling, Context opens the view, and its card folds to read the context', () => {
     open(WAITING, 390, 844, 'on')
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-strip"]') !== null`)
     // Directly after Session and wholly inside the phone tab row without horizontal scrolling.
     expect(browser.waitForValue(`(() => {
       if (document.fonts.status !== 'loaded') return null;

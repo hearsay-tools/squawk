@@ -21,6 +21,7 @@ import * as completionGateReads from './completion-gate.ts';
 import type { RunModuleContext, PendingContinuation } from './types.ts';
 import type { RunSettlement } from './run-settlement.ts';
 import { retireDoneAccepted, type TurnSettler } from './turn-settler.ts';
+import { findMergeInFlightStandingWatch, prKeyOfWait } from './pr-watch-obligation.ts';
 import { activeDeliveryIds, factsAtDone, owedAtDone, selectDeliverableAtDone } from './done-accepted.ts';
 import type { TurnNudges } from './turn-nudges.ts';
 import type { RunLine } from './run-line.ts';
@@ -82,7 +83,19 @@ export class RunFinish {
     catch { return this.refuseDone(runId, 'unavailable', doneErrorMessage('unavailable')); }
     const nextStep = state!.boundary.nextStep;
     const next = nextStep && nextStep.session === state!.liveSession.session ? nextStep.label : undefined;
-    const open_waits = openWaitList(this.context.store.getRun(runId)?.waits ?? []);
+    const currentRun = this.context.store.getRun(runId) ?? liveRun;
+    const open_waits = openWaitList(currentRun.waits ?? []);
+    const mergeWatch = next === undefined ? findMergeInFlightStandingWatch(currentRun) : undefined;
+    if (mergeWatch?.watchId) {
+      return {
+        ok: true,
+        finishes: 'on_merge',
+        completes: 'task',
+        watch_id: mergeWatch.watchId,
+        pr_key: prKeyOfWait(mergeWatch),
+        open_waits,
+      };
+    }
     return { ok: true, finishes: 'at_turn_end', ...(next === undefined ? { completes: 'task' as const } : { completes: 'step' as const, next_step: next }), open_waits };
   }
 

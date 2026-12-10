@@ -169,12 +169,23 @@ const doneAccepted = {
   open_waits: z.array(openWaitSchema).max(WAIT_LIMIT),
 };
 
-/** An accepted done finishes the task, or, in a workflow step that is not the last, completes that
- *  step and starts `next_step`, named as the run's rail names it (hearsay-tools/cezarion#1620). */
+/** An accepted done finishes the task, completes a non-final workflow step and starts `next_step`
+ *  (hearsay-tools/cezarion#1620), or enters Pending Finish (`finishes: 'on_merge'`) when the final
+ *  step has a merge-in-flight Standing PR Watch (spec `.ai/specs/2026-12-09-standing-pr-watch.md` §6). */
 export const squawkDoneAnswerSchema = z.discriminatedUnion('ok', [
-  z.discriminatedUnion('completes', [
-    z.object({ ...doneAccepted, completes: z.literal('task') }).strict(),
-    z.object({ ...doneAccepted, completes: z.literal('step'), next_step: z.string().min(1) }).strict(),
+  z.discriminatedUnion('finishes', [
+    z.discriminatedUnion('completes', [
+      z.object({ ...doneAccepted, completes: z.literal('task') }).strict(),
+      z.object({ ...doneAccepted, completes: z.literal('step'), next_step: z.string().min(1) }).strict(),
+    ]),
+    z.object({
+      ok: z.literal(true),
+      finishes: z.literal('on_merge'),
+      completes: z.literal('task'),
+      watch_id: z.uuid(),
+      pr_key: z.string().min(1).max(512),
+      open_waits: z.array(openWaitSchema).max(WAIT_LIMIT),
+    }).strict(),
   ]),
   z.object({
     ok: z.literal(false),

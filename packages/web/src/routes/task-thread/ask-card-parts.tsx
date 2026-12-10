@@ -2,9 +2,11 @@ import { useId, type ReactNode } from 'react'
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LocateFixedIcon, MessageSquareTextIcon } from 'lucide-react'
 
 import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
+import { isHostConnectionError } from '@/api/host-connection'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { ComposerThumbs } from '@/components/composer/composer-parts'
 import { Pill } from '@/components/pill'
+import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
 import { Textarea } from '@/components/ui/textarea'
@@ -46,6 +48,58 @@ export function SupervisorNotifiedPill({ className }: { className?: string | und
     <Pill data-slot="ask-supervisor-notified" className={cn('border border-border/70 px-2 py-0.5', className)}>
       Supervisor notified
     </Pill>
+  )
+}
+
+export function PendingAskSecondaryActions({
+  onFinish,
+  finishing,
+  onStop,
+  stopping,
+  onActionError,
+}: {
+  onFinish: (() => void | Promise<unknown>) | undefined
+  finishing: boolean
+  onStop: (() => void | Promise<unknown>) | undefined
+  stopping: boolean
+  onActionError: (message: string | undefined, clearOnHostRecovery?: boolean) => void
+}) {
+  if (!onFinish && !onStop) return null
+  const runAction = (action: () => void | Promise<unknown>) => {
+    onActionError(undefined)
+    void Promise.resolve(action()).catch((err: unknown) => {
+      onActionError(err instanceof Error ? err.message : String(err), isHostConnectionError(err))
+    })
+  }
+  return (
+    <>
+      {onFinish ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-slot="ask-finish"
+          disabled={finishing || stopping}
+          title="Close the session and mark this task done"
+          className="px-3"
+          onClick={() => runAction(onFinish)}
+        >
+          {finishing ? 'Finishing…' : 'Finish'}
+        </Button>
+      ) : null}
+      {onStop ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={stopping || finishing}
+          className="px-3"
+          onClick={() => runAction(onStop)}
+        >
+          {stopping ? 'Stopping…' : 'Stop'}
+        </Button>
+      ) : null}
+    </>
   )
 }
 
@@ -302,43 +356,29 @@ export function DesktopStepPills({
         const active = stepIndex === index
         const answered = questionAnswered(index, selections, otherAnswers)
         return (
-          <button
+          <PillTab
             key={question.id ?? index}
-            type="button"
+            active={active}
+            surface={answered ? 'filled' : 'default'}
             aria-current={active ? 'step' : undefined}
             onClick={() => onSelectStep(index)}
-            className={cn(
-              'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-              active
-                ? 'border-accent-strong bg-accent-strong/15 text-foreground'
-                : answered
-                  ? 'border-border bg-card text-foreground hover:border-accent-strong/50'
-                  : 'border-border bg-transparent text-muted-foreground hover:text-foreground',
-            )}
           >
             <span className="tabular-nums text-xs font-semibold">
               {answered ? <CheckIcon aria-hidden="true" className="size-3 text-semantic-green" /> : `${index + 1}.`}
             </span>
             <span className="max-w-[140px] truncate">{question.header}</span>
-          </button>
+          </PillTab>
         )
       })}
-      <button
-        type="button"
+      <PillTab
+        active={stepIndex === commentStepIndex}
+        surface={hasComment ? 'filled' : 'dashed'}
         aria-current={stepIndex === commentStepIndex ? 'step' : undefined}
         onClick={() => onSelectStep(commentStepIndex)}
-        className={cn(
-          'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-          stepIndex === commentStepIndex
-            ? 'border-accent-strong bg-accent-strong/15 text-foreground'
-            : hasComment
-              ? 'border-border bg-card text-foreground hover:border-accent-strong/50'
-              : 'border-dashed border-border bg-transparent text-muted-foreground hover:text-foreground',
-        )}
       >
         <MessageSquareTextIcon aria-hidden="true" className="size-3" />
         <span>Comment</span>
-      </button>
+      </PillTab>
     </div>
   )
 }
@@ -539,6 +579,7 @@ export function SteppedFooterControls({
   allAnswered,
   hasComment,
   resuming,
+  sendLabel,
   disabled,
   onBack,
   onNext,
@@ -556,6 +597,7 @@ export function SteppedFooterControls({
   allAnswered: boolean
   hasComment: boolean
   resuming: boolean
+  sendLabel?: string | undefined
   disabled: boolean
   onBack: () => void
   onNext: () => void
@@ -570,7 +612,7 @@ export function SteppedFooterControls({
 }) {
   const onLastQuestion = stepIndex === questionCount - 1
   const onCommentStep = stepIndex === questionCount
-  const sendLabel = resuming ? 'Send answer & reopen' : 'Send answer'
+  const label = sendLabel ?? (resuming ? 'Send answer & reopen' : 'Send answer')
   const nextButton = !onLastQuestion && !onCommentStep ? (
     <Button type="button" variant="outline" size="sm" className="px-3" onClick={onNext}>
       Next
@@ -584,7 +626,7 @@ export function SteppedFooterControls({
   ) : null
   const sendButton = onLastQuestion || onCommentStep || allAnswered ? (
     <Button type="button" size="sm" className="px-3.5" disabled={disabled || !allAnswered} onClick={onSend}>
-      {sendLabel}
+      {label}
     </Button>
   ) : null
 
@@ -653,6 +695,7 @@ export function SingleAskFooterControls({
   commentOpen,
   hasComment,
   resuming,
+  sendLabel,
   disabled,
   onToggleComment,
   onSend,
@@ -665,6 +708,7 @@ export function SingleAskFooterControls({
   commentOpen: boolean
   hasComment: boolean
   resuming: boolean
+  sendLabel?: string | undefined
   disabled: boolean
   onToggleComment: () => void
   onSend: () => void
@@ -672,7 +716,7 @@ export function SingleAskFooterControls({
   /** Phone pinned card (hearsay-tools/squawk#4584, hearsay-tools/squawk#4855): full-width hint above one button row. */
   compact?: boolean | undefined
 }) {
-  const sendLabel = resuming ? 'Send answer & reopen' : 'Send answer'
+  const label = sendLabel ?? (resuming ? 'Send answer & reopen' : 'Send answer')
   const showSend = !oneTap || hasOtherAnswer || commentOpen || hasComment
 
   return (
@@ -709,7 +753,7 @@ export function SingleAskFooterControls({
             disabled={disabled}
             onClick={onSend}
           >
-            {sendLabel}
+            {label}
           </Button>
         ) : null}
       </div>

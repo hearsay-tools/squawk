@@ -79,7 +79,8 @@ function isUnseen(_run: AttentionInput): boolean {
  *  carry it. A summary carries `waitingOn`; a full or stream-patched record carries `waits` and no
  *  `waitingOn`, and `resolveWaitingOn` computes it from them (spec 2026-10-17-unified-waits). */
 export type AttentionInput = Pick<RunRecord, 'status' | 'autoResumeAt' | 'hasPendingPermission'> & Pick<RunIndexEntry, 'delegation'>
-  & Partial<Pick<RunSummary, 'waitingOn' | 'waitWakePending'>> & Partial<Pick<RunRecord, 'waits'>> & Pick<CardPresenceInput, 'openCards' | 'cards'>;
+  & Partial<Pick<RunSummary, 'waitingOn' | 'waitWakePending'>> & Partial<Pick<RunRecord, 'waits'>> & Pick<CardPresenceInput, 'openCards' | 'cards'>
+  & { pendingFinish?: RunRecord['pendingFinish'] | RunSummary['pendingFinish'] };
 
 /** Dependency wording for a worker wait in the legacy `WorkerWait` shape, which the run's
  * relationship details show (#375). A worker can only wait on requests to its parent; only roots
@@ -107,6 +108,7 @@ const PRESENTATION_OF_RUNG: Record<AttentionRung, Omit<Attention, 'rung'>> = {
   'waiting-on-subagents': { bucket: 'none', tone: 'running', shape: 'workers', pulse: false, label: 'waiting for subagents' },
   'waiting-for-ci': { bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'waiting for CI' },
   'waiting-for-merge': { bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'waiting for merge' },
+  'waiting-for-feedback': { bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'waiting for feedback' },
   'waiting-for-command': { bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'waiting for a command' },
   monitoring: { bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'monitoring' },
   'waiting-for-capacity': { bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity' },
@@ -166,6 +168,18 @@ function subagentAttention(waitingOn: Extract<WaitingOn, { kind: 'subagents' }>)
   return { ...attention, label: count ? `waiting for ${count} subagent${count === 1 ? '' : 's'}` : attention.label };
 }
 
+/** PR wait attention rung: Pending Finish always shows `waiting-for-merge`; standing watches derive from `wakeOn`. */
+function prParkedRung(run: AttentionInput, waitingOn: Extract<WaitingOn, { kind: 'pr' }>): AttentionRung {
+  if (run.pendingFinish) return 'waiting-for-merge';
+  const wakeOn = waitingOn.wakeOn;
+  if (wakeOn?.length) {
+    if (wakeOn.includes('checks_settled')) return 'waiting-for-ci';
+    if (wakeOn.includes('merge_blocked')) return 'waiting-for-merge';
+    if (wakeOn.includes('feedback')) return 'waiting-for-feedback';
+  }
+  return waitingOn.until === 'checks' ? 'waiting-for-ci' : 'waiting-for-merge';
+}
+
 /** The parked portion of the ladder, after human, review and running attention. */
 function parkedRung(run: AttentionInput, waitingOn: WaitingOn | undefined): AttentionRung | undefined {
   if (run.status !== 'waiting' && run.status !== 'queued') return undefined;
@@ -179,7 +193,7 @@ function parkedRung(run: AttentionInput, waitingOn: WaitingOn | undefined): Atte
     case 'workers':
     case 'peers': return 'waiting-on-workers';
     case 'subagents': return 'waiting-on-subagents';
-    case 'pr': return waitingOn.until === 'checks' ? 'waiting-for-ci' : 'waiting-for-merge';
+    case 'pr': return prParkedRung(run, waitingOn);
     case 'process': return 'waiting-for-command';
     case 'plugin': return 'monitoring';
     case 'timer': return 'monitoring';
@@ -269,6 +283,7 @@ const WEBHOOK_STATE_OF_RUNG: Record<AttentionRung, WebhookTrigger | undefined> =
   'waiting-on-subagents': 'waiting-workers',
   'waiting-for-ci': 'waiting-ci',
   'waiting-for-merge': 'waiting-other',
+  'waiting-for-feedback': 'waiting-other',
   'waiting-for-command': 'waiting-other',
   monitoring: 'waiting-timer',
   'waiting-for-capacity': undefined,

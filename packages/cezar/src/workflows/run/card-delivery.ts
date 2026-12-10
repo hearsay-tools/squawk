@@ -117,6 +117,10 @@ function deliverAutoClearPendingNotice(
     return { resumed: false };
   }
   const pr = card.pr ?? cardPullRequestFromRecord(card.effectiveTarget) ?? cardPullRequestFromRecord(card.payload);
+  if (pr && pullRequestKey(pr) === run.pendingFinish?.prKey) {
+    deps.clearDeliveryPending(run.id, card.id);
+    return { resumed: false };
+  }
   return enqueueLifecycleCardNotice(
     deps,
     run,

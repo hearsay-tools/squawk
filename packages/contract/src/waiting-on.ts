@@ -84,6 +84,19 @@ function earliest<T extends PrWaitEntry | TimerWaitEntry | ProcessWaitEntry>(wai
   return best;
 }
 
+function prWaitingOn(pr: PrWaitEntry): Extract<WaitingOn, { kind: 'pr' }> {
+  return {
+    kind: 'pr',
+    until: pr.until,
+    waitId: pr.id,
+    prUrl: pr.prUrl,
+    repository: pr.repository,
+    prNumber: pr.prNumber,
+    deadline: pr.deadline,
+    ...(pr.wakeOn?.length ? { wakeOn: [...pr.wakeOn] } : {}),
+  };
+}
+
 /** Reads only `open` waits; among several of one kind the earliest deadline wins. */
 export function computeWaitingOn(run: WaitingOnInput): WaitingOn | undefined {
   // `Array.isArray`: the cockpit also projects streamed records, whose shape only `id` was checked on.
@@ -106,9 +119,7 @@ export function computeWaitingOn(run: WaitingOnInput): WaitingOn | undefined {
   // Each running child once, however many open entries name it (hearsay-tools/cezarion#2588).
   if (subagentWaits.length) return { kind: 'subagents', count: new Set(subagentWaits.flatMap((wait) => wait.children.filter((child) => child.status === 'running').map((child) => child.id))).size };
   const pr = earliest(open.filter((wait): wait is PrWaitEntry => wait.kind === 'pr'));
-  if (pr) {
-    return { kind: 'pr', until: pr.until, waitId: pr.id, prUrl: pr.prUrl, repository: pr.repository, prNumber: pr.prNumber, deadline: pr.deadline };
-  }
+  if (pr) return prWaitingOn(pr);
   const process = earliest(open.filter((wait): wait is ProcessWaitEntry => wait.kind === 'process'));
   if (process) return { kind: 'process', waitId: process.id, pid: process.pid, deadline: process.deadline, ...(process.note === undefined ? {} : { note: process.note }) };
   const plugins = open.filter((wait): wait is PluginWaitEntry => wait.kind === 'plugin');

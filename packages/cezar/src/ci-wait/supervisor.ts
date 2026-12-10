@@ -179,6 +179,16 @@ export class CiWatcherSupervisor {
     return this.resolveWithTimeout(port, pr, signal);
   }
 
+  /** Filter standing watch triggers to the subset supported by the forge serving `pr`. */
+  supportedStandingTriggers(pr: string, triggers: readonly PrWatchTrigger[]): PrWatchTrigger[] {
+    try {
+      const port = this.portFor(pr);
+      return triggers.filter((trigger) => standingWatchRefusal(port, [trigger]) === undefined);
+    } catch {
+      return [...triggers];
+    }
+  }
+
   /** Resolve a PR URL and verify forge capabilities + 16-watch cockpit capacity for Standing PR Watch. */
   async resolveStanding(pr: string, wakeOn: readonly PrWatchTrigger[], signal?: AbortSignal, existingWatchId?: string): Promise<CiPrIdentity> {
     if (!this.canRegisterStandingWatch(existingWatchId)) {

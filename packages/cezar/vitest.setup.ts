@@ -109,6 +109,8 @@ const HOST_BIN_AND_MODE_KEYS = [
   'CEZ_HIDE_TOKEN_METRICS', // Keep token and cost metrics shown unless the test hides them.
   'CEZ_HIDE_TOKEN_USAGE',
   'CEZ_HIDE_COST',
+  'HSQ_AGENT_TMPDIR', // Keep the repo-local task temp directory unless the test sets a base.
+  'CEZ_AGENT_TMPDIR',
 ] as const
 
 const clearHostBinAndModeOverrides = (): void => {

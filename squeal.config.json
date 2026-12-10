@@ -160,6 +160,9 @@
     "packages/cezar/src/{workflows/waits-parity,lint/runner-fact-combination}.test.ts": [
       "packages/cezar/src/runners/*/waits-*-parity.test.ts"
     ],
+    "packages/web/src/components/card-views/card-views.guard.test.ts": [
+      "packages/web/src/components/card-views/**/*.{ts,tsx}"
+    ],
     "packages/web/src/test/{agent-browser-interact,fixture-server-start}.test.ts": [
       "packages/web/e2e/*.ts"
     ],
@@ -411,7 +414,13 @@
       "packages/web/e2e/vitest.config.ts"
     ],
     ".github/scripts/transcript-facts-responsiveness.workflow.test.cjs": [
-      "packages/cezar/scripts/measure-transcript-facts-*.mjs"
+      "packages/cezar/scripts/measure-transcript-facts-*.mjs",
+      "packages/cezar/scripts/run-transcript-facts-lag-samples.mjs",
+      "packages/*/package.json"
+    ],
+    ".github/scripts/transcript-facts-lag-samples.test.cjs": [
+      "packages/cezar/scripts/run-transcript-facts-lag-samples.mjs",
+      "packages/cezar/scripts/transcript-facts-lag-budget.mjs"
     ],
     "scripts/squeal-browser.test.mjs": [
       "package.json",
