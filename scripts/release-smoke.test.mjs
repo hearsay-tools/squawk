@@ -125,6 +125,7 @@ test('the tarball probe also fetches the dependencies a version pins to its own 
   const registry = fakeRegistry({ dependencies: { '@scope/runtime': '1.2.1', 'other': '^2.0.0', 'older': '1.2.0' } });
   await registryInstall(prefix, 'fake@1.2.1', registry.options());
   const probe = registry.calls.find(call => call.command === 'cache');
+  assert.ok(probe, 'the tarball probe runs');
   assert.deepEqual(probe.args.slice(0, 4), ['cache', 'add', 'fake@1.2.1', '@scope/runtime@1.2.1']);
   assert.ok(!probe.args.some(arg => /^(other|older)@/.test(arg)));
 });
@@ -180,7 +181,7 @@ test('each npm call runs with the fixed limit of its kind, however little of its
   assert.deepEqual(limits('view'), [VIEW_ATTEMPT_MS]);
   assert.deepEqual(limits('cache'), [FETCH_ATTEMPT_MS]);
   assert.deepEqual(limits('install'), [INSTALL_ATTEMPT_MS]);
-  assert.ok(registry.calls.find(call => call.command === 'cache').args.includes('--prefer-online'));
+  assert.ok(registry.calls.find(call => call.command === 'cache')?.args.includes('--prefer-online'), 'the tarball probe revalidates the registry documents');
 });
 
 test('an npm attempt that takes time before it fails keeps its fixed limit, and the pause stops at the bound', async t => {
