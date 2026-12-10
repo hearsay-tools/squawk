@@ -2,8 +2,9 @@ import { useCallback, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { hasOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
+import { hasOpenCard, openCardCountOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
+import type { CardViewHost } from '@/components/card-views'
 import { Composer } from '@/components/composer/composer'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
@@ -13,13 +14,12 @@ import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
-import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
 import { runTitle } from '@/lib/task-groups'
 import { taskPrUrl } from '@/lib/tasks-table'
 import { Link } from '@/lib/project-router'
 import { cn, isHttpUrl } from '@/lib/utils'
 
-import { AskCard, type AskCardFold } from './ask-card'
+import type { AskCardFold } from './ask-card'
 import type { useAskAnswer } from './ask-answer'
 import { useAnswerDraft, useDropAnsweredDraft, type AskMode } from './answer-draft'
 import { AutoResumeHint } from './auto-resume-hint'
@@ -150,18 +150,21 @@ function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null
   }
 }
 
-function resolveQuestionStackBinding(
-  run: Pick<ApiRun, 'cards'>,
+function buildThreadCardHost(
   pinnedAsk: ThreadAsk | undefined,
+  reply: ReturnType<typeof useAskAnswer>,
+  onShowOrigin: () => void,
+  cardActions: ReturnType<typeof askCardActions>,
   cardFold: AskCardFold,
-) {
-  if (pinnedAsk !== undefined && hasOpenQuestionCard(run, pinnedAsk)) {
-    return {
-      legacyPinnedAsk: undefined,
-      stackQuestionProps: { questionAskId: pinnedAsk.id, questionFold: cardFold },
-    }
+): CardViewHost {
+  return {
+    ask: pinnedAsk,
+    replyDelivery: reply,
+    onShowOrigin,
+    stop: cardActions.onStop ? { onStop: cardActions.onStop, stopping: cardActions.stopping } : undefined,
+    finish: cardActions.onFinish ? { onFinish: cardActions.onFinish, finishing: cardActions.finishing } : undefined,
+    fold: cardFold,
   }
-  return { legacyPinnedAsk: pinnedAsk, stackQuestionProps: {} }
 }
 
 function resolveDecisionZoneView({
@@ -226,8 +229,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const cardFold = askCardFold(fold, dockRef, besideQuestion)
   const cardActions = askCardActions(run, canStop, stopAction, finishAction)
   const leaveQuestion = useLeaveQuestionTab(run.id)
-
-  const { legacyPinnedAsk, stackQuestionProps } = resolveQuestionStackBinding(run, pinnedAsk, cardFold)
+  const cardHost = buildThreadCardHost(pinnedAsk, reply, onShowOrigin, cardActions, cardFold)
 
   const {
     hasPendingAsk,
@@ -237,7 +239,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     composerHidden,
     optionDeliveryPending,
   } = resolveDecisionZoneView({
-    pinnedAskId: legacyPinnedAsk?.id,
+    pinnedAskId: pinnedAsk?.id,
     run,
     askMode,
     replyPending: reply.isPending,
@@ -246,6 +248,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   })
 
   const hasOpenCards = hasOpenCard(run)
+  const joinReplyToCard = unifiedReplyActive && openCardCountOf(run) <= 1
 
   return (
     <div
@@ -276,7 +279,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
         data-slot="thread-footer-content"
         className={cn(
           'mx-auto flex w-full min-w-0 max-w-[var(--measure)] flex-col px-[14px] md:px-16',
-          unifiedReplyActive ? 'gap-0' : 'gap-1.5 md:gap-2',
+          joinReplyToCard ? 'gap-0' : 'gap-1.5 md:gap-2',
         )}
       >
         {!isReviewGate ? (
@@ -297,22 +300,8 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           </>
         ) : null}
 
-        <SupervisorCardStack run={run} surface="thread" {...stackQuestionProps} />
+        <SupervisorCardStack run={run} surface="thread" host={cardHost} />
 
-        {legacyPinnedAsk !== undefined ? (
-          <AskCard
-            key={legacyPinnedAsk.id}
-            ask={{ ...legacyPinnedAsk, placement: 'pinned' }}
-            run={run}
-            surface="decision-zone"
-            hideReplyBody
-            delivery={reply}
-            onShowOrigin={onShowOrigin}
-            {...cardActions}
-            fold={cardFold}
-            compact={fold.phone}
-          />
-        ) : null}
         {besideQuestion && pinnedAsk !== undefined ? (
           // The side pane's Question view shares Session's reply delivery: one in-flight guard.
           <QuestionPanePortal>
@@ -326,8 +315,11 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           className={cn(
             'min-w-0 w-full',
             composerHidden && 'hidden',
-            unifiedReplyActive &&
-              'rounded-b-xl border border-t-0 border-accent-strong/30 bg-accent-strong/[0.04] p-2.5 [html:not(.light)_&]:bg-card',
+            unifiedReplyActive && (
+              joinReplyToCard
+                ? 'rounded-b-xl border border-t-0 border-accent-strong/30 bg-accent-strong/[0.04] p-2.5 [html:not(.light)_&]:bg-card'
+                : 'rounded-xl border border-accent-strong/30 bg-accent-strong/[0.04] p-2.5 [html:not(.light)_&]:bg-card'
+            ),
           )}
         >
           <ThreadComposer

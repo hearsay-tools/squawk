@@ -1054,3 +1054,52 @@ describe('AskContext typography (hearsay-tools/squawk#5142)', () => {
     expect(context.parentElement?.className).toContain('text-[15px] md:text-[14px]')
   })
 })
+
+describe('AskCard optionsDelivery and sendLabel (hearsay-tools/squawk#5207)', () => {
+  it('routes one-tap option clicks through optionsDelivery with the tapped option instead of delivery.send', async () => {
+    const optionsDelivery = vi.fn().mockResolvedValue(undefined)
+    render(withRunners(
+      <MemoryRouter>
+        <AskCard ask={{ ...singleAsk, id: 'ask-opt-1' }} run={activeRun} optionsDelivery={optionsDelivery} />
+      </MemoryRouter>,
+    ))
+    fireEvent.click(screen.getByRole('button', { name: /Luxon/ }))
+    await waitFor(() => expect(optionsDelivery).toHaveBeenCalledTimes(1))
+    expect(optionsDelivery).toHaveBeenCalledWith({
+      selections: { 0: ['Luxon'] },
+      otherAnswers: {},
+      additionalComment: '',
+    })
+    expect(mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('uses sendLabel for stepped submit and preserves selections when optionsDelivery returns an error', async () => {
+    const optionsDelivery = vi.fn().mockResolvedValueOnce('Card submit failed').mockResolvedValueOnce(undefined)
+    render(withRunners(
+      <MemoryRouter>
+        <AskCard
+          ask={{ ...twoQuestionAsk, id: 'ask-opt-2' }}
+          run={closedRun}
+          optionsDelivery={optionsDelivery}
+          sendLabel="Answer & continue"
+        />
+      </MemoryRouter>,
+    ))
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('button', { name: /ISO/ }))
+    const sendBtn = screen.getByRole('button', { name: 'Answer & continue' })
+    fireEvent.click(sendBtn)
+    await waitFor(() => expect(optionsDelivery).toHaveBeenCalledTimes(1))
+    expect(optionsDelivery).toHaveBeenCalledWith({
+      selections: { 0: ['date-fns'], 1: ['ISO'] },
+      otherAnswers: {},
+      additionalComment: '',
+    })
+    // Error preserves draft so a retry submits the same answers.
+    fireEvent.click(sendBtn)
+    await waitFor(() => expect(optionsDelivery).toHaveBeenCalledTimes(2))
+    expect(mutateAsync).not.toHaveBeenCalled()
+    expect(continueAsync).not.toHaveBeenCalled()
+  })
+})

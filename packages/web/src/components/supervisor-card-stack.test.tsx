@@ -9,7 +9,8 @@ import { createQueryClient } from '@/api/query-client'
 import { ProposedByLink } from '@/routes/task-thread/parent-task-link'
 import { jsonResponse } from '@/test/fetch-routes'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
-import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
+import { hasCardCoveringHostAsk } from '@/components/card-views'
+import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 import { SupervisorCardStack } from './supervisor-card-stack'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -32,10 +33,22 @@ const card = (id: string, over: Partial<SupervisorCard> = {}): SupervisorCard =>
   ...over,
 })
 
+const fullRun = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>): ApiRun => ({
+  title: 'Task',
+  task: 'Task',
+  workflow: 'quick-task',
+  runner: 'claude',
+  createdAt: '2025-12-06T10:00:00.000Z',
+  tokensUsed: 0,
+  archived: false,
+  steps: [],
+  ...run,
+})
+
 const renderStack = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>, onAllResolved?: () => void) =>
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <SupervisorCardStack run={run} projectId="acme" onAllResolved={onAllResolved} />
+      <SupervisorCardStack run={fullRun(run)} projectId="acme" onAllResolved={onAllResolved} />
     </QueryClientProvider>,
   )
 
@@ -197,7 +210,7 @@ describe('SupervisorCardStack', () => {
     const { rerender } = render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <SupervisorCardStack run={{ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('alpha') }} />
+          <SupervisorCardStack run={fullRun({ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('alpha') })} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -205,7 +218,7 @@ describe('SupervisorCardStack', () => {
     rerender(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <SupervisorCardStack run={{ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('beta') }} />
+          <SupervisorCardStack run={fullRun({ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('beta') })} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -269,67 +282,86 @@ describe('SupervisorCardStack', () => {
     })
   })
 
-  it('persists question card answers in shared draft across remounts and supports folding', () => {
+  it('persists question card answers in shared draft across remounts and supports folding via the question view', () => {
     const qId = '00000000-0000-4000-8000-000000000063'
+    const ask: ThreadAsk = {
+      kind: 'ask',
+      id: 'ask-draft-1',
+      askSeq: 99,
+      resolved: false,
+      questions: [
+        { header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] },
+        { header: 'Regions', question: 'Which regions?', options: [{ label: 'EU' }, { label: 'US' }], multiSelect: true },
+      ],
+    }
     const qCard = card(qId, {
       kind: 'question',
       blocking: true,
       notify: 'while-open',
       title: 'Target',
       payload: {
-        askRequestId: 'ask-draft-1',
-        questions: [
-          { header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] },
-          { header: 'Regions', question: 'Which regions?', options: [{ label: 'EU' }, { label: 'US' }], multiSelect: true },
-        ],
+        askRequestId: ask.id,
+        askSeq: ask.askSeq,
+        questions: ask.questions,
       },
     })
+    const cardUis: Record<string, CardUiDescriptor> = {
+      [qId]: {
+        view: { id: 'question' },
+        tabLabel: 'Question',
+        submitLabel: 'Answer',
+        fields: [
+          { id: 'q_0', type: 'single_select', label: 'Deploy target?', header: 'Target', options: [{ value: 'Staging', label: 'Staging' }, { value: 'Prod', label: 'Prod' }], allowFreeText: true, required: true },
+          { id: 'q_1', type: 'multi_select', label: 'Which regions?', header: 'Regions', options: [{ value: 'EU', label: 'EU' }, { value: 'US', label: 'US' }], allowFreeText: true, required: true },
+        ],
+      },
+    }
+    const run = fullRun({ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard], cardUis })
     const queryClient = createQueryClient()
     const onFoldChange = vi.fn()
     const { rerender, unmount } = render(
       <QueryClientProvider client={queryClient}>
-        <SupervisorCardStack
-          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
-          questionAskId="ask-draft-1"
-          questionFold={{ folded: false, onFoldChange }}
-        />
+        <MemoryRouter>
+          <SupervisorCardStack
+            run={run}
+            host={{ ask, fold: { folded: false, onFoldChange } }}
+          />
+        </MemoryRouter>
       </QueryClientProvider>,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
-    const customInput = screen.getByLabelText('Custom value for Regions') as HTMLInputElement
-    fireEvent.change(customInput, { target: { value: 'New ' } })
-    expect(customInput.value).toBe('New ')
-    fireEvent.change(customInput, { target: { value: 'New York' } })
-    expect(customInput.value).toBe('New York')
-    fireEvent.click(screen.getByRole('button', { name: 'Fold question' }))
+    fireEvent.click(screen.getByRole('button', { name: /Needs your answer/ }))
     expect(onFoldChange).toHaveBeenCalledWith(true)
 
     rerender(
       <QueryClientProvider client={queryClient}>
-        <SupervisorCardStack
-          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
-          questionAskId="ask-draft-1"
-          questionFold={{ folded: true, onFoldChange }}
-        />
+        <MemoryRouter>
+          <SupervisorCardStack
+            run={run}
+            host={{ ask, fold: { folded: true, onFoldChange } }}
+          />
+        </MemoryRouter>
       </QueryClientProvider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Target/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Deploy target\?/ }))
     expect(onFoldChange).toHaveBeenCalledWith(false)
     unmount()
 
     render(
       <QueryClientProvider client={queryClient}>
-        <SupervisorCardStack
-          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
-          questionAskId="ask-draft-1"
-        />
+        <MemoryRouter>
+          <SupervisorCardStack
+            run={run}
+            host={{ ask }}
+          />
+        </MemoryRouter>
       </QueryClientProvider>,
     )
     expect(screen.getByRole('button', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
-    // Unrelated direct question card must not suppress a different pending ask's legacy fallback.
-    const unrelatedRun = { cards: [card('00000000-0000-4000-8000-000000000064', { kind: 'question', payload: { questions: [] } })] }
-    expect(hasOpenQuestionCard(unrelatedRun, { id: 'ask-other', askSeq: 9 })).toBe(false)
-    expect(hasOpenQuestionCard({ cards: [qCard] }, { id: 'ask-draft-1', askSeq: 99 })).toBe(true)
+    // Unrelated direct question card must not suppress a different pending ask's standalone fallback.
+    const unrelatedCards = [card('00000000-0000-4000-8000-000000000064', { kind: 'question', payload: { questions: [] } })]
+    expect(hasCardCoveringHostAsk(unrelatedCards, { ...ask, id: 'ask-other', askSeq: 9 })).toBe(false)
+    expect(hasCardCoveringHostAsk([qCard], ask)).toBe(true)
   })
 })
 
@@ -448,7 +480,7 @@ describe('SupervisorCardStack start_task layout', () => {
     const stack = (fields: CardUiDescriptor['fields']) => (
       <QueryClientProvider client={client}>
         <SupervisorCardStack
-          run={{ id: 'run-start', status: RUN_STATUS.running, cards: [startCard], cardUis: { [START_ID]: { submitLabel: 'Start', fields } } }}
+          run={fullRun({ id: 'run-start', status: RUN_STATUS.running, cards: [startCard], cardUis: { [START_ID]: { submitLabel: 'Start', fields } } })}
           projectId="acme"
         />
       </QueryClientProvider>
@@ -539,7 +571,7 @@ describe('SupervisorCardStack start_task layout', () => {
     expect(within(container.querySelector('[data-slot="card-context"]') as HTMLElement).queryByRole('button')).toBeNull()
   })
 
-  it('does not clamp context on desktop or on a question card', () => {
+  it('does not clamp context on desktop and skips dock CardContext for frame: own views', () => {
     stubStartFetch()
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60)
@@ -547,7 +579,36 @@ describe('SupervisorCardStack start_task layout', () => {
     expect(within(desktop.container.querySelector('[data-slot="card-context"]') as HTMLElement).queryByRole('button', { name: 'Show more' })).toBeNull()
     desktop.unmount()
     stubPhone()
-    const question = renderStartCard({ kind: 'question', context: LONG_CONTEXT })
-    expect(within(question.container.querySelector('[data-slot="card-context"]') as HTMLElement).queryByRole('button', { name: 'Show more' })).toBeNull()
+    const ask: ThreadAsk = {
+      kind: 'ask',
+      id: 'ask-ctx-1',
+      askSeq: 1,
+      context: LONG_CONTEXT,
+      resolved: false,
+      questions: [{ header: 'Env', question: 'Target?', options: [{ label: 'A' }, { label: 'B' }] }],
+    }
+    const qCard = card(START_ID, {
+      kind: 'question',
+      blocking: true,
+      context: LONG_CONTEXT,
+      payload: { askRequestId: ask.id, askSeq: ask.askSeq, questions: ask.questions },
+    })
+    const question = render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <SupervisorCardStack
+            run={fullRun({
+              id: 'run-q-ctx',
+              status: RUN_STATUS.waiting,
+              cards: [qCard],
+              cardUis: { [START_ID]: { view: { id: 'question' }, fields: [] } },
+            })}
+            host={{ ask }}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(question.container.querySelector('[data-slot="card-context"]')).toBeNull()
+    expect(question.container.querySelector('[data-slot="ask-card"]')).toBeTruthy()
   })
 })

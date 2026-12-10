@@ -4,7 +4,11 @@ import { deriveAttention, needsYou } from './attention.ts';
 import {
   CARD_CLOSED_RETENTION_LIMIT,
   CARD_OPEN_LIMIT,
+  CARD_TAB_LABEL_MAX,
+  CARD_VIEW_ID_MAX,
   cardFieldSchema,
+  cardUiDescriptorSchema,
+  cardViewSchema,
   hasCardArchiveBlocker,
   hasOpenCard,
   hasPendingCardDelivery,
@@ -70,6 +74,28 @@ describe('Supervisor Cards contract', () => {
     expect(cardFieldSchema.safeParse({ id: 'e', type: 'engine', label: 'Agent', runner: '' }).success).toBe(false);
     expect(CARD_OPEN_LIMIT).toBe(5);
     expect(CARD_CLOSED_RETENTION_LIMIT).toBe(16);
+  });
+
+  it('validates cardViewSchema and view / tabLabel keys on cardUiDescriptorSchema', () => {
+    expect(cardViewSchema.safeParse({ id: 'question' }).success).toBe(true);
+    expect(cardViewSchema.safeParse({ id: 'task-launch', props: { mode: 'compact' } }).success).toBe(true);
+    expect(cardViewSchema.safeParse({ id: 'a'.repeat(CARD_VIEW_ID_MAX) }).success).toBe(true);
+    expect(cardViewSchema.safeParse({ id: '' }).success).toBe(false);
+    expect(cardViewSchema.safeParse({ id: '-bad' }).success).toBe(false);
+    expect(cardViewSchema.safeParse({ id: 'BadCase' }).success).toBe(false);
+    expect(cardViewSchema.safeParse({ id: 'a'.repeat(CARD_VIEW_ID_MAX + 1) }).success).toBe(false);
+    expect(cardViewSchema.safeParse({ id: 'question', extra: true }).success).toBe(false);
+
+    expect(cardUiDescriptorSchema.safeParse({
+      fields: [],
+      view: { id: 'question' },
+      tabLabel: 'Question',
+      submitLabel: 'Answer',
+      dismissLabel: 'Dismiss',
+    }).success).toBe(true);
+    expect(cardUiDescriptorSchema.safeParse({ fields: [], tabLabel: '' }).success).toBe(false);
+    expect(cardUiDescriptorSchema.safeParse({ fields: [], tabLabel: 'x'.repeat(CARD_TAB_LABEL_MAX + 1) }).success).toBe(false);
+    expect(cardUiDescriptorSchema.safeParse({ fields: [], unknownKey: 1 }).success).toBe(false);
   });
 
   it('projects zero extra keys without cards and preserves pre-cards summaries', () => {

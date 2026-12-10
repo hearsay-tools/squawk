@@ -222,6 +222,8 @@ export const questionCardKind: CardKindDefinition<QuestionCardInput, QuestionCar
   describeUi(input: QuestionCardInput, ctx: CardUiContext): CardUiDescriptor {
     return {
       fields: input.questions.map((question, index) => questionToCardField(question, index)),
+      ...(input.askRequestId !== undefined ? { view: { id: 'question' } } : {}),
+      tabLabel: 'Question',
       submitLabel: submitLabelFor(ctx),
       dismissLabel: 'Dismiss',
     };
