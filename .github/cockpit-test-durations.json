@@ -5,57 +5,57 @@
     "root": "packages/web/e2e",
     "runs": [
       {
-        "id": 48341110256,
-        "headSha": "1e2eeda2a2fb6710ff468db5d9c752e97717aca1",
+        "id": 48629345079,
+        "headSha": "05f8485b0c30675f0089651631679148c9423724",
         "jobs": [
-          148435681460,
-          148435681496,
-          148435681519,
-          148435681559,
-          148435681563,
-          148435681589,
-          148435681691,
-          148435681873
+          149448942517,
+          149448942598,
+          149448942620,
+          149448942638,
+          149448942685,
+          149448942686,
+          149448942762,
+          149448942795
         ]
       },
       {
-        "id": 48339844006,
-        "headSha": "e09efed4ff2e5df9c503981ae06ac0e8b7c8fd20",
+        "id": 48626796282,
+        "headSha": "05f8485b0c30675f0089651631679148c9423724",
         "jobs": [
-          148431194797,
-          148431194821,
-          148431194855,
-          148431194920,
-          148431195059,
-          148431195224,
-          148431195323,
-          148431195517
+          149439770845,
+          149439770883,
+          149439770904,
+          149439770909,
+          149439770949,
+          149439771001,
+          149439771006,
+          149439771146
         ]
       },
       {
-        "id": 48322205497,
-        "headSha": "a0a43df25acb6b8a159d15dd81cee9d015bd335d",
+        "id": 48626624778,
+        "headSha": "04ebea75b0529c09445d0f4f21824d831a7f7607",
         "jobs": [
-          148367647209,
-          148367647308,
-          148367647318,
-          148367647365,
-          148367647412,
-          148367647413,
-          148367647464,
-          148367647488
+          149439188607,
+          149439188609,
+          149439188630,
+          149439188643,
+          149439188722,
+          149439188737,
+          149439188763,
+          149439188800
         ]
       }
     ],
     "estimatedFiles": [],
-    "baselineCommit": "1e2eeda2a2fb6710ff468db5d9c752e97717aca1",
+    "baselineCommit": "05f8485b0c30675f0089651631679148c9423724",
     "updatedFiles": [
-      "automations.e2e.ts",
-      "pending-question.e2e.ts",
-      "preview-graphics.e2e.ts",
+      "live-preview.e2e.ts",
+      "preview-density.e2e.ts",
       "preview-leak-detection.e2e.ts",
-      "remote-settings-admin.e2e.ts",
-      "task-list-virtualization.e2e.ts"
+      "supervised-task-activity.e2e.ts",
+      "supervisor-cards.e2e.ts",
+      "task-status-groups.e2e.ts"
     ],
     "remainingChanges": 0
   },
@@ -93,7 +93,7 @@
     "index-workload.e2e.ts": 24319,
     "ios-sweep.e2e.ts": 14275,
     "issue-linked-tasks.e2e.ts": 6296,
-    "live-preview.e2e.ts": 30215,
+    "live-preview.e2e.ts": 22459,
     "markdown-preview.e2e.ts": 8727,
     "mobile-projects.e2e.ts": 14052,
     "mobile-tab-bar.e2e.ts": 26652,
@@ -145,7 +145,7 @@
     "task-list-virtualization.e2e.ts": 238901,
     "task-list-workload.e2e.ts": 37017,
     "task-pr-collection.e2e.ts": 24058,
-    "task-status-groups.e2e.ts": 11763,
+    "task-status-groups.e2e.ts": 17298,
     "task-thread-layout.e2e.ts": 116294,
     "task-thread-session.e2e.ts": 48283,
     "task-thread-transcript.e2e.ts": 37584,
@@ -170,22 +170,22 @@
     "phone-ask-card.e2e.ts": 44696,
     "phone-composer.e2e.ts": 26388,
     "preview-agent-cdp.e2e.ts": 13788,
-    "preview-density.e2e.ts": 18668,
+    "preview-density.e2e.ts": 12397,
     "preview-graphics.e2e.ts": 20163,
-    "preview-leak-detection.e2e.ts": 11934,
+    "preview-leak-detection.e2e.ts": 1114,
     "reports-webhooks-absent.e2e.ts": 10370,
     "task-header-phone.e2e.ts": 48484,
     "stored-diff.e2e.ts": 18286,
     "files-publication-link.e2e.ts": 16917,
     "question-tab.e2e.ts": 39715,
-    "supervised-task-activity.e2e.ts": 28251,
+    "supervised-task-activity.e2e.ts": 19850,
     "task-side-pane.e2e.ts": 103143,
     "task-tab-row-fold.e2e.ts": 27617,
     "phone-sheet-swipe.e2e.ts": 19482,
     "phone-shell-gestures.e2e.ts": 16461,
     "phone-task-list-swipe.e2e.ts": 16786,
     "workers-conversations-absent.e2e.ts": 16005,
-    "supervisor-cards.e2e.ts": 23412,
+    "supervisor-cards.e2e.ts": 33574,
     "visible-transitions.e2e.ts": 1377
   }
 }
