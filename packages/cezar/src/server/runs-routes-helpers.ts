@@ -330,7 +330,7 @@ export async function deleteOperatorRun(
  *  Continue gates. With no pick, the answer joins the card barrier's wake, which keeps the
  *  session's runner, model and effort. With a runner, model or effort pick, the answer is the
  *  person's message, delivered by this Continue with the pick: a run whose runner was removed
- *  needs a runner pick (review B7 on hearsay-tools/squawk#5246). Undefined: it answers no card. */
+ *  needs a runner pick. Undefined: it answers no card. */
 export async function continueQuestionCardAnswer(
   project: ProjectContext,
   run: RunRecord,

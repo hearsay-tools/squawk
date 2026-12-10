@@ -140,7 +140,7 @@ export class QuestionCards {
    * --ask N`, an operator message bound to its `askSeq`, or the plain message that answers the one
    * open question. The answer joins the barrier's bundled wake. With `message`, the answer is a
    * message delivered as itself: it is delivered first and its card then leaves the barrier, so a
-   * refused delivery leaves the question open (review B6 on hearsay-tools/squawk#5246).
+   * refused delivery leaves the question open.
    */
   answerQuestionCard(runId: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer {
     const run = this.context.store.getRun(runId);
