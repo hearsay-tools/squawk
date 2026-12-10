@@ -63,9 +63,10 @@ function openTaskHref(record: Pick<DecisionRecord, 'projectId' | 'runId' | 'kind
   return record.kind === 'answer' && run !== undefined && questionWaits(run) ? `${href}/question` : href
 }
 
-/** The padded scroller of every drawer body but the Question view, which owns its own scrolling. */
+/** The padded scroller of the drawer bodies. A card stack whose open view owns its scrolling (the
+ *  Question view) fills its height instead of scrolling in it. */
 function DrawerScroller({ children }: { children: ReactNode }) {
-  return <div data-slot="activity-triage-scroll" className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
+  return <div data-slot="activity-triage-scroll" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4">{children}</div>
 }
 
 function OpenTaskLink({ record }: { record: DecisionRecord }) {
