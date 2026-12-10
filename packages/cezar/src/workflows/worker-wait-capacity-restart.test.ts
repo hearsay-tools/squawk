@@ -3,7 +3,8 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { manager, parent, queuedWake, restart, store, until, worker } from './worker-wait-claude.testkit.ts';
+import { manager, parent, queuedWake, restart, store, timeline, until, worker } from './worker-wait-claude.testkit.ts';
+import { questionCardOfAsk } from './run/question-cards.ts';
 import { useWorkerCapacityFixture } from './worker-wait-capacity.testkit.ts';
 
 sealTestRunners();
@@ -12,18 +13,30 @@ describe("worker waits through RunManager", { timeout: 30_000 }, () => {
   useWorkerCapacityFixture();
 
 // hearsay-tools/cezarion#1235: the message withdraws no wait; it makes the wake's lifecycle
-  // opening the human's, keeping its text.
-  it('restart preserves a queued human answer beside an owed wait that made the lifecycle opening human', async () => {
+  // opening the human's, keeping its text. hearsay-tools/squawk#5226 (spec §7): the saved ask
+  // converts once into an open question card, which a queued message does not answer (only an
+  // answer to the card or the message routes do); the card stays answerable and the owed wake
+  // is delivered once it closes.
+  it('restart converts a saved ask beside an owed wait into a question card and still delivers the queued human message', async () => {
     const { p } = await queuedWake();
-    store.eventLog.appendEvent(p.id, { type: 'ask.requested', requestId: randomUUID(), questions: [{
+    const asked = store.eventLog.appendEvent(p.id, { type: 'ask.requested', requestId: randomUUID(), questions: [{
       header: 'Choice', question: 'Which option?', options: [{ label: 'One' }, { label: 'Two' }],
     }] });
     manager.enqueueMessage(p.id, [{ type: 'text', text: 'queued human answer mock:hold' }]);
     expect(store.getRun(p.id)?.continuationMessage).toMatchObject({ origin: 'human', text: '', waitWake: true });
     await restart();
-    await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'human-input-delivered'));
-    expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toHaveLength(1);
-    expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'user-message').at(-1)?.text).toContain('queued human answer');
+    const queuedAnswer = () => store.eventLog.readEvents(p.id).filter(event => event.type === 'user-message' && event.text.includes('queued human answer'));
+    await until(() => queuedAnswer().length > 0, () => timeline(p.id));
+    expect(queuedAnswer()).toHaveLength(1);
+    expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-ask-closed')).toEqual([expect.objectContaining({ askSeq: asked.seq, reason: 'converted' })]);
+    const card = questionCardOfAsk(store.getRun(p.id), asked.seq);
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(card).toMatchObject({ phase: 'open', blocking: true });
+    expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
+    await until(() => store.getRun(p.id)?.status === RUN_STATUS.waiting);
+    expect(manager.answerPendingQuestion(p.id, { askSeq: asked.seq, text: 'One', source: 'user' })).toMatchObject({ ok: true, askSeq: asked.seq });
+    expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq: asked.seq, answer: 'One' })]);
+    await until(() => (store.getRun(p.id)?.agentInputs ?? []).every(input => !!input.deliveredAt), () => timeline(p.id));
   });
 
 it('restart with an empty human-origin checkpoint preserves the ask without a synthetic answer', async () => {

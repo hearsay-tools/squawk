@@ -203,7 +203,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     await until(() => store.getRun(run3.id)?.status === RUN_STATUS.cancelled);
   });
 
-  it('respects squawk_ask precedence on live/opening wakes and keeps Stop cancellation reachable when card cleanup throws', async () => {
+  it('holds a squawk_ask question on the card barrier beside another blocking card and keeps Stop cancellation reachable when card cleanup throws', async () => {
     const second = await heldParent();
     const run2 = second.run;
     const blk = await setBlockingCard(run2.id, 'Final signoff');
@@ -222,9 +222,11 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     const timerId = timer.answer.wait_id;
     second.release();
     await until(() => store.getRun(run2.id)?.status === RUN_STATUS.waiting);
-    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:human');
+    // hearsay-tools/squawk#5226: a squawk_ask question is a blocking card, not a human wait, so the
+    // run waits on the card barrier, before and after the other blocking card is submitted.
+    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:card');
     expect(await manager.submitCard(run2.id, blk.id, {}, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
-    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:human');
+    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:card');
 
     // Slice 4: squawk_ask joins the shared card barrier, so submitting `blk` keeps the barrier open
     // on the question card and holds the background timer across idle close until the question closes.

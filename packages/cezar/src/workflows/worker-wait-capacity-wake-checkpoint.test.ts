@@ -12,6 +12,7 @@ import '../core/created-runners.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { withHeldAck } from '../core/owned-input-delivery.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { bookkeeping, collect, manager, register, root, semaphore, store, terminal, until, waitOf, workerEntryOf, worker } from './worker-wait-core.testkit.ts';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
@@ -104,16 +105,20 @@ it('a portable human ask still takes precedence over an accepted nonfinal worker
     await until(() => store.getRun(run.id)?.status === 'waiting');
     expect(store.eventLog.readEvents(run.id).some(event => event.type === 'ask.requested')).toBe(true);
     // hearsay-tools/cezarion#1235 phase 3a: the worker wait is an open list entry beside the
-    // question, and the question's park, like a worker park, holds no slot.
+    // question, and the question's park, like a worker park, holds no slot. hearsay-tools/squawk#5226:
+    // the question is a blocking question card, so the run waits on the card barrier.
     expect(workerEntryOf(store.getRun(run.id))).toMatchObject({ phase: WAIT_PHASE.open, ids: [w.id] });
-    expect(toRunSummary(store.getRun(run.id)!).waitingOn).toEqual({ kind: WAIT_KIND.human, shown: true });
+    expect(toRunSummary(store.getRun(run.id)!).waitingOn).toEqual({ kind: WAIT_KIND.card, count: 1 });
     expect(semaphore.busy()).toBe(0);
     manager.requestWorkerStop(w.id); await manager.awaitRunTermination(w.id, 15000);
     expect(store.getRun(run.id)?.agentInputs?.some(input => input.deliveredAt)).not.toBe(true);
     expect(store.getRun(run.id)?.steps.find(step => step.id === 'next')?.status).toBe('pending');
     // The answer signals done, which the uncollected worker would refuse (hearsay-tools/cezarion#1620).
+    // It answers the question card (hearsay-tools/squawk#5226), whose barrier wakes the agent with it.
     await collect(w.id);
-    expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Vitest mock:cezar-done' }])).toBe(true);
+    const [question] = openQuestionCards(store.getRun(run.id));
+    const askSeq = questionCardAskSeq(question!);
+    expect(manager.answerPendingQuestion(run.id, { askSeq, text: 'Vitest mock:cezar-done', source: 'user' })).toMatchObject({ ok: true, askSeq });
     await until(() => store.getRun(run.id)?.steps.find(step => step.id === 'next')?.status === 'done');
     expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'human-input-delivered')).toHaveLength(1);
   });

@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { type RunRecord } from '../runs/store.ts';
 import { manager, parent, restart, root, store, until, work } from './worker-wait-claude.testkit.ts';
 import { setRunStatus, readPersistedRuns } from '../runs/run-store.testkit.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
+import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { useWorkerCapacityFixture } from './worker-wait-capacity.testkit.ts';
 
 sealTestRunners();
@@ -54,8 +56,16 @@ it('restart durably reconciles cancelled roots with superseded Finish intent', a
     const disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).find(run => run.id === p.id)!;
     expect(disk.delegation).not.toHaveProperty('finishRequestedAt');
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
-    expect(manager.continueRun(p.id)).toMatchObject({ ok: false, error: 'pending human question requires an explicit answer' });
-    expect(manager.continueRun(p.id, { text: 'actual human answer mock:hold' }).ok).toBe(true);
-    await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'human-input-delivered'));
+    // hearsay-tools/squawk#5226: the question is a blocking card, which a bare Continue cannot pass.
+    // The user's answer on the card submits it; a cancelled root is not woken by its barrier, so
+    // the human's Continue reopens it, now that no question is open.
+    expect(manager.continueRun(p.id)).toMatchObject({ ok: false, error: 'pending blocking card' });
+    const [question, ...more] = openQuestionCards(store.getRun(p.id));
+    expect(more).toEqual([]);
+    const askSeq = questionCardAskSeq(question!);
+    expect(await manager.submitCard(p.id, question!.id, { q_0: 'Vitest' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, card: { outcomeSummary: 'Library: Vitest' } });
+    expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, source: 'human' })]);
+    expect(manager.continueRun(p.id, { text: 'actual human follow-up mock:hold' }).ok).toBe(true);
+    await until(() => manager.isActive(p.id) && store.getRun(p.id)?.status !== RUN_STATUS.cancelled);
   });
 });
