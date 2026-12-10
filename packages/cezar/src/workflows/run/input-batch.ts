@@ -3,6 +3,7 @@ import type { AgentInput } from '@open-mercato/cezar-contract';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ConversationLedger } from '../../runs/ports.ts';
 import { agentInputBatch } from '../../core/agent-input-queue.ts';
+import { conversationHeader, inputRequestDeadline } from '../../runs/conversation-ledger.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { chargesBudget, chargesBudgetMessage, resolvedWaits } from '../waits.ts';
 
@@ -29,7 +30,7 @@ export function reservesAutomaticWake(run: RunRecord | undefined, flight: { admi
 
 export function formatAgentInput(input: AgentInput, ledger: ConversationLedger): string {
   const attribution = input.conversation;
-  const text = attribution ? `Agent conversation ${JSON.stringify({ id: input.id, ...attribution })}\n${input.text}` : input.text;
+  const text = attribution ? `${conversationHeader(input, inputRequestDeadline(input, ledger))}\n${input.text}` : input.text;
   return text + agentInputOutcomeText(input, ledger);
 }
 

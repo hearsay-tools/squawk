@@ -1,4 +1,4 @@
-import type { ConversationMessage, ConversationState, RequestOutcome, RunRecord } from '@open-mercato/cezar-contract';
+import type { AgentInput, ConversationMessage, ConversationState, RequestOutcome, RunRecord } from '@open-mercato/cezar-contract';
 import type { ConversationArchiveRows } from './conversation-archive.ts';
 import type { RunAccess, RunLookup, RunQueries } from './ports.ts';
 import { conversationOf } from './task-rights.ts';
@@ -44,6 +44,19 @@ export function byCreatedAtAndId(a: ConversationCursor, b: ConversationCursor): 
 export function acceptedRequest(message: ConversationMessage | undefined): ConversationMessage | undefined {
   // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
   return message?.kind === 'request' && message.state === 'accepted' ? message : undefined;
+}
+
+/** The line a delivered conversation input opens with. A request names its deadline, so the
+ *  recipient reads the deadline Squawk enforces, not one restated in the text (hearsay-tools/squawk#5228). */
+export function conversationHeader(input: AgentInput, deadline: string | undefined): string {
+  return `Agent conversation ${JSON.stringify({ id: input.id, ...input.conversation, ...(deadline ? { deadline } : {}) })}`;
+}
+
+/** The deadline of the request `input` carries: a peer input keeps its own, a family input's is in its ledger. */
+export function inputRequestDeadline(input: AgentInput, ledger: Pick<ConversationLedger, 'findMessage'>): string | undefined {
+  // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
+  if (input.conversation?.kind !== 'request') return undefined;
+  return input.deadline ?? ledger.findMessage(input.parentRunId, input.id)?.deadline;
 }
 
 /** The archive reads the ledger answers after the row. */

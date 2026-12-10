@@ -69,6 +69,17 @@ describe('durable conversations', () => {
     expect(f.store.getRun(w.id)).toMatchObject({ status: RUN_STATUS.queued, delegation: { executionRevision: 1 },
       continuationMessage: { text: expect.not.stringContaining(FRESH_SESSION_NOTICE) } });
   });
+  // hearsay-tools/squawk#5228: the resumed worker reads the request's real deadline in its header.
+  it('names the request deadline in the resume header, and none for a progress resume', async () => {
+    const w = await completedWorker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+    const sent = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'request', text: 'Fix the findings', timeoutSeconds: 7200, resume: true });
+    expect(sent.message.deadline).toBeDefined();
+    expect(f.store.getRun(w.id)?.continuationMessage?.text).toContain(`"kind":"request","deadline":"${sent.message.deadline}"}`);
+    const other = await completedWorker();
+    await f.service.send(f.caller, { id: randomUUID(), recipientRunId: other.id, kind: 'progress', text: 'New instruction', timeoutSeconds: 600, resume: true });
+    expect(f.store.getRun(other.id)?.continuationMessage?.text).not.toContain('"deadline"');
+  });
   it('parent --resume starts a fresh session for a failed worker with no recorded session', async () => {
     const w = await completedWorker('failed', null);
     await ensureOwnedWorkspace(f.root, f.store.getRun(w.id)!);
