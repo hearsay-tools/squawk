@@ -342,14 +342,17 @@ export async function fallbackLines(base, files, io = realIo) {
 
 /** True when the branch's open PR carries the owner's baseline-growth label. Any failed read is false. */
 async function growthApproved(io) {
-  const pr = await openPullRequest(io);
+  const { pr } = await openPullRequest(io);
   return Boolean(pr?.labels.some(l => l.name === 'baseline-growth'));
 }
 
 // One `gh pr view` read per io, shared by the complexity ratchet and the test budget.
 const prReads = new WeakMap();
 
-/** The open PR for the checked-out branch, or undefined when `gh` has none or cannot answer. */
+/**
+ * The open PR for the checked-out branch as `{ pr }`; `{ none: true }` when the branch has no open PR;
+ * or `{ failed }` with the cause when `gh` cannot answer.
+ */
 function openPullRequest(io) {
   if (!prReads.has(io)) prReads.set(io, readOpenPullRequest(io));
   return prReads.get(io);
@@ -360,14 +363,15 @@ const PR_REPO = 'hearsay-tools/squawk';
 
 async function readOpenPullRequest(io) {
   const branch = io.git('rev-parse', '--abbrev-ref', 'HEAD').trim();
-  if (!branch || branch === 'HEAD') return undefined;
+  if (!branch || branch === 'HEAD') return { failed: 'HEAD is detached, so no branch names the PR' };
   const r = await io.run('gh', ['pr', 'view', branch, '--repo', PR_REPO, '--json', 'number,state,body,labels'], { timeout: 30_000 });
-  if (r.code !== 0) return undefined;
+  if (/no pull requests found/i.test(r.err)) return { none: true };
+  if (r.code !== 0) return { failed: `\`gh pr view ${branch}\` exited ${r.code ?? r.signal}: ${tail(r.err || r.out, 1) || 'no output'}` };
+  let pr;
+  try { pr = JSON.parse(r.out); } catch { return { failed: `\`gh pr view ${branch}\` printed no JSON` }; }
   // `gh pr view` falls back to a closed PR of the branch: only an open PR counts.
-  try {
-    const pr = JSON.parse(r.out);
-    return pr?.state === 'OPEN' && Array.isArray(pr.labels) ? pr : undefined;
-  } catch { return undefined; }
+  if (pr?.state !== 'OPEN') return { none: true };
+  return Array.isArray(pr.labels) ? { pr } : { failed: `\`gh pr view ${branch}\` printed no labels` };
 }
 
 /** CI's complexity ratchet on the committed head, with --allow-growth when the owner approved growth. */
@@ -411,17 +415,18 @@ export function patchLimitLines(base, io = realIo) {
 
 /**
  * The test line budget on the committed branch, counted as CI counts it. Over +400 it reads the open
- * PR for this branch: a body without the `## Test budget` section fails, as CI would. No PR, or no
- * readable `gh` answer, leaves a note (docs/sdlc/ci.md § Test line budget).
+ * PR for this branch: a body without the `## Test budget` section fails, as CI would. No PR, or a
+ * failed `gh` read (named with its cause), leaves a note (docs/sdlc/ci.md § Test line budget).
  */
 export async function testBudgetLines(base, io = realIo) {
   const { net, added, removed, files, newFiles } = countTestLines((...a) => io.gitBytes(...a).toString('utf8'), mergeBaseOf(base, io), 'HEAD');
   const created = newFiles.length ? ` New test files: ${newFiles.join(', ')}.` : '';
   const counted = `test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s). ${requirement(net)}${created}`;
   if (net <= SECTION_LIMIT) return [{ ok: true, text: `- pass: ${counted}` }];
-  const pr = await openPullRequest(io);
+  const { pr, none, failed } = await openPullRequest(io);
   const check = `Judge a body as CI would: \`node .github/scripts/test-budget.cjs --base ${base} --head HEAD --body-file <file>\`.`;
-  if (!pr) return [{ ok: true, text: `- note: ${counted} No open PR for this branch was read: write the section into the PR body you open. ${check}` }];
+  if (none) return [{ ok: true, text: `- note: ${counted} This branch has no open PR: write the section into the PR body you open. ${check}` }];
+  if (failed) return [{ ok: true, text: `- note: ${counted} The open PR's body was not checked: ${failed}. ${check}` }];
   const labels = pr.labels.map(label => label.name);
   if (!budgetSection(pr.body)) {
     return [entry(false, `${counted} PR #${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --repo ${PR_REPO} --body-file <file>\` before you push. ${check}`)];
