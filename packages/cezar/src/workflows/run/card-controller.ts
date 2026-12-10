@@ -74,6 +74,7 @@ import {
   stripSubmitScratch,
   supervisorCardNoticeId,
 } from './card-helpers.ts';
+import { restoreUnsavedAskCards } from './unsaved-ask-cards.ts';
 
 export { CardActionError, cardOutcomeNoticeId, supervisorCardNoticeId };
 
@@ -739,6 +740,7 @@ export class CardController {
       await this.reconcileOneSubmittingCard(runId, card);
     }
     if (this.host.waitEngine) {
+      restoreUnsavedAskCards(this.context.store, runId);
       reconcileCardBarrier(this.context.store, this.host.waitEngine, runId);
     }
     const fresh = this.context.store.getRun(runId);

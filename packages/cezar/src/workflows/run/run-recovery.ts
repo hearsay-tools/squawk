@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { convertSavedAsks } from './saved-ask-conversion.ts';
+import { restoreUnsavedAskCards } from './unsaved-ask-cards.ts';
 import { isPrWait } from '../../runs/wait-helpers.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
@@ -363,9 +364,12 @@ export class RunRecovery {
     // idle close, and the worker recovers as its plain park did (hearsay-tools/cezarion#1301).
     if (supervisorIdOf(run) !== undefined && run.status === 'waiting' && this.workerQuestions.supersedeWorkerFallback(run.id)) run = this.context.store.getRun(run.id)!;
     // A run saved with an open ask converts once into an open question card on the card barrier
-    // (hearsay-tools/squawk#5226, spec §7).
+    // (hearsay-tools/squawk#5226, spec §7). A question card whose ask was saved and whose card
+    // write was not is restored on its barrier.
     // Squawk's own wait not replaced by that ask is withdrawn, as a live ask withdraws it.
-    if (convertSavedAsks(this.context.store, this.host.waitEngine, run.id)) {
+    const converted = convertSavedAsks(this.context.store, this.host.waitEngine, run.id);
+    const restored = restoreUnsavedAskCards(this.context.store, run.id);
+    if (converted || restored) {
       this.host.humanWaits.withdrawSquawkHumanWaits(run.id);
       run = this.context.store.getRun(run.id)!;
     }

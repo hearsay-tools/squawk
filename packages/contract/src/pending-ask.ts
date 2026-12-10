@@ -45,9 +45,14 @@ export function askOf(event: RunEvent): PendingAsk | undefined {
   return payload && { seq: event.seq, ...payload };
 }
 
+/** The question card a stored `ask.requested` event names (`cardId`), or undefined. */
+export function askCardIdOf(event: RunEvent): string | undefined {
+  return event.type === 'ask.requested' && typeof event.cardId === 'string' ? event.cardId : undefined;
+}
+
 /** The ask of the `ask.requested` event that names question card `cardId`, or undefined. */
 export function askOfCard(events: Iterable<RunEvent>, cardId: string): PendingAsk | undefined {
-  for (const event of events) if (event.type === 'ask.requested' && event.cardId === cardId) return askOf(event);
+  for (const event of events) if (askCardIdOf(event) === cardId) return askOf(event);
   return undefined;
 }
 

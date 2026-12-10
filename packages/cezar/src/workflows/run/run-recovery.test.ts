@@ -7,7 +7,7 @@ import { createFixtureManager } from '../fixture-manager.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { CardWaitEntry, HumanWaitEntry } from '@open-mercato/cezar-contract';
-import { makeTimerWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeCardWait, makeTimerWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 import { askOf, pinnedAskOf } from '@open-mercato/cezar-contract/pending-ask';
 import { asksQuestion, questionWaits } from '@open-mercato/cezar-contract/waiting-on';
@@ -268,5 +268,48 @@ describe('restart recovery converts a saved ask into a question card', () => {
     await waitFor(record.id, candidate => candidate?.status === 'done' || candidate?.status === 'review');
     expect(questionCards(record.id).find(entry => entry.id === card.id)?.phase ?? 'pruned').not.toBe('open');
     expect(barrier(record.id)).toBeUndefined();
+  }, 30_000);
+
+  // A question card is saved in two writes: the `ask.requested` that names it, then `run.cards`.
+  // A stop between them leaves the barrier naming a card the run does not hold: restart restores it
+  // from its ask, once, and its answer wakes the run.
+  it('a question card whose ask was saved and whose card write was not is restored on its barrier, and its answer wakes the run', async () => {
+    const record = await closedWaitingRun();
+    const cardId = randomUUID();
+    const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'unsaved-card-question', cardId, context, questions });
+    const saved = makeCardWait({ cardIds: [cardId] });
+    seedWaits(fixture.store, record.id, { waits: [saved] });
+    await restart();
+    const [card] = questionCards(record.id);
+    expect(questionCards(record.id)).toHaveLength(1);
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(card).toMatchObject({ id: cardId, phase: 'open', blocking: true, context, waitId: saved.id, payload: { questions, askSeq: ask.seq, askRequestId: 'unsaved-card-question' } });
+    expect(barrier(record.id)).toMatchObject({ id: saved.id, cardIds: [cardId] });
+    expect(asksQuestion(fixture.store.getRun(record.id)!)).toBe(true);
+    const restored = fixture.store.getRun(record.id)!;
+    await restart();
+    expect(fixture.store.getRun(record.id)!.cards).toEqual(restored.cards);
+    expect(fixture.store.eventLog.readEvents(record.id).filter(event => event.type === 'card.created')).toHaveLength(1);
+    expect(asks(record.id)).toHaveLength(1);
+    expect(fixture.manager.answerPendingQuestion(record.id, { text: 'mock:cezar-done First', source: 'user', askSeq: ask.seq }))
+      .toEqual({ ok: true, askSeq: ask.seq, state: 'delivered' });
+    await waitFor(record.id, candidate => candidate?.status === 'done' || candidate?.status === 'review');
+    expect(barrier(record.id)).toBeUndefined();
+  }, 30_000);
+
+  it('a missing question card whose ask closed, or that left its barrier, is not restored', async () => {
+    const record = await closedWaitingRun();
+    const [cleared, answered, withdrawn] = [randomUUID(), randomUUID(), randomUUID()];
+    const append = (cardId: string, requestId: string) => fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId, cardId, context, questions });
+    append(cleared, 'cleared-question');
+    const answeredAsk = append(answered, 'answered-question');
+    append(withdrawn, 'withdrawn-question');
+    fixture.store.eventLog.appendEvent(record.id, { type: 'card.cleared', cardId: cleared, kind: 'question', resolvedBy: 'agent' });
+    fixture.store.eventLog.appendEvent(record.id, { type: 'human-input-delivered', askSeq: answeredAsk.seq, source: 'human', answer: 'First' });
+    seedWaits(fixture.store, record.id, { waits: [makeCardWait({ cardIds: [cleared, answered] })] });
+    await restart();
+    expect(questionCards(record.id)).toEqual([]);
+    expect(barrier(record.id)).toBeUndefined();
+    expect(fixture.store.eventLog.readEvents(record.id).filter(event => event.type === 'card.created')).toEqual([]);
   }, 30_000);
 });
