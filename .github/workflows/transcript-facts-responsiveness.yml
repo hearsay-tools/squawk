@@ -2,8 +2,21 @@ name: Transcript facts responsiveness
 
 # Unlike the base-loaded pull_request_target CI, this runs the new check on this PR.
 # Drafts run too. PR code receives no secrets or persisted checkout credential.
+# Not a required check, so the path filter never blocks a merge. It lists every input of the
+# server build and the probes: the server and the workspace packages it imports, the root
+# install files, the pinned Node setup and this workflow. Tests never reach the build.
 on:
   pull_request:
+    paths:
+      - 'packages/cezar/**'
+      - 'packages/contract/**'
+      - 'packages/api-client/**'
+      - '!packages/*/src/**/*.test.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/actions/node-dist/**'
+      - '.github/workflows/transcript-facts-responsiveness.yml'
 
 permissions:
   contents: read
@@ -43,7 +56,7 @@ jobs:
           git rev-parse HEAD > timing-evidence/revision.txt
           node --version > timing-evidence/node-version.txt
           date -u +%Y-%m-%dT%H:%M:%SZ > timing-evidence/job-started-at.txt
-          printf '%s\n' 'node --expose-gc --import tsx packages/cezar/scripts/measure-transcript-facts-lag.mjs' > timing-evidence/lag.command.txt
+          printf '%s\n' 'node packages/cezar/scripts/run-transcript-facts-lag-samples.mjs' > timing-evidence/lag.command.txt
           printf '%s\n' 'node --expose-gc packages/cezar/scripts/measure-transcript-facts-health.mjs' > timing-evidence/health.command.txt
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -54,13 +67,14 @@ jobs:
         timeout-minutes: 3
       # These steps are serial on a dedicated hosted runner. No other test/build
       # runs concurrently here. Gates exclude run-queue delay; reports keep wall time and CPU.
+      # Three fresh-process samples; the budget gates their median, every sample stays in lag.json.
       - name: Measure strict server-free lag
         id: lag
         timeout-minutes: 2
         run: |
           date -u +%Y-%m-%dT%H:%M:%SZ > timing-evidence/lag.started-at.txt
           set +e
-          node --expose-gc --import tsx packages/cezar/scripts/measure-transcript-facts-lag.mjs > timing-evidence/lag.json 2> timing-evidence/lag.stderr
+          node packages/cezar/scripts/run-transcript-facts-lag-samples.mjs > timing-evidence/lag.json 2> timing-evidence/lag.stderr
           probe_status=$?
           set -e
           printf '%s\n' "$probe_status" > timing-evidence/lag.exit-code.txt

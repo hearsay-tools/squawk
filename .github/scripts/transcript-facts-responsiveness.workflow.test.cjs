@@ -13,7 +13,7 @@ const workflow = yaml.parse(source);
 const job = workflow.jobs['strict-timing'];
 const step = id => job.steps.find(item => item.id === id);
 const probes = {
-  lag: ['--expose-gc', '--import', 'tsx', 'packages/cezar/scripts/measure-transcript-facts-lag.mjs'],
+  lag: ['packages/cezar/scripts/run-transcript-facts-lag-samples.mjs'],
   health: ['--expose-gc', 'packages/cezar/scripts/measure-transcript-facts-health.mjs'],
 };
 
@@ -40,6 +40,37 @@ test('new PR workflow runs drafts with read-only permissions and pinned safe act
   assert.equal(actions[4].if, 'always()');
   assert.equal(actions[4].with.path, 'timing-evidence/');
   assert.equal(actions[4].with['retention-days'], 14);
+});
+
+// GitHub path filters: '*' stays inside one segment, '**' crosses them, and the last matching pattern wins.
+const globRegex = glob => new RegExp('^' + glob.replace(/[.+^$(){}|[\]\\]/g, '\\$&')
+  .replace(/\*\*\/?|\*/g, token => (token === '*' ? '[^/]*' : '.*')) + '$');
+const triggers = file => workflow.on.pull_request.paths.reduce((runs, pattern) => {
+  const negated = pattern.startsWith('!');
+  return globRegex(negated ? pattern.slice(1) : pattern).test(file) ? !negated : runs;
+}, false);
+
+test('path filter runs on server-build and probe inputs only, never on tests, docs, web or other CI', () => {
+  for (const file of [
+    'packages/cezar/src/runs/store.ts', 'packages/cezar/scripts/measure-transcript-facts-lag.mjs',
+    'packages/cezar/scripts/run-transcript-facts-lag-samples.mjs', 'packages/cezar/package.json',
+    'packages/contract/src/index.ts', 'packages/api-client/src/index.ts', 'package.json', 'pnpm-lock.yaml',
+    'pnpm-workspace.yaml', '.github/actions/node-dist/action.yml', '.github/workflows/transcript-facts-responsiveness.yml',
+  ]) assert.equal(triggers(file), true, file);
+  for (const file of [
+    'packages/cezar/src/runs/store.test.ts', 'packages/contract/src/index.test.ts', 'packages/web/src/main.tsx',
+    'packages/web/e2e/smoke.e2e.ts', 'docs/workers.md', '.ai/specs/x.md', '.github/workflows/ci.yml',
+    '.github/scripts/transcript-facts-responsiveness.workflow.test.cjs', 'scripts/test-inputs.mjs',
+  ]) assert.equal(triggers(file), false, file);
+});
+
+test('path filter covers every workspace package the server depends on', () => {
+  const read = dir => JSON.parse(fs.readFileSync(path.join(root, dir, 'package.json'), 'utf8'));
+  const server = read('packages/cezar');
+  const dirs = new Map(fs.readdirSync(path.join(root, 'packages')).map(dir => [read(`packages/${dir}`).name, `packages/${dir}`]));
+  const used = Object.keys({ ...server.dependencies, ...server.devDependencies, ...server.peerDependencies }).filter(name => dirs.has(name));
+  assert.ok(used.length > 0);
+  for (const name of used) assert.equal(triggers(`${dirs.get(name)}/src/index.ts`), true, name);
 });
 
 test('setup completes before serial probes; health still runs after lag failure only with a built runtime', () => {
