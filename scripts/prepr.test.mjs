@@ -650,9 +650,9 @@ test('over +400 the test budget fails when the open PR body has no Test budget s
   for (const body of ['## Summary\nx', '## Test budget\n<!-- why -->\n## Evidence\ny']) {
     const line = await judge(openPr(body));
     assert.equal(line.ok, false, body);
-    assert.match(line.text, /^- FAIL: test budget: \+401 .*PR #7's body has no non-empty `## Test budget` section.*gh pr edit 7 --repo hearsay-tools\/squawk --body-file/);
+    assert.match(line.text, /^- FAIL: test budget: \+401 .*hearsay-tools\/squawk#7's body has no non-empty `## Test budget` section.*gh pr edit 7 --repo hearsay-tools\/squawk --body-file/);
   }
-  assert.match((await judge(openPr('## Test budget\nb.spec.ts protects x; no test covers it.'))).text, /^- pass: .*PR #7's body has the section\.$/);
+  assert.match((await judge(openPr('## Test budget\nb.spec.ts protects x; no test covers it.'))).text, /^- pass: .*hearsay-tools\/squawk#7's body has the section\.$/);
   const merged = await judge({ ...openPr('x'), state: 'MERGED' });
   assert.equal(merged.ok, true);
   assert.match(merged.text, /^- note: .*This branch has no open PR: write the section/);
@@ -673,7 +673,7 @@ test('over +1000 a missing test-budget label is a note, because only the owner a
   const judge = async labels => (await testBudgetLines('main', { ...repo, run: prView(openPr('## Test budget\nreason', labels)) }))[0];
   const unlabeled = await judge([]);
   assert.equal(unlabeled.ok, true);
-  assert.match(unlabeled.text, /^- note: .*PR #7 has the section but no `test-budget` label; only the owner adds it\.$/);
+  assert.match(unlabeled.text, /^- note: .*hearsay-tools\/squawk#7 has the section but no `test-budget` label; only the owner adds it\.$/);
   assert.match((await judge(['test-budget'])).text, /^- pass: /);
 });
 
@@ -691,7 +691,7 @@ test('prepr reads the open PR once for the complexity ratchet and the test budge
   const io = fakeIo({ numstat: '500\t0\tsrc/a.test.ts\0', responses: { squeal: ok(live([], doneLint)), gh: prView(openPr('## Test budget\nreason', ['baseline-growth'])) } });
   const r = await prepr({ io, waitMs: 1000 });
   assert.equal(io.calls.filter(call => call[0] === 'gh').length, 1);
-  assert.match(r.report, /- pass: test budget: .*PR #7's body has the section\./);
+  assert.match(r.report, /- pass: test budget: .*hearsay-tools\/squawk#7's body has the section\./);
   assert.match(r.report, /complexity \(growth approved by the baseline-growth label\)/);
 });
 

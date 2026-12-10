@@ -429,10 +429,10 @@ export async function testBudgetLines(base, io = realIo) {
   if (failed) return [{ ok: true, text: `- note: ${counted} The open PR's body was not checked: ${failed}. ${check}` }];
   const labels = pr.labels.map(label => label.name);
   if (!budgetSection(pr.body)) {
-    return [entry(false, `${counted} PR #${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --repo ${PR_REPO} --body-file <file>\` before you push. ${check}`)];
+    return [entry(false, `${counted} ${PR_REPO}#${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --repo ${PR_REPO} --body-file <file>\` before you push. ${check}`)];
   }
-  if (net > LABEL_LIMIT && !labels.includes(LABEL)) return [{ ok: true, text: `- note: ${counted} PR #${pr.number} has the section but no \`${LABEL}\` label; only the owner adds it.` }];
-  return [entry(true, `${counted} PR #${pr.number}'s body has the section.`)];
+  if (net > LABEL_LIMIT && !labels.includes(LABEL)) return [{ ok: true, text: `- note: ${counted} ${PR_REPO}#${pr.number} has the section but no \`${LABEL}\` label; only the owner adds it.` }];
+  return [entry(true, `${counted} ${PR_REPO}#${pr.number}'s body has the section.`)];
 }
 
 function changedFiles(base, io) {
