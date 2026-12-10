@@ -60,6 +60,8 @@ question cannot be withdrawn (§6). A same-turn draft is revised by clear, then 
   `stale_question` only when that card is closed;
 - `task_send {cardId}` / card submit route for any card.
 An answer does not wake the agent while another blocking card is open.
+A human's answer restarts the automatic-wake budget, as a human message does. When it releases the
+barrier at the spent budget, the timer results the barrier held are capped first.
 
 **R4 Plain message** (no card, no `askSeq`: composer with no card open, `hsq task send`, Continue text):
 - exactly one open blocking card and it is a `question` → submits that card with the text (today's behaviour);
@@ -80,6 +82,8 @@ runner with one native slot clears the first card with `resolvedBy: 'agent'` and
 **R7 Finish and Stop** follow the card rules, with one kind policy: `question` declares
 `closeOnFinish: true`, so operator Finish closes open question cards unanswered (today's question
 behaviour, U18) instead of refusing. Stop clears blocking cards (`resolvedBy: 'stop'`), as for every card (§6).
+A step's authored deadline closes its open question cards unanswered (`human-ask-closed`,
+`reason: 'step-timeout'`), and the step fails.
 
 **R8 Removed.** The per-ask `human` wait (`via: squawk_ask` / native), `pendingQuestion` for agent
 asks, the `pendingAsk` / `pendingGateSeq` transcript fold for runtime decisions,
@@ -113,6 +117,7 @@ Kept:
 | open (native) | second native ask, one-slot runner | cleared, visible note | none |
 | open | operator Finish | closed unanswered (`closeOnFinish`) | none |
 | open | Stop | cleared (`stop`) | none |
+| open | authored step deadline passes | cleared (`auto-clear`), `step-timeout` | none; the step fails |
 | open | restart with no session | stays open; barrier wait re-armed; run `waiting`; an answer or Continue resumes | on answer, per above |
 | open | card limit reached by other kinds | unchanged (limit only refuses new cards) | — |
 | any | run history deleted | removed with the run | none |
@@ -134,7 +139,8 @@ Kept:
 - **A run saved with an open ask** (an agent `human` wait with `askSeq`, or a transcript
   `ask.requested` with no close): at load or recovery, convert it once into an open `question`
   card on the barrier (the bridge's builder does this today) and close the old wait with
-  `reason: 'converted'`. The `pendingAsk` fold stays only as the reader for this conversion.
+  `reason: 'converted'`. An ask whose accepted answer is still owed to the agent is answered, not
+  open: it stays on its path, and recovery delivers that answer. The `pendingAsk` fold stays only as the reader for this conversion.
 - Old transcripts where a newer ask silently replaced an older one: the conversion takes the fold's
   answer (the newest), as today. No question is resurrected.
 - No compatibility aliases beyond reading saved runs (repo rule).
