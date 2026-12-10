@@ -8,6 +8,7 @@ import { questionCardAskSeq } from '../../core/question-card.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { attachBlockingCardToBarrier, barrierReferencedCardIds } from './card-barrier.ts';
+import { boundAskSeqOfInput } from './pending-question-answer.ts';
 import { askCardKey, buildQuestionCard } from './question-cards.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
@@ -53,15 +54,21 @@ function waitRequest(wait: HumanWaitEntry): AskRequest | undefined {
   return wait.questions?.length ? askRequestOf({ questions: wait.questions, ...(wait.context !== undefined ? { context: wait.context } : {}) }) : undefined;
 }
 
+/** True when an accepted answer bound to `askSeq` is still owed to the agent. */
+function hasOwedAnswer(store: RunStore, run: RunRecord, askSeq: number): boolean {
+  return (run.agentInputs ?? []).some(input => !input.consumedAt && (!input.deliveredAt || input.awaitingRead) && boundAskSeqOfInput(store, run.id, input) === askSeq);
+}
+
 /** Convert every saved open ask of `runId`. True when the run changed. A pre-E5 routed ask
  *  (`routedMessageId`) stays as it is: its answer is the parent's ledger reply, which the
- *  transcript fold still matches. */
+ *  transcript fold still matches. An ask with an accepted answer still owed to the agent is
+ *  answered, not open: it stays on its path, and recovery delivers that answer. */
 export function convertSavedAsks(store: RunStore, waitEngine: WaitEngine, runId: string): boolean {
   const run = store.getRun(runId);
   if (!run || run.archived || store.claims.writeRefusal(runId)) return false;
   const pendingAsk = store.transcriptFacts.transcriptFacts(runId).pendingAsk;
   if (pendingAsk?.routedMessageId !== undefined) return false;
-  const asks = savedAsks(run, pendingAsk);
+  const asks = savedAsks(run, pendingAsk).filter(ask => ask.askSeq === undefined || !hasOwedAnswer(store, run, ask.askSeq));
   for (const ask of asks) convertSavedAsk(store, waitEngine, runId, ask, pendingAsk?.seq);
   return asks.length > 0;
 }
