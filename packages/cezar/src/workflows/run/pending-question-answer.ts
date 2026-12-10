@@ -13,7 +13,7 @@ import { historyDeletionPending } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
 import type { QuestionAnswerSource, WorkerQuestions } from './worker-questions.ts';
 import type { QuestionCardTarget } from './question-cards.ts';
-import type { QuestionAnswerActor, QuestionCardAnswer } from './question-card-actions.ts';
+import type { QuestionAnswerActor, QuestionCardAnswer, QuestionCardMessageDelivery } from './question-card-actions.ts';
 
 /** Deterministic ID of the supervisor's answer input queued on the asking task. */
 export function questionAnswerInputId(taskId: string, askSeq: number): string {
@@ -306,13 +306,12 @@ function acceptsPendingAnswer(context: RunModuleContext, host: Pick<PendingQuest
 }
 
 /** An answer to a question card (spec R3): it closes that card and joins the barrier's bundled
- *  wake. An answer with images is the person's message: it closes the card, leaves the barrier and
- *  reaches the agent as itself, images included. A native ask's answer keeps the answer seam
- *  (`executeAnswerPendingQuestion`). */
+ *  wake. An answer with images is the person's message: it reaches the agent as itself, images
+ *  included, then its card closes and leaves the barrier. A native ask's answer keeps the answer seam (`executeAnswerPendingQuestion`). */
 export function answerQuestionCardTarget(
   context: RunModuleContext,
   host: Pick<PendingQuestionAnswerHost, 'workerExecutionStopped' | 'sendMessage' | 'continueRun'> & {
-    answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, barrier?: 'outcome' | 'detach'): QuestionCardAnswer;
+    answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer;
   },
   taskId: string,
   target: QuestionCardTarget,
@@ -326,11 +325,10 @@ export function answerQuestionCardTarget(
   if ('stale' in target) return { ok: false, code: 'stale_question', error: `Question ${opts.askSeq} is no longer open` };
   if ('several' in target) return { ok: false, code: 'incompatible_state', error: 'Several questions are open: answer each by its askSeq' };
   const asMessage = Boolean(opts.images?.length);
-  const answered = host.answerQuestionCard(taskId, target.card.id, opts.text, opts.source, asMessage ? 'detach' : 'outcome');
+  const answered = host.answerQuestionCard(taskId, target.card.id, opts.text, opts.source, asMessage ? () => deliverCardAnswerMessage(host, taskId, opts) : undefined);
   if (!answered.ok) return answered;
-  if (asMessage) return deliverCardAnswerMessage(host, taskId, answered.askSeq ?? 0, opts);
   if (opts.answerInputId !== undefined && answered.askSeq !== undefined) bindAnswerInputId(context.store, taskId, opts.answerInputId, answered.askSeq);
-  return { ok: true, askSeq: answered.askSeq ?? 0, state: answered.barrierResolved ? 'delivered' : 'queued' };
+  return { ok: true, askSeq: answered.askSeq ?? 0, state: answered.state };
 }
 
 /** A supervisor answer id names one question for good: a retry of the answer that closed its card
@@ -351,13 +349,13 @@ function bindAnswerInputId(store: RunStore, taskId: string, answerInputId: strin
   }
 }
 
-/** The message that answered a question card, delivered as itself: live, or by a Continue. */
-function deliverCardAnswerMessage(host: Pick<PendingQuestionAnswerHost, 'sendMessage' | 'continueRun'>, taskId: string, askSeq: number, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+/** The message that answers a question card, delivered as itself: live, or by a Continue. */
+function deliverCardAnswerMessage(host: Pick<PendingQuestionAnswerHost, 'sendMessage' | 'continueRun'>, taskId: string, opts: AnswerPendingQuestionOptions): ReturnType<QuestionCardMessageDelivery> {
   const content: PastedContent[] = [...(opts.images ?? []), ...(opts.text.trim() ? [{ type: 'text' as const, text: opts.text }] : [])];
-  if (host.sendMessage(taskId, content)) return { ok: true, askSeq, state: 'delivered' };
+  if (host.sendMessage(taskId, content)) return { ok: true, state: 'delivered' };
   const resumed = host.continueRun(taskId, { text: opts.text, ...(opts.images?.length ? { images: opts.images } : {}) }, false);
-  if (!resumed.ok) return { ok: false, code: 'incompatible_state', error: resumed.error ?? 'Answer could not be delivered' };
-  return { ok: true, askSeq, state: 'queued' };
+  if (!resumed.ok) return { ok: false, error: resumed.error ?? 'Answer could not be delivered' };
+  return { ok: true, state: 'queued' };
 }
 
 function deliverOperatorAnswer(

@@ -201,6 +201,29 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     }
   });
 
+  // An answer delivered as the person's message closes its card only once it is delivered (review B6
+  // on hearsay-tools/squawk#5246): a refused delivery leaves the question open, and a retry answers it.
+  it('R3: an image answer whose delivery is refused leaves its card open and answerable', async () => {
+    const { run, release } = await heldParent();
+    const first = await opened(run.id, ask('Env', 'Ship to staging?'));
+    release();
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
+    await restart();
+    const askSeq = questionCards(run.id).find((card) => card.id === first.cardId)!.payload.askSeq as number;
+    const image = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png', data: Buffer.from('png bytes').toString('base64') } };
+    const refused = vi.spyOn(manager, 'continueRun').mockReturnValue({ ok: false, error: 'parent finish is pending' });
+    expect(manager.answerPendingQuestion(run.id, { text: 'Env: Yes, see the shot', source: 'user', askSeq, images: [image] }))
+      .toEqual({ ok: false, code: 'incompatible_state', error: 'parent finish is pending' });
+    expect(openQuestions(run.id).map((card) => card.id)).toEqual([first.cardId]);
+    expect(barrier(run.id)?.cardIds).toEqual([first.cardId]);
+    expect(store.eventLog.readEvents(run.id).some((event) => event.type === 'human-input-delivered' && event.askSeq === askSeq)).toBe(false);
+    refused.mockReturnValue({ ok: true });
+    expect(manager.answerPendingQuestion(run.id, { text: 'Env: Yes, see the shot', source: 'user', askSeq, images: [image] }))
+      .toEqual({ ok: true, askSeq, state: 'queued' });
+    expect(questionCards(run.id).find((card) => card.id === first.cardId)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
+    expect(barrier(run.id)).toBeUndefined();
+  });
+
   it('§7: a restart without a session keeps open question cards and their barrier', async () => {
     const { run, release } = await heldParent();
     const first = await opened(run.id, ask('Env', 'Ship to staging?'));

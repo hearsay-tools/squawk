@@ -38,9 +38,15 @@ export class AskCardRefusal extends Error {
 export type QuestionAnswerActor = 'user' | 'parent' | 'cezar';
 const RESOLVED_BY: Record<QuestionAnswerActor, NonNullable<SupervisorCard['resolvedBy']>> = { user: 'operator', parent: 'parent', cezar: 'auto-clear' };
 
+/** `delivered`: the answer reached the agent, or its barrier's bundled wake was admitted.
+ *  `queued`: it waits for that wake, or for the Continue that carries it. */
 export type QuestionCardAnswer =
-  | { ok: true; askSeq: number | undefined; barrierResolved: boolean }
+  | { ok: true; askSeq: number | undefined; state: 'delivered' | 'queued' }
   | { ok: false; code: 'stale_question' | 'incompatible_state'; error: string };
+
+/** Delivers the person's message that answers a question card as itself (it carries images, or a
+ *  Continue's runner, model or effort pick). */
+export type QuestionCardMessageDelivery = () => { ok: true; state: 'delivered' | 'queued' } | { ok: false; error: string };
 
 export type QuestionWithdrawal = { cleared: true } | { cleared: false; code: 'blocking_card' } | undefined;
 
@@ -132,20 +138,24 @@ export class QuestionCards {
   /**
    * Answer one open question card with text (spec R3, R4): `task_send {askSeq}`, `worker answer
    * --ask N`, an operator message bound to its `askSeq`, or the plain message that answers the one
-   * open question. The answer joins the barrier's bundled wake; `barrier: 'detach'`: the answer is a
-   * message the caller delivers as itself (it carries images), so the card leaves the barrier.
+   * open question. The answer joins the barrier's bundled wake. With `message`, the answer is a
+   * message delivered as itself: it is delivered first and its card then leaves the barrier, so a
+   * refused delivery leaves the question open (review B6 on hearsay-tools/squawk#5246).
    */
-  answerQuestionCard(runId: string, cardId: string, text: string, actor: QuestionAnswerActor, barrier: 'outcome' | 'detach' = 'outcome'): QuestionCardAnswer {
+  answerQuestionCard(runId: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer {
     const run = this.context.store.getRun(runId);
     if (!run || !this.claimFamily(run)) return { ok: false, code: 'incompatible_state', error: RUN_IN_USE_ELSEWHERE };
     const card = run.cards?.find((entry) => entry.id === cardId);
-    const closed = card?.phase === 'open' ? closeQuestionCard(this.context.store, this.host.waitEngine, runId, cardId, {
-      phase: 'submitted', resolvedBy: RESOLVED_BY[actor], answer: text, barrier,
-    }) : undefined;
-    if (!card || !closed) return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
+    if (card?.phase !== 'open') return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
+    const delivered = message?.();
+    if (delivered && !delivered.ok) return { ok: false, code: 'incompatible_state', error: delivered.error };
+    const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, cardId, {
+      phase: 'submitted', resolvedBy: RESOLVED_BY[actor], answer: text, barrier: delivered ? 'detach' : 'outcome',
+    });
+    if (!closed && !delivered) return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
     this.retireNotice(runId, card);
     if (actor === 'user') this.host.resetBudgetForHumanAnswer(runId);
-    return { ok: true, askSeq: questionCardAskSeq(card), barrierResolved: closed.barrierResolved };
+    return { ok: true, askSeq: questionCardAskSeq(card), state: delivered?.state ?? (closed?.barrierResolved ? 'delivered' : 'queued') };
   }
 
   /** `squawk_cancel_wait` on a question (spec R2): its card id, or the barrier wait while that

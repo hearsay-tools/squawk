@@ -37,7 +37,7 @@ import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import { questionCardTarget } from './question-cards.ts';
-import type { QuestionCardAnswer, QuestionAnswerActor } from './question-card-actions.ts';
+import type { QuestionCardAnswer, QuestionCardMessageDelivery, QuestionAnswerActor } from './question-card-actions.ts';
 import { answerQuestionCardTarget, executeAnswerPendingQuestion, isOpenQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
 export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './pending-question-answer.ts';
 import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
@@ -294,7 +294,7 @@ interface InputDeliveryHost {
   isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch): unknown;
   workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   hasUnansweredHumanAsk(id: string): boolean; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
-  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, barrier?: 'outcome' | 'detach'): QuestionCardAnswer;
+  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer;
   recoveringRun(id: string): boolean; continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
   canProceedWithRun(id: string, run: RunRecord | undefined): boolean;
   parkForUser(id: string, state: ActiveRun, step: string | undefined): void;
