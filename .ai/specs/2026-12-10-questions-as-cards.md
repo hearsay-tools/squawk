@@ -150,6 +150,11 @@ Kept:
   card on the barrier (the bridge's builder does this today) and close the old wait with
   `reason: 'converted'`. An ask whose accepted answer is still owed to the agent is answered, not
   open: it stays on its path, and recovery delivers that answer. The `pendingAsk` fold stays only as the reader for this conversion.
+- The conversion survives an interruption at any step: the card is saved on its barrier before
+  the old wait closes (in a full wait list, one commit closes the wait and opens the barrier in
+  its slot), and its id is deterministic, so a later pass finds it. A card an older version saved
+  as `submitting` is settled first: `submitted` when its answer reached the agent, else open on
+  the barrier.
 - Old transcripts where a newer ask silently replaced an older one: the conversion takes the fold's
   answer (the newest), as today. No question is resurrected.
 - No compatibility aliases beyond reading saved runs (repo rule).

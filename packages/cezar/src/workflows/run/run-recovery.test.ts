@@ -4,7 +4,8 @@ import { claudeRunner } from '../../runners/claude/definition.ts';
 import { idleClose, observeIdleClose } from '../worker-wait-readiness.testkit.ts';
 import { setupMonitoringFixture } from '../run-fixture.testkit.ts';
 import { createFixtureManager } from '../fixture-manager.testkit.ts';
-import { describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 import type { CardWaitEntry, HumanWaitEntry } from '@open-mercato/cezar-contract';
 import { makeTimerWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
@@ -12,6 +13,9 @@ import { askOf, pinnedAskOf } from '@open-mercato/cezar-contract/pending-ask';
 import { asksQuestion, questionWaits } from '@open-mercato/cezar-contract/waiting-on';
 import { seedWaits } from '../../runs/run-store.testkit.ts';
 import { PROSE_HUMAN_GATE } from '../../runs/transcript-facts.ts';
+import type { RunOutcome } from '../../runs/outcome-commit.ts';
+import { buildQuestionCard } from './question-cards.ts';
+import { convertedQuestionCardId } from './saved-ask-conversion.ts';
 
 sealTestRunners(claudeRunner);
 // real-clock: the legacy wait's `registeredAt` is a stored stamp; no assertion compares it with today.
@@ -58,6 +62,21 @@ describe('restart recovery converts a saved ask into a question card', () => {
     expect(asksQuestion(fixture.store.getRun(runId)!)).toBe(true);
     expect(fixture.store.eventLog.readEvents(runId).filter(event => event.type === 'human-ask-closed'))
       .toEqual([expect.objectContaining({ askSeq, reason: 'converted' })]);
+    return card!;
+  }
+
+  /** The one card an unshown saved wait converted into, on the barrier, pinning the one ask the
+   *  conversion appended; the wait closed. */
+  function expectUnshownConverted(runId: string, waitId: string) {
+    expect(asks(runId)).toHaveLength(1);
+    const appended = askOf(asks(runId)[0]!)!;
+    const [card] = questionCards(runId);
+    expect(questionCards(runId)).toHaveLength(1);
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(card).toMatchObject({ phase: 'open', blocking: true, context, payload: { questions, askSeq: appended.seq, askRequestId: appended.requestId } });
+    expect(barrier(runId)?.cardIds).toEqual([card!.id]);
+    expect(humanOpen(runId)).toEqual([]);
+    expect(fixture.store.getRun(runId)?.lastWaits).toEqual(expect.arrayContaining([expect.objectContaining({ id: waitId, phase: WAIT_PHASE.cancelled })]));
     return card!;
   }
 
@@ -142,6 +161,78 @@ describe('restart recovery converts a saved ask into a question card', () => {
     expect(questionCards(record.id)[0]?.payload).toMatchObject({ questions, askSeq: appended.seq, askRequestId: appended.requestId });
     expect(pinnedAskOf(fixture.store.getRun(record.id), fixture.store.eventLog.readEvents(record.id)))
       .toMatchObject({ seq: appended.seq, requestId: appended.requestId, questions, context });
+  }, 30_000);
+
+  // The card is saved before the saved wait closes: a failed card checkpoint leaves the wait open,
+  // and the next restart converts it into one card that reuses the ask the first pass appended.
+  it('a saved squawk_ask wait the transcript never showed survives a failed card checkpoint', async () => {
+    const record = await closedWaitingRun();
+    const unshown = { id: '00000000-0000-4000-8000-0000000000b3', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
+      registeredAt: '2026-12-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'saved', questions, context };
+    seedWaits(fixture.store, record.id, { waits: [unshown] });
+    const write = fixture.store.updateRun.bind(fixture.store);
+    const failing = vi.spyOn(fixture.store, 'updateRun').mockImplementation((id, patch) => {
+      if (patch.cards?.some(card => card.kind === 'question')) throw new Error('card checkpoint failed');
+      return write(id, patch);
+    });
+    await expect(restart()).rejects.toThrow('card checkpoint failed');
+    failing.mockRestore();
+    expect(humanOpen(record.id)).toEqual([expect.objectContaining({ id: unshown.id })]);
+    await restart();
+    expectUnshownConverted(record.id, unshown.id);
+  }, 30_000);
+
+  // In a full wait list the barrier takes the saved wait's slot in the commit that cancels it: a
+  // failed commit leaves the wait open, which that restart shows as before, and the next restart
+  // converts it into the same one card and closes the ask it showed.
+  it('a saved squawk_ask wait in a full wait list survives a failed cancel and converts on the next restart', async () => {
+    const record = await closedWaitingRun();
+    const unshown = { id: '00000000-0000-4000-8000-0000000000b4', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
+      registeredAt: '2026-12-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'saved', questions, context };
+    const timers = Array.from({ length: WAIT_LIMIT - 1 }, (_, n) => makeTimerWait({ note: `timer ${n}`, deadline: '2099-01-01T00:00:00.000Z', seconds: 7200 }));
+    seedWaits(fixture.store, record.id, { waits: [unshown, ...timers] });
+    const commit = fixture.store.commitOutcome.bind(fixture.store);
+    const failing = vi.spyOn(fixture.store, 'commitOutcome').mockImplementation((id, outcomes, ...rest) => {
+      const list: readonly RunOutcome[] = Array.isArray(outcomes) ? outcomes : [outcomes as RunOutcome];
+      if (list.some(outcome => outcome.kind === 'cancelled' && outcome.waitIds.includes(unshown.id))) throw new Error('cancel checkpoint failed');
+      return commit(id, outcomes, ...rest);
+    });
+    await restart();
+    failing.mockRestore();
+    expect(humanOpen(record.id)).toEqual([expect.objectContaining({ id: unshown.id })]);
+    const [appended, shown] = asks(record.id).map(event => askOf(event)!);
+    await restart();
+    const [card] = questionCards(record.id);
+    expect(questionCards(record.id)).toHaveLength(1);
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(card).toMatchObject({ phase: 'open', payload: { questions, askSeq: appended!.seq, askRequestId: appended!.requestId }, waitId: barrier(record.id)!.id });
+    expect(barrier(record.id)?.cardIds).toEqual([card!.id]);
+    expect(humanOpen(record.id)).toEqual([]);
+    expect(asks(record.id)).toHaveLength(shown ? 2 : 1);
+    if (shown) expect(fixture.store.eventLog.readEvents(record.id).filter(event => event.type === 'human-ask-closed'))
+      .toEqual([expect.objectContaining({ askSeq: shown.seq, reason: 'converted' })]);
+  }, 30_000);
+
+  // An older version saved a question card as `submitting` before its answer reached the agent:
+  // the submission never happened, so the card opens again on the barrier and its answer wakes the run.
+  it('a question card saved mid-submit with no answer delivered opens on the barrier, and its answer wakes the run', async () => {
+    const record = await closedWaitingRun();
+    const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'submitting-question', context, questions });
+    const saved = { id: '00000000-0000-4000-8000-0000000000b5', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
+      registeredAt: '2026-12-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'saved', askSeq: ask.seq, questions, context };
+    seedWaits(fixture.store, record.id, { waits: [saved] });
+    const now = '2026-12-01T00:00:00.000Z';
+    const legacy = buildQuestionCard({ id: convertedQuestionCardId(record.id, ask.seq), key: `question:ask:${ask.seq}`, runId: record.id, questions, context, askSeq: ask.seq, askRequestId: 'submitting-question', now });
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    fixture.store.updateRun(record.id, { cards: [{ ...legacy, phase: 'submitting', submitToken: randomUUID(), submitStartedAt: now, submittedValues: { q_0: 'First' } }] });
+    await restart();
+    const card = expectConverted(record.id, ask.seq);
+    expect(card.id).toBe(legacy.id);
+    expect(card).not.toHaveProperty('submitToken');
+    expect(fixture.manager.answerPendingQuestion(record.id, { text: 'Second', source: 'user', askSeq: ask.seq }))
+      .toMatchObject({ ok: true, askSeq: ask.seq });
+    await waitFor(record.id, candidate => !!candidate?.lastWaits?.some(wait => wait.kind === WAIT_KIND.card && wait.phase === WAIT_PHASE.delivered));
+    expect(fixture.store.getRun(record.id)?.agentInputs?.some(input => input.text.includes('Second'))).toBe(true);
   }, 30_000);
 
   it('a saved squawk_ask wait bound to an ask a newer one replaced converts into a card that pins its own ask', async () => {

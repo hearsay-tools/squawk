@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInput, TimerWaitEntry, Wait } from '@open-mercato/cezar-contract';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS, makeRunRecord, makeStepState } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_PHASE, WAIT_VIA, makeHumanWait, makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 
 import { applyOutcomes, deliveryReceipts } from './outcome-commit.ts';
 import { blockRunWrites, crashStore, muteLockedDatabaseLogs, readPersistedRuns } from './run-store.testkit.ts';
@@ -93,6 +94,19 @@ describe('commitOutcome', () => {
     expect(receipt.settled.map((wait) => [wait.id, wait.phase])).toEqual([[resolved.id, WAIT_PHASE.delivered], [open.id, WAIT_PHASE.cancelled]]);
     expect(receipt.settled.map(asStored)).toEqual(committed().lastWaits!.slice(1));
     expect(store.commitOutcome(id, { kind: 'cancelled', waitIds: [open.id] }).settled).toEqual([]);
+  });
+
+  it('a cancel with a successor opens it in the slot the cancel frees, in the same commit', () => {
+    const waits = Array.from({ length: WAIT_LIMIT }, () => timer());
+    for (const wait of waits) store.commitWait(id, wait);
+    const successor = timer();
+    const receipt = store.commitOutcome(id, { kind: 'cancelled', waitIds: [waits[0]!.id], successor });
+    expect(receipt.settled.map((wait) => wait.id)).toEqual([waits[0]!.id]);
+    expect(committed().waits!.map((wait) => wait.id)).toEqual([...waits.slice(1), successor].map((wait) => wait.id));
+    expect(committed().lastWaits).toEqual([expect.objectContaining({ id: waits[0]!.id, phase: WAIT_PHASE.cancelled })]);
+    // No wait to cancel: the successor is not opened either.
+    expect(store.commitOutcome(id, { kind: 'cancelled', waitIds: [waits[0]!.id], successor: timer() }).committed).toBe(false);
+    expect(committed().waits).toHaveLength(WAIT_LIMIT);
   });
 
   it('a refused write throws with nothing changed', () => {

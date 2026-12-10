@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { askOf, askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
+import { askOf, askOfCard, askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { PendingAskFacts } from '../../runs/transcript-facts.ts';
 import { pruneClosedCards, supervisorCardSchema, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { HumanWaitEntry } from '@open-mercato/cezar-contract/waits';
@@ -7,8 +7,10 @@ import type { AskRequest } from '../../core/ask.ts';
 import { questionCardAskSeq } from '../../core/question-card.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
-import { attachBlockingCardToBarrier, barrierCanTake, barrierReferencedCardIds } from './card-barrier.ts';
+import { stripSubmitScratch } from '../../runs/pr-card-clear.ts';
+import { attachBlockingCardToBarrier, barrierCanTake, barrierReferencedCardIds, markJoinedCards, newCardBarrier } from './card-barrier.ts';
 import { boundAskSeqOfInput } from './pending-question-answer.ts';
+import { reconcileSubmittingAskQuestionCard } from './question-card-bridge.ts';
 import { askCardKey, buildQuestionCard } from './question-cards.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
@@ -83,57 +85,90 @@ export function convertSavedAsks(store: RunStore, waitEngine: WaitEngine, runId:
   return converted;
 }
 
-function savedQuestionCard(run: RunRecord, askSeq: number): SupervisorCard | undefined {
-  const id = convertedQuestionCardId(run.id, askSeq);
-  return (run.cards ?? []).find((card) => card.id === id || (card.kind === 'question' && questionCardAskSeq(card) === askSeq));
+/** The id of the card an ask the transcript never showed converts into, from its saved wait: a
+ *  second pass after an interrupted one finds that card and the `ask.requested` that names it. */
+function unshownQuestionCardId(runId: string, waitId: string): string {
+  return uuidFrom(`question-card:${runId}:wait:${waitId}`);
+}
+
+/** The card a saved ask already has: by its own id, by the id an earlier pass gave one of its
+ *  waits while that wait was unshown (a pass whose wait cancel failed, after which recovery showed
+ *  the wait), or by its `askSeq`. */
+function savedQuestionCard(run: RunRecord, ask: SavedAsk, id: string): SupervisorCard | undefined {
+  const ids = new Set([id, ...ask.waitIds.map((waitId) => unshownQuestionCardId(run.id, waitId))]);
+  return (run.cards ?? []).find((card) => ids.has(card.id) || (ask.askSeq !== undefined && card.kind === 'question' && questionCardAskSeq(card) === ask.askSeq));
+}
+
+/** A card an older version saved mid-submit, settled first: when its answer reached the agent
+ *  (delivered, queued or bound to the continuation) it is submitted; else the submission never
+ *  happened, and the card is open again, to join the barrier like any open card. */
+function settledSubmission(store: RunStore, waitEngine: WaitEngine, runId: string, card: SupervisorCard | undefined): SupervisorCard | undefined {
+  if (card?.phase !== 'submitting') return card;
+  if (!reconcileSubmittingAskQuestionCard(store, waitEngine, runId, card)) return { ...stripSubmitScratch(card), phase: 'open' };
+  return store.getRun(runId)?.cards?.find((entry) => entry.id === card.id) ?? { ...stripSubmitScratch(card), phase: 'submitted' };
 }
 
 /** Converts one saved ask; false when it stays as saved. An open card must join the card barrier,
  *  so an ask whose card the barrier cannot take keeps its wait and transcript ask for a later pass. */
 function convertSavedAsk(store: RunStore, waitEngine: WaitEngine, runId: string, ask: SavedAsk, foldSeq: number | undefined): boolean {
   const run = store.getRun(runId)!;
-  const saved = ask.askSeq === undefined ? undefined : savedQuestionCard(run, ask.askSeq);
+  const id = ask.askSeq === undefined ? unshownQuestionCardId(runId, ask.waitIds[0]!) : convertedQuestionCardId(runId, ask.askSeq);
+  const saved = settledSubmission(store, waitEngine, runId, savedQuestionCard(run, ask, id));
   const opensCard = !saved || saved.phase === 'open';
   if (opensCard && !barrierCanTake(run, waitEngine, saved?.id, ask.waitIds.length > 0)) return false;
-  // The old waits close first: in a full wait list their slot is the barrier's.
-  if (ask.waitIds.length) waitEngine.cancel(runId, ask.waitIds, { onCommitFailure: 'skip', log: '[hsq] converted ask wait cancel failed' });
-  const { askSeq, requestId, unshownId } = transcriptAsk(store, runId, ask);
-  const id = unshownId ?? convertedQuestionCardId(runId, askSeq);
+  const { askSeq, requestId } = transcriptAsk(store, runId, ask, id);
   if (opensCard) {
-    const attached = attachBlockingCardToBarrier(store, waitEngine, runId, undefined, saved?.id ?? id);
-    const waitId = attached.ok ? attached.waitId : undefined;
-    const card: SupervisorCard = saved
-      ? convertedNativeCard(saved, waitId)
-      : buildQuestionCard({ id, key: askCardKey(ask.request), runId, questions: ask.request.questions, context: ask.request.context, askSeq, askRequestId: requestId, waitId, now: new Date().toISOString() });
-    const latest = store.getRun(runId) ?? run;
-    const others = (latest.cards ?? []).filter((entry) => entry.id !== card.id);
-    store.updateRun(runId, { cards: pruneClosedCards([...others, card], barrierReferencedCardIds(latest)).map((entry) => supervisorCardSchema.parse(entry)) });
-    if (!saved) store.eventLog.appendEvent(runId, { type: 'card.created', cardId: card.id, kind: 'question', title: card.title, key: card.key });
+    const card = saved ?? buildQuestionCard({ id, key: askCardKey(ask.request), runId, questions: ask.request.questions, context: ask.request.context, askSeq, askRequestId: requestId, now: new Date().toISOString() });
+    if (!openConvertedCard(store, waitEngine, runId, card, ask.waitIds, !saved)) return false;
+  } else if (ask.waitIds.length) {
+    waitEngine.cancel(runId, ask.waitIds, { onCommitFailure: 'skip', log: '[hsq] converted ask wait cancel failed' });
   }
   if (foldSeq === askSeq) store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: 'converted' });
   return true;
 }
 
+/** Saves the converted card on its barrier, then closes the saved ask's waits, so an interruption
+ *  leaves the old wait (a later pass converts it into this same card) or the card on its barrier.
+ *  When the barrier needs a closed wait's slot, the card names the barrier it will have, and one
+ *  commit closes the waits and opens that barrier. False when the waits stay open. */
+function openConvertedCard(store: RunStore, waitEngine: WaitEngine, runId: string, card: SupervisorCard, waitIds: readonly string[], created: boolean): boolean {
+  const run = store.getRun(runId)!;
+  const inSlot = barrierCanTake(run, waitEngine, card.id) ? undefined : newCardBarrier(run, undefined, card.id);
+  const attached = inSlot ? { ok: true as const, waitId: inSlot.wait.id } : attachBlockingCardToBarrier(store, waitEngine, runId, undefined, card.id);
+  if (!attached.ok) return false;
+  const converted = convertedNativeCard(card, attached.waitId);
+  const latest = store.getRun(runId) ?? run;
+  const others = (latest.cards ?? []).filter((entry) => entry.id !== converted.id);
+  store.updateRun(runId, { cards: pruneClosedCards([...others, converted], barrierReferencedCardIds(latest)).map((entry) => supervisorCardSchema.parse(entry)) });
+  if (created) store.eventLog.appendEvent(runId, { type: 'card.created', cardId: converted.id, kind: 'question', title: converted.title, key: converted.key });
+  if (!waitIds.length) return true;
+  const closed = waitEngine.cancel(runId, waitIds, { onCommitFailure: 'skip', log: '[hsq] converted ask wait cancel failed', ...(inSlot ? { successor: inSlot.wait } : {}) });
+  if (!closed.length) return false;
+  if (inSlot) markJoinedCards(store, runId, inSlot.joinedIds, inSlot.wait.id);
+  return true;
+}
+
 /** The transcript ask a saved ask's card shows, by `askSeq` and `requestId`: the cockpit pins the
  *  card's ask by its `askRequestId` (`pinnedAskOf`). A wait the transcript never showed gets its
- *  `ask.requested` now, with the card id it names. A wait bound to an ask the fold does not hold
+ *  `ask.requested` once, naming the card `cardId`. A wait bound to an ask the fold does not hold
  *  reads that ask's `requestId` from the transcript. */
-function transcriptAsk(store: RunStore, runId: string, ask: SavedAsk): { askSeq: number; requestId: string | undefined; unshownId: string | undefined } {
+function transcriptAsk(store: RunStore, runId: string, ask: SavedAsk, cardId: string): { askSeq: number; requestId: string | undefined } {
   if (ask.askSeq !== undefined) {
     const shown = ask.requestId === undefined ? store.eventLog.readEvents(runId).find((entry) => entry.seq === ask.askSeq) : undefined;
-    return { askSeq: ask.askSeq, requestId: ask.requestId ?? (shown && askOf(shown)?.requestId), unshownId: undefined };
+    return { askSeq: ask.askSeq, requestId: ask.requestId ?? (shown && askOf(shown)?.requestId) };
   }
-  const unshownId = randomUUID();
+  const recorded = askOfCard(store.eventLog.readEvents(runId), cardId);
+  if (recorded) return { askSeq: recorded.seq, requestId: recorded.requestId };
   const requestId = randomUUID();
   const appended = store.eventLog.appendEvent(runId, {
-    type: 'ask.requested', requestId, cardId: unshownId, questions: ask.request.questions,
+    type: 'ask.requested', requestId, cardId, questions: ask.request.questions,
     ...(ask.request.context !== undefined ? { context: ask.request.context } : {}),
   });
-  return { askSeq: appended.seq, requestId, unshownId };
+  return { askSeq: appended.seq, requestId };
 }
 
 /** A native ask's card outlives its tool call after a restart: it becomes an ordinary question card. */
-function convertedNativeCard(card: SupervisorCard, waitId: string | undefined): SupervisorCard {
+function convertedNativeCard(card: SupervisorCard, waitId: string): SupervisorCard {
   const { native: _native, ...payload } = card.payload;
-  return { ...card, payload, ...(waitId ? { waitId } : {}), updatedAt: new Date().toISOString() };
+  return { ...card, payload, waitId, updatedAt: new Date().toISOString() };
 }

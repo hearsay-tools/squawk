@@ -45,6 +45,12 @@ export function askOf(event: RunEvent): PendingAsk | undefined {
   return payload && { seq: event.seq, ...payload };
 }
 
+/** The ask of the `ask.requested` event that names question card `cardId`, or undefined. */
+export function askOfCard(events: Iterable<RunEvent>, cardId: string): PendingAsk | undefined {
+  for (const event of events) if (event.type === 'ask.requested' && event.cardId === cardId) return askOf(event);
+  return undefined;
+}
+
 /**
  * One step of the fold `pendingAskOf` runs, for a reader that folds a transcript as it grows:
  * the next pending ask after `event`. Same ask in, same object out; a newer valid ask replaces it,

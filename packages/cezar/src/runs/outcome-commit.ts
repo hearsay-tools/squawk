@@ -43,8 +43,9 @@ export type RunOutcome =
   | { kind: 'answered'; waitIds?: readonly string[]; askSeq?: number }
   /** Each named open or resolved wait settles `cancelled`, and its undelivered wake input goes.
    *  `superseded`: the runner resumed the parent itself, which a subagent wait records as its result
-   *  (hearsay-tools/cezarion#2431). */
-  | { kind: 'cancelled'; waitIds: readonly string[]; superseded?: true }
+   *  (hearsay-tools/cezarion#2431). `successor`: an open wait that takes a freed slot in the same
+   *  commit; nothing is written when no named wait settles. */
+  | { kind: 'cancelled'; waitIds: readonly string[]; superseded?: true; successor?: Wait }
   /** A deferred human message reached the session: its persisted queue entry goes. */
   | { kind: 'message-delivered'; messageId: string }
   /** The automatic-wake budget spent so far: a charge, or 0 when the user restarts it. */
@@ -117,6 +118,15 @@ export interface StagedOutcome {
  *  wait (hearsay-tools/squawk#5226). */
 function answeredBy(wait: Wait, askSeq: number | undefined): boolean {
   return askSeq === undefined || !isHumanWait(wait) || isSquawkHumanWait(wait) || wait.askSeq === undefined || wait.askSeq === askSeq;
+}
+
+/** `waits` with `successor` appended: an open wait that fits the wait list. */
+function withSuccessor(run: Pick<RunRecord, 'lastWaits'>, waits: readonly Wait[], next: Wait, kind: RunOutcome['kind']): Wait[] {
+  const successor = waitSchema.parse(next);
+  if (successor.phase !== 'open') throw new Error(`${kind} successor requires an open wait`);
+  assertWaitCapacity({ waits: [...waits] }, successor.id);
+  checkWaitWrite({ waits: [...waits], lastWaits: run.lastWaits }, successor);
+  return [...waits, successor];
 }
 
 /** What the outcomes settled so far: `StagedOutcome.answered`, `settled`, optional `exit` and `clearedCards`. */
@@ -251,6 +261,7 @@ const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
     return {
       run: {
         ...next,
+        ...(outcome.successor ? { waits: withSuccessor(next, next.waits ?? [], outcome.successor, 'cancelled') } : {}),
         ...(dropPendingFinish ? { pendingFinish: undefined } : {}),
         ...(run.agentInputs ? { agentInputs: run.agentInputs.filter((input) => !inputs.has(input.id) || input.deliveredAt) } : {}),
       },
@@ -282,14 +293,8 @@ const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
     const settled = waitSchema.parse(outcome.wait);
     if (settled.phase !== 'resolved') throw new Error('wait-resolved outcome requires a resolved wait');
     checkWaitWrite(run, settled);
-    let waits = existing.map((wait) => wait.id === settled.id ? settled : wait);
-    if (outcome.successor) {
-      const successor = waitSchema.parse(outcome.successor);
-      if (successor.phase !== 'open') throw new Error('wait-resolved successor requires an open wait');
-      assertWaitCapacity({ waits }, successor.id);
-      checkWaitWrite({ waits, lastWaits: run.lastWaits }, successor);
-      waits = [...waits, successor];
-    }
+    const resolved = existing.map((wait) => wait.id === settled.id ? settled : wait);
+    const waits = outcome.successor ? withSuccessor(run, resolved, outcome.successor, 'wait-resolved') : resolved;
     const input = agentInputSchema.parse(outcome.input);
     const agentInputs = run.agentInputs?.some((row) => row.id === input.id)
       ? run.agentInputs
