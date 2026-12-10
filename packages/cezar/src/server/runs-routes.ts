@@ -6,6 +6,7 @@ import { providerForActiveRun } from '@open-mercato/cezar-contract/active-provid
 import { artifactParamsSchema, fileLinkQuerySchema } from '@open-mercato/cezar-contract/artifacts';
 import { runRelationshipsSchema, workerDestroyRequestSchema, workerEmptyRequestSchema } from '@open-mercato/cezar-contract/delegation';
 import { runHistoryQuerySchema, runIdParamSchema } from '@open-mercato/cezar-contract/events';
+import { openQuestionCardAskSeqs } from '@open-mercato/cezar-contract/pending-ask';
 import { imageMimeType } from '@open-mercato/cezar-contract/image-path';
 import { permissionDecisionSchema } from '@open-mercato/cezar-contract/permissions';
 import { fileTextQuerySchema, worktreeFilesQuerySchema } from '@open-mercato/cezar-contract/query-requests';
@@ -377,8 +378,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           catch (error) { return taskFailure(c, error); }
         }
         const { store } = project;
-        if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
-        return c.json(await deriveRunContextEvents(store.claims.sourceDataDir(id), id));
+        const run = store.getRun(id);
+        if (!run) return c.json({ error: 'not found' }, 404);
+        return c.json(await deriveRunContextEvents(store.claims.sourceDataDir(id), id, openQuestionCardAskSeqs(run)));
       },
     )
 

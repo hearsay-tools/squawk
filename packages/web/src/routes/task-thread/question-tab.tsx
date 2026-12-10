@@ -29,7 +29,7 @@ export function TaskQuestionRoute() {
   useKeyboardInsetVar()
   const { id } = useParams<{ id: string }>()
   const { run, history, currentThread } = useTaskThreads(id)
-  const ask = history.isPending ? undefined : pinnedThreadAsk(history, currentThread)
+  const ask = history.isPending ? undefined : pinnedThreadAsk(history, currentThread, run.data)
   return (
     <ReadingPage route="task-question" density="full" fillHeight flushPadding className="overflow-clip">
       {run.data && ask ? (

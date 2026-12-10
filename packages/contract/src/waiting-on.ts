@@ -147,6 +147,9 @@ export function hasOpenCardWait(run: Pick<WaitingOnInput, 'waits'>): boolean {
 /** The card fields `asksQuestion` reads: a full record's `cards` or a summary's `openCards`. */
 type QuestionCardFields = { kind?: unknown; blocking?: unknown; phase?: unknown };
 
+/** The card fields `questionWaits` reads from a full record's `cards`. */
+type ShownQuestionCardFields = QuestionCardFields & { payload?: { askSeq?: unknown } | undefined };
+
 /** Whether a question waits on the user: an open blocking `question` card (`squawk_ask`,
  *  hearsay-tools/squawk#5226), an open human wait the agent opened (a native ask), or one of
  *  Squawk's that carries questions (a worker's fallback question to its parent). Squawk's other
@@ -167,10 +170,14 @@ export function asksQuestion(run: Pick<WaitingOnInput, 'waits'> & {
  * native ask whose questions parse), also when the task routed it to its parent, or Squawk's
  * fallback question a worker routes to its parent. A wait without a shown card asks no question: a
  * monitoring line, a schedule gate, a native ask with no parsable questions, and a `squawk_ask` wait
- * before its turn end shows the card. The cockpit's Question tab, its dot, its route, `Show
- * context` and the answer draft read this; `asksQuestion` and Needs you do not.
+ * before its turn end shows the card. An open blocking `question` card that records its ask
+ * (`askSeq`) is a question too: `squawk_ask` questions live only in their cards
+ * (hearsay-tools/squawk#5226). The cockpit's Question tab, its dot, its route, `Show context` and
+ * the answer draft read this; `asksQuestion` and Needs you do not.
  */
-export function questionWaits(run: Pick<WaitingOnInput, 'waits'>): boolean {
+export function questionWaits(run: Pick<WaitingOnInput, 'waits'> & { cards?: readonly ShownQuestionCardFields[] | undefined }): boolean {
+  if (Array.isArray(run.cards) && run.cards.some((card) => card?.kind === 'question' && card.blocking === true &&
+    (card.phase === 'open' || card.phase === 'submitting') && typeof card.payload?.askSeq === 'number')) return true;
   return Array.isArray(run.waits) && run.waits.some((wait) => wait?.kind === 'human' && wait.phase === 'open' && wait.askSeq !== undefined && (wait.questions?.length ?? 0) > 0);
 }
 

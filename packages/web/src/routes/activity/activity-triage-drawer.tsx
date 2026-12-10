@@ -5,7 +5,7 @@ import { Link as RouterLink } from 'react-router'
 
 import type { ApiRun, RunEvent, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { hasOpenCard, isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
-import { askCardOf, pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
+import { askCardOf, pinnedAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { archiveRun, getRunHistoryContext } from '@/api/client'
@@ -100,7 +100,7 @@ function toUiQuestion(question: ReturnType<typeof askCardOf> extends infer T ? T
 }
 
 function toThreadAsk(run: ApiRun, events: readonly RunEvent[]): ThreadAsk | undefined {
-  const pending = pendingAskOf(events)
+  const pending = pinnedAskOf(run, events)
   if (!pending) return undefined
   const card = askCardOf(pending)
   if (!card) return undefined

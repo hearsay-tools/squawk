@@ -600,14 +600,15 @@ async function pageFromSource(
 
 /**
  * One forward pass retaining the latest Plan snapshot, the latest agent-browser state
- * (hearsay-tools/cezarion#784) and only the selector-equivalent agent episode.
+ * (hearsay-tools/cezarion#784), the asks of the open `question` cards (`questionAskSeqs`) and only
+ * the selector-equivalent agent episode.
  */
-export async function deriveRunContextEvents(dataDir: string, id: string): Promise<RunHistoryContext> {
-  return withHistorySource(dataDir, id, contextFromSource);
+export async function deriveRunContextEvents(dataDir: string, id: string, questionAskSeqs: readonly number[] = []): Promise<RunHistoryContext> {
+  return withHistorySource(dataDir, id, (source) => contextFromSource(source, questionAskSeqs));
 }
 
-async function contextFromSource(source: HistorySource): Promise<RunHistoryContext> {
-  const trackers = createContextTrackers();
+async function contextFromSource(source: HistorySource, questionAskSeqs: readonly number[]): Promise<RunHistoryContext> {
+  const trackers = createContextTrackers(questionAskSeqs);
   let asOfSeq = 0;
   try {
     const input = source.stream();

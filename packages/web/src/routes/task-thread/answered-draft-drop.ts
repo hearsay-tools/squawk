@@ -2,18 +2,20 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
-type ListRow = Pick<RunSummary, 'id' | 'waitingOn'> & { waits?: unknown }
+type ListRow = Pick<RunSummary, 'id' | 'waitingOn' | 'openCards'> & { waits?: unknown }
 
 const isRunList = (key: readonly unknown[]) =>
   key.length === 3 && typeof key[0] === 'string' && key[1] === 'runs' && key[2] === 'list'
 
 /**
  * `questionWaits` read from a run-list row. A summary carries no `waits`, so it reads the
- * summary's projection: `waitingOn` is `human` and `shown` (an open human wait with its
- * `askSeq`). That does not check that the wait carries a question; such a row keeps the draft.
+ * summary's projection: an open blocking `question` card, or `waitingOn` is `human` and `shown`
+ * (an open human wait with its `askSeq`). That does not check that the wait carries a question;
+ * such a row keeps the draft.
  */
 export function rowQuestionWaits(row: ListRow): boolean {
   if (Array.isArray(row.waits)) return questionWaits(row as Parameters<typeof questionWaits>[0])
+  if (row.openCards?.some((card) => card.kind === 'question' && card.blocking)) return true
   return row.waitingOn?.kind === 'human' && row.waitingOn.shown === true
 }
 

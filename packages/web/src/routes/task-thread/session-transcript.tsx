@@ -38,7 +38,7 @@ import { usePreviewPane } from './preview/preview-state'
 import { PreviewServerCard } from './preview/server-card'
 import { useHealth } from '@/api/queries'
 import type { RunHistoryState } from '@/api/run-history'
-import { pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
+import { pinnedAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { conversationDeliveryLabel, type RecipientBackendMap, type TaskTitleMap } from './conversation-presentation'
 import { ConversationNavigation, ConversationViewerParent, type ConversationTarget } from './conversation-navigation'
 
@@ -151,10 +151,11 @@ function stablePresentedEntries(source: readonly ThreadEntry[], next: readonly T
   return next
 }
 
-/** The pending question as the history says it: its `ask.requested` (progressive history) or the
- *  open card of the thread, and whether the current context still loads. */
-export function pendingThreadAsk(history: RunHistoryState | undefined, currentThread: ThreadState) {
-  const pendingAsk = history ? pendingAskOf(history.currentEvents) : undefined
+/** The pending question as the history says it: a native ask's `ask.requested` or the oldest open
+ *  `question` card's (`pinnedAskOf`, progressive history), or the open card of the thread, and
+ *  whether the current context still loads. */
+export function pendingThreadAsk(history: RunHistoryState | undefined, currentThread: ThreadState, run: Pick<ApiRun, 'cards'> | undefined) {
+  const pendingAsk = history ? pinnedAskOf(run, history.currentEvents) : undefined
   const transcriptAsk = history
     ? pendingAsk !== undefined
     : currentThread.turns.some(turn => turn.items.some(item => item.kind === 'ask' && !item.resolved))
@@ -167,8 +168,8 @@ export function pendingThreadAsk(history: RunHistoryState | undefined, currentTh
 
 /** The question pinned under the transcript: the open card the current context names. None while
  *  the context loads. Session's pinned card and the Question view read it. */
-export function pinnedThreadAsk(history: RunHistoryState | undefined, currentThread: ThreadState): ThreadAsk | undefined {
-  const { pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread)
+export function pinnedThreadAsk(history: RunHistoryState | undefined, currentThread: ThreadState, run: Pick<ApiRun, 'cards'> | undefined): ThreadAsk | undefined {
+  const { pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread, run)
   return findPendingThreadAsk(currentThread, historyLoading ? undefined : (pendingAskId ?? null))
 }
 

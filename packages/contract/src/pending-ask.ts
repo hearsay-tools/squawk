@@ -84,8 +84,40 @@ interface QuestionCardAskFields {
  * them here before the transcript's pending ask, which now holds only a native runner's ask.
  */
 export function openQuestionCardAsk(run: { cards?: readonly QuestionCardAskFields[] | undefined }): AskContent | undefined {
-  const card = run.cards?.find((entry) => entry.kind === 'question' && entry.blocking && (entry.phase === 'open' || entry.phase === 'submitting'));
+  const card = openQuestionCards(run)[0];
   return card && { questions: card.payload.questions, ...(card.context === undefined ? {} : { context: card.context }) };
+}
+
+/** The open blocking `question` cards, oldest first. */
+function openQuestionCards<T extends QuestionCardAskFields>(run: { cards?: readonly T[] | undefined }): T[] {
+  return (run.cards ?? []).filter((entry) => entry.kind === 'question' && entry.blocking && (entry.phase === 'open' || entry.phase === 'submitting'));
+}
+
+/** The `askSeq` of a question card: the `seq` of the `ask.requested` event it records. */
+function questionCardSeq(card: QuestionCardAskFields): number | undefined {
+  const seq = card.payload.askSeq;
+  return typeof seq === 'number' && Number.isInteger(seq) && seq > 0 ? seq : undefined;
+}
+
+/** The `askSeq` of every open `question` card. The history context keeps their `ask.requested`
+ *  events, so the cockpit shows a question asked far above the newest page. */
+export function openQuestionCardAskSeqs(run: { cards?: readonly QuestionCardAskFields[] | undefined }): number[] {
+  return openQuestionCards(run).flatMap((card) => questionCardSeq(card) ?? []);
+}
+
+/**
+ * The question the cockpit pins and answers (spec R9 of `.ai/specs/2026-12-10-questions-as-cards.md`):
+ * a native runner's pending ask in `events`, else the ask of the oldest open `question` card,
+ * which the card records by `askSeq` and `askRequestId`.
+ */
+export function pinnedAskOf(run: { cards?: readonly QuestionCardAskFields[] | undefined } | undefined, events: Iterable<RunEvent>): PendingAsk | undefined {
+  const pending = pendingAskOf(events);
+  if (pending || !run) return pending;
+  const card = openQuestionCards(run)[0];
+  const seq = card && questionCardSeq(card);
+  const requestId = card?.payload.askRequestId;
+  if (seq === undefined || typeof requestId !== 'string') return undefined;
+  return { seq, requestId, questions: card!.payload.questions, ...(card!.context === undefined ? {} : { context: card!.context }) };
 }
 
 /** What `cez task status` and the task webhook print: the questions as `question`, the context as `questionContext`. */
