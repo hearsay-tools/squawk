@@ -490,6 +490,8 @@ function migrateLegacyFallback(dataDir: string, runId: string, dir: string): voi
 function moveFallbackScratch(dataDir: string, local: string, from: string, to: string, removals: FallbackRemoval[]): void {
   if (!existsSync(to)) {
     try {
+      // A base from `HSQ_AGENT_TMPDIR` may not exist yet; the OS temp roots always do.
+      mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
       renameSync(from, to);
       return;
     } catch (err) {

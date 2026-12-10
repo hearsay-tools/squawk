@@ -590,6 +590,21 @@ describe('socket-safe temp directory length (#387)', () => {
     }
   });
 
+  it('moves a legacy fallback into an HSQ_AGENT_TMPDIR base that does not exist yet', () => {
+    const data = deepDataDir();
+    const runId = 'legacy-to-base-run';
+    const { longRoot, recorded } = legacyFallback(data, runId);
+    const root = mkdtempSync(join(realpathSync(process.platform === 'win32' ? tmpdir() : '/tmp'), 'cez-nb-'));
+    try {
+      const tmp = agentTmpEnv(data, runId, { HSQ_AGENT_TMPDIR: join(root, 'new', 'base') }).TMPDIR as string;
+      expect(dirname(tmp)).toBe(join(root, 'new', 'base'));
+      expectMigrated(data, runId, recorded, tmp);
+    } finally {
+      rmSync(longRoot, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   // The usual real case: the legacy root and the new one are different
   // filesystems, so `rename` fails with EXDEV and the scratch is copied.
   it('copies a legacy fallback across filesystems when rename reports EXDEV', () => {
