@@ -21,6 +21,7 @@ import {
   useTaskHeaderScope,
   TaskViewTabs,
   areAllGroupsCollapsed,
+  answeredOnce,
   awaitingFirstAnswer,
 } from './task-list-parts'
 import {
@@ -546,7 +547,7 @@ export function GlobalTasksRoute() {
           origin={origin}
           originCounts={originTotals}
           automations={automations}
-          originsKnown={automationsAvailability !== 'unknown'}
+          originsKnown={automationsAvailability !== 'unknown' || answeredOnce(health)}
           onOriginChange={setOrigin}
           columns={unifiedColumns}
           showReferences={showReferences}

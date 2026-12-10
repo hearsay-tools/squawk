@@ -22,7 +22,7 @@ import { ArchiveIcon, CpuIcon, FileDiffIcon, GitBranchIcon, PlusIcon, WorkflowIc
 import * as React from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 import { archiveFinished, markAllRunsSeen, patchRun } from '@/api/client'
-import { useSidebarArchive } from '@/components/sidebar-archive'
+import { useStableArchiveOne } from '@/components/sidebar-archive'
 import { BoundedMetric, FoldedTd, TD_BASE, UsageTds } from './task-resource-cells'
 import {
   queryKeys,
@@ -48,6 +48,7 @@ import {
   TaskViewTabs,
   TasksLoading,
   areAllGroupsCollapsed,
+  answeredOnce,
   awaitingFirstAnswer,
   tasksOverviewDensity,
   tasksOverviewHeader,
@@ -1017,15 +1018,6 @@ function TitleCell({
   )
 }
 
-/** The sidebar row's archive (toast with Undo, one request per run), as one stable callback:
- *  the phone cards are memoised on their props. */
-function useStableArchiveOne(): (run: RunSummary) => Promise<boolean> {
-  const { archiveOne } = useSidebarArchive(projectAddress())
-  const latest = React.useRef(archiveOne)
-  latest.current = archiveOne
-  return React.useCallback((run: RunSummary) => latest.current(run), [])
-}
-
 export function TasksOverviewRoute() {
   const runs = useRuns()
   const runners = useRunners()
@@ -1103,7 +1095,7 @@ export function TasksOverviewRoute() {
         origin={origin}
         onOriginChange={setOrigin}
         automations={automations}
-        originsKnown={automationsAvailability !== 'unknown'}
+        originsKnown={automationsAvailability !== 'unknown' || answeredOnce(health)}
         urlQuery={urlQuery}
         onQueryChange={writeQuery}
         foldScope={`project:${projectId ?? 'default'}`}

@@ -342,6 +342,23 @@ describe('TasksOverviewRoute — wired to the app', () => {
     } finally { observer.disconnect() }
   })
 
+  it('still mounts the origin chips, without Automations, for a health request that fails (hearsay-tools/squawk#5177)', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/health') return json({ error: 'health unreadable' }, 500)
+      if (url === '/api/v1/projects') return json({ projects: [], bootProject: 'boot', projectsDir: '/projects' })
+      return json([])
+    })
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(document.querySelector('[data-slot="origin-filter"]')).not.toBeNull())
+    expect([...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((chip) => (chip as HTMLElement).dataset.origin)).toEqual(['all', 'direct'])
+  })
+
   it.each([
     ['a registry that fails and then never answers its retry', 'failing'],
     ['a registry without this project', 'unnamed'],

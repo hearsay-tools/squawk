@@ -506,6 +506,12 @@ export function awaitingFirstAnswer(query: { isPending: boolean; failureCount: n
   return query.isPending && query.failureCount === 0
 }
 
+/** True once a query has answered, or its first attempt failed: an erroring server still shows
+ *  what waits for it, and a later refetch does not hide it again. */
+export function answeredOnce(query: { isPending: boolean; failureCount: number; isFetched: boolean }): boolean {
+  return !awaitingFirstAnswer(query) || query.isFetched
+}
+
 /**
  * The scope label of a task list header, which PageShell renders as the title's `· scope`
  * suffix, and whether the Tier 1 tabs may mount. The label sits before the tabs, so the tabs
