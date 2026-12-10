@@ -111,7 +111,7 @@ function prWaitChecksDetail(entry: PrWaitEntry, live: ActivityPrProgress | undef
 
 function isPendingFinishWatch(run: RunRecord, entry: PrWaitEntry): boolean {
   if (!run.pendingFinish) return false;
-  return !entry.watchId || run.pendingFinish.watchId === entry.watchId;
+  return entry.watchId !== undefined && run.pendingFinish.watchId === entry.watchId;
 }
 
 /** Project a PR wait's Activity detail: standing watches merge stored `lastObservationSummary`

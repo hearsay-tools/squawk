@@ -5,6 +5,7 @@ import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { PrWaitRefusal, type ForgeCheck, type ForgePrFeedbackObservation, type ForgePrLifecycle, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
 import { clearRecordedBranchPushes, recordBranchPushed } from './head-adoption.ts';
 import { prWaitPortOf, type PrWaitPort } from './pr-wait-port.ts';
+import { CiProgressRegistry } from './progress.ts';
 import { PR_WAIT_ROW } from './pr-wait-kind.ts';
 import {
   buildBaselineCursor,
@@ -450,12 +451,16 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(adoptedUpdates).toEqual([HEAD_2]);
     expect(out.result.outcome).toBe('merged');
 
-    // Foreign branch MUST NOT adopt and fires head_changed!
+    // Foreign branch MUST NOT adopt, fires head_changed, and clears stale head-bound checks!
     const fakeForeign = makeFakePort();
     fakeForeign.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'other/branch', isCrossRepository: false }));
-    const supForeign = track(new CiWatcherSupervisor({ port: fakeForeign.port, isAncestor: async () => true }));
-    const foreignOut = await supForeign.watchStanding(makeStandingWait(['head_changed']), signal(), { worktreeDir: '/tmp/wt', runBranch: 'feat/watch' });
+    const progress = new CiProgressRegistry();
+    const foreignWait = makeStandingWait(['head_changed']);
+    progress.publish(foreignWait.watchId!, [{ name: 'old-head-check', state: 'SUCCESS', bucket: 'pass', link: '' }]);
+    const supForeign = track(new CiWatcherSupervisor({ port: fakeForeign.port, progress, isAncestor: async () => true }));
+    const foreignOut = await supForeign.watchStanding(foreignWait, signal(), { worktreeDir: '/tmp/wt', runBranch: 'feat/watch' });
     expect(foreignOut.result).toMatchObject({ outcome: 'head_changed', observedHeadSha: HEAD_2, watchTrigger: 'head_changed' });
+    expect(progress.read(foreignWait.watchId!)?.checks ?? []).toEqual([]);
 
     // Cross-repo fork PR MUST NOT adopt even if branch name matches!
     recordBranchPushed('org/repo', [42], Date.now());

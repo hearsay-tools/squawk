@@ -1,7 +1,6 @@
 import type { ApiRun, Wait } from '@open-mercato/cezar-api-client'
 
 import { shortSha } from '@/components/data-primitives'
-import { deriveAttention } from '@/lib/attention'
 import { formatPrWatchSummaryFacts, PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
 import { isHttpUrl } from '@/lib/utils'
 import type { TaskReference } from '@/lib/tasks-table'
@@ -120,8 +119,13 @@ export function RunWaitDetails({ run }: { run: ApiRun }) {
 function openPrWaitLabel(run: ApiRun, wait: CiWait, merge: boolean, noun: string): string {
   if (wait.phase === 'resolved') return owedLabel(`${noun} result ready`, run)
   if (wait.watchId) {
-    if (run.pendingFinish) return `Waiting for merge · ${PENDING_FINISH_LABEL}`
-    if (deriveAttention(run).rung === 'waiting-for-feedback') return 'Waiting for feedback'
+    if (run.pendingFinish?.watchId === wait.watchId) return `Waiting for merge · ${PENDING_FINISH_LABEL}`
+    const wakeOn = wait.wakeOn
+    if (wakeOn?.length) {
+      if (wakeOn.includes('checks_settled')) return 'Waiting for CI'
+      if (wakeOn.includes('merge_blocked')) return 'Waiting for merge'
+      if (wakeOn.includes('feedback')) return 'Waiting for feedback'
+    }
   }
   return merge ? 'Waiting for merge' : 'Waiting for CI'
 }

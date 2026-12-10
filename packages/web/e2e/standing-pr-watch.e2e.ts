@@ -118,11 +118,14 @@ let root: string, binDir: string, server: ChildProcess, base: string, project: s
 
 function snap(name: string, selector: string, theme: 'dark' | 'light') {
   browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
-  settleVisual(browser, selector, { theme })
+  settleVisual(browser, selector, { theme, idle: true })
   browser.screenshot(join(artifacts, `${name}.png`))
 }
 
-const assertNoOverflow = () => expect(waitForSettledSample(browser, `document.documentElement.scrollWidth > document.documentElement.clientWidth`)).toBe(false)
+const assertNoOverflow = (label: string, selectors: Record<string, string>) => {
+  browser.recordLayout(label, { main: 'main', ...selectors })
+  expect(waitForSettledSample(browser, `document.documentElement.scrollWidth > document.documentElement.clientWidth`)).toBe(false)
+}
 
 beforeAll(async () => {
   const deadline = Date.now() + 140_000
@@ -235,12 +238,12 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
 
     for (const theme of ['dark', 'light'] as const) {
       snap(`activity-desktop-${theme}`, '[data-slot="activity-outside"]', theme)
-      assertNoOverflow()
+      assertNoOverflow(`activity-desktop-${theme}`, { outside: '[data-slot="activity-outside"]', working: '[data-slot="activity-working"]' })
       expect((browser.evaluate(contrastSampleExpression(`[data-activity-row="${ids.feedbackRun}"] [data-slot="activity-watch-facts"]`)) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
       expect((browser.evaluate(contrastSampleExpression(`[data-activity-row="${ids.runningWatchRun}"] [data-slot="watching-pr-pill"]`)) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
     }
     browser.setViewport(360, 640)
-    for (const theme of ['dark', 'light'] as const) { snap(`activity-mobile-${theme}`, '[data-slot="activity-outside"]', theme); assertNoOverflow() }
+    for (const theme of ['dark', 'light'] as const) { snap(`activity-mobile-${theme}`, '[data-slot="activity-outside"]', theme); assertNoOverflow(`activity-mobile-${theme}`, { outside: '[data-slot="activity-outside"]', working: '[data-slot="activity-working"]' }) }
   })
 
   it('shows Waiting for feedback, Will finish on merge, Watching PR pill, and distinct Needs review / Needs you tones in Tasks and Sidebar', () => {
@@ -267,9 +270,9 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     expect(String(rows.pfSideText)).toContain('Will finish on merge')
     expect(String(rows.rwSideText)).toContain('Watching PR #5194')
 
-    for (const theme of ['dark', 'light'] as const) { snap(`tasks-desktop-${theme}`, `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow() }
+    for (const theme of ['dark', 'light'] as const) { snap(`tasks-desktop-${theme}`, `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow(`tasks-desktop-${theme}`, { row: `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]` }) }
     browser.setViewport(360, 640)
-    for (const theme of ['dark', 'light'] as const) { snap(`tasks-mobile-${theme}`, `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow() }
+    for (const theme of ['dark', 'light'] as const) { snap(`tasks-mobile-${theme}`, `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow(`tasks-mobile-${theme}`, { row: `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]` }) }
   })
 
   it('renders Pending Finish banner, Watching PR pill, AA contrast, and >= 44px mobile Withdraw target in task-thread headers', () => {
@@ -289,14 +292,15 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     expect(banner.facts).toContain('Approved')
     for (const theme of ['dark', 'light'] as const) {
       snap(`thread-pending-finish-desktop-${theme}`, '[data-slot="standing-pr-watch-banner"]', theme)
-      assertNoOverflow()
+      assertNoOverflow(`thread-pending-finish-desktop-${theme}`, { banner: '[data-slot="standing-pr-watch-banner"]', withdraw: '[data-action="withdraw-pr-watch"]' })
       expect((browser.evaluate(contrastSampleExpression('[data-slot="pending-finish-indicator"]')) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
       expect((browser.evaluate(contrastSampleExpression('[data-action="withdraw-pr-watch"]')) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
     }
     browser.setViewport(360, 640)
     for (const theme of ['dark', 'light'] as const) {
       snap(`thread-pending-finish-mobile-${theme}`, '[data-slot="standing-pr-watch-banner"]', theme)
-      assertNoOverflow()
+      assertNoOverflow(`thread-pending-finish-mobile-${theme}`, { banner: '[data-slot="standing-pr-watch-banner"]', withdraw: '[data-action="withdraw-pr-watch"]' })
+      browser.recordLayout(`withdraw-target-mobile-${theme}`, { banner: '[data-slot="standing-pr-watch-banner"]', withdraw: '[data-action="withdraw-pr-watch"]' })
       const btn = waitForSettledSample(browser, `(() => { const r = document.querySelector('[data-action="withdraw-pr-watch"]')?.getBoundingClientRect(); return r ? { w: r.width, h: r.height } : null; })()`) as { w: number; h: number }
       expect(btn.h).toBeGreaterThanOrEqual(44)
       expect(btn.w).toBeGreaterThanOrEqual(44)
@@ -306,10 +310,10 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.runningWatchRun}`)
     expect(waitForSettledSample(browser, `document.querySelector('[data-slot="run-header"] [data-slot="watching-pr-pill"]')?.textContent?.trim() ?? null`)).toBe('Watching PR #5194')
-    for (const theme of ['dark', 'light'] as const) { snap(`thread-running-watch-desktop-${theme}`, '[data-slot="run-header"] [data-slot="watching-pr-pill"]', theme); assertNoOverflow() }
+    for (const theme of ['dark', 'light'] as const) { snap(`thread-running-watch-desktop-${theme}`, '[data-slot="run-header"] [data-slot="watching-pr-pill"]', theme); assertNoOverflow(`thread-running-watch-desktop-${theme}`, { header: '[data-slot="run-header"]', pill: '[data-slot="watching-pr-pill"]' }) }
     browser.setViewport(360, 640)
     expect(waitForSettledSample(browser, `document.querySelector('[data-slot="watching-pr-pill"]')?.textContent?.trim() ?? null`)).toBe('Watching PR #5194')
-    for (const theme of ['dark', 'light'] as const) { snap(`thread-running-watch-mobile-${theme}`, '[data-slot="watching-pr-pill"]', theme); assertNoOverflow() }
+    for (const theme of ['dark', 'light'] as const) { snap(`thread-running-watch-mobile-${theme}`, '[data-slot="watching-pr-pill"]', theme); assertNoOverflow(`thread-running-watch-mobile-${theme}`, { header: '[data-slot="run-header"]', pill: '[data-slot="watching-pr-pill"]' }) }
   })
 
   it('withdraws a Pending Finish standing watch via the cockpit button, updates live without reload, and rejects repeat withdraw with 409', async () => {

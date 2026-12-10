@@ -513,6 +513,8 @@ export class WaitEngine {
         : { ok: false, status: 404, code: 'watch_not_found', error: 'Standing PR watch not found.' };
     }
     const waitIds = matching.map((wait) => wait.id);
+    const pr = matching.find((wait) => WAIT_KINDS.pr.is(wait));
+    const prLabel = pr ? `${pr.repository}#${pr.prNumber}` : run.pendingFinish?.prKey ?? watchId;
     const receipt = this.context.store.commitOutcome(runId, {
       kind: 'cancelled',
       waitIds,
@@ -524,8 +526,6 @@ export class WaitEngine {
     for (const id of waitIds) this.disarmWait(id, 'cancelled');
     // Release the 16-watch cockpit slot and clear live progress even if the wait was recovered or resolved.
     this.host.ciSupervisor().releaseStandingWatch?.(watchId);
-    const pr = matching.find((wait) => WAIT_KINDS.pr.is(wait));
-    const prLabel = pr ? `${pr.repository}#${pr.prNumber}` : run.pendingFinish?.prKey ?? watchId;
     this.recordWithdrawWatchEvent(runId, prLabel, clearedPendingFinish);
     return { ok: true, watchId, clearedPendingFinish };
   }

@@ -30,11 +30,12 @@ export function activeStandingPrWatch(
 
 /** PR number of an active Standing PR Watch while a task is `running`, for quiet `Watching PR #N` pills. */
 export function runningWatchingPrNumber(
-  run: Pick<RunSummary, 'status' | 'waitingOn'> & Partial<Pick<ApiRun, 'waits'>>,
+  run: Pick<RunSummary, 'status' | 'waitingOn' | 'watchingPrNumber'> & Partial<Pick<ApiRun, 'waits'>>,
 ): number | undefined {
   if (run.status !== 'running') return undefined
   const active = activeStandingPrWatch({ status: run.status, waits: run.waits })
   if (active) return active.prNumber
+  if (run.watchingPrNumber !== undefined) return run.watchingPrNumber
   const waitingOn = resolveWaitingOn(run)
   if (waitingOn?.kind === 'pr' && waitingOn.wakeOn && waitingOn.wakeOn.length > 0) {
     return waitingOn.prNumber
@@ -62,9 +63,12 @@ export interface PrWatchSnapshotFactsInput {
 
 function formatChecksFact(counts: ActivityPrProgress['counts'] | undefined): string | undefined {
   if (!counts) return undefined
-  const active = counts.pass + counts.fail + counts.pending
+  const active = counts.pass + counts.fail + counts.pending + counts.cancel
   if (active === 0) return undefined
-  if (counts.fail > 0) return `${counts.pass}/${active} checks (${counts.fail} failing)`
+  const issues: string[] = []
+  if (counts.fail > 0) issues.push(`${counts.fail} failing`)
+  if (counts.cancel > 0) issues.push(`${counts.cancel} cancelled`)
+  if (issues.length > 0) return `${counts.pass}/${active} checks (${issues.join(', ')})`
   if (counts.pending > 0) return `${counts.pass}/${active} checks`
   return `${counts.pass}/${active} checks passed`
 }

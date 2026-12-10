@@ -64,7 +64,7 @@ describe('POST /api/v1/runs/:id/watches/:watchId/withdraw (S4)', () => {
   afterEach(async () => {
     await manager.dispose();
     supervisor.close();
-    store.persistence.flush();
+    store.close();
     rmSync(repoRoot, { recursive: true, force: true });
   });
 
@@ -153,5 +153,16 @@ describe('POST /api/v1/runs/:id/watches/:watchId/withdraw (S4)', () => {
     expect(await refused.json()).toMatchObject({ code: 'run_owned_by_other_process' });
     // Watch stays intact when claim is refused.
     expect(store.getRun(run.id)?.waits?.some((entry) => entry.id === wait.id && entry.phase === WAIT_PHASE.open)).toBe(true);
+  });
+
+  it('uses pendingFinish.prKey in the lifecycle audit event when only pendingFinish remained', async () => {
+    const watchId = randomUUID();
+    const run = store.createRun({ title: 'Held finish', workflow: 'quick-task', task: 'Held finish', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.waiting);
+    store.updateRun(run.id, { pendingFinish: { watchId, prKey: 'acme/repo#77', acceptedAt: new Date().toISOString(), stepId: 'task' } });
+    const res = await apiRequest(app, `/api/v1/runs/${run.id}/watches/${watchId}/withdraw`, { method: 'POST' });
+    expect(res.status).toBe(200);
+    const events = store.eventLog.readEvents(run.id);
+    expect(events.some((event) => event.type === 'lifecycle' && String(event.message).includes('acme/repo#77') && !String(event.message).includes(watchId))).toBe(true);
   });
 });

@@ -258,7 +258,9 @@ function WaiterLink({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
 
 /** Quiet pill on an active (`running`) task that still has a Standing PR Watch armed. */
 function runningStandingWatchPr(task: ActivityRun): number | undefined {
-  if (task.status !== 'running' || task.wait?.kind !== 'pr') return undefined
+  if (task.status !== 'running') return undefined
+  if (task.watchingPrNumber !== undefined) return task.watchingPrNumber
+  if (task.wait?.kind !== 'pr') return undefined
   const { watchId, wakeOn, number } = task.wait.detail
   return watchId || (wakeOn && wakeOn.length > 0) ? number : undefined
 }

@@ -15,7 +15,7 @@ import { continuationMessageSchema, queuedMessageSchema } from './queued-message
 import { workflowDefSchema, workflowStepDefSchema } from './workflows.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 import { taskWaitExtraSchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
-import { computeWaitingOn, hasResolvedWait, withRootLedger } from './waiting-on.ts';
+import { computeWaitingOn, hasResolvedWait, runningStandingPrWatchNumber, withRootLedger } from './waiting-on.ts';
 import { handoffRecordsSchema } from './handoff.ts';
 import {
   cardPullRequestIdentitySchema,
@@ -634,6 +634,8 @@ export const runSummarySchema = z.object({
   hasPendingCardDelivery: z.literal(true).optional(),
   /** Present while the run is parked in Pending Finish awaiting its watched PR to merge. */
   pendingFinish: z.literal(true).optional(),
+  /** Present while a `running` run also has an open Standing PR Watch armed (independent of `waitingOn`). */
+  watchingPrNumber: z.number().int().positive().optional(),
 });
 export type RunSummary = z.infer<typeof runSummarySchema>;
 
@@ -731,6 +733,8 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
   if (statePreview) summary.statePreview = statePreview;
   if (hasResolvedWait(run)) summary.waitWakePending = true;
   if (run.pendingFinish) summary.pendingFinish = true;
+  const watchingPrNumber = runningStandingPrWatchNumber(run);
+  if (watchingPrNumber !== undefined) summary.watchingPrNumber = watchingPrNumber;
   if (run.cards?.length) {
     const openCards = run.cards.filter((card) => isOpenCardPhase(card.phase)).map(toSupervisorCardSummary);
     if (openCards.length > 0) summary.openCards = openCards;

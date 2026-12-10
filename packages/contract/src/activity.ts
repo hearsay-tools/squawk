@@ -168,6 +168,8 @@ const activityRunShape = {
   openCards: z.array(supervisorCardSummarySchema).optional(),
   /** Present while the task is parked in Pending Finish awaiting PR merge. */
   pendingFinish: z.literal(true).optional(),
+  /** Present while a `running` task also has an open Standing PR Watch armed (independent of `wait`). */
+  watchingPrNumber: z.number().int().positive().optional(),
 };
 
 /** A worker row under its root's card, settled workers included. */

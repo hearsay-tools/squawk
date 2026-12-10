@@ -248,15 +248,23 @@ export class CiWatcherSupervisor {
       runBranch: hostContext.runBranch,
       ...(hostContext.onPersistProgress ? { onPersistProgress: hostContext.onPersistProgress } : {}),
     });
-    const cleanup = (releaseSlotNow: boolean) => {
+    const cleanup = (releaseSlotNow: boolean, outcome?: StandingWatchOutcome) => {
       if (this.standingCurrent.get(wait.id)?.promise !== task) return;
       this.standingCurrent.delete(wait.id);
-      // Standing watch progress is keyed by `watchId` so it survives chain wakes and clears only
-      // when the watch chain terminates, cancels, or is released.
-      if (releaseSlotNow) this.releaseStandingWatch(watchId, wait.id);
+      // Standing watch progress is keyed by `watchId` so it survives same-head chain wakes and
+      // clears when the watch chain terminates, cancels, is released, or advances to a new head.
+      if (releaseSlotNow) {
+        this.releaseStandingWatch(watchId, wait.id);
+        return;
+      }
+      if (outcome && outcome.nextState.headSha !== wait.headSha) {
+        const nextSummary = outcome.nextState.lastObservationSummary;
+        if (nextSummary) this.progress.publishSummary(watchId, nextSummary, { clearChecks: true });
+        else this.progress.remove(watchId);
+      }
     };
     void task.then(
-      outcome => cleanup(outcome.nextState.terminal || callerSignal.aborted || this.lifetime.signal.aborted),
+      outcome => cleanup(outcome.nextState.terminal || callerSignal.aborted || this.lifetime.signal.aborted, outcome),
       () => cleanup(true),
     );
     this.standingCurrent.set(wait.id, { signal: callerSignal, promise: task });

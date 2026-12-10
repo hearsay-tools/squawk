@@ -126,8 +126,13 @@ describe('StandingPrWatchBanner', () => {
     expect(screen.getByText('Will finish on merge')).not.toBeNull()
     expect(screen.getByText('PR #5191')).not.toBeNull()
     expect(screen.getByText(/In merge queue · 4\/4 checks passed · Approved · 1 answered/)).not.toBeNull()
+    const live = screen.getByRole('status')
+    expect(live.getAttribute('aria-live')).toBe('polite')
+    expect(live.getAttribute('aria-atomic')).toBe('true')
+    const withdrawBtn = screen.getByRole('button', { name: /Withdraw watch on PR #5191/i })
+    expect(live.contains(withdrawBtn)).toBe(false)
 
-    fireEvent.click(screen.getByRole('button', { name: /Withdraw watch on PR #5191/i }))
+    fireEvent.click(withdrawBtn)
 
     await waitFor(() => {
       expect(withdrawSpy).toHaveBeenCalledWith('run-5191', WATCH_ID, { projectId: undefined, hostId: undefined })

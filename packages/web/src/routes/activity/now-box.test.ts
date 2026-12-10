@@ -240,4 +240,12 @@ describe('rootNow: Standing PR Watch snapshots', () => {
       watchFacts: ['Review required', '1 unresolved'],
     })
   })
+
+  it('surfaces cancelled checks instead of claiming all checks passed', () => {
+    const box = rootNow(waiting('waiting-for-feedback', {
+      kind: ACTIVITY_WAIT_KIND.pr, since: iso(-30_000), deadline: iso(3_600_000),
+      detail: { number: 5191, target: 'merge', watchId: '00000000-0000-4000-8000-000000005194', wakeOn: ['feedback'], counts: { pass: 1, fail: 0, pending: 0, skipping: 0, cancel: 1 } },
+    }), ctx)
+    expect(box.watchFacts).toEqual(['1/2 checks (1 cancelled)'])
+  })
 })

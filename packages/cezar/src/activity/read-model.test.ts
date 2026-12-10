@@ -367,53 +367,28 @@ describe('Standing PR Watch Activity projection (S4)', () => {
   it('projects lastObservationSummary and pendingFinish when CiProgressRegistry is empty (post-restart / zero extra API calls)', () => {
     const watchId = randomUUID();
     const wait = makePrWait({
-      until: 'merge',
-      prNumber: 42,
-      watchId,
-      wakeOn: ['merge_blocked', 'feedback'],
-      lastObservedAt: iso(-5_000),
+      until: 'merge', prNumber: 42, watchId, wakeOn: ['merge_blocked', 'feedback'], lastObservedAt: iso(-5_000),
       lastObservationSummary: {
-        state: 'OPEN',
-        isDraft: false,
-        headSha: 'a'.repeat(40),
-        baseRefName: 'main',
-        mergeStateStatus: 'CLEAN',
-        reviewDecision: 'APPROVED',
-        unresolvedThreads: 1,
-        outdatedThreads: 0,
-        answeredThreads: 2,
-        isInMergeQueue: true,
-        autoMergeEnabled: true,
-        checks: { total: 4, passed: 3, failed: 0, pending: 1, skipped: 0, cancelled: 0 },
-        observedAt: iso(-5_000),
+        state: 'OPEN', isDraft: false, headSha: 'a'.repeat(40), baseRefName: 'main', mergeStateStatus: 'CLEAN',
+        reviewDecision: 'APPROVED', unresolvedThreads: 1, outdatedThreads: 0, answeredThreads: 2,
+        isInMergeQueue: true, autoMergeEnabled: true,
+        checks: { total: 4, passed: 3, failed: 0, pending: 1, skipped: 0, cancelled: 0 }, observedAt: iso(-5_000),
       },
     });
     const root = makeRoot({
-      status: RUN_STATUS.waiting,
-      waits: [wait],
+      status: RUN_STATUS.waiting, waits: [wait],
       pendingFinish: { watchId, prKey: 'acme/repo#42', acceptedAt: iso(-10_000), stepId: 'task' },
     });
     const projected = card([root], root.id);
     expect(projected.rung).toBe('waiting-for-merge');
     expect(projected.pendingFinish).toBe(true);
     expect(projected.wait).toEqual({
-      kind: WAIT_KIND.pr,
-      since: wait.registeredAt,
-      deadline: wait.deadline,
+      kind: WAIT_KIND.pr, since: wait.registeredAt, deadline: wait.deadline,
       detail: {
-        number: 42,
-        target: 'merge',
-        watchId,
-        wakeOn: ['merge_blocked', 'feedback'],
+        number: 42, target: 'merge', watchId, wakeOn: ['merge_blocked', 'feedback'],
         counts: { pass: 3, fail: 0, pending: 1, skipping: 0, cancel: 0 },
-        reviewDecision: 'APPROVED',
-        unresolvedThreads: 1,
-        outdatedThreads: 0,
-        answeredThreads: 2,
-        isInMergeQueue: true,
-        autoMergeEnabled: true,
-        mergeStateStatus: 'CLEAN',
-        pendingFinish: true,
+        reviewDecision: 'APPROVED', unresolvedThreads: 1, outdatedThreads: 0, answeredThreads: 2,
+        isInMergeQueue: true, autoMergeEnabled: true, mergeStateStatus: 'CLEAN', pendingFinish: true,
       },
     });
   });
@@ -466,5 +441,22 @@ describe('Standing PR Watch Activity projection (S4)', () => {
       answeredThreads: 3,
       autoMergeEnabled: true,
     });
+    expect('watchingPrNumber' in projected).toBe(false);
+  });
+
+  it('requires matching watchId for PR wait pendingFinish and projects running watchingPrNumber independently of wait', () => {
+    const watchId = randomUUID();
+    const oneShot = makePrWait({ prNumber: 51, until: 'checks' });
+    const parked = makeRoot({ status: RUN_STATUS.waiting, waits: [oneShot], pendingFinish: { watchId, prKey: 'acme/repo#52', acceptedAt: iso(-1_000), stepId: 'task' } });
+    const parkedView = card([parked], parked.id);
+    expect(parkedView.pendingFinish).toBe(true);
+    expect(parkedView.wait?.kind === WAIT_KIND.pr && parkedView.wait.detail.pendingFinish).toBeUndefined();
+
+    const runningRoot = makeRoot({ status: RUN_STATUS.running });
+    const workerRun = makeWorker(runningRoot);
+    runningRoot.waits = [makeWorkerWait({ ids: [workerRun.id] }), makePrWait({ prNumber: 99, watchId, wakeOn: ['feedback'] })];
+    const runningView = card([runningRoot, workerRun], runningRoot.id);
+    expect(runningView.wait?.kind).toBe('workers');
+    expect(runningView.watchingPrNumber).toBe(99);
   });
 });

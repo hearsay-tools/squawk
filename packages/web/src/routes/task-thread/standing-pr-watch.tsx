@@ -153,7 +153,12 @@ export function StandingPrWatchBanner({ run, mobileRunningPill = false }: { run:
       aria-label={pendingFinish ? PENDING_FINISH_LABEL : 'Standing PR watch'}
       className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-card-edge bg-card px-3 py-2.5 shadow-card"
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="flex min-w-0 flex-1 flex-col gap-1"
+      >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} />
           <span
