@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { hasOpenCard, openCardCountOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
-import type { CardViewHost } from '@/components/card-views'
+import { hasCardCoveringHostAsk, type CardViewHost } from '@/components/card-views'
 import { Composer } from '@/components/composer/composer'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
@@ -167,6 +167,16 @@ function buildThreadCardHost(
   }
 }
 
+function shouldJoinReplyToCard(
+  unifiedReplyActive: boolean,
+  run: Pick<ApiRun, 'cards'>,
+  pinnedAsk: ThreadAsk | undefined,
+): boolean {
+  if (!unifiedReplyActive) return false
+  const openCount = openCardCountOf(run)
+  return openCount === 0 || (openCount === 1 && hasCardCoveringHostAsk(run.cards, pinnedAsk))
+}
+
 function resolveDecisionZoneView({
   pinnedAskId,
   run,
@@ -248,7 +258,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   })
 
   const hasOpenCards = hasOpenCard(run)
-  const joinReplyToCard = unifiedReplyActive && openCardCountOf(run) <= 1
+  const joinReplyToCard = shouldJoinReplyToCard(unifiedReplyActive, run, pinnedAsk)
 
   return (
     <div

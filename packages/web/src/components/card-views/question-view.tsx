@@ -149,6 +149,7 @@ function renderAskSurface({
       run={run}
       projectId={projectId}
       surface="decision-zone"
+      replyMode={host?.replyDelivery !== undefined}
       hideReplyBody
       delivery={delivery}
       optionsDelivery={optionsDelivery}
@@ -189,7 +190,7 @@ function QuestionCardView({
         mode: 'live',
         isPending: busy,
         error,
-        send: async () => undefined,
+        send: async () => 'Reply delivery is not available here.',
       }
 
   const optionsDelivery = (answers: AskOptionsAnswers) =>

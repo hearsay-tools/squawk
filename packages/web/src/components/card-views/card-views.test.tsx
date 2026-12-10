@@ -248,6 +248,19 @@ describe('SupervisorCardStack card views and question view', () => {
     expect(onAllResolved).not.toHaveBeenCalled()
   })
 
+  it('shows card-route refusal error inside AskCard and keeps chosen selections', async () => {
+    const qId = '00000000-0000-4000-8000-000000000299'
+    const qCard = makeCard(qId, { kind: 'question', blocking: true, title: 'Target · Suites', payload: { askRequestId: steppedAsk.id, askSeq: steppedAsk.askSeq, questions: steppedAsk.questions } })
+    fetchMock.mockResolvedValue(jsonResponse({ error: 'Card is already submitted' }, 409))
+    renderWithApp(<SupervisorCardStack run={makeRun({ cards: [qCard], cardUis: { [qId]: steppedQuestionUi } })} projectId="acme" surface="thread" host={{ ask: steppedAsk, replyDelivery: makeDelivery() }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
+    expect(await screen.findByText(/Card is already submitted/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Unit' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('shows the "& continue" submit label on a settled task and submits even when replyDelivery has no session', async () => {
     const qId = '00000000-0000-4000-8000-000000000204'
     const qCard = makeCard(qId, {

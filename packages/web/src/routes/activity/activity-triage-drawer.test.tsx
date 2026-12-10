@@ -410,7 +410,7 @@ describe('ActivityTriageDrawer inline resolution', () => {
     expect(within(drawer).getByText('Which approach should I take?')).toBeTruthy()
   })
 
-  it('loads the ask for a run with a question card, draws AskCard in the drawer without Write a reply, and submits via the card route', async () => {
+  it.each(['answer', 'card'] as const)('loads the ask for a %s record with a question card, draws AskCard without Write a reply, and submits via the card route', async (recordKind) => {
     const qId = '00000000-0000-4000-8000-000000000088'
     const openPhase = 'open' as const
     const questions = [{ id: 'db', header: 'Storage', question: 'Which storage backend?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }]
@@ -456,10 +456,11 @@ describe('ActivityTriageDrawer inline resolution', () => {
     })
     renderView([run({
       runId: CARD_RUN_ID, title: 'Pick an approach', status: RUN_STATUS.waiting, rung: 'needs-you',
-      wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } },
+      ...(recordKind === 'answer' ? { wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } } } : {}),
       openCards: [{ id: qId, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Storage' }],
     })])
-    fireEvent.click(screen.getAllByRole('button', { name: 'Answer' })[1]!)
+    const triggers = screen.getAllByRole('button', { name: recordKind === 'answer' ? 'Answer' : 'Resolve' })
+    fireEvent.click(triggers[triggers.length - 1]!)
     const drawer = await screen.findByRole('dialog')
     expect(await within(drawer).findByText('Which storage backend?')).toBeTruthy()
     expect(drawer.querySelectorAll('[data-slot="supervisor-card"][data-card-kind="question"]')).toHaveLength(1)

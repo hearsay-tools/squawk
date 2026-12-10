@@ -196,7 +196,7 @@ function useTriageAskContext(record: DecisionRecord, run: ApiRun, enabled: boole
     refetchOnMount: 'always',
   })
   const ask = enabled && query.data ? toThreadAsk(run, query.data.contextEvents as RunEvent[]) : undefined
-  return { isPending: enabled && query.isPending, ask }
+  return { isPending: enabled && query.isPending && query.fetchStatus !== 'paused', ask }
 }
 
 function AskDrawerBody({
