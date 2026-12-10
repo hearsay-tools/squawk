@@ -552,8 +552,10 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const { store, manager } = project;
       const run = store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
-      const cardAnswer = questionCardMessageAnswer(manager, run, { text: body.text ?? '', images: body.images ?? [], askSeq: body.askSeq });
-      if (cardAnswer) return cardAnswer.status === 200 ? c.json({ continued: true }) : c.json(cardAnswer.body, 409);
+      // Continue text with one open question card submits that card (spec R4).
+      const submitted = questionCardMessageAnswer(manager, run, { text: body.text ?? '', images: body.images ?? [], askSeq: body.askSeq });
+      if (submitted?.status === 409) return c.json(submitted.body, 409);
+      if (submitted) return c.json({ continued: true });
       const gate = await checkOperatorContinueGates(project, run, body, home, providerActionError);
       if ('status' in gate) return c.json(gate.body, gate.status);
       const result = manager.continueRun(id, {

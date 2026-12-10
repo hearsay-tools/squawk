@@ -21,7 +21,7 @@ import {
   openCardBarrierWait,
 } from './card-barrier.ts';
 import { askCardKey, buildQuestionCard, closeQuestionCard, isAgentQuestionCard, openQuestionCards } from './question-cards.ts';
-import { familyOf } from './run-guards.ts';
+import { claimRunFamily } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
 
@@ -62,9 +62,7 @@ export class QuestionCards {
   constructor(private readonly context: RunModuleContext, private readonly host: QuestionCardsHost) {}
 
   private claimFamily(run: RunRecord): boolean {
-    const family = familyOf(run);
-    if (this.context.store.claims.writeRefusal(run.id)) return false;
-    return this.context.store.claims.claimFamilies([family]).has(family);
+    return claimRunFamily(this.context.store, run);
   }
 
   private retireNotice(runId: string, card: SupervisorCard): void {
@@ -170,7 +168,7 @@ export class QuestionCards {
     this.closeCards(runId, closesOnFinish, 'operator', 'finish');
   }
 
-  /** A step's authored deadline bounds its questions too (#427 Q8): open question cards close unanswered. */
+  /** A step's authored deadline bounds its questions too (hearsay-tools/cezarion#427 Q8): open question cards close unanswered. */
   closeQuestionsOnStepTimeout(runId: string): void {
     this.closeCards(runId, isAgentQuestionCard, 'auto-clear', 'step-timeout');
   }

@@ -41,7 +41,7 @@ import { supervisedRunsOf } from '../../runs/supervised.ts';
 import { familyRecordIdOf, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { ContinueRunOptions, ContinuationResult } from '../continuation-admission.ts';
-import { familyOf } from './run-guards.ts';
+import { claimRunFamily, familyOf } from './run-guards.ts';
 import type { RunMemory } from './run-memory.ts';
 import { toolSessionRefusal } from './squawk-tools.ts';
 import type { RunModuleContext } from './types.ts';
@@ -107,9 +107,7 @@ export class CardController {
   ) {}
 
   private claimFamily(run: RunRecord): boolean {
-    const family = familyOf(run);
-    if (this.context.store.claims.writeRefusal(run.id)) return false;
-    return this.context.store.claims.claimFamilies([family]).has(family);
+    return claimRunFamily(this.context.store, run);
   }
 
   private addActiveSubmit(runId: string, cardId: string): void {
