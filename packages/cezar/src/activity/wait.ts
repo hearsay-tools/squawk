@@ -1,7 +1,8 @@
-import type { ActivityPrProgress, ActivityWait, ConversationMessage, RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
+import type { ActivityPrProgress, ActivityWait, ConversationMessage, PrWaitEntry, RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
 import { ACTIVITY_TEXT_MAX } from '@open-mercato/cezar-contract/activity';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 import { asksQuestion, computeWaitingOn, workerWaitTargets } from '@open-mercato/cezar-contract/waiting-on';
+import { watchCountsFromSummary, watchSnapshotFields } from '../ci-wait/progress.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { clampText } from '../core/clamp-text.ts';
 
@@ -51,18 +52,7 @@ export function activityWait(run: RunRecord, findMessage: (id: string) => Conver
     }
     case 'pr': {
       const entry = openOf(run, 'pr').find((wait) => wait.id === waitingOn.waitId)!;
-      const progress = ci.read(entry.id);
-      return {
-        kind: 'pr',
-        since: entry.registeredAt,
-        deadline: waitingOn.deadline,
-        detail: {
-          number: waitingOn.prNumber,
-          target: waitingOn.until,
-          ...(waitingOn.wakeOn?.length ? { wakeOn: [...waitingOn.wakeOn] } : {}),
-          ...progress,
-        },
-      };
+      return prWaitActivity(run, entry, waitingOn, ci);
     }
     case 'process': {
       const entry = openOf(run, 'process').find((wait) => wait.id === waitingOn.waitId)!;
@@ -80,6 +70,73 @@ export function activityWait(run: RunRecord, findMessage: (id: string) => Conver
         detail: { wakeAt: waitingOn.at, ...(waitingOn.note === undefined ? {} : { note: waitingOn.note }) } };
     }
   }
+}
+
+const WATCH_SNAPSHOT_KEYS = [
+  'reviewDecision',
+  'unresolvedThreads',
+  'outdatedThreads',
+  'answeredThreads',
+  'isInMergeQueue',
+  'autoMergeEnabled',
+  'mergeStateStatus',
+] as const;
+
+function mergedWatchSnapshot(
+  live: ActivityPrProgress | undefined,
+  summary: PrWaitEntry['lastObservationSummary'],
+): Partial<Pick<ActivityPrProgress, (typeof WATCH_SNAPSHOT_KEYS)[number]>> {
+  const fallback = summary ? watchSnapshotFields(summary) : undefined;
+  const out: Record<string, unknown> = {};
+  for (const key of WATCH_SNAPSHOT_KEYS) {
+    const value = live?.[key] ?? fallback?.[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+function liveProgressForPrWait(entry: PrWaitEntry, ci: CiProgressSource): ActivityPrProgress | undefined {
+  return entry.watchId ? (ci.read(entry.watchId) ?? ci.read(entry.id)) : ci.read(entry.id);
+}
+
+function prWaitChecksDetail(entry: PrWaitEntry, live: ActivityPrProgress | undefined): Partial<Pick<ActivityPrProgress, 'checks' | 'counts' | 'truncated'>> {
+  const counts = live?.counts ?? (entry.lastObservationSummary?.checks ? watchCountsFromSummary(entry.lastObservationSummary.checks) : undefined);
+  const checks = live && (!entry.watchId || live.checks.length > 0) ? live.checks : undefined;
+  return {
+    ...(checks !== undefined ? { checks } : {}),
+    ...(counts !== undefined ? { counts } : {}),
+    ...(live?.truncated ? { truncated: true as const } : {}),
+  };
+}
+
+function isPendingFinishWatch(run: RunRecord, entry: PrWaitEntry): boolean {
+  if (!run.pendingFinish) return false;
+  return !entry.watchId || run.pendingFinish.watchId === entry.watchId;
+}
+
+/** Project a PR wait's Activity detail: standing watches merge stored `lastObservationSummary`
+ *  with live `watchId`-keyed `CiProgressRegistry` progress (zero extra GitHub API calls). */
+function prWaitActivity(
+  run: RunRecord,
+  entry: PrWaitEntry,
+  waitingOn: Extract<ReturnType<typeof computeWaitingOn>, { kind: 'pr' }>,
+  ci: CiProgressSource,
+): Extract<ActivityWait, { kind: 'pr' }> {
+  const live = liveProgressForPrWait(entry, ci);
+  return {
+    kind: 'pr',
+    since: entry.registeredAt,
+    deadline: waitingOn.deadline,
+    detail: {
+      number: waitingOn.prNumber,
+      target: waitingOn.until,
+      ...(entry.watchId ? { watchId: entry.watchId } : {}),
+      ...(waitingOn.wakeOn?.length ? { wakeOn: [...waitingOn.wakeOn] } : {}),
+      ...prWaitChecksDetail(entry, live),
+      ...mergedWatchSnapshot(live, entry.lastObservationSummary),
+      ...(isPendingFinishWatch(run, entry) ? { pendingFinish: true as const } : {}),
+    },
+  };
 }
 
 /** A question, or one of Squawk's own waits for the user: a plain turn end, a spent wake budget or

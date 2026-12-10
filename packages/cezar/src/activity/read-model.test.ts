@@ -362,3 +362,109 @@ it('projects the selected plugin wait with an optional deadline into Activity', 
       detail: { pluginKind: wait.pluginKind, summary: wait.summary } });
   }
 });
+
+describe('Standing PR Watch Activity projection (S4)', () => {
+  it('projects lastObservationSummary and pendingFinish when CiProgressRegistry is empty (post-restart / zero extra API calls)', () => {
+    const watchId = randomUUID();
+    const wait = makePrWait({
+      until: 'merge',
+      prNumber: 42,
+      watchId,
+      wakeOn: ['merge_blocked', 'feedback'],
+      lastObservedAt: iso(-5_000),
+      lastObservationSummary: {
+        state: 'OPEN',
+        isDraft: false,
+        headSha: 'a'.repeat(40),
+        baseRefName: 'main',
+        mergeStateStatus: 'CLEAN',
+        reviewDecision: 'APPROVED',
+        unresolvedThreads: 1,
+        outdatedThreads: 0,
+        answeredThreads: 2,
+        isInMergeQueue: true,
+        autoMergeEnabled: true,
+        checks: { total: 4, passed: 3, failed: 0, pending: 1, skipped: 0, cancelled: 0 },
+        observedAt: iso(-5_000),
+      },
+    });
+    const root = makeRoot({
+      status: RUN_STATUS.waiting,
+      waits: [wait],
+      pendingFinish: { watchId, prKey: 'acme/repo#42', acceptedAt: iso(-10_000), stepId: 'task' },
+    });
+    const projected = card([root], root.id);
+    expect(projected.rung).toBe('waiting-for-merge');
+    expect(projected.pendingFinish).toBe(true);
+    expect(projected.wait).toEqual({
+      kind: WAIT_KIND.pr,
+      since: wait.registeredAt,
+      deadline: wait.deadline,
+      detail: {
+        number: 42,
+        target: 'merge',
+        watchId,
+        wakeOn: ['merge_blocked', 'feedback'],
+        counts: { pass: 3, fail: 0, pending: 1, skipping: 0, cancel: 0 },
+        reviewDecision: 'APPROVED',
+        unresolvedThreads: 1,
+        outdatedThreads: 0,
+        answeredThreads: 2,
+        isInMergeQueue: true,
+        autoMergeEnabled: true,
+        mergeStateStatus: 'CLEAN',
+        pendingFinish: true,
+      },
+    });
+  });
+
+  it('overlays live watchId-keyed CiProgressRegistry updates onto standing watches across chain links', () => {
+    const watchId = randomUUID();
+    const wait = makePrWait({
+      until: 'merge',
+      prNumber: 77,
+      watchId,
+      wakeOn: ['feedback'],
+      lastObservationSummary: {
+        state: 'OPEN',
+        isDraft: false,
+        headSha: 'b'.repeat(40),
+        baseRefName: 'main',
+        reviewDecision: 'REVIEW_REQUIRED',
+        unresolvedThreads: 3,
+        outdatedThreads: 0,
+        answeredThreads: 0,
+        isInMergeQueue: false,
+        autoMergeEnabled: false,
+        observedAt: iso(-30_000),
+      },
+    });
+    const root = makeRoot({ status: RUN_STATUS.waiting, waits: [wait] });
+    const projected = card([root], root.id, {
+      deps: {
+        ci: {
+          read: (key) => (key === watchId ? {
+            checks: [{ name: 'test', bucket: 'pass' }],
+            counts: { pass: 1, fail: 0, pending: 0, skipping: 0, cancel: 0 },
+            reviewDecision: 'APPROVED',
+            unresolvedThreads: 0,
+            outdatedThreads: 0,
+            answeredThreads: 3,
+            isInMergeQueue: false,
+            autoMergeEnabled: true,
+          } : undefined),
+        },
+      },
+    });
+    expect(projected.rung).toBe('waiting-for-feedback');
+    expect(projected.wait?.kind === WAIT_KIND.pr && projected.wait.detail).toMatchObject({
+      watchId,
+      checks: [{ name: 'test', bucket: 'pass' }],
+      counts: { pass: 1, fail: 0, pending: 0, skipping: 0, cancel: 0 },
+      reviewDecision: 'APPROVED',
+      unresolvedThreads: 0,
+      answeredThreads: 3,
+      autoMergeEnabled: true,
+    });
+  });
+});

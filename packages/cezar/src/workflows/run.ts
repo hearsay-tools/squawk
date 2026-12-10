@@ -646,6 +646,7 @@ export class RunManager {
     expectedRelation?: 'supervised' | 'peer',
   ): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerTaskWait(runId, request, via, expectedRelation); }
   cancelPeerWait(runId: string, waitId: string): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.cancelPeerWait(runId, waitId); }
+  withdrawPrWatch(runId: string, watchId: string) { return this.#modules.waitEngine.withdrawPrWatch(runId, watchId); }
 
   #hasUnansweredHumanAsk(runId: string): boolean {
     return pendingAskFacts.hasUnansweredHumanAsk(runId, this.#active, id => this.#pendingHumanAskSeq(id));

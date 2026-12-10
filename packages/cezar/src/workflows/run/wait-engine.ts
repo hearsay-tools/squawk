@@ -6,6 +6,7 @@ import type { ActiveRun } from '../active-run.ts';
 import type { RunModuleContext } from './types.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { recordedDirectory } from '../../runs/shared-hosts.ts';
+import { familyOf } from './run-guards.ts';
 import { assertWaitCapacity, WaitCapacityError } from '../../runs/wait-capacity.ts';
 import { waitErrorMessage } from '../../ci-wait/errors.ts';
 import { ProcessWaitSupervisor } from '../../process-wait/supervisor.ts';
@@ -70,6 +71,10 @@ type CommitFailure = 'persistence' | { log: string } | { capacity: () => Error }
 export type OpenResult<W extends Wait> = { status: 'opened'; wait: W } | { status: 'refused'; wait?: undefined };
 
 interface CancelWaitsOptions { onCommitFailure?: 'throw' | 'skip'; superseded?: true; log?: string }
+
+export type WithdrawPrWatchResult =
+  | { ok: true; watchId: string; clearedPendingFinish: boolean }
+  | { ok: false; status: 404 | 409; code: string; error: string };
 
 /** Executes the wait-kind rows behind the run facade: open, arm, resolve, re-arm, cancel and forget. */
 export class WaitEngine {
@@ -452,6 +457,77 @@ export class WaitEngine {
     }
     for (const id of ids) this.disarmWait(id, 'cancelled');
     return settled;
+  }
+
+  private claimRunForWithdraw(runId: string): { ok: true; run: RunRecord } | Extract<WithdrawPrWatchResult, { ok: false }> {
+    const initial = this.context.store.getRun(runId);
+    if (!initial) return { ok: false, status: 404, code: 'run_not_found', error: 'Task not found.' };
+    if (this.context.store.claims.writeRefusal(runId)) {
+      return { ok: false, status: 409, code: 'run_owned_by_other_process', error: 'Task is controlled by another Squawk process.' };
+    }
+    const family = familyOf(initial);
+    if (!this.context.store.claims.claimFamilies([family]).has(family)) {
+      return { ok: false, status: 409, code: 'run_owned_by_other_process', error: 'Task is controlled by another Squawk process.' };
+    }
+    const run = this.context.store.getRun(runId);
+    if (!run) return { ok: false, status: 404, code: 'run_not_found', error: 'Task not found.' };
+    if (!['queued', 'running', 'waiting'].includes(run.status)) {
+      return { ok: false, status: 409, code: 'run_not_active', error: 'Task is already finished; no PR watch is active.' };
+    }
+    return { ok: true, run };
+  }
+
+  private recordWithdrawWatchEvent(runId: string, prLabel: string, clearedPendingFinish: boolean): void {
+    try {
+      this.context.store.eventLog.appendEvent(runId, {
+        type: 'lifecycle',
+        message: clearedPendingFinish
+          ? `Standing PR watch withdrawn for ${prLabel} (Pending Finish cleared)`
+          : `Standing PR watch withdrawn for ${prLabel}`,
+      });
+    } catch (error) {
+      console.warn(`[hsq] withdraw watch audit log failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /**
+   * Operator withdraw of a Standing PR Watch chain by `watchId` (spec §8, Table 1): acquires the
+   * family claim, atomically cancels every open/resolved link in the chain and clears matching
+   * `pendingFinish`, disarms with reason `'cancelled'` so the 16-watch slot is released, and leaves
+   * a running task running or a parked task waiting on the human.
+   */
+  withdrawPrWatch(runId: string, watchId: string): WithdrawPrWatchResult {
+    const claimed = this.claimRunForWithdraw(runId);
+    if (!claimed.ok) return claimed;
+    const { run } = claimed;
+    const matching = (run.waits ?? []).filter(
+      (wait) => WAIT_KINDS.pr.is(wait) && wait.watchId === watchId && (wait.phase === 'open' || wait.phase === 'resolved'),
+    );
+    const clearedPendingFinish = run.pendingFinish?.watchId === watchId;
+    if (matching.length === 0 && !clearedPendingFinish) {
+      const seenSettled = [...(run.waits ?? []), ...(run.lastWaits ?? [])].some(
+        (wait) => WAIT_KINDS.pr.is(wait) && wait.watchId === watchId,
+      );
+      return seenSettled
+        ? { ok: false, status: 409, code: 'watch_already_ended', error: 'Standing PR watch has already ended.' }
+        : { ok: false, status: 404, code: 'watch_not_found', error: 'Standing PR watch not found.' };
+    }
+    const waitIds = matching.map((wait) => wait.id);
+    const receipt = this.context.store.commitOutcome(runId, {
+      kind: 'cancelled',
+      waitIds,
+      ...(clearedPendingFinish ? { clearPendingFinishWatchId: watchId } : {}),
+    });
+    if (!receipt.committed) {
+      return { ok: false, status: 409, code: 'watch_already_ended', error: 'Standing PR watch has already ended.' };
+    }
+    for (const id of waitIds) this.disarmWait(id, 'cancelled');
+    // Release the 16-watch cockpit slot and clear live progress even if the wait was recovered or resolved.
+    this.host.ciSupervisor().releaseStandingWatch?.(watchId);
+    const pr = matching.find((wait) => WAIT_KINDS.pr.is(wait));
+    const prLabel = pr ? `${pr.repository}#${pr.prNumber}` : run.pendingFinish?.prKey ?? watchId;
+    this.recordWithdrawWatchEvent(runId, prLabel, clearedPendingFinish);
+    return { ok: true, watchId, clearedPendingFinish };
   }
 
   /**

@@ -24,6 +24,7 @@ import {
   openInSchema,
   pinRunInputSchema,
   queuedMessagePatchSchema,
+  withdrawPrWatchParamsSchema,
 } from '@open-mercato/cezar-contract/run-requests';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import {
@@ -294,6 +295,14 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
       manager.cancelAutoResume(id);
       return c.json({ cancelled: true as const });
+    })
+    .post('/runs/:id/watches/:watchId/withdraw', paramZodValidator(withdrawPrWatchParamsSchema), (c) => {
+      const { store, manager } = c.get('project');
+      const { id, watchId } = c.req.valid('param');
+      if (!store.getRun(id)) return c.json({ error: store.isUnreadable(id) ? UNREADABLE_RUN_ERROR : 'not found' }, 404);
+      const result = manager.withdrawPrWatch(id, watchId);
+      if (!result.ok) return c.json({ code: result.code, error: result.error }, result.status);
+      return c.json({ withdrawn: true as const, watchId: result.watchId, clearedPendingFinish: result.clearedPendingFinish }, 200);
     })
     .post('/runs/:id/read', (c) => {
       const run = c.get('project').store.readFlags.setRead(c.req.param('id'));

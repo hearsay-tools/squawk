@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ATTENTION_RUNGS } from './attention-constants.ts';
 import { supervisorCardSummarySchema } from './cards.ts';
-import { prWaitUntilSchema, prWatchTriggerSchema } from './ci-wait.ts';
+import { prWaitUntilSchema, prWatchReviewDecisionSchema, prWatchTriggerSchema } from './ci-wait.ts';
 import { requestOutcomeSchema } from './conversations.ts';
 import { workerWaitModeSchema } from './worker-outcome.ts';
 import { runnerSchema } from './runner.ts';
@@ -50,12 +50,33 @@ export type ActivityTool = z.infer<typeof activityToolSchema>;
 export const activityCheckBucketSchema = z.enum(['pass', 'fail', 'pending', 'skipping', 'cancel']);
 export type ActivityCheckBucket = z.infer<typeof activityCheckBucketSchema>;
 
-/** A PR wait's check progress. `counts` covers every check, counted before `checks` is cut to
- *  the first `ACTIVITY_CHECKS_MAX`; `truncated` says it was cut. */
+/** Standing PR Watch snapshot fields shared by `ActivityPrProgress` and `ActivityWait` PR detail. */
+const activityPrWatchSnapshotShape = {
+  /** Latest review decision from the standing watch observation. */
+  reviewDecision: prWatchReviewDecisionSchema.optional(),
+  /** Unresolved review threads on the PR. */
+  unresolvedThreads: count.optional(),
+  /** Outdated review threads on the PR. */
+  outdatedThreads: count.optional(),
+  /** Review threads already answered by the agent. */
+  answeredThreads: count.optional(),
+  /** True while the PR is currently in a GitHub merge queue. */
+  isInMergeQueue: z.boolean().optional(),
+  /** True while GitHub auto-merge is armed on the PR. */
+  autoMergeEnabled: z.boolean().optional(),
+  /** Latest GitHub mergeStateStatus (e.g. CLEAN, BLOCKED, BEHIND). */
+  mergeStateStatus: z.string().max(64).optional(),
+  /** True while the run is parked in Pending Finish awaiting this PR's merge. */
+  pendingFinish: z.literal(true).optional(),
+};
+
+/** A PR wait's check progress and optional standing-watch snapshot. `counts` covers every check,
+ *  counted before `checks` is cut to the first `ACTIVITY_CHECKS_MAX`; `truncated` says it was cut. */
 export const activityPrProgressSchema = z.object({
   checks: z.array(z.object({ name: z.string().max(ACTIVITY_CHECK_NAME_MAX), bucket: activityCheckBucketSchema }).strict()).max(ACTIVITY_CHECKS_MAX),
   counts: z.object({ pass: count, fail: count, pending: count, skipping: count, cancel: count }).strict(),
   truncated: z.literal(true).optional(),
+  ...activityPrWatchSnapshotShape,
 }).strict();
 export type ActivityPrProgress = z.infer<typeof activityPrProgressSchema>;
 
@@ -107,12 +128,15 @@ export const activityWaitSchema = z.discriminatedUnion('kind', [
     detail: z.object({
       number: z.number().int().positive(),
       target: prWaitUntilSchema,
+      /** Stable Standing PR Watch chain ID when this wait is a standing watch. */
+      watchId: z.uuid().optional(),
       /** Active Standing PR Watch triggers when this wait is a standing watch. */
       wakeOn: z.array(prWatchTriggerSchema).min(1).max(6).optional(),
-      /** Check progress, while the CI progress registry holds some for this wait. */
+      /** Check progress, while the CI progress registry or stored watch snapshot holds some for this wait. */
       checks: activityPrProgressSchema.shape.checks.optional(),
       counts: activityPrProgressSchema.shape.counts.optional(),
       truncated: z.literal(true).optional(),
+      ...activityPrWatchSnapshotShape,
     }).strict(),
   }).strict(),
   z.object({ kind: z.literal('process'), since: iso, deadline: iso, detail: z.object({ pid: z.number().int(), note: z.string().optional() }).strict() }).strict(),

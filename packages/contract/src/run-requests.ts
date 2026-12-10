@@ -177,6 +177,21 @@ export type OpenInCliResponse = z.infer<typeof openInCliResponseSchema>;
 export const removeWorktreeResponseSchema = z.object({ removed: z.literal(true) });
 export type RemoveWorktreeResponse = z.infer<typeof removeWorktreeResponseSchema>;
 
+/** Path parameters for `POST /runs/:id/watches/:watchId/withdraw`. */
+export const withdrawPrWatchParamsSchema = z.object({
+  id: z.string().min(1),
+  watchId: z.uuid(),
+});
+export type WithdrawPrWatchParams = z.infer<typeof withdrawPrWatchParamsSchema>;
+
+/** `POST /runs/:id/watches/:watchId/withdraw` — operator cancels a Standing PR Watch chain and clears Pending Finish. */
+export const withdrawPrWatchResponseSchema = z.object({
+  withdrawn: z.literal(true),
+  watchId: z.uuid(),
+  clearedPendingFinish: z.boolean(),
+}).strict();
+export type WithdrawPrWatchResponse = z.infer<typeof withdrawPrWatchResponseSchema>;
+
 export {
   cardParamsSchema,
   dismissCardRequestSchema,
