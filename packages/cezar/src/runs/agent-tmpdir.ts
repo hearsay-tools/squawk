@@ -255,18 +255,20 @@ function osTempRoots(): string[] {
 const FALLBACK_PREFIX = 'cez-agent-';
 const FALLBACK_NAME_LENGTH = 12;
 
-/** True when nothing can be under `base`: it, or a name on its path, is a file. */
+/** True when nothing can be under `base`: it, or a name on its path, is a file or a symlink
+ *  loop. A base that cannot be read stays a root: a directory may be under it. */
 function baseHoldsNothing(base: string): boolean {
   try {
     return !statSync(base).isDirectory();
   } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'ENOTDIR';
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === 'ENOTDIR' || code === 'ELOOP';
   }
 }
 
 /** Every root a fallback directory can hang off for scans, reap and sweep: the base first when
- *  one is set, then the OS temp roots. A base that is a file is no root: a path under it would
- *  read as unknown ownership for every run, and block cleanup of runs that never used it. */
+ *  one is set, then the OS temp roots. A base that can hold nothing is no root: a path under it
+ *  would read as unknown ownership for every run, and block cleanup of runs that never used it. */
 function fallbackRoots(env: NodeJS.ProcessEnv = process.env): string[] {
   const setting = agentTmpSetting(env);
   const roots = osTempRoots();

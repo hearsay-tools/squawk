@@ -1139,15 +1139,35 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
     expect(existsSync(orphan)).toBe(false);
   });
 
-  it('keeps cleanup of other runs working while the base is a file', () => {
+  it.each([
+    ['a file', () => writeFileSync(base, 'not a directory')],
+    ['a symlink loop', () => symlinkSync(base, base)],
+  ])('keeps cleanup of other runs working while the base is %s', (_kind, makeBase) => {
     const local = minted(dataDir, 'run-local', {});
-    writeFileSync(base, 'not a directory');
+    makeBase();
     vi.stubEnv('HSQ_AGENT_TMPDIR', base);
     expect(() => minted(dataDir, runId)).toThrow(AgentTempDirError);
     expect(agentTmpDirOwnershipProven(dataDir, 'run-local')).toBe(true);
     removeAgentTmpDir(dataDir, 'run-local');
     expect(existsSync(local)).toBe(false);
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'keeps every run’s scratch while the base cannot be read: a directory may be under it',
+    () => {
+      const local = minted(dataDir, 'run-local', {});
+      mkdirSync(base);
+      chmodSync(base, 0o000);
+      try {
+        vi.stubEnv('HSQ_AGENT_TMPDIR', base);
+        expect(agentTmpDirOwnershipProven(dataDir, 'run-local')).toBe(false);
+        removeAgentTmpDir(dataDir, 'run-local');
+        expect(existsSync(local)).toBe(true);
+      } finally {
+        chmodSync(base, 0o700);
+      }
+    },
+  );
 
   it.each(['t', 'tmp', 'elsewhere'])('refuses a base inside the project data directory (%s)', (name) => {
     const inside = join(dataDir, name);
