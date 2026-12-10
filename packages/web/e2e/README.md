@@ -576,6 +576,13 @@ the element by its own `data-action` or `data-slot`, not by its position under a
 
 ## Touch gestures and focus need a real browser
 
+A session that `AgentBrowser` opens is a device that cannot hover and has no pointer:
+`(hover: none)` matches and `(pointer: fine)` does not. The seam sets this with
+`NO_HOVER_POINTER_ARGS` at launch, because headless Chrome 160 and later report a fine
+hover mouse by default (hearsay-tools/squawk#5214). A spec that needs a hover pointer opens
+its session with `HOVER_POINTER_ARGS`; Chrome keeps the last `--blink-settings`, so that flag
+replaces the default.
+
 Each CDP `Input.dispatchTouchEvent` round trip takes tens of milliseconds, so touch events
 sent 16 ms apart arrive much further apart and a fast fling reads as a slow drag. CDP sets
 the event's `timeStamp` from the `timestamp` it is sent with. A fling spec passes

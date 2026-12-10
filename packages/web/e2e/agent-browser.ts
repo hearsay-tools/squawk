@@ -1,5 +1,5 @@
 import { Home } from '../../cezar/src/home/home.ts'
-import { captureLaunchArguments, sessionLaunchArguments } from './browser-launch'
+import { NO_HOVER_POINTER_ARGS, captureLaunchArguments, sessionLaunchArguments } from './browser-launch'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -152,8 +152,7 @@ type EnvDescriptor = {
   }
 }
 
-/** Chrome flag making the primary pointer hover-capable, so `(hover: hover)` matches in headless. */
-export const HOVER_POINTER_ARGS = ['--blink-settings=primaryHoverType=2']
+export { HOVER_POINTER_ARGS, NO_HOVER_POINTER_ARGS } from './browser-launch'
 
 const TEMP_ENV_KEYS = ['TMPDIR', 'TMP', 'TEMP']
 
@@ -307,7 +306,8 @@ export class AgentBrowser {
     if (!browser.installed) {
       throw new Error(`cezar e2e: the agent-browser provider is not installed (${browser.notes})`)
     }
-    const seam = new AgentBrowser(browser.command, session, { ...browser, launchArgs: captureLaunchArguments(browser, process.env) })
+    const launchArgs = [...NO_HOVER_POINTER_ARGS, ...captureLaunchArguments(browser, process.env)]
+    const seam = new AgentBrowser(browser.command, session, { ...browser, launchArgs })
     attached.push(seam)
     return seam
   }
