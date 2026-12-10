@@ -51,6 +51,12 @@ export function openQuestionCards(run: Pick<RunRecord, 'cards'> | undefined): Su
   return (run?.cards ?? []).filter((card) => card.kind === 'question' && card.blocking && isOpenCardPhase(card.phase));
 }
 
+/** Whether the run has an open `squawk_ask` question card: an unanswered question for the turn
+ *  end, recovery and the completion gate (spec R6, R9). */
+export function hasOpenAgentQuestion(run: Pick<RunRecord, 'cards'> | undefined): boolean {
+  return openQuestionCards(run).some(isAgentQuestionCard);
+}
+
 /** The card of the agent's question `askSeq`, in any phase. */
 export function questionCardOfAsk(run: Pick<RunRecord, 'cards'> | undefined, askSeq: number): SupervisorCard | undefined {
   return (run?.cards ?? []).find((card) => isAgentQuestionCard(card) && questionCardAskSeq(card) === askSeq);

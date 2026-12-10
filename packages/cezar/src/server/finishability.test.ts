@@ -4,12 +4,15 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { describe, expect, it } from 'vitest';
 import { apiRunSchema } from '@open-mercato/cezar-contract/runs';
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import type { RunRecord } from '../runs/store.ts';
 import { createApp } from './server.js';
 import { QUICK_TASK_WORKFLOW } from '../workflows/types.js';
 import { apiRequest } from './loopback-request.testkit.js';
 import '../core/created-runners.testkit.ts';
 import { collect, manager, parent, root, store, until, useWorkerWaitFixture, worker } from '../workflows/worker-wait-core.testkit.ts';
-import { setRunStatus, hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
 sealTestRunners(claudeRunner);
@@ -72,19 +75,29 @@ describe('authoritative finishability (#449)', () => {
 
   // hearsay-tools/cezarion#2784: only a root with workers keeps its pending question through Finish;
   // every task is a root once provisioned, and a lone task finishes as before.
-  it.each(['no record', 'root without workers', 'root with a worker'] as const)('pending human ask, %s: the verdict agrees with POST', async shape => {
+  // hearsay-tools/squawk#5226 (spec R7): the question is a question card, which an accepted Finish
+  // closes unanswered (`closeOnFinish`).
+  it.each(['no record', 'root without workers', 'root with a worker'] as const)('pending question card, %s: the verdict agrees with POST', async shape => {
     const p = shape === 'no record' ? manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:cezar-ask', runner: 'claude' }) : await parent('mock:cezar-ask');
-    await until(() => hasPendingAsk(store, p.id) === true);
+    let question: SupervisorCard | undefined;
+    await until(() => (question = openQuestionCards(store.getRun(p.id))[0]) !== undefined);
     if (shape === 'root with a worker') await worker(p.id);
     const blocked = shape === 'root with a worker';
     const verdict = (await detail(p.id)).finishBlocked;
     if (blocked) expect(verdict).toMatch(/pending human question/);
     else expect(verdict).toBeNull();
     expect((await apiRequest(app(), `/api/v1/runs/${p.id}/finish`, { method: 'POST' })).status).toBe(blocked ? 409 : 200);
-    if (blocked) return;
-    // The accepted Finish settles the task and closes its question, root or not.
-    await until(() => ['done', 'review'].includes(store.getRun(p.id)?.status ?? ''));
-    expect(hasPendingAsk(store, p.id)).toBe(false);
+    if (blocked) {
+      expect(openQuestionCards(store.getRun(p.id)).map(card => card.id)).toEqual([question!.id]);
+      return;
+    }
+    // The accepted Finish settles the task and closes its question unanswered, root or not.
+    let settled: RunRecord | undefined;
+    await until(() => ['done', 'review'].includes((settled = store.getRun(p.id))?.status ?? ''));
+    expect(openQuestionCards(settled)).toEqual([]);
+    expect(settled?.cards?.find(card => card.id === question!.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'operator' });
+    expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-ask-closed'))
+      .toEqual([expect.objectContaining({ askSeq: questionCardAskSeq(question!), reason: 'finish' })]);
   });
 
   it.each(['queued', 'running', 'waiting', 'review', 'done', 'failed', 'cancelled'] as const)(

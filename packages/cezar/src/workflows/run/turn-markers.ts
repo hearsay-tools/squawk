@@ -65,13 +65,16 @@ export type TurnEndRead = { ask: AskRequest | null; done: boolean; monitoring: b
 export function classifyTurnEnd(options: {
   sessionOpen: boolean; pendingHumanAsk: boolean;
   scheduledWake: boolean; liveWorkers: boolean;
+  /** A `squawk_ask` question card is open: like a surfaced ask, it keeps precedence over a
+   *  `ScheduleWakeup` or live-workers timer (hearsay-tools/squawk#5226). */
+  questionCardOpen?: boolean | undefined;
   humanWait?: Pick<HumanWaitEntry, 'questions' | 'context'> | undefined; doneRequested?: boolean | undefined;
 }): TurnEndRead {
   const done = options.sessionOpen && !!options.doneRequested;
   const surfaced = options.sessionOpen && !done ? options.humanWait : undefined;
   const ask = humanWaitCard(surfaced) ?? null;
   const humanGate = !!surfaced && !ask;
-  const monitoring = options.sessionOpen && !done && !ask && !options.pendingHumanAsk && !humanGate &&
+  const monitoring = options.sessionOpen && !done && !ask && !options.pendingHumanAsk && !humanGate && !options.questionCardOpen &&
     (options.scheduledWake || options.liveWorkers);
   return { ask, done, monitoring, humanGate };
 }

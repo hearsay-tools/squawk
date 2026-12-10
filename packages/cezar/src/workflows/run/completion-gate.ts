@@ -14,6 +14,7 @@ import { completionWorkerIds, holdsCompletionGate, isLiveWorker, supervisedRunsO
 import { openWaits } from '../waits.ts';
 import { rootCompletionRefusal, type CompletionRefusal } from '../completion-policy.ts';
 import { hasPendingHumanAsk } from './pending-ask-facts.ts';
+import { hasOpenAgentQuestion } from './question-cards.ts';
 
 export interface CompletionGateHost {
   active: Pick<Map<string, ActiveRun>, 'get'>;
@@ -152,7 +153,8 @@ export function delegationFinishBlockedReason(context: RunModuleContext, host: C
   // work, not a lone task.
   const hasSupervised = receiptsOf(parent).length > 0 || supervisedRunsOf(context.store, runId).length > 0;
   if (hasSupervised) {
-    if (hasPendingHumanAsk(runId, id => host.pendingHumanAskSeq(id)) || host.active.get(runId)?.boundary.pendingHumanAsk) {
+    // An open question card counts as a pending question here (spec R9).
+    if (hasOpenAgentQuestion(parent) || hasPendingHumanAsk(runId, id => host.pendingHumanAskSeq(id)) || host.active.get(runId)?.boundary.pendingHumanAsk) {
       return 'Answer the pending human question before finishing.';
     }
     const questions = supervisedQuestions(context, host, runId);

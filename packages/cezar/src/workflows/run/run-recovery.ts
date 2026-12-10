@@ -14,6 +14,7 @@ import type { InboxClaims } from './inbox-claims.ts';
 import type { TaskOrphans } from './task-orphans.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { retireStaleQueuedAnswers } from './pending-question-answer.ts';
+import { hasOpenAgentQuestion } from './question-cards.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
@@ -381,7 +382,7 @@ export class RunRecovery {
       this.parkOnOpenWaits(run);
       return true;
     }
-    if (run.delegation && run.delegation.role !== 'invalid' && hasPendingHumanAsk(run.id, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id))) {
+    if (run.delegation && run.delegation.role !== 'invalid' && this.questionPending(run)) {
       // A pending question leaves its waits open: they re-arm, and a result still wakes the run.
       this.parkOnOpenWaits(run);
       // Only the durable, explicitly human payload may resume an unanswered
@@ -397,7 +398,7 @@ export class RunRecovery {
     // A human message no longer withdraws a wait, so an interrupted or queued run with queued
     // messages still owes their delivery: it recovers as below, with its waits armed
     // (hearsay-tools/cezarion#1233). A parked one stays parked; its wake folds them in.
-    if (run.waits?.length && !hasPendingHumanAsk(run.id, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) && (run.status === 'waiting' || !run.queuedMessages?.length)) {
+    if (run.waits?.length && !this.questionPending(run) && (run.status === 'waiting' || !run.queuedMessages?.length)) {
       const replayHuman = run.status !== 'waiting' && run.continuationMessage?.origin === 'human';
       this.parkOnOpenWaits(run);
       // An accepted human continuation that crashed before opening-input delivery still owes its
@@ -409,6 +410,11 @@ export class RunRecovery {
       return true;
     }
     return false;
+  }
+
+  /** An unanswered question: an open `squawk_ask` question card, or a native ask in the fold. */
+  private questionPending(run: RunRecord): boolean {
+    return hasOpenAgentQuestion(run) || hasPendingHumanAsk(run.id, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id));
   }
 
   /** Parks a recovered run: `waiting`, with each of its open waits re-armed. */
