@@ -138,7 +138,7 @@ function writeScratchBoundary(root: string): void {
   }
 }
 
-/** The pre-#1022 control directory `adoptLegacyTmpDir` would move to `short`, or undefined. */
+/** The pre-hearsay-tools/cezarion#1022 control directory `adoptLegacyTmpDir` would move to `short`, or undefined. */
 function adoptableLegacyTmpDir(dataDir: string, runId: string, short: string): string | undefined {
   const legacy = agentTmpDir(dataDir, runId);
   try {
