@@ -12,6 +12,7 @@ export interface CardViewHost {
   stop?: { onStop: () => void | Promise<unknown>; stopping: boolean } | undefined
   finish?: { onFinish: () => void | Promise<unknown>; finishing: boolean } | undefined
   fold?: AskCardFold | undefined
+  joinReplyComposer?: boolean | undefined
   onAnswered?: (() => void) | undefined
 }
 

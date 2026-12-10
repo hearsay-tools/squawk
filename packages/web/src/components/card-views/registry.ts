@@ -1,4 +1,5 @@
-import { isOpenCardPhase, type CardField, type CardUiDescriptor, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { isOpenCardPhase, openCardCountOf, type CardField, type CardUiDescriptor, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { cardFieldsOf } from '@/lib/supervisor-cards'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 import { fieldsView } from './fields-view'
@@ -65,6 +66,35 @@ export function hasCardCoveringHostAsk(
     if (!isOpenCardPhase(card.phase)) return false
     return Object.values(CARD_VIEWS).some((view) => view.coversHostAsk?.(card, ask) === true)
   })
+}
+
+/** True when the surface draws `AskCard` (via the `question` view or standalone fallback) for `host.ask`. */
+export function hostAskUsesAskCard(
+  run: Pick<ApiRun, 'cards' | 'cardUis'>,
+  host: CardViewHost | undefined,
+): boolean {
+  const ask = host?.ask
+  if (!ask) return false
+  if (!hasCardCoveringHostAsk(run.cards, ask)) return true
+  return (run.cards ?? []).some(
+    (card) => isOpenCardPhase(card.phase) && cardViewFor(card, run.cardUis?.[card.id], host).view.id === questionView.id,
+  )
+}
+
+/** True when the ask's `AskCard` sits alone at the bottom of the thread dock and can join the reply composer border. */
+export function canJoinAskCardToComposer(
+  run: Pick<ApiRun, 'cards' | 'cardUis'>,
+  host: CardViewHost | undefined,
+): boolean {
+  const ask = host?.ask
+  if (!ask) return false
+  const openCount = openCardCountOf(run)
+  if (openCount === 0) return true
+  if (openCount !== 1) return false
+  const sole = (run.cards ?? []).find((card) => isOpenCardPhase(card.phase))
+  return sole !== undefined
+    && sole.blocking
+    && cardViewFor(sole, run.cardUis?.[sole.id], host).view.id === questionView.id
 }
 
 /** Registered view ids in the cockpit bundle. */

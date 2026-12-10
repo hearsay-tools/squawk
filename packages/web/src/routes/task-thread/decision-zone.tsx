@@ -2,9 +2,9 @@ import { useCallback, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { hasOpenCard, isOpenCardPhase, openCardCountOf } from '@open-mercato/cezar-api-client/contract/cards'
+import { hasOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
-import { hasCardCoveringHostAsk, type CardViewHost } from '@/components/card-views'
+import { canJoinAskCardToComposer, hostAskUsesAskCard, type CardViewHost } from '@/components/card-views'
 import { Composer } from '@/components/composer/composer'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
@@ -167,19 +167,6 @@ function buildThreadCardHost(
   }
 }
 
-function shouldJoinReplyToCard(
-  unifiedReplyActive: boolean,
-  run: Pick<ApiRun, 'cards'>,
-  pinnedAsk: ThreadAsk | undefined,
-): boolean {
-  if (!unifiedReplyActive) return false
-  const openCount = openCardCountOf(run)
-  if (openCount === 0) return true
-  if (openCount !== 1 || !pinnedAsk) return false
-  const soleCard = (run.cards ?? []).find((card) => isOpenCardPhase(card.phase))
-  return soleCard !== undefined && soleCard.blocking && hasCardCoveringHostAsk([soleCard], pinnedAsk)
-}
-
 function resolveDecisionZoneView({
   pinnedAskId,
   run,
@@ -242,7 +229,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const cardFold = askCardFold(fold, dockRef, besideQuestion)
   const cardActions = askCardActions(run, canStop, stopAction, finishAction)
   const leaveQuestion = useLeaveQuestionTab(run.id)
-  const cardHost = buildThreadCardHost(pinnedAsk, reply, onShowOrigin, cardActions, cardFold)
+  const baseHost = buildThreadCardHost(pinnedAsk, reply, onShowOrigin, cardActions, cardFold)
 
   const {
     hasPendingAsk,
@@ -252,7 +239,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     composerHidden,
     optionDeliveryPending,
   } = resolveDecisionZoneView({
-    pinnedAskId: pinnedAsk?.id,
+    pinnedAskId: hostAskUsesAskCard(run, baseHost) ? pinnedAsk?.id : undefined,
     run,
     askMode,
     replyPending: reply.isPending,
@@ -261,7 +248,8 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   })
 
   const hasOpenCards = hasOpenCard(run)
-  const joinReplyToCard = shouldJoinReplyToCard(unifiedReplyActive, run, pinnedAsk)
+  const joinReplyToCard = unifiedReplyActive && canJoinAskCardToComposer(run, baseHost)
+  const cardHost: CardViewHost = { ...baseHost, joinReplyComposer: joinReplyToCard }
 
   return (
     <div

@@ -439,7 +439,9 @@ function DockCardShell({
   inFlight: 'submit' | 'dismiss' | undefined
   link: { href: string; label: string } | undefined
 }) {
-  const [viewReady, setViewReady] = useState(true)
+  const [viewReady, setViewReady] = useState(
+    () => !cardViewProps.fields.some((field) => field.type === 'engine'),
+  )
   const { run, card, fields, values, busy, error, submit, submitLabel, dismiss } = cardViewProps
   const serverSubmitting = card.phase === 'submitting'
   const submitting = inFlight === 'submit' || serverSubmitting

@@ -475,6 +475,11 @@ describe('SupervisorCardStack card views and question view', () => {
     const barrierRun = makeRun({ id: 'run-reply-barrier', cards: [qCard, makeCard('00000000-0000-4000-8000-000000000402', { blocking: true })], cardUis: { [qId]: singleQuestionUi } })
     const barrier = renderWithApp(<ThreadDecisionZone {...zoneProps} run={barrierRun} />)
     expect(barrier.container.querySelector('[data-slot="question-card-detached"]')).toBeTruthy()
+
+    // When a covering question card falls back to the generic fields grid (e.g. no askRequestId), the composer stays visible.
+    const fallbackCard = makeCard('00000000-0000-4000-8000-000000000403', { kind: 'question', blocking: true, title: 'Target', payload: { askSeq: singleAsk.askSeq, questions: singleAsk.questions } })
+    const fallbackZone = renderWithApp(<ThreadDecisionZone {...zoneProps} run={makeRun({ id: 'run-reply-fallback', cards: [fallbackCard] })} />)
+    expect((fallbackZone.container.querySelector('[data-slot="thread-composer-slot"]') as HTMLElement).hidden).toBe(false)
   })
 
   it('resets CardViewErrorBoundary when resetKey changes', () => {

@@ -1,4 +1,4 @@
-import { cardFieldSchema, emptyCardViewPropsSchema, openCardCountOf, type CardField, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import { cardFieldSchema, emptyCardViewPropsSchema, type CardField, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { Button } from '@/components/ui/button'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
@@ -91,17 +91,6 @@ export function answersToQuestionCardValues(
     values.additionalComment = answers.additionalComment
   }
   return values
-}
-
-function isJoinedToThreadComposer(
-  run: ApiRun,
-  ask: ThreadAsk,
-  card: SupervisorCard | undefined,
-): boolean {
-  if (card && !card.blocking) return false
-  const openCount = openCardCountOf(run)
-  if (openCount === 0) return card === undefined
-  return openCount === 1 && card !== undefined && coversQuestionCardAsk(card, ask)
 }
 
 function renderAskSurface({
@@ -199,7 +188,7 @@ function renderAskSurface({
     />
   )
 
-  if (isJoinedToThreadComposer(run, ask, card) && dismissRow === null) return askCard
+  if (host?.joinReplyComposer === true && dismissRow === null) return askCard
 
   return (
     <div
