@@ -395,6 +395,7 @@ describe('ActivityTriageDrawer inline resolution', () => {
           status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [], sessionActive: true, finishBlocked: null,
           waits: [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, context: LONG_CONTEXT, questions: CARD_QUESTIONS })],
           cards: [cardRecord],
+          cardUis: { [cardId]: { view: { id: 'checklist' } } },
         })
       }
       return (MOCK_ROUTES[key] ?? (() => jsonResponse({ error: `unexpected ${path}` }, 404)))()
@@ -484,7 +485,7 @@ describe('ActivityTriageDrawer inline resolution', () => {
     let answered = false
     fetchMock.mockImplementation(async (input, init) => {
       const path = new URL(String(input), 'http://localhost').pathname
-      if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}`) return jsonResponse({ id: CARD_RUN_ID, title: 'Pick an approach', task: 'Pick', workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [], sessionActive: true, finishBlocked: null, waits: answered ? [] : [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, questions })], cards: answered ? [{ ...qCard, phase: 'submitted' }, mCard] : [qCard, mCard], cardUis: answered ? {} : { [qId]: { view: { id: 'question' }, tabLabel: 'Question', submitLabel: 'Answer', fields: [{ id: 'q_0', type: 'single_select' as const, label: 'Which storage backend?', header: 'Storage', options: [{ value: 'SQLite', label: 'SQLite' }, { value: 'Postgres', label: 'Postgres' }], allowFreeText: true, required: true }] } } })
+      if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}`) return jsonResponse({ id: CARD_RUN_ID, title: 'Pick an approach', task: 'Pick', workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [], sessionActive: true, finishBlocked: null, waits: answered ? [] : [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, questions })], cards: answered ? [{ ...qCard, phase: 'submitted' }, mCard] : [qCard, mCard], cardUis: answered ? { [mId]: { view: { id: 'checklist' } } } : { [qId]: { view: { id: 'question' }, tabLabel: 'Question', submitLabel: 'Answer', fields: [{ id: 'q_0', type: 'single_select' as const, label: 'Which storage backend?', header: 'Storage', options: [{ value: 'SQLite', label: 'SQLite' }, { value: 'Postgres', label: 'Postgres' }], allowFreeText: true, required: true }] }, [mId]: { view: { id: 'checklist' } } } })
       if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}/history-context`) return jsonResponse({ asOfSeq: 7, contextEvents: [{ seq: 7, ts: iso(-30_000), type: 'ask.requested', requestId: 'ask-card-2', questions }] })
       if (init?.method === 'POST' && path === `/api/v1/p/acme/runs/${CARD_RUN_ID}/cards/${qId}/submit`) { answered = true; return jsonResponse({ submitted: true, card: { ...qCard, phase: 'submitted' }, resumed: false }) }
       return jsonResponse({ error: `unexpected ${path}` }, 404)

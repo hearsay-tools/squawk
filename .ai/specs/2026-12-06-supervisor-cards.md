@@ -185,7 +185,7 @@ export type CardField =
 - **`manual`:** Zero input fields (optional `display` link pill if `url` is given). Compact checkable row.
 - **`start_task` / `merge_pr` / plugins:** The kind owns the fixed `fields` list (`start_task`: `task`, `title`, `workflow` as detail text fields, one `engine` field, the `worktree` and `autonomous` toggles); the agent supplies prefilled values validated by `inputSchema`, editable by the human before submit.
 - **Button copy safety:** Whenever submitting a card can trigger `Continue` on a settled task (`notify: 'always'` and `run.status` is `'done'`, `'review'`, or `'failed'`), the cockpit renders an explicit resume label (`Done & continue`, `Start & continue`, `Merge & continue`, `Answer & continue`), matching Recorded Decision D1.
-- **Grouped card stack:** One task renders all open cards in one ordered stack above the composer and in the Activity drawer: (1) blocking cards (showing a barrier counter when more than one is open, e.g. `"3 required items · task resumes when all 3 are done"`), (2) non-blocking operator cards, (3) non-blocking manual checklist rows.
+- **Card dock:** One task renders its open cards in the card dock above the composer and in the Activity drawer (one strip with a link per card with a form, one **To do** link for grouped checklist items, desktop barrier text when 2+ blocking items are open, and at most one open card at a time — see [Supervisor Card Views](2026-12-09-supervisor-card-views.md) §3).
 
 ### 6. Attention, lifecycle events, notifications, Activity, and archive rules
 

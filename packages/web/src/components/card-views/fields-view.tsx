@@ -99,6 +99,7 @@ function CardDetailSheet({
 }
 
 export function CardFieldsGrid({
+  cardId,
   cardTitle,
   fields,
   values,
@@ -108,6 +109,7 @@ export function CardFieldsGrid({
   onFieldChange,
   onEngineReady,
 }: {
+  cardId?: string | undefined
   cardTitle: string
   fields: readonly CardField[]
   values: Record<string, unknown>
@@ -125,6 +127,7 @@ export function CardFieldsGrid({
         disabled={disabled}
         multilineRows={multilineRows}
         projectId={projectId}
+        engineDraftKey={cardId ? `${cardId}:${field.id}` : undefined}
         onChange={(next) => onFieldChange(field.id, next)}
         onReadyChange={(ready) => onEngineReady(field.id, ready)}
       />
@@ -184,6 +187,7 @@ function FieldsCardView({
   if (fields.length === 0) return null
   return (
     <CardFieldsGrid
+      cardId={card.id}
       cardTitle={card.title}
       fields={fields}
       values={values}

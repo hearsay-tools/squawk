@@ -800,6 +800,7 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
     const willContinue = ctx.card.notify === 'always' && SETTLED_CONTINUABLE_STATUSES.has(ctx.run.status);
     return {
       fields: buildMergePrFields(input, ctx),
+      tabLabel: 'Merge PR',
       submitLabel: willContinue ? 'Merge & continue' : 'Merge',
       dismissLabel: 'Dismiss',
     };

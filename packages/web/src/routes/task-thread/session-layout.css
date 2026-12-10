@@ -124,15 +124,28 @@
   min-block-size: 0;
   min-inline-size: 0;
 }
-[data-route='task-thread'] [data-slot='thread-footer-content'] > :not([data-slot='thread-composer-slot']):not(:has([data-slot='ask-card'])) {
+[data-route='task-thread'] [data-slot='thread-footer-content']:has([data-slot='card-dock-panel']) {
+  --thread-footer-limit: min(70dvh, calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - var(--spacing) * 5.5));
+}
+[data-route='task-thread'] [data-slot='thread-footer-content'] > :not([data-slot='thread-composer-slot']):not([data-slot='supervisor-card-stack']) {
   flex-shrink: 0;
 }
-[data-route='task-thread'] [data-slot='thread-footer-content'] > :has([data-slot='ask-card']) {
+[data-route='task-thread'] [data-slot='thread-footer-content'] > [data-slot='supervisor-card-stack'] {
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
   min-block-size: 0;
   min-inline-size: 0;
+}
+[data-route='task-thread'] [data-slot='card-dock-panel']:has([data-slot='ask-card']),
+[data-route='task-thread'] [data-slot='card-dock-panel'] > [data-slot='supervisor-card']:has([data-slot='ask-card']),
+[data-route='task-thread'] [data-slot='card-dock-panel'] [data-slot='question-card-detached'] {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  max-block-size: 100%;
 }
 
 [data-route='task-thread'] [data-slot='thread-footer-content'] [data-slot='thread-composer-slot'] {
@@ -142,6 +155,13 @@
   min-block-size: 0;
   min-inline-size: 0;
   inline-size: 100%;
+}
+/* While a non-question dock panel is open above the composer, keep the composer row reachable
+ * and cap tall drafts to 40 % of --thread-footer-limit so the open card panel always retains
+ * scrollable room even in short viewports. */
+[data-route='task-thread'] [data-slot='thread-footer-content']:has(> [data-slot='supervisor-card-stack'][data-open-tab]:not(:has([data-slot='ask-card']))) > [data-slot='thread-composer-slot'] {
+  flex-shrink: 0;
+  max-block-size: max(56px, calc(var(--thread-footer-limit) * 0.4));
 }
 [data-route='task-thread'] [data-slot='thread-footer-content'] [data-slot='thread-composer-slot'][hidden] {
   display: none;
@@ -160,13 +180,15 @@
 [data-route='task-thread'] [data-slot='composer-thumbs'] { flex-wrap: nowrap; flex-shrink: 0; max-block-size: 60px; overflow: auto; }
 [data-route='task-thread'] [data-slot='composer-toolbar'] { flex-shrink: 0; }
 
-/* Pinned ask surface inside the decision zone: header & submit bar stay pinned, body scrolls. */
+/* Pinned ask surface inside the decision zone: header & submit bar stay pinned, body scrolls.
+ * Subtract the dock strip height + gap so strip + ask-card stay inside `--thread-footer-limit`
+ * (percentage max-block-size resolves to none when the parent uses max-block-size without block-size). */
 [data-route='task-thread'] [data-slot='thread-dock'] [data-slot='ask-card'] {
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
   min-block-size: 0;
-  max-block-size: calc(var(--thread-footer-limit) - 24px);
+  max-block-size: calc(var(--thread-footer-limit) - 44px);
   overflow: clip;
 }
 [data-route='task-thread'] [data-slot='ask-body'] {
@@ -199,17 +221,23 @@
   [data-route='task-thread'] [data-slot='thread-footer-content'] {
     --thread-footer-limit: min(50dvh, calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 180px));
   }
-  /* A pending question (hearsay-tools/squawk#4584) may take 70 % of the screen; the transcript keeps
-   * 96px. The dock adds its 12px padding and 1px border to this limit. */
+  /* A pending question (hearsay-tools/squawk#4584) may take 70 % of the screen while the transcript
+   * keeps 96px; include the 52px phone dock strip + gap above it when room allows so 4 options fit whole. */
   [data-route='task-thread'] [data-slot='thread-footer-content']:has([data-slot='ask-card']) {
-    --thread-footer-limit: min(70dvh, calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 96px - 13px));
+    --thread-footer-limit: min(calc(70dvh + 52px), calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 96px - 13px));
   }
-  /* When the mobile soft keyboard (--kb) or a short landscape viewport shrinks main below 420px,
-   * release the transcript reserve and secondary ask/status labels so answer textareas and submit
-   * buttons remain visible without clipping. */
+  /* Phone dock strip has 44px touch pills + 6px gap (52px reserve). */
+  [data-route='task-thread'] [data-slot='thread-dock'] [data-slot='ask-card'] {
+    max-block-size: calc(var(--thread-footer-limit) - 52px);
+  }
+  /* When the mobile soft keyboard (--kb) shrinks main below 420px, release the transcript reserve,
+   * dock strip (while typing in an open card), and secondary labels so answer textareas and submit
+   * buttons remain visible without clipping. In a short landscape viewport with no keyboard open,
+   * keep the dock strip visible so the user can still switch tabs or fold the open panel. */
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='paused-hint'],
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-header'] > :first-child > span:first-of-type,
-  [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-hint'] {
+  [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-hint'],
+  [data-route='task-thread'][data-compact-viewport='true'][data-keyboard-open='true'] [data-slot='supervisor-card-stack'][data-open-tab] > [data-slot='card-dock-strip'] {
     display: none;
   }
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-header'],
@@ -219,7 +247,9 @@
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='thread-footer-content'] {
     --thread-footer-limit: calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 24px);
   }
-  [data-route='task-thread'][data-compact-viewport='true'] [data-slot='thread-dock'] [data-slot='ask-card'],
+  [data-route='task-thread'][data-compact-viewport='true'][data-keyboard-open='true'] [data-slot='thread-dock'] [data-slot='ask-card'] {
+    max-block-size: var(--thread-footer-limit);
+  }
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='thread-footer-content'] [data-slot='composer'] {
     max-block-size: var(--thread-footer-limit);
   }

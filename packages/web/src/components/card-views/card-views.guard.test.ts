@@ -90,6 +90,7 @@ describe('card-views structural guards (hearsay-tools/squawk#5207)', () => {
       .filter((id): id is string => id !== undefined)
 
     expect(returnedViewIds).toContain('question')
+    expect(returnedViewIds).toContain('checklist')
     for (const id of returnedViewIds) {
       expect(registered.has(id)).toBe(true)
     }

@@ -1,7 +1,6 @@
 import type { ComponentType } from 'react'
 import type { ApiRun, CardField, SupervisorCard } from '@open-mercato/cezar-api-client'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
-import type { AskCardFold } from '@/routes/task-thread/ask-card'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 
 /** Surface-owned data passed through the dock to views that need context beyond the card record. */
@@ -11,7 +10,9 @@ export interface CardViewHost {
   onShowOrigin?: (() => void) | undefined
   stop?: { onStop: () => void | Promise<unknown>; stopping: boolean } | undefined
   finish?: { onFinish: () => void | Promise<unknown>; finishing: boolean } | undefined
-  fold?: AskCardFold | undefined
+  /** True while the side pane shows the Question view beside Session: the Question link focuses it instead of opening in the dock. */
+  besideQuestion?: boolean | undefined
+  onFocusQuestionView?: (() => void) | undefined
   joinReplyComposer?: boolean | undefined
   onAnswered?: (() => void) | undefined
 }

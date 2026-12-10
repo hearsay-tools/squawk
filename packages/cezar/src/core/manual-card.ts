@@ -38,6 +38,7 @@ export const manualCardKind: CardKindDefinition<ManualCardInput, ManualCardSubmi
       fields: input.url
         ? [{ id: 'link', type: 'display', label: input.linkLabel ?? 'Link', value: input.url, href: input.url }]
         : [],
+      view: { id: 'checklist' },
       submitLabel: 'Done',
       dismissLabel: 'Dismiss',
     };

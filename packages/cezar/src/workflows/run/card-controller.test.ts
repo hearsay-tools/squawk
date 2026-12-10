@@ -145,7 +145,9 @@ describe('CardController, registry, and durability', () => {
     expect(RUN_DATABASE_SCHEMA_VERSION).toBe(17);
     const manual = cardKind('manual');
     expect(manual).toMatchObject({ kind: 'manual', authority: 'supervisor', defaultBlocking: false, defaultNotify: 'while-open' });
-    expect(manual!.describeUi({ url: 'https://example.com/pr/1' }, {} as never).fields).toHaveLength(1);
+    const manualUi = manual!.describeUi({ url: 'https://example.com/pr/1' }, {} as never);
+    expect(manualUi.fields).toHaveLength(1);
+    expect(manualUi.view).toEqual({ id: 'checklist' });
 
     vi.resetModules();
     const { runPluginSetup } = await import('../../plugin/api.ts');
@@ -485,6 +487,7 @@ describe('CardController, registry, and durability', () => {
       {} as never,
     );
     expect(ui.fields.map((f) => f.id)).toEqual(['task', 'title', 'workflow', 'engine', 'worktree', 'autonomous']);
+    expect(ui.tabLabel).toBe('Start task');
     expect(ui.submitLabel).toBe('Start');
     expect(ui.fields.filter((f) => f.type === 'text').map((f) => f.type === 'text' && f.detail)).toEqual([true, true, true]);
     expect(ui.fields.find((f) => f.id === 'engine')).toEqual({ id: 'engine', type: 'engine', label: 'Agent', effort: 'high' });

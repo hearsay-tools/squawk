@@ -1,10 +1,9 @@
-import { useCallback, useRef, useState, type RefObject } from 'react'
-import { flushSync } from 'react-dom'
+import { useRef, useState } from 'react'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { hasOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
-import { canJoinAskCardToComposer, hostAskUsesAskCard, type CardViewHost } from '@/components/card-views'
+import { hostAskUsesAskCard, type CardViewHost } from '@/components/card-views'
 import { Composer } from '@/components/composer/composer'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
@@ -12,6 +11,7 @@ import { ReferenceList } from '@/components/reference-overflow'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
+import { openDockQuestion, useCardDockState } from '@/lib/card-dock-state'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
@@ -19,7 +19,6 @@ import { taskPrUrl } from '@/lib/tasks-table'
 import { Link } from '@/lib/project-router'
 import { cn, isHttpUrl } from '@/lib/utils'
 
-import type { AskCardFold } from './ask-card'
 import type { useAskAnswer } from './ask-answer'
 import { useAnswerDraft, useDropAnsweredDraft, type AskMode } from './answer-draft'
 import { AutoResumeHint } from './auto-resume-hint'
@@ -63,64 +62,11 @@ export interface ThreadDecisionZoneProps {
   providerBlocked: boolean
   providerReason: string | undefined
   removedRunnerNotice: string | undefined
-  fold: PendingAskFold
-}
-
-export type PendingAskFold = ReturnType<typeof usePendingAskFold>
-
-/** Each question's fold for the page's life, by run and question id, newest last: a runner's
- *  question ids are session-local (`codex-1`), so two tasks can share one. Session remounts while
- *  its history reloads (Jump to latest), and the question must come back as the user left it. */
-const askFolds = new Map<string, boolean>()
-const MAX_ASK_FOLDS = 64
-
-function rememberAskFold(key: string, folded: boolean) {
-  askFolds.delete(key)
-  askFolds.set(key, folded)
-  const oldest = askFolds.keys().next().value
-  if (askFolds.size > MAX_ASK_FOLDS && oldest !== undefined) askFolds.delete(oldest)
-}
-
-/** The fold of `key`: the one recorded for it, else folded on a phone and open on desktop. */
-function arrivalAskFold(key: string | undefined, phone: boolean): boolean {
-  if (key === undefined) return false
-  const known = askFolds.get(key)
-  if (known !== undefined) return known
-  rememberAskFold(key, phone)
-  return phone
-}
-
-/**
- * Fold state for the pinned question in Session (hearsay-tools/squawk#4584): works on phone and
- * desktop. A question starts folded when it arrives on a phone, so the transcript keeps the screen,
- * and open on desktop. The fold belongs to that question id: a resize, a history reload or a
- * remount never changes it, so a card the user reads or answers does not close under them. Beside
- * the side pane's Question view, `askCardFold` overrides it with `BESIDE_QUESTION_FOLD`. `open`
- * opens the card at once, so a focus that follows finds its answer controls: every path that moves
- * to the pending question ("Go to the question", Jump to latest) calls it first.
- */
-export function usePendingAskFold(runId: string, ask: Pick<ThreadAsk, 'id'> | undefined) {
-  const key = ask === undefined ? undefined : `${runId}:${ask.id}`
-  const phone = !useIsDesktop()
-  const [state, setState] = useState(() => ({ key, folded: arrivalAskFold(key, phone) }))
-  let current = state
-  // A history reload leaves no question for a moment: the same id coming back keeps its fold.
-  if (key !== undefined && state.key !== key) {
-    current = { key, folded: arrivalAskFold(key, phone) }
-    setState(current)
-  }
-  const setFolded = useCallback((next: boolean) => {
-    if (key === undefined) return
-    rememberAskFold(key, next)
-    flushSync(() => setState({ key, folded: next }))
-  }, [key])
-  const open = useCallback(() => setFolded(false), [setFolded])
-  return { phone, folded: key !== undefined && current.folded, open, setFolded }
 }
 
 /** The side pane's Question view: its card's first answer control, in the mode it shows. If the
  *  view's card is folded to read context, open it synchronously first so focus lands on the form. */
-function questionViewControl(): HTMLElement | null {
+export function questionViewControl(): HTMLElement | null {
   const card = document.querySelector<HTMLElement>('[data-slot="side-pane"][data-tab="question"] [data-slot="ask-card"]')
   if (!card) return null
   if (card.dataset.folded === 'true') {
@@ -130,32 +76,12 @@ function questionViewControl(): HTMLElement | null {
   return reply ?? firstAnswerControl(card)
 }
 
-/** While the side pane shows the Question view, its card is the one answer form: Session's card
- *  is the folded row, and the row moves focus to the view (hearsay-tools/squawk#4711). */
-const BESIDE_QUESTION_FOLD: AskCardFold = {
-  folded: true,
-  onFoldChange: () => questionViewControl()?.focus(),
-}
-
-/** The card's fold props, with focus moved to the control that took the tapped one's place. */
-function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null>, besideQuestion: boolean): AskCardFold {
-  if (besideQuestion) return BESIDE_QUESTION_FOLD
-  return {
-    folded: fold.folded,
-    onFoldChange: (next) => {
-      fold.setFolded(next)
-      dockRef.current?.querySelector<HTMLElement>(next ? '[data-slot="ask-folded-row"]' : '[data-slot="ask-fold"]')
-        ?.focus({ preventScroll: true })
-    },
-  }
-}
-
 function buildThreadCardHost(
   pinnedAsk: ThreadAsk | undefined,
   reply: ReturnType<typeof useAskAnswer>,
   onShowOrigin: () => void,
   cardActions: ReturnType<typeof askCardActions>,
-  cardFold: AskCardFold,
+  besideQuestion: boolean,
 ): CardViewHost {
   return {
     ask: pinnedAsk,
@@ -163,7 +89,8 @@ function buildThreadCardHost(
     onShowOrigin,
     stop: cardActions.onStop ? { onStop: cardActions.onStop, stopping: cardActions.stopping } : undefined,
     finish: cardActions.onFinish ? { onFinish: cardActions.onFinish, finishing: cardActions.finishing } : undefined,
-    fold: cardFold,
+    besideQuestion,
+    onFocusQuestionView: () => questionViewControl()?.focus(),
   }
 }
 
@@ -208,14 +135,23 @@ function resolveDecisionZoneView({
  * transitions so drafts and pasted attachments survive arriving asks, reply-mode toggles,
  * and review gates, while keeping the composer's Send/Stop toolbar pinned at the bottom.
  */
+function questionDockFlags(panelTab: ReturnType<typeof useCardDockState>['panelTab']) {
+  const questionOpenInDock = panelTab?.isQuestion === true
+  const questionCanJoinComposer =
+    questionOpenInDock
+    && (panelTab.kind === 'standalone-ask' || panelTab.card.blocking)
+  return { questionOpenInDock, questionCanJoinComposer }
+}
+
 export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const {
     run, thread, pinnedAsk, besideQuestion, pendingQuestions, scroll, onJump, onShowOrigin,
     sessionOpen, attention, queued, continuable, continueAction,
     stopAction, finishAction, needsAnswer, sendMessage, reply,
-    providerBlocked, providerReason, removedRunnerNotice, fold,
+    providerBlocked, providerReason, removedRunnerNotice,
   } = props
   const dockRef = useRef<HTMLDivElement>(null)
+  const compact = !useIsDesktop()
 
   const workersLive = useWorkersLive(run)
   const canStop = runActionFlags(run, workersLive).cancel
@@ -226,10 +162,11 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   // Question tab's rule, so a draft outlives a return from that tab.
   useDropAnsweredDraft(run.id, pinnedAsk !== undefined || questionWaits(run))
   const [composerPending, setComposerPending] = useState(false)
-  const cardFold = askCardFold(fold, dockRef, besideQuestion)
   const cardActions = askCardActions(run, canStop, stopAction, finishAction)
   const leaveQuestion = useLeaveQuestionTab(run.id)
-  const baseHost = buildThreadCardHost(pinnedAsk, reply, onShowOrigin, cardActions, cardFold)
+  const baseHost = buildThreadCardHost(pinnedAsk, reply, onShowOrigin, cardActions, besideQuestion)
+  const dock = useCardDockState(run, 'thread', compact, baseHost)
+  const { questionOpenInDock, questionCanJoinComposer } = questionDockFlags(dock.panelTab)
 
   const {
     hasPendingAsk,
@@ -244,11 +181,11 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     askMode,
     replyPending: reply.isPending,
     composerPending,
-    folded: cardFold?.folded === true,
+    folded: !questionOpenInDock,
   })
 
   const hasOpenCards = hasOpenCard(run)
-  const joinReplyToCard = unifiedReplyActive && canJoinAskCardToComposer(run, baseHost)
+  const joinReplyToCard = unifiedReplyActive && questionCanJoinComposer
   const cardHost: CardViewHost = { ...baseHost, joinReplyComposer: joinReplyToCard }
 
   return (
@@ -269,7 +206,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           <JumpToLatestPill
             pendingQuestions={pendingQuestions}
             onJump={() => {
-              if (pendingQuestions > 0) fold.open()
+              if (pendingQuestions > 0) openDockQuestion(run.id, run, baseHost)
               onJump()
             }}
           />
@@ -314,7 +251,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           data-slot="thread-composer-slot"
           hidden={composerHidden}
           className={cn(
-            'min-w-0 w-full',
+            'min-w-0 w-full shrink-0',
             composerHidden && 'hidden',
             unifiedReplyActive && (
               joinReplyToCard

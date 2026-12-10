@@ -125,15 +125,15 @@ The kind checks of §Evidence leave the generic code: the question draft binding
 
 `SupervisorCardStack` becomes the card dock. On both surfaces it shows:
 
-1. **The strip.** **Needs you · N**, then one link per card that has a form, then one **To do** link with a count for the cards of the `todo` group. A dot marks a link that holds a blocking card. On desktop the strip ends with the barrier text (`2 required before the task resumes`); the barrier header of Supervisor Cards §5 goes. The links are a `tablist`; arrow keys move between them. The link is the pill of `DesktopStepPills` (`ask-card-parts.tsx:278`), extracted as a shared pill tab. On a phone the strip scrolls sideways.
+1. **The strip.** **Needs you · N**, then one link per card that has a form, then one **To do** link with a count for the cards of the `todo` group. A dot marks a link that holds a blocking card. On desktop the strip ends with the barrier text (`2 required before the task resumes`) when 2 or more blocking cards are open across all kinds (D4); the barrier header of Supervisor Cards §5 goes. The links are a `tablist`; arrow keys move between them. The link is the pill of `DesktopStepPills` (`ask-card-parts.tsx`), extracted as the shared `PillTab` (`packages/web/src/components/pill-tab.tsx`). On a phone the strip scrolls sideways.
 2. **At most one open card**, in its view. The **To do** link opens one checklist with every manual item, blocking items first.
 
 Rules:
 - **Link label:** `tabLabel`, else the card title cut to 24 characters. Two cards with the same label get `tabLabel` and a short title.
 - **Order:** blocking cards, then non-blocking `operator` cards, then other non-blocking cards outside the `todo` group, then **To do**. A blocking card of the `todo` group counts under **To do** and gives that link its dot.
 - **Arrival:** in the thread on desktop the first blocking card is open; with no blocking card the first card is open. In the thread on a phone no card is open. In the Activity drawer the first card is open at every width.
-- **Fold:** a click on the active link folds the card; the strip stays.
-- **After a submit or dismiss:** the next blocking card opens. With no blocking card left the dock folds to the strip. With no open card left the dock is not drawn, except while a resume-refusal notice is pending: the notice stays until the user dismisses it, as today (`supervisor-card-stack.tsx:90,139-142`).
+- **Fold:** a click on the active link folds the card; the strip stays. Clicking the active strip tab is the single fold control for every open card in the dock, including `question` (`AskCard` omits its internal fold chevron inside the dock while keeping it in the Question tab and side-pane Question view; D5).
+- **After a submit or dismiss (general tab-level rule, D3):** card-type-agnostic across every ungrouped card and grouped view: (1) if the active tab still exists and still holds a blocking card, keep it open; (2) else if any tab holds a blocking card, open the first blocking tab in strip order; (3) else if the active tab still exists (a grouped tab with remaining items), keep it open; (4) else fold to the strip. With no open card left the dock is not drawn, except while a resume-refusal notice is pending: the notice stays until the user dismisses it, as today (`supervisor-card-stack.tsx`).
 - **Memory:** the dock keeps the open card per run for the page's life, as `askFolds` does today (see State restore cases).
 - **Beside the Question view:** while the side pane shows the Question view, the **Question** link moves focus to that view instead of opening the card (today's `BESIDE_QUESTION_FOLD`).
 - **Composer:** the thread composer below the dock behaves as before. It is hidden while a question is open in **Options** mode and joins the card in **Write a reply** mode.
@@ -181,9 +181,12 @@ Paragraphs of [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 that the sl
 
 ## Recorded decisions
 
-Approved by the owner on 2026-12-09:
+Approved by the owner on 2026-12-09 (D1–D2) and 2026-12-10 (D3–D5, aligned with `hearsay-tools/squawk#5226` "questions are ordinary cards"):
 
 | # | Decision | Accepted choice |
 | --- | --- | --- |
 | D1 | How several cards on one task show | One strip with a link per card kind and one open card. A stack with every card open, a list with folded rows and a next/previous pager were not chosen. |
 | D2 | Where a card gets its view | The kind names the view in its descriptor; the cockpit registry draws it; the generic field grid is the fallback. |
+| D3 | After-settle progression across card types | General tab-level rule with zero `card.kind` checks: keep the active tab if it still holds a blocking card; else open the first blocking tab in strip order; else keep the active tab if it still exists (e.g. a grouped tab with remaining items); else fold to the strip. |
+| D4 | Strip barrier counter threshold | Count all blocking cards equally regardless of kind; show `<N> required before the task resumes` on desktop only when 2 or more blocking cards are open (1 blocking card shows only the blocking dot on its tab). |
+| D5 | Fold control inside the dock | Clicking the active strip tab is the single fold control for every open card in the dock (including `question`; `AskCard` omits its internal fold chevron inside the dock while keeping it on the Question tab and side-pane Question view). |

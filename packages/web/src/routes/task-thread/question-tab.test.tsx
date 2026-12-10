@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import type { RunHistoryState } from '@/api/run-history'
+import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
 import { openQuestionWait } from '@/test/run-summary-fixture'
 import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
 
@@ -145,28 +146,32 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  resetCardDockMemoryForTests()
   vi.unstubAllGlobals()
   resetActivityDisclosureForTests()
 })
 
 /** Rows of the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
 describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
-  it('Beside Session: Session\'s pinned card is the folded row, the view holds the one answer form, and the row moves focus to it', async () => {
+  it('Beside Session: Session shows the dock strip with Question active, the view holds the one answer form, and clicking Question moves focus to it', async () => {
     const run = taskRun()
     render(page(<SidePane run={run} events={oneQuestion} />, '/tasks/r1/question'))
     await waitFor(() => expect(view()).not.toBeNull())
-    // One answer form: Session's pinned card is the folded row; the options are in the side pane.
-    expect(dock().querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
+    // One answer form: Session's dock shows the strip only with Question active; the options are in the side pane.
+    expect(dock().querySelector('[data-slot="card-dock-strip"]')).not.toBeNull()
+    expect(dock().querySelector('[data-slot="ask-card"]')).toBeNull()
+    const questionTab = within(dock()).getByRole('tab', { name: /Question/ })
+    expect(questionTab.getAttribute('aria-selected')).toBe('true')
     expect(screen.getAllByRole('button', { name: /Keep the newest/ })).toHaveLength(1)
     expect(within(sidePane()).getByRole('region', { name: 'Context' }).textContent).toContain('212 duplicate rows')
-    // The row moves focus to the first option in the side pane.
-    fireEvent.click(within(dock()).getByRole('button', { name: /Which rows should the import keep\?/ }))
+    // The Question tab moves focus to the first option in the side pane.
+    fireEvent.click(questionTab)
     expect(document.activeElement).toBe(within(sidePane()).getByRole('button', { name: /Keep the newest/ }))
-    // Folding the side pane's Question card lets you read context; clicking Session's folded row
+    // Folding the side pane's Question card lets you read context; clicking Session's Question tab
     // reopens the side pane's card and focuses its first option.
     fireEvent.click(within(sidePane()).getByRole('button', { name: /^Needs your answer/ }))
     expect(sidePane().querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
-    fireEvent.click(within(dock()).getByRole('button', { name: /Which rows should the import keep\?/ }))
+    fireEvent.click(questionTab)
     expect(sidePane().querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('false')
     expect(document.activeElement).toBe(within(sidePane()).getByRole('button', { name: /Keep the newest/ }))
   })
@@ -181,11 +186,12 @@ describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
     expect(sentMessages()).toHaveLength(1)
   })
 
-  it('A supervised question waits, side pane on: Session folds its pinned card; the view shows the interactive card with Supervisor notified', async () => {
+  it('A supervised question waits, side pane on: Session shows only the dock strip; the view shows the interactive card with Supervisor notified', async () => {
     render(page(<SidePane run={taskRun()} events={routed} />, '/tasks/r1/question'))
     await waitFor(() => expect(view()).not.toBeNull())
-    expect(dock().querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
-    expect(dock().querySelector('[data-slot="ask-folded-row"]')).not.toBeNull()
+    expect(dock().querySelector('[data-slot="card-dock-strip"]')).not.toBeNull()
+    expect(dock().querySelector('[data-slot="ask-card"]')).toBeNull()
+    expect(within(dock()).getByRole('tab', { name: /Question/ }).getAttribute('aria-selected')).toBe('true')
     const card = sidePane().querySelector<HTMLElement>('[data-slot="ask-card"]')!
     expect(card.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
     expect(within(card).getByRole('button', { name: /Keep the newest/ })).toBeTruthy()

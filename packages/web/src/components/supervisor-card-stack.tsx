@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
@@ -8,21 +8,28 @@ import {
   StandaloneAskView,
   cardViewFor,
   fieldsView,
-  hasCardCoveringHostAsk,
   resolveCardFields,
   type CardViewDefinition,
   type CardViewHost,
   type CardViewProps,
 } from '@/components/card-views'
+import type { EnginePick } from '@/components/engine-pills'
+import { PillTab } from '@/components/pill-tab'
+import { StatusDot } from '@/components/status-dot'
+import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
 import { toast } from '@/components/ui/toaster'
+import {
+  useCardDockState,
+  type DockCardTab,
+  type DockTab,
+} from '@/lib/card-dock-state'
 import {
   barrierCounterLabel,
   cardLinkPill,
   describeCardActionError,
   describeResumeRefusal,
-  groupOpenCards,
   hasMissingRequiredField,
   initialCardValues,
   submitButtonLabel,
@@ -33,23 +40,19 @@ import { cn } from '@/lib/utils'
 import { Markdown } from '@/routes/task-thread/markdown'
 
 /**
- * Shared grouped Supervisor Card stack rendered above the task-thread composer and inside the
- * Activity triage drawer (`.ai/specs/2026-12-06-supervisor-cards.md` §5 and
- * `.ai/specs/2026-12-09-supervisor-card-views.md` §2).
+ * Supervisor Card dock rendered above the task-thread composer and inside the Activity triage
+ * drawer (`.ai/specs/2026-12-09-supervisor-card-views.md` §2–§3, Recorded Decisions D1–D5).
  *
- * Groups open/submitting cards into:
- *  (1) blocking cards (with barrier counter header when >1 open),
- *  (2) non-blocking `operator` cards,
- *  (3) non-blocking `supervisor` / `manual` compact checklist rows.
- *
- * Each card draws with its registered view from `card-views/`, falling back to `fields`.
+ * Shows one compact strip (**Needs you · N**, one `PillTab` per card with a form, one **To do**
+ * tab for `group: 'todo'` cards, and desktop barrier copy for 2+ blocking items) and at most one
+ * open card panel at a time. Form drafts stay keyed by card id in the dock across tab switches.
  */
 export interface SupervisorCardStackProps {
   run: ApiRun
   projectId?: string | undefined
   hostId?: string | undefined
   surface?: 'thread' | 'drawer'
-  /** Surface-owned data (pinned ask, reply delivery, fold, secondary actions) for registered views. */
+  /** Surface-owned data (pinned ask, reply delivery, besideQuestion, secondary actions) for registered views. */
   host?: CardViewHost | undefined
   /** Fired after the last open card settles cleanly without a resume refusal. */
   onAllResolved?: (() => void) | undefined
@@ -60,6 +63,8 @@ interface RefusalNotice {
   message: string
 }
 
+type CardShellVariant = 'blocking' | 'operator' | 'checklist' | 'default'
+
 export function SupervisorCardStack({
   run,
   projectId,
@@ -68,25 +73,37 @@ export function SupervisorCardStack({
   host,
   onAllResolved,
 }: SupervisorCardStackProps) {
+  const dockId = useId()
   const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
   const compact = !useIsDesktop()
   const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({})
+  const [enginePicks, setEnginePicks] = useState<Record<string, EnginePick>>({})
   const [notices, setNotices] = useState<RefusalNotice[]>([])
+  const activeRunIdRef = useRef(run.id)
+  activeRunIdRef.current = run.id
 
   useEffect(() => {
     setInFlight({})
     setErrors({})
     setFormValues({})
+    setEnginePicks({})
     setNotices([])
   }, [run.id])
 
-  const grouped = groupOpenCards(run.cards)
-  const openCount = grouped.blocking.length + grouped.operator.length + grouped.supervisor.length
-  const standaloneAsk = host?.ask && !hasCardCoveringHostAsk(run.cards, host.ask) ? host.ask : undefined
-  if (openCount === 0 && notices.length === 0 && standaloneAsk === undefined) return null
+  const setEnginePick = useCallback((key: string, next: EnginePick) => {
+    setEnginePicks((prev) => ({ ...prev, [key]: next }))
+  }, [])
+  const engineDraftStore = useMemo(
+    () => ({ picks: enginePicks, setPick: setEnginePick }),
+    [enginePicks, setEnginePick],
+  )
+
+  const dock = useCardDockState(run, surface, compact, host)
+  const { tabs, totalItemCount, blockingCount } = dock.model
+  if (totalItemCount === 0 && notices.length === 0) return null
 
   const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> => ({
     ...initialCardValues(fields),
@@ -133,22 +150,26 @@ export function SupervisorCardStack({
       : hasInteractive
         ? getValues(card, fields)
         : undefined
+    const originRunId = run.id
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, values })
+      if (activeRunIdRef.current !== originRunId) return undefined
+      dock.settleCard(card.id)
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
         setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
         if (surface === 'drawer') toast(message)
-      } else if (openCount <= 1 && standaloneAsk === undefined) {
+      } else if (totalItemCount <= 1) {
         onAllResolved?.()
       }
       return undefined
     } catch (error) {
+      if (activeRunIdRef.current !== originRunId) return undefined
       const message = describeCardActionError(error, 'submit')
       setErrors((prev) => ({ ...prev, [card.id]: message }))
       return message
     } finally {
-      clearInFlight(card.id)
+      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
 
@@ -156,23 +177,21 @@ export function SupervisorCardStack({
     if (card.blocking || inFlight[card.id] !== undefined || card.phase === 'submitting') return
     clearError(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'dismiss' }))
+    const originRunId = run.id
     try {
       await dismissMutation.mutateAsync(card.id)
-      if (openCount <= 1 && standaloneAsk === undefined) onAllResolved?.()
+      if (activeRunIdRef.current !== originRunId) return
+      dock.settleCard(card.id)
+      if (totalItemCount <= 1) onAllResolved?.()
     } catch (error) {
+      if (activeRunIdRef.current !== originRunId) return
       setErrors((prev) => ({ ...prev, [card.id]: describeCardActionError(error, 'dismiss') }))
     } finally {
-      clearInFlight(card.id)
+      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
 
-  const barrierHeader = barrierCounterLabel(grouped.blocking.length)
-  const singleOwnFrameBlocking =
-    grouped.blocking.length === 1
-    && cardViewFor(grouped.blocking[0]!, run.cardUis?.[grouped.blocking[0]!.id], host).view.frame === 'own'
-  const selfScrollingOwnFrame = isSingleSelfScrollingStack(openCount, notices.length, singleOwnFrameBlocking, standaloneAsk)
-
-  const renderCard = (card: SupervisorCard, variant: 'blocking' | 'operator' | 'checklist', framedGroup: boolean) => {
+  const renderCard = (card: SupervisorCard, variant: CardShellVariant) => {
     const ui = run.cardUis?.[card.id]
     const fields = resolveCardFields(card, ui)
     return (
@@ -187,7 +206,6 @@ export function SupervisorCardStack({
         compact={compact}
         host={host}
         variant={variant}
-        framedGroup={framedGroup}
         inFlight={inFlight[card.id]}
         error={errors[card.id]}
         values={getValues(card, fields)}
@@ -198,68 +216,250 @@ export function SupervisorCardStack({
     )
   }
 
+  const panelTab = dock.panelTab
+  const panelDomId = `${dockId}-panel`
+  const activeTabDomId = dock.activeTab ? `${dockId}-tab-${dock.activeTab.id}` : undefined
+  const barrierText = barrierCounterLabel(blockingCount)
+
   return (
-    <section
-      data-slot="supervisor-card-stack"
-      data-surface={surface}
-      aria-label="Action items"
-      className={cn(
-        'flex min-w-0 flex-col gap-2',
-        surface === 'thread' && !selfScrollingOwnFrame && 'max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
-      )}
-    >
-      <CardResumeNotices
-        notices={notices}
-        onDismiss={(id) => setNotices((prev) => prev.filter((item) => item.id !== id))}
-      />
-
-      <BlockingCardGroup
-        cards={grouped.blocking}
-        barrierHeader={barrierHeader}
-        singleOwnFrame={singleOwnFrameBlocking}
-        renderCard={(card) => renderCard(card, 'blocking', !singleOwnFrameBlocking)}
-      />
-
-      {standaloneAsk !== undefined && host !== undefined ? (
-        <StandaloneAskView
-          run={run}
-          projectId={projectId}
-          ask={standaloneAsk}
-          host={host}
-          surface={surface}
-          compact={compact}
-          onAnswered={openCount === 0 ? (host.onAnswered ?? onAllResolved) : undefined}
+    <CardEngineDraftContext.Provider value={engineDraftStore}>
+      <section
+        data-slot="supervisor-card-stack"
+        data-surface={surface}
+        data-open-tab={panelTab?.id ?? undefined}
+        aria-label="Action items"
+        className={cn('flex min-w-0 flex-col gap-1.5', surface === 'thread' && 'min-h-0 flex-initial')}
+      >
+        <CardResumeNotices
+          notices={notices}
+          onDismiss={(id) => setNotices((prev) => prev.filter((item) => item.id !== id))}
         />
-      ) : null}
 
-      <OperatorCardGroup
-        cards={grouped.operator}
-        run={run}
-        host={host}
-        renderCard={(card) => renderCard(card, 'operator', false)}
-      />
+        {tabs.length > 0 ? (
+          <CardDockStrip
+            dockId={dockId}
+            panelDomId={panelTab !== undefined ? panelDomId : undefined}
+            tabs={tabs}
+            activeTabId={dock.activeTab?.id ?? null}
+            totalItemCount={totalItemCount}
+            barrierText={barrierText}
+            onSelectTab={dock.clickTab}
+          />
+        ) : null}
 
-      {grouped.supervisor.length > 0 ? (
-        <div
-          data-slot="card-group-supervisor"
-          className="flex flex-col divide-y divide-border overflow-clip rounded-xl border border-border bg-card"
-        >
-          {grouped.supervisor.map((card) => renderCard(card, 'checklist', true))}
-        </div>
-      ) : null}
-    </section>
+        {panelTab !== undefined ? (
+          <CardDockPanel
+            panelDomId={panelDomId}
+            activeTabDomId={activeTabDomId}
+            tab={panelTab}
+            run={run}
+            projectId={projectId}
+            surface={surface}
+            compact={compact}
+            host={host}
+            totalItemCount={totalItemCount}
+            onAllResolved={onAllResolved}
+            renderCard={renderCard}
+          />
+        ) : null}
+      </section>
+    </CardEngineDraftContext.Provider>
   )
 }
 
-function isSingleSelfScrollingStack(
-  openCount: number,
-  noticeCount: number,
-  singleOwnFrameBlocking: boolean,
-  standaloneAsk: unknown,
-): boolean {
-  if (noticeCount > 0) return false
-  if (openCount === 0 && standaloneAsk !== undefined) return true
-  return openCount === 1 && singleOwnFrameBlocking && standaloneAsk === undefined
+function CardDockStrip({
+  dockId,
+  panelDomId,
+  tabs,
+  activeTabId,
+  totalItemCount,
+  barrierText,
+  onSelectTab,
+}: {
+  dockId: string
+  panelDomId: string | undefined
+  tabs: readonly DockTab[]
+  activeTabId: string | null
+  totalItemCount: number
+  barrierText: string | undefined
+  onSelectTab: (tab: DockTab) => void
+}) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | undefined
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length
+    else if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = tabs.length - 1
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    tabRefs.current[nextIndex]?.focus()
+  }
+
+  return (
+    <div
+      data-slot="card-dock-strip"
+      className="flex min-w-0 shrink-0 flex-nowrap items-center gap-x-2 gap-y-1.5 md:flex-wrap"
+    >
+      <span
+        data-slot="card-dock-heading"
+        className="shrink-0 text-xs font-semibold whitespace-nowrap text-foreground tabular-nums"
+      >
+        Needs you · {totalItemCount}
+      </span>
+
+      <div
+        role="tablist"
+        aria-label="Needs you"
+        data-slot="card-dock-tablist"
+        className="-m-0.5 flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:none] md:flex-initial md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden"
+      >
+        {tabs.map((tab, index) => {
+          const isActive = activeTabId === tab.id
+          const tabIndex = isActive || (activeTabId === null && index === 0) ? 0 : -1
+          return (
+            <PillTab
+              key={tab.id}
+              ref={(node) => {
+                tabRefs.current[index] = node
+              }}
+              id={`${dockId}-tab-${tab.id}`}
+              role="tab"
+              aria-selected={isActive}
+              aria-controls={isActive ? panelDomId : undefined}
+              tabIndex={tabIndex}
+              active={isActive}
+              surface="filled"
+              data-slot="card-dock-tab"
+              data-tab-id={tab.id}
+              data-blocking={tab.blocking ? 'true' : undefined}
+              onClick={() => onSelectTab(tab)}
+              onKeyDown={(event) => handleKeyDown(event, index)}
+            >
+              {tab.blocking ? (
+                <StatusDot tone="pending" aria-hidden="true" data-slot="card-dock-dot" />
+              ) : null}
+              <span className="max-w-[180px] truncate">{tab.label}</span>
+              {tab.kind === 'todo' ? (
+                <span
+                  data-slot="card-dock-count"
+                  className="text-xs font-semibold text-muted-foreground tabular-nums"
+                >
+                  {tab.count}
+                </span>
+              ) : null}
+              {tab.blocking ? <span className="sr-only"> (required)</span> : null}
+            </PillTab>
+          )
+        })}
+      </div>
+
+      {barrierText ? (
+        <span
+          data-slot="card-dock-barrier"
+          className="ms-auto hidden shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-semantic-amber md:inline-flex"
+        >
+          <ShieldAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          <span>{barrierText}</span>
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+function cardBorderClass(card: SupervisorCard): string {
+  if (card.blocking) return 'border-pending/45'
+  if (card.authority === 'operator') return 'border-accent-strong/35'
+  return 'border-border'
+}
+
+function cardVariantOf(card: SupervisorCard): CardShellVariant {
+  if (card.blocking) return 'blocking'
+  if (card.authority === 'operator') return 'operator'
+  return 'default'
+}
+
+function CardDockPanel({
+  panelDomId,
+  activeTabDomId,
+  tab,
+  run,
+  projectId,
+  surface,
+  compact,
+  host,
+  totalItemCount,
+  onAllResolved,
+  renderCard,
+}: {
+  panelDomId: string
+  activeTabDomId: string | undefined
+  tab: DockTab
+  run: ApiRun
+  projectId: string | undefined
+  surface: 'thread' | 'drawer'
+  compact: boolean
+  host: CardViewHost | undefined
+  totalItemCount: number
+  onAllResolved: (() => void) | undefined
+  renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
+}) {
+  const selfScrolling = tab.kind === 'standalone-ask' || (tab.kind === 'card' && tab.view.frame === 'own')
+  const panelClass = cn(
+    'flex min-w-0 flex-col',
+    surface === 'thread' && !selfScrolling && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
+  )
+
+  return (
+    <div
+      id={panelDomId}
+      role="tabpanel"
+      aria-labelledby={activeTabDomId}
+      data-slot="card-dock-panel"
+      data-tab-id={tab.id}
+      className={panelClass}
+    >
+      {tab.kind === 'standalone-ask' && host !== undefined ? (
+        <StandaloneAskView
+          run={run}
+          projectId={projectId}
+          ask={tab.ask}
+          host={host}
+          surface={surface}
+          compact={compact}
+          onAnswered={totalItemCount <= 1 ? (host.onAnswered ?? onAllResolved) : undefined}
+        />
+      ) : tab.kind === 'todo' ? (
+        <div
+          data-slot="card-dock-todo"
+          className="flex shrink-0 flex-col divide-y divide-border overflow-clip rounded-xl border border-border bg-card"
+        >
+          {tab.cards.map((entry) => renderCard(entry.card, 'checklist'))}
+        </div>
+      ) : tab.kind === 'card' ? (
+        <SingleCardPanel tab={tab} renderCard={renderCard} />
+      ) : null}
+    </div>
+  )
+}
+
+function SingleCardPanel({
+  tab,
+  renderCard,
+}: {
+  tab: DockCardTab
+  renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
+}) {
+  const variant = cardVariantOf(tab.card)
+  if (tab.view.frame === 'own') {
+    return <>{renderCard(tab.card, variant)}</>
+  }
+  return (
+    <div className={cn('shrink-0 overflow-clip rounded-xl border bg-card', cardBorderClass(tab.card))}>
+      {renderCard(tab.card, variant)}
+    </div>
+  )
 }
 
 function CardResumeNotices({
@@ -290,71 +490,6 @@ function CardResumeNotices({
   ))
 }
 
-function BlockingCardGroup({
-  cards,
-  barrierHeader,
-  singleOwnFrame,
-  renderCard,
-}: {
-  cards: readonly SupervisorCard[]
-  barrierHeader: string | undefined
-  singleOwnFrame: boolean
-  renderCard: (card: SupervisorCard) => ReactNode
-}) {
-  if (cards.length === 0) return null
-  return (
-    <div
-      data-slot="card-group-blocking"
-      className={cn(
-        'flex flex-col',
-        !singleOwnFrame && 'overflow-clip rounded-xl border border-pending/45 bg-card',
-      )}
-    >
-      {barrierHeader ? (
-        <div
-          data-slot="card-barrier-header"
-          className="flex items-center gap-2 border-b border-pending/30 bg-pending/[0.08] px-3 py-2 text-xs font-semibold text-semantic-amber"
-        >
-          <ShieldAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{barrierHeader}</span>
-        </div>
-      ) : null}
-      <div className={cn(!singleOwnFrame && 'divide-y divide-border')}>
-        {cards.map((card) => renderCard(card))}
-      </div>
-    </div>
-  )
-}
-
-function OperatorCardGroup({
-  cards,
-  run,
-  host,
-  renderCard,
-}: {
-  cards: readonly SupervisorCard[]
-  run: ApiRun
-  host: CardViewHost | undefined
-  renderCard: (card: SupervisorCard) => ReactNode
-}) {
-  if (cards.length === 0) return null
-  return (
-    <div data-slot="card-group-operator" className="flex flex-col gap-2">
-      {cards.map((card) => {
-        const ownFrame = cardViewFor(card, run.cardUis?.[card.id], host).view.frame === 'own'
-        return (
-          <div
-            key={card.id}
-            className={cn(!ownFrame && 'overflow-clip rounded-xl border border-accent-strong/35 bg-card')}
-          >
-            {renderCard(card)}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
 interface SupervisorCardItemProps {
   run: ApiRun
   card: SupervisorCard
@@ -364,8 +499,7 @@ interface SupervisorCardItemProps {
   surface: 'thread' | 'drawer'
   compact: boolean
   host: CardViewHost | undefined
-  variant: 'blocking' | 'operator' | 'checklist'
-  framedGroup: boolean
+  variant: CardShellVariant
   inFlight: 'submit' | 'dismiss' | undefined
   error: string | undefined
   values: Record<string, unknown>
@@ -374,8 +508,8 @@ interface SupervisorCardItemProps {
   onDismiss: () => void
 }
 
-function CardVariantBadge({ variant }: { variant: 'blocking' | 'operator' | 'checklist' }) {
-  if (variant === 'blocking') {
+function CardVariantBadge({ variant, blocking }: { variant: CardShellVariant; blocking: boolean }) {
+  if (blocking || variant === 'blocking') {
     return (
       <span className="inline-flex shrink-0 items-center rounded-sm bg-inbox-count px-1.5 py-px text-xs font-semibold text-inbox-count-foreground">
         Required
@@ -435,7 +569,7 @@ function DockCardShell({
   viewProps: unknown
   cardViewProps: Omit<CardViewProps<unknown>, 'viewProps'>
   ui: CardUiDescriptor | undefined
-  variant: 'blocking' | 'operator' | 'checklist'
+  variant: CardShellVariant
   inFlight: 'submit' | 'dismiss' | undefined
   link: { href: string; label: string } | undefined
 }) {
@@ -470,17 +604,14 @@ function DockCardShell({
     <CardDockReadyContext.Provider value={setViewReady}>
       <article
         {...cardArticleAttrs(card, view.id, busy)}
-        className={cn(
-          'flex min-w-0 flex-col gap-2 px-3 py-2.5',
-          variant === 'checklist' && 'gap-2',
-        )}
+        className="flex min-w-0 flex-col gap-2 px-3 py-2.5"
       >
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-start gap-2">
+          <div className="flex min-w-[min(12rem,100%)] flex-1 items-start gap-2">
             <CardLeadingGlyph variant={variant} busy={submitting} />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <CardVariantBadge variant={variant} />
+                <CardVariantBadge variant={variant} blocking={card.blocking} />
                 <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
                   {card.title}
                 </h3>
@@ -497,7 +628,7 @@ function DockCardShell({
         {fields.length > 0 ? (
           <div
             data-slot="card-actions"
-            className="flex flex-wrap items-center justify-end gap-2 max-md:sticky max-md:bottom-0 max-md:-mx-3 max-md:border-t max-md:border-border max-md:bg-card max-md:px-3 max-md:py-2"
+            className="sticky bottom-0 -mx-3 -mb-2.5 flex flex-wrap items-center justify-end gap-2 rounded-b-xl bg-card px-3 py-2 max-md:border-t max-md:border-border"
           >
             {actions}
           </div>
@@ -523,7 +654,6 @@ function SupervisorCardItem({
   compact,
   host,
   variant,
-  framedGroup,
   inFlight,
   error,
   values,
@@ -574,7 +704,7 @@ function SupervisorCardItem({
   const rendered = view.frame === 'own' ? (
     <article
       {...cardArticleAttrs(card, view.id, busy)}
-      className={cn('min-w-0', framedGroup && (surface === 'thread' ? 'md:p-2' : 'p-2'))}
+      className="min-w-0"
     >
       <ViewOpen {...baseViewProps} viewProps={viewProps} />
     </article>
@@ -641,7 +771,7 @@ function CardContext({ context }: { context: string }) {
   )
 }
 
-function CardLeadingGlyph({ variant, busy }: { variant: 'blocking' | 'operator' | 'checklist'; busy: boolean }) {
+function CardLeadingGlyph({ variant, busy }: { variant: CardShellVariant; busy: boolean }) {
   if (busy) {
     return (
       <span className="flex size-5 shrink-0 items-center justify-center text-semantic-amber" aria-hidden="true">
@@ -683,7 +813,7 @@ function CardActionButtons({
   onDismiss: () => void
 }) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2">
+    <div className="ms-auto flex shrink-0 flex-wrap items-center gap-2">
       {allowDismiss ? (
         <Button
           type="button"

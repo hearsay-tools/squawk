@@ -164,6 +164,7 @@ describe('merge_pr operator card kind', () => {
 
     // describeUi yields Merge on running and Merge & continue on done with notify: 'always'
     const uiRunning = mergePrCardKind.describeUi({ prNumber: 42 }, { run: { id: run.id, status: RUN_STATUS.running, archived: false }, card: created.card });
+    expect(uiRunning.tabLabel).toBe('Merge PR');
     expect(uiRunning.submitLabel).toBe('Merge');
     expect(uiRunning.fields.map((f) => f.id)).toEqual(['prLink', 'prUrl', 'method', 'expectedHeadRef', 'expectedHeadSha', 'requirePassingChecks', 'markReady']);
     const uiContinue = mergePrCardKind.describeUi({ prNumber: 42 }, {
