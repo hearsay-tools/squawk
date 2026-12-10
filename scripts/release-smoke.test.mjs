@@ -129,6 +129,22 @@ test('the tarball probe also fetches the dependencies a version pins to its own 
   assert.ok(!probe.args.some(arg => /^(other|older)@/.test(arg)));
 });
 
+test('a failed dependency lookup is retried with the tarball probe and its npm error is logged', async t => {
+  const prefix = mkdtempSync(join(tmpdir(), 'release-smoke-test-'));
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  const registry = fakeRegistry({ dependencies: { '@scope/runtime': '1.2.1' } });
+  const options = registry.options();
+  let lookups = 0;
+  const exec = (args, more) => {
+    if (args[2] === 'dependencies' && ++lookups === 1) throw Object.assign(new Error('Command failed: npm view'), { status: 1, signal: null, stderr: 'npm error code ECONNRESET\nnpm error network socket hang up\n' });
+    return options.exec(args, more);
+  };
+  await registryInstall(prefix, 'fake@1.2.1', { ...options, exec });
+  assert.equal(lookups, 2);
+  assert.ok(registry.logs.includes('release-smoke: npm: network socket hang up'));
+  assert.ok(registry.calls.some(call => call.command === 'install'));
+});
+
 // Nightly 48351569049 on Windows (hearsay-tools/squawk#5203): the registry listed the version
 // but answered 404 for its tarball for 4 min more. Each install that met the 404 ran 31-71 s,
 // and a working install runs 50-105 s.

@@ -187,8 +187,14 @@ async function relayed(exec, args, timeout, log) {
 
 // The dependencies a version pins to its own version, such as an alias's runtime packages:
 // the same publish adds them, so the registry serves them as late as the version itself.
-async function pinnedDependencies(spec, version, exec) {
-  const shown = `${await exec(['view', spec, 'dependencies', '--json', '--prefer-online'], { quiet: true, timeout: VIEW_ATTEMPT_MS }) ?? ''}`.trim();
+async function pinnedDependencies(spec, version, exec, timeout, log) {
+  let shown;
+  try {
+    shown = `${await exec(['view', spec, 'dependencies', '--json', '--prefer-online'], { quiet: true, timeout }) ?? ''}`.trim();
+  } catch (error) {
+    relay(error.stderr, log);
+    throw error;
+  }
   return Object.entries(shown ? JSON.parse(shown) : {}).filter(([, range]) => range === version).map(([name]) => `${name}@${version}`);
 }
 
@@ -204,9 +210,10 @@ export async function registryInstall(prefix, spec, { exec = runNpm, now = Date.
     if (shown !== version) throw new Error(`npm view printed "${shown}"`);
   }, { waitMs: PUBLISH_WAIT_MS, attemptMs: VIEW_ATTEMPT_MS }, clock);
   log(`release-smoke: the registry lists ${spec}.`);
-  const specs = [spec, ...await pinnedDependencies(spec, version, exec)];
-  await untilDeadline(`the registry does not serve the ${spec} tarball`,
-    timeout => relayed(exec, ['cache', 'add', ...specs, '--prefer-online', '--loglevel=error'], timeout, log),
+  await untilDeadline(`the registry does not serve the ${spec} tarball`, async (timeout) => {
+    const specs = [spec, ...await pinnedDependencies(spec, version, exec, VIEW_ATTEMPT_MS, log)];
+    await relayed(exec, ['cache', 'add', ...specs, '--prefer-online', '--loglevel=error'], timeout, log);
+  },
     { waitMs: TARBALL_WAIT_MS, attemptMs: FETCH_ATTEMPT_MS }, clock);
   log(`release-smoke: the registry serves the ${spec} tarball.`);
   await untilDeadline(`${spec} did not install`,
