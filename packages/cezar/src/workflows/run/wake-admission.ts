@@ -155,7 +155,10 @@ export class WakeAdmission {
   spendWakeAdmission(runId: string, state: ActiveRun, owed: boolean, turnRuns: boolean): void {
     if (!owed) { this.host.retries.stopRetry(runId); }
     this.host.line.unpark(runId); clearIdleTimer(state);
-    if (turnRuns) this.host.move(runId, 'resume');
+    if (turnRuns) {
+      const clearPendingFinish = this.context.store.getRun(runId)?.pendingFinish !== undefined ? { pendingFinish: undefined } : {};
+      this.host.move(runId, 'resume', clearPendingFinish);
+    }
   }
 
   withFailuresCleared(runId: string, outcomes: RunOutcome[], ids: readonly string[], cleared = false): RunOutcome[] {

@@ -373,7 +373,7 @@ describe('SC4: atomic succeed-merged, cards composition, racing Stop, card-auto-
     expect(afterDirect.cards?.find((c) => c.id === ownedCard.id)?.phase).toBe('open');
     expect(afterDirect.cards?.find((c) => c.id === otherCard.id)?.phase).toBe('cleared');
 
-    // Coordinator sweep skips candidate PR #42 completely (zero lookup calls).
+    // Coordinator sweep skips candidate PR acme/repo#42 completely (zero lookup calls).
     let lookupCalls = 0;
     const coordinator = new CardAutoClearCoordinator({
       projects: async () => [{ id: 'p1', root: dir }],
