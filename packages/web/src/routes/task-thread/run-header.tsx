@@ -55,6 +55,7 @@ import { cn } from '@/lib/utils'
 import { ArchiveButton, ArchiveConfirmDialog, archiveActionLabel, useArchiveRun } from './archive-action'
 import { CompletionStatus } from './completion-status'
 import { DeleteWorkerFamilyNote } from './delete-worker-family'
+import { StandingPrWatchBanner, WatchingPrPill } from './standing-pr-watch'
 import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useHasOpenInTargets, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
 import { NotifyingStatus, handoffMenuItems, useHandoff } from './handoff-action'
@@ -619,6 +620,7 @@ export function RunHeader({
               hostOffline={hostOffline}
             />
             <NotLivePill offline={hostOffline} className="max-md:hidden" />
+            <WatchingPrPill run={run} className="shrink-0 max-md:hidden" />
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
             <NotifyingStatus run={run} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
@@ -627,6 +629,8 @@ export function RunHeader({
             </span>
           </div>
         )}
+
+        <StandingPrWatchBanner run={run} mobileRunningPill={phoneBar} />
 
         <RunTabs
           run={run}

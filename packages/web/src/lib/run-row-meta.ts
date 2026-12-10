@@ -2,6 +2,7 @@ import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { resolveWaitingOn } from '@open-mercato/cezar-api-client/contract/waits'
 import type { Attention, AttentionRung } from '@/lib/attention'
 import { checkTimeText, resumeLabel, shortAge } from '@/lib/format'
+import { PENDING_FINISH_LABEL, runningWatchingPrNumber, watchingPrLabel } from '@/lib/pr-watch-display'
 import { canonicalRungLabel } from '@/lib/status-semantics'
 import { refPrefixMatches, runTitle, splitRefPrefix } from '@/lib/task-groups'
 import { taskReference, taskReferences, type TaskReference } from '@/lib/tasks-table'
@@ -41,6 +42,9 @@ const STATE_WORD: Record<AttentionRung, 'none' | 'label' | 'queue-position' | 'r
  *  say, with the queue position (`queued #2`), the resume (`usage limit, resumes in 12m`), the
  *  timer's next check or the command's deadline where the rung has one. */
 export function metaStateWord(attention: Attention, queuePosition: number | null, run: RunSummary, now: number): string | undefined {
+  if (attention.rung === 'waiting-for-merge' && run.pendingFinish) {
+    return PENDING_FINISH_LABEL
+  }
   const label = canonicalRungLabel(attention.rung, attention.label, run.autoResumeReason)
   switch (STATE_WORD[attention.rung]) {
     case 'none':
@@ -90,8 +94,13 @@ export function runRowMeta({ run, attention, queuePosition, inWorkingGroup, scop
   const references = taskReferences(run, undefined, scope ?? undefined)
   // A queued row's position rides in its state word instead of an age.
   const age = queuePosition !== null ? '' : shortAge(run.finishedAt ?? run.createdAt, now)
-  const stateWord = inWorkingGroup && attention.rung === 'running' ? undefined : metaStateWord(attention, queuePosition, run, now)
-  const key = `${age}|${stateWord ?? ''}|${references.map((ref) => `${ref.kind}-${ref.number}-${ref.url}`).join(',')}|${run.notify ? 1 : 0}`
+  const watchingPr = attention.rung === 'running' ? runningWatchingPrNumber(run) : undefined
+  const stateWord = watchingPr !== undefined
+    ? watchingPrLabel(watchingPr)
+    : inWorkingGroup && attention.rung === 'running'
+      ? undefined
+      : metaStateWord(attention, queuePosition, run, now)
+  const key = `${age}|${stateWord ?? ''}|${references.map((ref) => `${ref.kind}-${ref.number}-${ref.url}`).join(',')}|${run.notify ? 1 : 0}|${run.pendingFinish ? 1 : 0}|${watchingPr ?? ''}`
   return { stateWord, references, age, key }
 }
 

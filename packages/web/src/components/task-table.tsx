@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { Link as ScopedLink, useNavigate as useScopedNavigate } from '@/lib/project-router'
+import { PENDING_FINISH_LABEL, watchingPrLabel } from '@/lib/pr-watch-display'
 import { isUnread } from '@/lib/read-state'
 import {
   isColumnExpanded,
@@ -345,6 +346,37 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
   )
 }
 
+function RowStatusPills({ model }: { model: TaskRowModel }) {
+  const { status, scheduled } = model
+  const statusLabel = model.pendingFinish ? PENDING_FINISH_LABEL : status.label
+  return (
+    <>
+      <Pill
+        data-pending-finish={model.pendingFinish ? 'true' : undefined}
+        dot={status.tone}
+        shape={status.shape}
+        pulse={model.hostStale ? false : status.pulse}
+        title={scheduled?.title ?? statusLabel}
+        className="shrink-0 py-0.5"
+      >
+        {statusLabel}
+        {scheduled ? <span className="tabular-nums"> {scheduled.label}</span> : null}
+      </Pill>
+      {model.watchingPrNumber !== undefined ? (
+        <Pill
+          data-slot="watching-pr-pill"
+          dot="running"
+          shape="ring"
+          pulse={false}
+          className="shrink-0 py-0.5"
+        >
+          {watchingPrLabel(model.watchingPrNumber)}
+        </Pill>
+      ) : null}
+    </>
+  )
+}
+
 function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = false, trailing, className }: {
   model: TaskRowModel
   showProject: boolean
@@ -353,7 +385,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
   trailing?: React.ReactNode
   className?: string | undefined
 }) {
-  const { status, scheduled, queuePosition, runnerModel, tags } = model
+  const { queuePosition, runnerModel, tags } = model
   const scrollAccess = singleLine ? {
     role: 'group',
     'aria-label': `Metadata for ${model.title}`,
@@ -366,16 +398,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
   } : undefined
   return (
     <div data-slot="task-meta-line" {...scrollAccess} className={cn('mt-1 flex min-w-0 items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', singleLine ? 'flex-nowrap overflow-x-auto whitespace-nowrap [scrollbar-width:none]' : 'flex-wrap', className)}>
-      <Pill
-        dot={status.tone}
-        shape={status.shape}
-        pulse={model.hostStale ? false : status.pulse}
-        title={scheduled?.title ?? status.label}
-        className="shrink-0 py-0.5"
-      >
-        {status.label}
-        {scheduled ? <span className="tabular-nums"> {scheduled.label}</span> : null}
-      </Pill>
+      <RowStatusPills model={model} />
       {model.openCardCount > 0 ? <TaskCardBadge count={model.openCardCount} leadTitle={model.firstOpenCardTitle} /> : null}
       {model.hostStale ? <HostStalePill /> : null}
       {showProject && model.hostLabel ? <HostBadge label={model.hostLabel} hostId={model.hostId} /> : null}
@@ -607,6 +630,8 @@ function sameTaskModel(a: TaskRowModel, b: TaskRowModel): boolean {
     a.runnerModel === b.runnerModel &&
     a.usageSummary === b.usageSummary &&
     a.queuePosition === b.queuePosition &&
+    a.pendingFinish === b.pendingFinish &&
+    a.watchingPrNumber === b.watchingPrNumber &&
     a.automationBadge?.label === b.automationBadge?.label &&
     a.tags.length === b.tags.length &&
     a.tags.every((tag, index) => tag === b.tags[index])

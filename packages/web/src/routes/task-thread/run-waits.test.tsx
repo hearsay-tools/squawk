@@ -432,6 +432,14 @@ describe('RunWaitDetails', () => {
     renderWaits(run('running'))
     expect(document.querySelector('[data-slot="open-waits"]')).toBeNull()
   })
+
+  it('derives each open standing PR wait label from its own wakeOn and pendingFinish watchId', () => {
+    const feedback = ciEntry({ id: 'w-fb', until: 'merge', prNumber: 101, watchId: '00000000-0000-4000-8000-000000000101', wakeOn: ['feedback'] })
+    const ci = ciEntry({ id: 'w-ci', until: 'checks', deadline: new Date(Date.parse(feedback.deadline) + 60_000).toISOString(), prNumber: 102, watchId: '00000000-0000-4000-8000-000000000102', wakeOn: ['checks_settled'] })
+    renderWaits(run('waiting', { waits: [feedback, ci] }))
+    const labels = [...document.querySelectorAll('[data-slot="ci-wait-status"]')].map((el) => el.textContent)
+    expect(labels).toEqual([expect.stringContaining('Waiting for feedback'), expect.stringContaining('Waiting for CI')])
+  })
 })
 
 describe('hasWaitDetails', () => {

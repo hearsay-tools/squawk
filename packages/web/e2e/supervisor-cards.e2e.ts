@@ -125,6 +125,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
       createdAt: ts(-300 - age),
       cards: [mkCard(f.card.opOnly, f.run.opOnly, {
         kind: 'start_task', authority: 'operator', title: 'Launch queue worker',
+        context: 'The staging queue is provisioned. **Start** to launch a new top-level worker task that bootstraps the queue worker, verifies its health checks, and reports the first processed message back to this thread.',
         payload: { task: 'Bootstrap staging queue worker and verify health checks', title: 'Staging queue worker', workflow: 'quick-task', worktree: false },
       })],
     }),
@@ -470,6 +471,18 @@ describe('Supervisor Cards S1b', () => {
       submitInView: true,
       submitHit: true,
     })
+    // The card's own Start button stays on screen and takes the tap (it fell below a phone screen's bottom edge).
+    // Start stays disabled (pointer-events: none) until the engine field resolves; sample it enabled.
+    const startReach = waitForSettledSample(browser, `(() => {
+      const button = document.querySelector('[data-card-id="${shown.card.opOnly}"] [data-action="card-submit"]');
+      if (!button || button.disabled) return null;
+      const r = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { inView: r.top >= 0 && r.bottom <= window.innerHeight, hit: hit !== null && button.contains(hit) };
+    })()`) as { inView: boolean; hit: boolean }
+    expect(startReach).toEqual({ inView: true, hit: true })
+    snap('start-task-thread-mobile-dark', '[data-slot="thread-dock"]', 'dark')
+    snap('start-task-thread-mobile-light', '[data-slot="thread-dock"]', 'light')
     browser.setViewport(1280, 800)
   })
 

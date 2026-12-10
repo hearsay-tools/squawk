@@ -155,9 +155,13 @@ export class CiWatcherSupervisor {
   /** Release a standing watch chain's 16-watch slot once the chain ends or withdraws without a successor. */
   releaseStandingWatch(watchId: string, waitId?: string): void {
     const currentWaitId = this.standingWatches.get(watchId);
-    if (currentWaitId === undefined) return;
+    if (currentWaitId === undefined) {
+      this.progress.remove(watchId);
+      return;
+    }
     if (waitId !== undefined && currentWaitId !== waitId) return;
     this.standingWatches.delete(watchId);
+    this.progress.remove(watchId);
   }
 
   private async resolveWithTimeout(port: PrWaitPort, pr: string, signal?: AbortSignal): Promise<CiPrIdentity> {
@@ -244,16 +248,23 @@ export class CiWatcherSupervisor {
       runBranch: hostContext.runBranch,
       ...(hostContext.onPersistProgress ? { onPersistProgress: hostContext.onPersistProgress } : {}),
     });
-    const cleanup = (releaseSlotNow: boolean) => {
+    const cleanup = (releaseSlotNow: boolean, outcome?: StandingWatchOutcome) => {
       if (this.standingCurrent.get(wait.id)?.promise !== task) return;
       this.standingCurrent.delete(wait.id);
-      this.progress.remove(wait.id);
-      // For nonterminal trigger deliveries, keep `watchId` reserved until the successor arms (including across
-      // WaitEngine checkpoint retries) or `releaseStandingWatch` / `close` terminates the chain.
-      if (releaseSlotNow) this.releaseStandingWatch(watchId, wait.id);
+      // Standing watch progress is keyed by `watchId` so it survives same-head chain wakes and
+      // clears when the watch chain terminates, cancels, is released, or advances to a new head.
+      if (releaseSlotNow) {
+        this.releaseStandingWatch(watchId, wait.id);
+        return;
+      }
+      if (outcome && outcome.nextState.headSha !== wait.headSha) {
+        const nextSummary = outcome.nextState.lastObservationSummary;
+        if (nextSummary) this.progress.publishSummary(watchId, nextSummary, { clearChecks: true });
+        else this.progress.remove(watchId);
+      }
     };
     void task.then(
-      outcome => cleanup(outcome.nextState.terminal || callerSignal.aborted || this.lifetime.signal.aborted),
+      outcome => cleanup(outcome.nextState.terminal || callerSignal.aborted || this.lifetime.signal.aborted, outcome),
       () => cleanup(true),
     );
     this.standingCurrent.set(wait.id, { signal: callerSignal, promise: task });
@@ -271,7 +282,11 @@ export class CiWatcherSupervisor {
     this.current.set(wait.id, { signal, promise: task });
     return task;
   }
-  close(): void { this.lifetime.abort(); this.standingWatches.clear(); }
+  close(): void {
+    this.lifetime.abort();
+    for (const watchId of this.standingWatches.keys()) this.progress.remove(watchId);
+    this.standingWatches.clear();
+  }
 
   /**
    * Poll a merge wait every `CI_PROBE_MS`, the first read at once, taking the client's query permit

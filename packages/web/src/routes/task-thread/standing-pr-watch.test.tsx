@@ -1,0 +1,165 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { ApiRun, PrWaitEntry, RunStatus } from '@open-mercato/cezar-api-client'
+import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import * as apiClient from '@/api/client'
+import { StandingPrWatchBanner, WatchingPrPill } from './standing-pr-watch'
+
+const WATCH_ID = '00000000-0000-4000-8000-000000005191'
+const WAIT_ID = '00000000-0000-4000-8000-000000005192'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+function standingWatchWait(extra: Partial<PrWaitEntry> = {}): PrWaitEntry {
+  return {
+    id: WAIT_ID,
+    kind: WAIT_KIND.pr,
+    source: WAIT_SOURCE.agent,
+    via: WAIT_VIA.squawk_wait,
+    generation: 'session-1',
+    turnId: 'turn-1',
+    timeoutSeconds: 1800,
+    until: 'merge',
+    wakeOnConflict: true,
+    prUrl: 'https://github.com/hearsay-tools/squawk/pull/5191',
+    repository: 'hearsay-tools/squawk',
+    prNumber: 5191,
+    headSha: 'abc1234567890',
+    registeredAt: new Date(0).toISOString(),
+    deadline: new Date(3_600_000).toISOString(),
+    phase: WAIT_PHASE.open,
+    watchId: WATCH_ID,
+    watchExpiresAt: new Date(7_200_000).toISOString(),
+    wakeOn: ['feedback', 'check_failed'],
+    lastObservationSummary: {
+      state: 'OPEN',
+      isDraft: false,
+      headSha: 'abc1234567890',
+      baseRefName: 'main',
+      observedAt: new Date(1_000).toISOString(),
+      reviewDecision: 'APPROVED',
+      unresolvedThreads: 0,
+      outdatedThreads: 0,
+      answeredThreads: 1,
+      isInMergeQueue: true,
+      autoMergeEnabled: false,
+      checks: { total: 4, passed: 4, failed: 0, pending: 0, skipped: 0, cancelled: 0 },
+    },
+    ...extra,
+  }
+}
+
+function makeRun(status: RunStatus, extra: Partial<ApiRun> = {}): ApiRun {
+  return {
+    id: 'run-5191',
+    title: 'Standing PR watch UI',
+    workflow: 'quick-task',
+    task: 'Render standing PR watch status',
+    status,
+    createdAt: new Date(0).toISOString(),
+    tokensUsed: 0,
+    archived: false,
+    steps: [{
+      id: 'task',
+      name: 'Implement',
+      kind: STEP_KIND.agent,
+      status: STEP_STATUS.running,
+      iterations: 1,
+      tokensUsed: 0,
+    }],
+    ...extra,
+  }
+}
+
+function renderWithQuery(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+}
+
+describe('WatchingPrPill', () => {
+  it('renders a quiet Watching PR #N pill while running with an active standing watch', () => {
+    render(<WatchingPrPill run={makeRun(RUN_STATUS.running, { waits: [standingWatchWait()] })} />)
+    const pill = document.querySelector('[data-slot="watching-pr-pill"]')
+    expect(pill).not.toBeNull()
+    expect(pill?.textContent).toContain('Watching PR #5191')
+  })
+
+  it('renders nothing when parked or without a standing watch', () => {
+    const { container: waitingContainer } = render(
+      <WatchingPrPill run={makeRun(RUN_STATUS.waiting, { waits: [standingWatchWait()] })} />,
+    )
+    expect(waitingContainer.innerHTML).toBe('')
+
+    const { container: runningNoWatch } = render(
+      <WatchingPrPill run={makeRun(RUN_STATUS.running, { waits: [] })} />,
+    )
+    expect(runningNoWatch.innerHTML).toBe('')
+  })
+})
+
+describe('StandingPrWatchBanner', () => {
+  it('renders Will finish on merge, live snapshot facts, and invokes withdrawPrWatch on click', async () => {
+    const withdrawSpy = vi.spyOn(apiClient, 'withdrawPrWatch').mockResolvedValue({
+      withdrawn: true,
+      watchId: WATCH_ID,
+      clearedPendingFinish: true,
+    })
+    const record = makeRun(RUN_STATUS.waiting, {
+      pendingFinish: {
+        watchId: WATCH_ID,
+        prKey: 'hearsay-tools/squawk#5191',
+        acceptedAt: new Date(1_000).toISOString(),
+        stepId: 'task',
+      },
+      waits: [standingWatchWait()],
+    })
+
+    renderWithQuery(<StandingPrWatchBanner run={record} />)
+
+    expect(screen.getByText('Will finish on merge')).not.toBeNull()
+    expect(screen.getByText('PR #5191')).not.toBeNull()
+    expect(screen.getByText(/In merge queue · 4\/4 checks passed · Approved · 1 answered/)).not.toBeNull()
+    const live = screen.getByRole('status')
+    expect(live.getAttribute('aria-live')).toBe('polite')
+    expect(live.getAttribute('aria-atomic')).toBe('true')
+    const withdrawBtn = screen.getByRole('button', { name: /Withdraw watch on PR #5191/i })
+    expect(live.contains(withdrawBtn)).toBe(false)
+
+    fireEvent.click(withdrawBtn)
+
+    await waitFor(() => {
+      expect(withdrawSpy).toHaveBeenCalledWith('run-5191', WATCH_ID, { projectId: undefined, hostId: undefined })
+    })
+  })
+
+  it('shows a clear inline error alert and preserves current task state when withdraw fails', async () => {
+    vi.spyOn(apiClient, 'withdrawPrWatch').mockRejectedValue(
+      new apiClient.ApiError(409, 'Standing PR watch already ended.'),
+    )
+    const record = makeRun(RUN_STATUS.waiting, {
+      pendingFinish: {
+        watchId: WATCH_ID,
+        prKey: 'hearsay-tools/squawk#5191',
+        acceptedAt: new Date(1_000).toISOString(),
+        stepId: 'task',
+      },
+      waits: [standingWatchWait()],
+    })
+
+    renderWithQuery(<StandingPrWatchBanner run={record} />)
+    fireEvent.click(screen.getByRole('button', { name: /Withdraw watch on PR #5191/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Could not withdraw watch')
+    expect(alert.textContent).toContain('Standing PR watch already ended.')
+    // Task state indicator remains intact until authoritative refresh changes it.
+    expect(screen.getByText('Will finish on merge')).not.toBeNull()
+  })
+})

@@ -43,6 +43,13 @@ describe('status-semantics', () => {
       label: 'Needs permission',
       tone: 'info',
     })
+    expect(rungPresentation('waiting-for-feedback')).toMatchObject({
+      category: 'execution',
+      label: 'Waiting for feedback',
+      tone: 'running',
+      shape: 'ring',
+      pulse: true,
+    })
   })
 
   afterEach(() => {

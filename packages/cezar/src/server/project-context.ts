@@ -63,7 +63,7 @@ export type ProjectRunManager = Pick<RunManager,
   | 'reserveInboxInputs' | 'respondPermission' | 'retirePendingQuestionNotice' | 'runnerSkills'
   | 'selectDelegationExecutionSettings' | 'sendMessage' | 'setCockpitAddress' | 'setFamilyReconcileParticipant'
   | 'setLaunchSession' | 'setSkillCatalog' | 'setToolService' | 'setWorkerWorkspaces'
-  | 'settleOrphanedWorkerExecution' | 'startRun' | 'startRunIdempotent' | 'steerWorker' | 'submitCard' | 'takeWorkerTerminationBlocker'>;
+  | 'settleOrphanedWorkerExecution' | 'startRun' | 'startRunIdempotent' | 'steerWorker' | 'submitCard' | 'takeWorkerTerminationBlocker' | 'withdrawPrWatch'>;
 
 /** Minimal registry shape the context map needs — matches
  *  `workspace/projects.ts` `ProjectListEntry` structurally, but injected so

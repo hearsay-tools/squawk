@@ -44,8 +44,9 @@ export type RunOutcome =
   /** Each named open or resolved wait settles `cancelled`, and its undelivered wake input goes.
    *  `superseded`: the runner resumed the parent itself, which a subagent wait records as its result
    *  (hearsay-tools/cezarion#2431). `successor`: an open wait that takes a freed slot in the same
-   *  commit; nothing is written when no named wait settles. */
-  | { kind: 'cancelled'; waitIds: readonly string[]; superseded?: true; successor?: Wait }
+   *  commit; it is added only when a named wait settles. `clearPendingFinishWatchId`: also clear
+   *  `pendingFinish` for this Standing PR Watch chain even if no matching open/resolved entry remains. */
+  | { kind: 'cancelled'; waitIds: readonly string[]; superseded?: true; successor?: Wait; clearPendingFinishWatchId?: string }
   /** A deferred human message reached the session: its persisted queue entry goes. */
   | { kind: 'message-delivered'; messageId: string }
   /** The automatic-wake budget spent so far: a charge, or 0 when the user restarts it. */
@@ -247,23 +248,25 @@ const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
   },
   cancelled(run, outcome, out) {
     const waits = (run.waits ?? []).filter((wait) => outcome.waitIds.includes(wait.id) && (wait.phase === 'open' || wait.phase === 'resolved'));
-    if (!waits.length) return unchanged(run);
+    const dropPendingFinish = run.pendingFinish !== undefined && (
+      (outcome.clearPendingFinishWatchId !== undefined && run.pendingFinish.watchId === outcome.clearPendingFinishWatchId)
+      || waits.some((wait) => isPrWait(wait) && wait.watchId === run.pendingFinish?.watchId)
+    );
+    if (!waits.length && !dropPendingFinish) return unchanged(run);
     const cancelledAt = new Date().toISOString();
     const inputs = new Set(waits.map(waitInputId));
-    const next = settle(run, waits.map((wait): Wait => {
+    const next = waits.length ? settle(run, waits.map((wait): Wait => {
       const superseded = supersededResult(wait);
       return superseded && outcome.superseded
         ? { ...wait, phase: 'cancelled', cancelledAt, result: superseded } as Wait
         : { ...wait, phase: 'cancelled', cancelledAt };
-    }), out);
-    const dropPendingFinish = run.pendingFinish !== undefined
-      && waits.some((wait) => isPrWait(wait) && wait.watchId === run.pendingFinish?.watchId);
+    }), out) : run;
     return {
       run: {
         ...next,
-        ...(outcome.successor ? { waits: withSuccessor(next, next.waits ?? [], outcome.successor, 'cancelled') } : {}),
+        ...(outcome.successor && waits.length ? { waits: withSuccessor(next, next.waits ?? [], outcome.successor, 'cancelled') } : {}),
         ...(dropPendingFinish ? { pendingFinish: undefined } : {}),
-        ...(run.agentInputs ? { agentInputs: run.agentInputs.filter((input) => !inputs.has(input.id) || input.deliveredAt) } : {}),
+        ...(run.agentInputs && inputs.size > 0 ? { agentInputs: run.agentInputs.filter((input) => !inputs.has(input.id) || input.deliveredAt) } : {}),
       },
       changed: true,
     };

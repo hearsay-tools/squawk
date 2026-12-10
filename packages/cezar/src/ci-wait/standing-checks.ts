@@ -317,12 +317,12 @@ export async function evaluateChecksTick(input: {
   queued: QueuedCheckClock;
   required: RequiredChecks;
   progress: CiProgressRegistry;
-  waitId: string;
+  progressKey: string;
   discoveryDeadlineMs: number;
   nowMs: number;
   signal: AbortSignal;
 }): Promise<ChecksEval | undefined> {
-  const { identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, progress, waitId, discoveryDeadlineMs, nowMs, signal } = input;
+  const { identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, progress, progressKey, discoveryDeadlineMs, nowMs, signal } = input;
   if (!port.readChecks) return undefined;
   const seen = await port.readChecks(identity, signal);
   signal.throwIfAborted();
@@ -331,7 +331,7 @@ export async function evaluateChecksTick(input: {
   const readRequired = port.requiredContexts ? (read: AbortSignal) => port.requiredContexts!(identity, read) : async () => [];
   await required.observe(rows, readRequired, signal);
   signal.throwIfAborted();
-  progress.publish(waitId, [...rows, ...required.pendingRows()]);
+  progress.publish(progressKey, [...rows, ...required.pendingRows()]);
 
   const summary = summarizeChecks(rows);
   const narrowed = checksMode === 'required' && (required.missing.length > 0 || rows.some(c => c.required));

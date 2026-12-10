@@ -1,5 +1,5 @@
 # Standing PR Watch and Pending Finish
-Status: active
+Status: done
 
 ## Goal
 
