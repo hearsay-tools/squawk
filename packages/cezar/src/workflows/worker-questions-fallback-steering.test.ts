@@ -8,11 +8,11 @@ import { MAX_AUTO_CONTINUES, WORKER_FALLBACK_HEADER, WORKER_FALLBACK_REPLY_NOTE 
 import { questionAnswerInputId } from './run/worker-questions.ts';
 import '../core/created-runners.testkit.ts';
 import { delegatingParent, manager, parent, root, store, until, worker } from './worker-wait-core.testkit.ts';
-import { readPersistedRuns, hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
 import type { RunOutcome } from '../runs/outcome-commit.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { eventsOf, idleWorker, steer, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, idleWorker, steer, askedPair, answered, questionCardOf, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -83,7 +83,9 @@ it("a worker's own question still holds a parent's steer", async () => {
       expect(send).not.toHaveBeenCalled();
       expect(store.getRun(f.w.id)?.agentInputs?.find(input => input.id === sent.id)?.deliveredAt).toBeUndefined();
       expect(eventsOf(f.w.id, 'human-ask-closed')).toEqual([]);
-      expect(hasPendingAsk(store, f.w.id)).toBe(true);
+      // The question is an open card (hearsay-tools/squawk#5226).
+      // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+      expect(questionCardOf(f.w.id, f.askSeq)?.phase).toBe('open');
     } finally { f.close(); }
   });
 

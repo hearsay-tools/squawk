@@ -8,7 +8,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import * as processes from '../core/process-usage.ts';
-import { hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { questionCardOfAsk } from './run/question-cards.ts';
 import { COMPLETION_NUDGE_NOTE } from './run.ts';
 import { gate, thenSay, toolCall } from './waits-parity.testkit.ts';
 import '../core/created-runners.testkit.ts';
@@ -106,34 +106,44 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     expect(entryOf(f.p.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.open, ids: [f.w.id] });
   });
 
-  it('a worker message reaches a parent with a pending squawk_ask card beside it; the card stays answerable', async () => {
+  // hearsay-tools/squawk#5226: a squawk_ask question is a blocking card, and the card barrier holds
+  // a worker's message until the card closes; the card stays the one the human answers.
+  it('a worker message to a parent with an open squawk_ask card waits behind it; the card stays answerable', async () => {
     const f = await conversing('mock:cezar-ask');
-    await until(() => hasPendingAsk(store, f.p.id) === true);
+    await until(() => eventsOf(f.p.id, 'ask.requested').length === 1 && store.getRun(f.p.id)?.status === 'waiting');
     const askSeq = eventsOf(f.p.id, 'ask.requested')[0]!.seq;
     const send = vi.spyOn(sessionOf(f.p.id), 'sendAgentMessage');
     const id = await say(f, 'worker', f.p.id, 'progress', 'Still working');
+    expect(inputOf(f.p.id, id)).toBeDefined();
+    expect(delivered(f.p.id, id)).toBe(false);
+    expect(send.mock.calls.some(call => call[1]?.includes(id))).toBe(false);
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(questionCardOfAsk(store.getRun(f.p.id), askSeq)?.phase).toBe('open');
+    expect(eventsOf(f.p.id, 'ask.requested')).toHaveLength(1);
+    expect(manager.answerPendingQuestion(f.p.id, { askSeq, text: 'Vitest', source: 'user' })).toMatchObject({ ok: true, askSeq });
+    await until(() => eventsOf(f.p.id, 'human-input-delivered').some(event => event.askSeq === askSeq));
     await until(() => delivered(f.p.id, id));
     expect(send.mock.calls.some(call => call[1]?.includes(id))).toBe(true);
-    // The card is still the one the human answers, with its askSeq.
-    await until(() => hasPendingAsk(store, f.p.id) === true && store.getRun(f.p.id)?.status === 'waiting');
-    expect(eventsOf(f.p.id, 'ask.requested')).toHaveLength(1);
-    expect(manager.sendMessage(f.p.id, [{ type: 'text', text: 'Vitest' }])).toBe(true);
-    await until(() => eventsOf(f.p.id, 'human-input-delivered').some(event => event.askSeq === askSeq));
   });
 
-  it('a worker with a pending question receives an unrelated parent message beside it', async () => {
+  // hearsay-tools/squawk#5226: the worker's question card holds the parent's unrelated message until
+  // the parent answers it; the message is not the answer.
+  it('a worker with an open question card receives an unrelated parent message after the answer', async () => {
     const f = await conversing('mock:hold', 'mock:cezar-ask');
     await until(() => eventsOf(f.w.id, 'supervisor-question-notified').length === 1 && store.getRun(f.w.id)?.status === 'waiting');
     const askSeq = Number(eventsOf(f.w.id, 'supervisor-question-notified')[0]!.askSeq);
     const send = vi.spyOn(sessionOf(f.w.id), 'sendAgentMessage');
     const id = await say(f, 'parent', f.w.id, 'progress', 'Also lint');
-    await until(() => delivered(f.w.id, id));
-    expect(send.mock.calls.some(call => call[1]?.includes(id))).toBe(true);
+    expect(delivered(f.w.id, id)).toBe(false);
+    expect(send.mock.calls.some(call => call[1]?.includes(id))).toBe(false);
     // A message is not the answer: the question stays open until answered.
     expect(answered(f.w.id)).toEqual([]);
-    await until(() => store.getRun(f.w.id)?.status === 'waiting');
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(questionCardOfAsk(store.getRun(f.w.id), askSeq)?.phase).toBe('open');
     await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq, text: 'mock:agent-echo Use the parser' });
     await until(() => answered(f.w.id).length === 1);
+    await until(() => delivered(f.w.id, id));
+    expect(send.mock.calls.some(call => call[1]?.includes(id))).toBe(true);
   });
 
   it('a message to a closed-session parked parent reopens it through the scheduler continuation', async () => {

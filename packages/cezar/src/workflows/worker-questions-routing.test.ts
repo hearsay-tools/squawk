@@ -1,11 +1,11 @@
 import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { delegatingParent, manager, store, until, worker } from './worker-wait-claude.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { questionNoticeId } from './run/worker-questions.ts';
-import { conversationOf, eventsOf, fillInbox, squawkAnswered, noHumanCard, steeringParent, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { conversationOf, eventsOf, fillInbox, holdQuestionRouting, squawkAnswered, noHumanCard, steeringParent, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -47,12 +47,9 @@ describe('supervised task questions notify the supervisor (hearsay-tools/squawk#
     const { p, service, callerFor } = await delegatingParent({ permissions: ['spawn', 'wait', 'steer'] });
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id, 'mock:cezar-ask');
-    const facts = store.transcriptFacts.transcriptFacts.bind(store.transcriptFacts);
-    const route = vi.spyOn(store.transcriptFacts, 'transcriptFacts').mockImplementation(id => {
-      const value = facts(id);
-      const { pendingAsk: _pendingAsk, ...withoutAsk } = value;
-      return id === w.id ? withoutAsk : value;
-    });
+    // hearsay-tools/squawk#5226: the question card notifies as it opens; held here, the card stays
+    // un-notified until recovery routes it.
+    const release = holdQuestionRouting(w.id);
     manager.enqueueOwnedRun(w.id);
     await until(() => eventsOf(w.id, 'ask.requested').length === 1);
     const askSeq = eventsOf(w.id, 'ask.requested')[0]!.seq;
@@ -61,7 +58,7 @@ describe('supervised task questions notify the supervisor (hearsay-tools/squawk#
     setRunStatus(store, peer.id, RUN_STATUS.running, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
     await service.send(callerFor(peer.id), { id, recipientRunId: p.id, kind: 'progress', text: 'Peer progress first', timeoutSeconds: 600 });
     expect(eventsOf(w.id, 'supervisor-question-notified')).toEqual([]);
-    route.mockRestore();
+    release();
     await manager.recover(p.id);
     // The peer's message stays untouched in the supervisor's inbox.
     expect(store.getRun(p.id)?.agentInputs?.filter(input => input.id === id)).toEqual([
