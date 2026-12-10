@@ -770,6 +770,19 @@ describe('questionWaits', () => {
     expect(questionWaits({ waits: [monitoring] })).toBe(false);
     expect(questionWaits({})).toBe(false);
   });
+  // hearsay-tools/squawk#5226: a squawk_ask question lives only in its card, which records its ask.
+  // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+  const OPEN = 'open';
+  it.each([
+    { name: 'an open question card that records its ask', card: { phase: OPEN, payload: { askSeq: 4 } }, expected: true },
+    { name: 'a submitting question card', card: { phase: 'submitting', payload: { askSeq: 4 } }, expected: true },
+    { name: 'a question card with no ask', card: { phase: OPEN, payload: {} }, expected: false },
+    { name: 'a submitted question card', card: { phase: 'submitted', payload: { askSeq: 4 } }, expected: false },
+    { name: 'a non-blocking question card', card: { phase: OPEN, blocking: false, payload: { askSeq: 4 } }, expected: false },
+    { name: 'a blocking manual card', card: { kind: 'manual', phase: OPEN, payload: { askSeq: 4 } }, expected: false },
+  ])('$name: $expected', ({ card, expected }) => {
+    expect(questionWaits({ waits: [], cards: [{ kind: 'question', blocking: true, ...card }] })).toBe(expected);
+  });
 });
 
 // hearsay-tools/cezarion#1446: a background command the agent started, watched by its PID.

@@ -3,7 +3,7 @@ import { advancePendingHumanAsk } from './ask.ts';
 import { askRequestSchema } from './ask-schema.ts';
 import type { RunEvent } from './events.ts';
 import {
-  advancePendingAsk, askCardOf, askOf, askPayloadOf, askRequestOf, askStatusFields, pendingAskOf,
+  advancePendingAsk, askCardOf, askOf, askPayloadOf, askRequestOf, askStatusFields, openQuestionCardAskSeqs, pendingAskOf, pinnedAskOf,
   type AskCardFields, type PendingAsk,
 } from './pending-ask.ts';
 
@@ -125,6 +125,20 @@ describe('the pending ask', () => {
     expect(advancePendingAsk(undefined, ask({ requestId: 'card', cardId: '00000000-0000-4000-8000-000000000001' }))).toBeUndefined();
     const native = advancePendingAsk(undefined, ask({ requestId: 'native' })) as PendingAsk;
     expect(advancePendingAsk(native, ask({ requestId: 'card', cardId: '00000000-0000-4000-8000-000000000002' }))).toBe(native);
+  });
+
+  // Spec R9: the cockpit pins a native ask from the transcript, else the oldest open question card's ask.
+  it('pins a native ask, else the ask of the oldest open question card', () => {
+    const card = (askSeq: number, phase = 'open', extra: Record<string, unknown> = {}) => ({
+      kind: 'question', blocking: true, phase, context: `Context ${askSeq}`, payload: { questions: choice, askSeq, askRequestId: `card-${askSeq}`, ...extra },
+    });
+    const cards = [card(3, 'submitted'), card(5), card(9)];
+    expect(pinnedAskOf({ cards }, [])).toStrictEqual({ seq: 5, requestId: 'card-5', questions: choice, context: 'Context 5' });
+    const native = ask({ requestId: 'native' });
+    expect(pinnedAskOf({ cards }, [native])).toMatchObject({ seq: native.seq, requestId: 'native' });
+    expect(pinnedAskOf({ cards: [card(5, 'open', { askRequestId: undefined })] }, [])).toBeUndefined();
+    expect(pinnedAskOf(undefined, [])).toBeUndefined();
+    expect(openQuestionCardAskSeqs({ cards })).toEqual([5, 9]);
   });
 
   it('keeps the same pending object while unrelated events pass, and starts a new one for a newer native ask', () => {
