@@ -263,6 +263,8 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
         .toEqual([`automatic timer wake-up cap reached (${MAX_AUTO_CONTINUES}); timer ${timer.id} cancelled`]);
       expect(settled(run.id, timer.id)?.phase).toBe(WAIT_PHASE.cancelled);
       expect(inputsFor(run.id, timer.id)).toEqual([]);
+      // The human answer restarts the budget once its released wakes were capped.
+      expect(store.getRun(run.id)).toMatchObject({ automaticWakes: 0 });
       // The answer still reaches the agent, in the card barrier's wake.
       await until(() => receivedAnswer(U7Q_ANSWER).length > 0);
       expect(prompted(runner, `Timer ${timer.id} fired`)).toEqual([]);
