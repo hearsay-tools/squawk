@@ -475,4 +475,26 @@ describe('ActivityTriageDrawer inline resolution', () => {
     const submitCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
     expect(JSON.parse(String(submitCall[1]?.body))).toEqual({ values: { q_0: 'Postgres' } })
   })
+
+  it('drops the answered ask instead of falling back to legacy QuestionView when a second blocking card stays open', async () => {
+    const [qId, mId, openPhase] = ['00000000-0000-4000-8000-000000000089', '00000000-0000-4000-8000-000000000090', 'open' as const]
+    const questions = [{ id: 'db', header: 'Storage', question: 'Which storage backend?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }]
+    const qCard = { id: qId, kind: 'question', authority: 'supervisor' as const, blocking: true, notify: 'while-open' as const, phase: openPhase, title: 'Storage', payload: { questions, askSeq: 7, askRequestId: 'ask-card-2' }, createdAt: iso(-20_000), updatedAt: iso(-20_000), createdByRunId: CARD_RUN_ID }
+    const mCard = { id: mId, kind: 'manual', authority: 'supervisor' as const, blocking: true, notify: 'while-open' as const, phase: openPhase, title: 'Confirm rollback', payload: {}, createdAt: iso(-19_000), updatedAt: iso(-19_000), createdByRunId: CARD_RUN_ID }
+    let answered = false
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}`) return jsonResponse({ id: CARD_RUN_ID, title: 'Pick an approach', task: 'Pick', workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [], sessionActive: true, finishBlocked: null, waits: answered ? [] : [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, questions })], cards: answered ? [{ ...qCard, phase: 'submitted' }, mCard] : [qCard, mCard], cardUis: answered ? {} : { [qId]: { view: { id: 'question' }, tabLabel: 'Question', submitLabel: 'Answer', fields: [{ id: 'q_0', type: 'single_select' as const, label: 'Which storage backend?', header: 'Storage', options: [{ value: 'SQLite', label: 'SQLite' }, { value: 'Postgres', label: 'Postgres' }], allowFreeText: true, required: true }] } } })
+      if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}/history-context`) return jsonResponse({ asOfSeq: 7, contextEvents: [{ seq: 7, ts: iso(-30_000), type: 'ask.requested', requestId: 'ask-card-2', questions }] })
+      if (init?.method === 'POST' && path === `/api/v1/p/acme/runs/${CARD_RUN_ID}/cards/${qId}/submit`) { answered = true; return jsonResponse({ submitted: true, card: { ...qCard, phase: 'submitted' }, resumed: false }) }
+      return jsonResponse({ error: `unexpected ${path}` }, 404)
+    })
+    renderView([run({ runId: CARD_RUN_ID, title: 'Pick an approach', status: RUN_STATUS.waiting, rung: 'needs-you', wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } }, openCards: [{ id: qId, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Storage' }, { id: mId, kind: 'manual', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Confirm rollback' }] })])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Answer' }).at(-1)!)
+    const drawer = await screen.findByRole('dialog')
+    fireEvent.click(await within(drawer).findByRole('button', { name: 'Postgres' }))
+    await waitFor(() => expect(drawer.querySelector('[data-slot="ask-card"]')).toBeNull())
+    expect(drawer.querySelector('[data-slot="question-view"]')).toBeNull()
+    expect(within(drawer).getByText('Confirm rollback')).toBeTruthy()
+  })
 })

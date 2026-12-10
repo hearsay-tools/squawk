@@ -184,18 +184,44 @@ function QuickReplyFallback({
   )
 }
 
+function openHumanWaitOf(run: ApiRun): Extract<NonNullable<ApiRun['waits']>[number], { kind: 'human' }> | undefined {
+  return (run.waits ?? []).find(
+    (wait): wait is Extract<typeof wait, { kind: 'human' }> =>
+      wait.kind === 'human' && wait.phase === 'open' && wait.source !== 'cezar',
+  )
+}
+
+function runStillAwaitsAsk(run: ApiRun, ask: ThreadAsk): boolean {
+  if (hasCardCoveringHostAsk(run.cards, ask)) return true
+  if (run.waits === undefined) return true
+  const openHuman = openHumanWaitOf(run)
+  if (!openHuman) return false
+  return openHuman.askSeq === undefined || ask.askSeq === undefined || openHuman.askSeq === ask.askSeq
+}
+
 /** Always read fresh history context when opening a question or a card run requesting the `question` view:
  *  answering Q1 and opening Q2 on the same task within 5 minutes must never reuse Q1's cached options. */
 function useTriageAskContext(record: DecisionRecord, run: ApiRun, enabled: boolean) {
+  const openHuman = openHumanWaitOf(run)
   const query = useQuery({
-    queryKey: ['activity-triage', 'history-context', record.projectId, record.runId, record.ageSince ?? '', record.blockingReason] as const,
+    queryKey: [
+      'activity-triage',
+      'history-context',
+      record.projectId,
+      record.runId,
+      record.ageSince ?? '',
+      record.blockingReason,
+      openHuman?.id ?? '',
+      openHuman?.askSeq ?? '',
+    ] as const,
     queryFn: ({ signal }) => getRunHistoryContext(record.runId, { projectId: record.projectId, signal }),
     enabled,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',
   })
-  const ask = enabled && query.data ? toThreadAsk(run, query.data.contextEvents as RunEvent[]) : undefined
+  const rawAsk = enabled && query.data ? toThreadAsk(run, query.data.contextEvents as RunEvent[]) : undefined
+  const ask = rawAsk && runStillAwaitsAsk(run, rawAsk) ? rawAsk : undefined
   return { isPending: enabled && query.isPending && query.fetchStatus !== 'paused', ask }
 }
 
@@ -208,11 +234,9 @@ function AskDrawerBody({
   run: ApiRun
   onResolved: () => void
 }) {
-  const openHumanWait = (run.waits ?? []).find(
-    (wait): wait is Extract<typeof wait, { kind: 'human' }> =>
-      wait.kind === 'human' && wait.phase === 'open' && wait.source !== 'cezar',
-  )
-  const { isPending, ask } = useTriageAskContext(record, run, true)
+  const openHumanWait = openHumanWaitOf(run)
+  const needsAsk = openHumanWait !== undefined || runRequestsQuestionView(run) || run.waits === undefined
+  const { isPending, ask } = useTriageAskContext(record, run, needsAsk)
 
   if (isPending) {
     return <DrawerScroller><p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading question…</p></DrawerScroller>
