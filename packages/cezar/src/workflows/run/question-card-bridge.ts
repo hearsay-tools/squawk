@@ -247,6 +247,28 @@ export function settleQuestionCardOnAskClose(
   }
 }
 
+/** An accepted Continue answers the linked ask: settle its open `question` card now. The ask
+ *  closes at the end of the opening turn, so a restart can replay the answer, and that close
+ *  finds no open card (hearsay-tools/squawk#5218). A card in an open barrier wait still settles
+ *  with the ask, so its barrier resolves in one place. */
+export function settleQuestionCardOnAcceptedAnswer(
+  store: RunStore,
+  runId: string,
+  close: Extract<AskCloseEvent, { type: 'human-input-delivered' }>,
+  answerText: string | undefined,
+): void {
+  const run = store.getRun(runId);
+  const card = run?.cards?.find((entry) => entry.phase === 'open' && questionCardAskSeq(entry) === close.askSeq);
+  if (!card || openCardBarrierWait(run)?.cardIds.includes(card.id)) return;
+  // The Continue is already committed: a failed card write must not refuse it. The ask's close at
+  // turn end settles the card then.
+  try {
+    settleQuestionCardOnAskClose(store, undefined, runId, close, answerText);
+  } catch (error) {
+    console.warn(`[hsq] question card settle on accepted answer failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 export interface AskCardBridgeCallbacks {
   answerPendingQuestion?: ((taskId: string, opts: AnswerPendingQuestionOptions) => AnswerPendingQuestionResult) | undefined;
   settleLinkedAskForBarrier?: ((runId: string, askSeq: number, answerText: string, actor: TaskActor) => void) | undefined;

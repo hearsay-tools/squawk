@@ -18,6 +18,7 @@ import {
   controlledWire,
   manager,
   parent,
+  restart,
   root,
   store,
   toolGenerationOf,
@@ -99,6 +100,31 @@ describe('Supervisor Cards S4 question convergence', () => {
     expect(res).toMatchObject({ ok: true, askSeq });
     const settledCard = store.getRun(run.id)?.cards?.find((c) => c.id === qCard!.id);
     expect(settledCard).toMatchObject({ phase: 'submitted', resolvedBy: 'operator', outcomeSummary: 'Branch: release' });
+  });
+
+  // hearsay-tools/squawk#5218: a Continue answers the ask of a task whose session closed. The ask
+  // closes when the opening turn ends; the card must not stay open while that turn runs.
+  it('settles the linked question card when a Continue accepts its answer, before the opening turn ends', async () => {
+    const release = join(root, `answer-${randomUUID()}`);
+    const wire = controlledWire({ humanAnswerGate: release });
+    const run = await parent('mock:cezar-ask');
+    await until(() => store.getRun(run.id)?.cards?.some((c) => c.kind === 'question' && c.phase === 'open') === true);
+    const qCard = store.getRun(run.id)!.cards!.find((c) => c.kind === 'question')!;
+    const askSeq = store.transcriptFacts.transcriptFacts(run.id).pendingAsk?.seq;
+    expect(askSeq).toBeDefined();
+    await restart();
+
+    expect(manager.continueRun(run.id, { text: 'human answer mock:hold' }).ok).toBe(true);
+    await until(() => wire.received() === 1);
+    try {
+      expect(store.getRun(run.id)?.cards?.find((c) => c.id === qCard.id))
+        .toMatchObject({ phase: 'submitted', resolvedBy: 'operator', outcomeSummary: 'human answer mock:hold' });
+      expect(store.transcriptFacts.transcriptFacts(run.id).pendingAsk?.seq).toBe(askSeq);
+    } finally {
+      writeFileSync(release, 'release');
+    }
+    await until(() => store.transcriptFacts.transcriptFacts(run.id).pendingAsk === undefined);
+    expect(store.eventLog.readEvents(run.id).filter((event) => event.type === 'card.submitted')).toHaveLength(1);
   });
 
   it('joins squawk_ask and another blocking card in one shared barrier wait and resumes once on final submit', async () => {
