@@ -25,7 +25,7 @@ describe("worker waits through RunManager", { timeout: 30_000 }, () => {
     manager.enqueueMessage(p.id, [{ type: 'text', text: 'queued human answer mock:hold' }]);
     expect(store.getRun(p.id)?.continuationMessage).toMatchObject({ origin: 'human', text: '', waitWake: true });
     await restart();
-    const queuedAnswer = () => store.eventLog.readEvents(p.id).filter(event => event.type === 'user-message' && event.text.includes('queued human answer'));
+    const queuedAnswer = () => store.eventLog.readEvents(p.id).filter(event => event.type === 'user-message' && String(event.text).includes('queued human answer'));
     await until(() => queuedAnswer().length > 0, () => timeline(p.id));
     expect(queuedAnswer()).toHaveLength(1);
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-ask-closed')).toEqual([expect.objectContaining({ askSeq: asked.seq, reason: 'converted' })]);

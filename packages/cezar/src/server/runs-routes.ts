@@ -450,7 +450,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const run = store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
       const cardAnswer = questionCardMessageAnswer(manager, run, parsed.data);
-      if (cardAnswer) return c.json(cardAnswer.body, cardAnswer.status);
+      if (cardAnswer) return cardAnswer.status === 200 ? c.json(cardAnswer.body, 200) : c.json(cardAnswer.body, 409);
       if (parsed.data.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== parsed.data.askSeq) {
         return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
       }
@@ -553,7 +553,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const run = store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
       const cardAnswer = questionCardMessageAnswer(manager, run, { text: body.text ?? '', images: body.images ?? [], askSeq: body.askSeq });
-      if (cardAnswer) return cardAnswer.status === 200 ? c.json({ continued: true }) : c.json(cardAnswer.body, cardAnswer.status);
+      if (cardAnswer) return cardAnswer.status === 200 ? c.json({ continued: true }) : c.json(cardAnswer.body, 409);
       const gate = await checkOperatorContinueGates(project, run, body, home, providerActionError);
       if ('status' in gate) return c.json(gate.body, gate.status);
       const result = manager.continueRun(id, {
