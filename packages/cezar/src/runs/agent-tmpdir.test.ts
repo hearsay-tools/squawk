@@ -1102,6 +1102,16 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
     expect(existsSync(base)).toBe(false);
   });
 
+  it('keeps a short directory a stopped spawn left without its marker', () => {
+    const short = agentShortTmpDir(dataDir, 'run-m');
+    mkdirSync(short, { recursive: true });
+    writeFileSync(join(short, 'notes.txt'), 'kept');
+    expect(minted(dataDir, 'run-m')).toBe(short);
+    expect(readFileSync(join(short, 'notes.txt'), 'utf8')).toBe('kept');
+    expect(readFileSync(join(short, '.cez-run'), 'utf8')).toBe('run-m');
+    expect(existsSync(base)).toBe(false);
+  });
+
   it('keeps the fallback a run recorded under another base', () => {
     const first = minted(dataDir, runId);
     const second = minted(dataDir, runId, { HSQ_AGENT_TMPDIR: join(root, 'other-base') });
@@ -1140,13 +1150,14 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
   });
 
   it.each([
-    ['a file', () => writeFileSync(base, 'not a directory')],
-    ['a symlink loop', () => symlinkSync(base, base)],
+    ['a file', (): string => { writeFileSync(base, 'not a directory'); return base; }],
+    ['a symlink loop', (): string => { symlinkSync(base, base); return base; }],
+    ['a name too long for the filesystem', (): string => join(root, 'x'.repeat(256))],
   ])('keeps cleanup of other runs working while the base is %s', (_kind, makeBase) => {
     const local = minted(dataDir, 'run-local', {});
-    makeBase();
-    vi.stubEnv('HSQ_AGENT_TMPDIR', base);
-    expect(() => minted(dataDir, runId)).toThrow(AgentTempDirError);
+    const unusable = makeBase();
+    vi.stubEnv('HSQ_AGENT_TMPDIR', unusable);
+    expect(() => minted(dataDir, runId, { HSQ_AGENT_TMPDIR: unusable })).toThrow(AgentTempDirError);
     expect(agentTmpDirOwnershipProven(dataDir, 'run-local')).toBe(true);
     removeAgentTmpDir(dataDir, 'run-local');
     expect(existsSync(local)).toBe(false);

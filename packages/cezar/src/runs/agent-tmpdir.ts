@@ -255,9 +255,11 @@ function osTempRoots(): string[] {
 const FALLBACK_PREFIX = 'cez-agent-';
 const FALLBACK_NAME_LENGTH = 12;
 
-/** True when nothing can be under `base`: it, or a name on its path, is a file or a symlink
- *  loop. A base that cannot be read stays a root: a directory may be under it. */
+/** True when no task directory can be under `base`: it is past the socket budget, so none was
+ *  ever made there, or it, or a name on its path, is a file or a symlink loop. A base that
+ *  cannot be read stays a root: a directory may be under it. */
 function baseHoldsNothing(base: string): boolean {
+  if (!fitsSocketBudget(join(base, FALLBACK_PREFIX + '0'.repeat(FALLBACK_NAME_LENGTH)))) return true;
   try {
     return !statSync(base).isDirectory();
   } catch (err) {
@@ -569,14 +571,17 @@ function baseInsideDataDir(base: string, dataDir: string): boolean {
     || /[\\/]\.ai[\\/](?:squawk|cezar)(?:[\\/]|$)/.test(base);
 }
 
+function hasRepoLocalScratch(dataDir: string, runId: string, local: string): boolean {
+  const claim = shortTmpDirClaim(local, runId);
+  return claim === 'ours' || (claim === 'free' && existsSync(local)) || adoptableLegacyTmpDir(dataDir, runId, local) !== undefined;
+}
+
 /** Base mode: a run keeps repo-local scratch it already has, every other run gets the digest
- *  directory under the base. A free short directory is not used, and a base too long for the
- *  socket budget fails the spawn instead of falling back to the OS temp roots. */
+ *  directory under the base. A short directory that exists without a marker counts as the
+ *  run's, as in default mode: a spawn that stopped before the marker left it. A base too long
+ *  for the socket budget fails the spawn instead of falling back to the OS temp roots. */
 function resolveUnderBase(setting: AgentTmpSetting & { mode: 'base' }, dataDir: string, runId: string, unrecorded: boolean, local: string): string {
-  if (unrecorded && safeRunId(runId) && fitsSocketBudget(local)
-      && (shortTmpDirClaim(local, runId) === 'ours' || adoptableLegacyTmpDir(dataDir, runId, local) !== undefined)) {
-    return local;
-  }
+  if (unrecorded && safeRunId(runId) && fitsSocketBudget(local) && hasRepoLocalScratch(dataDir, runId, local)) return local;
   const { base, value } = setting;
   if (baseInsideDataDir(base, dataDir)) {
     throw new AgentTempDirSettingError(value, `the base ${base} is inside a Squawk data directory; choose a directory outside every checkout`);
