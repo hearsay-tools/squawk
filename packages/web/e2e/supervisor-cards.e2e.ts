@@ -675,6 +675,26 @@ describe('Supervisor Cards S1b', () => {
     snap('card-dock-mobile-open-dark', '[data-slot="thread-dock"]', 'dark')
     snap('card-dock-mobile-open-light', '[data-slot="thread-dock"]', 'light')
 
+    // Short landscape viewport with no soft keyboard: dock strip stays visible so the user can
+    // still switch between open cards and fold the panel.
+    browser.setViewport(640, 360)
+    const landscape = waitForSettledSample(browser, `(() => {
+      const root = document.querySelector('[data-route="task-thread"]');
+      const strip = document.querySelector('[data-slot="card-dock-strip"]');
+      if (!root || !strip || root.dataset.compactViewport !== 'true') return null;
+      const box = strip.getBoundingClientRect();
+      return {
+        keyboardOpen: root.dataset.keyboardOpen ?? null,
+        stripVisible: box.height > 0 && getComputedStyle(strip).display !== 'none',
+      };
+    })()`) as { keyboardOpen: string | null; stripVisible: boolean }
+    expect(landscape.keyboardOpen).toBeNull()
+    expect(landscape.stripVisible).toBe(true)
+    browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.askStart}"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.askStart}"]') !== null`)
+    browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.askStart}"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"]') === null`)
+
     // Activity drawer: arrives with Question open (even at 360px), shows context above AskCard with no Write a reply,
     // and submits via card route automatically advancing to To do (holding the second blocking card).
     browser.setViewport(1280, 800)

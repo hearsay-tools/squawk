@@ -1,4 +1,4 @@
-import { type ChangeEvent, useEffect, useId, useState } from 'react'
+import { createContext, type ChangeEvent, useContext, useEffect, useId, useState } from 'react'
 import { CheckIcon, ExternalLinkIcon, XIcon } from 'lucide-react'
 import type { CardField } from '@open-mercato/cezar-api-client'
 import { EnginePills, engineRunBody, useResolvedEngine, type EnginePick } from '@/components/engine-pills'
@@ -12,12 +12,25 @@ import { cn, isHttpUrl } from '@/lib/utils'
  * `engine`, `single_select`, `multi_select`), extracted to keep both components concise and maintainable.
  */
 
+/**
+ * Keeps operator-edited engine picks alive across dock tab switches and fold/reopen while the
+ * enclosing `SupervisorCardStack` stays mounted, so unmounting `CardEngineField` does not reset
+ * an edited runner/model/effort back to the descriptor defaults.
+ */
+export interface CardEngineDraftStore {
+  picks: Readonly<Record<string, EnginePick>>
+  setPick: (key: string, next: EnginePick) => void
+}
+
+export const CardEngineDraftContext = createContext<CardEngineDraftStore | undefined>(undefined)
+
 export function CardFieldControl({
   field,
   value,
   disabled,
   multilineRows = 2,
   projectId,
+  engineDraftKey,
   onChange,
   onReadyChange,
 }: {
@@ -26,6 +39,8 @@ export function CardFieldControl({
   disabled: boolean
   /** The project the card belongs to, when it is not the active one. */
   projectId?: string | undefined
+  /** Stable `${cardId}:${fieldId}` key used to preserve edited engine picks across panel remounts. */
+  engineDraftKey?: string | undefined
   /** An `engine` field reports false until its form value is what its pills show. */
   onReadyChange?: ((ready: boolean) => void) | undefined
   /** Rows of a multiline text field; the phone sheet gives it more room. */
@@ -114,6 +129,7 @@ export function CardFieldControl({
         value={value}
         disabled={disabled}
         projectId={projectId}
+        draftKey={engineDraftKey}
         onChange={onChange}
         onReadyChange={onReadyChange}
       />
@@ -142,6 +158,7 @@ function CardEngineField({
   value,
   disabled,
   projectId,
+  draftKey,
   onChange,
   onReadyChange,
 }: {
@@ -149,12 +166,20 @@ function CardEngineField({
   value: unknown
   disabled: boolean
   projectId: string | undefined
+  draftKey: string | undefined
   onChange: (next: unknown) => void
   onReadyChange: ((ready: boolean) => void) | undefined
 }) {
   // Until the operator picks, the pills follow the field's proposed defaults, so an updated
-  // card shows its new proposal.
-  const [touched, setTouched] = useState<EnginePick | null>(null)
+  // card shows its new proposal. When inside a dock stack, persist the touched pick in context
+  // so folding or switching tabs does not reset it back to defaults on remount.
+  const draftStore = useContext(CardEngineDraftContext)
+  const [localTouched, setLocalTouched] = useState<EnginePick | null>(null)
+  const touched = draftStore && draftKey ? (draftStore.picks[draftKey] ?? null) : localTouched
+  const setTouched = (next: EnginePick) => {
+    if (draftStore && draftKey) draftStore.setPick(draftKey, next)
+    else setLocalTouched(next)
+  }
   const pick: EnginePick = touched ?? {
     runner: field.runner ?? null,
     model: field.model ?? null,

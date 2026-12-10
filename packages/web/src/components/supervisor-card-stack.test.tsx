@@ -687,4 +687,94 @@ describe('SupervisorCardStack start_task layout', () => {
     expect(question.container.querySelector('[data-slot="card-context"]')).toBeNull()
     expect(question.container.querySelector('[data-slot="ask-card"]')).toBeTruthy()
   })
+
+  it('keeps the newly selected blocking tab when a deferred To do submit resolves after switching tabs', async () => {
+    const qId = '00000000-0000-4000-8000-000000000101'
+    const m1Id = '00000000-0000-4000-8000-000000000102'
+    const m2Id = '00000000-0000-4000-8000-000000000103'
+    const qCard = card(qId, { kind: 'question', blocking: true, title: 'Pick target' })
+    const m1 = card(m1Id, { kind: 'manual', blocking: true, title: 'Check metrics' })
+    const m2 = card(m2Id, { kind: 'manual', blocking: true, title: 'Confirm rollout' })
+    let resolveSubmit: () => void = () => {}
+    const pendingSubmit = new Promise<void>((resolve) => { resolveSubmit = resolve })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'POST' && String(input).includes(`/cards/${m1Id}/submit`)) {
+        await pendingSubmit
+        return jsonResponse({ submitted: true, card: { ...m1, phase: CARD_SUBMITTED }, resumed: false })
+      }
+      return jsonResponse({})
+    })
+    renderStack({
+      id: 'run-deferred-settle',
+      status: RUN_STATUS.waiting,
+      cards: [qCard, m1, m2],
+      cardUis: {
+        [qId]: { tabLabel: 'Question', fields: [] },
+        [m1Id]: { view: { id: 'checklist' }, fields: [] },
+        [m2Id]: { view: { id: 'checklist' }, fields: [] },
+      },
+    })
+    // Switch to To do, start submitting m1, then switch back to the blocking Question tab before POST resolves.
+    fireEvent.click(screen.getByRole('tab', { name: /To do/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done: Check metrics' }))
+    fireEvent.click(screen.getByRole('tab', { name: /Question/ }))
+    expect(screen.getByRole('tab', { name: /Question/ }).getAttribute('aria-selected')).toBe('true')
+
+    resolveSubmit()
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+    // D3 reads the current selection at settlement time and keeps the blocking Question tab open.
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /Question/ }).getAttribute('aria-selected')).toBe('true')
+      expect(screen.getByRole('tab', { name: /To do/ }).getAttribute('aria-selected')).toBe('false')
+    })
+  })
+
+  it('preserves an operator-edited engine selection across dock tab switches and submits it unchanged', async () => {
+    const manualId = '00000000-0000-4000-8000-000000000104'
+    const startCard = card(START_ID, { kind: 'start_task', authority: 'operator', title: 'Epic phase coordinator' })
+    const manualCard = card(manualId, { kind: 'manual', title: 'Review checklist' })
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (init?.method === 'POST') return jsonResponse({ submitted: true, card: { ...startCard, phase: CARD_SUBMITTED }, resumed: false })
+      if (path === '/api/v1/providers/status') {
+        return jsonResponse({
+          providers: [
+            { provider: 'claude', status: 'connected', enabled: true },
+            { provider: 'codex', status: 'connected', enabled: true },
+          ],
+        })
+      }
+      if (path === RUNNERS_PATH) return jsonResponse(RUNNERS_RESPONSE)
+      if (path.endsWith('/config')) return jsonResponse({ defaultRunner: 'claude', defaultModels: {}, modelsLocked: false })
+      if (path.startsWith('/api/v1/models?runner=')) return jsonResponse({ runner: path.split('runner=')[1], models: [], source: 'unavailable', stale: false })
+      return jsonResponse({})
+    })
+    renderStack({
+      id: 'run-engine-switch',
+      status: RUN_STATUS.running,
+      cards: [startCard, manualCard],
+      cardUis: {
+        [START_ID]: { tabLabel: 'Start task', submitLabel: 'Start', fields: startFields },
+        [manualId]: { view: { id: 'checklist' }, fields: [] },
+      },
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Runner · Claude Code/ })).toBeTruthy())
+    fireEvent.pointerDown(screen.getByRole('button', { name: /^Runner · Claude Code/ }))
+    const runnerOptions = await screen.findAllByRole('menuitemradio')
+    fireEvent.click(runnerOptions.find((option) => option.textContent?.includes('Codex')) as HTMLElement)
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Runner · Codex/ })).toBeTruthy())
+
+    // Switch to To do (unmounts CardEngineField), then switch back to Start task.
+    fireEvent.click(screen.getByRole('tab', { name: /To do/ }))
+    expect(screen.queryByRole('button', { name: /^Runner ·/ })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Start task' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Runner · Codex/ })).toBeTruthy())
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+    const body = JSON.parse(String(post[1]?.body)) as { values: { engine: { runner: string } } }
+    expect(body.values.engine.runner).toBe('codex')
+  })
 })

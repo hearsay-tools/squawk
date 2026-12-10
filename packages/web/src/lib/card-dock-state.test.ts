@@ -5,7 +5,6 @@ import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cez
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 import {
-  STANDALONE_ASK_TAB_ID,
   TODO_TAB_ID,
   arrivalTabId,
   buildDockModel,
@@ -13,6 +12,7 @@ import {
   openDockQuestion,
   remainingTabsWithoutCard,
   resetCardDockMemoryForTests,
+  standaloneAskTabId,
   truncateDockLabel,
   useCardDockState,
 } from './card-dock-state'
@@ -135,7 +135,7 @@ describe('buildDockModel and label rules', () => {
     expect(model.totalItemCount).toBe(1)
     expect(model.blockingCount).toBe(1)
     expect(model.tabs).toHaveLength(1)
-    expect(model.tabs[0]).toMatchObject({ id: STANDALONE_ASK_TAB_ID, label: 'Question', blocking: true, isQuestion: true })
+    expect(model.tabs[0]).toMatchObject({ id: standaloneAskTabId(ask), label: 'Question', blocking: true, isQuestion: true })
   })
 })
 
@@ -307,8 +307,43 @@ describe('State restore cases (useCardDockState)', () => {
     expect(hook.result.current.activeTab).toBeUndefined()
 
     act(() => openDockQuestion('run-phone-open', run, { ask }))
-    expect(hook.result.current.activeTab?.id).toBe(STANDALONE_ASK_TAB_ID)
-    expect(hook.result.current.panelTab?.id).toBe(STANDALONE_ASK_TAB_ID)
+    expect(hook.result.current.activeTab?.id).toBe(standaloneAskTabId(ask))
+    expect(hook.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
+  })
+
+  it('gives successive standalone asks distinct tab IDs across an intervening resolved state', () => {
+    const ask1: ThreadAsk = { ...ask, id: 'ask-seq-1', askSeq: 1 }
+    const ask2: ThreadAsk = { ...ask, id: 'ask-seq-2', askSeq: 2 }
+    expect(standaloneAskTabId(ask1)).not.toBe(standaloneAskTabId(ask2))
+
+    // Desktop: folding ask1 then answering it does not leave ask2 folded on arrival.
+    const deskRun = mkRun('run-standalone-desk', [])
+    const desk = renderHook(
+      ({ currentAsk }: { currentAsk: ThreadAsk | undefined }) =>
+        useCardDockState(deskRun, 'thread', false, currentAsk ? { ask: currentAsk } : undefined),
+      { initialProps: { currentAsk: ask1 as ThreadAsk | undefined } },
+    )
+    expect(desk.result.current.activeTab?.id).toBe(standaloneAskTabId(ask1))
+    act(() => desk.result.current.clickTab(desk.result.current.activeTab!))
+    expect(desk.result.current.activeTab).toBeUndefined()
+    desk.rerender({ currentAsk: undefined })
+    expect(desk.result.current.activeTab).toBeUndefined()
+    desk.rerender({ currentAsk: ask2 })
+    expect(desk.result.current.activeTab?.id).toBe(standaloneAskTabId(ask2))
+
+    // Phone: opening ask1 then answering it does not cause ask2 to arrive open.
+    const phoneRun = mkRun('run-standalone-phone', [])
+    const phone = renderHook(
+      ({ currentAsk }: { currentAsk: ThreadAsk | undefined }) =>
+        useCardDockState(phoneRun, 'thread', true, currentAsk ? { ask: currentAsk } : undefined),
+      { initialProps: { currentAsk: ask1 as ThreadAsk | undefined } },
+    )
+    expect(phone.result.current.activeTab).toBeUndefined()
+    act(() => phone.result.current.clickTab(phone.result.current.model.tabs[0]!))
+    expect(phone.result.current.activeTab?.id).toBe(standaloneAskTabId(ask1))
+    phone.rerender({ currentAsk: undefined })
+    phone.rerender({ currentAsk: ask2 })
+    expect(phone.result.current.activeTab).toBeUndefined()
   })
 
   it('folds a brand-new question arriving on a phone after an earlier question closed', () => {

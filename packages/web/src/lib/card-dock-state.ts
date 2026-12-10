@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
@@ -23,7 +23,13 @@ import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 export type DockSurface = 'thread' | 'drawer'
 
 export const TODO_TAB_ID = '__todo__' as const
-export const STANDALONE_ASK_TAB_ID = '__standalone_ask__' as const
+export const STANDALONE_ASK_TAB_PREFIX = '__standalone_ask__:' as const
+
+/** Distinct tab identity for a standalone pending ask so successive asks are never conflated in dock memory. */
+export function standaloneAskTabId(ask: Pick<ThreadAsk, 'id' | 'askSeq'>): string {
+  const suffix = ask.askSeq !== undefined ? `${ask.id}:${ask.askSeq}` : ask.id
+  return `${STANDALONE_ASK_TAB_PREFIX}${suffix}`
+}
 
 const TAB_LABEL_MAX_CHARS = 24
 const DISAMBIGUATED_TITLE_MAX_CHARS = 20
@@ -50,7 +56,7 @@ export interface DockCardTab {
 
 export interface DockStandaloneAskTab {
   kind: 'standalone-ask'
-  id: typeof STANDALONE_ASK_TAB_ID
+  id: string
   ask: ThreadAsk
   label: 'Question'
   blocking: true
@@ -203,7 +209,7 @@ export function buildDockModel(
     blockingCount += 1
     blockingTabs.push({
       kind: 'standalone-ask',
-      id: STANDALONE_ASK_TAB_ID,
+      id: standaloneAskTabId(standaloneAsk),
       ask: standaloneAsk,
       label: 'Question',
       blocking: true,
@@ -405,15 +411,19 @@ export function useCardDockState(
     writeDockMemory(key, { activeTabId: nextId, knownTabIds: currentTabIds })
   }, [key, resolvedId, currentTabIds, host])
 
+  const latestRef = useRef({ key, tabs: model.tabs, resolvedId })
+  latestRef.current = { key, tabs: model.tabs, resolvedId }
+
   const settleCard = useCallback((cardId: string) => {
-    const remaining = remainingTabsWithoutCard(model.tabs, cardId)
+    const latest = latestRef.current
+    const remaining = remainingTabsWithoutCard(latest.tabs, cardId)
     if (remaining.length === 0) {
-      clearDockMemoryKey(key)
+      clearDockMemoryKey(latest.key)
       return
     }
-    const nextId = nextTabAfterSettle(remaining, resolvedId)
-    writeDockMemory(key, { activeTabId: nextId, knownTabIds: remaining.map((tab) => tab.id) })
-  }, [key, model.tabs, resolvedId])
+    const nextId = nextTabAfterSettle(remaining, latest.resolvedId)
+    writeDockMemory(latest.key, { activeTabId: nextId, knownTabIds: remaining.map((tab) => tab.id) })
+  }, [])
 
   return { model, activeTab, panelTab, clickTab, settleCard }
 }

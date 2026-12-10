@@ -220,13 +220,14 @@
   [data-route='task-thread'] [data-slot='thread-dock'] [data-slot='ask-card'] {
     max-block-size: calc(var(--thread-footer-limit) - 52px);
   }
-  /* When the mobile soft keyboard (--kb) or a short landscape viewport shrinks main below 420px,
-   * release the transcript reserve, dock strip (when a card is already open), and secondary labels
-   * so answer textareas and submit buttons remain visible without clipping. */
+  /* When the mobile soft keyboard (--kb) shrinks main below 420px, release the transcript reserve,
+   * dock strip (while typing in an open card), and secondary labels so answer textareas and submit
+   * buttons remain visible without clipping. In a short landscape viewport with no keyboard open,
+   * keep the dock strip visible so the user can still switch tabs or fold the open panel. */
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='paused-hint'],
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-header'] > :first-child > span:first-of-type,
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-hint'],
-  [data-route='task-thread'][data-compact-viewport='true'] [data-slot='supervisor-card-stack'][data-open-tab] > [data-slot='card-dock-strip'] {
+  [data-route='task-thread'][data-compact-viewport='true'][data-keyboard-open='true'] [data-slot='supervisor-card-stack'][data-open-tab] > [data-slot='card-dock-strip'] {
     display: none;
   }
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-header'],
@@ -236,7 +237,7 @@
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='thread-footer-content'] {
     --thread-footer-limit: calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 24px);
   }
-  [data-route='task-thread'][data-compact-viewport='true'] [data-slot='thread-dock'] [data-slot='ask-card'] {
+  [data-route='task-thread'][data-compact-viewport='true'][data-keyboard-open='true'] [data-slot='thread-dock'] [data-slot='ask-card'] {
     max-block-size: var(--thread-footer-limit);
   }
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='thread-footer-content'] [data-slot='composer'] {

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
@@ -13,8 +13,10 @@ import {
   type CardViewHost,
   type CardViewProps,
 } from '@/components/card-views'
+import type { EnginePick } from '@/components/engine-pills'
 import { PillTab } from '@/components/pill-tab'
 import { StatusDot } from '@/components/status-dot'
+import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
 import { toast } from '@/components/ui/toaster'
@@ -78,14 +80,24 @@ export function SupervisorCardStack({
   const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({})
+  const [enginePicks, setEnginePicks] = useState<Record<string, EnginePick>>({})
   const [notices, setNotices] = useState<RefusalNotice[]>([])
 
   useEffect(() => {
     setInFlight({})
     setErrors({})
     setFormValues({})
+    setEnginePicks({})
     setNotices([])
   }, [run.id])
+
+  const setEnginePick = useCallback((key: string, next: EnginePick) => {
+    setEnginePicks((prev) => ({ ...prev, [key]: next }))
+  }, [])
+  const engineDraftStore = useMemo(
+    () => ({ picks: enginePicks, setPick: setEnginePick }),
+    [enginePicks, setEnginePick],
+  )
 
   const dock = useCardDockState(run, surface, compact, host)
   const { tabs, totalItemCount, blockingCount } = dock.model
@@ -202,46 +214,48 @@ export function SupervisorCardStack({
   const barrierText = barrierCounterLabel(blockingCount)
 
   return (
-    <section
-      data-slot="supervisor-card-stack"
-      data-surface={surface}
-      data-open-tab={panelTab?.id ?? undefined}
-      aria-label="Action items"
-      className="flex min-w-0 flex-col gap-1.5"
-    >
-      <CardResumeNotices
-        notices={notices}
-        onDismiss={(id) => setNotices((prev) => prev.filter((item) => item.id !== id))}
-      />
-
-      {tabs.length > 0 ? (
-        <CardDockStrip
-          dockId={dockId}
-          panelDomId={panelDomId}
-          tabs={tabs}
-          activeTabId={dock.activeTab?.id ?? null}
-          totalItemCount={totalItemCount}
-          barrierText={barrierText}
-          onSelectTab={dock.clickTab}
+    <CardEngineDraftContext.Provider value={engineDraftStore}>
+      <section
+        data-slot="supervisor-card-stack"
+        data-surface={surface}
+        data-open-tab={panelTab?.id ?? undefined}
+        aria-label="Action items"
+        className="flex min-w-0 flex-col gap-1.5"
+      >
+        <CardResumeNotices
+          notices={notices}
+          onDismiss={(id) => setNotices((prev) => prev.filter((item) => item.id !== id))}
         />
-      ) : null}
 
-      {panelTab !== undefined ? (
-        <CardDockPanel
-          panelDomId={panelDomId}
-          activeTabDomId={activeTabDomId}
-          tab={panelTab}
-          run={run}
-          projectId={projectId}
-          surface={surface}
-          compact={compact}
-          host={host}
-          totalItemCount={totalItemCount}
-          onAllResolved={onAllResolved}
-          renderCard={renderCard}
-        />
-      ) : null}
-    </section>
+        {tabs.length > 0 ? (
+          <CardDockStrip
+            dockId={dockId}
+            panelDomId={panelDomId}
+            tabs={tabs}
+            activeTabId={dock.activeTab?.id ?? null}
+            totalItemCount={totalItemCount}
+            barrierText={barrierText}
+            onSelectTab={dock.clickTab}
+          />
+        ) : null}
+
+        {panelTab !== undefined ? (
+          <CardDockPanel
+            panelDomId={panelDomId}
+            activeTabDomId={activeTabDomId}
+            tab={panelTab}
+            run={run}
+            projectId={projectId}
+            surface={surface}
+            compact={compact}
+            host={host}
+            totalItemCount={totalItemCount}
+            onAllResolved={onAllResolved}
+            renderCard={renderCard}
+          />
+        ) : null}
+      </section>
+    </CardEngineDraftContext.Provider>
   )
 }
 

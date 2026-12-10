@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import {
-  STANDALONE_ASK_TAB_ID,
   openDockQuestion,
   resetCardDockMemoryForTests,
+  standaloneAskTabId,
   useCardDockState,
 } from '@/lib/card-dock-state'
 import type { ThreadAsk } from './thread-state'
@@ -45,11 +45,11 @@ describe('ThreadDecisionZone dock memory (replaces usePendingAskFold)', () => {
     expect(first.result.current.panelTab).toBeUndefined()
 
     act(() => first.result.current.clickTab(first.result.current.model.tabs[0]!))
-    expect(first.result.current.panelTab?.id).toBe(STANDALONE_ASK_TAB_ID)
+    expect(first.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
     first.unmount()
 
     const remounted = renderHook(() => useCardDockState(run, 'thread', true, { ask }))
-    expect(remounted.result.current.panelTab?.id).toBe(STANDALONE_ASK_TAB_ID)
+    expect(remounted.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
   })
 
   it('keeps two runs apart even when their ask ids match', () => {
@@ -58,7 +58,7 @@ describe('ThreadDecisionZone dock memory (replaces usePendingAskFold)', () => {
     const runB = runFor('run-b')
     const first = renderHook(() => useCardDockState(runA, 'thread', true, { ask }))
     act(() => openDockQuestion('run-a', runA, { ask }))
-    expect(first.result.current.panelTab?.id).toBe(STANDALONE_ASK_TAB_ID)
+    expect(first.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
 
     const second = renderHook(() => useCardDockState(runB, 'thread', true, { ask }))
     expect(second.result.current.panelTab).toBeUndefined()
@@ -68,12 +68,12 @@ describe('ThreadDecisionZone dock memory (replaces usePendingAskFold)', () => {
     const run = runFor('run-desk-1')
     const ask = askFor('desk-1')
     const hook = renderHook(() => useCardDockState(run, 'thread', false, { ask }))
-    expect(hook.result.current.panelTab?.id).toBe(STANDALONE_ASK_TAB_ID)
+    expect(hook.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
 
     act(() => hook.result.current.clickTab(hook.result.current.activeTab!))
     expect(hook.result.current.panelTab).toBeUndefined()
 
     act(() => openDockQuestion('run-desk-1', run, { ask }))
-    expect(hook.result.current.panelTab?.id).toBe(STANDALONE_ASK_TAB_ID)
+    expect(hook.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
   })
 })
