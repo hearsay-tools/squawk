@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { Link as ScopedLink, useNavigate as useScopedNavigate } from '@/lib/project-router'
+import { PENDING_FINISH_LABEL, watchingPrLabel } from '@/lib/pr-watch-display'
 import { isUnread } from '@/lib/read-state'
 import {
   isColumnExpanded,
@@ -345,6 +346,29 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
   )
 }
 
+function RowWatchPills({ model }: { model: TaskRowModel }) {
+  return (
+    <>
+      {model.pendingFinish ? (
+        <Pill data-slot="pending-finish-pill" className="shrink-0 py-0.5 text-foreground">
+          {PENDING_FINISH_LABEL}
+        </Pill>
+      ) : null}
+      {model.watchingPrNumber !== undefined ? (
+        <Pill
+          data-slot="watching-pr-pill"
+          dot="running"
+          shape="ring"
+          pulse={false}
+          className="shrink-0 py-0.5"
+        >
+          {watchingPrLabel(model.watchingPrNumber)}
+        </Pill>
+      ) : null}
+    </>
+  )
+}
+
 function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = false, trailing, className }: {
   model: TaskRowModel
   showProject: boolean
@@ -376,6 +400,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
         {status.label}
         {scheduled ? <span className="tabular-nums"> {scheduled.label}</span> : null}
       </Pill>
+      <RowWatchPills model={model} />
       {model.openCardCount > 0 ? <TaskCardBadge count={model.openCardCount} leadTitle={model.firstOpenCardTitle} /> : null}
       {model.hostStale ? <HostStalePill /> : null}
       {showProject && model.hostLabel ? <HostBadge label={model.hostLabel} hostId={model.hostId} /> : null}
@@ -607,6 +632,8 @@ function sameTaskModel(a: TaskRowModel, b: TaskRowModel): boolean {
     a.runnerModel === b.runnerModel &&
     a.usageSummary === b.usageSummary &&
     a.queuePosition === b.queuePosition &&
+    a.pendingFinish === b.pendingFinish &&
+    a.watchingPrNumber === b.watchingPrNumber &&
     a.automationBadge?.label === b.automationBadge?.label &&
     a.tags.length === b.tags.length &&
     a.tags.every((tag, index) => tag === b.tags[index])

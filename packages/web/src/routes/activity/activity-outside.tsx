@@ -49,6 +49,7 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
       data-activity-card={record.runId}
       data-slot="activity-outside-row"
       data-rung={task.rung}
+      data-pending-finish={box.pendingFinish ? 'true' : undefined}
       className={cn('flex min-w-0 flex-col gap-1.5 px-3.5 py-2.5', record.runId in motion.entering && 'activity-card-enter')}
     >
       <div className="grid min-w-0 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 md:grid-cols-[14px_minmax(0,5fr)_minmax(0,6fr)_minmax(13rem,auto)]">
@@ -78,6 +79,16 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
           <StateAge at={box.since} now={ctx.now} />
         </span>
       </div>
+      {box.watchFacts && box.watchFacts.length > 0 ? (
+        <p data-slot="activity-watch-facts" className="ms-6 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+          {box.watchFacts.map((fact, index) => (
+            <span key={fact} className="inline-flex items-center gap-2">
+              {index > 0 ? <span aria-hidden="true">·</span> : null}
+              <span>{fact}</span>
+            </span>
+          ))}
+        </p>
+      ) : null}
       <LineText texts={lineTexts(record.runId, requests, index, waits)} />
       <OpenPeerLinks runId={record.runId} projectId={record.projectId} requests={requests} waits={waits} index={index} global={global} className="ml-6" />
       <BehindRows holderId={record.runId} projectId={record.projectId} behind={behind} requests={requests} waits={waits} index={index} ctx={ctx} global={global} />

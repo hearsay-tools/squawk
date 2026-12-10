@@ -60,6 +60,7 @@ import {
   sendMessage,
   setRunRead,
   submitRunCard,
+  withdrawPrWatch,
   type ContinueOptions,
 } from './client'
 
@@ -576,4 +577,24 @@ export function useSubmitRunCard(runId: string, projectId?: string, hostId?: str
 /** Dismiss an open non-blocking Supervisor Card and refresh run detail, summaries, index, and Activity. */
 export function useDismissRunCard(runId: string, projectId?: string, hostId?: string) {
   return useCardMutation(runId, projectId, hostId, (cardId: string) => dismissRunCard(projectId, runId, cardId, hostId))
+}
+
+/** Withdraw an active Standing PR Watch chain and refresh run detail, summaries, index, and Activity. */
+export function useWithdrawPrWatch(runId: string, projectId?: string, hostId?: string) {
+  const queryClient = useQueryClient()
+  const writer = useRunCacheWriter()
+  return useMutation({
+    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), runId) }),
+    retry: false,
+    mutationFn: (watchId: string) => withdrawPrWatch(runId, watchId, { projectId, hostId }),
+    onMutate: () => projectAddress({ projectId, hostId }),
+    onSuccess: (_result, _watchId, address) => {
+      if (address) invalidateAfterCardMutation(queryClient, writer, address)
+    },
+    onError: (error, _watchId, address) => {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409) && address) {
+        invalidateAfterCardMutation(queryClient, writer, address)
+      }
+    },
+  })
 }

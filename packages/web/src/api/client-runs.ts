@@ -47,6 +47,7 @@ import type {
   RunsSearchResponse,
   SubmitCardResponse,
   TaskResult,
+  WithdrawPrWatchResponse,
   WorktreeEntry,
   WorktreeFileEntry,
 } from '@open-mercato/cezar-api-client'
@@ -64,6 +65,7 @@ import {
   dismissCardResponseSchema,
   submitCardResponseSchema,
 } from '@open-mercato/cezar-api-client/contract/cards'
+import { withdrawPrWatchResponseSchema } from '@open-mercato/cezar-api-client/contract/run-requests'
 import {
   TASK_RESULT_DIFF_MAX_CHARS,
   taskResultSchema,
@@ -711,5 +713,23 @@ export async function dismissRunCard(
     label,
   ))
   if (!parsed.success) throw new ApiError(200, `the Squawk server answered ${label} with an unexpected body`, { hostId })
+  return parsed.data
+}
+
+/** Withdraw an active Standing PR Watch chain (`POST /runs/:id/watches/:watchId/withdraw`). */
+export async function withdrawPrWatch(
+  runId: string,
+  watchId: string,
+  opts?: { projectId?: string | undefined; hostId?: string | undefined },
+): Promise<WithdrawPrWatchResponse> {
+  const scope = opts?.projectId ?? queryScope()
+  const label = runPath(runId, `/watches/${encodeURIComponent(watchId)}/withdraw`)
+  const parsed = withdrawPrWatchResponseSchema.safeParse(await unwrap(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].runs[':id'].watches[':watchId'].withdraw.$post({
+      param: { projectId: scope, id: encodeURIComponent(runId), watchId: encodeURIComponent(watchId) },
+    }),
+    label,
+  ))
+  if (!parsed.success) throw new ApiError(200, `the Squawk server answered ${label} with an unexpected body`, { hostId: opts?.hostId })
   return parsed.data
 }

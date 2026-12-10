@@ -55,6 +55,7 @@ import { cn } from '@/lib/utils'
 import { ArchiveButton, ArchiveConfirmDialog, archiveActionLabel, useArchiveRun } from './archive-action'
 import { CompletionStatus } from './completion-status'
 import { DeleteWorkerFamilyNote } from './delete-worker-family'
+import { StandingPrWatchBanner, WatchingPrPill } from './standing-pr-watch'
 import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useHasOpenInTargets, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
 import { NotifyingStatus, handoffMenuItems, useHandoff } from './handoff-action'
@@ -264,6 +265,7 @@ function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
           <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline} className="min-w-0 px-2 py-px text-xs leading-4"><span className="truncate">{statusLine.label}</span></Pill>
         )}
         <NotLivePill offline={hostOffline} className="shrink-0 px-2 py-px text-xs leading-4" />
+        <WatchingPrPill run={run} className="shrink-0 px-2 py-px text-xs leading-4" />
         <ArchivedPill archived={run.archived} className="shrink-0 px-2 py-px text-xs leading-4" />
         <NotifyingStatus run={run} />
       </span>
@@ -619,6 +621,7 @@ export function RunHeader({
               hostOffline={hostOffline}
             />
             <NotLivePill offline={hostOffline} className="max-md:hidden" />
+            <WatchingPrPill run={run} className="max-md:hidden" />
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
             <NotifyingStatus run={run} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
@@ -627,6 +630,8 @@ export function RunHeader({
             </span>
           </div>
         )}
+
+        <StandingPrWatchBanner run={run} />
 
         <RunTabs
           run={run}

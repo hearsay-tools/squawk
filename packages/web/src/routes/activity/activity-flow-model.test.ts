@@ -131,4 +131,33 @@ describe('buildFlow', () => {
     )
     expect(flow.cards.map((card) => card.head.task.runId)).toEqual(['solo', 'other', 'coord', 'wave'])
   })
+
+  it('places waiting-for-feedback and Pending Finish under Waiting outside, never in Needs you', () => {
+    const feedback = run({
+      runId: 'fb',
+      status: RUN_STATUS.waiting,
+      rung: 'waiting-for-feedback',
+      wait: {
+        kind: ACTIVITY_WAIT_KIND.pr,
+        since: iso(-60_000),
+        deadline: iso(3_600_000),
+        detail: { number: 41, target: 'merge', watchId: '00000000-0000-4000-8000-000000000041', wakeOn: ['feedback'] },
+      },
+    })
+    const pendingFinish = run({
+      runId: 'pf',
+      status: RUN_STATUS.waiting,
+      rung: 'waiting-for-merge',
+      wait: {
+        kind: ACTIVITY_WAIT_KIND.pr,
+        since: iso(-30_000),
+        deadline: iso(3_600_000),
+        detail: { number: 42, target: 'merge', watchId: '00000000-0000-4000-8000-000000000042', wakeOn: ['check_failed'], pendingFinish: true },
+      },
+    })
+    const flow = flowOf(feedback, pendingFinish)
+    expect(flow.attention).toEqual([])
+    expect(flow.cards).toEqual([])
+    expect(flow.outside.map((row) => row.runId)).toEqual(['fb', 'pf'])
+  })
 })

@@ -1,8 +1,11 @@
 import type { ApiRun, Wait } from '@open-mercato/cezar-api-client'
 
 import { shortSha } from '@/components/data-primitives'
+import { deriveAttention } from '@/lib/attention'
+import { formatPrWatchSummaryFacts, PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
 import { isHttpUrl } from '@/lib/utils'
 import type { TaskReference } from '@/lib/tasks-table'
+import { WithdrawWatchControl } from './standing-pr-watch'
 
 /**
  * The run's wait details (spec 2026-10-17-unified-waits): every open CI, timer, worker, process,
@@ -114,10 +117,23 @@ export function RunWaitDetails({ run }: { run: ApiRun }) {
   )
 }
 
+function openPrWaitLabel(run: ApiRun, wait: CiWait, merge: boolean, noun: string): string {
+  if (wait.phase === 'resolved') return owedLabel(`${noun} result ready`, run)
+  if (wait.watchId) {
+    if (run.pendingFinish) return `Waiting for merge · ${PENDING_FINISH_LABEL}`
+    if (deriveAttention(run).rung === 'waiting-for-feedback') return 'Waiting for feedback'
+  }
+  return merge ? 'Waiting for merge' : 'Waiting for CI'
+}
+
 function ciWaitLabel(run: ApiRun, wait: CiWait, settled: boolean) {
   const result = wait.result
   // A merge wait (hearsay-tools/cezarion#1425) waits for GitHub's merge, never for checks.
   const merge = wait.until !== 'checks'
+  const noun = merge ? 'Merge' : 'CI'
+  if (!settled) return openPrWaitLabel(run, wait, merge, noun)
+  if (wait.phase === 'cancelled') return `${noun} wait cancelled`
+  if (!result) return `${noun} wait unavailable`
   const outcomes: Record<NonNullable<typeof result>['outcome'], string> = {
     passed: 'CI checks passed — observed checks only; not merge approval',
     stuck: 'CI checks stuck in queue — inspect the PR checks',
@@ -129,18 +145,14 @@ function ciWaitLabel(run: ApiRun, wait: CiWait, settled: boolean) {
     startup_failure: 'CI workflow never started — inspect the PR workflows',
     deadline: merge ? 'Merge wait timed out — merge not confirmed' : 'CI wait timed out — inspect the PR checks',
     error: merge ? 'Merge wait unavailable — inspect access and the PR' : 'CI wait unavailable — inspect access and the PR checks',
-    head_changed: `CI head changed — ${result?.headSha ? shortSha(result.headSha) : 'unknown'} → ${result?.observedHeadSha ? shortSha(result.observedHeadSha) : 'unknown'}`,
+    head_changed: `CI head changed — ${result.headSha ? shortSha(result.headSha) : 'unknown'} → ${result.observedHeadSha ? shortSha(result.observedHeadSha) : 'unknown'}`,
     merged: 'PR merged',
     closed: 'PR closed without merge — inspect the PR',
     blocked: 'Merge blocked — inspect the PR; not merged',
     feedback: 'New PR feedback received — inspect the PR',
     wake_cap: 'Standing PR watch reached its 20-wake safety cap — inspect the PR',
   }
-  const noun = merge ? 'Merge' : 'CI'
-  const cancelled = settled && wait.phase === 'cancelled'
-  return !settled
-    ? wait.phase === 'resolved' ? owedLabel(`${noun} result ready`, run) : merge ? 'Waiting for merge' : 'Waiting for CI'
-    : cancelled ? `${noun} wait cancelled` : result ? outcomes[result.outcome] : `${noun} wait unavailable`
+  return outcomes[result.outcome]
 }
 
 /** The instant a CI wait line dates: its deadline while open, else when it was cancelled or observed. */
@@ -155,6 +167,8 @@ function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWai
   const timestamp = ciWaitInstant(wait, settled)
   const dateLabel = formatInstant(timestamp)
   const prLabel = `${wait.repository}#${wait.prNumber}`
+  const watchFacts = formatPrWatchSummaryFacts(wait.lastObservationSummary)
+  const canWithdraw = !settled && wait.phase === 'open' && typeof wait.watchId === 'string' && IN_FLIGHT_STATUSES.includes(run.status)
   return (
     <div data-slot="ci-wait-status" role="status" aria-live="polite" aria-atomic="true"
       className="min-w-0 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
@@ -168,11 +182,18 @@ function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWai
           </a>
         ) : <span>{prLabel}</span>}
         </dd>
+        {watchFacts.length > 0 ? <>
+          <dt className="font-medium text-foreground">Snapshot</dt>
+          <dd>{watchFacts.join(' · ')}</dd>
+        </> : null}
         {dateLabel ? <>
           <dt className="font-medium text-foreground">{!settled ? 'Deadline' : cancelled ? 'Cancelled' : 'Observed'}</dt>
           <dd><time dateTime={timestamp}>{dateLabel}</time></dd>
         </> : !settled ? <><dt className="font-medium text-foreground">Deadline</dt><dd>{noun} deadline unavailable</dd></> : null}
       </dl>
+      {canWithdraw && wait.watchId ? (
+        <WithdrawWatchControl runId={run.id} watchId={wait.watchId} prNumber={wait.prNumber} className="mt-2" />
+      ) : null}
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { Link2Icon } from 'lucide-react'
 import type { ActivityRequest, ActivityRun, ActivityWorker } from '@open-mercato/cezar-api-client/contract/activity'
 
 import { Button } from '@/components/ui/button'
+import { watchingPrLabel } from '@/lib/pr-watch-display'
 import { cn } from '@/lib/utils'
 
 import { LineText } from './activity-card'
@@ -255,6 +256,24 @@ function WaiterLink({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
   )
 }
 
+/** Quiet pill on an active (`running`) task that still has a Standing PR Watch armed. */
+function runningStandingWatchPr(task: ActivityRun): number | undefined {
+  if (task.status !== 'running' || task.wait?.kind !== 'pr') return undefined
+  const { watchId, wakeOn, number } = task.wait.detail
+  return watchId || (wakeOn && wakeOn.length > 0) ? number : undefined
+}
+
+function WatchingPrActivityPill({ prNumber }: { prNumber: number }) {
+  return (
+    <span
+      data-slot="watching-pr-pill"
+      className="inline-flex h-[18px] shrink-0 items-center rounded-full border border-border bg-muted px-2 text-xs leading-none font-medium text-muted-foreground"
+    >
+      {watchingPrLabel(prNumber)}
+    </span>
+  )
+}
+
 /** One root task as a stop: its status shape, its title, what it does or waits for, the count of
  *  its settled workers and the time in this state. */
 function StopRow({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
@@ -262,6 +281,7 @@ function StopRow({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
   const box = rootNow(task, flow.ctx)
   const slideKey = flow.motion.slides[task.runId]?.key
   const held = (runId: string) => runId in flow.motion.workerHold
+  const watchingPr = runningStandingWatchPr(task)
   return (
     <div
       data-slot="activity-flow-stop"
@@ -277,6 +297,7 @@ function StopRow({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
           <TaskTitleLink projectId={flow.projectId} runId={task.runId} title={task.title} global={flow.global} className="min-w-0 md:truncate" />
         </h3>
         {badge ? <ProjectBadge name={badge} /> : null}
+        {watchingPr !== undefined ? <WatchingPrActivityPill prNumber={watchingPr} /> : null}
       </span>
       <span data-slot="activity-now-line" className="col-start-2 flex min-w-0 items-baseline gap-1.5 text-[12.5px] text-muted-foreground md:col-start-3">
         <b data-slot="activity-verb" className={cn('shrink-0 font-semibold', TONE_INK[box.tone])}>{box.verb}</b>
@@ -317,6 +338,7 @@ function Branch({ branch, flow }: { branch: FlowBranch; flow: FlowContext }) {
   const sent = <SentRequests runId={task.runId} flow={flow} />
   if (kids.length === 0) {
     const box = rootNow(task, flow.ctx)
+    const watchingPr = runningStandingWatchPr(task)
     return (
       <AgentTile
         as="div"
@@ -326,7 +348,13 @@ function Branch({ branch, flow }: { branch: FlowBranch; flow: FlowContext }) {
         since={box.since}
         texts={texts}
         flow={flow}
-        extra={<>{badge ? <ProjectBadge name={badge} /> : null}<FinishedCount task={task} /></>}
+        extra={
+          <>
+            {watchingPr !== undefined ? <WatchingPrActivityPill prNumber={watchingPr} /> : null}
+            {badge ? <ProjectBadge name={badge} /> : null}
+            <FinishedCount task={task} />
+          </>
+        }
         attrs={{ 'data-activity-card': task.runId, 'data-activity-row': task.runId, 'data-flow-home': task.runId, 'data-slot': 'activity-flow-tile' }}
         className={cn(flow.highlighted === task.runId && MARKED)}
         footer={<div className="col-span-2 col-start-2 empty:hidden">{sent}</div>}

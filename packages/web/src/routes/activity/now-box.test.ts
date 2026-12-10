@@ -165,3 +165,79 @@ describe('rootNow: a reply wait that names no recipient', () => {
     expect(box).toMatchObject({ verb: 'Waiting for reply', main: 'Waiting for replies' })
   })
 })
+
+describe('rootNow: Standing PR Watch snapshots', () => {
+  it('projects waiting-for-feedback with feedback icon and live review/thread facts', () => {
+    const box = rootNow(waiting('waiting-for-feedback', {
+      kind: ACTIVITY_WAIT_KIND.pr,
+      since: iso(-60_000),
+      deadline: iso(3_600_000),
+      detail: {
+        number: 5191,
+        target: 'merge',
+        watchId: '00000000-0000-4000-8000-000000005191',
+        wakeOn: ['feedback'],
+        reviewDecision: 'CHANGES_REQUESTED',
+        unresolvedThreads: 2,
+        answeredThreads: 1,
+        counts: { pass: 4, fail: 0, pending: 0, skipping: 0, cancel: 0 },
+      },
+    }), ctx)
+    expect(box).toMatchObject({
+      verb: 'Waiting for feedback',
+      icon: 'feedback',
+      tone: 'running',
+      main: 'PR #5191',
+      watchFacts: ['4/4 checks passed', 'Changes requested', '2 unresolved', '1 answered'],
+    })
+  })
+
+  it('projects Pending Finish with explicit Will finish on merge copy and merge-queue facts', () => {
+    const box = rootNow(waiting('waiting-for-merge', {
+      kind: ACTIVITY_WAIT_KIND.pr,
+      since: iso(-30_000),
+      deadline: iso(3_600_000),
+      detail: {
+        number: 5191,
+        target: 'merge',
+        watchId: '00000000-0000-4000-8000-000000005192',
+        wakeOn: ['check_failed'],
+        pendingFinish: true,
+        isInMergeQueue: true,
+        reviewDecision: 'APPROVED',
+        counts: { pass: 5, fail: 0, pending: 0, skipping: 0, cancel: 0 },
+      },
+    }), ctx)
+    expect(box).toMatchObject({
+      verb: 'Waiting for merge',
+      icon: 'merge',
+      tone: 'running',
+      main: 'PR #5191 · Will finish on merge',
+      pendingFinish: true,
+      watchFacts: ['In merge queue', '5/5 checks passed', 'Approved'],
+    })
+  })
+
+  it('overlays review decision on standing waiting-for-ci without duplicating check counts', () => {
+    const box = rootNow(waiting('waiting-for-ci', {
+      kind: ACTIVITY_WAIT_KIND.pr,
+      since: iso(-30_000),
+      deadline: iso(3_600_000),
+      detail: {
+        number: 5191,
+        target: 'checks',
+        watchId: '00000000-0000-4000-8000-000000005193',
+        wakeOn: ['checks_settled', 'feedback'],
+        reviewDecision: 'REVIEW_REQUIRED',
+        unresolvedThreads: 1,
+        counts: { pass: 2, fail: 0, pending: 1, skipping: 0, cancel: 0 },
+      },
+    }), ctx)
+    expect(box).toMatchObject({
+      verb: 'Waiting for CI',
+      icon: 'ci',
+      main: 'PR 5191 checks · 2 of 3 passed',
+      watchFacts: ['Review required', '1 unresolved'],
+    })
+  })
+})
