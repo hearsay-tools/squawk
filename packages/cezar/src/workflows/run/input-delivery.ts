@@ -412,6 +412,7 @@ export class InputDelivery {
       continueRun: (id: string, continueOpts: ContinueRunOptions, defer: boolean) => this.host.continueRun(id, continueOpts, defer),
       answerRoutedQuestion: (id: string) => this.answerRoutedQuestion(id),
       answerQuestionCard: (...args: Parameters<InputDeliveryHost['answerQuestionCard']>) => this.host.answerQuestionCard(...args),
+      isActive: (id: string) => this.host.isActive(id),
     };
     const target = questionCardTarget(this.context.store.getRun(taskId), opts.askSeq);
     if (target) return answerQuestionCardTarget(this.context, host, taskId, target, opts);

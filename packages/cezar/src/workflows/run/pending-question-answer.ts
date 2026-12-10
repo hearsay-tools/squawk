@@ -307,14 +307,20 @@ function acceptsPendingAnswer(context: RunModuleContext, host: Pick<PendingQuest
     !host.workerExecutionStopped(taskId);
 }
 
+/** Why a runner, model or effort pick cannot go with an answer while the session is live: only a
+ *  Continue carries a pick, and a Continue needs the session closed. */
+export const LIVE_SESSION_PICK_REFUSAL = 'The session is live: answer without a runner, model or effort pick, or stop the session to change them.';
+
 /** An answer to a question card (spec R3): it closes that card and joins the barrier's bundled
  *  wake. An answer with images, or one a Continue carries with a runner, model or effort pick, is
  *  the person's message: it reaches the agent as itself, then its card closes and leaves the
- *  barrier. A native ask's answer keeps the answer seam (`executeAnswerPendingQuestion`). */
+ *  barrier. A pick on a live session is refused, and the card stays as it is. A native ask's
+ *  answer keeps the answer seam (`executeAnswerPendingQuestion`). */
 export function answerQuestionCardTarget(
   context: RunModuleContext,
   host: Pick<PendingQuestionAnswerHost, 'workerExecutionStopped' | 'sendMessage' | 'continueRun'> & {
     answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer;
+    isActive(id: string): boolean;
   },
   taskId: string,
   target: QuestionCardTarget,
@@ -327,6 +333,7 @@ export function answerQuestionCardTarget(
   if (replay) return replay;
   if ('stale' in target) return { ok: false, code: 'stale_question', error: `Question ${opts.askSeq} is no longer open` };
   if ('several' in target) return { ok: false, code: 'incompatible_state', error: 'Several questions are open: answer each by its askSeq' };
+  if (opts.continueWith !== undefined && host.isActive(taskId)) return { ok: false, code: 'incompatible_state', error: LIVE_SESSION_PICK_REFUSAL };
   const asMessage = Boolean(opts.images?.length) || opts.continueWith !== undefined;
   const answered = host.answerQuestionCard(taskId, target.card.id, opts.text, opts.source, asMessage ? () => deliverCardAnswerMessage(host, taskId, opts) : undefined);
   if (!answered.ok) return answered;

@@ -13,6 +13,7 @@ import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { MAX_AUTO_CONTINUES } from './run.ts';
 import { stateOf } from './run-states.ts';
+import { LIVE_SESSION_PICK_REFUSAL } from './run/pending-question-answer.ts';
 import { controlledWire, manager, parent, restart, root, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 
 sealTestRunners(claudeRunner);
@@ -224,20 +225,42 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     expect(barrier(run.id)).toBeUndefined();
   });
 
-  // A Continue's runner, model or effort pick goes with its answer (review B7 on
-  // hearsay-tools/squawk#5246): the answer is the person's message, delivered by that Continue.
-  it('R4: an answer a Continue carries with a pick is delivered by a Continue with that pick, then closes its card', async () => {
+  // A Continue's runner, model or effort pick goes with its answer: the answer is the person's
+  // message, delivered by that Continue through its real admission on a closed session.
+  it('R4: an answer a Continue carries with a runner pick reopens a closed session whose runner was removed, then closes its card', async () => {
+    const { run, release, wire } = await heldParent();
+    const first = await opened(run.id, ask('Env', 'Ship to staging?'));
+    release();
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
+    await restart();
+    expect(manager.isActive(run.id)).toBe(false);
+    store.updateRun(run.id, { removedRunner: 'cursor' });
+    const askSeq = questionCards(run.id).find((card) => card.id === first.cardId)!.payload.askSeq as number;
+    const starts = () => wire.inputs().split('\n').filter((line) => line.endsWith(' start')).length;
+    const before = starts();
+    expect(manager.answerPendingQuestion(run.id, { text: 'Env: Yes', source: 'user', askSeq, continueWith: { runner: 'claude' } }))
+      .toEqual({ ok: true, askSeq, state: 'queued' });
+    expect(questionCards(run.id).find((card) => card.id === first.cardId)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
+    expect(barrier(run.id)).toBeUndefined();
+    expect(store.getRun(run.id)?.removedRunner).toBeUndefined();
+    await until(() => starts() > before);
+  });
+
+  // Only a Continue carries a pick, and a Continue needs the session closed: a pick on a live
+  // session is refused with that reason before the card changes.
+  it('R4: an answer with a runner, model or effort pick on a live session is refused and leaves its card open', async () => {
     const { run, release } = await heldParent();
     const first = await opened(run.id, ask('Env', 'Ship to staging?'));
     release();
     await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card' && manager.isActive(run.id));
     const askSeq = questionCards(run.id).find((card) => card.id === first.cardId)!.payload.askSeq as number;
-    const continued = vi.spyOn(manager, 'continueRun').mockReturnValue({ ok: true });
-    expect(manager.answerPendingQuestion(run.id, { text: 'Env: Yes', source: 'user', askSeq, continueWith: { runner: 'claude', effort: 'high' } }))
-      .toEqual({ ok: true, askSeq, state: 'queued' });
-    expect(continued).toHaveBeenCalledWith(run.id, { text: 'Env: Yes', runner: 'claude', effort: 'high' }, false);
-    expect(questionCards(run.id).find((card) => card.id === first.cardId)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
-    expect(barrier(run.id)).toBeUndefined();
+    const before = store.getRun(run.id)!.cards;
+    for (const continueWith of [{ runner: 'claude' }, { model: 'opus' }, { effort: 'high' }]) {
+      expect(manager.answerPendingQuestion(run.id, { text: 'Env: Yes', source: 'user', askSeq, continueWith }))
+        .toEqual({ ok: false, code: 'incompatible_state', error: LIVE_SESSION_PICK_REFUSAL });
+    }
+    expect(store.getRun(run.id)!.cards).toEqual(before);
+    expect(barrier(run.id)?.cardIds).toEqual([first.cardId]);
   });
 
   // The message that answers a card is delivered while that card is `submitting`: its open-waits
