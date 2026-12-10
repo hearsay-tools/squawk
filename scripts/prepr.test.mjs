@@ -631,7 +631,7 @@ const prView = (pr, code = 0, err = code ? 'no pull requests found for branch "t
   assert.equal(options?.timeout, 30_000, 'the PR read is bounded');
   return { code, out: pr === undefined ? '' : typeof pr === 'string' ? pr : JSON.stringify(pr), err };
 };
-const openPr = (body, labels = []) => ({ number: 7, state: 'OPEN', body, labels: labels.map(name => ({ name })) });
+const openPr = (body, labels = [], headRefName = 'topic') => ({ number: 7, state: 'OPEN', headRefName, body, labels: labels.map(name => ({ name })) });
 
 test('the test budget counts as CI counts and reports the requirement', async t => {
   const small = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'a.test.ts'), LINE.repeat(400)));
@@ -653,17 +653,21 @@ test('over +400 the test budget fails when the open PR body has no Test budget s
     assert.match(line.text, /^- FAIL: test budget: \+401 .*hearsay-tools\/squawk#7's body has no non-empty `## Test budget` section.*gh pr edit 7 --repo hearsay-tools\/squawk --body-file/);
   }
   assert.match((await judge(openPr('## Test budget\nb.spec.ts protects x; no test covers it.'))).text, /^- pass: .*hearsay-tools\/squawk#7's body has the section\.$/);
-  const merged = await judge({ ...openPr('x'), state: 'MERGED' });
-  assert.equal(merged.ok, true);
-  assert.match(merged.text, /^- note: .*This branch has no open PR: write the section/);
+  // A merged PR of the branch, or another branch's PR (gh reads a numeric branch name as a PR number), is no open PR.
+  for (const pr of [{ ...openPr('x'), state: 'MERGED' }, openPr('x', [], 'other')]) {
+    const line = await judge(pr);
+    assert.equal(line.ok, true);
+    assert.match(line.text, /^- note: .*This branch has no open PR: write the section/);
+  }
   const failed = async (run, cause) => {
     const line = (await testBudgetLines('main', { ...repo, run }))[0];
     assert.equal(line.ok, true);
     assert.match(line.text, cause);
   };
   await failed(prView('not json'), /The open PR's body was not checked: `gh pr view topic` printed no JSON\./);
-  await failed(prView('{"state":"OPEN"}'), /not checked: `gh pr view topic` printed no labels\./);
+  await failed(prView('{"state":"OPEN","headRefName":"topic"}'), /not checked: `gh pr view topic` printed no labels\./);
   await failed(prView(undefined, 1, 'HTTP 502: Bad Gateway'), /not checked: `gh pr view topic` exited 1: HTTP 502: Bad Gateway\./);
+  await failed(async () => ({ code: 1, signal: 'SIGTERM', killed: true, out: '', err: '' }), /not checked: `gh pr view topic` was stopped by SIGTERM at the 30 s bound\./);
   repo.git('switch', '--detach');
   await failed(async () => assert.fail('a detached HEAD reads no PR'), /not checked: HEAD is detached, so no branch names the PR\./);
 });
@@ -682,13 +686,13 @@ test('prepr prints the test budget line and fails on an open PR without the sect
   const noPr = await prepr({ io: run(undefined), waitMs: 1000 });
   assert.equal(noPr.failed, false);
   assert.match(noPr.report, /- note: test budget: \+500 net test lines/);
-  const missing = await prepr({ io: run(openPr('## Summary\nx')), waitMs: 1000 });
+  const missing = await prepr({ io: run(openPr('## Summary\nx', [], 'abc1234')), waitMs: 1000 });
   assert.equal(missing.failed, true);
   assert.match(missing.report, /- FAIL: test budget: \+500 net test lines/);
 });
 
 test('prepr reads the open PR once for the complexity ratchet and the test budget', async () => {
-  const io = fakeIo({ numstat: '500\t0\tsrc/a.test.ts\0', responses: { squeal: ok(live([], doneLint)), gh: prView(openPr('## Test budget\nreason', ['baseline-growth'])) } });
+  const io = fakeIo({ numstat: '500\t0\tsrc/a.test.ts\0', responses: { squeal: ok(live([], doneLint)), gh: prView(openPr('## Test budget\nreason', ['baseline-growth'], 'abc1234')) } });
   const r = await prepr({ io, waitMs: 1000 });
   assert.equal(io.calls.filter(call => call[0] === 'gh').length, 1);
   assert.match(r.report, /- pass: test budget: .*hearsay-tools\/squawk#7's body has the section\./);
@@ -736,7 +740,7 @@ test('prepr fails on complexity growth with the gate\'s own report', async () =>
 });
 
 test('complexityRun allows growth only when the open PR carries the baseline-growth label', async () => {
-  const labels = (...names) => ok(JSON.stringify({ state: 'OPEN', labels: names.map(name => ({ name })) }));
+  const labels = (...names) => ok(JSON.stringify({ state: 'OPEN', headRefName: 'abc1234', labels: names.map(name => ({ name })) }));
   const gate = async gh => {
     const io = fakeIo({ responses: { gh } });
     const r = await complexityRun('origin/main', io);
