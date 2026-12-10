@@ -222,7 +222,9 @@ messages as user messages. Every delivered turn — human or automatic — ends 
 a footer listing the waits still open ("Still open: your question q1 to the user; CI wait
 w2 for org/repo#12, deadline 15:40"). The footer replaces the CI withdrawal note. It
 offers `cezar_cancel_wait` only for CI waits and timers, and says the user's reply answers
-an open question, which cannot be cancelled once the user has seen it.
+an open question. Since hearsay-tools/squawk#5226 a `squawk_ask` question is a card the agent
+can withdraw (`.ai/specs/2026-12-10-questions-as-cards.md`); a native question the user has
+seen still cannot be cancelled.
 
 Results that land mid-turn wait for the boundary. A human message mid-turn keeps
 its current native delivery.
@@ -674,26 +676,34 @@ nudge, and the dry-run mocks answering it) are recorded with it.
   points. Both counters are committed at once, never on the store's debounced save: the charge
   and the cleared failure count are part of the delivery's own commit, and every other change
   to them (a nudge, a failed delivery, a reset) is its own commit.
-- **One human wait per run.** A second registration in the turn that opened it replaces its card
-  and returns the same `wait_id`. A registration after the user saw it returns that wait
-  unchanged. A human wait registered while a question without a wait is pending (a prose gate)
-  attaches to that question at the turn end instead of raising a second card.
-- **Surfacing.** A human wait registered mid-turn is shown to the user (an `ask.requested`
+- **`squawk_ask` opens a question card, not a human wait** (hearsay-tools/squawk#5226,
+  `.ai/specs/2026-12-10-questions-as-cards.md`). Each different ask opens its own blocking
+  `question` card at once, on the run's card barrier; an exact repeat returns the same card and
+  barrier `wait_id`. Several questions may be open; the agent wakes once, when all are answered
+  or cleared. The rules below about human waits hold for native asks and Squawk's own human
+  waits until slice 3 (hearsay-tools/squawk#5233).
+- **One native human wait per run.** A second native ask in the turn replaces its card. A human
+  wait registered while a question without a wait is pending (a prose gate) attaches to that
+  question at the turn end instead of raising a second card.
+- **Surfacing.** A native human wait registered mid-turn is shown to the user (an `ask.requested`
   event, recorded as its `askSeq`) at that turn's end, or by the failure, close or recovery path.
   One registered at a boundary is shown at once. Recovery shows an unsurfaced human wait, sets
-  the run `waiting` with its other waits re-armed, and resumes nothing.
+  the run `waiting` with its other waits re-armed, and resumes nothing. A saved run's open
+  `squawk_ask` wait converts once into an open question card on recovery.
 - **The answer settles it.** Any human message settles every human wait as `delivered` (it never
   becomes `resolved`, so it queues no wake), and messages to a run whose only open wait is human
   are delivered as the answer, not held back.
-- **A shown human wait cannot be cancelled by the agent.** `cezar_cancel_wait` answers
+- **A shown native human wait cannot be cancelled by the agent.** `cezar_cancel_wait` answers
   `human_question` for it; only the user's answer ends it. One from the same turn, not yet
-  shown, can be cancelled.
-- **Aliases.** `cezar_ask` opens a `cezar_ask` human wait. The ask line opens an `ask-line` human wait with its card, a native ask a
+  shown, can be cancelled. A `squawk_ask` question card is withdrawn by its `card_id`
+  (`squawk_cancel_wait` or `squawk_action clear`), shown or not.
+- **Aliases.** The ask line opens an `ask-line` human wait with its card, a native ask a
   `native-ask` one, the monitoring line with re-checks off a `monitoring-line` one, and a spent
   budget a `budget` one (`source: 'cezar'`). In 2a a rejected ask line opened a cardless
   `ask-line` wait only where the turn already raised the prose gate; from 2b it opens nothing.
-- **`cezar_done` keeps the completion gate.** It refuses with `human_question_pending` while an
-  earlier turn's question is pending and with `worker_wait_pending` while a worker wait is
+- **`cezar_done` keeps the completion gate.** It refuses with `blocking_card_pending` while a
+  question card is open, with `human_question_pending` while an earlier turn's native question is
+  pending, and with `worker_wait_pending` while a worker wait is
   registered, as the done line is overridden today; a root parent also refuses with
   `worker_questions`, `workers_outstanding` or `workers_uncollected`, listing up to 64 workers
   and the command that clears each. The session refusals are the ones `cezar_wait` and `cezar_ask` answer. An
