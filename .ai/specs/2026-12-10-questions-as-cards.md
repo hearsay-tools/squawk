@@ -61,8 +61,7 @@ question cannot be withdrawn (§6). A same-turn draft is revised by clear, then 
   `stale_question` only when that card is closed;
 - `task_send {cardId}` / card submit route for any card.
 An answer does not wake the agent while another blocking card is open.
-A human's answer restarts the automatic-wake budget, as a human message does. When it releases the
-barrier at the spent budget, the timer results the barrier held are capped first.
+A human's answer restarts the automatic-wake budget, as a human message does.
 
 **R4 Plain message** (no card, no `askSeq`: composer with no card open, `hsq task send`, Continue text):
 - exactly one open blocking card and it is a `question` → submits that card with the text (today's behaviour);
@@ -79,6 +78,10 @@ runner with one native slot clears the first card with `resolvedBy: 'agent'` and
 
 **R6 Turn end and completion.** The run parks on the barrier like for any blocking card.
 `squawk_done` refuses with `blocking_card_pending` (replaces `human_question_pending` for new runs).
+An open question card, like every blocking card, holds no delivery (owner decision 2026-12-10): a
+worker or peer message, a routed parent answer and a resolved wait result are delivered beside it.
+The agent runs a turn, the card stays open and answerable, and the run parks on the barrier again.
+Only a live native ask (R5) takes nothing but its answer.
 
 **R7 Finish and Stop** follow the card rules, with one kind policy: `question` declares
 `closeOnFinish: true`, so operator Finish closes open question cards unanswered (today's question
@@ -103,6 +106,8 @@ Kept:
 - No open question is replaced or dropped without a record the user sees.
 - The answer a turn's opening carries does not block a new question (cezarion#2397).
 - The prose gate and Squawk's no-wait wait behave as today (parity U5d).
+- Worker and peer messages, routed parent answers and wait results are delivered beside an open
+  question, which stays open and answerable, as today (parity U19, U19p; `human.beside`).
 - `--ask N` and `task_send askSeq` address the same question as today.
 - Saved runs open and finish (§7).
 
@@ -113,6 +118,7 @@ Kept:
 | open | card submit / `--ask N` / Write a reply | submitted; outcome on barrier | when the barrier's last card closes |
 | open, only blocking card | plain message | submitted with the text | at once |
 | open, other blocking cards open | plain message | stays open | at once, with the message |
+| open | worker or peer message, routed parent answer, or wait result | stays open; run parks again | at once, beside the card |
 | open | agent clear / `squawk_cancel_wait` | cleared (`agent`) | none |
 | open | exact repeat `squawk_ask` | unchanged; same ids | none |
 | open (native) | second native ask, one-slot runner | cleared, visible note | none |

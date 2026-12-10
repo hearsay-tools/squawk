@@ -680,7 +680,8 @@ nudge, and the dry-run mocks answering it) are recorded with it.
   `.ai/specs/2026-12-10-questions-as-cards.md`). Each different ask opens its own blocking
   `question` card at once, on the run's card barrier; an exact repeat returns the same card and
   barrier `wait_id`. Several questions may be open; the agent wakes once, when all are answered
-  or cleared. The rules below about human waits hold for native asks and Squawk's own human
+  or cleared. Open question cards hold no delivery: wait results and messages are delivered
+  beside them, and they stay open (Messages beside a pending question, below). The rules below about human waits hold for native asks and Squawk's own human
   waits until slice 3 (hearsay-tools/squawk#5233).
 - **One native human wait per run.** A second native ask in the turn replaces its card. A human
   wait registered while a question without a wait is pending (a prose gate) attaches to that
