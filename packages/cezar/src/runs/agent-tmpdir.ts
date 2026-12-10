@@ -12,7 +12,7 @@ import { dataReadDirs } from '../project-paths.ts';
 import { gitSync } from '../git-command.ts';
 import { agentTmpDirEnabled, agentTmpSetting, normalizedBase, type AgentTmpSetting } from './agent-tmpdir-setting.ts';
 import type { Dirent } from 'node:fs';
-import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 
@@ -256,15 +256,15 @@ const FALLBACK_PREFIX = 'cez-agent-';
 const FALLBACK_NAME_LENGTH = 12;
 
 /** True when no task directory can be under `base`: it is past the socket budget, so none was
- *  ever made there, or it, or a name on its path, is a file or a symlink loop. A base that
- *  cannot be read stays a root: a directory may be under it. */
+ *  ever made there, or it, or a name on its path, is a file, a symlink loop or a name the
+ *  filesystem cannot hold. A base that cannot be read stays a root: a directory may be under it. */
 function baseHoldsNothing(base: string): boolean {
   if (!fitsSocketBudget(join(base, FALLBACK_PREFIX + '0'.repeat(FALLBACK_NAME_LENGTH)))) return true;
   try {
     return !statSync(base).isDirectory();
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    return code === 'ENOTDIR' || code === 'ELOOP';
+    return code === 'ENOTDIR' || code === 'ELOOP' || code === 'ENAMETOOLONG';
   }
 }
 
@@ -437,6 +437,8 @@ function rewriteLocation(dataDir: string, runId: string, file: string, dir: stri
  * byte TMPDIR that Chromium's nested singleton socket cannot bind under.
  *
  * Order is what makes a crash safe, and every re-run converges:
+ *   0. make sure the parent of `dir` exists and takes a new entry, so a base
+ *      that cannot hold `dir` fails before the pointer names it;
  *   1. record the old location in `.cez-fallback-previous`, so it stays in
  *      scans and reaps whatever the env is later;
  *   2. point `.cez-fallback` at `dir`;
@@ -455,6 +457,9 @@ function migrateLegacyFallback(dataDir: string, runId: string, dir: string): voi
   if (from === undefined) return;
   const local = agentTmpDir(dataDir, runId);
   if (from !== dir) {
+    // A base from `HSQ_AGENT_TMPDIR` may not exist yet; the OS temp roots always do.
+    mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
+    accessSync(dirname(dir), constants.W_OK | constants.X_OK);
     rewriteLocation(dataDir, runId, PREVIOUS_LOCATION_FILE, from);
     if (recorded !== dir) rewriteLocation(dataDir, runId, LOCATION_FILE, dir);
     const removals = readFallbackRemovals(local);
@@ -469,8 +474,6 @@ function migrateLegacyFallback(dataDir: string, runId: string, dir: string): voi
 function moveFallbackScratch(dataDir: string, local: string, from: string, to: string, removals: FallbackRemoval[]): void {
   if (!existsSync(to)) {
     try {
-      // A base from `HSQ_AGENT_TMPDIR` may not exist yet; the OS temp roots always do.
-      mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
       renameSync(from, to);
       return;
     } catch (err) {

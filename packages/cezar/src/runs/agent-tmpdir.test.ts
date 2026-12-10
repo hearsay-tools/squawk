@@ -605,6 +605,27 @@ describe('socket-safe temp directory length (#387)', () => {
     }
   });
 
+  it('leaves the legacy pointer in place when the base cannot hold the destination', () => {
+    const data = deepDataDir();
+    const runId = 'legacy-bad-base-run';
+    const { longRoot, recorded } = legacyFallback(data, runId);
+    const root = mkdtempSync(join(realpathSync(process.platform === 'win32' ? tmpdir() : '/tmp'), 'cez-bb-'));
+    const pointer = join(agentTmpDir(data, runId), '.cez-fallback');
+    try {
+      writeFileSync(join(root, 'file'), 'not a directory');
+      expect(() => agentTmpEnv(data, runId, { HSQ_AGENT_TMPDIR: join(root, 'file') })).toThrow(AgentTempDirError);
+      expect(readFileSync(pointer, 'utf8')).toBe(recorded);
+      expect(readFileSync(join(recorded, 'note.txt'), 'utf8')).toBe('keep');
+      // A usable base then takes the scratch: the failed attempt pinned nothing.
+      const tmp = agentTmpEnv(data, runId, { HSQ_AGENT_TMPDIR: join(root, 'base') }).TMPDIR as string;
+      expect(dirname(tmp)).toBe(join(root, 'base'));
+      expectMigrated(data, runId, recorded, tmp);
+    } finally {
+      rmSync(longRoot, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   // The usual real case: the legacy root and the new one are different
   // filesystems, so `rename` fails with EXDEV and the scratch is copied.
   it('copies a legacy fallback across filesystems when rename reports EXDEV', () => {
@@ -1112,6 +1133,19 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
     expect(existsSync(base)).toBe(false);
   });
 
+  it.each([
+    ['another run’s marker', 'abcdefgh-other'],
+    ['a marker that cannot be read as a run id', ''],
+  ])('does not take a short directory that carries %s', (_kind, marker) => {
+    const short = agentShortTmpDir(dataDir, 'abcdefgh-mine');
+    mkdirSync(short, { recursive: true });
+    writeFileSync(join(short, '.cez-run'), marker);
+    writeFileSync(join(short, 'theirs.txt'), 'theirs');
+    expect(dirname(minted(dataDir, 'abcdefgh-mine'))).toBe(base);
+    expect(readFileSync(join(short, '.cez-run'), 'utf8')).toBe(marker);
+    expect(readFileSync(join(short, 'theirs.txt'), 'utf8')).toBe('theirs');
+  });
+
   it('keeps the fallback a run recorded under another base', () => {
     const first = minted(dataDir, runId);
     const second = minted(dataDir, runId, { HSQ_AGENT_TMPDIR: join(root, 'other-base') });
@@ -1153,6 +1187,7 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
     ['a file', (): string => { writeFileSync(base, 'not a directory'); return base; }],
     ['a symlink loop', (): string => { symlinkSync(base, base); return base; }],
     ['a name too long for the filesystem', (): string => join(root, 'x'.repeat(256))],
+    ['a symlink to a name too long for the filesystem', (): string => { symlinkSync(join(root, 'x'.repeat(300)), base); return base; }],
   ])('keeps cleanup of other runs working while the base is %s', (_kind, makeBase) => {
     const local = minted(dataDir, 'run-local', {});
     const unusable = makeBase();
