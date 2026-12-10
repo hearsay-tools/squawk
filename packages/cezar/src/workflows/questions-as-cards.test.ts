@@ -11,6 +11,7 @@ import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factori
 import type { CardWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { MAX_AUTO_CONTINUES } from './run.ts';
 import { stateOf } from './run-states.ts';
 import { controlledWire, manager, parent, restart, root, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 
@@ -123,6 +124,19 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     expect(wakes).toHaveLength(1);
     expect(wakes[0]!.text).toContain('Env: Yes');
     expect(wakes[0]!.text).toContain('Docs: No');
+  });
+
+  // R3: a human's answer restarts the automatic-wake budget and clears the failed delivery count,
+  // as a human message does, whether it goes through the card submit route or by askSeq.
+  it('R3: a human card submit at the spent budget resets the budget and the failure count, and wakes the agent', async () => {
+    const { run, release } = await heldParent();
+    const first = await opened(run.id, ask('Env', 'Ship to staging?'));
+    release();
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
+    store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES, waitDeliveryFailures: 2 });
+    expect(await manager.submitCard(run.id, first.cardId, { q_0: 'Yes' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true });
+    expect(store.getRun(run.id)).toMatchObject({ automaticWakes: 0, waitDeliveryFailures: undefined });
+    await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((wait) => wait.id === first.waitId && wait.phase === WAIT_PHASE.delivered)));
   });
 
   it('R7: squawk_done refuses blocking_card_pending, Finish closes questions unanswered', async () => {

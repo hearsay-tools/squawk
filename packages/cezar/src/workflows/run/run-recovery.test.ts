@@ -6,7 +6,8 @@ import { setupMonitoringFixture } from '../run-fixture.testkit.ts';
 import { createFixtureManager } from '../fixture-manager.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import type { CardWaitEntry, HumanWaitEntry } from '@open-mercato/cezar-contract';
-import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeTimerWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 import { asksQuestion, questionWaits } from '@open-mercato/cezar-contract/waiting-on';
 import { seedWaits } from '../../runs/run-store.testkit.ts';
 import { PROSE_HUMAN_GATE } from '../../runs/transcript-facts.ts';
@@ -93,6 +94,38 @@ describe('restart recovery converts a saved ask into a question card', () => {
     await restart();
     expectConverted(record.id, ask.seq);
     expect(fixture.store.getRun(record.id)?.lastWaits).toEqual(expect.arrayContaining([expect.objectContaining({ id: legacy.id, phase: WAIT_PHASE.cancelled })]));
+  }, 30_000);
+
+  // A saved squawk_ask wait in a full wait list gives its slot to the card barrier: the converted
+  // card joins a barrier, and its answer wakes the run.
+  it('a saved squawk_ask wait in a full wait list converts onto a barrier, and its answer wakes the run', async () => {
+    const record = await closedWaitingRun();
+    const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'full-list-question', context, questions });
+    const saved = { id: '00000000-0000-4000-8000-0000000000af', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
+      registeredAt: '2026-12-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'saved', askSeq: ask.seq, questions, context };
+    const timers = Array.from({ length: WAIT_LIMIT - 1 }, (_, n) => makeTimerWait({ note: `timer ${n}`, deadline: '2099-01-01T00:00:00.000Z', seconds: 7200 }));
+    seedWaits(fixture.store, record.id, { waits: [saved, ...timers] });
+    await restart();
+    const card = expectConverted(record.id, ask.seq);
+    expect(card.waitId).toBe(barrier(record.id)!.id);
+    expect(fixture.manager.answerPendingQuestion(record.id, { text: 'First', source: 'user', askSeq: ask.seq }))
+      .toMatchObject({ ok: true, askSeq: ask.seq });
+    await waitFor(record.id, candidate => !!candidate?.lastWaits?.some(wait => wait.kind === WAIT_KIND.card && wait.phase === WAIT_PHASE.delivered));
+    expect(fixture.store.getRun(record.id)?.agentInputs?.some(input => input.text.includes('First'))).toBe(true);
+  }, 30_000);
+
+  // A crash between showing a saved wait's question and recording its askSeq leaves the wait unbound
+  // beside the transcript's open ask: both are one question, so one card.
+  it('an unbound saved wait whose question the transcript shows converts into that ask\'s one card', async () => {
+    const record = await closedWaitingRun();
+    const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'interrupted-question', context, questions });
+    const unbound = { id: '00000000-0000-4000-8000-0000000000b0', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
+      registeredAt: '2026-12-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'saved', questions, context };
+    seedWaits(fixture.store, record.id, { waits: [unbound] });
+    await restart();
+    expectConverted(record.id, ask.seq);
+    expect(asks(record.id)).toHaveLength(1);
+    expect(fixture.store.getRun(record.id)?.lastWaits).toEqual(expect.arrayContaining([expect.objectContaining({ id: unbound.id, phase: WAIT_PHASE.cancelled })]));
   }, 30_000);
 
   it('a wait for a human gate without a card stays without one', async () => {
