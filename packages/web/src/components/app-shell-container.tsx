@@ -29,6 +29,7 @@ import { useDocumentTitle } from '@/lib/use-document-title'
 import { GitSidebar } from '@/routes/repo-git/git-sidebar'
 import { GithubSidebar } from '@/routes/github/github-sidebar'
 import { SettingsSidebar } from '@/routes/settings/settings-sidebar'
+import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 import { pathnameProjectId, useActiveProjectId, stripProjectPrefix } from '@/lib/project-router'
 import { listCounts, runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
@@ -95,6 +96,19 @@ function shellTitleParts(
  *  2026-11-28-forge-plugin-seam, decision 3); other forges keep PR links, state and waits. */
 function shellForgeAvailable(sidebarProject: ProjectListEntry | undefined): boolean {
   return sidebarProject?.forge === 'github'
+}
+
+type AnswerState = { isPending: boolean; failureCount: number; isFetched: boolean }
+
+/** `awaitingFirstAnswer` (hearsay-tools/squawk#4433), latched: a refetch of an errored query is
+ *  pending again with no failure yet, but it has answered once. */
+function unanswered(query: AnswerState): boolean {
+  return awaitingFirstAnswer(query) && !query.isFetched
+}
+
+/** Health and the registry choose the view rows: until both answered, none commits (`SidebarViewTabs`). */
+function shellNavPending(shellHealth: HealthResponse | undefined, health: AnswerState, registry: AnswerState): boolean {
+  return (shellHealth === undefined && unanswered(health)) || unanswered(registry)
 }
 
 /** Views that have their own sidebar list; everything else keeps the task list. */
@@ -266,8 +280,8 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const shellHealth = health.data ?? lastKnownHealth.current
   // Without the server's word for it the nav must not offer a tab whose every request would 409.
   const automations = automationsAvailable(shellHealth)
-  // Reports ships on a default install: keep it visible while health is loading (`unknown`), and
-  // hide it once health confirms the bundled feature is absent.
+  // Reports ships on a default install: keep its page title while health is loading (`unknown`),
+  // and hide it once health confirms the bundled feature is absent.
   const reports = reportsAvailability(shellHealth) !== 'absent'
   // Unread done items (#unread-done-items) for the Tasks badge. Reads the same active-scope run
   // list the sidebar quick-list and Tasks table already hold — one cache entry, no extra fetch.
@@ -341,6 +355,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     health.data,
   )
   const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
+  const navPending = shellNavPending(shellHealth, health, projectsQuery)
   const hostOffline = hostConnection.offline
 
   return (
@@ -360,6 +375,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         automationsAvailable={automations}
         // Hidden when health confirms the bundled reports feature is absent (hearsay-tools/squawk#4570).
         reportsAvailable={reports}
+        navPending={navPending}
         hostLive={hostOffline ? 'false' : undefined}
         {...projectSlots}
         banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}

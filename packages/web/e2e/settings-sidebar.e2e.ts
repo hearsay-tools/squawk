@@ -48,9 +48,7 @@ describe('Settings view sidebar (#622)', () => {
       browser.click(`${sidebar} [data-section="general"]`)
       browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
       expect(browser.waitForValue(`document.querySelector('${sidebar} [aria-current="page"]')?.dataset.section`)).toBe('general')
-      // In-app, not a goto: right after a cold load the view tabs are still settling, and a
-      // click there landed on Workflows.
-      browser.click(`${sidebar} [data-section="agent-defaults"]`)
+      browser.goto(`${base}/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('[data-route="settings-agent-defaults"]') !== null`)
       browser.click('[data-slot="view-tabs"] a[aria-label="Settings"]')
       expect(browser.waitForValue(`document.querySelector('[data-route="settings"]') && document.querySelector('${sidebar} [aria-current="page"]')?.dataset.section`)).toBe('general')
