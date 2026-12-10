@@ -19,13 +19,15 @@ import {
 
 /** Per-tick check evaluation for Standing PR Watch (`checks_settled` / `check_failed`). */
 
+const MAX_STUCK_CHECK_KEYS = 200;
+
 export interface FiredCheck {
   trigger: 'check_failed' | 'checks_settled';
   outcome: CiWaitResult['outcome'];
   diagnostic?: string;
   failedFp?: string;
   cancelledFp?: string;
-  stuckFp?: string;
+  stuckKeys?: string[];
   workflowFailureFp?: string;
   settledOutcome?: string;
 }
@@ -35,6 +37,7 @@ export interface CheckClears {
   clearFailed?: boolean;
   clearCancelled?: boolean;
   clearStuck?: boolean;
+  nextStuckKeys?: string[];
   clearWorkflowFailure?: boolean;
 }
 
@@ -53,6 +56,7 @@ interface CheckFlags {
   prevFailedFp?: string | undefined;
   prevCancelledFp?: string | undefined;
   prevStuckFp?: string | undefined;
+  prevStuckKeys?: readonly string[] | undefined;
   prevWorkflowFailureFp?: string | undefined;
 }
 
@@ -61,28 +65,64 @@ function checkAttemptKey(check: ForgeCheck): string {
   return `${check.name}\0${check.bucket}\0${attempt}`;
 }
 
+function stuckAttemptId(rawKey: string): string {
+  return failedChecksFingerprint([rawKey]);
+}
+
+function workflowFailureFp(outcome: 'startup_failure' | 'failed', workflow: string, id: number): string {
+  return failedChecksFingerprint([`${outcome}:${workflow}:${id}`]);
+}
+
+function earlyStartupFailure(forced: ReturnType<typeof runsFailure>, flags: CheckFlags): FiredCheck | undefined {
+  if (forced?.outcome !== 'startup_failure' || !flags.wantsFailed) return undefined;
+  const fp = workflowFailureFp(forced.outcome, forced.failure.workflow, forced.failure.id);
+  if (fp === flags.prevWorkflowFailureFp) return undefined;
+  return { trigger: 'check_failed', outcome: forced.outcome, diagnostic: forced.diagnostic, workflowFailureFp: fp };
+}
+
+function computeStuckClear(
+  queued: QueuedCheckClock,
+  flags: CheckFlags,
+): { clearStuck?: boolean; nextStuckKeys?: string[]; hasRetainedStuck: boolean } {
+  const queuedIds = new Set(queued.queuedKeys().map(stuckAttemptId));
+  if (flags.prevStuckKeys !== undefined) {
+    const retained = flags.prevStuckKeys.filter(id => queuedIds.has(id));
+    if (retained.length === 0) return { clearStuck: true, hasRetainedStuck: false };
+    if (retained.length < flags.prevStuckKeys.length) return { nextStuckKeys: retained, hasRetainedStuck: true };
+    return { hasRetainedStuck: true };
+  }
+  if (flags.prevStuckFp !== undefined) {
+    return queuedIds.size > 0 ? { hasRetainedStuck: true } : { clearStuck: true, hasRetainedStuck: false };
+  }
+  return { hasRetainedStuck: false };
+}
+
 function evaluateStuckCheck(queued: QueuedCheckClock, flags: CheckFlags): FiredCheck | undefined {
   const stuckDiag = queued.diagnostic();
   if (!stuckDiag || (!flags.wantsFailed && !flags.wantsSettled)) return undefined;
-  const stuckFp = failedChecksFingerprint(['stuck', ...queued.stuckKeys()]);
-  if (stuckFp === flags.prevStuckFp) return undefined;
-  if (flags.wantsFailed) {
-    return { trigger: 'check_failed', outcome: 'stuck', diagnostic: stuckDiag, stuckFp, settledOutcome: 'stuck' };
+  const rawStuck = queued.stuckKeys();
+  const stuckIds = rawStuck.map(stuckAttemptId);
+  if (flags.prevStuckKeys !== undefined) {
+    const prevSet = new Set(flags.prevStuckKeys);
+    if (stuckIds.every(id => prevSet.has(id))) return undefined;
+  } else if (flags.prevStuckFp !== undefined && failedChecksFingerprint(['stuck', ...rawStuck]) === flags.prevStuckFp) {
+    return undefined;
   }
-  if (flags.wantsSettled) {
-    return { trigger: 'checks_settled', outcome: 'stuck', diagnostic: stuckDiag, stuckFp, settledOutcome: 'stuck' };
-  }
-  return undefined;
+  const queuedIds = new Set(queued.queuedKeys().map(stuckAttemptId));
+  const retainedPrev = (flags.prevStuckKeys ?? []).filter(id => queuedIds.has(id));
+  const nextStuckKeys = [...new Set([...retainedPrev, ...stuckIds])].slice(-MAX_STUCK_CHECK_KEYS);
+  const trigger = flags.wantsFailed ? 'check_failed' : 'checks_settled';
+  return { trigger, outcome: 'stuck', diagnostic: stuckDiag, stuckKeys: nextStuckKeys, settledOutcome: 'stuck' };
 }
 
 function evaluateFailOrCancel(
   checksMode: 'required' | 'all',
   scoped: ForgeCheck[],
   flags: CheckFlags,
-  hasPending: boolean,
+  hasUnfinished: boolean,
 ): FiredCheck | undefined {
   if (!flags.wantsFailed) return undefined;
-  const settled = hasPending ? undefined : settledOutcome(scoped);
+  const settled = hasUnfinished ? undefined : settledOutcome(scoped);
   const failRows = (checksMode === 'all' ? scoped : deciding(scoped)).filter(c => c.bucket === 'fail');
   const cancelRows = deciding(scoped).filter(c => c.bucket === 'cancel');
   const cancelFp = cancelRows.length > 0 ? failedChecksFingerprint(cancelRows.map(checkAttemptKey)) : undefined;
@@ -102,27 +142,27 @@ function evaluateFailOrCancel(
   return undefined;
 }
 
-function computePendingClears(checksMode: 'required' | 'all', scoped: ForgeCheck[], flags: CheckFlags): CheckClears {
+function computePendingClears(checksMode: 'required' | 'all', scoped: ForgeCheck[], queued: QueuedCheckClock, flags: CheckFlags): CheckClears {
   const failRows = (checksMode === 'all' ? scoped : deciding(scoped)).filter(c => c.bucket === 'fail');
   const cancelRows = deciding(scoped).filter(c => c.bucket === 'cancel');
-  const hasQueued = scoped.some(c => c.bucket === 'pending' && c.state === 'QUEUED');
-  const keepStuck = flags.prevStuckFp !== undefined && hasQueued;
-  const keepSettledStuck = flags.prevSettledOutcome === 'stuck' && keepStuck;
+  const { hasRetainedStuck, ...stuckClears } = computeStuckClear(queued, flags);
+  const keepSettledStuck = flags.prevSettledOutcome === 'stuck' && hasRetainedStuck;
   return {
     ...(flags.alreadySettled && !keepSettledStuck ? { clearSettled: true } : {}),
     ...(failRows.length === 0 && flags.prevFailedFp !== undefined ? { clearFailed: true } : {}),
     ...(cancelRows.length === 0 && flags.prevCancelledFp !== undefined ? { clearCancelled: true } : {}),
-    ...(flags.prevStuckFp !== undefined && !hasQueued ? { clearStuck: true } : {}),
+    ...stuckClears,
   };
 }
 
 function computeSettledClears(checksMode: 'required' | 'all', scoped: ForgeCheck[], flags: CheckFlags): CheckClears {
   const failRows = (checksMode === 'all' ? scoped : deciding(scoped)).filter(c => c.bucket === 'fail');
   const cancelRows = deciding(scoped).filter(c => c.bucket === 'cancel');
+  const hasPrevStuck = (flags.prevStuckKeys?.length ?? 0) > 0 || flags.prevStuckFp !== undefined;
   return {
     ...(failRows.length === 0 && flags.prevFailedFp !== undefined ? { clearFailed: true } : {}),
     ...(cancelRows.length === 0 && flags.prevCancelledFp !== undefined ? { clearCancelled: true } : {}),
-    ...(flags.prevStuckFp !== undefined ? { clearStuck: true } : {}),
+    ...(hasPrevStuck ? { clearStuck: true } : {}),
   };
 }
 
@@ -142,15 +182,14 @@ function evaluateSettledRows(
       ? { pending: false, fired: { trigger: 'checks_settled', outcome: 'no_checks', settledOutcome: 'no_checks' }, ...clears }
       : { pending: false, ...clears };
   }
-  const outcome = settledOutcome(scoped);
-  const green = outcome === 'passed' || outcome === 'skipped';
-  if (required.holds() && green) {
+  if (required.holds()) {
     return {
       pending: true,
       ...(flags.alreadySettled ? { clearSettled: true } : {}),
       ...computeSettledClears(checksMode, scoped, flags),
     };
   }
+  const outcome = settledOutcome(scoped);
   if (flags.wantsSettled && (!flags.alreadySettled || flags.prevSettledOutcome !== outcome)) {
     return { pending: false, fired: { trigger: 'checks_settled', outcome, settledOutcome: outcome }, ...computeSettledClears(checksMode, scoped, flags) };
   }
@@ -167,8 +206,55 @@ function buildCheckFlags(wakeOn: readonly PrWatchTrigger[], inMergeQueue: boolea
     prevFailedFp: sameHead ? cursor.failedChecksFingerprint : undefined,
     prevCancelledFp: sameHead ? cursor.cancelledChecksFingerprint : undefined,
     prevStuckFp: sameHead ? cursor.stuckChecksFingerprint : undefined,
+    prevStuckKeys: sameHead ? cursor.stuckCheckKeys : undefined,
     prevWorkflowFailureFp: sameHead ? cursor.workflowFailureFingerprint : undefined,
   };
+}
+
+async function evaluatePendingStartupFailure(
+  identity: CiPrIdentity,
+  checksMode: 'required' | 'all',
+  port: PrWaitPort,
+  rows: ForgeCheck[],
+  scoped: ForgeCheck[],
+  summary: PrWatchChecksSummary,
+  queued: QueuedCheckClock,
+  flags: CheckFlags,
+  signal: AbortSignal,
+): Promise<ChecksEval> {
+  const clears = computePendingClears(checksMode, scoped, queued, flags);
+  if (!flags.wantsFailed || !port.workflowRuns) return { rows, summary, pending: true, ...clears };
+  const runs = await port.workflowRuns(identity, signal);
+  signal.throwIfAborted();
+  const forced = runsFailure(runs);
+  const fired = earlyStartupFailure(forced, flags);
+  return {
+    rows, summary, pending: true,
+    ...(fired ? { fired } : {}),
+    ...clears,
+    ...(!forced && flags.prevWorkflowFailureFp !== undefined ? { clearWorkflowFailure: true } : {}),
+  };
+}
+
+function firedWorkflowRun(
+  forced: NonNullable<ReturnType<typeof runsFailure>>,
+  canSettle: boolean,
+  flags: CheckFlags,
+): FiredCheck | undefined {
+  const fp = workflowFailureFp(forced.outcome, forced.failure.workflow, forced.failure.id);
+  if (flags.wantsFailed && fp !== flags.prevWorkflowFailureFp) {
+    return {
+      trigger: 'check_failed', outcome: forced.outcome, diagnostic: forced.diagnostic,
+      workflowFailureFp: fp, ...(canSettle ? { settledOutcome: forced.outcome } : {}),
+    };
+  }
+  if (canSettle && flags.wantsSettled && (!flags.alreadySettled || flags.prevSettledOutcome !== forced.outcome)) {
+    return {
+      trigger: 'checks_settled', outcome: forced.outcome, diagnostic: forced.diagnostic,
+      workflowFailureFp: fp, settledOutcome: forced.outcome,
+    };
+  }
+  return undefined;
 }
 
 async function evaluateWorkflowRunsStep(
@@ -179,6 +265,8 @@ async function evaluateWorkflowRunsStep(
   scoped: ForgeCheck[],
   summary: PrWatchChecksSummary,
   narrowed: boolean,
+  required: RequiredChecks,
+  queued: QueuedCheckClock,
   flags: CheckFlags,
   signal: AbortSignal,
 ): Promise<{ eval?: ChecksEval; clearWorkflowFailure?: boolean }> {
@@ -186,10 +274,12 @@ async function evaluateWorkflowRunsStep(
   signal.throwIfAborted();
   const forced = runsFailure(runs);
   if (runs.active && !narrowed) {
+    const fired = earlyStartupFailure(forced, flags);
     return {
       eval: {
         rows, summary, pending: true,
-        ...computePendingClears(checksMode, scoped, flags),
+        ...(fired ? { fired } : {}),
+        ...computePendingClears(checksMode, scoped, queued, flags),
         ...(!forced && flags.prevWorkflowFailureFp !== undefined ? { clearWorkflowFailure: true } : {}),
       },
     };
@@ -201,13 +291,9 @@ async function evaluateWorkflowRunsStep(
   if (!applies) {
     return { clearWorkflowFailure: flags.prevWorkflowFailureFp !== undefined };
   }
-  const fp = failedChecksFingerprint([`${forced.outcome}:${forced.failure.workflow}:${forced.failure.id}`]);
-  const fired: FiredCheck | undefined = flags.wantsFailed && fp !== flags.prevWorkflowFailureFp
-    ? { trigger: 'check_failed', outcome: forced.outcome, diagnostic: forced.diagnostic, workflowFailureFp: fp, settledOutcome: forced.outcome }
-    : (flags.wantsSettled && (!flags.alreadySettled || flags.prevSettledOutcome !== forced.outcome)
-        ? { trigger: 'checks_settled', outcome: forced.outcome, diagnostic: forced.diagnostic, workflowFailureFp: fp, settledOutcome: forced.outcome }
-        : undefined);
-  return { eval: { rows, summary, pending: false, ...(fired ? { fired } : {}), ...computeSettledClears(checksMode, scoped, flags) } };
+  const canSettle = forced.outcome === 'startup_failure' || !required.holds();
+  const fired = firedWorkflowRun(forced, canSettle, flags);
+  return { eval: { rows, summary, pending: !canSettle, ...(fired ? { fired } : {}), ...computeSettledClears(checksMode, scoped, flags) } };
 }
 
 export async function evaluateChecksTick(input: {
@@ -243,18 +329,19 @@ export async function evaluateChecksTick(input: {
 
   const flags = buildCheckFlags(wakeOn, inMergeQueue, cursor, identity.headSha);
   const hasPending = scoped.some(c => c.bucket === 'pending');
+  const hasUnfinished = hasPending || required.holds();
   const stuckFired = evaluateStuckCheck(queued, flags);
-  if (stuckFired) return { rows, summary, pending: false, fired: stuckFired, ...computePendingClears(checksMode, scoped, flags) };
-  const earlyFired = evaluateFailOrCancel(checksMode, scoped, flags, hasPending);
+  if (stuckFired) return { rows, summary, pending: false, fired: stuckFired, ...computePendingClears(checksMode, scoped, queued, flags) };
+  const earlyFired = evaluateFailOrCancel(checksMode, scoped, flags, hasUnfinished);
   if (earlyFired) {
     return {
       rows, summary, pending: false, fired: earlyFired,
-      ...(hasPending ? computePendingClears(checksMode, scoped, flags) : computeSettledClears(checksMode, scoped, flags)),
+      ...(hasUnfinished ? computePendingClears(checksMode, scoped, queued, flags) : computeSettledClears(checksMode, scoped, flags)),
     };
   }
-  if (hasPending) return { rows, summary, pending: true, ...computePendingClears(checksMode, scoped, flags) };
+  if (hasPending) return evaluatePendingStartupFailure(identity, checksMode, port, rows, scoped, summary, queued, flags, signal);
 
-  const runsStep = await evaluateWorkflowRunsStep(identity, checksMode, port, rows, scoped, summary, narrowed, flags, signal);
+  const runsStep = await evaluateWorkflowRunsStep(identity, checksMode, port, rows, scoped, summary, narrowed, required, queued, flags, signal);
   if (runsStep.eval) return runsStep.eval;
   const settled = evaluateSettledRows(checksMode, rows, scoped, required, discoveryDeadlineMs, nowMs, flags);
   return { rows, summary, ...settled, ...(runsStep.clearWorkflowFailure ? { clearWorkflowFailure: true } : {}) };
