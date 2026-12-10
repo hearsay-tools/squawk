@@ -346,7 +346,7 @@ export class RunSettlement {
     clearAutosaveTimer(state);
     await this.host.saveWorktree(runId, state, 'run finalize');
 
-    if (this.host.preserveRunAfterDisposal(runId, state)) {
+    if (this.host.preserveRunAfterDisposal(runId, state) || this.context.store.getRun(runId)?.status === 'done') {
       clearIdleTimer(state);
       this.host.dropActive(runId);
       return;

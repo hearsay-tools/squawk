@@ -91,7 +91,7 @@ export function commitBundledDelivery(context: RunModuleContext, runId: string, 
   try { context.store.commitOutcome(runId, outcomes, deps); } catch (error) {
     refused = error instanceof Error ? error.message : String(error);
     console.warn(`[hsq] bundled delivery checkpoint failed: ${refused}`);
-    const retry = retryDeliveryCheckpoint(context.store, runId, outcomes);
+    const retry = retryDeliveryCheckpoint(context.store, runId, outcomes, deps);
     if (retry.outcomes !== outcomes) return refused;
     if (retry.committed) refused = undefined;
   }

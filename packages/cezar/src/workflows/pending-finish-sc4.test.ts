@@ -23,6 +23,7 @@ import { readPersistedRuns, setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { applyAutoClearToRun, CardAutoClearCoordinator } from '../server/card-auto-clear.ts';
 import { cardAutoClearNoticeId, cardOutcomeNoticeId } from './run/card-helpers.ts';
+import { retryDeliveryCheckpoint } from './outcome-batches.ts';
 import { AUTO_MERGE_PR_GUIDANCE, launchParts } from './run/launch-context.ts';
 import { prWatchActiveCompletionObligation } from './run/pr-watch-obligation.ts';
 
@@ -215,7 +216,10 @@ describe('Synchronous squawk_done obligations (pr_watch_active & pr_unwatched_op
 
     // Two unmerged open standing watches -> refuse even when one is merge-in-flight.
     store.commitWait(created.id, makeStandingWatch({ prUrl: OTHER_PR_URL, prNumber: 99 }));
-    expect(prWatchActiveCompletionObligation.evaluate(ctx(store.getRun(created.id)!))?.code).toBe('pr_watch_active');
+    const multiRefusal = prWatchActiveCompletionObligation.evaluate(ctx(store.getRun(created.id)!));
+    expect(multiRefusal?.code).toBe('pr_watch_active');
+    expect(multiRefusal?.message).toContain('more than one');
+    expect(multiRefusal?.message).toContain('squawk_cancel_wait');
   });
 
   it('pr_unwatched_open refuses once synchronously (zero network calls), passes when cached merged, and refuses again after restart cache clear', () => {
@@ -244,9 +248,28 @@ describe('Synchronous squawk_done obligations (pr_watch_active & pr_unwatched_op
     mergedPullRequestObservations.clear();
     expect(githubUnwatchedPrObligation.evaluate({ ...base, run: run() })?.code).toBe('pr_unwatched_open');
 
+    // An open PR wait on a different PR (99) does NOT suppress pr_unwatched_open for created PR 42.
+    store.commitWait(created.id, makeStandingWatch({ prUrl: OTHER_PR_URL, prNumber: 99 }));
+    expect(githubUnwatchedPrObligation.evaluate({ ...base, run: run() })?.code).toBe('pr_unwatched_open');
+    // Watching created PR 42 itself satisfies the obligation.
+    store.commitWait(created.id, makeStandingWatch({ prUrl: PR_URL, prNumber: 42 }));
+    expect(githubUnwatchedPrObligation.evaluate({ ...base, run: run() })).toBeUndefined();
+
     // Declared-only PR does not trigger refusal.
     store.updateRun(created.id, { pullRequests: [{ number: 42, url: PR_URL, source: 'declared' }] });
     expect(githubUnwatchedPrObligation.evaluate({ ...base, run: run() })).toBeUndefined();
+  });
+
+  it('retryDeliveryCheckpoint preserves deps on full-batch retries and drops deps on accounting-only retries', () => {
+    const { dir, store } = makeStore();
+    const { runId } = seedPendingFinishRun(store, dir);
+    const full = retryDeliveryCheckpoint(store, runId, [{ kind: 'counted', waitDeliveryFailures: undefined }], { patch: { pendingFinish: undefined } });
+    expect(full.committed).toBe(true);
+    expect(store.getRun(runId)?.pendingFinish).toBeUndefined();
+
+    const { runId: deferredId } = seedPendingFinishRun(store, dir);
+    retryDeliveryCheckpoint(store, deferredId, [{ kind: 'message-delivered', messageId: 'm1' }, { kind: 'counted', waitDeliveryFailures: undefined }], { patch: { pendingFinish: undefined } });
+    expect(store.getRun(deferredId)?.pendingFinish).toBeDefined();
   });
 });
 

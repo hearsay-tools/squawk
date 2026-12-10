@@ -224,6 +224,8 @@ describe('Pending Finish end-to-end lifecycle, blocking cards, non-merge wakes, 
     expect(manager.acceptDone(run.id, gen, {})).toMatchObject({ ok: false, code: 'blocking_card_pending' });
 
     // Clear blocking card -> squawk_done accepts into Pending Finish (non-blocking merge_pr card stays open).
+    // Even with an earlier-deadline slot-keeping timer wait open, Pending Finish parks slotless (park-release).
+    await manager.registerWait(run.id, { kind: WAIT_KIND.timer, seconds: 60, note: 'unrelated timer' }, WAIT_VIA.squawk_wait, gen);
     store.updateRun(run.id, { cards: [mergeCard] });
     const accepted = manager.acceptDone(run.id, gen, { summary: 'Queued for merge' });
     expect(accepted).toMatchObject({ ok: true, finishes: 'on_merge', completes: 'task', watch_id: armed.watchId, pr_key: 'acme/repo#12' });
@@ -234,6 +236,12 @@ describe('Pending Finish end-to-end lifecycle, blocking cards, non-merge wakes, 
     expect(store.getRun(run.id)?.waits?.some((w) => w.id === armed.id && w.phase === WAIT_PHASE.open)).toBe(true);
 
     // MERGED arrives -> transitions waiting -> done with ZERO extra LLM turns, clears merge_pr card silently, and archives.
+    // An audit-log error during merge event recording must NOT skip onPendingFinishMerged cleanup.
+    const origAppend = store.eventLog.appendEvent.bind(store.eventLog);
+    vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((id, event) => {
+      if (id === run.id && event.type === 'lifecycle' && typeof event.message === 'string' && event.message.includes('merged — run completed')) throw new Error('simulated audit log failure');
+      return origAppend(id, event);
+    });
     const continueSpy = vi.spyOn(manager, 'continueRun');
     script.settleNext(makeTerminalOutcome(armed, 'merged'));
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.done && !manager.isActive(run.id));
@@ -467,5 +475,8 @@ describe('Pending Finish end-to-end lifecycle, blocking cards, non-merge wakes, 
     const persisted = readPersistedRuns(join(root, '.ai/cezar')).find((r) => r.id === run.id);
     expect(persisted?.doneAccepted?.summary).toBe('Queued for merge');
     expect(persisted?.pendingFinish).toBeUndefined();
+    // Bounded retry recovers once the transient checkpoint failure clears, without throwing into the runner callback.
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting && store.getRun(run.id)?.pendingFinish?.watchId === entry.watchId);
+    expect(semaphore.busy()).toBe(0);
   });
 });

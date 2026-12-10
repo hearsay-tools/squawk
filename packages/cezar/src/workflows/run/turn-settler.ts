@@ -34,6 +34,9 @@ import type { WorkerQuestions } from './worker-questions.ts';
 import { findMergeInFlightStandingWatch, PENDING_FINISH_REQUIRED_TRIGGERS, prKeyOfWait, upgradedPendingFinishWakeOn } from './pr-watch-obligation.ts';
 import type { PendingFinishPark } from './wake-admission.ts';
 
+const PENDING_FINISH_PARK_RETRY_MS = 1_000;
+const PENDING_FINISH_PARK_MAX_RETRIES = 5;
+
 
 
 interface TurnSettlerHost {
@@ -360,8 +363,10 @@ export class TurnSettler {
 
   private carryOutDone({ runId, state, session, stepId }: BoundaryCarry): TurnEndOutcome {
     const isFinalStep = !(session && state.boundary.nextStep?.session === session);
-    if (isFinalStep && this.tryParkPendingFinish(runId, state, session, stepId)) {
-      return this.parkedOutcome(runId);
+    if (isFinalStep) {
+      const outcome = this.tryParkPendingFinish(runId, state, session, stepId, 0);
+      if (outcome === 'parked') return this.parkedOutcome(runId);
+      if (outcome === 'retry' || outcome === 'exhausted') return { kind: 'running' };
     }
     this.closeAsDone(runId, state, session);
     return { kind: 'done' };
@@ -401,12 +406,16 @@ export class TurnSettler {
       const updatedWatch = committed.waits?.find((wait) => wait.id === watchWaitId && wait.phase === 'open');
       if (updatedWatch) this.host.waitEngine.refresh(runId, updatedWatch, updatedWatch, undefined, undefined, true);
     }
-    if (pendingFinish.summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: pendingFinish.summary });
-    this.context.store.eventLog.appendEvent(runId, {
-      type: 'lifecycle',
-      message: `pending finish — waiting for PR ${pendingFinish.prKey} to merge`,
-      via,
-    });
+    try {
+      if (pendingFinish.summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: pendingFinish.summary });
+      this.context.store.eventLog.appendEvent(runId, {
+        type: 'lifecycle',
+        message: `pending finish — waiting for PR ${pendingFinish.prKey} to merge`,
+        via,
+      });
+    } catch (error) {
+      console.warn(`[hsq] pending finish park audit log failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /** Park in Pending Finish on merge instead of cancelling the standing PR watch (spec §6). */
@@ -415,17 +424,92 @@ export class TurnSettler {
     state: ActiveRun,
     session: AgentSession | undefined,
     stepId: string | undefined,
-  ): boolean {
+    attempt: number,
+  ): 'parked' | 'retry' | 'exhausted' | 'none' {
     const run = this.context.store.getRun(runId);
     const mergeWatch = run ? findMergeInFlightStandingWatch(run) : undefined;
-    if (!run || !mergeWatch?.watchId) return false;
+    if (!run || !mergeWatch?.watchId) return 'none';
     const pendingFinish = this.buildPendingFinishRecord(run, mergeWatch, state, stepId);
     const supported = this.host.waitEngine.supportedStandingTriggers?.(mergeWatch.prUrl, PENDING_FINISH_REQUIRED_TRIGGERS) ?? PENDING_FINISH_REQUIRED_TRIGGERS;
     const upgradedWakeOn = upgradedPendingFinishWakeOn(mergeWatch.wakeOn, supported);
     const via = state.boundary.doneClose?.via ?? 'squawk_done';
-    if (!this.host.parkOnWaits(runId, state, { pendingFinish, watchWaitId: mergeWatch.id, upgradedWakeOn })) return false;
+    let parked: boolean;
+    try {
+      parked = this.host.parkOnWaits(runId, state, { pendingFinish, watchWaitId: mergeWatch.id, upgradedWakeOn });
+    } catch (error) {
+      console.warn(`[hsq] pending finish park checkpoint failed: ${error instanceof Error ? error.message : String(error)}`);
+      if (attempt < PENDING_FINISH_PARK_MAX_RETRIES) {
+        this.armPendingFinishParkRetry(runId, state, session, stepId, attempt + 1);
+        return 'retry';
+      }
+      this.armIdleTimer(runId, state);
+      return 'exhausted';
+    }
+    if (!parked) return 'none';
     this.finalizePendingFinishPark(runId, state, session, mergeWatch.id, pendingFinish, upgradedWakeOn, via);
-    return true;
+    return 'parked';
+  }
+
+  private armPendingFinishParkRetry(
+    runId: string,
+    state: ActiveRun,
+    session: AgentSession | undefined,
+    stepId: string | undefined,
+    attempt: number,
+  ): void {
+    const bound = session ? { session: { armed: session, current: () => state.liveSession.session } } : {};
+    this.timers.arm({ kind: 'pending-finish-park-retry', runId, delayMs: PENDING_FINISH_PARK_RETRY_MS, ...bound }, () => {
+      this.retryPendingFinishPark(runId, state, session, stepId, attempt);
+    });
+  }
+
+  private isBoundaryOwnedElsewhere(run: RunRecord | undefined, state: ActiveRun, session: AgentSession | undefined): boolean {
+    if (!run || run.pendingFinish || run.stopping || run.status !== 'running') return true;
+    if (!session || state.liveSession.session !== session || !session.open) return true;
+    if (state.liveSession.cancelled || state.liveSession.finishRequested || state.liveSession.pendingPermissions.size > 0) return true;
+    return state.boundary.atTurnBoundary !== session || state.boundary.pendingHumanAsk || this.host.line.isParked(run.id) || Boolean(state.inputState.agentInputFlight);
+  }
+
+  private classifyPendingFinishRetryState(run: RunRecord | undefined, state: ActiveRun, session: AgentSession | undefined): 'ignore' | 'resettle' | 'retry' {
+    if (this.isBoundaryOwnedElsewhere(run, state, session)) return 'ignore';
+    if (!run!.doneAccepted || undeliveredInput(run!)) return 'resettle';
+    const decision = acceptedDoneHolds(run!, this.context.store.eventLog.readEvents(run!.id), { nativeAsk: false });
+    return decision.holds ? 'retry' : 'resettle';
+  }
+
+  private isStrandedAtBoundary(runId: string, state: ActiveRun, session: AgentSession): boolean {
+    const after = this.context.store.getRun(runId);
+    if (after?.status !== 'running' || this.host.line.isParked(runId)) return false;
+    if (state.liveSession.session !== session || !session.open || state.boundary.atTurnBoundary !== session) return false;
+    return !state.inputState.agentInputFlight && !state.boundary.idleTimer && !this.timers.has('pending-finish-park-retry', runId);
+  }
+
+  private resettledBoundary(runId: string, state: ActiveRun, session: AgentSession, done: boolean): void {
+    try {
+      this.settleTurn(runId, state, 'gate', this.boundaryTurn(runId, state, session, done));
+    } catch (error) {
+      console.warn(`[hsq] pending finish retry re-settlement failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (this.isStrandedAtBoundary(runId, state, session)) this.armIdleTimer(runId, state);
+  }
+
+  private retryPendingFinishPark(
+    runId: string,
+    state: ActiveRun,
+    session: AgentSession | undefined,
+    stepId: string | undefined,
+    attempt: number,
+  ): void {
+    const run = this.context.store.getRun(runId);
+    const kind = this.classifyPendingFinishRetryState(run, state, session);
+    if (kind === 'ignore' || !session) return;
+    if (kind === 'resettle') {
+      this.resettledBoundary(runId, state, session, Boolean(run?.doneAccepted));
+      return;
+    }
+    const outcome = this.tryParkPendingFinish(runId, state, session, stepId, attempt);
+    if (outcome === 'parked') this.parkedOutcome(runId);
+    else if (outcome === 'none') this.resettledBoundary(runId, state, session, true);
   }
 
   /** A human wait is shown and parks for the user; CI and timer waits keep their slot. A question
@@ -523,13 +607,19 @@ export class TurnSettler {
   }
 
   /** The idle path's close: `event` says why, the open session ends, and the run settles once its
-   *  process has exited (`RunSettlement.settleIdleClosedRun`). */
+   *  process has exited (`RunSettlement.settleIdleClosedRun`). Audit logging is best-effort so a
+   *  persistent store/disk failure can never skip `session.end()` and leak the slot. */
   closeIdleSession(runId: string, state: ActiveRun, event: RunEventInput): void {
     const session = state.liveSession.session;
     if (!session?.open || state.liveSession.cancelled) return;
     transitionTurnBoundary(state, { kind: 'idle-expired', phase: 'close', session });
-    this.context.store.eventLog.appendEvent(runId, event);
-    session.end();
+    try {
+      this.context.store.eventLog.appendEvent(runId, event);
+    } catch (error) {
+      console.warn(`[hsq] idle close audit log failed: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      session.end();
+    }
   }
 
   /** The turn-end tail's park for the user: `waiting` with the idle timer, no slot. A result

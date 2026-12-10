@@ -213,28 +213,32 @@ export class WakeAdmission {
       this.host.parkForUser(runId, state, state.liveSession.currentStepId);
       return true;
     }
-    const { holdsSubagents, keepsSlot } = parkHold(run, state, top);
+    const { holdsSubagents, keepsSlot: waitKeeps } = parkHold(run, state, top, Boolean(pendingFinishPark));
+    const keepsSlot = pendingFinishPark ? false : waitKeeps;
     // A park that frees its slot publishes the intent first: a refused write throws and keeps it.
+    this.commitParkIntent(runId, state, keepsSlot, pendingFinishPark);
+    this.host.line.park(runId);
+    if (keepsSlot) this.host.line.joinPool(runId); else this.leaveMonitoringPool(runId);
+    if (shouldArmIdleAfterPark(holdsSubagents, keepsSlot, top, Boolean(pendingFinishPark), liveSubagents(state) > 0)) this.host.armIdleTimer(runId, state);
+    this.host.queueWaitWake(runId);
+    this.host.releaseSlot();
+    return true;
+  }
+
+  private commitParkIntent(runId: string, state: ActiveRun, keepsSlot: boolean, pendingFinishPark?: PendingFinishPark): void {
     if (pendingFinishPark) {
       this.context.store.commitOutcome(runId, {
         kind: 'pending-finish-parked',
-        exit: keepsSlot ? 'park' : 'park-release',
+        exit: 'park-release',
         pendingFinish: pendingFinishPark.pendingFinish,
         watchWaitId: pendingFinishPark.watchWaitId,
         upgradedWakeOn: pendingFinishPark.upgradedWakeOn,
         stepId: state.liveSession.currentStepId,
       });
-    } else if (keepsSlot) {
-      this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
-    } else {
-      this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
+      return;
     }
-    this.host.line.park(runId);
-    if (keepsSlot) this.host.line.joinPool(runId); else this.leaveMonitoringPool(runId);
-    if (!holdsSubagents && (top === 'workers' || top === 'peers' || (top === 'pr' && !keepsSlot))) this.host.armIdleTimer(runId, state);
-    this.host.queueWaitWake(runId);
-    this.host.releaseSlot();
-    return true;
+    if (keepsSlot) this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
+    else this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
   }
 
   /** Parked with a slotless top wait (`workers`, `peers`, `card`, or slotless standing PR watch;
@@ -244,7 +248,7 @@ export class WakeAdmission {
     const run = this.context.store.getRun(runId);
     const top = run?.status === 'waiting' ? computeWaitingOn(run) : undefined;
     if (!top) return false;
-    if (['workers', 'peers', 'card'].includes(top.kind)) return true;
+    if (run?.pendingFinish || ['workers', 'peers', 'card'].includes(top.kind)) return true;
     if ('waitId' in top) {
       const wait = openWaits(run!).find(entry => entry.id === top.waitId);
       return wait !== undefined && !waitKeepsSlot(wait);
@@ -458,6 +462,11 @@ export class WakeAdmission {
   }
 }
 
+function shouldArmIdleAfterPark(holdsSubagents: boolean, keepsSlot: boolean, top: string | undefined, pendingFinish: boolean, hasLiveSubagents: boolean): boolean {
+  if (pendingFinish) return !hasLiveSubagents;
+  return !holdsSubagents && (top === 'workers' || top === 'peers' || (top === 'pr' && !keepsSlot));
+}
+
 /** Native subagents live in the session, so any park with a subagent wait open keeps the session
  *  and a slot, whichever wait ranks first (hearsay-tools/cezarion#2431). */
 function holdsNativeSubagents(run: RunRecord): boolean {
@@ -467,10 +476,10 @@ function holdsNativeSubagents(run: RunRecord): boolean {
 /** Whether the park keeps the session and a slot. Live children hold them even when their wait
  *  could not be saved (a full wait list); a park whose own top wait keeps no slot gives it back when
  *  the last child ends (`heldForSubagents`), also after its subagent wait closed early. */
-function parkHold(run: RunRecord, state: ActiveRun, top: WaitingOn['kind'] | undefined): { holdsSubagents: boolean; keepsSlot: boolean } {
+function parkHold(run: RunRecord, state: ActiveRun, top: WaitingOn['kind'] | undefined, forceSlotless = false): { holdsSubagents: boolean; keepsSlot: boolean } {
   const waited = holdsNativeSubagents(run);
   const holdsSubagents = waited || liveSubagents(state) > 0;
-  const topKeepsSlot = parkTopKeepsSlot(run, top);
+  const topKeepsSlot = forceSlotless ? false : parkTopKeepsSlot(run, top);
   transitionTurnBoundary(state, { kind: 'wait-wake-admitted', phase: 'hold-children', session: state.liveSession.session, held: (liveSubagents(state) > 0 && !topKeepsSlot) || undefined });
   return { holdsSubagents, keepsSlot: holdsSubagents || topKeepsSlot };
 }

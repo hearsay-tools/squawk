@@ -403,19 +403,23 @@ export class WaitEngine {
     pending: NonNullable<RunRecord['pendingFinish']>,
     clearedCards: readonly { id: string; kind: string }[] | undefined,
   ): void {
-    for (const card of clearedCards ?? []) {
+    try {
+      for (const card of clearedCards ?? []) {
+        this.context.store.eventLog.appendEvent(runId, {
+          type: 'card.cleared',
+          cardId: card.id,
+          kind: card.kind,
+          resolvedBy: 'auto-clear',
+        });
+      }
+      const summary = pending.summary?.trim();
       this.context.store.eventLog.appendEvent(runId, {
-        type: 'card.cleared',
-        cardId: card.id,
-        kind: card.kind,
-        resolvedBy: 'auto-clear',
+        type: 'lifecycle',
+        message: summary ? `PR ${pending.prKey} merged — run completed (${summary})` : `PR ${pending.prKey} merged — run completed`,
       });
+    } catch (error) {
+      console.warn(`[hsq] pending finish merge audit log failed: ${error instanceof Error ? error.message : String(error)}`);
     }
-    const summary = pending.summary?.trim();
-    this.context.store.eventLog.appendEvent(runId, {
-      type: 'lifecycle',
-      message: summary ? `PR ${pending.prKey} merged — run completed (${summary})` : `PR ${pending.prKey} merged — run completed`,
-    });
   }
 
   /** A worker's current status, as a worker wait's result names it. */

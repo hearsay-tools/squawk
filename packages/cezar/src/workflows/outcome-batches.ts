@@ -1,4 +1,4 @@
-import type { RunOutcome } from '../runs/outcome-commit.ts';
+import type { OutcomeDependencies, RunOutcome } from '../runs/outcome-commit.ts';
 import type { RunWrites } from '../runs/ports.ts';
 
 /**
@@ -45,13 +45,14 @@ export function retryDeliveryOutcomes(outcomes: readonly RunOutcome[]): readonly
 /** Deferred delivery must commit before its queue entry disappears from memory. If the second
  * write also fails, keep the question and replay ID and restart only the wake accounting.
  * Other deliveries retain their existing best-effort recovery after the transport accepted them. */
-export function retryDeliveryCheckpoint(store: RunWrites, runId: string, outcomes: readonly RunOutcome[]):
+export function retryDeliveryCheckpoint(store: RunWrites, runId: string, outcomes: readonly RunOutcome[], deps: OutcomeDependencies = {}):
   { outcomes?: readonly RunOutcome[]; committed: boolean } {
   const retry = retryDeliveryOutcomes(outcomes);
   if (!retry) return { committed: false };
   try {
     const bestEffort = !retry.some(outcome => outcome.kind === 'message-delivered');
-    const { committed } = store.commitOutcome(runId, retry, {}, { bestEffort });
+    const retryDeps = retry === outcomes ? deps : {};
+    const { committed } = store.commitOutcome(runId, retry, retryDeps, { bestEffort });
     return { outcomes: retry, committed };
   } catch {
     const accounting = retry.filter(outcome => outcome.kind === 'charged' || outcome.kind === 'counted');

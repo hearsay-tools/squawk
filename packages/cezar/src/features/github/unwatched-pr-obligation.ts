@@ -1,5 +1,6 @@
 import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract';
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
+import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { doneErrorMessage } from '../../ci-wait/errors.ts';
 import type { CompletionObligationDefinition } from '../../core/completion-obligation-registry.ts';
 import { parsePullRequestUrl, pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
@@ -36,12 +37,24 @@ function createdGithubPullRequests(run: Pick<RunRecord, 'pullRequests' | 'pullRe
   return [...seen.values()];
 }
 
+function prKeyOfWait(wait: PrWaitEntry): string {
+  const parsed = parsePullRequestUrl(wait.prUrl);
+  return parsed ? pullRequestKey(parsed) : `${wait.repository.toLowerCase()}#${wait.prNumber}`;
+}
+
 function settledTerminalPrKeys(run: Pick<RunRecord, 'lastWaits'>): Set<string> {
   const keys = new Set<string>();
   for (const wait of run.lastWaits ?? []) {
     if (!isPrWait(wait) || (wait.result?.outcome !== 'merged' && wait.result?.outcome !== 'closed')) continue;
-    const parsed = parsePullRequestUrl(wait.prUrl);
-    keys.add(parsed ? pullRequestKey(parsed) : `${wait.repository.toLowerCase()}#${wait.prNumber}`);
+    keys.add(prKeyOfWait(wait));
+  }
+  return keys;
+}
+
+function openPrWaitKeys(run: Pick<RunRecord, 'waits'>): Set<string> {
+  const keys = new Set<string>();
+  for (const wait of run.waits ?? []) {
+    if (wait.phase === 'open' && isPrWait(wait)) keys.add(prKeyOfWait(wait));
   }
   return keys;
 }
@@ -54,11 +67,14 @@ export const githubUnwatchedPrObligation: CompletionObligationDefinition = {
     if (stepScoped) return undefined;
     const alreadyRefused = refusedOnceCodes ? refusedOnceCodes.has('pr_unwatched_open') : incomingRefused;
     if (alreadyRefused) return undefined;
-    if ((run.waits ?? []).some((wait) => wait.phase === 'open' && isPrWait(wait))) return undefined;
     const created = createdGithubPullRequests(run);
     if (created.length === 0) return undefined;
+    const openWatched = openPrWaitKeys(run);
     const terminal = settledTerminalPrKeys(run);
-    const unwatched = created.some((pr) => !terminal.has(pullRequestKey(pr)) && !mergedPullRequestObservations.get(pr));
+    const unwatched = created.some((pr) => {
+      const key = pullRequestKey(pr);
+      return !openWatched.has(key) && !terminal.has(key) && !mergedPullRequestObservations.get(pr);
+    });
     if (!unwatched) return undefined;
     return {
       code: 'pr_unwatched_open',
