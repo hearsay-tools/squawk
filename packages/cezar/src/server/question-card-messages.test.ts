@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { buildQuestionCard } from '../workflows/run/question-cards.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { connectedProviderAuth } from './provider-auth.testkit.ts';
 import { createApp } from './server.ts';
@@ -49,9 +48,11 @@ describe('a plain message and open question cards (spec R4)', () => {
     rmSync(repoRoot, { recursive: true, force: true });
   });
 
-  const question = (askSeq: number): SupervisorCard => buildQuestionCard({
-    id: randomUUID(), key: `ask:${askSeq}`, runId: record.id, askSeq, now: new Date().toISOString(),
-    questions: [{ header: 'Pick', question: `Question ${askSeq}?`, options: [{ label: 'A' }, { label: 'B' }] }],
+  const question = (askSeq: number): SupervisorCard => ({
+    id: randomUUID(), key: `ask:${askSeq}`, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open',
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    phase: 'open', title: `Question ${askSeq}?`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), createdByRunId: record.id,
+    payload: { questions: [{ header: 'Pick', question: `Question ${askSeq}?`, options: [{ label: 'A' }, { label: 'B' }] }], askSeq },
   });
   const manual = (): SupervisorCard => ({ ...question(99), kind: 'manual', title: 'Approve', payload: {} });
   const post = (body: unknown) => apiRequest(app, `/api/v1/runs/${record.id}/messages`, {

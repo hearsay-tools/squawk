@@ -11,7 +11,6 @@ import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factori
 import type { CardWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
-import { questionCardOfAsk } from './run/question-cards.ts';
 import { stateOf } from './run-states.ts';
 import { controlledWire, manager, parent, restart, root, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 
@@ -65,7 +64,7 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     // Each card keeps its own ask: `--ask N` reaches it.
     const asks = store.eventLog.readEvents(run.id).filter((event) => event.type === 'ask.requested');
     expect(asks.map((event) => event.cardId)).toEqual([first.cardId, second.cardId]);
-    expect(questionCardOfAsk(store.getRun(run.id), asks[1]!.seq)?.id).toBe(second.cardId);
+    expect(questionCards(run.id).find((card) => card.payload.askSeq === asks[1]!.seq)?.id).toBe(second.cardId);
     release();
     await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
   });
