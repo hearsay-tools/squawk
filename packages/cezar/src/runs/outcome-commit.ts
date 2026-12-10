@@ -181,6 +181,7 @@ function upgradeStandingWatchForPendingFinish(
   }
   return waitSchema.parse({
     ...wait,
+    until: upgradedWakeOn.includes('checks_settled') ? 'checks' : 'merge',
     wakeOn: [...upgradedWakeOn],
     wakeOnConflict: upgradedWakeOn.includes('conflict') || upgradedWakeOn.includes('merge_blocked'),
     ...(nextCursor ? { seenCursor: nextCursor } : {}),

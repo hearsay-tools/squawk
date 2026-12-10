@@ -50,14 +50,20 @@ export const PENDING_FINISH_REQUIRED_TRIGGERS: readonly PrWatchTrigger[] = [
 ];
 
 /** Return an upgraded `wakeOn` list containing every supported trigger required during Pending Finish
- *  (preserving existing triggers such as `checks_settled`), or `undefined` if already covered. */
+ *  while stripping `checks_settled` whenever supported failure triggers exist (so passing checks
+ *  while auto-merge is armed never clear Pending Finish or wake an extra agent turn), or `undefined`
+ *  when `wakeOn` is already identical. */
 export function upgradedPendingFinishWakeOn(
   wakeOn: readonly PrWatchTrigger[] | undefined,
   requiredTriggers: readonly PrWatchTrigger[] = PENDING_FINISH_REQUIRED_TRIGGERS,
 ): PrWatchTrigger[] | undefined {
   const existing = wakeOn ?? [];
-  const missing = requiredTriggers.filter((trigger) => !existing.includes(trigger));
-  return missing.length > 0 ? [...existing, ...missing] : undefined;
+  const base = requiredTriggers.length > 0
+    ? existing.filter((trigger) => trigger !== 'checks_settled')
+    : [...existing];
+  const next = [...base, ...requiredTriggers.filter((trigger) => !base.includes(trigger))];
+  if (next.length === existing.length && next.every((trigger, i) => trigger === existing[i])) return undefined;
+  return next;
 }
 
 /** Returns the single open standing PR watch eligible for Pending Finish on merge, or undefined. */

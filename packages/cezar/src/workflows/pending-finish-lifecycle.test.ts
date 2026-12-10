@@ -13,6 +13,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
+import { STANDING_POLL_FAST_MS } from '../ci-wait/standing-triggers.ts';
 import type { PrWaitPort } from '../ci-wait/pr-wait-port.ts';
 import type { StandingWatchOutcome } from '../ci-wait/standing-watcher.ts';
 import type { ContentBlock } from '../core/agent-runner.ts';
@@ -27,6 +28,17 @@ import {
 import { heldParent } from './worker-waits-shared.testkit.ts';
 
 sealTestRunners();
+
+vi.mock('node:timers/promises', () => ({
+  setTimeout: (ms: number, value: unknown, options?: { signal?: AbortSignal }) => new Promise((resolve, reject) => {
+    const signal = options?.signal;
+    if (signal?.aborted) { reject(signal.reason); return; }
+    const done = () => { signal?.removeEventListener('abort', abort); resolve(value); };
+    const timer = setTimeout(done, ms);
+    const abort = () => { clearTimeout(timer); reject(signal?.reason); };
+    signal?.addEventListener('abort', abort, { once: true });
+  }),
+}));
 
 interface StandingScript {
   watched: PrWaitEntry[];
@@ -100,15 +112,7 @@ function markMergeInFlight(runId: string, entry: PrWaitEntry, opts: { isInMergeQ
 function makeTerminalOutcome(wait: PrWaitEntry, outcome: 'merged' | 'closed' | 'error' | 'deadline' | 'wake_cap'): StandingWatchOutcome {
   const observedAt = isoOffset();
   return {
-    result: {
-      outcome,
-      headSha: wait.headSha,
-      observedAt,
-      checks: [],
-      totalChecks: 0,
-      truncated: false,
-      ...(outcome === 'error' ? { error: 'fatal forge error' } : {}),
-    },
+    result: { outcome, headSha: wait.headSha, observedAt, checks: [], totalChecks: 0, truncated: false, ...(outcome === 'error' ? { error: 'fatal forge error' } : {}) },
     nextState: { headSha: wait.headSha, lastObservedAt: observedAt, terminal: true },
   };
 }
@@ -116,63 +120,24 @@ function makeTerminalOutcome(wait: PrWaitEntry, outcome: 'merged' | 'closed' | '
 function makeCard(runId: string, overrides: Partial<SupervisorCard> & { kind: string; title: string }): SupervisorCard {
   const now = isoOffset();
   return supervisorCardSchema.parse({
-    id: randomUUID(),
-    authority: 'operator',
-    blocking: false,
-    notify: 'while-open',
     // oxlint-disable-next-line cez/test-enum-literal -- SupervisorCard phase, not WaitPhase
-    phase: 'open',
-    payload: {},
-    createdByRunId: runId,
-    createdAt: now,
-    updatedAt: now,
-    ...overrides,
+    id: randomUUID(), authority: 'operator', blocking: false, notify: 'while-open', phase: 'open', payload: {},
+    createdByRunId: runId, createdAt: now, updatedAt: now, ...overrides,
   });
 }
 
-const OUTCOME_BY_TRIGGER = {
-  merge_blocked: 'blocked',
-  check_failed: 'failed',
-  feedback: 'feedback',
-  conflict: 'conflicting',
-  head_changed: 'head_changed',
-} as const;
+const OUTCOME_BY_TRIGGER = { merge_blocked: 'blocked', check_failed: 'failed', feedback: 'feedback', conflict: 'conflicting', head_changed: 'head_changed' } as const;
 
-function makeNonTerminalOutcome(
-  wait: PrWaitEntry,
-  trigger: keyof typeof OUTCOME_BY_TRIGGER,
-  opts: { isDraft?: boolean; baseRefName?: string } = {},
-): StandingWatchOutcome {
+function makeNonTerminalOutcome(wait: PrWaitEntry, trigger: keyof typeof OUTCOME_BY_TRIGGER, opts: { isDraft?: boolean; baseRefName?: string } = {}): StandingWatchOutcome {
   const observedAt = isoOffset();
   const summary = {
-    state: 'OPEN' as const,
-    isDraft: opts.isDraft ?? false,
-    headSha: trigger === 'head_changed' ? 'b'.repeat(40) : wait.headSha,
-    baseRefName: opts.baseRefName ?? 'main',
-    reviewDecision: 'REVIEW_REQUIRED' as const,
-    unresolvedThreads: 0,
-    outdatedThreads: 0,
-    answeredThreads: 0,
-    isInMergeQueue: false,
-    autoMergeEnabled: false,
-    observedAt,
+    state: 'OPEN' as const, isDraft: opts.isDraft ?? false, headSha: trigger === 'head_changed' ? 'b'.repeat(40) : wait.headSha,
+    baseRefName: opts.baseRefName ?? 'main', reviewDecision: 'REVIEW_REQUIRED' as const, unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0,
+    isInMergeQueue: false, autoMergeEnabled: false, observedAt,
   };
   return {
-    result: {
-      outcome: OUTCOME_BY_TRIGGER[trigger],
-      watchTrigger: trigger,
-      headSha: summary.headSha,
-      observedAt,
-      checks: [],
-      totalChecks: 0,
-      truncated: false,
-    },
-    nextState: {
-      headSha: summary.headSha,
-      lastObservedAt: observedAt,
-      lastObservationSummary: summary,
-      terminal: false,
-    },
+    result: { outcome: OUTCOME_BY_TRIGGER[trigger], watchTrigger: trigger, headSha: summary.headSha, observedAt, checks: [], totalChecks: 0, truncated: false },
+    nextState: { headSha: summary.headSha, lastObservedAt: observedAt, lastObservationSummary: summary, terminal: false },
   };
 }
 
@@ -407,6 +372,60 @@ describe('Pending Finish end-to-end lifecycle, blocking cards, non-merge wakes, 
     // Lifecycle-only forge without readFeedback/readChecks only receives supported triggers (D2).
     const lifecycleOnly = new CiWatcherSupervisor({ port: { forge: 'custom', label: 'Custom', resolve: port.resolve, readPullRequest: port.readPullRequest, readLifecycle: port.readLifecycle! } });
     expect(lifecycleOnly.supportedStandingTriggers(pr, PENDING_FINISH_REQUIRED_TRIGGERS)).toEqual(['merge_blocked', 'conflict', 'head_changed']);
+  });
+
+  it('preserves Pending Finish when watched checks pass under auto-merge and finishes on MERGED with zero extra turns', async () => {
+    const pollClock = observationClock((delay) => delay === STANDING_POLL_FAST_MS);
+    let stage: 'pending' | 'passed' | 'merged' = 'pending';
+    const makeLifecycle = () => ({
+      headSha: identity.headSha, state: stage === 'merged' ? 'MERGED' as const : 'OPEN' as const, isDraft: false, baseRefName: 'main',
+      reviewDecision: 'APPROVED' as const, mergeable: 'MERGEABLE' as const, mergeStateStatus: 'CLEAN' as const,
+      mergeRequest: { isInMergeQueue: false, autoMergeEnabled: stage !== 'merged' },
+      ...(stage === 'merged' ? { mergedAt: isoOffset(0) } : {}),
+    });
+    const port: PrWaitPort = {
+      forge: 'github', label: 'GitHub', resolve: async () => identity,
+      readPullRequest: async () => ({ headSha: identity.headSha, state: stage === 'merged' ? 'MERGED' : 'OPEN' }),
+      readChecks: async () => ({
+        headSha: identity.headSha,
+        checks: [{ name: 'ci', state: stage === 'pending' ? 'IN_PROGRESS' : 'SUCCESS', link: 'https://example.test/ci', bucket: stage === 'pending' ? 'pending' : 'pass', required: true }],
+      }),
+      readLifecycle: async () => makeLifecycle(),
+      readFeedback: async () => ({
+        lifecycle: makeLifecycle(),
+        fingerprint: { digest: 'd1', reviewDecision: 'APPROVED', reviewThreadsTotal: 0, unresolvedThreads: 0, outdatedThreads: 0, reviewThreads: [], reviews: [], commentsTotal: 0, commentIds: [] },
+        changed: false,
+      }),
+    };
+    externalResource.supervisor = new CiWatcherSupervisor({ port });
+    manager.dispose();
+    reopenRuntime();
+
+    const { run, release } = await heldParent();
+    const gen = toolGenerationOf(run.id);
+    const entry = await manager.registerWait(run.id, { kind: WAIT_KIND.pr, pr, watch: { wake_on: ['checks_settled', 'feedback'] }, timeout_seconds: 1800 }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry;
+    await until(() => (store.getRun(run.id)?.waits?.[0] as PrWaitEntry | undefined)?.lastObservationSummary?.autoMergeEnabled === true);
+    expect(manager.acceptDone(run.id, gen, { summary: 'Auto-merge armed' })).toMatchObject({ ok: true, finishes: 'on_merge' });
+    const continueSpy = vi.spyOn(manager, 'continueRun');
+    stage = 'passed';
+    release();
+
+    await until(() => (store.getRun(run.id)?.waits?.[0] as PrWaitEntry | undefined)?.lastObservationSummary?.checks?.passed === 1);
+    const passingRun = store.getRun(run.id)!;
+    const upgraded = passingRun.waits?.[0] as PrWaitEntry;
+    expect(passingRun.status).toBe(RUN_STATUS.waiting);
+    expect(passingRun.pendingFinish?.watchId).toBe(entry.watchId);
+    expect(upgraded.wakeOn).not.toContain('checks_settled');
+    expect(upgraded.wakeOn).toEqual(expect.arrayContaining(['feedback', 'merge_blocked', 'check_failed', 'conflict', 'head_changed']));
+    expect(upgraded.until).toBe('merge');
+    expect(passingRun.agentInputs ?? []).toEqual([]);
+
+    stage = 'merged';
+    await pollClock.advance(STANDING_POLL_FAST_MS);
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.done && !manager.isActive(run.id));
+    expect(continueSpy).not.toHaveBeenCalled();
+    expect(store.getRun(run.id)?.pendingFinish).toBeUndefined();
+    expect(store.getRun(run.id)?.agentInputs ?? []).toEqual([]);
   });
 
   it('preserves accepted slash-command human input when PR merges while nativeInput resolution is pending', async () => {
