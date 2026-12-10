@@ -304,6 +304,23 @@ export class ContinuationAcceptance {
     if (!deferForCapacity && askSeq !== undefined) {
       this.workerQuestions.retireQuestionNotice(runId, askSeq);
     }
+    if (askSeq !== undefined) this.settleAnsweredQuestionCard(runId, askSeq, opts);
+  }
+
+  /** The accepted human checkpoint answers the pending ask: its `question` card settles now, not
+   *  at the end of the opening turn (hearsay-tools/squawk#5218). */
+  private settleAnsweredQuestionCard(runId: string, askSeq: number, opts: ContinueRunOptions): void {
+    const run = this.context.store.getRun(runId);
+    const checkpoint = atContinue.checkpoint(run);
+    if (checkpoint?.origin !== 'human') return;
+    const input = run?.agentInputs?.find(entry => entry.id === checkpoint.agentInputId);
+    this.workerQuestions.settleAnsweredQuestionCard(runId, {
+      type: 'human-input-delivered',
+      askSeq,
+      source: input ? this.workerQuestions.answerSource(runId, input) : undefined,
+      closingInputId: checkpoint.agentInputId ?? checkpoint.id,
+      answer: input?.text ?? opts.text,
+    });
   }
 
   private checkpointContinuation(runId: string, run: RunRecord, exit: 'continue-line' | 'continue-now',
