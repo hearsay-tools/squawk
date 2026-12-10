@@ -308,8 +308,9 @@ function acceptsPendingAnswer(context: RunModuleContext, host: Pick<PendingQuest
 }
 
 /** Why a runner, model or effort pick cannot go with an answer while the session is live: only a
- *  Continue carries a pick, and a Continue needs the session closed. */
-export const LIVE_SESSION_PICK_REFUSAL = 'The session is live: answer without a runner, model or effort pick, or stop the session to change them.';
+ *  Continue carries a pick, and a Continue needs the session closed. Stop is no way there: it
+ *  cancels the task and clears its question cards. The idle close ends the session and keeps them. */
+export const LIVE_SESSION_PICK_REFUSAL = 'The session is live: answer without a runner, model or effort pick. Change them with Continue after the session idle-closes.';
 
 /** An answer to a question card (spec R3): it closes that card and joins the barrier's bundled
  *  wake. An answer with images, or one a Continue carries with a runner, model or effort pick, is
