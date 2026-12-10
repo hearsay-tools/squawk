@@ -295,7 +295,7 @@ interface InputDeliveryHost {
   isActive(id: string): boolean; move(id: string, exit: RunExitId): unknown;
   workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   hasUnansweredHumanAsk(id: string): boolean; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
-  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, delivery: 'outcome' | 'message'): QuestionCardAnswer;
+  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor): QuestionCardAnswer;
   recoveringRun(id: string): boolean; continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
   canProceedWithRun(id: string, run: RunRecord | undefined): boolean;
   parkForUser(id: string, state: ActiveRun, step: string | undefined): void;

@@ -21,15 +21,16 @@ sealTestRunners(claudeRunner);
 
 /**
  * Spec R4 (`.ai/specs/2026-12-10-questions-as-cards.md`, hearsay-tools/squawk#5226): a plain
- * message with no `askSeq` answers the run's one open question card. Beside a second question or
- * another blocking card it is a plain message, and every card stays open.
+ * message with no `askSeq` submits the run's one open question card with its text, and goes to the
+ * agent only as that card's answer. Beside a second question or another blocking card it is a
+ * plain message, and every card stays open.
  */
 describe('a plain message and open question cards (spec R4)', () => {
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
   let record: RunRecord;
-  const answerQuestionByMessage = vi.fn();
+  const answerPendingQuestion = vi.fn((_id: string, opts: { askSeq?: number }) => ({ ok: true, askSeq: opts.askSeq, state: 'delivered' }));
   const sendMessage = vi.fn(() => true);
 
   beforeEach(() => {
@@ -37,9 +38,9 @@ describe('a plain message and open question cards (spec R4)', () => {
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     record = store.createRun({ title: 't', workflow: '(planned)', task: 'the task', steps: [] });
     setRunStatus(store, record.id, RUN_STATUS.queued);
-    answerQuestionByMessage.mockReset();
+    answerPendingQuestion.mockClear();
     sendMessage.mockClear();
-    const manager = { sendMessage, answerQuestionByMessage } as unknown as RunManager;
+    const manager = { sendMessage, answerPendingQuestion } as unknown as RunManager;
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', providerAuth: connectedProviderAuth() });
   });
 
@@ -55,18 +56,25 @@ describe('a plain message and open question cards (spec R4)', () => {
     payload: { questions: [{ header: 'Pick', question: `Question ${askSeq}?`, options: [{ label: 'A' }, { label: 'B' }] }], askSeq },
   });
   const manual = (): SupervisorCard => ({ ...question(99), kind: 'manual', title: 'Approve', payload: {} });
-  const post = (body: unknown) => apiRequest(app, `/api/v1/runs/${record.id}/messages`, {
+  const post = (body: unknown, route = 'messages') => apiRequest(app, `/api/v1/runs/${record.id}/${route}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
 
-  it('answers the one open question card with the message', async () => {
-    const card = question(4);
-    store.updateRun(record.id, { cards: [card] });
+  it('submits the one open question card with the message, which goes to the agent only as its answer', async () => {
+    store.updateRun(record.id, { cards: [question(4)] });
     const res = await post({ text: 'A, please' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ delivered: true });
-    expect(sendMessage).toHaveBeenCalledOnce();
-    expect(answerQuestionByMessage).toHaveBeenCalledWith(record.id, card.id, 'A, please');
+    expect(answerPendingQuestion).toHaveBeenCalledWith(record.id, { text: 'A, please', source: 'user', askSeq: 4, images: [] });
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('submits the one open question card with Continue text', async () => {
+    store.updateRun(record.id, { cards: [question(4)] });
+    const res = await post({ text: 'B' }, 'continue');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ continued: true });
+    expect(answerPendingQuestion).toHaveBeenCalledWith(record.id, { text: 'B', source: 'user', askSeq: 4, images: [] });
   });
 
   it('delivers the message and answers no card while two questions are open', async () => {
@@ -74,7 +82,7 @@ describe('a plain message and open question cards (spec R4)', () => {
     const res = await post({ text: 'Both: A' });
     expect(res.status).toBe(200);
     expect(sendMessage).toHaveBeenCalledOnce();
-    expect(answerQuestionByMessage).not.toHaveBeenCalled();
+    expect(answerPendingQuestion).not.toHaveBeenCalled();
   });
 
   it('delivers the message and answers no card beside another blocking card', async () => {
@@ -82,6 +90,6 @@ describe('a plain message and open question cards (spec R4)', () => {
     const res = await post({ text: 'A' });
     expect(res.status).toBe(200);
     expect(sendMessage).toHaveBeenCalledOnce();
-    expect(answerQuestionByMessage).not.toHaveBeenCalled();
+    expect(answerPendingQuestion).not.toHaveBeenCalled();
   });
 });

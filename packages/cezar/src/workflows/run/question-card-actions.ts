@@ -132,15 +132,14 @@ export class QuestionCards {
   /**
    * Answer one open question card with text (spec R3, R4): `task_send {askSeq}`, `worker answer
    * --ask N`, an operator message bound to its `askSeq`, or the plain message that answers the one
-   * open question. `outcome`: the answer joins the barrier's bundled wake. `message`: the caller
-   * delivers the message itself, so the card leaves the barrier without an outcome.
+   * open question. The answer joins the barrier's bundled wake.
    */
-  answerQuestionCard(runId: string, cardId: string, text: string, actor: QuestionAnswerActor, delivery: 'outcome' | 'message'): QuestionCardAnswer {
+  answerQuestionCard(runId: string, cardId: string, text: string, actor: QuestionAnswerActor): QuestionCardAnswer {
     const run = this.context.store.getRun(runId);
     if (!run || !this.claimFamily(run)) return { ok: false, code: 'incompatible_state', error: RUN_IN_USE_ELSEWHERE };
     const card = run.cards?.find((entry) => entry.id === cardId);
     const closed = card?.phase === 'open' ? closeQuestionCard(this.context.store, this.host.waitEngine, runId, cardId, {
-      phase: 'submitted', resolvedBy: RESOLVED_BY[actor], answer: text, barrier: delivery === 'outcome' ? 'outcome' : 'detach',
+      phase: 'submitted', resolvedBy: RESOLVED_BY[actor], answer: text, barrier: 'outcome',
     }) : undefined;
     if (!card || !closed) return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
     this.retireNotice(runId, card);

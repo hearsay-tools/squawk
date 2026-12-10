@@ -64,7 +64,6 @@ import { readPublicTaskResult } from '../runs/task-result-builder.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
-import { soleOpenQuestionCard } from '../workflows/run/question-cards.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
 import { createCardRoutes } from './card-routes.ts';
@@ -455,13 +454,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (parsed.data.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== parsed.data.askSeq) {
         return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
       }
-      // A plain message answers the run's one open question; beside other blocking cards it is a
-      // message and every card stays open (spec R4).
-      const sole = parsed.data.askSeq === undefined ? soleOpenQuestionCard(run) : undefined;
-      const answered = <T>(response: T): T => {
-        if (sole) manager.answerQuestionByMessage(id, sole.id, parsed.data.text);
-        return response;
-      };
       if (run.status !== 'queued') {
         const blocked = await providerActionError([resolveRunnerId(providerForActiveRun(run))], { repoRoot: project.root, run, live: true });
         if (blocked) return c.json({ error: blocked }, 409);
@@ -473,15 +465,15 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         ...parsed.data.images.map(toPastedContent),
         ...(parsed.data.text.trim() ? [{ type: 'text', text: parsed.data.text } satisfies ContentBlock] : []),
       ];
-      if (manager.sendMessage(id, content)) return answered(c.json({ delivered: true }));
+      if (manager.sendMessage(id, content)) return c.json({ delivered: true });
       // An answer bound to an ask is never stacked or deferred behind other input: the client
       // answers through Continue with the same askSeq (hearsay-tools/squawk#4779).
       if (parsed.data.askSeq !== undefined) return c.json({ error: 'session closed' }, 409);
       const boundError = checkOperatorQueuedMessageBounds(store.getRun(id), parsed.data);
       if (boundError) return c.json({ error: boundError }, 400);
       const queued = manager.enqueueMessage(id, content);
-      if (queued) return answered(c.json({ queued: true, message: queued }));
-      if (manager.deferMessage(id, content)) return answered(c.json({ deferred: true }));
+      if (queued) return c.json({ queued: true, message: queued });
+      if (manager.deferMessage(id, content)) return c.json({ deferred: true });
       return c.json({ error: 'session closed' }, 409);
     })
 
@@ -564,8 +556,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (cardAnswer) return cardAnswer.status === 200 ? c.json({ continued: true }) : c.json(cardAnswer.body, cardAnswer.status);
       const gate = await checkOperatorContinueGates(project, run, body, home, providerActionError);
       if ('status' in gate) return c.json(gate.body, gate.status);
-      // Continue text is a plain message (spec R4): it answers the run's one open question.
-      const sole = body.text?.trim() ? soleOpenQuestionCard(run) : undefined;
       const result = manager.continueRun(id, {
         text: body.text,
         images: body.images?.map(toPastedContent),
@@ -575,7 +565,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         effort: body.effort,
       });
       if (!result.ok) return c.json({ error: result.error }, 409);
-      if (sole) manager.answerQuestionByMessage(id, sole.id, body.text ?? '');
       return c.json({ continued: true });
     })
     .route('/', createCardRoutes({ providerActionError, projectForge }))

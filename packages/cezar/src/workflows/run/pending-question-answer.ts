@@ -309,7 +309,7 @@ function acceptsPendingAnswer(context: RunModuleContext, host: Pick<PendingQuest
  *  wake. A native ask's answer keeps the answer seam (`executeAnswerPendingQuestion`). */
 export function answerQuestionCardTarget(
   context: RunModuleContext,
-  host: Pick<PendingQuestionAnswerHost, 'workerExecutionStopped'> & { answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, delivery: 'outcome' | 'message'): QuestionCardAnswer },
+  host: Pick<PendingQuestionAnswerHost, 'workerExecutionStopped'> & { answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor): QuestionCardAnswer },
   taskId: string,
   target: QuestionCardTarget,
   opts: AnswerPendingQuestionOptions,
@@ -322,7 +322,7 @@ export function answerQuestionCardTarget(
   if ('stale' in target) return { ok: false, code: 'stale_question', error: `Question ${opts.askSeq} is no longer open` };
   if ('several' in target) return { ok: false, code: 'incompatible_state', error: 'Several questions are open: answer each by its askSeq' };
   if (opts.images?.length) return { ok: false, code: 'incompatible_state', error: 'A question card takes a text answer: send images as a message' };
-  const answered = host.answerQuestionCard(taskId, target.card.id, opts.text, opts.source, 'outcome');
+  const answered = host.answerQuestionCard(taskId, target.card.id, opts.text, opts.source);
   if (!answered.ok) return answered;
   if (opts.answerInputId !== undefined && answered.askSeq !== undefined) bindAnswerInputId(context.store, taskId, opts.answerInputId, answered.askSeq);
   return { ok: true, askSeq: answered.askSeq ?? 0, state: answered.barrierResolved ? 'delivered' : 'queued' };

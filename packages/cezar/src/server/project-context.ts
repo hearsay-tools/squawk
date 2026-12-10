@@ -53,7 +53,7 @@ export interface ProjectContext {
 /** What a project's routes, delegation and automations call on its run engine: the port a test fake implements
  *  without loading the engine (hearsay-tools/squawk#3937). */
 export type ProjectRunManager = Pick<RunManager,
-  | 'acknowledgeInbox' | 'activeWaitTurnId' | 'adoptOrphanedRun' | 'answerPendingQuestion' | 'answerQuestionByMessage' | 'awaitRunTermination' | 'canClaimInboxInput'
+  | 'acknowledgeInbox' | 'activeWaitTurnId' | 'adoptOrphanedRun' | 'answerPendingQuestion' | 'awaitRunTermination' | 'canClaimInboxInput'
   | 'cancel' | 'cancelAutoResume' | 'cancelPeerWait' | 'cancelWorkerWait' | 'ciProgress' | 'claimForBranchCleanup'
   | 'claimForPublish' | 'claimWorkerCleanup' | 'claimWorktreeReclaim' | 'cockpitAddress' | 'continueRun'
   | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dismissCard' | 'dispose' | 'editQueuedMessage' | 'editTask'

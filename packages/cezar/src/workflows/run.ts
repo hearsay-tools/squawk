@@ -675,12 +675,6 @@ export class RunManager {
   deliverConversationInput(runId: string): void { return this.#modules.inputDelivery.deliverConversationInput(runId); }
 
   /** Shared core answer operation for pending asks (hearsay-tools/squawk#4779). */
-  /** Spec R4: the plain message that went to the run answers its one open question card, which
-   *  leaves the barrier without an outcome (the message itself is the answer). */
-  answerQuestionByMessage(taskId: string, cardId: string, text: string): void {
-    this.#modules.questionCards.answerQuestionCard(taskId, cardId, text, 'user', 'message');
-  }
-
   answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
     return this.#modules.inputDelivery.answerPendingQuestion(taskId, opts);
   }
