@@ -292,7 +292,7 @@ export const WORKTREE_SETUP_CRITERIA = [
 export const ANSWER_DELIVERY_CRITERIA = [
   { id: 'I3', scenario: 'steer-tool', name: 'steers a conversation message into a running human answer and reports it read before that turn ends' },
   { id: 'I4', scenario: 'hold-gated', name: 'delivers a conversation message to a running human answer as its input delivery declares' },
-  { id: 'I5', scenario: 'cezar-ask', name: 'holds conversation input behind an open question card and delivers it with or after the wake that carries the answer, never as its answer' },
+  { id: 'I5', scenario: 'cezar-ask', name: 'delivers conversation input beside an open question card, which stays open, never as its answer' },
 ] as const;
 
 /** Native approvals, exercised through the manager and HTTP route (P1), and a backend's own
@@ -550,12 +550,12 @@ const FACT_EXEMPTION_RULES: readonly FactExemptionRule[] = [
     reason: () => 'This wire has no native turn-start frame that reaches v2 after the nudge is sent; turn.started is synthetic at nudge write or dispatch, before any late wire frame.',
   },
   // S11 (hearsay-tools/cezarion#2397): these wires have no answerable native ask; the `ask`
-  // scenario calls squawk_ask, whose question card on the card barrier the workflow holds input
-  // behind (R6), not the runner (hearsay-tools/squawk#5226).
+  // scenario calls squawk_ask, the workflow's question card (hearsay-tools/squawk#5226), so the
+  // runner admits non-human input and the run tier delivers it beside the card, never as its answer (R6).
   {
     criterion: 'S11', kind: 'capability-absent',
     matches: facts => facts.nativeAsk !== 'answerable',
-    reason: () => 'this wire has no native ask; squawk_ask opens a question card on the workflow\'s card barrier, so the runner admits non-human input and the run tier holds it (R6)',
+    reason: () => 'this wire has no native ask; squawk_ask is the workflow\'s question card, so the runner admits non-human input and the run tier delivers it beside the card, never as its answer (R6)',
   },
   // R4: a malformed question is a native ask's failure. squawk_ask validates its arguments and
   // answers the agent with invalid_request, so no malformed question reaches the run.

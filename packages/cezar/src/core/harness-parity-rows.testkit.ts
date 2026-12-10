@@ -95,8 +95,7 @@ export const CONTROL_CRITERIA = [
   { id: 'R45', scenario: 'skill-warning' },
   { id: 'R46', scenario: 'provider-error' },
   { id: 'R6', scenario: 'ask' },
-  // hearsay-tools/squawk#2444: the open question holds input queued after squawk_ask; since
-  // hearsay-tools/squawk#5226 that is its card barrier.
+  // hearsay-tools/squawk#5226: the parent's input queued after squawk_ask is delivered beside its card.
   { id: 'R131', scenario: 'cezar-ask' },
   { id: 'R7', scenario: 'ask' },
   { id: 'R8', scenario: 'hold' },
