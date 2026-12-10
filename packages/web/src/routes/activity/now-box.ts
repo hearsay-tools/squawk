@@ -1,7 +1,7 @@
 import type { ActivityCheckBucket, ActivityPrProgress, ActivityRun, ActivityWait, ActivityWorker } from '@open-mercato/cezar-api-client/contract/activity'
 
 import { attentionOfRung, type AttentionTone } from '@/lib/attention'
-import { formatPrWatchSnapshotFacts, PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
+import { formatPrWatchSnapshotFacts } from '@/lib/pr-watch-display'
 
 import { clockOf, counter, since, span } from './activity-format'
 
@@ -179,7 +179,7 @@ function pullRequest(run: ActivityRun, wait: Extract<ActivityWait, { kind: 'pr' 
       ...base,
       verb: 'Waiting for merge',
       icon: 'merge',
-      main: `PR #${wait.detail.number} · ${PENDING_FINISH_LABEL}`,
+      main: `PR #${wait.detail.number}`,
       pendingFinish: true,
       ...(facts.length > 0 ? { watchFacts: facts } : {}),
       ...checks,

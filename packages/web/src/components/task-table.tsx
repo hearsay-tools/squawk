@@ -346,14 +346,22 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
   )
 }
 
-function RowWatchPills({ model }: { model: TaskRowModel }) {
+function RowStatusPills({ model }: { model: TaskRowModel }) {
+  const { status, scheduled } = model
+  const statusLabel = model.pendingFinish ? PENDING_FINISH_LABEL : status.label
   return (
     <>
-      {model.pendingFinish ? (
-        <Pill data-slot="pending-finish-pill" className="shrink-0 py-0.5 text-foreground">
-          {PENDING_FINISH_LABEL}
-        </Pill>
-      ) : null}
+      <Pill
+        data-slot={model.pendingFinish ? 'pending-finish-pill' : undefined}
+        dot={status.tone}
+        shape={status.shape}
+        pulse={model.hostStale ? false : status.pulse}
+        title={scheduled?.title ?? statusLabel}
+        className="shrink-0 py-0.5"
+      >
+        {statusLabel}
+        {scheduled ? <span className="tabular-nums"> {scheduled.label}</span> : null}
+      </Pill>
       {model.watchingPrNumber !== undefined ? (
         <Pill
           data-slot="watching-pr-pill"
@@ -377,7 +385,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
   trailing?: React.ReactNode
   className?: string | undefined
 }) {
-  const { status, scheduled, queuePosition, runnerModel, tags } = model
+  const { queuePosition, runnerModel, tags } = model
   const scrollAccess = singleLine ? {
     role: 'group',
     'aria-label': `Metadata for ${model.title}`,
@@ -390,17 +398,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
   } : undefined
   return (
     <div data-slot="task-meta-line" {...scrollAccess} className={cn('mt-1 flex min-w-0 items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', singleLine ? 'flex-nowrap overflow-x-auto whitespace-nowrap [scrollbar-width:none]' : 'flex-wrap', className)}>
-      <Pill
-        dot={status.tone}
-        shape={status.shape}
-        pulse={model.hostStale ? false : status.pulse}
-        title={scheduled?.title ?? status.label}
-        className="shrink-0 py-0.5"
-      >
-        {status.label}
-        {scheduled ? <span className="tabular-nums"> {scheduled.label}</span> : null}
-      </Pill>
-      <RowWatchPills model={model} />
+      <RowStatusPills model={model} />
       {model.openCardCount > 0 ? <TaskCardBadge count={model.openCardCount} leadTitle={model.firstOpenCardTitle} /> : null}
       {model.hostStale ? <HostStalePill /> : null}
       {showProject && model.hostLabel ? <HostBadge label={model.hostLabel} hostId={model.hostId} /> : null}

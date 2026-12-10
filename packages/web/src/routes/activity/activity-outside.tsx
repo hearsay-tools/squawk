@@ -1,5 +1,6 @@
 import type { ActivityRequest } from '@open-mercato/cezar-api-client/contract/activity'
 
+import { PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
 import { cn } from '@/lib/utils'
 
 import { LineText } from './activity-card'
@@ -79,15 +80,23 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
           <StateAge at={box.since} now={ctx.now} />
         </span>
       </div>
-      {box.watchFacts && box.watchFacts.length > 0 ? (
-        <p data-slot="activity-watch-facts" className="ms-6 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-          {box.watchFacts.map((fact, index) => (
+      {box.pendingFinish || (box.watchFacts && box.watchFacts.length > 0) ? (
+        <div data-slot="activity-watch-facts" className="ms-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          {box.pendingFinish ? (
+            <span
+              data-slot="pending-finish-pill"
+              className="inline-flex h-[18px] shrink-0 items-center rounded-full border border-border bg-muted px-2 text-xs leading-none font-medium text-foreground"
+            >
+              {PENDING_FINISH_LABEL}
+            </span>
+          ) : null}
+          {box.watchFacts?.map((fact, index) => (
             <span key={fact} className="inline-flex items-center gap-2">
               {index > 0 ? <span aria-hidden="true">·</span> : null}
               <span>{fact}</span>
             </span>
           ))}
-        </p>
+        </div>
       ) : null}
       <LineText texts={lineTexts(record.runId, requests, index, waits)} />
       <OpenPeerLinks runId={record.runId} projectId={record.projectId} requests={requests} waits={waits} index={index} global={global} className="ml-6" />

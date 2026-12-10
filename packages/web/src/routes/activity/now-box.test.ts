@@ -212,7 +212,7 @@ describe('rootNow: Standing PR Watch snapshots', () => {
       verb: 'Waiting for merge',
       icon: 'merge',
       tone: 'running',
-      main: 'PR #5191 · Will finish on merge',
+      main: 'PR #5191',
       pendingFinish: true,
       watchFacts: ['In merge queue', '5/5 checks passed', 'Approved'],
     })

@@ -34,9 +34,9 @@ export function WatchingPrPill({ run, className }: { run: ApiRun; className?: st
       shape="ring"
       pulse={false}
       title={title}
-      className={cn('shrink-0', className)}
+      className={cn('min-w-0', className)}
     >
-      {watchingPrLabel(watch.prNumber)}
+      <span className="truncate">{watchingPrLabel(watch.prNumber)}</span>
     </Pill>
   )
 }
@@ -106,10 +106,20 @@ function WithdrawWatchControlInner({
 }
 
 /** Task-thread header banner for a parked Standing PR Watch (Pending Finish or Waiting for feedback/CI/merge). */
-export function StandingPrWatchBanner({ run }: { run: ApiRun }) {
+export function StandingPrWatchBanner({ run, mobileRunningPill = false }: { run: ApiRun; mobileRunningPill?: boolean }) {
   const withdraw = useWithdrawPrWatch(run.id)
   const [errorState, setErrorState] = useState<{ watchId: string; message: string } | null>(null)
 
+  if (run.status === 'running') {
+    if (!mobileRunningPill) return null
+    const watch = activeStandingPrWatch(run)
+    if (!watch) return null
+    return (
+      <div className="pt-2">
+        <WatchingPrPill run={run} />
+      </div>
+    )
+  }
   if (run.status !== 'waiting') return null
   const watch = activeStandingPrWatch(run)
   if (!watch) return null

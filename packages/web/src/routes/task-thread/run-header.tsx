@@ -265,7 +265,6 @@ function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
           <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline} className="min-w-0 px-2 py-px text-xs leading-4"><span className="truncate">{statusLine.label}</span></Pill>
         )}
         <NotLivePill offline={hostOffline} className="shrink-0 px-2 py-px text-xs leading-4" />
-        <WatchingPrPill run={run} className="shrink-0 px-2 py-px text-xs leading-4" />
         <ArchivedPill archived={run.archived} className="shrink-0 px-2 py-px text-xs leading-4" />
         <NotifyingStatus run={run} />
       </span>
@@ -621,7 +620,7 @@ export function RunHeader({
               hostOffline={hostOffline}
             />
             <NotLivePill offline={hostOffline} className="max-md:hidden" />
-            <WatchingPrPill run={run} className="max-md:hidden" />
+            <WatchingPrPill run={run} className="shrink-0 max-md:hidden" />
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
             <NotifyingStatus run={run} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
@@ -631,7 +630,7 @@ export function RunHeader({
           </div>
         )}
 
-        <StandingPrWatchBanner run={run} />
+        <StandingPrWatchBanner run={run} mobileRunningPill={phoneBar} />
 
         <RunTabs
           run={run}
