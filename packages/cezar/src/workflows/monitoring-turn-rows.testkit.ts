@@ -22,6 +22,8 @@ import { MONITORING_TURN_CRITERIA, messagesPrompt, ACK_TEXT } from './monitoring
 import { monitoringWakeOf } from './waits.testkit.ts';
 import { thenSay, toolCall } from './waits-parity.testkit.ts';
 import { hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
+import { openCardBarrierWait } from './run/card-barrier.ts';
 
 export interface MonitoringWebhookCall {
   event: string;
@@ -99,6 +101,7 @@ async function proseQuestionLeavesMonitoring({ runId, send, attention, run }: Ro
   attention('monitoring', false);
   expectAgentTimer(run());
   expect(hasPendingAsk(store, runId)).toBe(false);
+  expect(openQuestionCards(run())).toEqual([]);
   expect(store.eventLog.readEvents(runId).some(event => event.type === 'note' && event.code === 'unstructured-human-gate')).toBe(false);
 }
 // Live workers alone keep a markerless turn monitoring: the `monitoring-line` timer.
@@ -107,6 +110,7 @@ async function reviewRequestLeavesMonitoring({ runId, send, attention, run }: Ro
   attention('monitoring', false);
   expect(monitoringWakeOf(run())).toBeDefined();
   expect(hasPendingAsk(store, runId)).toBe(false);
+  expect(openQuestionCards(run())).toEqual([]);
   expect(store.eventLog.readEvents(runId).some(event => event.type === 'note' && event.code === 'unstructured-human-gate')).toBe(false);
 }
 async function withLiveWorker({ runId, run }: RowContext): Promise<void> {
@@ -114,10 +118,20 @@ async function withLiveWorker({ runId, run }: RowContext): Promise<void> {
   await worker(runId, undefined, run().runner as string);
 }
 
-async function laterAskBeatsMonitoring({ runId, send, attention }: RowContext): Promise<void> {
+// hearsay-tools/squawk#5226: the question is one open blocking `question` card on the card barrier;
+// the earlier timer stays open beside it, and the question outranks it for attention.
+function expectOpenQuestion(run: MonitoringRun): number {
+  const cards = openQuestionCards(run);
+  expect(cards).toHaveLength(1);
+  expect(openCardBarrierWait(run)?.cardIds).toContain(cards[0]!.id);
+  return questionCardAskSeq(cards[0]!)!;
+}
+async function laterAskBeatsMonitoring({ runId, send, attention, run }: RowContext): Promise<void> {
   await send(script(WAIT, ASK));
   attention('needs you', true);
-  expect(hasPendingAsk(store, runId)).toBe(true);
+  const askSeq = expectOpenQuestion(run());
+  expect(store.eventLog.readEvents(runId).filter(event => event.type === 'ask.requested').at(-1)?.seq).toBe(askSeq);
+  expectAgentTimer(run());
 }
 
 // M5 and M19 differ in the turn's script only.
@@ -151,20 +165,22 @@ async function idleClosureKeepsQuestion(ctx: RowContext): Promise<void> {
   await answerClearsMonitoringAfterIdleClosure(ctx);
 }
 async function answerClearsMonitoringAfterIdleClosure({ runId, attention, run, idleClock }: RowContext): Promise<void> {
-  const askSeq = store.eventLog.readEvents(runId).filter(event => event.type === 'ask.requested').at(-1)!.seq;
+  const askSeq = expectOpenQuestion(run());
   // Other observed wait timers stay frozen: this row expires only the idle close.
   expect(idleClock.pending).toBe(1);
   idleClock.fire(idleClock.captured - 1);
   await until(() => !manager.isActive(runId));
   await Promise.all(executions);
   expect(store.eventLog.readEvents(runId)).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'lifecycle', message: `session closed after ${IDLE_TIMEOUT_MS / 60_000}m of inactivity` })]));
-  expect(hasPendingAsk(store, runId)).toBe(true);
+  // The idle close keeps the question open as a card; its answer submits the card and wakes the agent.
+  expect(expectOpenQuestion(run())).toBe(askSeq);
   attention('needs you', true);
   const boundaries = store.eventLog.readEvents(runId).filter(event => event.type === 'turn-end').length;
-  expect(manager.continueRun(runId, { text: script(WAIT, thenSay(ACK_TEXT)) }).ok).toBe(true);
+  expect(manager.answerPendingQuestion(runId, { askSeq, text: script(WAIT, thenSay(ACK_TEXT)), source: 'user' })).toMatchObject({ ok: true });
   await until(() => run().status === 'waiting' && store.eventLog.readEvents(runId).filter(event => event.type === 'turn-end').length > boundaries && semaphore.busy() === 0);
   attention('monitoring', false);
-  expect(hasPendingAsk(store, runId)).toBe(false);
+  expect(openQuestionCards(run())).toEqual([]);
+  expect(openCardBarrierWait(run())).toBeUndefined();
   expect(store.eventLog.readEvents(runId).some(event => event.type === 'human-input-delivered' && event.askSeq === askSeq)).toBe(true);
 }
 
@@ -172,7 +188,7 @@ async function structuredAskSurvivesAck(ctx: RowContext): Promise<void> {
   const { runId, send, attention } = ctx;
   await send(script(WAIT, ASK, thenSay(ACK_TEXT)));
   attention('needs you', true);
-  expect(hasPendingAsk(store, runId)).toBe(true);
+  expect(openQuestionCards(ctx.run())[0]?.payload).toMatchObject({ questions: QUESTIONS, askSeq: expectOpenQuestion(ctx.run()) });
   expect(store.eventLog.readEvents(runId).filter(event => event.type === 'ask.requested').at(-1)?.questions).toEqual(QUESTIONS);
   expect(store.eventLog.readEvents(runId).some(event => event.type === 'note' && event.code === 'unstructured-human-gate')).toBe(false);
   await answerClearsMonitoringAfterIdleClosure(ctx);
@@ -182,17 +198,18 @@ function laterDoneSurvivesAck(ctx: RowContext): Promise<void> {
   return reachesReview(ctx, script(WAIT, DONE, thenSay(ACK_TEXT)));
 }
 
-// The completion gate refuses a done while the run's question is unanswered (run-finish.ts): the
-// refusal answers the agent, the question stays, and the run keeps waiting for the user.
+// The completion gate refuses a done while the run's question card is open (run-finish.ts; spec R6,
+// hearsay-tools/squawk#5226): the refusal answers the agent, the card stays, and the run keeps
+// waiting for the user.
 async function doneRefusedBesideQuestion({ runId, send, attention, run }: RowContext): Promise<void> {
   await send(script(WAIT, ASK, thenSay(ACK_TEXT)));
   attention('needs you', true);
   const tools = manager.squawkToolHandlers(runId, toolGenerationOf(runId));
   const answer = await tools.finishTurn({ summary: 'Complete.' }, new AbortController().signal);
-  expect(answer).toMatchObject({ ok: false, code: 'human_question_pending' });
+  expect(answer).toMatchObject({ ok: false, code: 'blocking_card_pending' });
   attention('needs you', true);
   expect(run().status).toBe(RUN_STATUS.waiting);
-  expect(hasPendingAsk(store, runId)).toBe(true);
+  expectOpenQuestion(run());
   expect(store.eventLog.readEvents(runId).some(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed')).toBe(false);
   expect(manager.isActive(runId)).toBe(true);
 }
