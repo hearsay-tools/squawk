@@ -394,7 +394,7 @@ describe('Supervisor Cards S1b', () => {
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`)
     // Phone arrival shows only the strip until tapped.
     browser.waitForFunction(`document.querySelector('[data-slot="card-dock-strip"]') !== null`)
-    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-panel"]')`)).toBeNull()
+    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-panel"]') === null`)).toBe(true)
     browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.opOnly}"]`)
     const sample = waitForSettledSample(browser, `(() => {
       const card = document.querySelector('[data-card-id="${shown.card.opOnly}"]');
@@ -483,7 +483,7 @@ describe('Supervisor Cards S1b', () => {
     browser.click(`[data-card-id="${live.card.blk2}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.blk2}"]') === null`)
     // Both blocking items are closed, while non-blocking man1 remains in To do -> To do stays open (D3) with no blocking dot.
-    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-tab"][data-blocking="true"]')`)).toBeNull()
+    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-tab"][data-blocking="true"]') === null`)).toBe(true)
 
     // Edit start_task declarative fields on opOnly and submit to launch a top-level task with proposedByRunId provenance
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${live.run.opOnly}`)
@@ -651,6 +651,11 @@ describe('Supervisor Cards S1b', () => {
         tabCount: strip.querySelectorAll('[data-slot="card-dock-tab"]').length,
       };
     })()`) as { overflow: boolean; panelOpen: boolean; heading: string | null; tabCount: number }
+    browser.recordLayout('card-dock-mobile-strip', {
+      dock: '[data-slot="thread-dock"]',
+      strip: '[data-slot="card-dock-strip"]',
+      tablist: '[data-slot="card-dock-tablist"]',
+    })
     expect(mobileStrip.overflow).toBe(false)
     expect(mobileStrip.panelOpen).toBe(false)
     expect(mobileStrip.heading).toBe('Needs you · 5')

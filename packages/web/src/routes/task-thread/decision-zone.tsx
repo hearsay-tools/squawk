@@ -66,7 +66,7 @@ export interface ThreadDecisionZoneProps {
 
 /** The side pane's Question view: its card's first answer control, in the mode it shows. If the
  *  view's card is folded to read context, open it synchronously first so focus lands on the form. */
-function questionViewControl(): HTMLElement | null {
+export function questionViewControl(): HTMLElement | null {
   const card = document.querySelector<HTMLElement>('[data-slot="side-pane"][data-tab="question"] [data-slot="ask-card"]')
   if (!card) return null
   if (card.dataset.folded === 'true') {
@@ -251,7 +251,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           data-slot="thread-composer-slot"
           hidden={composerHidden}
           className={cn(
-            'min-w-0 w-full',
+            'min-w-0 w-full shrink-0',
             composerHidden && 'hidden',
             unifiedReplyActive && (
               joinReplyToCard

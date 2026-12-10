@@ -82,6 +82,8 @@ export function SupervisorCardStack({
   const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({})
   const [enginePicks, setEnginePicks] = useState<Record<string, EnginePick>>({})
   const [notices, setNotices] = useState<RefusalNotice[]>([])
+  const activeRunIdRef = useRef(run.id)
+  activeRunIdRef.current = run.id
 
   useEffect(() => {
     setInFlight({})
@@ -148,8 +150,10 @@ export function SupervisorCardStack({
       : hasInteractive
         ? getValues(card, fields)
         : undefined
+    const originRunId = run.id
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, values })
+      if (activeRunIdRef.current !== originRunId) return undefined
       dock.settleCard(card.id)
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
@@ -160,11 +164,12 @@ export function SupervisorCardStack({
       }
       return undefined
     } catch (error) {
+      if (activeRunIdRef.current !== originRunId) return undefined
       const message = describeCardActionError(error, 'submit')
       setErrors((prev) => ({ ...prev, [card.id]: message }))
       return message
     } finally {
-      clearInFlight(card.id)
+      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
 
@@ -172,14 +177,17 @@ export function SupervisorCardStack({
     if (card.blocking || inFlight[card.id] !== undefined || card.phase === 'submitting') return
     clearError(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'dismiss' }))
+    const originRunId = run.id
     try {
       await dismissMutation.mutateAsync(card.id)
+      if (activeRunIdRef.current !== originRunId) return
       dock.settleCard(card.id)
       if (totalItemCount <= 1) onAllResolved?.()
     } catch (error) {
+      if (activeRunIdRef.current !== originRunId) return
       setErrors((prev) => ({ ...prev, [card.id]: describeCardActionError(error, 'dismiss') }))
     } finally {
-      clearInFlight(card.id)
+      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
 
@@ -220,7 +228,7 @@ export function SupervisorCardStack({
         data-surface={surface}
         data-open-tab={panelTab?.id ?? undefined}
         aria-label="Action items"
-        className="flex min-w-0 flex-col gap-1.5"
+        className={cn('flex min-w-0 flex-col gap-1.5', surface === 'thread' && 'min-h-0 flex-initial')}
       >
         <CardResumeNotices
           notices={notices}
@@ -230,7 +238,7 @@ export function SupervisorCardStack({
         {tabs.length > 0 ? (
           <CardDockStrip
             dockId={dockId}
-            panelDomId={panelDomId}
+            panelDomId={panelTab !== undefined ? panelDomId : undefined}
             tabs={tabs}
             activeTabId={dock.activeTab?.id ?? null}
             totalItemCount={totalItemCount}
@@ -269,7 +277,7 @@ function CardDockStrip({
   onSelectTab,
 }: {
   dockId: string
-  panelDomId: string
+  panelDomId: string | undefined
   tabs: readonly DockTab[]
   activeTabId: string | null
   totalItemCount: number
@@ -400,7 +408,7 @@ function CardDockPanel({
   const selfScrolling = tab.kind === 'standalone-ask' || (tab.kind === 'card' && tab.view.frame === 'own')
   const panelClass = cn(
     'flex min-w-0 flex-col',
-    surface === 'thread' && !selfScrolling && 'max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
+    surface === 'thread' && !selfScrolling && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
   )
 
   return (

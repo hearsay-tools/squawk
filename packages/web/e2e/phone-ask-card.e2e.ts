@@ -280,6 +280,7 @@ describe('the phone pending question', () => {
     browser.fill(`${PINNED} [data-slot="ask-additional-comment"]`, 'Keep this comment')
     await touchTap(DOCK_TAB)
     const folded = sample((value) => value.folded === 'true')
+    browser.recordLayout('folded-phone-strip', { strip: STRIP, transcript: '[data-slot="main"]' })
     expect(folded.card).toBeLessThanOrEqual(60)
     expect(folded.card).toBeGreaterThanOrEqual(44)
     expect(browser.evaluate(`document.querySelector('${DOCK_TAB}').getAttribute('aria-selected')`)).toBe('false')

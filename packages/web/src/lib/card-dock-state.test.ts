@@ -146,8 +146,8 @@ describe('arrival and general D3 after-settle rules', () => {
     const model = buildDockModel(mkRun('run-arr', [op, mBlk], { 'c-op': startUi, 'c-mblk': checklistUi }))
     expect(arrivalTabId(model.tabs, 'thread', false)).toBe(TODO_TAB_ID)
     expect(arrivalTabId(model.tabs, 'thread', true)).toBeNull()
-    expect(arrivalTabId(model.tabs, 'drawer', true)).toBe(TODO_TAB_ID)
-    expect(arrivalTabId(model.tabs, 'drawer', false)).toBe(TODO_TAB_ID)
+    expect(arrivalTabId(model.tabs, 'drawer', true)).toBe('c-op')
+    expect(arrivalTabId(model.tabs, 'drawer', false)).toBe('c-op')
   })
 
   it('advances across blocking tabs, keeps grouped tabs with remaining non-blocking items open, and folds when a tab closes with no blocking left', () => {
@@ -360,5 +360,91 @@ describe('State restore cases (useCardDockState)', () => {
     // Previous question closes externally and a fresh one arrives -> phone arrival rule folds it.
     hook.rerender({ cards: [q2] })
     expect(hook.result.current.activeTab).toBeUndefined()
+  })
+
+  it('folds unrelated manual cards arriving on a phone after earlier To do items cleared, while preserving same-card loading gaps', () => {
+    const m1 = mkCard('m-phone-1', { title: 'First check' })
+    const m2 = mkCard('m-phone-2', { title: 'Unrelated check' })
+    const hook = renderHook(
+      ({ cards }) =>
+        useCardDockState(
+          mkRun('run-phone-todo', cards, Object.fromEntries(cards.map((c) => [c.id, checklistUi]))),
+          'thread',
+          true,
+        ),
+      { initialProps: { cards: [m1] } },
+    )
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
+    expect(hook.result.current.activeTab?.id).toBe(TODO_TAB_ID)
+
+    // Temporary loading gap with the same card returning restores the open To do panel.
+    hook.rerender({ cards: [] })
+    hook.rerender({ cards: [m1] })
+    expect(hook.result.current.activeTab?.id).toBe(TODO_TAB_ID)
+
+    // M1 clears and unrelated M2 arrives -> phone arrival rule folds it to strip only.
+    hook.rerender({ cards: [] })
+    hook.rerender({ cards: [m2] })
+    expect(hook.result.current.activeTab).toBeUndefined()
+  })
+
+  it('ignores a deferred settleCard from an earlier run after navigating to another run', () => {
+    const a1 = mkCard('a-1', { blocking: true, title: 'Run A blocker' })
+    const b1 = mkCard('b-1', { blocking: true, title: 'Run B blocker' })
+    const runA = mkRun('run-nav-a', [a1], { 'a-1': checklistUi })
+    const runB = mkRun('run-nav-b', [b1], { 'b-1': checklistUi })
+    const hook = renderHook(
+      ({ run }) => useCardDockState(run, 'thread', false),
+      { initialProps: { run: runA } },
+    )
+    const staleSettleRunA = hook.result.current.settleCard
+
+    // Navigate to Run B and fold Run B's dock to the strip.
+    hook.rerender({ run: runB })
+    act(() => hook.result.current.clickTab(hook.result.current.activeTab!))
+    expect(hook.result.current.activeTab).toBeUndefined()
+
+    // Run A's deferred settle callback resolves after navigation -> must NOT open Run B's blocker.
+    act(() => staleSettleRunA('a-1'))
+    expect(hook.result.current.activeTab).toBeUndefined()
+  })
+
+  it('keeps an open phone standalone ask open when the matching question card UUID arrives', () => {
+    const qCard = mkCard('q-uuid-1', {
+      kind: 'question',
+      blocking: true,
+      title: 'Target',
+      payload: { askRequestId: ask.id, askSeq: ask.askSeq, questions: ask.questions },
+    })
+    const hook = renderHook(
+      ({ cards, cardUis }: { cards: SupervisorCard[]; cardUis: Record<string, CardUiDescriptor> }) =>
+        useCardDockState(mkRun('run-phone-upgrade', cards, cardUis), 'thread', true, { ask }),
+      { initialProps: { cards: [] as SupervisorCard[], cardUis: {} as Record<string, CardUiDescriptor> } },
+    )
+    expect(hook.result.current.activeTab).toBeUndefined()
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
+    expect(hook.result.current.activeTab?.id).toBe(standaloneAskTabId(ask))
+
+    // Run detail refresh adds the covering question card UUID -> same ask stays open.
+    hook.rerender({ cards: [qCard], cardUis: { 'q-uuid-1': questionUi } })
+    expect(hook.result.current.activeTab?.id).toBe('q-uuid-1')
+  })
+
+  it('advances from active To do to another blocking tab when external settlement clears To do’s last blocker', () => {
+    const qCard = mkCard('q-ext-1', { kind: 'question', blocking: true, title: 'Target' })
+    const mBlk = mkCard('m-ext-blk', { blocking: true, title: 'Confirm rollout' })
+    const mOpt = mkCard('m-ext-opt', { blocking: false, title: 'Post release note' })
+    const uis = { 'q-ext-1': questionUi, 'm-ext-blk': checklistUi, 'm-ext-opt': checklistUi }
+    const hook = renderHook(
+      ({ cards }) => useCardDockState(mkRun('run-ext-todo', cards, uis), 'thread', false),
+      { initialProps: { cards: [qCard, mBlk, mOpt] } },
+    )
+    // Open blocking To do tab.
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs.find((t) => t.id === TODO_TAB_ID)!))
+    expect(hook.result.current.activeTab?.id).toBe(TODO_TAB_ID)
+
+    // Another client settles mBlk, leaving mOpt in To do while qCard still blocks -> D3 opens qCard.
+    hook.rerender({ cards: [qCard, mOpt] })
+    expect(hook.result.current.activeTab?.id).toBe('q-ext-1')
   })
 })

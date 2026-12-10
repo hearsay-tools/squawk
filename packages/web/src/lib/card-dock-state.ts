@@ -52,6 +52,8 @@ export interface DockCardTab {
   label: string
   blocking: boolean
   isQuestion: boolean
+  /** Stable ask identity shared with a standalone ask tab covering the same pending ask. */
+  askIdentity?: string | undefined
 }
 
 export interface DockStandaloneAskTab {
@@ -61,6 +63,7 @@ export interface DockStandaloneAskTab {
   label: 'Question'
   blocking: true
   isQuestion: true
+  askIdentity: string
 }
 
 export interface DockTodoTab {
@@ -71,6 +74,7 @@ export interface DockTodoTab {
   count: number
   blocking: boolean
   isQuestion: false
+  askIdentity?: undefined
 }
 
 export type DockTab = DockCardTab | DockStandaloneAskTab | DockTodoTab
@@ -84,6 +88,43 @@ export interface DockModel {
 interface DockMemoryEntry {
   activeTabId: string | null
   knownTabIds: readonly string[]
+  knownItemIds?: readonly string[]
+  activeWasBlocking?: boolean
+  activeAskIdentity?: string | undefined
+}
+
+function itemIdsOfTab(tab: DockTab): string[] {
+  return tab.kind === 'todo' ? tab.cards.map((entry) => entry.card.id) : [tab.id]
+}
+
+function itemIdsOfTabs(tabs: readonly DockTab[]): string[] {
+  const ids: string[] = []
+  for (const tab of tabs) ids.push(...itemIdsOfTab(tab))
+  return ids
+}
+
+function buildMemoryEntry(tabs: readonly DockTab[], activeTabId: string | null): DockMemoryEntry {
+  const active = activeTabId ? tabs.find((tab) => tab.id === activeTabId) : undefined
+  return {
+    activeTabId,
+    knownTabIds: tabs.map((tab) => tab.id),
+    knownItemIds: itemIdsOfTabs(tabs),
+    activeWasBlocking: active?.blocking ?? false,
+    activeAskIdentity: active?.askIdentity,
+  }
+}
+
+function sameMemoryEntry(a: DockMemoryEntry | undefined, b: DockMemoryEntry): boolean {
+  return (
+    a !== undefined
+    && a.activeTabId === b.activeTabId
+    && a.activeWasBlocking === b.activeWasBlocking
+    && a.activeAskIdentity === b.activeAskIdentity
+    && sameIds(a.knownTabIds, b.knownTabIds)
+    && a.knownItemIds !== undefined
+    && b.knownItemIds !== undefined
+    && sameIds(a.knownItemIds, b.knownItemIds)
+  )
 }
 
 const dockMemory = new Map<string, DockMemoryEntry>()
@@ -188,6 +229,10 @@ export function buildDockModel(
       continue
     }
 
+    const askIdentity =
+      view.id === questionView.id && host?.ask && hasCardCoveringHostAsk([card], host.ask)
+        ? standaloneAskTabId(host.ask)
+        : undefined
     const tab: DockCardTab = {
       kind: 'card',
       id: card.id,
@@ -198,6 +243,7 @@ export function buildDockModel(
       label: baseCardTabLabel(card, ui),
       blocking: card.blocking,
       isQuestion: view.id === questionView.id,
+      askIdentity,
     }
     if (card.blocking) blockingTabs.push(tab)
     else if (card.authority === 'operator') operatorTabs.push(tab)
@@ -206,14 +252,16 @@ export function buildDockModel(
 
   const standaloneAsk = host?.ask && !hasCardCoveringHostAsk(run.cards, host.ask) ? host.ask : undefined
   if (standaloneAsk) {
+    const standaloneId = standaloneAskTabId(standaloneAsk)
     blockingCount += 1
     blockingTabs.push({
       kind: 'standalone-ask',
-      id: standaloneAskTabId(standaloneAsk),
+      id: standaloneId,
       ask: standaloneAsk,
       label: 'Question',
       blocking: true,
       isQuestion: true,
+      askIdentity: standaloneId,
     })
   }
 
@@ -243,14 +291,15 @@ export function buildDockModel(
   }
 }
 
-/** Arrival rule: first blocking tab (else first tab) on desktop thread and drawer; strip only on phone thread. */
+/** Arrival rule: first tab in Activity drawer; strip only on phone thread; first blocking tab (else first) on desktop thread. */
 export function arrivalTabId(
   tabs: readonly DockTab[],
   surface: DockSurface,
   compact: boolean,
 ): string | null {
   if (tabs.length === 0) return null
-  if (surface === 'thread' && compact) return null
+  if (surface === 'drawer') return tabs[0]!.id
+  if (compact) return null
   return (tabs.find((tab) => tab.blocking) ?? tabs[0])?.id ?? null
 }
 
@@ -302,10 +351,41 @@ export function remainingTabsWithoutCard(
   return remaining
 }
 
+function allTabItemsUnknown(tab: DockTab, knownItemIds: readonly string[] | undefined): boolean {
+  if (knownItemIds === undefined) return false
+  const known = new Set(knownItemIds)
+  return itemIdsOfTab(tab).every((id) => !known.has(id))
+}
+
+function resolveOpenMemoryTab(
+  tabs: readonly DockTab[],
+  memory: DockMemoryEntry,
+  phoneThread: boolean,
+): string | null {
+  const stillOpen = tabs.find((tab) => tab.id === memory.activeTabId)
+  if (stillOpen) {
+    if (phoneThread && allTabItemsUnknown(stillOpen, memory.knownItemIds)) return null
+    if (memory.activeWasBlocking === true && !stillOpen.blocking) {
+      return nextTabAfterSettle(tabs, stillOpen.id)
+    }
+    return stillOpen.id
+  }
+  if (memory.activeAskIdentity !== undefined) {
+    const upgraded = tabs.find((tab) => tab.askIdentity === memory.activeAskIdentity)
+    if (upgraded) return upgraded.id
+  }
+  if (phoneThread) {
+    const known = new Set(memory.knownTabIds)
+    if (tabs.every((tab) => !known.has(tab.id))) return null
+  }
+  return nextTabAfterSettle(tabs, memory.activeTabId)
+}
+
 /**
  * Resolve which tab should be active for `tabs` given stored page-life `memory`.
  * Preserves recorded open or folded state across remounts, applies D3 when the recorded tab
- * closed externally, and opens a brand-new blocking tab arriving on desktop/drawer.
+ * closed externally or lost its last blocker, carries open standalone asks onto arriving question
+ * cards, and opens a brand-new blocking tab arriving on desktop/drawer.
  */
 export function resolveDockActiveTabId(
   tabs: readonly DockTab[],
@@ -316,20 +396,14 @@ export function resolveDockActiveTabId(
   if (tabs.length === 0) return null
   if (memory === undefined) return arrivalTabId(tabs, surface, compact)
 
+  const phoneThread = surface === 'thread' && compact
   if (memory.activeTabId === null) {
-    if (surface === 'thread' && compact) return null
+    if (phoneThread) return null
     const known = new Set(memory.knownTabIds)
     const freshBlocking = tabs.find((tab) => tab.blocking && !known.has(tab.id))
     return freshBlocking ? freshBlocking.id : null
   }
-
-  const stillOpen = tabs.find((tab) => tab.id === memory.activeTabId)
-  if (stillOpen) return stillOpen.id
-  if (surface === 'thread' && compact) {
-    const known = new Set(memory.knownTabIds)
-    if (tabs.every((tab) => !known.has(tab.id))) return null
-  }
-  return nextTabAfterSettle(tabs, memory.activeTabId)
+  return resolveOpenMemoryTab(tabs, memory, phoneThread)
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -353,9 +427,8 @@ export function openDockQuestion(
   const questionTab = model.tabs.find((tab) => tab.isQuestion)
   if (!questionTab) return
   const key = memoryKeyOf(runId, 'thread')
-  const tabIds = model.tabs.map((tab) => tab.id)
   flushSync(() => {
-    writeDockMemory(key, { activeTabId: questionTab.id, knownTabIds: tabIds })
+    writeDockMemory(key, buildMemoryEntry(model.tabs, questionTab.id))
   })
 }
 
@@ -388,14 +461,16 @@ export function useCardDockState(
   const key = memoryKeyOf(run.id, surface)
   const memory = dockMemory.get(key)
   const resolvedId = resolveDockActiveTabId(model.tabs, memory, surface, compact)
-  const currentTabIds = useMemo(() => model.tabs.map((tab) => tab.id), [model.tabs])
+  const nextMemoryEntry = useMemo(
+    () => buildMemoryEntry(model.tabs, resolvedId),
+    [model.tabs, resolvedId],
+  )
 
   useEffect(() => {
-    if (currentTabIds.length === 0) return
-    const stored = dockMemory.get(key)
-    if (stored && stored.activeTabId === resolvedId && sameIds(stored.knownTabIds, currentTabIds)) return
-    writeDockMemory(key, { activeTabId: resolvedId, knownTabIds: currentTabIds })
-  }, [key, resolvedId, currentTabIds])
+    if (model.tabs.length === 0) return
+    if (sameMemoryEntry(dockMemory.get(key), nextMemoryEntry)) return
+    writeDockMemory(key, nextMemoryEntry)
+  }, [key, model.tabs.length, nextMemoryEntry])
 
   const activeTab = resolvedId ? model.tabs.find((tab) => tab.id === resolvedId) : undefined
   const suppressedBesideQuestion = host?.besideQuestion === true && activeTab?.isQuestion === true
@@ -403,27 +478,28 @@ export function useCardDockState(
 
   const clickTab = useCallback((tab: DockTab) => {
     if (host?.besideQuestion === true && tab.isQuestion) {
-      writeDockMemory(key, { activeTabId: tab.id, knownTabIds: currentTabIds })
+      writeDockMemory(key, buildMemoryEntry(model.tabs, tab.id))
       host.onFocusQuestionView?.()
       return
     }
     const nextId = resolvedId === tab.id ? null : tab.id
-    writeDockMemory(key, { activeTabId: nextId, knownTabIds: currentTabIds })
-  }, [key, resolvedId, currentTabIds, host])
+    writeDockMemory(key, buildMemoryEntry(model.tabs, nextId))
+  }, [key, resolvedId, model.tabs, host])
 
   const latestRef = useRef({ key, tabs: model.tabs, resolvedId })
   latestRef.current = { key, tabs: model.tabs, resolvedId }
 
   const settleCard = useCallback((cardId: string) => {
     const latest = latestRef.current
+    if (latest.key !== key) return
     const remaining = remainingTabsWithoutCard(latest.tabs, cardId)
     if (remaining.length === 0) {
-      clearDockMemoryKey(latest.key)
+      clearDockMemoryKey(key)
       return
     }
     const nextId = nextTabAfterSettle(remaining, latest.resolvedId)
-    writeDockMemory(latest.key, { activeTabId: nextId, knownTabIds: remaining.map((tab) => tab.id) })
-  }, [])
+    writeDockMemory(key, buildMemoryEntry(remaining, nextId))
+  }, [key])
 
   return { model, activeTab, panelTab, clickTab, settleCard }
 }

@@ -700,7 +700,7 @@ describe('SupervisorCardStack start_task layout', () => {
     fetchMock.mockImplementation(async (input, init) => {
       if (init?.method === 'POST' && String(input).includes(`/cards/${m1Id}/submit`)) {
         await pendingSubmit
-        return jsonResponse({ submitted: true, card: { ...m1, phase: CARD_SUBMITTED }, resumed: false })
+        return jsonResponse({ submitted: true, card: { ...m1, phase: CARD_SUBMITTED }, resumed: false, resumeRefusal: 'no_session' })
       }
       return jsonResponse({})
     })
@@ -717,16 +717,15 @@ describe('SupervisorCardStack start_task layout', () => {
     // Switch to To do, start submitting m1, then switch back to the blocking Question tab before POST resolves.
     fireEvent.click(screen.getByRole('tab', { name: /To do/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Done: Check metrics' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
     fireEvent.click(screen.getByRole('tab', { name: /Question/ }))
     expect(screen.getByRole('tab', { name: /Question/ }).getAttribute('aria-selected')).toBe('true')
 
     resolveSubmit()
-    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
-    // D3 reads the current selection at settlement time and keeps the blocking Question tab open.
-    await waitFor(() => {
-      expect(screen.getByRole('tab', { name: /Question/ }).getAttribute('aria-selected')).toBe('true')
-      expect(screen.getByRole('tab', { name: /To do/ }).getAttribute('aria-selected')).toBe('false')
-    })
+    // The resume-refusal notice renders only after `handleSubmit` resumes past `await` and runs `dock.settleCard`.
+    expect(await screen.findByRole('status')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /Question/ }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: /To do/ }).getAttribute('aria-selected')).toBe('false')
   })
 
   it('preserves an operator-edited engine selection across dock tab switches and submits it unchanged', async () => {

@@ -48,7 +48,7 @@ import { useRevealAskOrigin } from './use-reveal-ask-origin'
 import { useSessionViewport } from './session-viewport'
 import { openDockQuestion } from '@/lib/card-dock-state'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { ThreadDecisionZone } from './decision-zone'
+import { ThreadDecisionZone, questionViewControl } from './decision-zone'
 import { useSplitPaneKind } from './preview/preview-split'
 import { useTaskThreads } from './activity-tab'
 import {
@@ -239,10 +239,14 @@ export function ThreadView({
 
   const focusPinnedQuestion = useCallback(() => {
     openDockQuestion(run.id, run, pinnedAsk ? { ask: pinnedAsk } : undefined)
+    if (paneKind === 'question') {
+      questionViewControl()?.focus({ preventScroll: true })
+      return
+    }
     const root = viewportRef.current ?? document.body
     const target = pinnedAnswerControl(root)
     target?.focus({ preventScroll: true })
-  }, [run, pinnedAsk, viewportRef])
+  }, [run, pinnedAsk, paneKind, viewportRef])
 
   const renderAsk = useCallback((ask: ThreadAsk) => {
     if (ask.placement === 'origin') {
