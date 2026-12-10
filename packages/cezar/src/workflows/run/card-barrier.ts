@@ -69,6 +69,15 @@ function appendBarrierOutcome(
 }
 
 /** Attach a blocking card to the run's single open `kind: 'card'` barrier wait (creating one if absent). */
+/** True when the card barrier of `run` can take `cardId`: the open barrier has room for one more
+ *  outcome, or a new barrier wait fits the wait list. `freesWaitSlot`: the caller cancels one of the
+ *  run's open waits before it opens the barrier. */
+export function barrierCanTake(run: RunRecord, waitEngine: WaitEngine, cardId: string | undefined, freesWaitSlot = false): boolean {
+  const existing = openCardBarrierWait(run);
+  if (!existing) return freesWaitSlot || waitEngine.hasRoom(run);
+  return (cardId !== undefined && existing.cardIds.includes(cardId)) || existing.cardIds.length + (existing.outcomes?.length ?? 0) < CARD_BARRIER_OUTCOMES_MAX;
+}
+
 export function attachBlockingCardToBarrier(
   store: RunStore,
   waitEngine: WaitEngine,
@@ -81,7 +90,7 @@ export function attachBlockingCardToBarrier(
   const existing = openCardBarrierWait(run);
   if (existing) {
     if (existing.cardIds.includes(cardId)) return { ok: true, waitId: existing.id };
-    if (existing.cardIds.length + (existing.outcomes?.length ?? 0) >= CARD_BARRIER_OUTCOMES_MAX) {
+    if (!barrierCanTake(run, waitEngine, cardId)) {
       return {
         ok: false,
         code: 'unavailable',
