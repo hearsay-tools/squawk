@@ -10,7 +10,7 @@ import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { atTaskHead } from './launch-read-resolver.ts';
-import { chargesBudget, chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitKeepsSlot, waitResultText } from '../waits.ts';
+import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitKeepsSlot, waitResultText } from '../waits.ts';
 import type { RunExitId, ExitCall, RunPatch } from '../../runs/run-exits.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -77,14 +77,15 @@ export class WakeAdmission {
     }
   }
 
-  /** A human answer to a question card restarts the automatic-wake budget, as a human message does
-   *  (unified waits). When it releases the card barrier at the spent budget, the timer results the
-   *  barrier held are capped first, on the budget before the answer, as a human message caps them. */
-  resetBudgetForHumanAnswer(runId: string, released: boolean): void {
+  /** A human answer to a question card restarts the automatic-wake budget and clears the failed
+   *  delivery count, as a human message does (unified waits). */
+  resetBudgetForHumanAnswer(runId: string): void {
     const run = this.context.store.getRun(runId);
-    if (!run?.automaticWakes) return;
-    if (released && this.automaticWakes(runId) >= this.maxAutoContinues) this.cancelAutomaticAtCap(runId, resolvedWaits(run).filter(chargesBudget));
-    this.context.store.commitOutcome(runId, { kind: 'charged', automaticWakes: 0 }, {}, { bestEffort: true });
+    if (!run?.automaticWakes && run?.waitDeliveryFailures === undefined) return;
+    this.context.store.commitOutcome(runId, [
+      ...(run.automaticWakes ? [{ kind: 'charged' as const, automaticWakes: 0 }] : []),
+      { kind: 'counted', waitDeliveryFailures: undefined },
+    ], {}, { bestEffort: true });
   }
 
   /** A parked run whose last wait was cancelled at the budget without a wake waits on the user: a

@@ -50,7 +50,7 @@ export interface QuestionCardsHost {
   routeWorkerQuestion(runId: string): void;
   retireQuestionNotice(runId: string, askSeq: number): void;
   /** A human answer restarts the automatic-wake budget (`WakeAdmission.resetBudgetForHumanAnswer`). */
-  resetBudgetForHumanAnswer(runId: string, released: boolean): void;
+  resetBudgetForHumanAnswer(runId: string): void;
 }
 
 /**
@@ -143,7 +143,7 @@ export class QuestionCards {
     }) : undefined;
     if (!card || !closed) return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
     this.retireNotice(runId, card);
-    if (actor === 'user') this.host.resetBudgetForHumanAnswer(runId, closed.barrierResolved);
+    if (actor === 'user') this.host.resetBudgetForHumanAnswer(runId);
     return { ok: true, askSeq: questionCardAskSeq(card), barrierResolved: closed.barrierResolved };
   }
 

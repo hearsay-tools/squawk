@@ -338,7 +338,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     get waitEngine() { return modules.waitEngine; },
     routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
     retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
-    resetBudgetForHumanAnswer: (id, released) => modules.wakeAdmission.resetBudgetForHumanAnswer(id, released),
+    resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
   });
   modules.subagentWaits = new SubagentWaits(context, {
     waitEngine: modules.waitEngine,
