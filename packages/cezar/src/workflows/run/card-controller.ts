@@ -33,7 +33,7 @@ import {
   type CardTaskServices,
 } from '../../core/card-kind-registry.ts';
 import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
-import { recordQuestionAnswer } from './question-cards.ts';
+import { isAgentQuestionCard, recordQuestionAnswer } from './question-cards.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../../runs/run-claims-topic.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -87,6 +87,8 @@ export interface CardControllerHost extends AskCardBridgeCallbacks {
   /** A worker's question card notifies its parent with `--ask N` (`worker-questions.ts`). */
   routeWorkerQuestion?: ((runId: string) => void) | undefined;
   retireQuestionNotice?: ((runId: string, askSeq: number) => void) | undefined;
+  /** A human answer restarts the automatic-wake budget (`WakeAdmission.resetBudgetForHumanAnswer`). */
+  resetBudgetForHumanAnswer?: ((runId: string) => void) | undefined;
 }
 
 function runContextOf(run: RunRecord): CardRunContext {
@@ -588,6 +590,9 @@ export class CardController {
     runStatus: RunRecord['status'],
     actor: TaskActor,
   ): SubmitCardResponse {
+    // An operator's answer to a question is a human answer: it restarts the wake budget, as on every
+    // human answer path (spec R3). A parent's submission does not.
+    if (actor.kind === 'operator' && isAgentQuestionCard(submittedCard)) this.host.resetBudgetForHumanAnswer?.(runId);
     if (submittedCard.blocking) {
       const barrier = this.host.waitEngine
         ? settleSubmittedBlockingCard(this.context.store, this.host.waitEngine, runId, submittedCard)

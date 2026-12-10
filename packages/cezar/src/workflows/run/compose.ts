@@ -640,6 +640,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
     routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
     retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
+    resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
     answerPendingQuestion: (taskId, opts) => modules.inputDelivery.answerPendingQuestion(taskId, opts),
     isLiveNativeAsk: (runId, askSeq) => isLiveNativeAsk(context.store, host.active, runId, askSeq),
     settleLinkedAskForBarrier: (runId, askSeq, answerText, actor) =>
