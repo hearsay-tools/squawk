@@ -623,19 +623,58 @@ test('prepr runs repository lint for docs-only changes too', async () => {
   assert.ok(io.calls.some(call => call[0] === 'node' && call[1] === 'packages/cezar/src/lint/run.ts' && call[2] === '--repository-only'));
 });
 
-test('the test budget counts as CI counts and reports the requirement without failing', async t => {
+// fakeIo passes only the arguments; a fixture repo's `run` gets the command too.
+const prView = (pr, code = 0) => async (...call) => {
+  const [cmd, args] = call.length === 1 ? ['gh', call[0]] : call;
+  assert.deepEqual([cmd, ...args.slice(0, 2)], ['gh', 'pr', 'view']);
+  return { code, out: pr === undefined ? '' : JSON.stringify(pr), err: code ? 'no pull requests found for branch "topic"' : '' };
+};
+const openPr = (body, labels = []) => ({ number: 7, state: 'OPEN', body, labels: labels.map(name => ({ name })) });
+
+test('the test budget counts as CI counts and reports the requirement', async t => {
   const small = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'a.test.ts'), LINE.repeat(400)));
-  assert.deepEqual(testBudgetLines('main', small), [{ ok: true, text: '- pass: test budget: +400 net test lines (+400/-0) in 1 file(s). At or under +400: no PR-body section or label needed. New test files: a.test.ts.' }]);
+  const unread = { ...small, run: async () => assert.fail('at or under +400 reads no PR') };
+  assert.deepEqual(await testBudgetLines('main', unread), [{ ok: true, text: '- pass: test budget: +400 net test lines (+400/-0) in 1 file(s). At or under +400: no PR-body section or label needed. New test files: a.test.ts.' }]);
   const large = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(1001)));
-  const [line] = testBudgetLines('main', large);
+  const [line] = await testBudgetLines('main', { ...large, run: prView(undefined, 1) });
   assert.equal(line.ok, true);
-  assert.match(line.text, /^- note: test budget: \+1001 net test lines .*`## Test budget` section.*`test-budget` label/);
+  assert.match(line.text, /^- note: test budget: \+1001 net test lines .*`## Test budget` section.*`test-budget` label.*No open PR.*`node \.github\/scripts\/test-budget\.cjs --base main --head HEAD --body-file <file>`/);
 });
 
-test('prepr prints the test budget line', async () => {
-  const io = fakeIo({ numstat: '500\t0\tsrc/a.test.ts\0', responses: { squeal: ok(live([], doneLint)) } });
-  const r = await prepr({ io, waitMs: 1000 });
-  assert.match(r.report, /- note: test budget: \+500 net test lines/);
+// hearsay-tools/squawk#5227: a review-fix push took open PRs over +400 without the section, and CI failed.
+test('over +400 the test budget fails when the open PR body has no Test budget section', async t => {
+  const repo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(401)));
+  const judge = async pr => (await testBudgetLines('main', { ...repo, run: prView(pr) }))[0];
+  for (const body of ['## Summary\nx', '## Test budget\n<!-- why -->\n## Evidence\ny']) {
+    const line = await judge(openPr(body));
+    assert.equal(line.ok, false, body);
+    assert.match(line.text, /^- FAIL: test budget: \+401 .*PR #7's body has no non-empty `## Test budget` section.*gh pr edit 7 --body-file/);
+  }
+  assert.match((await judge(openPr('## Test budget\nb.spec.ts protects x; no test covers it.'))).text, /^- pass: .*PR #7's body has the section\.$/);
+  for (const pr of [{ ...openPr('x'), state: 'MERGED' }, 'not json']) {
+    const line = await judge(pr);
+    assert.equal(line.ok, true);
+    assert.match(line.text, /^- note: .*No open PR for this branch was read/);
+  }
+});
+
+test('over +1000 a missing test-budget label is a note, because only the owner adds it', async t => {
+  const repo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(1001)));
+  const judge = async labels => (await testBudgetLines('main', { ...repo, run: prView(openPr('## Test budget\nreason', labels)) }))[0];
+  const unlabeled = await judge([]);
+  assert.equal(unlabeled.ok, true);
+  assert.match(unlabeled.text, /^- note: .*PR #7 has the section but no `test-budget` label; only the owner adds it\.$/);
+  assert.match((await judge(['test-budget'])).text, /^- pass: /);
+});
+
+test('prepr prints the test budget line and fails on an open PR without the section', async () => {
+  const run = pr => fakeIo({ numstat: '500\t0\tsrc/a.test.ts\0', responses: { squeal: ok(live([], doneLint)), gh: prView(pr) } });
+  const noPr = await prepr({ io: run(undefined), waitMs: 1000 });
+  assert.equal(noPr.failed, false);
+  assert.match(noPr.report, /- note: test budget: \+500 net test lines/);
+  const missing = await prepr({ io: run(openPr('## Summary\nx')), waitMs: 1000 });
+  assert.equal(missing.failed, true);
+  assert.match(missing.report, /- FAIL: test budget: \+500 net test lines/);
 });
 
 test('prepr fails on a missing test result and names the file', async () => {

@@ -17,7 +17,7 @@ import { nodeTestReaders } from './test-inputs.mjs';
 const require = createRequire(import.meta.url);
 const { isDocsPath } = require('../.github/scripts/change-surface.cjs');
 const { GITHUB_PATCH_LIMITS, localPatches, patchEnv } = require('../.github/scripts/missing-patches.cjs');
-const { SECTION_LIMIT, countTestLines, requirement } = require('../.github/scripts/test-budget.cjs');
+const { SECTION_LIMIT, LABEL_LIMIT, LABEL, countTestLines, requirement, budgetSection } = require('../.github/scripts/test-budget.cjs');
 
 export const SQUEAL_WAIT_MS = 120_000;
 
@@ -390,14 +390,34 @@ export function patchLimitLines(base, io = realIo) {
 }
 
 /**
- * The test line budget on the committed branch, counted as CI counts it. It reports and never fails:
- * the PR body and labels that decide CI's result do not exist yet (docs/sdlc/ci.md § Test line budget).
+ * The test line budget on the committed branch, counted as CI counts it. Over +400 it reads the open
+ * PR for this branch: a body without the `## Test budget` section fails, as CI would. No PR, or no
+ * readable `gh` answer, leaves a note (docs/sdlc/ci.md § Test line budget).
  */
-export function testBudgetLines(base, io = realIo) {
+export async function testBudgetLines(base, io = realIo) {
   const { net, added, removed, files, newFiles } = countTestLines((...a) => io.gitBytes(...a).toString('utf8'), mergeBaseOf(base, io), 'HEAD');
-  const status = net > SECTION_LIMIT ? 'note' : 'pass';
   const created = newFiles.length ? ` New test files: ${newFiles.join(', ')}.` : '';
-  return [{ ok: true, text: `- ${status}: test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s). ${requirement(net)}${created}` }];
+  const counted = `test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s). ${requirement(net)}${created}`;
+  if (net <= SECTION_LIMIT) return [{ ok: true, text: `- pass: ${counted}` }];
+  const pr = await openPullRequest(io);
+  const check = `Check the body before each push: \`gh pr view --json body -q .body > <file>\`, then \`node .github/scripts/test-budget.cjs --base ${base} --head HEAD --body-file <file>\`.`;
+  if (!pr) return [{ ok: true, text: `- note: ${counted} No open PR for this branch was read. ${check}` }];
+  const labels = pr.labels.map(label => label.name);
+  if (!budgetSection(pr.body)) {
+    return [entry(false, `${counted} PR #${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it (\`gh pr edit ${pr.number} --body-file <file>\`). ${check}`)];
+  }
+  if (net > LABEL_LIMIT && !labels.includes(LABEL)) return [{ ok: true, text: `- note: ${counted} PR #${pr.number} has the section but no \`${LABEL}\` label; only the owner adds it.` }];
+  return [entry(true, `${counted} PR #${pr.number}'s body has the section.`)];
+}
+
+/** The open PR for the checked-out branch, or undefined when `gh` has none or cannot answer. */
+async function openPullRequest(io) {
+  const r = await io.run('gh', ['pr', 'view', '--json', 'number,state,body,labels'], { timeout: 30_000 });
+  if (r.code !== 0) return undefined;
+  try {
+    const pr = JSON.parse(r.out);
+    return pr?.state === 'OPEN' && Array.isArray(pr.labels) ? pr : undefined;
+  } catch { return undefined; }
 }
 
 function changedFiles(base, io) {
@@ -423,7 +443,7 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, io 
   const squeal = files.length ? await squealChecks(files, waitMs, io) : NO_SQUEAL;
   const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io);
   if (squeal.daemon && lintUnfinished(squeal.lint)) entries.push(lintFallbackLine(squeal.lint, await io.run('npm', ['run', '--silent', 'lint'])));
-  entries.push(...patchLimitLines(base, io), ...testBudgetLines(base, io));
+  entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io));
   for (const r of await Promise.all(directRuns)) entries.push(entry(r.code === 0, `${r.name}${detail(r)}${loweredNotes(r.out)}`));
   if (docsOnly) entries.push({ ok: true, text: '- skipped: typecheck (docs-only change)' });
   const failed = entries.some(e => !e.ok);
