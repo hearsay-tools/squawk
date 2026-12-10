@@ -1,5 +1,6 @@
 // real-clock: drives real RunManager sessions with selective observationClock for IDLE_TIMEOUT_MS; fixture timestamps are not calendar-dependent.
 import '../features/conversations/boot.testkit.ts';
+import '../features/github/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
 import { externalResource, pr, identity, acquireExternalCiResources } from './ci-wait-fixture.testkit.ts';
@@ -327,5 +328,23 @@ describe('Pending Finish end-to-end lifecycle, blocking cards, non-merge wakes, 
     expect(continueSpy).not.toHaveBeenCalled();
     expect(store.getRun(runId)?.pendingFinish).toBeUndefined();
     expect(store.getRun(runId)?.archived).toBe(true);
+  });
+
+  it('refuses squawk_done once via github:unwatched-pr for an unwatched created GitHub PR, then accepts on retry', async () => {
+    installStandingSupervisor();
+    const { run, release } = await heldParent();
+    store.updateRun(run.id, {
+      pullRequestUrl: pr,
+      pullRequests: [{ number: 12, url: pr, source: 'created' }],
+    });
+    const gen = toolGenerationOf(run.id);
+    expect(manager.acceptDone(run.id, gen, { summary: 'opened PR' })).toMatchObject({
+      ok: false, code: 'pr_unwatched_open',
+    });
+    expect(manager.acceptDone(run.id, gen, { summary: 'opened PR' })).toMatchObject({
+      ok: true, finishes: 'at_turn_end', completes: 'task',
+    });
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.done);
   });
 });

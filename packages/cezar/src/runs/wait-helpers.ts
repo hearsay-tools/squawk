@@ -15,6 +15,18 @@ export function isPrWait(wait: Wait): wait is PrWaitEntry {
   return wait.kind === 'pr';
 }
 
+/** Card IDs referenced by any open or resolved `kind: 'card'` barrier wait so closed-card eviction
+ *  never drops submitted barrier outcomes before delivery. */
+export function cardBarrierReferencedCardIds(waits: readonly Wait[] | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const wait of waits ?? []) {
+    if (wait.kind !== 'card' || (wait.phase !== 'open' && wait.phase !== 'resolved')) continue;
+    for (const id of wait.cardIds) ids.add(id);
+    for (const outcome of wait.outcomes ?? []) ids.add(outcome.cardId);
+  }
+  return ids;
+}
+
 /** A human question: the one wait kind the user answers. */
 export function isHumanWait(wait: Wait): wait is Extract<Wait, { kind: 'human' }> {
   return wait.kind === 'human';

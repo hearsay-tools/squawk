@@ -358,34 +358,52 @@ export class TurnSettler {
 
   private carryOutDone({ runId, state, session, stepId }: BoundaryCarry): TurnEndOutcome {
     const isFinalStep = !(session && state.boundary.nextStep?.session === session);
-    if (isFinalStep && this.tryParkPendingFinish(runId, state, stepId)) {
+    if (isFinalStep && this.tryParkPendingFinish(runId, state, session, stepId)) {
       return this.parkedOutcome(runId);
     }
     this.closeAsDone(runId, state, session);
     return { kind: 'done' };
   }
 
-  /** Park in Pending Finish on merge instead of cancelling the standing PR watch (spec §6). */
-  private tryParkPendingFinish(runId: string, state: ActiveRun, stepId: string | undefined): boolean {
-    const run = this.context.store.getRun(runId);
-    const mergeWatch = run ? findMergeInFlightStandingWatch(run) : undefined;
-    if (!run || !mergeWatch?.watchId) return false;
-    const close = state.boundary.doneClose;
-    const summary = close?.summary ?? run.doneAccepted?.summary;
-    const pendingFinish: NonNullable<RunRecord['pendingFinish']> = {
+  private buildPendingFinishRecord(
+    run: RunRecord,
+    state: ActiveRun,
+    stepId: string | undefined,
+  ): NonNullable<RunRecord['pendingFinish']> | undefined {
+    const mergeWatch = findMergeInFlightStandingWatch(run);
+    if (!mergeWatch?.watchId) return undefined;
+    const summary = state.boundary.doneClose?.summary ?? run.doneAccepted?.summary;
+    return {
       watchId: mergeWatch.watchId,
       prKey: prKeyOfWait(mergeWatch),
       ...(summary !== undefined ? { summary } : {}),
       acceptedAt: run.doneAccepted?.at ?? new Date().toISOString(),
       stepId: stepId ?? state.liveSession.currentStepId ?? run.currentStepId ?? 'task',
     };
+  }
+
+  /** Park in Pending Finish on merge instead of cancelling the standing PR watch (spec §6). */
+  private tryParkPendingFinish(
+    runId: string,
+    state: ActiveRun,
+    session: AgentSession | undefined,
+    stepId: string | undefined,
+  ): boolean {
+    const run = this.context.store.getRun(runId);
+    const pendingFinish = run ? this.buildPendingFinishRecord(run, state, stepId) : undefined;
+    if (!pendingFinish) return false;
+    const via = state.boundary.doneClose?.via ?? 'squawk_done';
     retireDoneAccepted(this.context.store, runId, 'completed', 'pending finish on merge');
     if (!this.host.parkOnWaits(runId, state, { pendingFinish })) return false;
-    if (summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: summary });
+    if (session) {
+      transitionTurnBoundary(state, { kind: 'turn-end', phase: 'record-done', session, done: false, request: undefined, keepClose: false });
+    }
+    if (this.context.store.getRun(runId)?.pendingFinish?.watchId !== pendingFinish.watchId) return true;
+    if (pendingFinish.summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: pendingFinish.summary });
     this.context.store.eventLog.appendEvent(runId, {
       type: 'lifecycle',
       message: `pending finish — waiting for PR ${pendingFinish.prKey} to merge`,
-      via: close?.via ?? 'squawk_done',
+      via,
     });
     return true;
   }

@@ -1,5 +1,6 @@
 import '../features/automations/boot.testkit.ts';
 import '../features/conversations/boot.testkit.ts';
+import '../features/github/boot.testkit.ts';
 import '../features/hosts/cli-command.testkit.ts';
 import '../features/jobs/jobs.testkit.ts';
 import '../features/mcp/cli-command.testkit.ts';

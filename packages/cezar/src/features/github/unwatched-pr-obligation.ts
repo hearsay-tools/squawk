@@ -49,6 +49,7 @@ function settledTerminalPrKeys(run: Pick<RunRecord, 'lastWaits'>): Set<string> {
 export const githubUnwatchedPrObligation: CompletionObligationDefinition = {
   id: 'github:unwatched-pr',
   bypassOnHumanFinish: true,
+  requiresSessionCredential: false,
   evaluate({ run, stepScoped, incomingRefused, refusedOnceCodes }) {
     if (stepScoped) return undefined;
     const alreadyRefused = refusedOnceCodes ? refusedOnceCodes.has('pr_unwatched_open') : incomingRefused;

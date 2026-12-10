@@ -220,7 +220,12 @@ export class RunRecovery {
       if (!this.host.isActive(run.id) && run.hasPendingPermission) {
         // A permission wait interrupted an unfinished native turn. Route it
         // through interrupted-turn recovery, never the settled-worker fallback.
-        if (run.status === 'waiting' && !run.stopping && !this.host.workerExecutionStopped(run.id)) this.context.store.move(run.id, 'resume', { hasPendingPermission: false });
+        if (run.status === 'waiting' && !run.stopping && !this.host.workerExecutionStopped(run.id)) {
+          this.context.store.move(run.id, 'resume', {
+            hasPendingPermission: false,
+            ...(run.pendingFinish !== undefined ? { pendingFinish: undefined } : {}),
+          });
+        }
         else this.context.store.updateRun(run.id, { hasPendingPermission: false });
       }
       this.context.store.clearExpiredInboxClaims(run.id, new Date().toISOString());

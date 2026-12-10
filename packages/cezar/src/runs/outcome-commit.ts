@@ -4,7 +4,7 @@ import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
 import { LAST_WAITS_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 import { waitSchema } from '@open-mercato/cezar-contract/waits';
-import { silentAutoClearPrCardsForPendingFinish } from '../workflows/run/card-helpers.ts';
+import { silentAutoClearPrCardsForPendingFinish } from './pr-card-clear.ts';
 import { assertWaitCapacity } from './wait-capacity.ts';
 import { isHumanWait, isPrWait, isSquawkHumanWait, isUserAnsweredWait, supersededResult, waitInputId } from './wait-helpers.ts';
 import { applyExit, RUN_EXITS, type RunExitId } from './run-exits.ts';

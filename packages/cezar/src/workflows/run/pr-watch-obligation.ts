@@ -53,6 +53,7 @@ export function findMergeInFlightStandingWatch(run: Pick<RunRecord, 'waits'>): P
 export const prWatchActiveCompletionObligation: CompletionObligationDefinition = {
   id: 'core:pr-watch-active',
   bypassOnHumanFinish: true,
+  requiresSessionCredential: false,
   evaluate({ run, stepScoped }) {
     if (stepScoped) return undefined;
     const unmerged = unmergedOpenStandingWatches(run);
