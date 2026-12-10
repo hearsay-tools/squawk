@@ -1,9 +1,12 @@
 // hearsay-tools/squawk#2701: an idle close drops a native question that holds its turn open, and
 // the answer opens the reopened session as its first message. A Continue repeats the task, so a
-// mock that matched only its scenario tokens would ask again; it reads the answer first.
-const ANSWER_LINE = /(?:^|\n)Library: Vitest(?:\n|$)/;
+// mock that matched only its scenario tokens would ask again; it reads the answer first. A
+// `squawk_ask` answer arrives in the card barrier's wake, at the end of the card's outcome line
+// (`… submitted by user: Library: Vitest`, hearsay-tools/squawk#5226).
+const ANSWER_LINE = /(?:^|\n|: )Library: Vitest(?:\n|$)/;
 
-/** Whether `text` carries the answer to the mock's library question as a line of its own. */
+/** Whether `text` carries the answer to the mock's library question as a line of its own or as
+ *  the end of a card outcome line. */
 export function answersLibraryQuestion(text) {
   return typeof text === 'string' && ANSWER_LINE.test(text);
 }
