@@ -628,12 +628,12 @@ test('prepr runs repository lint for docs-only changes too', async () => {
 const prList = (prs = [], code = 0, err = '') => async (...call) => {
   const [cmd, args, options] = call.length === 1 ? ['gh', call[0], { timeout: 30_000 }] : call;
   assert.deepEqual([cmd, ...args.slice(0, 3), ...args.slice(4, 8)], ['gh', 'pr', 'list', '--head', '--state', 'open', '--repo', 'hearsay-tools/squawk']);
-  assert.match(args[3], /^(topic|abc1234)$/);
+  assert.match(args[3], /^(topic|abc1234|renamed)$/);
   assert.equal(options?.timeout, 30_000, 'the PR read is bounded');
   const list = Array.isArray(prs) ? prs : typeof prs === 'string' ? prs : [prs];
   return { code, out: typeof list === 'string' ? list : JSON.stringify(list), err };
 };
-const openPr = (body, labels = [], headRefName = 'topic') => ({ number: 7, headRefName, body, labels: labels.map(name => ({ name })) });
+const openPr = (body, labels = [], headRefName = 'topic', isCrossRepository = false) => ({ number: 7, headRefName, isCrossRepository, body, labels: labels.map(name => ({ name })) });
 
 test('the test budget counts as CI counts and reports the requirement', async t => {
   const small = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'a.test.ts'), LINE.repeat(400)));
@@ -655,12 +655,15 @@ test('over +400 the test budget fails when the open PR body has no Test budget s
     assert.match(line.text, /^- FAIL: test budget: \+401 .*hearsay-tools\/squawk#7's body has no non-empty `## Test budget` section.*gh pr edit 7 --repo hearsay-tools\/squawk --body-file/);
   }
   assert.match((await judge(openPr('## Test budget\nb.spec.ts protects x; no test covers it.'))).text, /^- pass: .*hearsay-tools\/squawk#7's body has the section\.$/);
-  // No open PR, or only another branch's PR, is no open PR for this branch.
-  for (const pr of [[], openPr('x', [], 'other')]) {
+  // No open PR, only another branch's PR, or only a fork's PR with this branch name is no open PR for this branch.
+  for (const pr of [[], openPr('x', [], 'other'), openPr('## Test budget\nreason', [], 'topic', true)]) {
     const line = await judge(pr);
     assert.equal(line.ok, true);
     assert.match(line.text, /^- note: .*This branch has no open PR: write the section/);
   }
+  // A fork's PR listed first does not stand in for this repository's PR.
+  const fork = { ...openPr('## Summary\nx', [], 'topic', true), number: 9 };
+  assert.match((await judge([fork, openPr('## Test budget\nreason')])).text, /^- pass: .*hearsay-tools\/squawk#7's body has the section\.$/);
   const failed = async (run, cause) => {
     const line = (await testBudgetLines('main', { ...repo, run }))[0];
     assert.equal(line.ok, true);
@@ -668,12 +671,25 @@ test('over +400 the test budget fails when the open PR body has no Test budget s
   };
   await failed(prList('not json'), /The open PR's body was not checked: `gh pr list --head topic --state open` printed no JSON\./);
   await failed(prList('{}'), /not checked: `gh pr list --head topic --state open` printed no list\./);
-  await failed(prList('[{"headRefName":"topic"}]'), /not checked: `gh pr list --head topic --state open` printed no labels\./);
+  await failed(prList('[{"headRefName":"topic","isCrossRepository":false}]'), /not checked: `gh pr list --head topic --state open` printed no labels\./);
   await failed(prList([], 1, 'HTTP 502: Bad Gateway'), /not checked: `gh pr list --head topic --state open` exited 1: HTTP 502: Bad Gateway\./);
   await failed(async () => ({ code: 1, signal: 'SIGTERM', killed: true, out: '', err: '' }), /not checked: `gh pr list --head topic --state open` was stopped at the 30 s bound\./);
   await failed(async () => ({ code: 1, signal: 'SIGKILL', killed: false, out: '', err: '' }), /not checked: `gh pr list --head topic --state open` exited SIGKILL: no output\./);
   repo.git('switch', '--detach');
   await failed(async () => assert.fail('a detached HEAD reads no PR'), /not checked: HEAD is detached, so no branch names the PR\./);
+});
+
+test('the PR read uses the branch name git push targets, as under push.default=upstream', async t => {
+  const repo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(401)));
+  const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'prepr-remote-'));
+  t.after(() => fs.rmSync(remote, { recursive: true, force: true }));
+  repo.git('init', '--bare', '-q', remote);
+  for (const a of [['remote', 'add', 'origin', remote], ['push', '-q', 'origin', 'topic:renamed'], ['branch', '-u', 'origin/renamed'], ['config', 'push.default', 'upstream']]) repo.git(...a);
+  const run = async (cmd, args, options) => {
+    assert.equal(args[3], 'renamed');
+    return prList(openPr('## Test budget\nreason', [], 'renamed'))(cmd, args, options);
+  };
+  assert.match((await testBudgetLines('main', { ...repo, run }))[0].text, /^- pass: .*hearsay-tools\/squawk#7's body has the section\.$/);
 });
 
 test('over +1000 a missing test-budget label is a note, because only the owner adds it', async t => {
@@ -744,7 +760,7 @@ test('prepr fails on complexity growth with the gate\'s own report', async () =>
 });
 
 test('complexityRun allows growth only when the open PR carries the baseline-growth label', async () => {
-  const labels = (...names) => ok(JSON.stringify([{ number: 7, headRefName: 'abc1234', labels: names.map(name => ({ name })) }]));
+  const labels = (...names) => ok(JSON.stringify([{ number: 7, headRefName: 'abc1234', isCrossRepository: false, labels: names.map(name => ({ name })) }]));
   const gate = async gh => {
     const io = fakeIo({ responses: { gh } });
     const r = await complexityRun('origin/main', io);
@@ -753,7 +769,7 @@ test('complexityRun allows growth only when the open PR carries the baseline-gro
   assert.deepEqual(await gate(labels('baseline-growth')), ['complexity (growth approved by the baseline-growth label)', true]);
   assert.deepEqual(await gate(labels('bug')), ['complexity', false]);
   assert.deepEqual(await gate(ok('[]')), ['complexity', false]);
-  assert.deepEqual(await gate(ok(JSON.stringify([{ number: 8, headRefName: 'other', labels: [{ name: 'baseline-growth' }] }]))), ['complexity', false]);
+  assert.deepEqual(await gate(ok(JSON.stringify([{ number: 8, headRefName: 'abc1234', isCrossRepository: true, labels: [{ name: 'baseline-growth' }] }]))), ['complexity', false]);
   assert.deepEqual(await gate({ code: 1, out: '', err: 'HTTP 502' }), ['complexity', false]);
   assert.deepEqual(await gate({ code: 127, out: '', err: 'gh: not found' }), ['complexity', false]);
 });
