@@ -69,8 +69,8 @@ exit and every structural criterion has an executable check in Phase 1. Design a
 5. **Wait.** Keep one long peer wait per active coordinator, on the `taskId`
    the card returned: `task_wait` on it with a 7200-second timeout, or
    `hsq message wait --peer <coordinator id> --timeout-seconds 7200`, rather
-   than renewing 30-minute waits. Give each coordinator request its deadline
-   with `--timeout-seconds` (up to 7200); the recipient sees it in the message
+   than renewing 30-minute waits. Send each coordinator request with
+   `--timeout-seconds 7200`; the recipient sees the deadline in the message
    header, so the text needs no deadline line. Answer
    coordinator questions as [Who asks the owner](#who-asks-the-owner) says. Prepare the
    next phase while this one runs, then repeat its verification against main.
@@ -111,9 +111,9 @@ Previous handoff/state: <paths, if present>.
 Planner task: <id>. Report with hsq message progress when the phase is
 accepted: merged PRs, main SHA, exit evidence, metrics, scope changes,
 exclusions, blockers and friction. Route scope and product questions as
-explicit requests to the planner, never to the owner. Give each request its
-deadline with --timeout-seconds (up to 7200; the default is 600); the recipient
-sees it in the message header. Acceptance of a message is not a decision reply. Ask owner-only gate approvals
+explicit requests to the planner, never to the owner. Send each request with
+--timeout-seconds 7200 (the default is 600); the recipient sees the deadline in
+the message header. Acceptance of a message is not a decision reply. Ask owner-only gate approvals
 (land-pr owner paths, acceptance-criterion exceptions) yourself with
 squawk_ask; the planner cannot relay them. At admission, run
 node .ai/skills/auto-merge/check.mjs --paths <expected files> for each slice

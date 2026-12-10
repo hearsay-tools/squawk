@@ -11,7 +11,6 @@ const SENDER = randomUUID();
 const RECIPIENT = randomUUID();
 const DEADLINE = '2026-12-10T14:00:00.000Z';
 const AT = '2026-12-10T12:00:00.000Z';
-// oxlint-disable-next-line cez/test-enum-literal -- conversation message kinds and input source, not WaitKind
 const REQUEST = 'request' as const, PROGRESS = 'progress' as const, AGENT = 'agent' as const;
 
 function input(kind: typeof REQUEST | typeof PROGRESS, extra: Partial<AgentInput> = {}): AgentInput {
