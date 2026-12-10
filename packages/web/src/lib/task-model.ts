@@ -15,6 +15,7 @@ import { deriveAttention, needsYou, type Attention } from '@/lib/attention'
 import { compactTokens } from '@/lib/format'
 import type { GlobalTask } from '@/lib/global-tasks'
 import { hostProjectHref, hostTaskHref } from '@/lib/host-context'
+import { runningWatchingPrNumber } from '@/lib/pr-watch-display'
 import { scopeTo } from '@/lib/project-router'
 import { canBeUnread, isUnread } from '@/lib/read-state'
 import { runStatusPresentation, type StatusPresentation } from '@/lib/status-semantics'
@@ -98,6 +99,10 @@ export interface TaskRowModel {
   snapshotUsage?: ProcessUsage | undefined
   /** True when the run can be archived or restored from a row action. */
   canArchive: boolean
+  /** True when the agent called `squawk_done` while a standing PR watch keeps the run open until merge. */
+  pendingFinish: boolean
+  /** PR number when a `running` task still has an active Standing PR Watch armed. */
+  watchingPrNumber?: number | undefined
 }
 
 const ARCHIVABLE_STATUSES: ReadonlySet<string> = new Set(['done', 'failed', 'cancelled'])
@@ -238,6 +243,8 @@ export function projectRunToTaskModel({
     hasUsageData: usage.hasData,
     snapshotUsage: run.usage,
     canArchive: run.archived || ARCHIVABLE_STATUSES.has(run.status),
+    pendingFinish: Boolean(run.pendingFinish),
+    watchingPrNumber: runningWatchingPrNumber(run),
   }
 }
 

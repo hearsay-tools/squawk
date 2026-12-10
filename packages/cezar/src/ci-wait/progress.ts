@@ -1,11 +1,53 @@
-import type { ActivityCheckBucket, ActivityPrProgress } from '@open-mercato/cezar-contract';
+import type { ActivityCheckBucket, ActivityPrProgress, PrWatchChecksSummary, PrWatchSummary } from '@open-mercato/cezar-contract';
 import { ACTIVITY_CHECK_NAME_MAX, ACTIVITY_CHECKS_MAX } from '@open-mercato/cezar-contract/activity';
 import { clampText } from '../core/clamp-text.ts';
 import type { ForgeCheck } from '../core/forge-pr-wait.ts';
 import { stripTerminal } from './text.ts';
 
 const BUCKETS: readonly ActivityCheckBucket[] = ['pass', 'fail', 'pending', 'skipping', 'cancel'];
+const EMPTY_COUNTS: ActivityPrProgress['counts'] = { pass: 0, fail: 0, pending: 0, skipping: 0, cancel: 0 };
 const byName = (a: ForgeCheck, b: ForgeCheck) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
+/** Map a persisted `PrWatchChecksSummary` into `ActivityPrProgress` bucket counts. */
+export function watchCountsFromSummary(summary: PrWatchChecksSummary): ActivityPrProgress['counts'] {
+  return {
+    pass: summary.passed,
+    fail: summary.failed,
+    pending: summary.pending,
+    skipping: summary.skipped,
+    cancel: summary.cancelled,
+  };
+}
+
+/** Extract bounded Standing PR Watch snapshot fields from a `PrWatchSummary`. */
+export function watchSnapshotFields(summary: PrWatchSummary): Pick<
+  ActivityPrProgress,
+  'reviewDecision' | 'unresolvedThreads' | 'outdatedThreads' | 'answeredThreads' | 'isInMergeQueue' | 'autoMergeEnabled' | 'mergeStateStatus'
+> {
+  return {
+    reviewDecision: summary.reviewDecision,
+    unresolvedThreads: summary.unresolvedThreads,
+    outdatedThreads: summary.outdatedThreads,
+    answeredThreads: summary.answeredThreads,
+    isInMergeQueue: summary.isInMergeQueue,
+    autoMergeEnabled: summary.autoMergeEnabled,
+    ...(summary.mergeStateStatus !== undefined ? { mergeStateStatus: summary.mergeStateStatus } : {}),
+  };
+}
+
+function preservedWatchFields(progress: ActivityPrProgress | undefined): Partial<ActivityPrProgress> {
+  if (!progress) return {};
+  return {
+    ...(progress.reviewDecision !== undefined ? { reviewDecision: progress.reviewDecision } : {}),
+    ...(progress.unresolvedThreads !== undefined ? { unresolvedThreads: progress.unresolvedThreads } : {}),
+    ...(progress.outdatedThreads !== undefined ? { outdatedThreads: progress.outdatedThreads } : {}),
+    ...(progress.answeredThreads !== undefined ? { answeredThreads: progress.answeredThreads } : {}),
+    ...(progress.isInMergeQueue !== undefined ? { isInMergeQueue: progress.isInMergeQueue } : {}),
+    ...(progress.autoMergeEnabled !== undefined ? { autoMergeEnabled: progress.autoMergeEnabled } : {}),
+    ...(progress.mergeStateStatus !== undefined ? { mergeStateStatus: progress.mergeStateStatus } : {}),
+    ...(progress.pendingFinish !== undefined ? { pendingFinish: progress.pendingFinish } : {}),
+  };
+}
 
 /**
  * The bucket count of one checks read (spec 2026-11-05-live-activity-view, Data): `counts` covers
@@ -21,11 +63,10 @@ export function checkProgress(rows: readonly ForgeCheck[]): ActivityPrProgress {
 }
 
 /**
- * The check progress of the open PR waits a workspace watches, in memory and keyed by wait id
- * (spec 2026-11-05-live-activity-view, CI check progress; D6: never written to a run, empty after
- * a restart). The shared CI resource (`acquireCiResources`) holds one next to its supervisor: the
- * supervisor publishes every checks read and removes the entry when the watch ends; the activity
- * read model reads it.
+ * The live progress of open PR waits a workspace watches, in memory: keyed by `wait.id` for
+ * one-shot PR waits and by stable `watchId` for Standing PR Watch chains so live progress persists
+ * across chain links without resetting on every wake (spec 2026-12-09-standing-pr-watch §8).
+ * Never written to a run; after a restart, Activity falls back to `lastObservationSummary`.
  */
 export class CiProgressRegistry {
   private readonly entries = new Map<string, { progress: ActivityPrProgress }>();
@@ -38,27 +79,48 @@ export class CiProgressRegistry {
     return () => { this.listeners.delete(listener); };
   }
 
-  /** A checks read of an open wait. */
-  publish(waitId: string, rows: readonly ForgeCheck[]): void {
-    const entry = this.entries.get(waitId);
-    const progress = checkProgress(rows);
+  private setProgress(key: string, progress: ActivityPrProgress): void {
+    const entry = this.entries.get(key);
     if (entry && JSON.stringify(entry.progress) === JSON.stringify(progress)) return;
     if (entry) entry.progress = progress;
-    else this.entries.set(waitId, { progress });
+    else this.entries.set(key, { progress });
     this.changed();
   }
 
-  /** The wait resolved or was cancelled. */
-  remove(waitId: string): void {
-    if (this.entries.delete(waitId)) this.changed();
+  /** A checks read of an open wait (keyed by `wait.id` for one-shot waits, `watchId` for standing watches). */
+  publish(key: string, rows: readonly ForgeCheck[]): void {
+    const existing = this.entries.get(key)?.progress;
+    this.setProgress(key, { ...preservedWatchFields(existing), ...checkProgress(rows) });
+  }
+
+  /** A standing-watch observation summary keyed by stable `watchId` (zero extra GitHub API calls). */
+  publishSummary(watchId: string, summary: PrWatchSummary, opts: { clearChecks?: boolean; pendingFinish?: boolean } = {}): void {
+    const existing = opts.clearChecks ? undefined : this.entries.get(watchId)?.progress;
+    const checks = existing?.checks ?? [];
+    const counts = existing && existing.checks.length > 0
+      ? existing.counts
+      : (summary.checks ? watchCountsFromSummary(summary.checks) : existing?.counts ?? { ...EMPTY_COUNTS });
+    const progress: ActivityPrProgress = {
+      checks,
+      counts,
+      ...(existing?.truncated ? { truncated: true as const } : {}),
+      ...watchSnapshotFields(summary),
+      ...(opts.pendingFinish ? { pendingFinish: true as const } : existing?.pendingFinish ? { pendingFinish: true as const } : {}),
+    };
+    this.setProgress(watchId, progress);
+  }
+
+  /** The wait resolved, ended, or was cancelled. */
+  remove(key: string): void {
+    if (this.entries.delete(key)) this.changed();
   }
 
   private changed(): void {
     for (const listener of [...this.listeners]) listener();
   }
 
-  /** The progress of a wait this process watches. */
-  read(waitId: string): ActivityPrProgress | undefined {
-    return this.entries.get(waitId)?.progress;
+  /** The progress of a wait or standing watch chain this process watches. */
+  read(key: string): ActivityPrProgress | undefined {
+    return this.entries.get(key)?.progress;
   }
 }

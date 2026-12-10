@@ -177,3 +177,12 @@ export function hasResolvedWait(run: { waitWakePending?: true | undefined } & Pi
 export function resolveWaitingOn(run: { waitingOn?: WaitingOn | undefined } & WaitingOnInput): WaitingOn | undefined {
   return run.waitingOn ?? computeWaitingOn(run);
 }
+
+/** PR number of an open Standing PR Watch while the run is actively `running`, independent of `computeWaitingOn` precedence. */
+export function runningStandingPrWatchNumber(run: { status?: string | undefined } & Pick<WaitingOnInput, 'waits'>): number | undefined {
+  if (run.status !== 'running' || !Array.isArray(run.waits)) return undefined;
+  const watch = run.waits.find(
+    (wait): wait is PrWaitEntry => wait?.kind === 'pr' && wait.phase === 'open' && typeof wait.watchId === 'string' && wait.watchId.length > 0,
+  );
+  return watch?.prNumber;
+}

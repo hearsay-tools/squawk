@@ -422,6 +422,7 @@ function resetHeadState(ctx: WatchCtx, remoteHead: string, baseRefName: string, 
   state.lastSummary = summary;
   state.lastPersistedKey = idleProgressKey(state, summary);
   state.lastPersistedAtMs = tickNow;
+  ctx.options.progress.publishSummary(ctx.watchId, summary, { clearChecks: true });
   ctx.options.onPersistProgress?.({
     headSha: remoteHead, seenCursor: state.cursor, blockerFingerprint: null, blockerFirstSeenAt: null,
     lastObservedAt: observedAt, lastObservationSummary: summary,
@@ -638,7 +639,7 @@ async function runChecksStep(
     identity: { ...identity, headSha: ctx.state.headSha }, checksMode: ctx.checksMode, wakeOn: ctx.wakeOn,
     inMergeQueue: lifecycle.mergeRequest.isInMergeQueue, cursor: ctx.state.cursor, port: ctx.options.port,
     queued: ctx.state.queued, required: ctx.state.required, progress: ctx.options.progress,
-    waitId: ctx.options.wait.id, discoveryDeadlineMs: ctx.state.discoveryDeadlineMs, nowMs: tickNow, signal: ctx.signal,
+    progressKey: ctx.watchId, discoveryDeadlineMs: ctx.state.discoveryDeadlineMs, nowMs: tickNow, signal: ctx.signal,
   });
   if (checksEval && ctx.state.cursor && (checksEval.clearSettled || checksEval.clearFailed || checksEval.clearCancelled || checksEval.clearStuck || checksEval.clearStuckFp || checksEval.nextStuckKeys !== undefined || checksEval.clearWorkflowFailure)) {
     ctx.state.cursor = applyCheckClears(ctx.state.cursor, checksEval);
@@ -707,6 +708,7 @@ async function runSingleTick(ctx: WatchCtx): Promise<{ outcome?: StandingWatchOu
   const checksEval = await runChecksStep(ctx, identity, lifecycle, readCompletedAtMs, headStep.headMismatch);
   const summary = makeSummary(checksEval?.summary);
   state.lastSummary = summary;
+  ctx.options.progress.publishSummary(ctx.watchId, summary);
 
   if (checksEval?.fired) {
     syncBlockerStateOnCheckWake(state, lifecycle);

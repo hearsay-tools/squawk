@@ -1,6 +1,7 @@
 import type { ActivityCheckBucket, ActivityPrProgress, ActivityRun, ActivityWait, ActivityWorker } from '@open-mercato/cezar-api-client/contract/activity'
 
 import { attentionOfRung, type AttentionTone } from '@/lib/attention'
+import { formatPrWatchSnapshotFacts } from '@/lib/pr-watch-display'
 
 import { clockOf, counter, since, span } from './activity-format'
 
@@ -11,7 +12,7 @@ import { clockOf, counter, since, span } from './activity-format'
 
 /** Which glyph leads the box. The view maps each to a lucide icon. */
 export type NowIcon =
-  | 'tool' | 'user' | 'workers' | 'reply' | 'peer' | 'subagents' | 'ci' | 'merge' | 'command'
+  | 'tool' | 'user' | 'workers' | 'reply' | 'peer' | 'subagents' | 'ci' | 'merge' | 'feedback' | 'command'
   | 'timer' | 'pause' | 'queued' | 'review' | 'failed' | 'done' | 'cancelled'
 
 export interface NowBox {
@@ -32,6 +33,10 @@ export interface NowBox {
   overflow?: CheckOverflow
   /** The segments in words, for screen readers: "6 passed, 1 failed, 2 pending". */
   checkSummary?: string
+  /** True when the agent called `squawk_done` while a standing PR watch waits for merge. */
+  pendingFinish?: true
+  /** Concise live snapshot facts from a Standing PR Watch (review decision, threads, queue). */
+  watchFacts?: string[]
   /** The button under the box: Answer opens the question, Open the task. */
   action?: 'answer' | 'open'
 }
@@ -145,11 +150,72 @@ export function checkSummary(wait: Extract<ActivityWait, { kind: 'pr' }>): strin
   return parts.length > 0 ? parts.join(', ') : undefined
 }
 
+function sortedChecks(wait: Extract<ActivityWait, { kind: 'pr' }>): ActivityPrProgress['checks'] | undefined {
+  return wait.detail.checks ? [...wait.detail.checks].sort((a, b) => a.name.localeCompare(b.name)) : undefined
+}
+
+function checkFields(wait: Extract<ActivityWait, { kind: 'pr' }>): Pick<NowBox, 'checks' | 'overflow' | 'checkSummary'> {
+  return {
+    ...defined('checks', sortedChecks(wait)),
+    ...defined('overflow', checkOverflow(wait)),
+    ...defined('checkSummary', checkSummary(wait)),
+  }
+}
+
+function isStandingPrWait(wait: Extract<ActivityWait, { kind: 'pr' }>): boolean {
+  return Boolean(wait.detail.watchId || (wait.detail.wakeOn && wait.detail.wakeOn.length > 0) || wait.detail.pendingFinish)
+}
+
 function pullRequest(run: ActivityRun, wait: Extract<ActivityWait, { kind: 'pr' }>): NowBox {
   const base = { tone: toneOf(run), since: wait.since, ...defined('detail', deadlineDetail(wait.deadline)) }
-  if (wait.detail.target !== 'checks') return { ...base, verb: 'Waiting for merge', icon: 'merge', main: `PR ${wait.detail.number}` }
-  const checks = wait.detail.checks ? [...wait.detail.checks].sort((a, b) => a.name.localeCompare(b.name)) : undefined
-  return { ...base, verb: 'Waiting for CI', icon: 'ci', main: checksLine(wait), ...defined('checks', checks), ...defined('overflow', checkOverflow(wait)), ...defined('checkSummary', checkSummary(wait)) }
+  if (!isStandingPrWait(wait)) {
+    if (wait.detail.target !== 'checks') return { ...base, verb: 'Waiting for merge', icon: 'merge', main: `PR ${wait.detail.number}` }
+    return { ...base, verb: 'Waiting for CI', icon: 'ci', main: checksLine(wait), ...checkFields(wait) }
+  }
+  const checks = checkFields(wait)
+  if (wait.detail.pendingFinish) {
+    const facts = formatPrWatchSnapshotFacts(wait.detail, { includeChecks: true })
+    return {
+      ...base,
+      verb: 'Waiting for merge',
+      icon: 'merge',
+      main: `PR #${wait.detail.number}`,
+      pendingFinish: true,
+      ...(facts.length > 0 ? { watchFacts: facts } : {}),
+      ...checks,
+    }
+  }
+  if (run.rung === 'waiting-for-feedback') {
+    const facts = formatPrWatchSnapshotFacts(wait.detail, { includeChecks: true })
+    return {
+      ...base,
+      verb: 'Waiting for feedback',
+      icon: 'feedback',
+      main: `PR #${wait.detail.number}`,
+      ...(facts.length > 0 ? { watchFacts: facts } : {}),
+      ...checks,
+    }
+  }
+  if (wait.detail.target !== 'checks') {
+    const facts = formatPrWatchSnapshotFacts(wait.detail, { includeChecks: true })
+    return {
+      ...base,
+      verb: 'Waiting for merge',
+      icon: 'merge',
+      main: `PR #${wait.detail.number}`,
+      ...(facts.length > 0 ? { watchFacts: facts } : {}),
+      ...checks,
+    }
+  }
+  const facts = formatPrWatchSnapshotFacts(wait.detail, { includeChecks: false })
+  return {
+    ...base,
+    verb: 'Waiting for CI',
+    icon: 'ci',
+    main: checksLine(wait),
+    ...(facts.length > 0 ? { watchFacts: facts } : {}),
+    ...checks,
+  }
 }
 
 function defined<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {

@@ -95,6 +95,7 @@ export const NOW_ICON: Record<NowIcon, LucideIcon> = {
   subagents: BotIcon,
   ci: GitPullRequestIcon,
   merge: GitMergeIcon,
+  feedback: MessageSquareIcon,
   command: TerminalIcon,
   timer: ClockIcon,
   pause: PauseIcon,

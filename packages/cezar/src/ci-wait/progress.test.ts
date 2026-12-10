@@ -76,4 +76,46 @@ describe('the progress registry change signal', () => {
     registry.publish('wait', [pending]);
     expect(changes).toBe(3);
   });
+
+  it('tracks standing-watch snapshot fields by watchId and preserves checks across updates', () => {
+    const registry = new CiProgressRegistry();
+    const watchId = randomUUID();
+    const summary = {
+      state: 'OPEN' as const,
+      isDraft: false,
+      headSha: 'a'.repeat(40),
+      baseRefName: 'main',
+      mergeStateStatus: 'BLOCKED',
+      reviewDecision: 'CHANGES_REQUESTED' as const,
+      unresolvedThreads: 2,
+      outdatedThreads: 1,
+      answeredThreads: 1,
+      isInMergeQueue: false,
+      autoMergeEnabled: true,
+      checks: { total: 2, passed: 1, failed: 0, pending: 1, skipped: 0, cancelled: 0 },
+      observedAt: new Date(0).toISOString(),
+    };
+    registry.publish(watchId, [row('build', 'pass'), row('e2e', 'pending')]);
+    registry.publishSummary(watchId, summary);
+    const read = activityPrProgressSchema.parse(registry.read(watchId));
+    expect(read).toMatchObject({
+      checks: [{ name: 'build', bucket: 'pass' }, { name: 'e2e', bucket: 'pending' }],
+      counts: { pass: 1, fail: 0, pending: 1, skipping: 0, cancel: 0 },
+      reviewDecision: 'CHANGES_REQUESTED',
+      unresolvedThreads: 2,
+      outdatedThreads: 1,
+      answeredThreads: 1,
+      isInMergeQueue: false,
+      autoMergeEnabled: true,
+      mergeStateStatus: 'BLOCKED',
+    });
+    // Subsequent check publish preserves snapshot fields; clearChecks clears old head check rows.
+    registry.publish(watchId, [row('build', 'pass'), row('e2e', 'pass')]);
+    expect(registry.read(watchId)?.unresolvedThreads).toBe(2);
+    expect(registry.read(watchId)?.counts.pass).toBe(2);
+    registry.publishSummary(watchId, { ...summary, isInMergeQueue: true, unresolvedThreads: 0, checks: undefined }, { clearChecks: true });
+    expect(registry.read(watchId)?.checks).toEqual([]);
+    expect(registry.read(watchId)?.isInMergeQueue).toBe(true);
+    expect(registry.read(watchId)?.unresolvedThreads).toBe(0);
+  });
 });

@@ -33,7 +33,7 @@ const RUNG_OF: Record<string, AttentionRung> = {
   'needs review': 'needs-review', 'needs permission': 'needs-permission', 'waiting on 2 workers': 'waiting-on-workers',
   'waiting on worker replies': 'waiting-on-workers', 'waiting on parent reply': 'waiting-on-workers', queued: 'queued',
   'usage limit': 'usage-limit', monitoring: 'monitoring', 'waiting for a command': 'waiting-for-command',
-  'waiting for CI': 'waiting-for-ci', 'waiting for merge': 'waiting-for-merge', 'waiting for capacity': 'waiting-for-capacity',
+  'waiting for CI': 'waiting-for-ci', 'waiting for merge': 'waiting-for-merge', 'waiting for feedback': 'waiting-for-feedback', 'waiting for capacity': 'waiting-for-capacity',
 }
 
 /** Only `rung` and `label` are read by the state word; the rest of an attention is the dot's business. */
@@ -65,6 +65,7 @@ describe('metaStateWord (#617: the states the dot alone cannot say)', () => {
     ['waiting on parent reply', 'Waiting for parent reply'],
     ['waiting for CI', 'Waiting for CI'],
     ['waiting for merge', 'Waiting for merge'],
+    ['waiting for feedback', 'Waiting for feedback'],
     ['waiting for capacity', 'Waiting for capacity'],
   ])(
     'says the canonical attention label for %s',
@@ -137,6 +138,24 @@ describe('metaStateWord (#617: the states the dot alone cannot say)', () => {
     const failed = run({ status: RUN_STATUS.failed })
     expect(metaStateWord(deriveAttention(failed), null, failed, NOW)).toBe('Failed')
   })
+
+  it('shows Will finish on merge for a Pending Finish waiting-for-merge run', () => {
+    const pending = run({
+      status: RUN_STATUS.waiting,
+      pendingFinish: true,
+      waitingOn: {
+        kind: WAIT_KIND.pr,
+        waitId: '00000000-0000-4000-8000-0000000000e1',
+        prUrl: 'https://github.com/hearsay-tools/squawk/pull/42',
+        repository: 'hearsay-tools/squawk',
+        prNumber: 42,
+        until: 'merge',
+        wakeOn: ['check_failed'],
+        deadline: ahead(3_600_000),
+      },
+    })
+    expect(metaStateWord(deriveAttention(pending), null, pending, NOW)).toBe('Will finish on merge')
+  })
 })
 
 describe('runRowMeta (#617, #729: what the meta line is made of)', () => {
@@ -172,6 +191,24 @@ describe('runRowMeta (#617, #729: what the meta line is made of)', () => {
     it('is the state word of the attention', () => {
       const failed = run({ status: RUN_STATUS.failed })
       expect(meta({ run: failed }).stateWord).toBe(metaStateWord(deriveAttention(failed), null, failed, NOW))
+    })
+
+    it('shows Watching PR #N while running with an active standing PR watch, even in the Working group', () => {
+      const runningWithWatch = run({
+        status: RUN_STATUS.running,
+        waitingOn: {
+          kind: WAIT_KIND.pr,
+          waitId: '00000000-0000-4000-8000-0000000000e2',
+          prUrl: 'https://github.com/hearsay-tools/squawk/pull/77',
+          repository: 'hearsay-tools/squawk',
+          prNumber: 77,
+          until: 'merge',
+          wakeOn: ['feedback', 'check_failed'],
+          deadline: ahead(3_600_000),
+        },
+      })
+      expect(meta({ run: runningWithWatch, inWorkingGroup: true }).stateWord).toBe('Watching PR #77')
+      expect(meta({ run: runningWithWatch, inWorkingGroup: false }).stateWord).toBe('Watching PR #77')
     })
   })
 

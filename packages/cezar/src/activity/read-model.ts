@@ -3,6 +3,7 @@ import { ACTIVITY_ERROR_MAX, ACTIVITY_RATE_SECONDS } from '@open-mercato/cezar-c
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { hasOpenCard, openCardsOf } from '@open-mercato/cezar-contract/cards';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
+import { runningStandingPrWatchNumber } from '@open-mercato/cezar-contract/waiting-on';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { ConversationLedger, RunFamilyReads, RunQueries } from '../runs/ports.ts';
@@ -167,6 +168,7 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
   const wait = activityWait(run, ledger, context.ci);
   const error = firstLine(run.error, ACTIVITY_ERROR_MAX);
   const openCards = openCardsOf(run);
+  const watchingPrNumber = runningStandingPrWatchNumber(run);
   return {
     runId: run.id,
     title: run.titleSummary ?? run.title,
@@ -184,5 +186,6 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
     ...(error === undefined ? {} : { error }),
     ...(openCards.length > 0 ? { openCards } : {}),
     ...(run.pendingFinish ? { pendingFinish: true as const } : {}),
+    ...(watchingPrNumber === undefined ? {} : { watchingPrNumber }),
   };
 }
