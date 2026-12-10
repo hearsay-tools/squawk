@@ -40,7 +40,7 @@ test('no ambient product setting reaches the booted package', () => {
 
 // A fake npm on a fake clock: `npm view` shows the version from `visibleAt` on, `npm cache add`
 // fetches the tarball from `servedAt` on, and `npm install` fails until `installableAt`.
-function fakeRegistry({ visibleAt = 0, servedAt = visibleAt, installableAt = servedAt, version = '1.2.1' } = {}) {
+function fakeRegistry({ visibleAt = 0, servedAt = visibleAt, installableAt = servedAt, version = '1.2.1', dependencies } = {}) {
   const calls = [];
   let now = 0;
   const notFound = () => Object.assign(new Error('Command failed: npm'), { stderr: `npm error code E404\nnpm error 404 No match found for version ${version}\n` });
@@ -51,6 +51,7 @@ function fakeRegistry({ visibleAt = 0, servedAt = visibleAt, installableAt = ser
         now: () => now, sleep: async ms => { now += ms; }, log: line => this.logs.push(line),
         exec: (args, { timeout } = {}) => {
           calls.push({ at: now, command: args[0], args, timeout });
+          if (args[0] === 'view' && args[2] === 'dependencies') return dependencies ? JSON.stringify(dependencies) : '';
           if (args[0] === 'view') { if (now < visibleAt) throw notFound(); return `${version}\n`; }
           if (args[0] === 'cache') { if (now < servedAt) throw Object.assign(new Error('Command failed: npm cache add'), { stderr: 'npm error code E404\nnpm error 404 Not Found - GET https://registry.example/fake/-/fake-1.2.1.tgz\n', status: 1, signal: null }); return ''; }
           if (now < installableAt) throw Object.assign(new Error('Command failed: npm install'), { stderr: '', status: 1, signal: null });
@@ -83,7 +84,7 @@ test('npm view must print the exact version before the install starts', async t 
   const registry = fakeRegistry();
   const options = registry.options();
   let views = 0;
-  const exec = (args, more) => (args[0] === 'view' && ++views < 3 ? '' : options.exec(args, more));
+  const exec = (args, more) => (args[0] === 'view' && args[2] === 'version' && ++views < 3 ? '' : options.exec(args, more));
   await registryInstall(prefix, 'fake@1.2.1', { ...options, exec });
   assert.equal(views, 3);
   assert.equal(registry.now, 30_000);
@@ -106,7 +107,7 @@ test('an install that keeps failing once the version is visible stops at the sho
   await assert.rejects(registryInstall(prefix, 'fake@1.2.1', registry.options()),
     new RegExp(`fake@1\\.2\\.1 did not install after ${INSTALL_WAIT_MS / 1000} s`));
   assert.equal(registry.now, INSTALL_WAIT_MS);
-  assert.equal(registry.calls.filter(call => call.command === 'view').length, 1);
+  assert.equal(registry.calls.filter(call => call.command === 'view' && call.args[2] === 'version').length, 1);
 });
 
 test('a tarball the registry never serves fails at the tarball bound, naming the 404, without an install', async t => {
@@ -116,6 +117,16 @@ test('a tarball the registry never serves fails at the tarball bound, naming the
   const error = await registryInstall(prefix, 'fake@1.2.1', registry.options()).then(() => assert.fail('the install must fail'), caught => caught);
   assert.equal(failureLine(error), `release-smoke: Error: the registry does not serve the fake@1.2.1 tarball after ${TARBALL_WAIT_MS / 1000} s (21 attempts): 404 Not Found - GET https://registry.example/fake/-/fake-1.2.1.tgz`);
   assert.equal(registry.calls.filter(call => call.command === 'install').length, 0);
+});
+
+test('the tarball probe also fetches the dependencies a version pins to its own version', async t => {
+  const prefix = mkdtempSync(join(tmpdir(), 'release-smoke-test-'));
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  const registry = fakeRegistry({ dependencies: { '@scope/runtime': '1.2.1', 'other': '^2.0.0', 'older': '1.2.0' } });
+  await registryInstall(prefix, 'fake@1.2.1', registry.options());
+  const probe = registry.calls.find(call => call.command === 'cache');
+  assert.deepEqual(probe.args.slice(0, 4), ['cache', 'add', 'fake@1.2.1', '@scope/runtime@1.2.1']);
+  assert.ok(!probe.args.some(arg => /^(other|older)@/.test(arg)));
 });
 
 // Nightly 48351569049 on Windows (hearsay-tools/squawk#5203): the registry listed the version
@@ -131,7 +142,7 @@ test('a tarball served late still gets an install with a full limit on a slow ru
     stderr: 'npm error code E404\nnpm error 404 Not Found - GET https://registry.example/fake/-/fake-1.2.1.tgz - Not found\n' });
   const exec = async (args, { timeout }) => {
     calls.push({ at: now, command: args[0], timeout });
-    if (args[0] === 'view') return '1.2.1\n';
+    if (args[0] === 'view') return args[2] === 'dependencies' ? '' : '1.2.1\n';
     if (args[0] === 'cache') { now += 1_000; if (now < servedAt) throw tarball404('cache add'); return ''; }
     if (now < servedAt) { now += 45_000; throw tarball404('install'); }
     if (timeout < 60_000) { now += timeout; throw Object.assign(new Error('Command failed: npm install'), { status: null, signal: 'SIGKILL', timedOut: timeout }); }

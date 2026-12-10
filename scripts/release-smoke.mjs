@@ -185,9 +185,16 @@ async function relayed(exec, args, timeout, log) {
   }
 }
 
-// Wait until the registry lists the exact version and serves its tarball, then install it.
-// `npm cache add` fetches the abbreviated document and the tarball as `npm install` does,
-// without resolving the dependency tree first.
+// The dependencies a version pins to its own version, such as an alias's runtime packages:
+// the same publish adds them, so the registry serves them as late as the version itself.
+async function pinnedDependencies(spec, version, exec) {
+  const shown = `${await exec(['view', spec, 'dependencies', '--json', '--prefer-online'], { quiet: true, timeout: VIEW_ATTEMPT_MS }) ?? ''}`.trim();
+  return Object.entries(shown ? JSON.parse(shown) : {}).filter(([, range]) => range === version).map(([name]) => `${name}@${version}`);
+}
+
+// Wait until the registry lists the exact version and serves its tarball and those of its
+// pinned dependencies, then install it. `npm cache add` fetches the abbreviated document and
+// the tarball as `npm install` does, without resolving the dependency tree first.
 export async function registryInstall(prefix, spec, { exec = runNpm, now = Date.now, sleep = delay, log = console.log } = {}) {
   const clock = { now, sleep, log };
   mkdirSync(prefix, { recursive: true });
@@ -197,8 +204,9 @@ export async function registryInstall(prefix, spec, { exec = runNpm, now = Date.
     if (shown !== version) throw new Error(`npm view printed "${shown}"`);
   }, { waitMs: PUBLISH_WAIT_MS, attemptMs: VIEW_ATTEMPT_MS }, clock);
   log(`release-smoke: the registry lists ${spec}.`);
+  const specs = [spec, ...await pinnedDependencies(spec, version, exec)];
   await untilDeadline(`the registry does not serve the ${spec} tarball`,
-    timeout => relayed(exec, ['cache', 'add', spec, '--prefer-online', '--loglevel=error'], timeout, log),
+    timeout => relayed(exec, ['cache', 'add', ...specs, '--prefer-online', '--loglevel=error'], timeout, log),
     { waitMs: TARBALL_WAIT_MS, attemptMs: FETCH_ATTEMPT_MS }, clock);
   log(`release-smoke: the registry serves the ${spec} tarball.`);
   await untilDeadline(`${spec} did not install`,
