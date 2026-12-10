@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { eventCheckpoint, manager, restart, root, store, until } from './worker-wait-claude.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
-import { closedAs, noHumanCard, askedPair, answered, said, expectSettledParentRefusal, queueAcceptedAnswer, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { closedAs, noHumanCard, askedPair, answered, routedAskPair, said, expectSettledParentRefusal, queueAcceptedAnswer, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -37,8 +37,10 @@ describe('supervised task question recovery (hearsay-tools/squawk#4779)', { time
     expect(store.getRun(f.w.id)?.status).not.toBe('cancelled');
   });
 
+  // An answer to a question card submits it and never queues (hearsay-tools/squawk#5226); a
+  // pre-E5 routed fold ask, which recovery keeps on its legacy path, still takes a queued answer.
   it('answers the worker after a crash between accepting the supervisor answer and delivering it', async () => {
-    const f = await askedPair();
+    const f = await routedAskPair();
     f.close();
     queueAcceptedAnswer(f, 'mock:agent-echo Use the parser');
     await restart(false, undefined, eventCheckpoint());
@@ -46,8 +48,9 @@ describe('supervised task question recovery (hearsay-tools/squawk#4779)', { time
     await until(() => said(f.w.id, 'Use the parser'));
   });
 
+  // The queued answer exists only for a fold ask (hearsay-tools/squawk#5226): a pre-E5 routed one.
   it('closes a supervised question on recovery when an accepted supervisor answer waited and the supervisor was cancelled', async () => {
-    const f = await askedPair();
+    const f = await routedAskPair();
     f.close();
     queueAcceptedAnswer(f, 'mock:agent-echo Use the parser');
     const events = eventCheckpoint();

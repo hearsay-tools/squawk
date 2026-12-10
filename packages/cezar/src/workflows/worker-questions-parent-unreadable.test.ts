@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { eventCheckpoint, manager, restart, root, store, until } from './worker-wait-claude.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { eventsOf, squawkAnswered, noHumanCard, askedPair, said, queueAcceptedAnswer, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, squawkAnswered, noHumanCard, askedPair, routedAskPair, said, queueAcceptedAnswer, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -34,9 +34,10 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
   });
 
 // A reply the parent sent before its record became unreadable is retired before Squawk answers, so
-  // the worker takes one answer: neither bundled with Squawk's nor replayed after it.
-  it('retires an accepted supervisor answer before answering for a parent whose record cannot be read', async () => {
-    const f = await askedPair();
+  // the worker takes one answer: neither bundled with Squawk's nor replayed after it. An answer to a
+  // question card never queues (hearsay-tools/squawk#5226); a pre-E5 routed fold ask still takes one.
+  it('retires an accepted supervisor answer to a routed fold ask before answering for a parent whose record cannot be read', async () => {
+    const f = await routedAskPair();
     f.close();
     const id = f.answerInputId;
     queueAcceptedAnswer(f, 'mock:agent-echo Use the parser');
@@ -51,14 +52,14 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     noHumanCard(f.w.id);
   });
 
-// A legacy reply a live inbox claim holds cannot be retired; Squawk does not answer beside it.
+// A legacy reply a live inbox claim holds cannot be retired; Squawk does not answer beside it. A
+  // legacy reply answers a pre-E5 routed fold ask (hearsay-tools/squawk#5226).
   it('does not answer for an unreadable parent while a claimed legacy reply stays queued', async () => {
-    const f = await askedPair();
+    const f = await routedAskPair();
     try {
-      const legacyQuestionId = uuidFrom(`worker-question:${f.w.id}:${f.askSeq}`);
+      const legacyQuestionId = f.questionId;
       const replyId = randomUUID();
       const now = new Date().toISOString();
-      store.eventLog.appendEvent(f.w.id, { type: 'worker-question-routed', askSeq: f.askSeq, messageId: legacyQuestionId, parentRunId: f.p.id });
       store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), {
         id: replyId, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id, text: 'mock:hold', createdAt: now,
         conversation: { senderRunId: f.p.id, recipientRunId: f.w.id, kind: 'reply', requestId: legacyQuestionId },
@@ -72,24 +73,26 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     } finally { vi.restoreAllMocks(); f.close(); }
   });
 
-it('allows direct operator input on a supervised question even when the parent record cannot be read (P2 Option 1)', async () => {
+it('allows a direct operator answer to a supervised question card even when the parent record cannot be read (P2 Option 1)', async () => {
     const f = await askedPair();
     try {
       const getRun = store.getRun.bind(store);
       vi.spyOn(store, 'getRun').mockImplementation(id => id === f.p.id ? undefined : getRun(id));
       vi.spyOn(store, 'isUnreadable').mockImplementation(id => id === f.p.id);
-      expect(manager.sendMessage(f.w.id, [{ type: 'text', text: 'mock:agent-echo human answer' }])).toBe(true);
+      // hearsay-tools/squawk#5226: the operator answers the question card by its askSeq.
+      expect(manager.answerPendingQuestion(f.w.id, { askSeq: f.askSeq, text: 'mock:agent-echo human answer', source: 'user' })).toMatchObject({ ok: true, askSeq: f.askSeq });
       await until(() => eventsOf(f.w.id, 'human-input-delivered').length === 1);
-      expect(eventsOf(f.w.id, 'human-input-delivered')[0]!.source).toBeUndefined();
+      expect(eventsOf(f.w.id, 'human-input-delivered')[0]).toMatchObject({ askSeq: f.askSeq, source: 'human' });
     } finally { vi.restoreAllMocks(); f.close(); }
   });
 
 // Squawk's answer queued for a routed question still answers it once the parent's ledger reads
-  // again (here it always reads): the parent-reply lookup must not hide it.
+  // again (here it always reads): the parent-reply lookup must not hide it. Squawk's answer to a
+  // question card submits it (hearsay-tools/squawk#5226); a pre-E5 routed fold ask still queues one.
   it("delivers Squawk's queued answer to a routed question whose parent reads", async () => {
-    const f = await askedPair();
+    const f = await routedAskPair();
     try {
-      const askSeq = eventsOf(f.w.id, 'ask.requested')[0]!.seq;
+      const askSeq = f.askSeq;
       // The lifecycle answer was committed before the parent became readable again.
       store.commitOutcome(f.w.id, { kind: 'charged', automaticWakes: 1 }, { enqueue: [{
         id: uuidFrom(`undelivered-question:${f.w.id}:${askSeq}`), source: 'lifecycle', purpose: 'undelivered-question',
