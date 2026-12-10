@@ -346,7 +346,7 @@ async function growthApproved(io) {
   return Boolean(pr?.labels.some(l => l.name === 'baseline-growth'));
 }
 
-// One `gh pr view` read per io, shared by the complexity ratchet and the test budget.
+// One `gh pr list` read per io, shared by the complexity ratchet and the test budget.
 const prReads = new WeakMap();
 
 /**
@@ -365,16 +365,17 @@ const PR_READ_MS = 30_000;
 async function readOpenPullRequest(io) {
   const branch = io.git('rev-parse', '--abbrev-ref', 'HEAD').trim();
   if (!branch || branch === 'HEAD') return { failed: 'HEAD is detached, so no branch names the PR' };
-  const r = await io.run('gh', ['pr', 'view', branch, '--repo', PR_REPO, '--json', 'number,state,headRefName,body,labels'], { timeout: PR_READ_MS });
-  if (/no pull requests found/i.test(r.err)) return { none: true };
-  if (r.signal) return { failed: `\`gh pr view ${branch}\` was stopped by ${r.signal} at the ${PR_READ_MS / 1000} s bound` };
-  if (r.code !== 0) return { failed: `\`gh pr view ${branch}\` exited ${r.code}: ${tail(r.err || r.out, 1) || 'no output'}` };
-  let pr;
-  try { pr = JSON.parse(r.out); } catch { return { failed: `\`gh pr view ${branch}\` printed no JSON` }; }
-  // `gh pr view` falls back to a closed PR of the branch, and reads a numeric branch name as a PR
-  // number: only an open PR whose head is this branch counts.
-  if (pr?.state !== 'OPEN' || pr.headRefName !== branch) return { none: true };
-  return Array.isArray(pr.labels) ? { pr } : { failed: `\`gh pr view ${branch}\` printed no labels` };
+  // `--head` matches the branch name only: `gh pr view <branch>` reads a numeric name as a PR number.
+  const command = `gh pr list --head ${branch} --state open`;
+  const r = await io.run('gh', ['pr', 'list', '--head', branch, '--state', 'open', '--repo', PR_REPO, '--json', 'number,headRefName,body,labels'], { timeout: PR_READ_MS });
+  if (r.killed) return { failed: `\`${command}\` was stopped at the ${PR_READ_MS / 1000} s bound` };
+  if (r.code !== 0) return { failed: `\`${command}\` exited ${r.signal ?? r.code}: ${tail(r.err || r.out, 1) || 'no output'}` };
+  let prs;
+  try { prs = JSON.parse(r.out); } catch { return { failed: `\`${command}\` printed no JSON` }; }
+  if (!Array.isArray(prs)) return { failed: `\`${command}\` printed no list` };
+  const pr = prs.find(p => p?.headRefName === branch);
+  if (!pr) return { none: true };
+  return Array.isArray(pr.labels) ? { pr } : { failed: `\`${command}\` printed no labels` };
 }
 
 /** CI's complexity ratchet on the committed head, with --allow-growth when the owner approved growth. */
