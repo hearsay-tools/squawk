@@ -4,6 +4,7 @@ import { ciWaitRequestSchema } from './ci-wait.ts';
 import { workerIdsSchema } from './delegation.ts';
 import { workerWaitModeSchema } from './worker-outcome.ts';
 import { NOTE_MAX, PID_MIN, PEER_WAIT_DEFAULT_SECONDS, PEER_WAIT_MAX_SECONDS, PROCESS_EXIT_FILE_MAX, PROCESS_TIMEOUT_DEFAULT_SECONDS, PROCESS_TIMEOUT_MAX_SECONDS, TIMER_MAX_SECONDS, TIMER_MIN_SECONDS, WAIT_LIMIT, WAIT_MESSAGE_MAX } from './wait-limits.ts';
+import { supervisorCardSummarySchema } from './cards.ts';
 import { askErrorCodeSchema, doneDeliveredInputSchema, doneErrorCodeSchema, doneOwedInputSchema, openWaitSchema, waitErrorCodeSchema, waitPhaseSchema } from './waits.ts';
 
 /**
@@ -126,13 +127,16 @@ export const squawkAskRequestSchema = askRequestSchema.extend({ context: askCont
 export type SquawkAskRequest = z.infer<typeof squawkAskRequestSchema>;
 
 
+/** `wait_id` is the run's blocking card barrier wait; `card_id` is the `question` card the call
+ *  opened, or the open one an exact repeat returns (hearsay-tools/squawk#5226). */
 export const squawkAskAnswerSchema = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), wait_id: z.uuid(), open_waits: z.array(openWaitSchema).max(WAIT_LIMIT) }).strict(),
+  z.object({ ok: z.literal(true), wait_id: z.uuid(), card_id: z.uuid(), open_waits: z.array(openWaitSchema).max(WAIT_LIMIT) }).strict(),
   z.object({
     ok: z.literal(false),
     code: askErrorCodeSchema,
     message,
     open_waits: z.array(openWaitSchema).max(WAIT_LIMIT).optional(),
+    open_cards: z.array(supervisorCardSummarySchema).optional(),
   }).strict(),
 ]);
 export type SquawkAskAnswer = z.infer<typeof squawkAskAnswerSchema>;

@@ -65,7 +65,7 @@ export type HumanInputDeliveredEvent = z.infer<typeof humanInputDeliveredEventSc
 export const humanAskClosedEventSchema = runEventSchema.extend({
   type: z.literal('human-ask-closed'),
   askSeq: z.number().int().nonnegative(),
-  reason: z.enum(['finish', 'superseded', 'parent-stopped', 'worker-stopped', 'undeliverable']),
+  reason: z.enum(['finish', 'superseded', 'parent-stopped', 'worker-stopped', 'undeliverable', 'converted']),
 });
 export type HumanAskClosedEvent = z.infer<typeof humanAskClosedEventSchema>;
 

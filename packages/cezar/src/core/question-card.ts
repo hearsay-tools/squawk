@@ -33,6 +33,8 @@ export const questionCardInputSchema = z.object({
   questions: askRequestSchema.shape.questions,
   askSeq: z.number().int().positive().optional(),
   askRequestId: z.string().min(1).max(128).optional(),
+  /** A runner-native ask (`AskUserQuestion`, `requestUserInput`): its live tool call takes the answer. */
+  native: z.literal(true).optional(),
 }).strict();
 export type QuestionCardInput = z.infer<typeof questionCardInputSchema>;
 
@@ -54,9 +56,9 @@ export function questionCardAskSeq(card: Pick<SupervisorCard, 'kind' | 'payload'
   return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : undefined;
 }
 
-/** True when `card` is a `question` card linked to a structured `ask.requested` sequence. */
-export function isAskLinkedQuestionCard(card: Pick<SupervisorCard, 'kind' | 'payload'>): boolean {
-  return questionCardAskSeq(card) !== undefined;
+/** A runner-native ask's card: its answer goes to the live tool call (hearsay-tools/squawk#5233). */
+export function isNativeQuestionCard(card: Pick<SupervisorCard, 'kind' | 'payload'>): boolean {
+  return card.kind === 'question' && card.payload?.native === true;
 }
 
 /** Collision-free positional form field identifier for one question in a `question` card. */
@@ -217,6 +219,7 @@ export const questionCardKind: CardKindDefinition<QuestionCardInput, QuestionCar
   allowedNotify: ['while-open', 'always'],
   defaultBlocking: true,
   defaultNotify: 'while-open',
+  closeOnFinish: true,
   inputSchema: questionCardInputSchema,
   submitSchema: questionCardSubmitSchema,
   describeUi(input: QuestionCardInput, ctx: CardUiContext): CardUiDescriptor {

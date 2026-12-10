@@ -40,6 +40,8 @@ interface RunFinishHost {
   retireEmptyWake(id: string): void;
   retireQuestionNotice?(id: string, askSeq?: number): void;
   closeAsk(id: string, close: AskCloseEvent): void;
+  /** Operator Finish closes the open cards of a `closeOnFinish` kind (`question`, spec R7). */
+  closeCardsOnFinish(id: string): void;
 }
 
 export class RunFinish {
@@ -326,9 +328,10 @@ export class RunFinish {
 
   /** Finish ends the task, so an unanswered question is closed rather than left answerable on a
    * finished run (hearsay-tools/cezarion#1260). A root with workers never gets here with one pending:
-   * its Finish is refused until the question is answered. Stop keeps the question, which a human may still
-   * answer to reopen the run (open-mercato/cezar#505). */
+   * its Finish is refused until the question is answered. A question card closes unanswered too
+   * (`closeOnFinish`, hearsay-tools/squawk#5226). */
   private closeQuestionOnFinish(runId: string): void {
+    this.host.closeCardsOnFinish(runId);
     const askSeq = this.completionGateHost.pendingHumanAskSeq(runId);
     if (askSeq !== undefined) {
       this.host.retireQuestionNotice?.(runId, askSeq);

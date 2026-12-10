@@ -5,9 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { workerOperationSchema } from '@open-mercato/cezar-contract/delegation';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { uuidFrom } from '../core/uuid-from.ts';
-import { questionAnswerInputId, questionNoticeId } from './run/worker-questions.ts';
+import { questionNoticeId } from './run/worker-questions.ts';
+import { questionCardOfAsk } from './run/question-cards.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { delegatingParent, eventCheckpoint, manager, restart, semaphore, store, toolGenerationOf, until, work, worker } from './worker-wait-claude.testkit.ts';
+import { delegatingParent, eventCheckpoint, manager, restart, store, toolGenerationOf, until, work, worker } from './worker-wait-claude.testkit.ts';
 import { answered, askedPair, conversationOf, eventsOf, queueLegacyReply, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
@@ -19,8 +20,9 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
     const f = await askedPair();
     try {
       const firstAskSeq = f.askSeq;
-      // Operator answers question N directly, causing the mock worker to raise question N+1.
-      expect(manager.sendMessage(f.w.id, [{ type: 'text', text: 'mock:cezar-ask' }])).toBe(true);
+      // Operator answers question N's card directly, causing the mock worker to raise question N+1
+      // as a new card (hearsay-tools/squawk#5226).
+      expect(manager.answerPendingQuestion(f.w.id, { askSeq: firstAskSeq, source: 'user', text: 'mock:cezar-ask' })).toMatchObject({ ok: true, askSeq: firstAskSeq });
       await until(() => eventsOf(f.w.id, 'ask.requested').length >= 2 && eventsOf(f.w.id, 'supervisor-question-notified').length >= 2);
       const secondAskSeq = eventsOf(f.w.id, 'ask.requested')[1]!.seq;
       expect(secondAskSeq).toBeGreaterThan(firstAskSeq);
@@ -31,7 +33,8 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
         f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: firstAskSeq, text: 'stale answer' }),
       ).rejects.toSatisfy(error => error instanceof DelegationPolicyError && error.code === 'stale_question');
       expect(answered(f.w.id)).toEqual([]);
-      expect(store.transcriptFacts.transcriptFacts(f.w.id).pendingAsk?.seq).toBe(secondAskSeq);
+      // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+      expect(questionCardOfAsk(store.getRun(f.w.id), secondAskSeq)?.phase).toBe('open');
 
       // Answering question N+1 with its own askSeq succeeds.
       const res = await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: secondAskSeq, text: 'mock:agent-echo Answer N+1' });
@@ -89,10 +92,12 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
     try {
       await until(() => store.getRun(f.p.id)?.status === 'waiting');
       store.commitRootFinishIntent(f.p.id);
-      // Unlike steer, supervisor answer is accepted while Finish is pending and durably queues the answer.
+      // Unlike steer, supervisor answer is accepted while Finish is pending and durably records the
+      // answer on the question card and its barrier (hearsay-tools/squawk#5226).
       const res = await f.reply('mock:agent-echo Answer during finish');
       expect(res).toMatchObject({ workerId: f.w.id, askSeq: f.askSeq });
-      expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === questionAnswerInputId(f.w.id, f.askSeq))).toBe(true);
+      expect(questionCardOfAsk(store.getRun(f.w.id), f.askSeq)).toMatchObject({ resolvedBy: 'parent', outcomeSummary: 'mock:agent-echo Answer during finish' });
+      expect(answered(f.w.id)).toEqual([expect.objectContaining({ askSeq: f.askSeq, answer: 'mock:agent-echo Answer during finish' })]);
     } finally { f.close(); }
   });
 
@@ -179,16 +184,22 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
   });
 
   it('recovers and delivers a pre-upgrade queued message reply matched on contract fields including via native-ask', async () => {
-    const f = await askedPair();
-    f.close();
-    const askSeq = f.askSeq;
-    // A pre-E5 routed ask with a `via: 'native-ask'` open human wait and a queued `message reply`
-    // in worker.agentInputs (without touching the conversation ledger).
-    queueLegacyReply(f.w.id, f.p.id, askSeq, 'mock:agent-echo Pre-upgrade queued reply', true);
+    const { p, close } = await delegatingParent({ task: 'mock:hold', permissions: ['spawn', 'wait', 'steer'] });
+    await until(() => store.getRun(p.id)?.status === 'waiting');
+    const w = await worker(p.id, 'mock:hold');
+    manager.enqueueOwnedRun(w.id);
+    await until(() => store.getRun(w.id)?.status === 'waiting');
+    close();
+    // A pre-E5 routed ask, saved before asks became cards: its transcript ask, a `via: 'native-ask'`
+    // open human wait and a queued `message reply` in worker.agentInputs (without touching the
+    // conversation ledger). Recovery keeps it on its routed path; it converts into no card.
+    const askSeq = store.eventLog.appendEvent(w.id, { type: 'ask.requested', requestId: randomUUID(), questions: [{ header: 'Choice', question: 'Pick one?' }] }).seq;
+    queueLegacyReply(w.id, p.id, askSeq, 'mock:agent-echo Pre-upgrade queued reply', true);
     await restart(false, undefined, eventCheckpoint());
-    await until(() => answered(f.w.id).length === 1);
-    await until(() => said(f.w.id, 'Pre-upgrade queued reply'));
-    expect(store.transcriptFacts.transcriptFacts(f.w.id).pendingAsk?.seq).not.toBe(askSeq);
+    await until(() => answered(w.id).length === 1);
+    await until(() => said(w.id, 'Pre-upgrade queued reply'));
+    expect(store.transcriptFacts.transcriptFacts(w.id).pendingAsk?.seq).not.toBe(askSeq);
+    expect(store.getRun(w.id)?.cards ?? []).toEqual([]);
   });
 
   it('binds a supplied answerInputId to its original askSeq and refuses replaying it on a later question', async () => {
@@ -196,20 +207,14 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
     try {
       const firstAskSeq = f.askSeq;
       const answerId = randomUUID();
-      // Hold capacity briefly to verify an idempotent retry with the same answerId on ask N stays valid.
-      const cap = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
-      try {
-        const first = await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: firstAskSeq, id: answerId, text: 'mock:cezar-ask' });
-        const retry = await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: firstAskSeq, id: answerId, text: 'mock:cezar-ask' });
-        expect(first).toMatchObject({ workerId: f.w.id, askSeq: firstAskSeq });
-        expect(retry).toMatchObject({ workerId: f.w.id, askSeq: firstAskSeq });
-        const answerEntries = (store.getRun(f.w.id)?.agentInputs ?? []).filter(input => input.id === questionAnswerInputId(f.w.id, firstAskSeq));
-        expect(answerEntries).toHaveLength(1);
-      } finally {
-        cap.mockRestore();
-      }
-      // Deliver ask N's answer so ask N+1 opens.
-      manager.deliverConversationInput(f.w.id);
+      // An idempotent retry with the same answerId on ask N stays valid after its card closed, and
+      // answers the card once (hearsay-tools/squawk#5226).
+      const first = await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: firstAskSeq, id: answerId, text: 'mock:cezar-ask' });
+      const retry = await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: firstAskSeq, id: answerId, text: 'mock:cezar-ask' });
+      expect(first).toMatchObject({ workerId: f.w.id, askSeq: firstAskSeq });
+      expect(retry).toMatchObject({ workerId: f.w.id, askSeq: firstAskSeq });
+      expect(answered(f.w.id).filter(event => event.askSeq === firstAskSeq)).toHaveLength(1);
+      // Ask N's answer wakes the worker, which opens ask N+1.
       await until(() => eventsOf(f.w.id, 'ask.requested').length >= 2 && eventsOf(f.w.id, 'supervisor-question-notified').length >= 2);
       const secondAskSeq = eventsOf(f.w.id, 'ask.requested')[1]!.seq;
       expect(secondAskSeq).toBeGreaterThan(firstAskSeq);
@@ -219,7 +224,8 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
       await expect(
         f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: secondAskSeq, id: answerId, text: 'mock:agent-echo Replayed ID' }),
       ).rejects.toSatisfy(error => error instanceof DelegationPolicyError && error.code === 'stale_question');
-      expect(store.transcriptFacts.transcriptFacts(f.w.id).pendingAsk?.seq).toBe(secondAskSeq);
+      // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+      expect(questionCardOfAsk(store.getRun(f.w.id), secondAskSeq)?.phase).toBe('open');
       expect(said(f.w.id, 'Replayed ID')).toBe(false);
     } finally { f.close(); }
   });

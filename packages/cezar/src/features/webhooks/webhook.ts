@@ -4,7 +4,7 @@ import type { Home } from '../../home/home.ts';
 import { randomUUID } from 'node:crypto';
 import type { ApiRun, RunStatus, WebhookTrigger } from '@open-mercato/cezar-contract';
 import { DEFAULT_WEBHOOK_TRIGGERS } from '@open-mercato/cezar-contract/attention';
-import { pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
+import { openQuestionCardAsk, pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
 import { asksQuestion } from '@open-mercato/cezar-contract/waiting-on';
 import { projectStatus } from '../../task-cli/projections.ts';
 import { registryEntry } from '../../workspace/registry-entry.ts';
@@ -279,7 +279,7 @@ export class TaskWebhook {
     const seq = (this.seqs.get(seqKey) ?? 0) + 1;
     this.seqs.set(seqKey, seq);
     const url = threadUrl(this.options.origin(), projectId, run.id);
-    const question = asksQuestion(run) ? await pendingQuestion(this.store.claims.sourceDataDir(run.id), run.id) : undefined;
+    const question = openQuestionCardAsk(run) ?? (asksQuestion(run) ? await pendingQuestion(this.store.claims.sourceDataDir(run.id), run.id) : undefined);
     return {
       event: pending.event,
       deliveryId: randomUUID(),

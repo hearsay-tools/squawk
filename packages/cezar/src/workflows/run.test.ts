@@ -657,7 +657,8 @@ describe('RunManager waiting recovery', () => {
     surviving.forEach(session => session.end());
   }, 30_000);
 
-  it('opens a human wait at recovery for an unanswered ask the record has no wait for', async () => {
+  // hearsay-tools/squawk#5226 (spec §7): a saved ask converts into a question card at recovery.
+  it('converts an unanswered ask the record has no wait for into an open question card at recovery', async () => {
     const record = fixture.manager.startRun(SINGLE_STEP, { task: 'plain markerless turn', worktree: false });
     fixture.currentId = record.id;
     await waitFor(record.id, candidate => candidate?.status === 'waiting');
@@ -668,13 +669,14 @@ describe('RunManager waiting recovery', () => {
     fixture.manager = createFixtureManager(fixture.store, fixture.repoRoot);
     await fixture.manager.recover();
     const human = fixture.store.getRun(record.id)?.waits?.filter(wait => wait.kind === 'human' && wait.phase === 'open') ?? [];
-    expect(human).toEqual([expect.objectContaining({ source: WAIT_SOURCE.agent, askSeq: ask.seq })]);
+    expect(human).toEqual([]);
+    expect(fixture.store.getRun(record.id)?.cards).toEqual([expect.objectContaining({ kind: 'question', blocking: true, payload: expect.objectContaining({ askSeq: ask.seq }) })]);
     expect(fixture.store.getRun(record.id)?.status).toBe('waiting');
     expect(deriveAttention(fixture.store.getRun(record.id)!).label).toBe('needs you');
     expect(fixture.store.eventLog.readEvents(record.id).filter(event => event.type === 'ask.requested')).toHaveLength(1);
   }, 30_000);
 
-  it('replaces an open Squawk human wait at recovery with the unanswered ask it was not replaced by', async () => {
+  it('withdraws an open Squawk human wait at recovery when it converts the unanswered ask that replaced it', async () => {
     const record = fixture.manager.startRun(SINGLE_STEP, { task: 'plain markerless turn', worktree: false });
     fixture.currentId = record.id;
     await waitFor(record.id, candidate => candidate?.status === 'waiting');
@@ -687,7 +689,8 @@ describe('RunManager waiting recovery', () => {
     fixture.manager = createFixtureManager(fixture.store, fixture.repoRoot);
     await fixture.manager.recover();
     const human = fixture.store.getRun(record.id)?.waits?.filter(wait => wait.kind === 'human' && wait.phase === 'open') ?? [];
-    expect(human).toEqual([expect.objectContaining({ source: WAIT_SOURCE.agent, askSeq: ask.seq })]);
+    expect(human).toEqual([]);
+    expect(fixture.store.getRun(record.id)?.cards).toEqual([expect.objectContaining({ kind: 'question', payload: expect.objectContaining({ askSeq: ask.seq }) })]);
     expect(asksQuestion(fixture.store.getRun(record.id)!)).toBe(true);
     expect(fixture.store.eventLog.readEvents(record.id).filter(event => event.type === 'ask.requested')).toHaveLength(1);
   }, 30_000);

@@ -133,10 +133,19 @@ export function hasOpenCardWait(run: Pick<WaitingOnInput, 'waits'>): boolean {
   return Array.isArray(run.waits) && run.waits.some((wait) => wait?.kind === 'card' && wait.phase === 'open');
 }
 
-/** Whether a question waits on the user: an open human wait the agent opened, or one of Squawk's
- *  that carries a card (a worker's fallback question to its parent). Squawk's other waits
- *  (`no-wait`, `budget`, `completion`) wait for the user without a question. */
-export function asksQuestion(run: Pick<WaitingOnInput, 'waits'>): boolean {
+/** The card fields `asksQuestion` reads: a full record's `cards` or a summary's `openCards`. */
+type QuestionCardFields = { kind?: unknown; blocking?: unknown; phase?: unknown };
+
+/** Whether a question waits on the user: an open blocking `question` card (`squawk_ask`,
+ *  hearsay-tools/squawk#5226), an open human wait the agent opened (a native ask), or one of
+ *  Squawk's that carries questions (a worker's fallback question to its parent). Squawk's other
+ *  waits (`no-wait`, `budget`, `completion`) wait for the user without a question. */
+export function asksQuestion(run: Pick<WaitingOnInput, 'waits'> & {
+  cards?: readonly QuestionCardFields[] | undefined;
+  openCards?: readonly QuestionCardFields[] | undefined;
+}): boolean {
+  const cards = run.cards ?? run.openCards;
+  if (Array.isArray(cards) && cards.some((card) => card?.kind === 'question' && card.blocking === true && (card.phase === 'open' || card.phase === 'submitting'))) return true;
   return Array.isArray(run.waits) && run.waits.some((wait) => wait?.kind === 'human' && wait.phase === 'open' && (wait.source === 'agent' || !!wait.questions?.length));
 }
 

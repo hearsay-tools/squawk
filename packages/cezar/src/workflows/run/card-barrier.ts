@@ -14,7 +14,8 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
-import { isAskLinkedQuestionCard } from '../../core/question-card.ts';
+import { isNativeQuestionCard } from '../../core/question-card.ts';
+import { cardKind } from '../../core/card-kind-registry.ts';
 
 export { formatCardBarrierResultText };
 
@@ -93,9 +94,9 @@ export function attachBlockingCardToBarrier(
   if (!waitEngine.hasRoom(run)) {
     return { ok: false, code: 'unavailable', message: 'Wait list is full; cancel an unused wait before opening a blocking card.' };
   }
-  // Any open ask-linked question card joins the new blocking barrier automatically (Slice 4).
+  // An open native question card joins the new blocking barrier automatically (Slice 4).
   const openAskIds = (run.cards ?? [])
-    .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && isAskLinkedQuestionCard(card))
+    .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && isNativeQuestionCard(card))
     .map((card) => card.id);
   const initialIds = [...openAskIds, cardId];
   const wait = WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', initialIds);
@@ -272,16 +273,24 @@ export function clearBlockingCardsOnStop(store: RunStore, runId: string): void {
   }
 }
 
+/** Whether operator Finish closes `card` instead of refusing on it: its kind declares
+ *  `closeOnFinish` (`question`, hearsay-tools/squawk#5226). */
+export function closesOnFinish(card: Pick<SupervisorCard, 'kind'>): boolean {
+  return cardKind(card.kind)?.closeOnFinish === true;
+}
+
 /** Core completion obligation refusing both `squawk_done` (`blocking_card_pending`) and Operator
- *  Finish (`bypassOnHumanFinish: false`) while any non-ask blocking card is open (§2). Ask-linked
- *  `question` cards defer to `squawk_ask`'s own `human_question_pending` and Finish gates. */
+ *  Finish (`bypassOnHumanFinish: false`) while any blocking card is open (§2). Finish closes the
+ *  cards of a `closeOnFinish` kind instead. A native ask's card defers to its human wait's own
+ *  `human_question_pending` gate until hearsay-tools/squawk#5233. */
 export const blockingCardsCompletionObligation: CompletionObligationDefinition = {
   id: 'core:blocking-cards',
   bypassOnHumanFinish: false,
-  evaluate({ run }) {
+  evaluate({ run, humanFinish }) {
     if (!hasBlockingOpenCard(run)) return undefined;
     const blocking = (run.cards ?? []).filter(
-      (card) => card.blocking && isOpenCardPhase(card.phase) && !isAskLinkedQuestionCard(card),
+      (card) => card.blocking && isOpenCardPhase(card.phase) && !isNativeQuestionCard(card)
+        && !(humanFinish && closesOnFinish(card)),
     );
     const count = blocking.length;
     if (count === 0) return undefined;

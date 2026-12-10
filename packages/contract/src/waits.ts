@@ -522,9 +522,10 @@ export const waitRegistrationReceiptSchema = z.object({
 }).strict();
 export type WaitRegistrationReceipt = z.infer<typeof waitRegistrationReceiptSchema>;
 
-/** The refusals a question can meet: the session's, the run's capacity, and an autonomous run. */
+/** The refusals a question can meet: the session's, the run's capacity, the open card limit
+ *  (`cards_full`), and an autonomous run. */
 export const askErrorCodeSchema = z.enum([
-  'invalid_request', 'capacity', 'persistence', 'unavailable', 'unauthorized', 'autonomous_run',
+  'invalid_request', 'capacity', 'cards_full', 'persistence', 'unavailable', 'unauthorized', 'autonomous_run',
   'manager_disposed', 'capability_revoked', 'run_missing', 'run_not_running', 'run_stopping', 'session_replaced',
   'session_closed', 'run_cancelled', 'finish_requested', 'generation_mismatch', 'worker_wait_pending',
   'worker_execution_stopped', 'root_finish_pending',

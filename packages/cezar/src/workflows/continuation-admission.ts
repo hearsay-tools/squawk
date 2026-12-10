@@ -13,7 +13,7 @@ import { hasRegisteredRunProcess } from '../core/process-usage.ts';
 
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { hasBlockingOpenCard } from '@open-mercato/cezar-contract/cards';
-import { hasNonAskBlockingOpenCard } from './run/card-helpers.ts';
+import { hasNonNativeBlockingOpenCard } from './run/card-helpers.ts';
 import { parseEffort } from '@open-mercato/cezar-contract/effort';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { savedRunnerId } from '../core/runner-registry.ts';
@@ -341,7 +341,7 @@ export class ContinuationChecks {
     // messages or operator question answers may reopen a closed session without cancelling the
     // open `kind: 'card'` barrier wait.
     if (this.opts.answerInputId) {
-      return hasNonAskBlockingOpenCard(run) ? { ok: false, error: 'pending blocking card' } : undefined;
+      return hasNonNativeBlockingOpenCard(run) ? { ok: false, error: 'pending blocking card' } : undefined;
     }
     const answers = this.defer ? [run.continuationMessage, ...(run.queuedMessages ?? [])] : [this.opts];
     const hasHumanInput = !this.conversation

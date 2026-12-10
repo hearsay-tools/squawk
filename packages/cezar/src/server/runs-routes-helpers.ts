@@ -20,6 +20,8 @@ import type { PreviewHost } from '../preview/host.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
+import { questionCardTarget } from '../workflows/run/question-cards.ts';
+import { toPastedContent } from '../workflows/pasted-content.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
 import type { TaskCleanupFactory, TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
@@ -320,4 +322,17 @@ export async function deleteOperatorRun(
       },
     };
   } finally { release(); }
+}
+
+/** A message bound to a question card's `askSeq` submits that card (spec R3); undefined when the
+ *  `askSeq` names no question card. */
+export function questionCardMessageAnswer(
+  manager: ProjectContext['manager'],
+  run: RunRecord,
+  data: { text: string; images: Parameters<typeof toPastedContent>[0][]; askSeq?: number | undefined },
+): { status: 200; body: { delivered: true } } | { status: 409; body: { code?: 'stale_question'; error: string } } | undefined {
+  if (data.askSeq === undefined || !questionCardTarget(run, data.askSeq)) return undefined;
+  const answered = manager.answerPendingQuestion(run.id, { text: data.text, source: 'user', askSeq: data.askSeq, images: data.images.map(toPastedContent) });
+  if (answered.ok) return { status: 200, body: { delivered: true } };
+  return { status: 409, body: answered.code === 'stale_question' ? { code: 'stale_question', error: answered.error } : { error: answered.error } };
 }

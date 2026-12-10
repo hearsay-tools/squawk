@@ -32,7 +32,8 @@ import {
   type CardSubmitOptions,
   type CardTaskServices,
 } from '../../core/card-kind-registry.ts';
-import { questionCardAskSeq } from '../../core/question-card.ts';
+import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
+import { recordQuestionAnswer } from './question-cards.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../../runs/run-claims-topic.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -83,6 +84,9 @@ export interface CardControllerHost extends AskCardBridgeCallbacks {
   createTask?: ((input: CardStartTaskInput, opts?: CardSubmitOptions) => Promise<CardStartTaskResult>) | undefined;
   deliverConversationInput(runId: string): void;
   continueRun(runId: string, opts: ContinueRunOptions, defer: boolean): ContinuationResult;
+  /** A worker's question card notifies its parent with `--ask N` (`worker-questions.ts`). */
+  routeWorkerQuestion?: ((runId: string) => void) | undefined;
+  retireQuestionNotice?: ((runId: string, askSeq: number) => void) | undefined;
 }
 
 function runContextOf(run: RunRecord): CardRunContext {
@@ -413,6 +417,8 @@ export class CardController {
       kind: saved.kind,
       resolvedBy: 'agent',
     });
+    const askSeq = questionCardAskSeq(target);
+    if (askSeq !== undefined) this.host.retireQuestionNotice?.(run.id, askSeq);
     return {
       ok: true,
       action: 'clear',
@@ -513,7 +519,7 @@ export class CardController {
         return await this.recoverFailedExecution(runId, cardId, submitToken, submittingCard, kindDef, actor, error, opts);
       }
 
-      if (questionCardAskSeq(submittingCard) !== undefined) {
+      if (isNativeQuestionCard(submittingCard)) {
         return commitAndFinishAskQuestionCard(
           {
             store: this.context.store,
@@ -532,6 +538,9 @@ export class CardController {
       }
 
       const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, result);
+      const askSeq = questionCardAskSeq(submittedCard);
+      if (askSeq !== undefined) this.host.retireQuestionNotice?.(runId, askSeq);
+      recordQuestionAnswer(this.context.store, runId, submittedCard);
       return this.finishSubmittedCard(runId, cardId, submittedCard, runStatus, actor);
     } finally {
       this.removeActiveSubmit(runId, cardId);
@@ -732,8 +741,9 @@ export class CardController {
     const fresh = this.context.store.getRun(runId);
     if (fresh && !fresh.archived && supervisorIdOf(fresh)) {
       for (const card of fresh.cards ?? []) {
-        if (card.phase === 'open') this.notifySupervisorOfWorkerCard(fresh, card);
+        if (card.phase === 'open' && questionCardAskSeq(card) === undefined) this.notifySupervisorOfWorkerCard(fresh, card);
       }
+      this.host.routeWorkerQuestion?.(runId);
     }
     this.reconcilePendingDeliveries(runId);
   }
@@ -742,7 +752,7 @@ export class CardController {
     const initial = this.context.store.getRun(runId);
     if (!initial?.cards?.length) return;
     for (const card of initial.cards) {
-      if (card.phase === 'submitting' && !this.isSubmitActiveInProcess(runId, card.id) && questionCardAskSeq(card) !== undefined) {
+      if (card.phase === 'submitting' && !this.isSubmitActiveInProcess(runId, card.id) && isNativeQuestionCard(card)) {
         reconcileSubmittingAskQuestionCard(this.context.store, this.host.waitEngine, runId, card);
       }
     }
@@ -767,7 +777,7 @@ export class CardController {
     }
     const kindDef = cardKind(current.kind);
     if (!kindDef?.reconcileSubmitting) {
-      if (questionCardAskSeq(current) !== undefined
+      if (isNativeQuestionCard(current)
         && reconcileSubmittingAskQuestionCard(this.context.store, this.host.waitEngine, runId, current)) {
         return;
       }

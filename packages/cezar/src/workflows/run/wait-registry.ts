@@ -11,13 +11,11 @@ import type { RunModuleContext } from './types.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation';
-import { type AskErrorCode, type WaitErrorCode, type WaitVia, type HumanWaitEntry, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type DeadlinedRequestWaitEntry, type ProcessWaitEntry, type TaskWaitFor, type TaskWaitRelation } from '@open-mercato/cezar-contract/waits';
+import { type AskErrorCode, type WaitErrorCode, type WaitVia, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type DeadlinedRequestWaitEntry, type ProcessWaitEntry, type TaskWaitFor, type TaskWaitRelation } from '@open-mercato/cezar-contract/waits';
 import { squawkAskRequestSchema, squawkWaitRequestSchema, type BuiltInSquawkWaitRequest, type SquawkAskRequest, type SquawkWaitRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
 import { toolSessionRefusal } from './squawk-tools.ts';
-import { answeringAskSeq, pendingQuestion, yieldAnsweredSlot } from './human-waits.ts';
-import { askCardFields } from './turn-markers.ts';
 import { identicalWait, timerWaitEntry, processWaitEntry } from '../waits.ts';
 import { isSessionLeader } from '../../core/session-process.ts';
 import { probeProcessWait } from '../../process-wait/supervisor.ts';
@@ -46,6 +44,10 @@ interface WaitRegistryHost extends WaitRequestHost {
   workerExecutionStopped(id: string): boolean;
   countAutomaticWakes(id: string): number;
   reconcileWorkerWaits(family?: string): void;
+  /** `squawk_ask` opens a `question` card (`CardController.openAskCard`). */
+  openAskCard(id: string, ask: SquawkAskRequest, state: ActiveRun): { waitId: string; cardId: string };
+  /** `squawk_cancel_wait` on a question card (`CardController.withdrawQuestion`). */
+  withdrawQuestion(id: string, waitOrCardId: string): { cleared: true } | { cleared: false; code: 'card_submitting' | 'blocking_card' } | undefined;
 }
 
 export class WaitRegistry {
@@ -137,7 +139,7 @@ export class WaitRegistry {
    *  and no root finish blocks it. Refusals throw `{ code }`. */
   private registrationGate(runId: string, generation: string, capabilitySignal?: AbortSignal) {
     const state = this.host.active(runId);
-    const refuse = (code: WaitErrorCode | AskErrorCode): never => {
+    const refuse = (code: WaitErrorCode | Exclude<AskErrorCode, 'cards_full'>): never => {
       // Fixed codes only: no tool arguments, credentials or provider diagnostics.
       warnRegistrationRefused(code);
       throw Object.assign(new Error(code === 'autonomous_run' ? askErrorMessage(code) : waitErrorMessage(code)), { code });
@@ -154,27 +156,17 @@ export class WaitRegistry {
   }
 
   /**
-   * `squawk_ask` (hearsay-tools/cezarion#1234): open the run's human wait with its card. A run holds
-   * one: a registration in the turn that opened it replaces its card and keeps its id, and one after
-   * the user saw it returns it unchanged. An autonomous run assumes and continues instead, until
-   * its automatic wakes are spent.
+   * `squawk_ask` (hearsay-tools/squawk#5226): after the session gate, open a blocking `question`
+   * card on the run's card barrier. Every different ask opens its own card; an exact repeat returns
+   * the open one. An autonomous run assumes and continues instead, until its automatic wakes are spent.
    */
-  async registerAsk(runId: string, request: SquawkAskRequest, generation: string, capabilitySignal?: AbortSignal): Promise<HumanWaitEntry> {
-    const card = askCardFields(squawkAskRequestSchema.parse(request));
+  async registerAsk(runId: string, request: SquawkAskRequest, generation: string, capabilitySignal?: AbortSignal): Promise<{ waitId: string; cardId: string }> {
+    const ask = squawkAskRequestSchema.parse(request);
     const { refuse, assertCanRegister } = this.registrationGate(runId, generation, capabilitySignal);
-    const { state: active, run } = assertCanRegister();
-    const turnId = active.waitIdentity.ensureCiTurn();
+    const { state: active } = assertCanRegister();
+    active.waitIdentity.ensureCiTurn();
     if (active.boundary.autonomous && this.host.countAutomaticWakes(runId) < this.maxAutoContinues) refuse('autonomous_run');
-    // The question this turn's opening answers stays open only until the turn end settles it, so
-    // a question asked in that turn is a new one, never the answered one returned
-    // (hearsay-tools/cezarion#2397).
-    const answering = answeringAskSeq(active);
-    const open = pendingQuestion(run, answering);
-    if (open?.askSeq !== undefined) return open;
-    if (!open && !this.host.waitEngine.hasRoom(yieldAnsweredSlot(this.context.store, runId, answering, candidate => this.host.waitEngine.hasRoom(candidate)) ?? run)) refuse('capacity');
-    const base: HumanWaitEntry = open ?? WAIT_KINDS.human.entry(turnId);
-    const { context: _replaced, ...kept } = base;
-    return this.host.waitEngine.open(runId, active, { ...kept, ...card }, OPEN_REGISTERED(undefined)).wait!;
+    return this.host.openAskCard(runId, ask, active);
   }
 
   /**
@@ -325,14 +317,18 @@ export class WaitRegistry {
   /**
    * The agent's `squawk_cancel_wait`. An open wait is cancelled with its watch or timer, and no
    * result for it is ever delivered. A resolved wait is already owed: cancelling it is a no-op and
-   * its result arrives with the next wake. A settled or unknown id is `not_found`. A human wait the
-   * user already sees is theirs to answer (`human_question`); one from this turn can be withdrawn.
+   * its result arrives with the next wake. A settled or unknown id is `not_found`. A question card is
+   * withdrawn by its `card_id`, or by the barrier wait while it is the barrier's one card (spec R2).
+   * A native ask the user already sees is theirs to answer (`human_question`).
    */
   cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' | 'blocking_card' } {
     const state = this.host.active(runId);
     if (this.context.disposed() || !state || state.liveSession.ciGeneration !== generation) {
       throw Object.assign(new Error(waitErrorMessage('generation_mismatch')), { code: 'generation_mismatch' });
     }
+    const question = this.host.withdrawQuestion(runId, waitId);
+    if (question?.cleared) return { cancelled: true };
+    if (question) return { cancelled: false, code: 'blocking_card' };
     const wait = this.context.store.getRun(runId)?.waits?.find(entry => entry.id === waitId);
     if (!wait) return { cancelled: false, code: 'not_found' };
     if (wait.phase !== 'open') return { cancelled: false, code: 'already_resolved' };

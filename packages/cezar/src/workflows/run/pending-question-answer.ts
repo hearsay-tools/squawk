@@ -1,6 +1,7 @@
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import { askOf } from '@open-mercato/cezar-contract/pending-ask';
 import { uuidFrom } from '../../core/uuid-from.ts';
+import { questionCardAskSeq } from '../../core/question-card.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { PastedContent } from '../pasted-content.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
@@ -11,6 +12,8 @@ import { pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { historyDeletionPending } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
 import type { QuestionAnswerSource, WorkerQuestions } from './worker-questions.ts';
+import type { QuestionCardTarget } from './question-cards.ts';
+import type { QuestionAnswerActor, QuestionCardAnswer } from './question-card-actions.ts';
 
 /** Deterministic ID of the supervisor's answer input queued on the asking task. */
 export function questionAnswerInputId(taskId: string, askSeq: number): string {
@@ -292,7 +295,7 @@ function validatePendingAnswerTarget(
   return { ok: true, run, pendingSeq };
 }
 
-function acceptsPendingAnswer(context: RunModuleContext, host: PendingQuestionAnswerHost, taskId: string, run: RunRecord): boolean {
+function acceptsPendingAnswer(context: RunModuleContext, host: Pick<PendingQuestionAnswerHost, 'workerExecutionStopped'>, taskId: string, run: RunRecord): boolean {
   const destroyed = run.delegation?.role === 'worker' && Boolean(run.delegation.destroy);
   return !context.disposed() &&
     !historyDeletionPending(context.store, taskId) &&
@@ -300,6 +303,47 @@ function acceptsPendingAnswer(context: RunModuleContext, host: PendingQuestionAn
     !run.stopping &&
     !destroyed &&
     !host.workerExecutionStopped(taskId);
+}
+
+/** An answer to a question card (spec R3): it closes that card and joins the barrier's bundled
+ *  wake. A native ask's answer keeps the answer seam (`executeAnswerPendingQuestion`). */
+export function answerQuestionCardTarget(
+  context: RunModuleContext,
+  host: Pick<PendingQuestionAnswerHost, 'workerExecutionStopped'> & { answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, delivery: 'outcome' | 'message'): QuestionCardAnswer },
+  taskId: string,
+  target: QuestionCardTarget,
+  opts: AnswerPendingQuestionOptions,
+): AnswerPendingQuestionResult {
+  const run = context.store.getRun(taskId);
+  if (!run) return { ok: false, code: 'not_found', error: 'Task not found' };
+  if (!acceptsPendingAnswer(context, host, taskId, run)) return { ok: false, code: 'incompatible_state', error: 'Task is no longer accepting answers' };
+  const replay = answerIdReplay(context, taskId, target, opts);
+  if (replay) return replay;
+  if ('stale' in target) return { ok: false, code: 'stale_question', error: `Question ${opts.askSeq} is no longer open` };
+  if ('several' in target) return { ok: false, code: 'incompatible_state', error: 'Several questions are open: answer each by its askSeq' };
+  if (opts.images?.length) return { ok: false, code: 'incompatible_state', error: 'A question card takes a text answer: send images as a message' };
+  const answered = host.answerQuestionCard(taskId, target.card.id, opts.text, opts.source, 'outcome');
+  if (!answered.ok) return answered;
+  if (opts.answerInputId !== undefined && answered.askSeq !== undefined) bindAnswerInputId(context.store, taskId, opts.answerInputId, answered.askSeq);
+  return { ok: true, askSeq: answered.askSeq ?? 0, state: answered.barrierResolved ? 'delivered' : 'queued' };
+}
+
+/** A supervisor answer id names one question for good: a retry of the answer that closed its card
+ *  succeeds again, and the same id on any other question is `stale_question`. */
+function answerIdReplay(context: RunModuleContext, taskId: string, target: QuestionCardTarget, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult | undefined {
+  if (opts.answerInputId === undefined) return undefined;
+  const boundSeq = boundAskSeqForAnswerInput(context.store.transcriptFacts.transcriptFacts(taskId).projectionIds, opts.answerInputId);
+  if (boundSeq === undefined) return undefined;
+  const askSeq = 'card' in target ? questionCardAskSeq(target.card) : opts.askSeq;
+  if (askSeq !== boundSeq) return { ok: false, code: 'stale_question', error: `Answer ID ${opts.answerInputId} is bound to question ${boundSeq}, not ${askSeq}` };
+  return 'stale' in target ? { ok: true, askSeq: boundSeq, state: 'delivered' } : undefined;
+}
+
+function bindAnswerInputId(store: RunStore, taskId: string, answerInputId: string, askSeq: number): void {
+  const projectionId = `${answerInputBindingPrefix(answerInputId)}${askSeq}`;
+  if (!store.eventLog.hasProjection(taskId, projectionId)) {
+    store.eventLog.appendEvent(taskId, { type: 'supervisor-question-answer-bound', projectionId, askSeq, answerInputId });
+  }
 }
 
 function deliverOperatorAnswer(

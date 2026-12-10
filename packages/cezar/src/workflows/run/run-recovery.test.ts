@@ -5,24 +5,27 @@ import { idleClose, observeIdleClose } from '../worker-wait-readiness.testkit.ts
 import { setupMonitoringFixture } from '../run-fixture.testkit.ts';
 import { createFixtureManager } from '../fixture-manager.testkit.ts';
 import { describe, expect, it } from 'vitest';
-import type { HumanWaitEntry } from '@open-mercato/cezar-contract';
+import type { CardWaitEntry, HumanWaitEntry } from '@open-mercato/cezar-contract';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { questionWaits } from '@open-mercato/cezar-contract/waiting-on';
+import { asksQuestion, questionWaits } from '@open-mercato/cezar-contract/waiting-on';
 import { seedWaits } from '../../runs/run-store.testkit.ts';
 import { PROSE_HUMAN_GATE } from '../../runs/transcript-facts.ts';
 
 sealTestRunners(claudeRunner);
 // real-clock: the legacy wait's `registeredAt` is a stored stamp; no assertion compares it with today.
 
-// hearsay-tools/squawk#4798: a human wait recovery opens or surfaces for an ask the transcript
-// already shows carries that ask's card, as a live ask's wait does, so the Question tab shows it.
-describe('restart recovery gives an ask its card on the human wait', () => {
+// hearsay-tools/squawk#5226 (spec §7): a run saved with an open ask, a transcript ask with no
+// close or an agent human wait, converts once on restart into an open question card on the card
+// barrier. A prose gate without questions keeps its cardless human wait (hearsay-tools/squawk#4798).
+describe('restart recovery converts a saved ask into a question card', () => {
   const fixture = setupMonitoringFixture();
   const { SINGLE_STEP, waitFor } = fixture;
   const questions = [{ header: 'Choice', question: 'Which implementation?', options: [{ label: 'First' }, { label: 'Second' }] }];
   const context = '## Findings\n\nTwo ways work.';
-  const humanOpen = (id: string) => fixture.store.getRun(id)?.waits?.filter((wait): wait is HumanWaitEntry => wait.kind === 'human' && wait.phase === 'open') ?? [];
+  const humanOpen = (id: string) => fixture.store.getRun(id)?.waits?.filter((wait): wait is HumanWaitEntry => wait.kind === WAIT_KIND.human && wait.phase === WAIT_PHASE.open) ?? [];
   const asks = (id: string) => fixture.store.eventLog.readEvents(id).filter(event => event.type === 'ask.requested');
+  const questionCards = (id: string) => (fixture.store.getRun(id)?.cards ?? []).filter(card => card.kind === 'question');
+  const barrier = (id: string) => fixture.store.getRun(id)?.waits?.find((wait): wait is CardWaitEntry => wait.kind === WAIT_KIND.card && wait.phase === WAIT_PHASE.open);
 
   /** A waiting run whose session closed, with no wait left: the record an older Squawk saved. */
   async function closedWaitingRun(task = 'plain markerless turn') {
@@ -42,32 +45,54 @@ describe('restart recovery gives an ask its card on the human wait', () => {
     await fixture.manager.recover();
   }
 
-  it('the wait opened for an unanswered ask carries its askSeq, questions and context', async () => {
+  function expectConverted(runId: string, askSeq: number) {
+    const [card] = questionCards(runId);
+    expect(questionCards(runId)).toHaveLength(1);
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(card).toMatchObject({ phase: 'open', blocking: true, context, payload: { questions, askSeq } });
+    expect(card!.payload).not.toHaveProperty('native');
+    expect(barrier(runId)?.cardIds).toEqual([card!.id]);
+    expect(humanOpen(runId)).toEqual([]);
+    expect(asksQuestion(fixture.store.getRun(runId)!)).toBe(true);
+    expect(fixture.store.eventLog.readEvents(runId).filter(event => event.type === 'human-ask-closed'))
+      .toEqual([expect.objectContaining({ askSeq, reason: 'converted' })]);
+    return card!;
+  }
+
+  it('an unanswered transcript ask becomes one open question card, once', async () => {
     const record = await closedWaitingRun();
     const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'adopted-question', context, questions });
     await restart();
-    expect(humanOpen(record.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.agent, askSeq: ask.seq, questions, context })]);
-    expect(questionWaits(fixture.store.getRun(record.id)!)).toBe(true);
-    // A second pass opens no second wait and changes nothing.
-    const first = fixture.store.getRun(record.id)!.waits;
+    expectConverted(record.id, ask.seq);
+    // A second pass converts nothing again and changes nothing.
+    const first = fixture.store.getRun(record.id)!;
     await restart();
-    expect(fixture.store.getRun(record.id)!.waits).toEqual(first);
+    expect(fixture.store.getRun(record.id)!.cards).toEqual(first.cards);
+    expect(fixture.store.getRun(record.id)!.waits).toEqual(first.waits);
     expect(asks(record.id)).toHaveLength(1);
   }, 30_000);
 
-  it('a legacy pending-ask wait gets the unanswered ask\'s askSeq and card', async () => {
+  it('a saved squawk_ask wait becomes the card of its ask and the wait closes', async () => {
+    const record = await closedWaitingRun();
+    const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'saved-question', context, questions });
+    const saved = { id: '00000000-0000-4000-8000-0000000000ae', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
+      registeredAt: '2026-12-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'saved', askSeq: ask.seq, questions, context };
+    seedWaits(fixture.store, record.id, { waits: [saved] });
+    await restart();
+    expectConverted(record.id, ask.seq);
+    expect(fixture.store.getRun(record.id)?.lastWaits).toEqual(expect.arrayContaining([expect.objectContaining({ id: saved.id, phase: WAIT_PHASE.cancelled })]));
+    expect(asks(record.id)).toHaveLength(1);
+  }, 30_000);
+
+  it('a legacy pending-ask wait closes into the unanswered ask\'s card', async () => {
     const record = await closedWaitingRun();
     const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'legacy-question', context, questions });
     const legacy = { id: '00000000-0000-4000-8000-0000000000ad', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'],
       registeredAt: '2026-10-21T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'legacy' };
     seedWaits(fixture.store, record.id, { waits: [legacy] });
     await restart();
-    expect(humanOpen(record.id)).toEqual([{ ...legacy, askSeq: ask.seq, questions, context }]);
-    expect(questionWaits(fixture.store.getRun(record.id)!)).toBe(true);
-    const first = fixture.store.getRun(record.id)!.waits;
-    await restart();
-    expect(fixture.store.getRun(record.id)!.waits).toEqual(first);
-    expect(asks(record.id)).toHaveLength(1);
+    expectConverted(record.id, ask.seq);
+    expect(fixture.store.getRun(record.id)?.lastWaits).toEqual(expect.arrayContaining([expect.objectContaining({ id: legacy.id, phase: WAIT_PHASE.cancelled })]));
   }, 30_000);
 
   it('a wait for a human gate without a card stays without one', async () => {
@@ -77,19 +102,18 @@ describe('restart recovery gives an ask its card on the human wait', () => {
     expect(humanOpen(record.id)).toEqual([expect.objectContaining({ askSeq: gate.seq })]);
     expect(humanOpen(record.id)[0]).not.toHaveProperty('questions');
     expect(questionWaits(fixture.store.getRun(record.id)!)).toBe(false);
+    expect(questionCards(record.id)).toEqual([]);
   }, 30_000);
 
-  it('answering an adopted ask settles its wait as a live answer does', async () => {
-    const record = await closedWaitingRun('mock:cezar-ask choose');
-    fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'answered-question', context, questions });
+  it('the converted card is answerable by its askSeq and wakes the run with the answer', async () => {
+    const record = await closedWaitingRun();
+    const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'answered-question', context, questions });
     await restart();
-    const [adopted] = humanOpen(record.id);
-    expect(adopted).toMatchObject({ questions, context });
-    expect(fixture.manager.continueRun(record.id, { text: 'mock:cezar-done First' })).toEqual({ ok: true });
+    const card = expectConverted(record.id, ask.seq);
+    expect(fixture.manager.answerPendingQuestion(record.id, { text: 'mock:cezar-done First', source: 'user', askSeq: ask.seq }))
+      .toEqual({ ok: true, askSeq: ask.seq, state: 'delivered' });
     await waitFor(record.id, candidate => candidate?.status === 'done' || candidate?.status === 'review');
-    expect(humanOpen(record.id)).toEqual([]);
-    expect(fixture.store.getRun(record.id)?.lastWaits).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: adopted!.id, phase: WAIT_PHASE.delivered }),
-    ]));
+    expect(questionCards(record.id).find(entry => entry.id === card.id)?.phase ?? 'pruned').not.toBe('open');
+    expect(barrier(record.id)).toBeUndefined();
   }, 30_000);
 });

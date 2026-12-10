@@ -5,7 +5,7 @@ import {
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import { uuidFrom } from '../../core/uuid-from.ts';
-import { isAskLinkedQuestionCard } from '../../core/question-card.ts';
+import { isNativeQuestionCard } from '../../core/question-card.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { finishing, historyDeleting } from '../../runs/task-rights.ts';
 import { atContinue } from './launch-read-resolver.ts';
@@ -134,6 +134,8 @@ export function permanentUnavailableContinueRefusal(error: string | undefined, r
   return Boolean(error && /not found|record is invalid|being destroyed|history deletion is pending/i.test(error));
 }
 
-export function hasNonAskBlockingOpenCard(run: Pick<RunRecord, 'cards'> | undefined): boolean {
-  return (run?.cards ?? []).some((card) => isOpenCardPhase(card.phase) && card.blocking && !isAskLinkedQuestionCard(card));
+/** A blocking card other than a native ask's, whose answer reaches its live tool call or a
+ *  continuation until hearsay-tools/squawk#5233. */
+export function hasNonNativeBlockingOpenCard(run: Pick<RunRecord, 'cards'> | undefined): boolean {
+  return (run?.cards ?? []).some((card) => isOpenCardPhase(card.phase) && card.blocking && !isNativeQuestionCard(card));
 }

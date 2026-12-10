@@ -140,7 +140,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   };
   human: {
     aliasEntry: typeof humanAliasEntry;
-    recoveredEntry: typeof recoveredAskEntry;
+    recoveredEntry: typeof recoveredGateEntry;
     aliasSource: (via: WaitVia) => 'agent' | 'cezar';
   };
   timer: {
@@ -284,7 +284,7 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     inputId: waitInputId,
     entry: askWaitEntry,
     aliasEntry: humanAliasEntry,
-    recoveredEntry: recoveredAskEntry,
+    recoveredEntry: recoveredGateEntry,
     aliasSource: via => via === 'budget' || via === 'no-wait' || via === 'completion' ? 'cezar' : 'agent',
     duplicate: () => false,
     canonicalize: () => {},
@@ -474,8 +474,10 @@ function humanAliasEntry(source: 'agent' | 'cezar', via: WaitVia, turnId: string
   return wait;
 }
 
-function recoveredAskEntry(askSeq: number, card: Pick<HumanWaitEntry, 'questions' | 'context'> | undefined): HumanWaitEntry {
-  return { id: randomUUID(), kind: 'human', source: 'agent', via: 'ask-line', registeredAt: new Date().toISOString(), phase: 'open', turnId: 'recovered', ...card, askSeq };
+/** The cardless wait recovery opens for a prose human gate the transcript shows (an ask converts
+ *  into a question card instead, hearsay-tools/squawk#5226). */
+function recoveredGateEntry(askSeq: number): HumanWaitEntry {
+  return { id: randomUUID(), kind: 'human', source: 'agent', via: 'ask-line', registeredAt: new Date().toISOString(), phase: 'open', turnId: 'recovered', askSeq };
 }
 
 function subagentWaitEntry(turnId: string, deadline: string, children: SubagentChild[]): SubagentWaitEntry {

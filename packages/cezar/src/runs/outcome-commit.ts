@@ -90,10 +90,11 @@ export interface StagedOutcome {
   exit?: RunExitId;
 }
 
-/** An answer to the question at `askSeq` settles the agent's waits shown up to it, the waits not
- *  shown yet, and Squawk's own wait, which no question binds. */
+/** An answer to the question at `askSeq` settles the agent's wait of that question only, the waits
+ *  not shown yet, and Squawk's own wait, which no question binds: an older open question keeps its
+ *  wait (hearsay-tools/squawk#5226). */
 function answeredBy(wait: Wait, askSeq: number | undefined): boolean {
-  return askSeq === undefined || !isHumanWait(wait) || isSquawkHumanWait(wait) || wait.askSeq === undefined || wait.askSeq <= askSeq;
+  return askSeq === undefined || !isHumanWait(wait) || isSquawkHumanWait(wait) || wait.askSeq === undefined || wait.askSeq === askSeq;
 }
 
 /** What the outcomes settled so far: `StagedOutcome.answered` and `settled`. */

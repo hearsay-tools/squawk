@@ -1,0 +1,99 @@
+import { randomUUID } from 'node:crypto';
+import { askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
+import type { PendingAskFacts } from '../../runs/transcript-facts.ts';
+import { pruneClosedCards, supervisorCardSchema, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import type { HumanWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { AskRequest } from '../../core/ask.ts';
+import { questionCardAskSeq } from '../../core/question-card.ts';
+import { uuidFrom } from '../../core/uuid-from.ts';
+import type { RunRecord, RunStore } from '../../runs/store.ts';
+import { attachBlockingCardToBarrier, barrierReferencedCardIds } from './card-barrier.ts';
+import { askCardKey, buildQuestionCard } from './question-cards.ts';
+import type { WaitEngine } from './wait-engine.ts';
+import { WAIT_KINDS } from './wait-kinds.ts';
+
+/**
+ * Saved data (`.ai/specs/2026-12-10-questions-as-cards.md` §7): a run saved with an open ask, an
+ * agent `human` wait that carries questions or a transcript `ask.requested` with no close, converts
+ * once into an open `question` card on the card barrier. The old wait is cancelled and the ask
+ * closes with `reason: 'converted'`, so the `pendingAsk` fold, which reads only for this
+ * conversion, no longer holds it. A newer ask that silently replaced an older one in an old
+ * transcript converts as the fold read it (the newest); no question is resurrected.
+ */
+
+/** The deterministic id of the card a saved ask converts into: a second recovery finds it. */
+export function convertedQuestionCardId(runId: string, askSeq: number): string {
+  return uuidFrom(`question-card:${runId}:${askSeq}`);
+}
+
+interface SavedAsk { askSeq: number | undefined; request: AskRequest; waitIds: string[]; requestId?: string | undefined }
+
+function savedAsks(run: RunRecord, pendingAsk: PendingAskFacts | undefined): SavedAsk[] {
+  const waits = WAIT_KINDS.human.selectOpen(run.waits ?? []).filter((wait) => wait.source === 'agent');
+  const asks: SavedAsk[] = [];
+  for (const wait of waits) {
+    const own = waitRequest(wait);
+    // A wait without questions or askSeq (a legacy pending-ask row) waits on the transcript's ask.
+    const fromFold = pendingAsk && (wait.askSeq === pendingAsk.seq || (wait.askSeq === undefined && !own)) ? pendingAsk : undefined;
+    const request = own ?? (fromFold ? askRequestOf(fromFold) : undefined);
+    if (!request) continue;
+    const askSeq = wait.askSeq ?? (own ? undefined : fromFold?.seq);
+    const same = asks.find((ask) => askSeq !== undefined && ask.askSeq === askSeq);
+    if (same) { same.waitIds.push(wait.id); continue; }
+    asks.push({ askSeq, request, waitIds: [wait.id], requestId: fromFold?.requestId });
+  }
+  if (pendingAsk && !pendingAsk.fallback && !asks.some((ask) => ask.askSeq === pendingAsk.seq)) {
+    const request = askRequestOf(pendingAsk);
+    if (request) asks.push({ askSeq: pendingAsk.seq, request, waitIds: [], requestId: pendingAsk.requestId });
+  }
+  return asks;
+}
+
+function waitRequest(wait: HumanWaitEntry): AskRequest | undefined {
+  return wait.questions?.length ? askRequestOf({ questions: wait.questions, ...(wait.context !== undefined ? { context: wait.context } : {}) }) : undefined;
+}
+
+/** Convert every saved open ask of `runId`. True when the run changed. A pre-E5 routed ask
+ *  (`routedMessageId`) stays as it is: its answer is the parent's ledger reply, which the
+ *  transcript fold still matches. */
+export function convertSavedAsks(store: RunStore, waitEngine: WaitEngine, runId: string): boolean {
+  const run = store.getRun(runId);
+  if (!run || run.archived || store.claims.writeRefusal(runId)) return false;
+  const pendingAsk = store.transcriptFacts.transcriptFacts(runId).pendingAsk;
+  if (pendingAsk?.routedMessageId !== undefined) return false;
+  const asks = savedAsks(run, pendingAsk);
+  for (const ask of asks) convertSavedAsk(store, waitEngine, runId, ask, pendingAsk?.seq);
+  return asks.length > 0;
+}
+
+function convertSavedAsk(store: RunStore, waitEngine: WaitEngine, runId: string, ask: SavedAsk, foldSeq: number | undefined): void {
+  const run = store.getRun(runId)!;
+  // A wait the transcript never showed gets its `ask.requested` now; the card id comes first.
+  const shownSeq = ask.askSeq;
+  const unshownId = shownSeq === undefined ? randomUUID() : undefined;
+  const askSeq = shownSeq ?? store.eventLog.appendEvent(runId, {
+    type: 'ask.requested', requestId: randomUUID(), cardId: unshownId, questions: ask.request.questions,
+    ...(ask.request.context !== undefined ? { context: ask.request.context } : {}),
+  }).seq;
+  const id = unshownId ?? convertedQuestionCardId(runId, askSeq);
+  const existing = (run.cards ?? []).find((card) => card.id === id || (card.kind === 'question' && questionCardAskSeq(card) === askSeq));
+  if (!existing || existing.phase === 'open') {
+    const attached = attachBlockingCardToBarrier(store, waitEngine, runId, undefined, existing?.id ?? id);
+    const waitId = attached.ok ? attached.waitId : undefined;
+    const card: SupervisorCard = existing
+      ? convertedNativeCard(existing, waitId)
+      : buildQuestionCard({ id, key: askCardKey(ask.request), runId, questions: ask.request.questions, context: ask.request.context, askSeq, askRequestId: ask.requestId, waitId, now: new Date().toISOString() });
+    const latest = store.getRun(runId) ?? run;
+    const others = (latest.cards ?? []).filter((entry) => entry.id !== card.id);
+    store.updateRun(runId, { cards: pruneClosedCards([...others, card], barrierReferencedCardIds(latest)).map((entry) => supervisorCardSchema.parse(entry)) });
+    if (!existing) store.eventLog.appendEvent(runId, { type: 'card.created', cardId: card.id, kind: 'question', title: card.title, key: card.key });
+  }
+  if (ask.waitIds.length) waitEngine.cancel(runId, ask.waitIds, { onCommitFailure: 'skip', log: '[hsq] converted ask wait cancel failed' });
+  if (foldSeq === askSeq) store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: 'converted' });
+}
+
+/** A native ask's card outlives its tool call after a restart: it becomes an ordinary question card. */
+function convertedNativeCard(card: SupervisorCard, waitId: string | undefined): SupervisorCard {
+  const { native: _native, ...payload } = card.payload;
+  return { ...card, payload, ...(waitId ? { waitId } : {}), updatedAt: new Date().toISOString() };
+}

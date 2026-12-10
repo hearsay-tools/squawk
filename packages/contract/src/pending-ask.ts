@@ -69,6 +69,25 @@ export function askRequestOf(ask: AskContent): AskRequest | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/** The card fields `openQuestionCardAsk` reads from a full run record's `cards`. */
+interface QuestionCardAskFields {
+  kind: string;
+  blocking: boolean;
+  phase: string;
+  context?: string | undefined;
+  payload: Record<string, unknown>;
+}
+
+/**
+ * The ask of the oldest open blocking `question` card, or undefined. `squawk_ask` questions live
+ * only in their cards (hearsay-tools/squawk#5226), so `cez task status` and the task webhook read
+ * them here before the transcript's pending ask, which now holds only a native runner's ask.
+ */
+export function openQuestionCardAsk(run: { cards?: readonly QuestionCardAskFields[] | undefined }): AskContent | undefined {
+  const card = run.cards?.find((entry) => entry.kind === 'question' && entry.blocking && (entry.phase === 'open' || entry.phase === 'submitting'));
+  return card && { questions: card.payload.questions, ...(card.context === undefined ? {} : { context: card.context }) };
+}
+
 /** What `cez task status` and the task webhook print: the questions as `question`, the context as `questionContext`. */
 export function askStatusFields(ask: AskContent | undefined): { question?: unknown; questionContext?: unknown } {
   return ask ? { question: ask.questions, questionContext: ask.context } : {};

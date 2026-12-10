@@ -37,7 +37,9 @@ import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
-import { executeAnswerPendingQuestion, isOpenQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
+import { questionCardTarget } from './question-cards.ts';
+import type { QuestionCardAnswer, QuestionAnswerActor } from './question-card-actions.ts';
+import { answerQuestionCardTarget, executeAnswerPendingQuestion, isOpenQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
 export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './pending-question-answer.ts';
 import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
 import { spendDoneFreeTurn } from './turn-settler.ts';
@@ -293,6 +295,7 @@ interface InputDeliveryHost {
   isActive(id: string): boolean; move(id: string, exit: RunExitId): unknown;
   workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   hasUnansweredHumanAsk(id: string): boolean; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
+  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, delivery: 'outcome' | 'message'): QuestionCardAnswer;
   recoveringRun(id: string): boolean; continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
   canProceedWithRun(id: string, run: RunRecord | undefined): boolean;
   parkForUser(id: string, state: ActiveRun, step: string | undefined): void;
@@ -403,6 +406,8 @@ export class InputDelivery {
 
   /** Shared core answer operation (hearsay-tools/squawk#4779): delegates to `pending-question-answer.ts`. */
   answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    const target = questionCardTarget(this.context.store.getRun(taskId), opts.askSeq);
+    if (target) return answerQuestionCardTarget(this.context, this.host, taskId, target, opts);
     return executeAnswerPendingQuestion(this.context, {
       workerQuestions: this.host.workerQuestions,
       workerExecutionStopped: id => this.host.workerExecutionStopped(id),

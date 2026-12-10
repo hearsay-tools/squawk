@@ -12,7 +12,7 @@ import { NO_WAIT_NOTE } from '../turn-end.ts';
 import { isSquawkHumanWait, openWaits } from '../waits.ts';
 import { clearHeldHumanInputTimer, clearUnreadInputTimer } from './input-timers.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
-import { syncQuestionCardForAsk } from './question-card-bridge.ts';
+import { syncNativeQuestionCard } from './question-card-bridge.ts';
 import { askCardFields, humanWaitCard } from './turn-markers.ts';
 import type { RunModuleContext } from './types.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -133,10 +133,11 @@ export class HumanWaits {
     const card = shownCard ?? humanWaitCard(latest) ?? this.pendingAskCard(runId, askSeq);
     try { this.context.store.commitWait(runId, { ...kept, ...(card ? askCardFields(card) : {}), askSeq }); }
     catch (error) { console.warn(`[hsq] human wait checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); }
-    if (latest.source !== 'cezar' && card?.questions?.length) {
+    // A native ask's card; `squawk_ask` opens its card itself (hearsay-tools/squawk#5226).
+    if (latest.via === 'native-ask' && card?.questions?.length) {
       const pending = this.context.store.transcriptFacts.transcriptFacts(runId).pendingAsk;
       const askRequestId = pending?.seq === askSeq ? pending.requestId : undefined;
-      syncQuestionCardForAsk(this.context.store, this.host.waitEngine, runId, card, askSeq, askRequestId);
+      syncNativeQuestionCard(this.context.store, this.host.waitEngine, runId, card, askSeq, askRequestId);
     }
   }
 
