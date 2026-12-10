@@ -56,7 +56,20 @@ describe('transcript facts fold', () => {
     expect(facts.pendingAsk).toStrictEqual({ seq: asked.seq, requestId: 'r', questions, ...expected });
   });
 
-  it('keeps no ask whose questions fail the schema, or that has no requestId, and a valid one replaces the last', () => {
+  // hearsay-tools/squawk#5226: a squawk_ask question lives in its card, not in the fold.
+  it('keeps no card ask, and a card ask leaves the pending native ask and gate as they are', () => {
+    const facts = emptyFacts();
+    expect(foldEvent(facts, ev('ask.requested', { requestId: 'card', cardId: '00000000-0000-4000-8000-000000000001', questions }))).toBe(false);
+    expect(facts.pendingAsk).toBeUndefined();
+    expect(facts.pendingGateSeq).toBeUndefined();
+    const native = ev('ask.requested', { requestId: 'native', questions });
+    foldEvent(facts, native);
+    expect(foldEvent(facts, ev('ask.requested', { requestId: 'card', cardId: '00000000-0000-4000-8000-000000000002', questions }))).toBe(false);
+    expect(facts.pendingAsk?.seq).toBe(native.seq);
+    expect(facts.pendingGateSeq).toBe(native.seq);
+  });
+
+  it('keeps no ask whose questions fail the schema, or that has no requestId, and a valid native ask replaces the last', () => {
     const facts = emptyFacts();
     expect(foldEvent(facts, ev('ask.requested', { requestId: 'r', questions: [{ header: 'Far too long a header', question: 'Which?' }] }))).toBe(false);
     expect(foldEvent(facts, ev('ask.requested', { questions }))).toBe(false);

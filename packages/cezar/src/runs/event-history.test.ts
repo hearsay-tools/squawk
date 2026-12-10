@@ -476,7 +476,13 @@ it('compact context retires only the matched delivered ask and excludes answered
   appendFileSync(file, JSON.stringify({ seq: 12, ts: '2026-09-07T00:00:00.000Z', type: 'human-input-delivered', askSeq: 10 }) + '\n');
   expect((await deriveRunContextEvents(dataDir, id)).contextEvents.some(event => event.type === 'ask.requested')).toBe(false);
 });
-it('compact context keeps the latest valid pending ask when a malformed ask follows', async () => {
+// hearsay-tools/squawk#5226: a squawk_ask question is read from its open card, so compact context
+// keeps only the pending native ask, and a later card ask does not replace it.
+it('compact context keeps the pending native ask and no card ask', async () => {
+  const context = await contextFrom([question, { ...question, seq: 11, requestId: 'card-question', cardId: '00000000-0000-4000-8000-000000000001' }]);
+  expect(context.contextEvents.filter(event => event.type === 'ask.requested').map(event => event.requestId)).toEqual(['pending-question']);
+});
+it('compact context keeps the latest valid pending native ask when a malformed ask follows', async () => {
   const context = await contextFrom([question, { ...question, seq: 11, requestId: 'new-question' }, { seq: 12, type: 'ask.requested', requestId: 'invalid', questions: [] }]);
   expect(context.contextEvents.filter(event => event.type === 'ask.requested').map(event => event.requestId)).toEqual(['new-question']);
 });

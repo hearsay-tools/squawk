@@ -119,7 +119,15 @@ describe('the pending ask', () => {
     });
   });
 
-  it('keeps the same pending object while unrelated events pass, and starts a new one for a newer ask', () => {
+  // hearsay-tools/squawk#5226: a squawk_ask question is a card (`cardId`); the fold keeps only a
+  // native or saved ask, and a newer native ask replaces it (one native slot).
+  it('never folds a card ask: it neither becomes pending nor replaces the pending native ask', () => {
+    expect(advancePendingAsk(undefined, ask({ requestId: 'card', cardId: '00000000-0000-4000-8000-000000000001' }))).toBeUndefined();
+    const native = advancePendingAsk(undefined, ask({ requestId: 'native' })) as PendingAsk;
+    expect(advancePendingAsk(native, ask({ requestId: 'card', cardId: '00000000-0000-4000-8000-000000000002' }))).toBe(native);
+  });
+
+  it('keeps the same pending object while unrelated events pass, and starts a new one for a newer native ask', () => {
     const first = ask({ requestId: 'a' });
     const kept = advancePendingAsk(undefined, first) as PendingAsk;
     expect(advancePendingAsk(kept, ev('text', {}))).toBe(kept);
