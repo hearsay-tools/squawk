@@ -25,7 +25,9 @@ function fakeBrowser(pageScript?: string, evalError = false) {
   writeFileSync(script, `
     import { appendFileSync, writeFileSync } from 'node:fs'
     ${pageScript ? `import { JSDOM } from ${JSON.stringify(import.meta.resolve('jsdom'))}` : ''}
-    const args = process.argv.slice(2)
+    const rawArgs = process.argv.slice(2)
+    // Every attached session launches with Chrome flags; the log keeps the command alone.
+    const args = rawArgs[0] === '--args' ? rawArgs.slice(2) : rawArgs
     appendFileSync(process.env.FAKE_LOG, JSON.stringify(args) + '\\n')
     const command = args[2]
     if (command === 'wait') {
