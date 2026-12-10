@@ -46,8 +46,9 @@ jobs:
         # The engines.node floor and the release line users are on.
         node: ['24.21.0', 'lts/*']
     runs-on: ${{ matrix.os }}
-    # The first install can wait up to 15 min for npm to serve the version, then 5 min for
-    # the install (scripts/release-smoke.mjs PUBLISH_WAIT_MS, INSTALL_WAIT_MS).
+    # The first install can wait up to 15 min for npm to list the version, 5 min for its
+    # tarball and 3 min for the install, each plus one attempt: 30 s, 90 s (a dependency
+    # lookup and a fetch) and 4 min, 29 min in all (scripts/release-smoke.mjs).
     timeout-minutes: 40
     steps:
       - name: Check out test tooling
