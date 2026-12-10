@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import {
-  isOpenCardPhase,
   pruneClosedCards,
   supervisorCardSchema,
   type CardDeliveryPending,
