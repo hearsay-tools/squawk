@@ -32,6 +32,8 @@ describe('a plain message and open question cards (spec R4)', () => {
   let record: RunRecord;
   const answerPendingQuestion = vi.fn((_id: string, opts: { askSeq?: number }) => ({ ok: true, askSeq: opts.askSeq, state: 'delivered' }));
   const sendMessage = vi.fn(() => true);
+  const isActive = vi.fn(() => true);
+  const image = { mediaType: 'image/png', data: Buffer.from('png bytes').toString('base64') };
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-question-messages-'));
@@ -40,7 +42,8 @@ describe('a plain message and open question cards (spec R4)', () => {
     setRunStatus(store, record.id, RUN_STATUS.queued);
     answerPendingQuestion.mockClear();
     sendMessage.mockClear();
-    const manager = { sendMessage, answerPendingQuestion } as unknown as RunManager;
+    isActive.mockReset().mockReturnValue(true);
+    const manager = { sendMessage, answerPendingQuestion, isActive } as unknown as RunManager;
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', providerAuth: connectedProviderAuth() });
   });
 
@@ -75,6 +78,49 @@ describe('a plain message and open question cards (spec R4)', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ continued: true });
     expect(answerPendingQuestion).toHaveBeenCalledWith(record.id, { text: 'B', source: 'user', askSeq: 4, images: [] });
+  });
+
+  // A Continue that answers a card keeps its gates (hearsay-tools/squawk#5246 review B1): the card
+  // answer cannot carry a runner, model or effort pick, and a removed runner refuses it.
+  it('refuses a Continue that answers the card with a runner, model or effort pick, and answers nothing', async () => {
+    store.updateRun(record.id, { cards: [question(4)] });
+    for (const pick of [{ model: 'claude-opus-5-5' }, { effort: 'high' }, { runner: 'claude' }]) {
+      const res = await post({ text: 'B', ...pick }, 'continue');
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'A question answer keeps the runner, model and effort: answer it, then Continue to change them' });
+    }
+    expect(answerPendingQuestion).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Continue that answers the card while the run\'s runner was removed, and answers nothing', async () => {
+    store.updateRun(record.id, { cards: [question(4)], removedRunner: 'cursor' });
+    const res = await post({ text: 'B' }, 'continue');
+    expect(res.status).toBe(409);
+    expect(answerPendingQuestion).not.toHaveBeenCalled();
+  });
+
+  // An answer with images still answers its card (review B2): bound by askSeq or to the one open card.
+  it('answers the card with a message that carries images, bound or plain, in a live session', async () => {
+    store.updateRun(record.id, { cards: [question(4)] });
+    for (const body of [{ text: 'A, see the shot', images: [image], askSeq: 4 }, { text: 'A, see the shot', images: [image] }, { images: [image] }]) {
+      answerPendingQuestion.mockClear();
+      const res = await post(body);
+      expect(res.status).toBe(200);
+      expect(answerPendingQuestion).toHaveBeenCalledWith(record.id, expect.objectContaining({ source: 'user', askSeq: 4, images: [expect.objectContaining({ type: 'image' })] }));
+    }
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends an image answer through Continue and its gates when no session is live', async () => {
+    store.updateRun(record.id, { cards: [question(4)] });
+    isActive.mockReturnValue(false);
+    const closed = await post({ text: 'A', images: [image], askSeq: 4 });
+    expect(closed.status).toBe(409);
+    expect(await closed.json()).toEqual({ error: 'session closed' });
+    expect(answerPendingQuestion).not.toHaveBeenCalled();
+    const resumed = await post({ text: 'A', images: [image], askSeq: 4 }, 'continue');
+    expect(resumed.status).toBe(200);
+    expect(answerPendingQuestion).toHaveBeenCalledWith(record.id, expect.objectContaining({ askSeq: 4, images: [expect.objectContaining({ type: 'image' })] }));
   });
 
   it('delivers the message and answers no card while two questions are open', async () => {

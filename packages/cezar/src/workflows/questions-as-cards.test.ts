@@ -126,6 +126,43 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     expect(wakes[0]!.text).toContain('Docs: No');
   });
 
+  it('R3: a person\'s answer, by card submit or by askSeq, is their message in the transcript before its receipt', async () => {
+    const { run, release } = await heldParent();
+    const first = await opened(run.id, ask('Env', 'Ship to staging?'));
+    const second = await opened(run.id, ask('Docs', 'Update the docs?'));
+    release();
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
+    const seqOf = (cardId: string) => questionCards(run.id).find((card) => card.id === cardId)!.payload.askSeq as number;
+    await manager.submitCard(run.id, first.cardId, { q_0: 'Yes' }, OPERATOR_ACTOR);
+    expect(manager.answerPendingQuestion(run.id, { text: 'Docs: No', source: 'user', askSeq: seqOf(second.cardId) })).toMatchObject({ ok: true });
+    const answers = store.eventLog.readEvents(run.id).filter((event) => event.type === 'user-message' || event.type === 'human-input-delivered')
+      .map((event) => event.type === 'user-message' ? { type: event.type, text: event.text } : { type: event.type, askSeq: event.askSeq, source: event.source });
+    expect(answers.slice(-4)).toEqual([
+      { type: 'user-message', text: expect.stringContaining('Yes') },
+      { type: 'human-input-delivered', askSeq: seqOf(first.cardId), source: 'human' },
+      { type: 'user-message', text: 'Docs: No' },
+      { type: 'human-input-delivered', askSeq: seqOf(second.cardId), source: 'human' },
+    ]);
+  });
+
+  // An answer with images (review B2 on hearsay-tools/squawk#5246) is the person's message: it closes
+  // its card, leaves the barrier and reaches the agent as itself, images included, recorded once.
+  it('R3: an answer with images closes its card and reaches the agent as the person\'s message with the images', async () => {
+    const { run, release } = await heldParent();
+    const first = await opened(run.id, ask('Env', 'Ship to staging?'));
+    release();
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card' && manager.isActive(run.id));
+    const askSeq = questionCards(run.id).find((card) => card.id === first.cardId)!.payload.askSeq as number;
+    const image = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png', data: Buffer.from('png bytes').toString('base64') } };
+    expect(manager.answerPendingQuestion(run.id, { text: 'Env: Yes, see the shot', source: 'user', askSeq, images: [image] }))
+      .toEqual({ ok: true, askSeq, state: 'delivered' });
+    expect(questionCards(run.id).find((card) => card.id === first.cardId)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
+    expect(barrier(run.id)).toBeUndefined();
+    await until(() => store.eventLog.readEvents(run.id).some((event) => event.type === 'user-message' && event.imageCount === 1));
+    const messages = store.eventLog.readEvents(run.id).filter((event) => event.type === 'user-message' && String(event.text).includes('see the shot'));
+    expect(messages).toHaveLength(1);
+  });
+
   // R3: a human's answer restarts the automatic-wake budget and clears the failed delivery count,
   // as a human message does, whether it goes through the card submit route or by askSeq.
   it('R3: a human card submit at the spent budget resets the budget and the failure count, and wakes the agent', async () => {
