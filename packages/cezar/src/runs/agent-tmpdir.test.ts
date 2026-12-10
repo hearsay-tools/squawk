@@ -8,6 +8,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -20,19 +21,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AgentTempDirError,
+  AgentTempDirSettingError,
   CHROME_SINGLETON_OVERHEAD,
   DARWIN_UNIX_SOCKET_MAX,
   MAX_SOCKET_SAFE_DIR_LENGTH,
   agentShortTmpDir,
   agentTmpDir,
   agentTmpDirLocations,
-  agentTmpDirEnabled,
+  agentTmpDirOwnershipProven,
   agentTmpEnv,
   firstSocketSafeDir,
   removeAgentTmpDir,
   resolveAgentTmpDir,
   sweepAgentTmpDirs,
 } from './agent-tmpdir.ts';
+import { agentTmpDirEnabled, agentTmpSetting } from './agent-tmpdir-setting.ts';
 import { gitSync } from '../git-command.ts';
 import { seedRuns } from './run-store.testkit.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
@@ -108,7 +111,7 @@ describe('agentTmpEnv — per-run temp directory (#785)', () => {
     expect((thrown as Error).message).toContain('agent temp directory is not writable');
     expect((thrown as Error).message).toContain(join(dataDir, 't', 'run-c'));
     // The remedy names the opt-out, so the message alone is enough to act on.
-    expect((thrown as Error).message).toContain('CEZ_AGENT_TMPDIR=0');
+    expect((thrown as Error).message).toContain('HSQ_AGENT_TMPDIR=0');
   });
 
   // The failure this exists for is a directory that exists and accepts an inode but
@@ -587,6 +590,42 @@ describe('socket-safe temp directory length (#387)', () => {
     }
   });
 
+  it('moves a legacy fallback into an HSQ_AGENT_TMPDIR base that does not exist yet', () => {
+    const data = deepDataDir();
+    const runId = 'legacy-to-base-run';
+    const { longRoot, recorded } = legacyFallback(data, runId);
+    const root = mkdtempSync(join(realpathSync(process.platform === 'win32' ? tmpdir() : '/tmp'), 'cez-nb-'));
+    try {
+      const tmp = agentTmpEnv(data, runId, { HSQ_AGENT_TMPDIR: join(root, 'new', 'base') }).TMPDIR as string;
+      expect(dirname(tmp)).toBe(join(root, 'new', 'base'));
+      expectMigrated(data, runId, recorded, tmp);
+    } finally {
+      rmSync(longRoot, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the legacy pointer in place when the base cannot hold the destination', () => {
+    const data = deepDataDir();
+    const runId = 'legacy-bad-base-run';
+    const { longRoot, recorded } = legacyFallback(data, runId);
+    const root = mkdtempSync(join(realpathSync(process.platform === 'win32' ? tmpdir() : '/tmp'), 'cez-bb-'));
+    const pointer = join(agentTmpDir(data, runId), '.cez-fallback');
+    try {
+      writeFileSync(join(root, 'file'), 'not a directory');
+      expect(() => agentTmpEnv(data, runId, { HSQ_AGENT_TMPDIR: join(root, 'file') })).toThrow(AgentTempDirError);
+      expect(readFileSync(pointer, 'utf8')).toBe(recorded);
+      expect(readFileSync(join(recorded, 'note.txt'), 'utf8')).toBe('keep');
+      // A usable base then takes the scratch: the failed attempt pinned nothing.
+      const tmp = agentTmpEnv(data, runId, { HSQ_AGENT_TMPDIR: join(root, 'base') }).TMPDIR as string;
+      expect(dirname(tmp)).toBe(join(root, 'base'));
+      expectMigrated(data, runId, recorded, tmp);
+    } finally {
+      rmSync(longRoot, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   // The usual real case: the legacy root and the new one are different
   // filesystems, so `rename` fails with EXDEV and the scratch is copied.
   it('copies a legacy fallback across filesystems when rename reports EXDEV', () => {
@@ -988,5 +1027,265 @@ describe('socket-safe temp directory length (#387)', () => {
         rmSync(otherRoot, { recursive: true, force: true });
       }
     });
+  });
+});
+
+/** HSQ_AGENT_TMPDIR=<absolute path> makes that path the base of every task's digest-named directory. */
+describe('HSQ_AGENT_TMPDIR base mode', () => {
+  let root: string;
+  let base: string;
+  let dataDir: string;
+  const baseEnv = (): NodeJS.ProcessEnv => ({ HSQ_AGENT_TMPDIR: base });
+  const runId = '0f1e2d3c-4b5a-49f8-8a11-aabbccddeeff';
+
+  beforeEach(() => {
+    // Short roots keep the base candidate inside the socket budget; a task's own TMPDIR is too deep.
+    root = mkdtempSync(join(realpathSync(process.platform === 'win32' ? tmpdir() : '/tmp'), 'cez-bm-'));
+    base = join(root, 'base');
+    dataDir = join(root, 'proj-a');
+    mkdirSync(dataDir);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const minted = (data: string, id: string, env = baseEnv()): string => agentTmpEnv(data, id, env).TMPDIR as string;
+
+  it('mints a digest-named private directory under the base and writes nothing repo-local', () => {
+    const dir = minted(dataDir, runId);
+    expect(dirname(dir)).toBe(base);
+    expect(basename(dir)).toMatch(/^cez-agent-[0-9a-f]{12}$/);
+    expect(existsSync(join(dir, '.cez-owner'))).toBe(true);
+    if (process.platform !== 'win32') expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expect(existsSync(join(dataDir, 't'))).toBe(false);
+    expect(existsSync(join(base, '.git'))).toBe(false);
+    expect(existsSync(join(base, 'package.json'))).toBe(false);
+    expect(readFileSync(join(agentTmpDir(dataDir, runId), '.cez-fallback'), 'utf8')).toBe(dir);
+  });
+
+  it('leaves no Git repository above the directory', () => {
+    const dir = minted(dataDir, runId);
+    expect(() => gitSync(['rev-parse', '--git-dir'], { cwd: dir, stdio: 'ignore' })).toThrow();
+  });
+
+  it('works under the CEZ_ spelling', () => {
+    expect(dirname(minted(dataDir, runId, { CEZ_AGENT_TMPDIR: base }))).toBe(base);
+  });
+
+  it('resolves a symlinked base to its target', () => {
+    mkdirSync(base);
+    const link = join(root, 'link');
+    symlinkSync(base, link);
+    expect(dirname(minted(dataDir, runId, { HSQ_AGENT_TMPDIR: link }))).toBe(base);
+    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: link })).toEqual({ mode: 'base', base, value: link });
+  });
+
+  it('resolves a symlinked parent of a base that does not exist yet, so the path stays the same after the first spawn', () => {
+    const parent = join(root, 'parent');
+    mkdirSync(parent);
+    symlinkSync(parent, join(root, 'link'));
+    const viaLink = join(root, 'link', 'new', 'base');
+    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: viaLink })).toEqual({ mode: 'base', base: join(parent, 'new', 'base'), value: viaLink });
+    const dir = minted(dataDir, runId, { HSQ_AGENT_TMPDIR: viaLink });
+    expect(dirname(dir)).toBe(join(parent, 'new', 'base'));
+    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: viaLink })).toEqual({ mode: 'base', base: join(parent, 'new', 'base'), value: viaLink });
+  });
+
+  it('keeps the scratch of a run from before the short directories, in its repo-local directory', () => {
+    const legacy = agentTmpDir(dataDir, 'run-old');
+    mkdirSync(legacy, { recursive: true });
+    writeFileSync(join(legacy, 'notes.txt'), 'kept');
+    const dir = minted(dataDir, 'run-old');
+    expect(dir).toBe(agentShortTmpDir(dataDir, 'run-old'));
+    expect(readFileSync(join(dir, 'notes.txt'), 'utf8')).toBe('kept');
+    expect(existsSync(base)).toBe(false);
+  });
+
+  it('gives two projects with the same base different directories, and a sweep keeps the other’s', () => {
+    const other = join(root, 'proj-b');
+    mkdirSync(other);
+    const mine = minted(dataDir, runId);
+    const theirs = minted(other, runId);
+    expect(mine).not.toBe(theirs);
+    seedRuns(dataDir, []);
+    vi.stubEnv('HSQ_AGENT_TMPDIR', base);
+    sweepAgentTmpDirs(dataDir, []);
+    expect(existsSync(mine)).toBe(false);
+    expect(existsSync(theirs)).toBe(true);
+  });
+
+  it('keeps repo-local scratch the run already has', () => {
+    const local = minted(dataDir, 'run-a', {});
+    expect(local).toBe(agentShortTmpDir(dataDir, 'run-a'));
+    expect(minted(dataDir, 'run-a')).toBe(local);
+    expect(existsSync(base)).toBe(false);
+  });
+
+  it('keeps a short directory a stopped spawn left without its marker', () => {
+    const short = agentShortTmpDir(dataDir, 'run-m');
+    mkdirSync(short, { recursive: true });
+    writeFileSync(join(short, 'notes.txt'), 'kept');
+    expect(minted(dataDir, 'run-m')).toBe(short);
+    expect(readFileSync(join(short, 'notes.txt'), 'utf8')).toBe('kept');
+    expect(readFileSync(join(short, '.cez-run'), 'utf8')).toBe('run-m');
+    expect(existsSync(base)).toBe(false);
+  });
+
+  it.each([
+    ['another run’s marker', 'abcdefgh-other'],
+    ['a marker that cannot be read as a run id', ''],
+  ])('does not take a short directory that carries %s', (_kind, marker) => {
+    const short = agentShortTmpDir(dataDir, 'abcdefgh-mine');
+    mkdirSync(short, { recursive: true });
+    writeFileSync(join(short, '.cez-run'), marker);
+    writeFileSync(join(short, 'theirs.txt'), 'theirs');
+    expect(dirname(minted(dataDir, 'abcdefgh-mine'))).toBe(base);
+    expect(readFileSync(join(short, '.cez-run'), 'utf8')).toBe(marker);
+    expect(readFileSync(join(short, 'theirs.txt'), 'utf8')).toBe('theirs');
+  });
+
+  it('keeps the fallback a run recorded under another base', () => {
+    const first = minted(dataDir, runId);
+    const second = minted(dataDir, runId, { HSQ_AGENT_TMPDIR: join(root, 'other-base') });
+    expect(second).toBe(first);
+    expect(existsSync(join(root, 'other-base'))).toBe(false);
+  });
+
+  it('removes a task directory under the base', () => {
+    const dir = minted(dataDir, runId);
+    vi.stubEnv('HSQ_AGENT_TMPDIR', base);
+    removeAgentTmpDir(dataDir, runId);
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(agentTmpDir(dataDir, runId))).toBe(false);
+  });
+
+  it('sweeps an orphan under the base and keeps a kept run’s', () => {
+    const kept = minted(dataDir, 'kept-run');
+    const orphan = minted(dataDir, 'orphan-run');
+    seedRuns(dataDir, []);
+    vi.stubEnv('HSQ_AGENT_TMPDIR', base);
+    sweepAgentTmpDirs(dataDir, ['kept-run']);
+    expect(existsSync(kept)).toBe(true);
+    expect(existsSync(orphan)).toBe(false);
+  });
+
+  it('sweeps a directory under the base by its owner marker once its control directory is gone', () => {
+    const orphan = minted(dataDir, 'orphan-run');
+    rmSync(agentTmpDir(dataDir, 'orphan-run'), { recursive: true, force: true });
+    seedRuns(dataDir, []);
+    // Without the setting the base is no root of the sweep.
+    sweepAgentTmpDirs(dataDir, []);
+    expect(existsSync(orphan)).toBe(true);
+    vi.stubEnv('HSQ_AGENT_TMPDIR', base);
+    sweepAgentTmpDirs(dataDir, []);
+    expect(existsSync(orphan)).toBe(false);
+  });
+
+  it.each([
+    ['a file', (): string => { writeFileSync(base, 'not a directory'); return base; }],
+    ['a symlink loop', (): string => { symlinkSync(base, base); return base; }],
+    ['a name too long for the filesystem', (): string => join(root, 'x'.repeat(256))],
+    ['a symlink to a name too long for the filesystem', (): string => { symlinkSync(join(root, 'x'.repeat(300)), base); return base; }],
+  ])('keeps cleanup of other runs working while the base is %s', (_kind, makeBase) => {
+    const local = minted(dataDir, 'run-local', {});
+    const unusable = makeBase();
+    vi.stubEnv('HSQ_AGENT_TMPDIR', unusable);
+    expect(() => minted(dataDir, runId, { HSQ_AGENT_TMPDIR: unusable })).toThrow(AgentTempDirError);
+    expect(agentTmpDirOwnershipProven(dataDir, 'run-local')).toBe(true);
+    removeAgentTmpDir(dataDir, 'run-local');
+    expect(existsSync(local)).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'keeps every run’s scratch while the base cannot be read: a directory may be under it',
+    () => {
+      const local = minted(dataDir, 'run-local', {});
+      mkdirSync(base);
+      chmodSync(base, 0o000);
+      try {
+        vi.stubEnv('HSQ_AGENT_TMPDIR', base);
+        expect(agentTmpDirOwnershipProven(dataDir, 'run-local')).toBe(false);
+        removeAgentTmpDir(dataDir, 'run-local');
+        expect(existsSync(local)).toBe(true);
+      } finally {
+        chmodSync(base, 0o700);
+      }
+    },
+  );
+
+  it.each(['t', 'tmp', 'elsewhere'])('refuses a base inside the project data directory (%s)', (name) => {
+    const inside = join(dataDir, name);
+    expect(() => minted(dataDir, runId, { HSQ_AGENT_TMPDIR: inside })).toThrow(AgentTempDirSettingError);
+    expect(() => minted(dataDir, runId, { HSQ_AGENT_TMPDIR: inside })).toThrow('inside a Squawk data directory');
+    expect(existsSync(inside)).toBe(false);
+  });
+
+  it('refuses a base inside another project’s data directory', () => {
+    const inside = join(root, 'r', '.ai', 'squawk', 't');
+    expect(() => minted(dataDir, runId, { HSQ_AGENT_TMPDIR: inside })).toThrow(AgentTempDirSettingError);
+    expect(existsSync(join(root, 'r'))).toBe(false);
+  });
+
+  it('names the configured value and the resolved base when a symlinked base is too long', () => {
+    const long = join(root, 'x'.repeat(MAX_SOCKET_SAFE_DIR_LENGTH));
+    mkdirSync(long);
+    const link = join(root, 'l');
+    symlinkSync(long, link);
+    let thrown: unknown;
+    try {
+      minted(dataDir, runId, { HSQ_AGENT_TMPDIR: link });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(AgentTempDirSettingError);
+    expect((thrown as Error).message).toContain(`HSQ_AGENT_TMPDIR=${link} `);
+    expect((thrown as Error).message).toContain(long);
+  });
+
+  it('fails a base past the socket budget and creates nothing', () => {
+    const longBase = join(root, 'x'.repeat(MAX_SOCKET_SAFE_DIR_LENGTH));
+    const digest = createHash('sha256').update(`${dataDir}:${runId}`).digest('hex').slice(0, 12);
+    const osCandidate = join(realpathSync(tmpdir()), `cez-agent-${digest}`);
+    let thrown: unknown;
+    try {
+      minted(dataDir, runId, { HSQ_AGENT_TMPDIR: longBase });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(AgentTempDirSettingError);
+    expect(thrown).toBeInstanceOf(AgentTempDirError);
+    expect((thrown as Error).message).toContain('HSQ_AGENT_TMPDIR');
+    expect((thrown as Error).message).toContain(longBase);
+    expect(existsSync(osCandidate)).toBe(false);
+    expect(existsSync(longBase)).toBe(false);
+    expect(existsSync(agentTmpDir(dataDir, runId))).toBe(false);
+  });
+
+  it.each(['1', 'true', 'relative/path'])('fails the value %s, naming the setting and the accepted forms', (value) => {
+    let thrown: unknown;
+    try {
+      agentTmpEnv(dataDir, runId, { HSQ_AGENT_TMPDIR: value });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(AgentTempDirSettingError);
+    const message = (thrown as Error).message;
+    expect(message).toContain(`HSQ_AGENT_TMPDIR=${value}`);
+    expect(message).toContain('absolute path');
+    expect(() => resolveAgentTmpDir(dataDir, runId, { HSQ_AGENT_TMPDIR: value })).toThrow(AgentTempDirSettingError);
+    expect(agentTmpDirEnabled({ HSQ_AGENT_TMPDIR: value })).toBe(true);
+  });
+
+  it('treats 0 as off and an empty value as the default', () => {
+    expect(agentTmpEnv(dataDir, runId, { HSQ_AGENT_TMPDIR: '0' })).toEqual({});
+    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: '' })).toEqual({ mode: 'local' });
+    expect(minted(dataDir, 'run-e', { HSQ_AGENT_TMPDIR: '' })).toBe(agentShortTmpDir(dataDir, 'run-e'));
+  });
+
+  it('adds nothing under a base the default mode never names', () => {
+    expect(minted(dataDir, 'run-f', {})).toBe(agentShortTmpDir(dataDir, 'run-f'));
+    expect(existsSync(base)).toBe(false);
   });
 });

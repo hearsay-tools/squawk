@@ -256,3 +256,14 @@ it('retains an unregistered plugin wait on recovery without arming a built-in wa
     expect(warning).toHaveBeenCalledWith(expect.stringContaining('no wait adapter registered for plugin kind removed-extension'));
   } finally { warning.mockRestore(); }
 });
+
+it('exit-file roots leave out the temp directory while HSQ_AGENT_TMPDIR is unusable', () => {
+  const f = current = fixture();
+  try {
+    expect(f.engine.exitFileRoots(f.run.id).tmpDir).toBeDefined();
+    for (const value of ['relative/path', `/${'x'.repeat(80)}`]) {
+      vi.stubEnv('HSQ_AGENT_TMPDIR', value);
+      expect(f.engine.exitFileRoots(f.run.id)).toEqual({ worktree: f.root });
+    }
+  } finally { vi.unstubAllEnvs(); }
+});

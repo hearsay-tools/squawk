@@ -278,7 +278,25 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
     // The path, so the thread footer can show it...
     expect(err!.message).toContain(`agent temp directory is not writable: ${resolved} `);
     // ...and the remedy, so the message alone is enough to act on.
-    expect(err!.message).toContain('— free disk space, or set CEZ_AGENT_TMPDIR=0');
+    expect(err!.message).toContain('— free disk space, or set HSQ_AGENT_TMPDIR=0');
+  });
+
+  it('hands the spawn a directory under the HSQ_AGENT_TMPDIR base and grants it', async () => {
+    // A short root: the suite's own temp directory leaves no room for a base in the socket budget.
+    const root = mkdtempSync(join(realpathSync(process.platform === 'win32' ? tmpdir() : '/tmp'), 'cez-b-'));
+    try {
+      vi.stubEnv('HSQ_AGENT_TMPDIR', join(root, 'base'));
+      const run = newRun();
+      const { env } = await resolveStepEnv(run.id, 'claude');
+      expect(dirname(env.TMPDIR as string)).toBe(join(root, 'base'));
+      expect(existsSync(env.TMPDIR as string)).toBe(true);
+      expect(agentDirectories('/data/runs', env)).toEqual(['/data/runs', env.TMPDIR]);
+      expect(existsSync(join(dataDir, 't'))).toBe(false);
+      removeAgentTmpDir(dataDir, run.id);
+      expect(existsSync(env.TMPDIR as string)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   describe('CEZ_AGENT_TMPDIR=0', () => {

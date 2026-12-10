@@ -291,6 +291,17 @@ of these tools in a temp directory passes its own configuration, or creates the 
 `writeMockBins` in `.ai/scripts/cockpit-audit-screenshots/mock-bins.mjs` does. Squeal's remote
 runs and CI use a temp directory outside the checkout, so they do not show these failures.
 
+The boundary also puts every temp directory inside a repository that ignores nothing. Under
+`/tmp` a temp directory is in no repository. A fixture whose result depends on that difference
+(`git check-ignore`, "not a Git repository", untracked-file lists) runs `git init` and writes its
+own `.gitignore`, or sets `GIT_CEILING_DIRECTORIES` to the parent of its directory. Do not add
+ignore rules to the boundary repository: oxlint and ripgrep read them and would skip every file
+again.
+
+`HSQ_AGENT_TMPDIR=/absolute/path` moves task temp directories to a base outside the checkout
+([configuration](../configuration.md)). Then none of the lookups in this section reaches a
+checkout, and no boundary is needed.
+
 ### Clone comparison
 
 `node .github/scripts/check-clones.cjs --base origin/main --head HEAD` scans
