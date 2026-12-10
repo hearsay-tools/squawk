@@ -393,7 +393,7 @@ export class WorkerQuestions {
     if (card) {
       if (card.phase !== 'open') return;
       if (detail) this.context.store.eventLog.appendEvent(workerId, { type: 'note', tone: 'warning', message: `Question not delivered to the parent: ${detail}.` });
-      closeQuestionCard(this.context.store, this.host.waitEngine, workerId, card.id, { phase: 'cleared', resolvedBy: reason === 'undeliverable' ? 'auto-clear' : 'stop', barrier: 'detach' });
+      closeQuestionCard(this.context.store, this.host.waitEngine, workerId, card.id, { phase: 'cleared', resolvedBy: reason === 'undeliverable' ? 'auto-clear' : 'stop', barrier: 'detach', askClosed: reason });
       this.retireQuestionNotice(workerId, askSeq);
       return;
     }

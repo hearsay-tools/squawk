@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AskQuestion } from '@open-mercato/cezar-contract/ask-schema';
+import type { HumanAskClosedEvent } from '@open-mercato/cezar-contract/events';
 import {
   CARD_OUTCOME_SUMMARY_MAX,
   CARD_TITLE_MAX,
@@ -107,6 +108,9 @@ export interface QuestionCardClose {
   /** `outcome`: the answer joins the barrier's bundled wake. `detach`: the card leaves the barrier
    *  without an outcome (a plain message that answered it is delivered as itself). */
   readonly barrier: 'outcome' | 'detach';
+  /** Why Squawk closed the question unanswered, recorded as `human-ask-closed` as it was for an
+   *  ask: the thread and the parent's ledger read it. */
+  readonly askClosed?: HumanAskClosedEvent['reason'] | undefined;
 }
 
 function answerOutcome(card: SupervisorCard, answer: string): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> {
@@ -163,6 +167,8 @@ export function closeQuestionCard(
     ? { type: 'card.submitted', cardId, kind: closed.kind, resolvedBy: close.resolvedBy, outcomeSummary: closed.outcomeSummary }
     : { type: 'card.cleared', cardId, kind: closed.kind, resolvedBy: close.resolvedBy });
   recordQuestionAnswer(store, runId, closed);
+  const askSeq = questionCardAskSeq(closed);
+  if (close.askClosed !== undefined && askSeq !== undefined) store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: close.askClosed });
   const inBarrier = openCardBarrierWait(store.getRun(runId))?.cardIds.includes(cardId) === true;
   if (!waitEngine || !inBarrier) return { card: closed, barrierResolved: false };
   if (close.phase === 'submitted' && close.barrier === 'outcome') {

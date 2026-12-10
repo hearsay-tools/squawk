@@ -3,7 +3,8 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { deriveAttention, needsYou } from '@open-mercato/cezar-contract/attention';
-import { questionWaits, resolveWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
+import { asksQuestion, questionWaits, resolveWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
+import { questionCardOfAsk } from './run/question-cards.ts';
 import { eventCheckpoint, manager, restart, root, spendWorkerBudget, store, until, worker } from './worker-wait-claude.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import type { RunStatus } from '@open-mercato/cezar-contract';
@@ -25,6 +26,7 @@ function expectPlainParkAfterClose(runId: string, askSeq: number) {
   const run = store.getRun(runId)!;
   expect(run.status).toBe(RUN_STATUS.waiting);
   expect(openQuestionWaits(runId, askSeq)).toEqual([]);
+  expect(asksQuestion(run)).toBe(false);
   expect(questionWaits(run)).toBe(false);
   expect(resolveWaitingOn(run)).toBeUndefined();
   expect(deriveAttention(run).rung).toBe('needs-you');
@@ -35,6 +37,7 @@ function expectEndedAfterClose(runId: string, askSeq: number, status: RunStatus 
   const run = store.getRun(runId)!;
   expect(run.status).toBe(status);
   expect(openQuestionWaits(runId, askSeq)).toEqual([]);
+  expect(asksQuestion(run)).toBe(false);
   expect(questionWaits(run)).toBe(false);
   expect(needsYou(run)).toBe(false);
 }
@@ -44,12 +47,15 @@ function expectEndedAfterClose(runId: string, askSeq: number, status: RunStatus 
 describe("a worker question's close settles the wait shown for it", { timeout: 45_000 }, () => {
   useWorkerQuestionsFixture();
 
-  it('keeps the agent wait of a question still pending', async () => {
+  // hearsay-tools/squawk#5226: a squawk_ask question is a card on the card barrier, not a human wait.
+  it('keeps the question card of a question still pending', async () => {
     const f = await askedPair(); f.close();
     const askSeq = askSeqOf(f.w.id);
-    expect(openQuestionWaits(f.w.id, askSeq)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.agent })]);
-    expect(questionWaits(store.getRun(f.w.id)!)).toBe(true);
-    expect(resolveWaitingOn(store.getRun(f.w.id)!)).toMatchObject({ kind: WAIT_KIND.human });
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(questionCardOfAsk(store.getRun(f.w.id), askSeq)).toMatchObject({ blocking: true, phase: 'open' });
+    expect(openQuestionWaits(f.w.id, askSeq)).toEqual([]);
+    expect(asksQuestion(store.getRun(f.w.id)!)).toBe(true);
+    expect(resolveWaitingOn(store.getRun(f.w.id)!)).toMatchObject({ kind: WAIT_KIND.card });
   });
 
   // hearsay-tools/squawk#3337: a failed parent keeps its workers. After the restart the closed worker

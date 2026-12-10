@@ -169,7 +169,7 @@ export class QuestionCards {
     if (!run?.cards?.length || this.context.store.claims.writeRefusal(runId)) return;
     for (const card of run.cards) {
       if (card.phase !== 'open' || !closesOnFinish(card) || isNativeQuestionCard(card)) continue;
-      closeQuestionCard(this.context.store, this.host.waitEngine, runId, card.id, { phase: 'cleared', resolvedBy: 'operator', barrier: 'detach' });
+      closeQuestionCard(this.context.store, this.host.waitEngine, runId, card.id, { phase: 'cleared', resolvedBy: 'operator', barrier: 'detach', askClosed: 'finish' });
       this.retireNotice(runId, card);
     }
   }
