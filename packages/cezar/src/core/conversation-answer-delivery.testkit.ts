@@ -23,9 +23,8 @@ import { openCardBarrierWait } from '../workflows/run/card-barrier.ts';
 // hearsay-tools/squawk#5226 (spec 2026-12-10-questions-as-cards, R3): the parent's answer submits the
 // worker's question card at once and records its `human-input-delivered` receipt there; the card
 // barrier's wake carries it into a reopened session. A worker or peer conversation message arriving
-// through the ordinary send path is held behind an open blocking card and delivered with or after
-// that wake (supervisor cards, `waiting:card` worker-wake); during the wake's turn it is delivered
-// as the runner's input delivery declares. The answer is the parent's reply: a worker's question
+// through the ordinary send path is delivered beside an open question card, which stays open; during
+// the wake's turn it is delivered as the runner's input delivery declares. The answer is the parent's reply: a worker's question
 // has one addressee (hearsay-tools/cezarion#2410).
 afterEach(() => vi.unstubAllEnvs());
 
@@ -158,23 +157,25 @@ export const answerDeliveryCells = answerDeliveryFamilies({
   },
   pendingQuestion: (backend, held) => async () => {
     await withAnsweredWorker(backend, {}, async ({ store, runId, askSeq, send, answer }) => {
-      // A message beside an open question card waits in the inbox behind the card barrier: not
-      // delivered, not a user message, no turn taken, and the question stays open and unanswered.
+      // hearsay-tools/cezarion#1235 phase 3a, hearsay-tools/squawk#5226: an open question card holds
+      // no message. The message is delivered beside the card: the session reopens, the turn ends and
+      // the run parks on the card again, which stays open and unanswered. The restart converted the
+      // native ask into a card (spec §7), and the newer question is squawk_ask's.
       const userMessages = (text: string) => store.eventLog.readEvents(runId).filter(event => event.type === 'user-message' && String(event.text).includes(text));
-      const expectHeldBehind = async (id: string, text: string, seq: number) => {
-        await waitFor(() => input(store, runId, id) !== undefined);
-        expect(input(store, runId, id)?.deliveredAt).toBeUndefined();
-        expect(userMessages(text)).toEqual([]);
-        expect(store.getRun(runId)?.status).toBe(RUN_STATUS.waiting);
+      const expectBeside = async (id: string, seq: number) => {
+        await waitFor(() => !!input(store, runId, id)?.deliveredAt);
+        const text = input(store, runId, id)!.text;
+        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(text)));
+        await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
         expect(cardPhase(store, runId, seq)).toBe('open');
         expect(openCardBarrierWait(store.getRun(runId))?.cardIds).toContain(questionCardOfAsk(store.getRun(runId), seq)!.id);
         expect(receipts(store, runId, seq)).toEqual([]);
+        expect(userMessages(text)).toEqual([]);
       };
-      const earlyText = 'progress before the answer';
-      const early = await send(earlyText);
-      await expectHeldBehind(early, earlyText, askSeq);
+      const early = await send('mock:agent-echo progress before the answer');
+      await expectBeside(early, askSeq);
 
-      // The answer submits the card; its wake reopens the session and the turn raises a newer question.
+      // The answer submits the card; its wake carries it and the turn raises a newer question.
       expect(store.eventLog.hasProjection(runId, questionNoticeProjectionId(askSeq))).toBe(true);
       const start = lastSeq(store, runId);
       const answerText = `Vitest ${promptFor(backend, held.scenario)}`;
@@ -185,24 +186,17 @@ export const answerDeliveryCells = answerDeliveryFamilies({
       const newer = firstAfter(store, runId, 'ask.requested', start)!;
       await waitFor(() => cardPhase(store, runId, newer) === 'open' && store.getRun(runId)?.status === RUN_STATUS.waiting);
       await waitFor(() => store.eventLog.hasProjection(runId, questionNoticeProjectionId(newer)));
-      const laterText = 'progress after the newer question';
-      const later = await send(laterText);
-      await expectHeldBehind(later, laterText, newer);
+      const later = await send('mock:agent-echo progress after the newer question');
+      await expectBeside(later, newer);
 
-      // The supervisor's `worker answer` submits the newer card the same way; every held message is
-      // delivered with or after a wake, and no message was taken as an answer.
+      // The supervisor's `worker answer` submits the newer card the same way; no message was taken
+      // as an answer.
       const newerWake = await answer('Vitest', newer);
       expectSubmittedByParent(store, runId, newer, 'Vitest');
-      await waitFor(() => [early, later, newerWake].every(id => !!input(store, runId, id)?.deliveredAt));
-      const deliveredAt = (id: string) => Date.parse(input(store, runId, id)!.deliveredAt!);
-      expect(deliveredAt(early)).toBeGreaterThanOrEqual(deliveredAt(firstWake));
-      expect(projectionSeq(store, runId, early, 'delivered')).toBeGreaterThan(receipts(store, runId, askSeq)[0]!.seq);
-      expect(deliveredAt(later)).toBeGreaterThanOrEqual(deliveredAt(newerWake));
-      expect(projectionSeq(store, runId, later, 'delivered')).toBeGreaterThan(receipts(store, runId, newer)[0]!.seq);
+      await waitFor(() => !!input(store, runId, newerWake)?.deliveredAt);
       await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
       expectSubmittedByParent(store, runId, askSeq, answerText);
       expectSubmittedByParent(store, runId, newer, 'Vitest');
-      expect([earlyText, laterText].flatMap(userMessages)).toEqual([]);
     });
   },
 });

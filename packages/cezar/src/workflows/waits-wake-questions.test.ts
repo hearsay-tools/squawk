@@ -41,29 +41,21 @@ sealTestRunners(claudeRunner, codexRunner);
 describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233): questions and slots', { timeout: 45_000 }, () => {
   useWaitsWakeFixture();
 
-  // hearsay-tools/squawk#5226: the question is a blocking card, which holds the CI result until it
-  // closes (Supervisor Cards §2). The answer submits the card by its askSeq and the agent wakes once,
-  // with the answer and the CI result together.
+  // hearsay-tools/squawk#5226: the question card holds no delivery; the CI result goes beside it.
   for (const runner of ['claude', 'codex'] as const) {
-    it(`${runner} U3b a CI result beside a pending portable question waits behind its card, which stays answerable, and the answer delivers both in one wake with its askSeq`, async () => {
+    it(`${runner} U3b a CI result beside a pending portable question is delivered, the card stays answerable, and the answer keeps its askSeq`, async () => {
       const external = github();
       const { run, ci, askSeq } = await questionBesideCi(runner);
       const turns = turnEnds(run.id);
       external.settle();
-      await until(() => waitById(run.id, ci.id)?.phase === 'resolved');
-      await pump();
-      await flushMicrotasks();
-      expect(store.getRun(run.id)?.agentInputs?.find(input => input.id === ci.id)?.deliveredAt).toBeUndefined();
-      expect(prompted(runner, `CI wait observation ${ci.id}`)).toEqual([]);
-      expect(turnEnds(run.id)).toBe(turns);
-      expect(openQuestionCards(store.getRun(run.id)).map(card => card.payload.askSeq)).toEqual([askSeq]);
+      await until(() => settled(run.id, ci.id)?.phase === 'delivered' && prompted(runner, `CI wait observation ${ci.id}`).length > 0);
+      await until(() => turnEnds(run.id) > turns && store.getRun(run.id)?.status === 'waiting');
+      expect(openQuestionCards(store.getRun(run.id)).map(card => card.payload.askSeq)).toContain(askSeq);
       expect(label(run.id)).toBe('needs you');
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
       expect(manager.answerPendingQuestion(run.id, { askSeq, text: 'Vitest', source: 'user' })).toMatchObject({ ok: true, askSeq });
-      await until(() => settled(run.id, ci.id)?.phase === 'delivered' && prompted(runner, `CI wait observation ${ci.id}`).length > 0);
-      expect(prompted(runner, `CI wait observation ${ci.id}`)).toEqual([expect.stringContaining('Vitest')]);
-      expect(answered(run.id, askSeq)).toBe(true);
-      // The wake's own turn end gets the no-wait nudge (hearsay-tools/cezarion#1234): the card
+      await until(() => answered(run.id, askSeq));
+      // The answer's own turn end gets the no-wait nudge (hearsay-tools/cezarion#1234): the card
       // pending now is the one the mock answered it with, not the answered one.
       await until(() => asks(run.id).length === 2 && store.getRun(run.id)?.status === 'waiting');
       expect(asks(run.id)[1]).toMatchObject({ questions: [expect.objectContaining({ header: 'Next step' })] });
@@ -93,9 +85,9 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     await until(() => store.getRun(run.id)?.status === 'waiting');
   });
 
-  // hearsay-tools/squawk#5226: the question card and its barrier outlive the idle close and hold the
-  // CI result; the answer reopens the run through a scheduler continuation with both.
-  it('claude a CI result after a pending question idle-closed waits behind its card; the answer reopens through a scheduler continuation and re-parks as Needs you', async () => {
+  // hearsay-tools/squawk#5226: the question card and its barrier outlive the idle close; the CI
+  // result reopens the run beside them.
+  it('claude a CI result after a pending question idle-closed reopens through a scheduler continuation and re-parks as Needs you', async () => {
     const external = github();
     const idle = observationClock(delay => delay === IDLE_TIMEOUT_MS &&
       /\bat (?:[^ (\n]+\.)?armIdleTimer \(/.test(new Error().stack ?? ''));
@@ -106,16 +98,12 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     expect(openQuestionCards(store.getRun(run.id)).map(card => card.payload.askSeq)).toEqual([askSeq]);
     expect(waitById(run.id, ci.id)?.phase).toBe('open');
     external.settle();
-    await until(() => waitById(run.id, ci.id)?.phase === 'resolved');
-    await pump();
-    await flushMicrotasks();
-    expect(manager.isActive(run.id)).toBe(false);
-    expect(prompted('claude', `CI wait observation ${ci.id}`)).toEqual([]);
-    expect(manager.answerPendingQuestion(run.id, { askSeq, text: 'Vitest', source: 'user' })).toMatchObject({ ok: true, askSeq });
     await until(() => settled(run.id, ci.id)?.phase === 'delivered' && prompted('claude', `CI wait observation ${ci.id}`).length > 0);
     await until(() => manager.isActive(run.id) && store.getRun(run.id)?.status === 'waiting');
-    expect(answered(run.id, askSeq)).toBe(true);
+    expect(openQuestionCards(store.getRun(run.id)).map(card => card.payload.askSeq)).toContain(askSeq);
     expect(label(run.id)).toBe('needs you');
+    expect(manager.answerPendingQuestion(run.id, { askSeq, text: 'Vitest', source: 'user' })).toMatchObject({ ok: true, askSeq });
+    await until(() => answered(run.id, askSeq));
   });
 
   it('pool members beyond maxMonitoringSessions hold regular slots; one leaving frees one and pumps', async () => {

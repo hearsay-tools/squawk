@@ -264,10 +264,9 @@ describe('the subagent wait (hearsay-tools/cezarion#2431)', () => {
     await noIdleClose(run.id);
   });
 
-  // hearsay-tools/squawk#5226: the question is a blocking card, which holds background wait
-  // deliveries until it closes (Supervisor Cards §2). The child end resolves the wait; its result
-  // waits behind the card, and the answer wakes the parent once with both.
-  it('a child end beside the question card is held behind it; the park gives the slot back and the answer wakes the parent once', async () => {
+  // hearsay-tools/squawk#5226: an open question card holds no delivery. The child end is delivered
+  // beside it, and the question card stays open and answerable.
+  it('a child end beside the question card wakes the parent once; its park keeps the card and gives the slot back', async () => {
     const { run, release } = await heldParent(undefined, 'mock:cezar-ask which one?');
     startChild(run.id, 'toolu_bg_01');
     release();
@@ -275,19 +274,19 @@ describe('the subagent wait (hearsay-tools/cezarion#2431)', () => {
     const wait = subagentWait(run.id)!;
     const turns = turnEnds(run.id);
     endChild(run.id, 'toolu_bg_01');
-    await until(() => entryOf(run.id, wait.id)?.phase === WAIT_PHASE.resolved && semaphore.busy() === 0 && idleClock.pending === 1);
+    await until(() => settledOf(run.id, wait.id)?.phase === WAIT_PHASE.delivered && turnEnds(run.id) > turns);
     const parked = store.getRun(run.id)!;
     expect(stateOf(parked)).toBe('waiting:card');
     expect(deriveAttention(parked).rung).toBe('needs-you');
+    expect(parked.waits?.map(entry => [entry.kind, entry.phase])).toEqual([[WAIT_KIND.card, WAIT_PHASE.open]]);
     expect(openQuestionCards(parked)).toHaveLength(1);
-    expect(inputsNaming(run.id, `Subagent wait ${wait.id}`)).toEqual([expect.not.objectContaining({ deliveredAt: expect.any(String) })]);
-    expect(turnEnds(run.id)).toBe(turns);
+    expect(inputsNaming(run.id, `Subagent wait ${wait.id}`)).toEqual([expect.objectContaining({ deliveredAt: expect.any(String) })]);
+    expect(semaphore.busy()).toBe(0);
+    expect(idleClock.pending).toBe(1);
     expect(wakes(run.id)).toBe(0);
     const [question] = openQuestionCards(parked);
     expect(manager.answerPendingQuestion(run.id, { askSeq: questionCardAskSeq(question!), text: 'The first one.', source: 'user' })).toMatchObject({ ok: true });
-    await until(() => settledOf(run.id, wait.id)?.phase === WAIT_PHASE.delivered && turnEnds(run.id) > turns);
-    expect(inputsNaming(run.id, `Subagent wait ${wait.id}`)).toEqual([expect.objectContaining({ deliveredAt: expect.any(String) })]);
-    expect(openQuestionCards(store.getRun(run.id))).toEqual([]);
+    await until(() => openQuestionCards(store.getRun(run.id)).length === 0);
   });
 
   it('past the child bound the saved wait keeps the latest ends, so a new child\'s end is never dropped', async () => {

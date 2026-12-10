@@ -24,8 +24,8 @@ describe('RunManager workflow restart', () => {
       ],
     };
     const clock = observeIdleClose(fixture.store);
-    // The waiting step parks on Squawk's own wait. A squawk_ask question is a blocking card, whose
-    // barrier holds a queued workflow remainder like every blocking card (hearsay-tools/squawk#5226).
+    // The waiting step parks on Squawk's own wait. A squawk_ask question is a blocking card, and an
+    // open blocking card keeps the run from moving past its agent step (hearsay-tools/squawk#5226).
     const record = fixture.manager.startRun(SINGLE_STEP, { task: 'just do the thing', worktree: false });
     fixture.currentId = record.id;
     await waitFor(record.id, (candidate) => candidate?.status === 'waiting');

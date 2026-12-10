@@ -88,7 +88,7 @@ function sendPeerProgress(targetRunId: string, senderRunId: string, text: string
 describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { timeout: 45_000 }, () => {
   useWaitsWakeFixture();
   // The baseline answers its no-wait reminder in plain text, so the run waits on Squawk's own wait
-  // and not on a question card, whose barrier would hold every wake (hearsay-tools/squawk#5226).
+  // and not on a question card, whose barrier is an open wait of its own (hearsay-tools/squawk#5226).
   beforeEach(() => { vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'plain'); });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -186,9 +186,9 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     expect(store.getRun(run.id)?.automaticWakes).toBeGreaterThanOrEqual(wakesBefore + 1);
   });
 
-  // hearsay-tools/squawk#5226: a `squawk_ask` question is a blocking card, so a wait result beside
-  // it is held behind the card barrier, and the answer wakes the closed session once with both.
-  it('holds a sessionless CI result behind an open question card and delivers both on Turn 1 after the answer', async () => {
+  // hearsay-tools/squawk#5226: an open question card holds no delivery. The CI result reopens the
+  // closed session on Turn 1 beside it, and the card stays open and answerable.
+  it('keeps an open question card pending and answerable after a sessionless wake delivers on Turn 1 beside it', async () => {
     const gh = github();
     const { run, ci, askSeq } = await questionBesideCi('claude');
 
@@ -198,23 +198,17 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     const submit = vi.spyOn(InputDelivery.prototype, 'submitAgentInput');
 
     gh.settle();
-    await until(() => waitById(run.id, ci.id)?.phase === WAIT_PHASE.resolved);
-    await pump();
-    expect(manager.isActive(run.id)).toBe(false);
-    expect(ciNativeMessages('claude', root).length).toBe(promptsBefore);
-    expect(store.getRun(run.id)?.status).toBe(RUN_STATUS.waiting);
+    await until(() => settled(run.id, ci.id)?.phase === WAIT_PHASE.delivered && store.getRun(run.id)?.status === RUN_STATUS.waiting);
+
+    const reopenedPrompts = ciNativeMessages('claude', root).slice(promptsBefore);
+    expect(reopenedPrompts[0]).toContain(`CI wait observation ${ci.id}`);
+    expect(prompted('claude', 'Resume to receive')).toEqual([]);
+    expect(submit.mock.calls.filter(([, , , inputs]) => (inputs?.length ?? 0) > 0)).toEqual([]);
     expect(label(run.id)).toBe('needs you');
     expect(answered(run.id, askSeq)).toBe(false);
 
     expect(manager.answerPendingQuestion(run.id, { text: 'Choice: Parser', source: 'user', askSeq })).toMatchObject({ ok: true });
-    await until(() => settled(run.id, ci.id)?.phase === WAIT_PHASE.delivered && store.getRun(run.id)?.status === RUN_STATUS.waiting);
-
-    const reopenedPrompts = ciNativeMessages('claude', root).slice(promptsBefore);
-    expect(reopenedPrompts[0]).toContain('Choice: Parser');
-    expect(reopenedPrompts[0]).toContain(`CI wait observation ${ci.id}`);
-    expect(prompted('claude', 'Resume to receive')).toEqual([]);
-    expect(submit.mock.calls.filter(([, , , inputs]) => (inputs?.length ?? 0) > 0)).toEqual([]);
-    expect(answered(run.id, askSeq)).toBe(true);
+    await until(() => answered(run.id, askSeq));
   });
 
   async function parkedOnSingleTimer(note: string) {

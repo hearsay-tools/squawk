@@ -26,7 +26,6 @@ import {
   FOOTER_END,
   notes,
   timerOwedWithoutSession,
-  withdrawQuestions,
   useWaitsWakeFixture,
 } from './waits-wake.testkit.ts';
 
@@ -131,7 +130,6 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     const retry = wakeRetryClock();
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting');
-    withdrawQuestions(run.id);
     const timer = await openWait(run.id, { kind: WAIT_KIND.timer, seconds: 60, note: 'owed' });
     const later = await openWait(run.id, { kind: WAIT_KIND.timer, seconds: 7200, note: 'later' });
     session().end();

@@ -124,11 +124,10 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
     expect(accepted.flat()).toEqual(inputs.map(input => input.id));
   });
 
-  // hearsay-tools/cezarion#1235 phase 3a: worker messages never answer a pending squawk_ask question.
-  // hearsay-tools/squawk#5226: the question is a blocking card, which holds worker input until it
-  // closes (Supervisor Cards §2); the human's answer submits the card, and the held messages reach
-  // the agent in one submission beside its wake.
-  it('holds worker messages behind a pending squawk_ask question card and delivers them with its answer, never as it', async () => {
+  // hearsay-tools/cezarion#1235 phase 3a (design § Messages beside a pending question): a pending
+  // `squawk_ask` question card does not hold conversation input (hearsay-tools/squawk#5226). The
+  // messages go beside the card in one submission, and the human's answer still answers it alone.
+  it('delivers messages beside a pending squawk_ask question card in one submission, never as its answer', async () => {
     const sessionOf = captureSessions();
     const p = await parent('mock:cezar-ask');
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'ask.requested'));
@@ -141,39 +140,25 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
     const beside = vi.spyOn(sessionOf(p.id), 'sendAgentMessage');
     const held = ['first finding', 'second finding', 'third finding'].map(text => send(w.id, p.id, 'progress', text));
     manager.deliverConversationInput(p.id);
-    expect(held.map(input => inputOf(p.id, input.id)?.deliveredAt)).toEqual([undefined, undefined, undefined]);
-    expect(beside).not.toHaveBeenCalled();
+    await until(() => held.every(input => !!inputOf(p.id, input.id)?.deliveredAt));
+    const accepted = beside.mock.calls.filter((_, i) => beside.mock.results[i]?.value !== false);
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]![1]).toEqual(held.map(input => input.id));
+    expect(new Set(held.map(input => inputOf(p.id, input.id)?.deliveredAt)).size).toBe(1);
     // The card stays answerable: nothing answered it.
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered'), timeline(p.id)).toEqual([]);
+    await until(() => store.getRun(p.id)?.status === 'waiting' && turnEnds(p.id) >= 2, () => timeline(p.id));
     expect(card()).toMatchObject({ payload: { askSeq } });
     expect(manager.answerPendingQuestion(p.id, { askSeq, text: 'mock:agent-echo use Vitest', source: 'user' })).toMatchObject({ ok: true });
-    await until(() => held.every(input => !!inputOf(p.id, input.id)?.deliveredAt), () => timeline(p.id));
-    const accepted = beside.mock.calls.filter((_, i) => beside.mock.results[i]?.value !== false);
-    const carrying = accepted.filter(call => held.some(input => call[1]?.includes(input.id)));
-    expect(carrying).toHaveLength(1);
-    expect(carrying[0]![1]).toEqual(expect.arrayContaining(held.map(input => input.id)));
-    expect(new Set(held.map(input => inputOf(p.id, input.id)?.deliveredAt)).size).toBe(1);
+    await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'human-input-delivered'), () => timeline(p.id));
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered'), timeline(p.id)).toEqual([expect.objectContaining({ askSeq })]);
     expect(card()).toBeUndefined();
     await until(() => held.every(input => !!inputOf(p.id, input.id)?.consumedAt));
   });
 
-  it('returns bundled messages to the queue when the answer turn fails (#505 review)', async () => {
-    const p = await parent('mock:cezar-ask');
-    await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'ask.requested'));
-    await until(() => store.getRun(p.id)?.status === 'waiting');
-    const w = await worker(p.id);
-    const held = conversation(p.id)(w.id, p.id, 'progress', 'finding held behind the question');
-    manager.deliverConversationInput(p.id);
-    expect(manager.sendMessage(p.id, [{ type: 'text', text: 'mock:request-error answer' }])).toBe(true);
-    await until(() => !manager.isActive(p.id));
-    expect(inputOf(p.id, held.id)?.deliveredAt).toBeUndefined();
-    expect(inputOf(p.id, held.id)?.awaitingRead).toBeUndefined();
-  });
-
   // hearsay-tools/squawk#1289: messages bundled behind an answer were handed to the transport, so a
   // clean close that requeues them unread is a failed wake delivery. hearsay-tools/squawk#5226: the
-  // answer submits the question card, and the barrier's wake carries it with the held message.
+  // answer submits the question card, and the barrier's wake carries it with the queued message.
   it('counts one failed wake delivery when the answer turn closes cleanly with its bundled messages unread', async () => {
     // The harness never reads the answer line, so the session closes with its bundle unread.
     vi.stubEnv('CEZ_MOCK_DROP_LINES', 'answer never read');

@@ -16,7 +16,7 @@ import type { CiWait, CiWaitResult } from '@open-mercato/cezar-contract';
 import { controlledWire, manager, parent, root, restart, store, until, worker, waitOf, useWorkerWaitFixture, work, toolGenerationOf, reopenRuntime } from './worker-wait-claude.testkit.ts';
 
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
-import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
+import { openQuestionCards } from './run/question-cards.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
 sealTestRunners();
@@ -95,10 +95,9 @@ describe('CI wait recovery and conversations', { timeout: 30_000 }, () => {
     expect(waits.find(wait => wait.id === requests.id)).toMatchObject({ via: WAIT_VIA['cez-worker-wait'], requestIds: [request.id] });
   });
 
-  // hearsay-tools/cezarion#1233: the ask leaves CI open and its result never answers the question.
-  // hearsay-tools/squawk#5226: the question is a blocking card, which holds the CI result until it
-  // closes (Supervisor Cards §2); the answer then wakes the run once with both.
-  it('a question card at turn-end keeps CI open; its result waits behind the card and never answers it', async () => {
+  // hearsay-tools/cezarion#1233: the ask leaves CI open; its result wakes the run and never
+  // answers the question. hearsay-tools/squawk#5226: the question card holds no delivery.
+  it('a question card at turn-end keeps CI open and its result leaves the card open and unanswered', async () => {
     const external = github();
     const gate = join(root, 'ask-boundary'); controlledWire({ firstResultGate: gate });
     const run = await parent('mock:cezar-ask');
@@ -109,13 +108,11 @@ describe('CI wait recovery and conversations', { timeout: 30_000 }, () => {
     expect(ciWaitOf(run.id)?.phase).toBe('open');
     expect(external.aborted()).toBe(false);
     external.settle(success());
-    await until(() => ciWaitOf(run.id)?.phase === 'resolved');
-    expect(store.getRun(run.id)?.agentInputs?.find(input => input.id === wait.id)?.deliveredAt).toBeUndefined();
-    expect(openQuestionCards(store.getRun(run.id)).map(card => card.id)).toEqual([question!.id]);
-    expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
-    expect(manager.answerPendingQuestion(run.id, { askSeq: questionCardAskSeq(question!), text: 'Vitest', source: 'user' })).toMatchObject({ ok: true });
     await until(() => !!lastCiWaitOf(run.id)?.deliveredAt);
     expect(store.getRun(run.id)?.agentInputs?.filter(input => input.id === wait.id)).toHaveLength(1);
+    // This wire never echoes a consumed line, so the re-park itself is U3b's, on native wires.
+    expect(openQuestionCards(store.getRun(run.id)).map(card => card.id)).toEqual([question!.id]);
+    expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
   });
 
   it('backend disconnect retains the bounded wait and recovers only after settlement', async () => {
