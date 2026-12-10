@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AgentBrowser, configureFailureCapture } from '../../e2e/agent-browser'
+import { AgentBrowser, HOVER_POINTER_ARGS, NO_HOVER_POINTER_ARGS, configureFailureCapture } from '../../e2e/agent-browser'
 import { OPEN_OVERLAY_PROBE } from '../../e2e/open-overlay-probe'
 import { interactableExpression } from '../../e2e/interactable'
 import { resetBrowserPage } from '../../e2e/browser-page'
@@ -59,13 +59,15 @@ function fakeBrowser(opts: { waitFails?: boolean; waitFnFails?: boolean; tabTarg
     },
     'interact-test',
   )
-  /** Each invocation's command, with the `--session <id>` prefix and `--json` suffix stripped. */
+  /** Each invocation's command, with the `--args <flags>` and `--session <id>` prefixes and the
+   *  `--json` suffix stripped. */
   const commands = () =>
     readFileSync(log, 'utf8')
       .trim()
       .split('\n')
       .filter(Boolean)
-      .map((line) => (JSON.parse(line) as string[]).slice(2, -1))
+      .map((line) => JSON.parse(line) as string[])
+      .map((args) => (args[0] === '--args' ? args.slice(2) : args).slice(2, -1))
   return { browser, commands, dir, dispose: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
@@ -100,7 +102,7 @@ describe('AgentBrowser auto-wait (#405)', () => {
       browser.close()
       const calls = readFileSync(join(fixture.dir, 'calls.ndjson'), 'utf8').trim().split('\n')
         .map(line => JSON.parse(line) as string[])
-      expect(calls.every(args => args[0] === '--args' && args[1] === '--no-sandbox,--no-sandbox,--window-size=800,600')).toBe(true)
+      expect(calls.every(args => args[0] === '--args' && args[1] === [...NO_HOVER_POINTER_ARGS, '--no-sandbox', '--no-sandbox', '--window-size=800,600'].join(','))).toBe(true)
     } finally {
       descriptor.mockRestore()
     }
@@ -119,7 +121,7 @@ describe('AgentBrowser auto-wait (#405)', () => {
     session.browser.goto('about:blank')
     const calls = readFileSync(join(session.dir, 'calls.ndjson'), 'utf8').trim().split('\n')
       .map(line => JSON.parse(line) as string[])
-    expect(calls.every(args => args[0] === '--args' && args[1] === '--force-device-scale-factor=2')).toBe(true)
+    expect(calls.every(args => args[0] === '--args' && args[1] === [...NO_HOVER_POINTER_ARGS, '--force-device-scale-factor=2'].join(','))).toBe(true)
   })
 
   it('keeps launch arguments owned by the session when another setup changes the environment', () => {
@@ -131,8 +133,9 @@ describe('AgentBrowser auto-wait (#405)', () => {
     second.browser.goto('about:blank')
     const raw = (dir: string) => readFileSync(join(dir, 'calls.ndjson'), 'utf8').trim().split('\n')
       .map(line => JSON.parse(line) as string[])
-    expect(raw(first.dir).every(args => !args.includes('--args'))).toBe(true)
-    expect(raw(second.dir).every(args => args[0] === '--args' && args[1] === '--blink-settings=primaryHoverType=2')).toBe(true)
+    expect(raw(first.dir).every(args => args[0] === '--args' && args[1] === NO_HOVER_POINTER_ARGS.join(','))).toBe(true)
+    // Chrome keeps the last `--blink-settings`, so the hover flag must follow the default.
+    expect(raw(second.dir).every(args => args[0] === '--args' && args[1] === [...NO_HOVER_POINTER_ARGS, ...HOVER_POINTER_ARGS].join(','))).toBe(true)
   })
 
   it('restores the setup route and viewport after a case visits another page', () => {
