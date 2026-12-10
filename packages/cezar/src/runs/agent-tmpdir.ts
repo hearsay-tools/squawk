@@ -12,7 +12,7 @@ import { dataReadDirs } from '../project-paths.ts';
 import { gitSync } from '../git-command.ts';
 import { agentTmpDirEnabled, agentTmpSetting, normalizedBase, type AgentTmpSetting } from './agent-tmpdir-setting.ts';
 import type { Dirent } from 'node:fs';
-import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 
@@ -255,12 +255,23 @@ function osTempRoots(): string[] {
 const FALLBACK_PREFIX = 'cez-agent-';
 const FALLBACK_NAME_LENGTH = 12;
 
+/** True when nothing can be under `base`: it, or a name on its path, is a file. */
+function baseHoldsNothing(base: string): boolean {
+  try {
+    return !statSync(base).isDirectory();
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOTDIR';
+  }
+}
+
 /** Every root a fallback directory can hang off for scans, reap and sweep: the base first when
- *  one is set, then the OS temp roots. */
+ *  one is set, then the OS temp roots. A base that is a file is no root: a path under it would
+ *  read as unknown ownership for every run, and block cleanup of runs that never used it. */
 function fallbackRoots(env: NodeJS.ProcessEnv = process.env): string[] {
   const setting = agentTmpSetting(env);
   const roots = osTempRoots();
-  return setting.mode === 'base' ? [setting.base, ...roots.filter((root) => root !== setting.base)] : roots;
+  if (setting.mode !== 'base' || baseHoldsNothing(setting.base)) return roots;
+  return [setting.base, ...roots.filter((root) => root !== setting.base)];
 }
 
 /** The marker file inside a fallback directory naming the dataDir that minted
@@ -590,7 +601,7 @@ const REASONS: Readonly<Record<string, string>> = {
 
 function notWritable(path: string, why: string): string {
   return `agent temp directory is not writable: ${path} (${why}) — free disk space, `
-    + 'or set CEZ_AGENT_TMPDIR=0 to fall back to the host TMPDIR';
+    + 'or set HSQ_AGENT_TMPDIR=0 to fall back to the host TMPDIR';
 }
 
 /**

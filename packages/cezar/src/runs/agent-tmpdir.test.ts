@@ -28,6 +28,7 @@ import {
   agentShortTmpDir,
   agentTmpDir,
   agentTmpDirLocations,
+  agentTmpDirOwnershipProven,
   agentTmpEnv,
   firstSocketSafeDir,
   removeAgentTmpDir,
@@ -110,7 +111,7 @@ describe('agentTmpEnv — per-run temp directory (#785)', () => {
     expect((thrown as Error).message).toContain('agent temp directory is not writable');
     expect((thrown as Error).message).toContain(join(dataDir, 't', 'run-c'));
     // The remedy names the opt-out, so the message alone is enough to act on.
-    expect((thrown as Error).message).toContain('CEZ_AGENT_TMPDIR=0');
+    expect((thrown as Error).message).toContain('HSQ_AGENT_TMPDIR=0');
   });
 
   // The failure this exists for is a directory that exists and accepts an inode but
@@ -1136,6 +1137,16 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
     vi.stubEnv('HSQ_AGENT_TMPDIR', base);
     sweepAgentTmpDirs(dataDir, []);
     expect(existsSync(orphan)).toBe(false);
+  });
+
+  it('keeps cleanup of other runs working while the base is a file', () => {
+    const local = minted(dataDir, 'run-local', {});
+    writeFileSync(base, 'not a directory');
+    vi.stubEnv('HSQ_AGENT_TMPDIR', base);
+    expect(() => minted(dataDir, runId)).toThrow(AgentTempDirError);
+    expect(agentTmpDirOwnershipProven(dataDir, 'run-local')).toBe(true);
+    removeAgentTmpDir(dataDir, 'run-local');
+    expect(existsSync(local)).toBe(false);
   });
 
   it.each(['t', 'tmp', 'elsewhere'])('refuses a base inside the project data directory (%s)', (name) => {

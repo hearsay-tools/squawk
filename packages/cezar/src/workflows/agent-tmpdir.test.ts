@@ -278,7 +278,7 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
     // The path, so the thread footer can show it...
     expect(err!.message).toContain(`agent temp directory is not writable: ${resolved} `);
     // ...and the remedy, so the message alone is enough to act on.
-    expect(err!.message).toContain('— free disk space, or set CEZ_AGENT_TMPDIR=0');
+    expect(err!.message).toContain('— free disk space, or set HSQ_AGENT_TMPDIR=0');
   });
 
   it('hands the spawn a directory under the HSQ_AGENT_TMPDIR base and grants it', async () => {
