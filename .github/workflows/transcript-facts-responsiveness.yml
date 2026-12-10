@@ -78,6 +78,8 @@ jobs:
           probe_status=$?
           set -e
           printf '%s\n' "$probe_status" > timing-evidence/lag.exit-code.txt
+          # The runner reads workflow commands from the step log: replay the gate's annotations.
+          grep '^::' timing-evidence/lag.stderr || true
           date -u +%Y-%m-%dT%H:%M:%SZ > timing-evidence/lag.finished-at.txt
           exit "$probe_status"
       - name: Measure strict real HTTP health

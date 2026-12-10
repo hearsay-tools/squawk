@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const root = path.resolve(__dirname, '../..');
-const load = () => import(path.join(root, 'packages/cezar/scripts/run-transcript-facts-lag-samples.mjs'));
+const load = () => import(pathToFileURL(path.join(root, 'packages/cezar/scripts/run-transcript-facts-lag-samples.mjs')).href);
 const pass = maxBlockingMs => ({ exitCode: 0, signal: null, result: { maxBlockingMs, histories: 700 }, stderr: '' });
 const over = maxBlockingMs => ({ ...pass(maxBlockingMs), exitCode: 2, stderr: `max interval blocking ${maxBlockingMs}ms must be <20ms\n` });
 

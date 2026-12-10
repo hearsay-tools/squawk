@@ -102,7 +102,7 @@ for (const [id, args] of Object.entries(probes)) for (const status of [0, 7]) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cez-timing-workflow-'));
     try {
       fs.mkdirSync(path.join(dir, 'timing-evidence'));
-      fs.writeFileSync(path.join(dir, 'node'), `#!/bin/sh\nprintf '%s\\n' "$@" > invoked-args.txt\nprintf '%s\\n' '{"samples":[1,2,3],"histories":700}'\nprintf '%s\\n' 'raw diagnostic' >&2\nexit ${status}\n`, { mode: 0o755 });
+      fs.writeFileSync(path.join(dir, 'node'), `#!/bin/sh\nprintf '%s\\n' "$@" > invoked-args.txt\nprintf '%s\\n' '{"samples":[1,2,3],"histories":700}'\nprintf '%s\\n' 'raw diagnostic' '::warning title=T::one sample over' >&2\nexit ${status}\n`, { mode: 0o755 });
       const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step(id).run], {
         cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8', timeout: 5_000,
       });
@@ -110,7 +110,10 @@ for (const [id, args] of Object.entries(probes)) for (const status of [0, 7]) {
       assert.deepEqual(fs.readFileSync(path.join(dir, 'invoked-args.txt'), 'utf8').trim().split('\n'), args);
       const read = suffix => fs.readFileSync(path.join(dir, 'timing-evidence', `${id}.${suffix}`), 'utf8');
       assert.equal(read('json'), '{"samples":[1,2,3],"histories":700}\n');
-      assert.equal(read('stderr'), 'raw diagnostic\n');
+      assert.equal(read('stderr'), 'raw diagnostic\n::warning title=T::one sample over\n');
+      // Only the lag gate emits annotations; the step log must carry them for the runner to show them.
+      assert.equal(result.stdout.includes('::warning title=T::one sample over'), id === 'lag');
+      assert.doesNotMatch(result.stdout, /raw diagnostic/);
       assert.equal(read('exit-code.txt'), `${status}\n`);
       assert.match(read('started-at.txt'), /^\d{4}-\d\d-\d\dT/);
       assert.match(read('finished-at.txt'), /^\d{4}-\d\d-\d\dT/);
