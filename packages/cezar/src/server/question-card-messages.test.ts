@@ -80,23 +80,34 @@ describe('a plain message and open question cards (spec R4)', () => {
     expect(answerPendingQuestion).toHaveBeenCalledWith(record.id, { text: 'B', source: 'user', askSeq: 4, images: [] });
   });
 
-  // A Continue that answers a card keeps its gates (hearsay-tools/squawk#5246 review B1): the card
-  // answer cannot carry a runner, model or effort pick, and a removed runner refuses it.
-  it('refuses a Continue that answers the card with a runner, model or effort pick, and answers nothing', async () => {
+  // A Continue that answers a card keeps its gates and its pick (hearsay-tools/squawk#5246 reviews B1
+  // and B7): a runner, model or effort pick goes with the answer to the Continue that delivers it.
+  it('answers the card by a Continue that carries its runner, model or effort pick', async () => {
     store.updateRun(record.id, { cards: [question(4)] });
-    for (const pick of [{ model: 'claude-opus-5-5' }, { effort: 'high' }, { runner: 'claude' }]) {
+    for (const [pick, continueWith] of [
+      [{ model: 'claude-opus-5-5' }, { runner: undefined, model: 'claude-opus-5-5', effort: undefined }],
+      [{ effort: 'high' }, { runner: undefined, model: undefined, effort: 'high' }],
+      [{ runner: 'claude' }, { runner: 'claude', model: undefined, effort: undefined }],
+    ] as const) {
+      answerPendingQuestion.mockClear();
       const res = await post({ text: 'B', ...pick }, 'continue');
-      expect(res.status).toBe(409);
-      expect(await res.json()).toEqual({ error: 'A question answer keeps the runner, model and effort: answer it, then Continue to change them' });
+      expect(res.status).toBe(200);
+      expect(answerPendingQuestion).toHaveBeenCalledWith(record.id, { text: 'B', source: 'user', askSeq: 4, images: [], continueWith });
     }
-    expect(answerPendingQuestion).not.toHaveBeenCalled();
   });
 
-  it('refuses a Continue that answers the card while the run\'s runner was removed, and answers nothing', async () => {
+  it('refuses a Continue that answers the card while the run\'s runner was removed and picks none, and answers nothing', async () => {
     store.updateRun(record.id, { cards: [question(4)], removedRunner: 'cursor' });
     const res = await post({ text: 'B' }, 'continue');
     expect(res.status).toBe(409);
     expect(answerPendingQuestion).not.toHaveBeenCalled();
+  });
+
+  it('answers the card of a run whose runner was removed by a Continue that picks a runner', async () => {
+    store.updateRun(record.id, { cards: [question(4)], removedRunner: 'cursor' });
+    const res = await post({ text: 'B', runner: 'claude' }, 'continue');
+    expect(res.status).toBe(200);
+    expect(answerPendingQuestion).toHaveBeenCalledWith(record.id, expect.objectContaining({ askSeq: 4, continueWith: expect.objectContaining({ runner: 'claude' }) }));
   });
 
   // An answer with images still answers its card (review B2): bound by askSeq or to the one open card.

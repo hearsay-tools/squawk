@@ -20,6 +20,7 @@ import type { PreviewHost } from '../preview/host.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
+import type { AnswerPendingQuestionOptions } from '../workflows/run/pending-question-answer.ts';
 import { questionCardTarget, soleOpenQuestionCard } from '../workflows/run/question-cards.ts';
 import { questionCardAskSeq } from '../core/question-card.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
@@ -326,8 +327,10 @@ export async function deleteOperatorRun(
 }
 
 /** A Continue whose text answers a question card submits that card (spec R4), after the operator
- *  Continue gates. The answer joins the card barrier's wake, which keeps the session's runner,
- *  model and effort, so a Continue that picks one is refused. Undefined: it answers no card. */
+ *  Continue gates. With no pick, the answer joins the card barrier's wake, which keeps the
+ *  session's runner, model and effort. With a runner, model or effort pick, the answer is the
+ *  person's message, delivered by this Continue with the pick: a run whose runner was removed
+ *  needs a runner pick (review B7 on hearsay-tools/squawk#5246). Undefined: it answers no card. */
 export async function continueQuestionCardAnswer(
   project: ProjectContext,
   run: RunRecord,
@@ -337,13 +340,24 @@ export async function continueQuestionCardAnswer(
 ): Promise<{ status: 200 } | { status: 409; body: { code?: 'stale_question'; error: string } } | undefined> {
   const message = { text: body.text ?? '', images: body.images ?? [], askSeq: body.askSeq };
   if (questionCardMessageSeq(run, message) === undefined) return undefined;
-  if (body.runner !== undefined || body.model !== undefined || body.effort !== undefined) {
-    return { status: 409, body: { error: 'A question answer keeps the runner, model and effort: answer it, then Continue to change them' } };
-  }
   const gate = await checkOperatorContinueGates(project, run, { ...body, askSeq: undefined }, home, providerActionError);
   if ('status' in gate) return gate;
-  const submitted = questionCardMessageAnswer(project.manager, run, message, { resumes: true })!;
+  const picked = body.runner !== undefined || body.model !== undefined || body.effort !== undefined;
+  const submitted = questionCardMessageAnswer(project.manager, run, message, { resumes: true, ...(picked ? { continueWith: continuePick(gate, body) } : {}) })!;
   return submitted.status === 409 ? submitted : { status: 200 };
+}
+
+/** The runner, model and effort an operator Continue carries, after its gates. */
+export function continuePick(
+  gate: { untouched: boolean; original: ProviderId; target: ProviderId },
+  body: { runner?: string | undefined; model?: string | undefined; effort?: string | undefined },
+): NonNullable<AnswerPendingQuestionOptions['continueWith']> {
+  return {
+    runner: gate.untouched || body.runner !== undefined ? gate.target : undefined,
+    ...(gate.untouched ? { originalRunner: gate.original } : {}),
+    model: body.model,
+    effort: body.effort,
+  };
 }
 
 type QuestionCardMessage = { text: string; images: Parameters<typeof toPastedContent>[0][]; askSeq?: number | undefined };
@@ -364,12 +378,14 @@ export function questionCardMessageAnswer(
   manager: ProjectContext['manager'],
   run: RunRecord,
   data: QuestionCardMessage,
-  opts: { resumes: boolean },
+  opts: { resumes: boolean; continueWith?: AnswerPendingQuestionOptions['continueWith'] },
 ): { status: 200; body: { delivered: true } } | { status: 409; body: { code?: 'stale_question'; error: string } } | undefined {
   const askSeq = questionCardMessageSeq(run, data);
   if (askSeq === undefined) return undefined;
   if (data.images.length && !opts.resumes && !manager.isActive(run.id)) return { status: 409, body: { error: 'session closed' } };
-  const answered = manager.answerPendingQuestion(run.id, { text: data.text, source: 'user', askSeq, images: data.images.map(toPastedContent) });
+  const answered = manager.answerPendingQuestion(run.id, {
+    text: data.text, source: 'user', askSeq, images: data.images.map(toPastedContent), ...(opts.continueWith ? { continueWith: opts.continueWith } : {}),
+  });
   if (answered.ok) return { status: 200, body: { delivered: true } };
   return { status: 409, body: answered.code === 'stale_question' ? { code: 'stale_question', error: answered.error } : { error: answered.error } };
 }

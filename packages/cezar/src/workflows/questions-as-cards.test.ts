@@ -224,6 +224,22 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     expect(barrier(run.id)).toBeUndefined();
   });
 
+  // A Continue's runner, model or effort pick goes with its answer (review B7 on
+  // hearsay-tools/squawk#5246): the answer is the person's message, delivered by that Continue.
+  it('R4: an answer a Continue carries with a pick is delivered by a Continue with that pick, then closes its card', async () => {
+    const { run, release } = await heldParent();
+    const first = await opened(run.id, ask('Env', 'Ship to staging?'));
+    release();
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card' && manager.isActive(run.id));
+    const askSeq = questionCards(run.id).find((card) => card.id === first.cardId)!.payload.askSeq as number;
+    const continued = vi.spyOn(manager, 'continueRun').mockReturnValue({ ok: true });
+    expect(manager.answerPendingQuestion(run.id, { text: 'Env: Yes', source: 'user', askSeq, continueWith: { runner: 'claude', effort: 'high' } }))
+      .toEqual({ ok: true, askSeq, state: 'queued' });
+    expect(continued).toHaveBeenCalledWith(run.id, { text: 'Env: Yes', runner: 'claude', effort: 'high' }, false);
+    expect(questionCards(run.id).find((card) => card.id === first.cardId)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
+    expect(barrier(run.id)).toBeUndefined();
+  });
+
   it('§7: a restart without a session keeps open question cards and their barrier', async () => {
     const { run, release } = await heldParent();
     const first = await opened(run.id, ask('Env', 'Ship to staging?'));

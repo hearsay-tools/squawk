@@ -129,6 +129,7 @@ import {
   UNREADABLE_RUN_ERROR,
   questionCardMessageAnswer,
   continueQuestionCardAnswer,
+  continuePick,
   withLiveUsage,
   withUsage,
 } from './runs-routes-helpers.ts';
@@ -560,14 +561,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (cardAnswer) return c.json({ continued: true });
       const gate = await checkOperatorContinueGates(project, run, body, home, providerActionError);
       if ('status' in gate) return c.json(gate.body, gate.status);
-      const result = manager.continueRun(id, {
-        text: body.text,
-        images: body.images?.map(toPastedContent),
-        runner: gate.untouched || body.runner !== undefined ? gate.target : undefined,
-        ...(gate.untouched ? { originalRunner: gate.original } : {}),
-        model: body.model,
-        effort: body.effort,
-      });
+      const result = manager.continueRun(id, { text: body.text, images: body.images?.map(toPastedContent), ...continuePick(gate, body) });
       if (!result.ok) return c.json({ error: result.error }, 409);
       return c.json({ continued: true });
     })
