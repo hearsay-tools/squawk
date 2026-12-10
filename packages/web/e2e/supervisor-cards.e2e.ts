@@ -472,13 +472,14 @@ describe('Supervisor Cards S1b', () => {
       submitHit: true,
     })
     // The card's own Start button stays on screen and takes the tap (it fell below a phone screen's bottom edge).
-    const startReach = browser.evaluate(`(() => {
+    // Start stays disabled (pointer-events: none) until the engine field resolves; sample it enabled.
+    const startReach = waitForSettledSample(browser, `(() => {
       const button = document.querySelector('[data-card-id="${shown.card.opOnly}"] [data-action="card-submit"]');
-      if (!button) return null;
+      if (!button || button.disabled) return null;
       const r = button.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return { inView: r.top >= 0 && r.bottom <= window.innerHeight, hit: hit !== null && button.contains(hit) };
-    })()`) as { inView: boolean; hit: boolean } | null
+    })()`) as { inView: boolean; hit: boolean }
     expect(startReach).toEqual({ inView: true, hit: true })
     snap('start-task-thread-mobile-dark', '[data-slot="thread-dock"]', 'dark')
     snap('start-task-thread-mobile-light', '[data-slot="thread-dock"]', 'light')
