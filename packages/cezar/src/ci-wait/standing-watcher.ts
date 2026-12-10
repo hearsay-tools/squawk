@@ -671,6 +671,15 @@ function persistIdleProgress(ctx: WatchCtx, tickNow: number, observedAt: string,
   });
 }
 
+function syncBlockerStateOnCheckWake(state: WatchState, lifecycle: ForgePrLifecycle): void {
+  const queueMerged = isQueueMergedEvent(lifecycle.mergeRequest);
+  const notPersistentBlocked = queueMerged || lifecycle.mergeable === 'CONFLICTING' || lifecycle.isDraft || lifecycle.mergeStateStatus !== 'BLOCKED';
+  if (notPersistentBlocked) state.blockerFirstSeenAt = undefined;
+  if (!queueMerged && lifecycle.mergeable !== 'CONFLICTING' && !lifecycle.isDraft && lifecycle.mergeStateStatus !== 'BLOCKED') {
+    state.blockerFingerprint = undefined;
+  }
+}
+
 async function runSingleTick(ctx: WatchCtx): Promise<{ outcome?: StandingWatchOutcome; nextDelayMs?: number }> {
   const { state, options } = ctx;
   const identity: CiPrIdentity = { prUrl: options.wait.prUrl, repository: options.wait.repository, prNumber: options.wait.prNumber, headSha: state.headSha };
@@ -697,7 +706,10 @@ async function runSingleTick(ctx: WatchCtx): Promise<{ outcome?: StandingWatchOu
   const summary = makeSummary(checksEval?.summary);
   state.lastSummary = summary;
 
-  if (checksEval?.fired) return { outcome: finalizeFiredChecks(ctx, lifecycle, summary, checksEval, feedbackDiff) };
+  if (checksEval?.fired) {
+    syncBlockerStateOnCheckWake(state, lifecycle);
+    return { outcome: finalizeFiredChecks(ctx, lifecycle, summary, checksEval, feedbackDiff) };
+  }
 
   const other = evaluateNonCheckTriggers(ctx, lifecycle, summary, checksEval, feedbackDiff, counts, readCompletedAtMs);
   if (other.outcome) return { outcome: other.outcome };

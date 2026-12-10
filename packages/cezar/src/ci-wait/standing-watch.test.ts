@@ -1089,4 +1089,48 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(fired2).toBe(true);
     expect((await p2).result).toMatchObject({ outcome: 'startup_failure', watchTrigger: 'checks_settled' });
   });
+
+  it('resets BLOCKED debounce state on non-BLOCKED check-wake ticks so non-consecutive BLOCKED reads do not fire merge_blocked', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    let mergeState: 'BLOCKED' | 'CLEAN' = 'BLOCKED';
+    let checkBucket: 'pending' | 'fail' = 'pending';
+    fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: mergeState })));
+    fake.setChecks(() => [{ name: 'ci', state: checkBucket === 'pending' ? 'IN_PROGRESS' : 'FAILURE', bucket: checkBucket, link: '', required: true }]);
+    const sup = track(new CiWatcherSupervisor({ port: fake.port }));
+    const w1 = makeStandingWait(['check_failed', 'merge_blocked']);
+    const p1 = sup.watchStanding(w1, signal());
+    // Tick 1 at t=0: BLOCKED + pending check records blockerFirstSeenAt without firing.
+    await vi.advanceTimersByTimeAsync(1);
+    // Tick 2 at t=30s: CLEAN + check_failed wakes on check_failed and MUST clear blockerFirstSeenAt.
+    mergeState = 'CLEAN';
+    checkBucket = 'fail';
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    const out1 = await p1;
+    expect(out1.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+    expect(out1.nextState.blockerFirstSeenAt).toBeUndefined();
+
+    // Tick 3: returning to BLOCKED starts a fresh debounce instead of firing immediately.
+    mergeState = 'BLOCKED';
+    let blockedFired = false;
+    const p2 = sup.watchStanding(buildStandingSuccessor(w1, out1.result, out1.nextState, Date.now())!, signal());
+    void p2.then(() => { blockedFired = true; });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(blockedFired).toBe(false);
+    await vi.advanceTimersByTimeAsync(BLOCKED_DEBOUNCE_MS);
+    expect((await p2).result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked' });
+  });
+
+  it('keeps explicit watch.seen node IDs in acknowledgedIds without evicting commentIds while treating acknowledged comments as seen', () => {
+    const existingComments = Array.from({ length: 10 }, (_, i) => `IC_${i}`);
+    const base = buildBaselineCursor(undefined, makeFeedback(makeLifecycle(), { commentIds: existingComments }).fingerprint);
+    const manyReplies = Array.from({ length: 205 }, (_, i) => `PRRC_${i}`);
+    const acked = mergeSeenAck(base, [...manyReplies, 'IC_self'].join(','));
+    expect(acked.commentIds).toEqual(existingComments);
+    expect(acked.acknowledgedIds).toContain('IC_self');
+    const fp = makeFeedback(makeLifecycle(), { commentIds: [...existingComments, 'IC_self'] }).fingerprint;
+    const diff = diffFeedbackAgainstCursor(acked, fp);
+    expect(diff.hasUnseen).toBe(false);
+    expect(diff.advancedCursor.commentIds).toEqual([...existingComments, 'IC_self']);
+  });
 });
