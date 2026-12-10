@@ -260,7 +260,13 @@ export function settleQuestionCardOnAcceptedAnswer(
   const run = store.getRun(runId);
   const card = run?.cards?.find((entry) => entry.phase === 'open' && questionCardAskSeq(entry) === close.askSeq);
   if (!card || openCardBarrierWait(run)?.cardIds.includes(card.id)) return;
-  settleQuestionCardOnAskClose(store, undefined, runId, close, answerText);
+  // The Continue is already committed: a failed card write must not refuse it. The ask's close at
+  // turn end settles the card then.
+  try {
+    settleQuestionCardOnAskClose(store, undefined, runId, close, answerText);
+  } catch (error) {
+    console.warn(`[hsq] question card settle on accepted answer failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 export interface AskCardBridgeCallbacks {
