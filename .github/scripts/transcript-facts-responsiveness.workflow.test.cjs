@@ -13,7 +13,7 @@ const workflow = yaml.parse(source);
 const job = workflow.jobs['strict-timing'];
 const step = id => job.steps.find(item => item.id === id);
 const probes = {
-  lag: ['--expose-gc', '--import', 'tsx', 'packages/cezar/scripts/measure-transcript-facts-lag.mjs'],
+  lag: ['packages/cezar/scripts/run-transcript-facts-lag-samples.mjs'],
   health: ['--expose-gc', 'packages/cezar/scripts/measure-transcript-facts-health.mjs'],
 };
 
@@ -40,6 +40,37 @@ test('new PR workflow runs drafts with read-only permissions and pinned safe act
   assert.equal(actions[4].if, 'always()');
   assert.equal(actions[4].with.path, 'timing-evidence/');
   assert.equal(actions[4].with['retention-days'], 14);
+});
+
+// GitHub path filters: '*' stays inside one segment, '**' crosses them, and the last matching pattern wins.
+const globRegex = glob => new RegExp('^' + glob.replace(/[.+^$(){}|[\]\\]/g, '\\$&')
+  .replace(/\*\*\/?|\*/g, token => (token === '*' ? '[^/]*' : '.*')) + '$');
+const triggers = file => workflow.on.pull_request.paths.reduce((runs, pattern) => {
+  const negated = pattern.startsWith('!');
+  return globRegex(negated ? pattern.slice(1) : pattern).test(file) ? !negated : runs;
+}, false);
+
+test('path filter runs on server-build and probe inputs only, never on tests, docs, web or other CI', () => {
+  for (const file of [
+    'packages/cezar/src/runs/store.ts', 'packages/cezar/scripts/measure-transcript-facts-lag.mjs',
+    'packages/cezar/scripts/run-transcript-facts-lag-samples.mjs', 'packages/cezar/package.json',
+    'packages/contract/src/index.ts', 'packages/api-client/src/index.ts', 'package.json', 'pnpm-lock.yaml',
+    'pnpm-workspace.yaml', '.github/actions/node-dist/action.yml', '.github/workflows/transcript-facts-responsiveness.yml',
+  ]) assert.equal(triggers(file), true, file);
+  for (const file of [
+    'packages/cezar/src/runs/store.test.ts', 'packages/contract/src/index.test.ts', 'packages/web/src/main.tsx',
+    'packages/web/e2e/smoke.e2e.ts', 'docs/workers.md', '.ai/specs/x.md', '.github/workflows/ci.yml',
+    '.github/scripts/transcript-facts-responsiveness.workflow.test.cjs', 'scripts/test-inputs.mjs',
+  ]) assert.equal(triggers(file), false, file);
+});
+
+test('path filter covers every workspace package the server depends on', () => {
+  const read = dir => JSON.parse(fs.readFileSync(path.join(root, dir, 'package.json'), 'utf8'));
+  const server = read('packages/cezar');
+  const dirs = new Map(fs.readdirSync(path.join(root, 'packages')).map(dir => [read(`packages/${dir}`).name, `packages/${dir}`]));
+  const used = Object.keys({ ...server.dependencies, ...server.devDependencies, ...server.peerDependencies }).filter(name => dirs.has(name));
+  assert.ok(used.length > 0);
+  for (const name of used) assert.equal(triggers(`${dirs.get(name)}/src/index.ts`), true, name);
 });
 
 test('setup completes before serial probes; health still runs after lag failure only with a built runtime', () => {
@@ -71,7 +102,7 @@ for (const [id, args] of Object.entries(probes)) for (const status of [0, 7]) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cez-timing-workflow-'));
     try {
       fs.mkdirSync(path.join(dir, 'timing-evidence'));
-      fs.writeFileSync(path.join(dir, 'node'), `#!/bin/sh\nprintf '%s\\n' "$@" > invoked-args.txt\nprintf '%s\\n' '{"samples":[1,2,3],"histories":700}'\nprintf '%s\\n' 'raw diagnostic' >&2\nexit ${status}\n`, { mode: 0o755 });
+      fs.writeFileSync(path.join(dir, 'node'), `#!/bin/sh\nprintf '%s\\n' "$@" > invoked-args.txt\nprintf '%s\\n' '{"samples":[1,2,3],"histories":700}'\nprintf '%s\\n' 'raw diagnostic' '::warning title=T::one sample over' >&2\nexit ${status}\n`, { mode: 0o755 });
       const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step(id).run], {
         cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8', timeout: 5_000,
       });
@@ -79,7 +110,10 @@ for (const [id, args] of Object.entries(probes)) for (const status of [0, 7]) {
       assert.deepEqual(fs.readFileSync(path.join(dir, 'invoked-args.txt'), 'utf8').trim().split('\n'), args);
       const read = suffix => fs.readFileSync(path.join(dir, 'timing-evidence', `${id}.${suffix}`), 'utf8');
       assert.equal(read('json'), '{"samples":[1,2,3],"histories":700}\n');
-      assert.equal(read('stderr'), 'raw diagnostic\n');
+      assert.equal(read('stderr'), 'raw diagnostic\n::warning title=T::one sample over\n');
+      // Only the lag gate emits annotations; the step log must carry them for the runner to show them.
+      assert.equal(result.stdout.includes('::warning title=T::one sample over'), id === 'lag');
+      assert.doesNotMatch(result.stdout, /raw diagnostic/);
       assert.equal(read('exit-code.txt'), `${status}\n`);
       assert.match(read('started-at.txt'), /^\d{4}-\d\d-\d\dT/);
       assert.match(read('finished-at.txt'), /^\d{4}-\d\d-\d\dT/);

@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { timingSnapshot, timingDelta, blockingBudget, prepareOpenTiming, startThreadWatch, attachWaitsOverBudget } from './transcript-facts-timing.mjs';
 import { seedColdHistories, verifyFacts } from './transcript-facts-fixture.mjs';
+import { BUDGET_MS, BUDGET_EXIT_CODE } from './transcript-facts-lag-budget.mjs';
 
 const runtime = { url: process.argv[2] ? pathToFileURL(process.argv[2] + '/') : new URL('../src/', import.meta.url), ext: process.argv[3] ?? (process.argv[2] ? 'js' : 'ts') };
 const { RunStore } = await import(new URL('runs/store.' + runtime.ext, runtime.url));
@@ -21,7 +22,6 @@ let openTiming;
 let store;
 let timer;
 let threadWatch;
-const BUDGET_MS = 20;
 try {
   const fixtures = await seedColdHistories(dir, runtime);
   // Fixture allocation/collection belongs to setup, not the measured warm path.
@@ -78,7 +78,11 @@ try {
   assert.ok(overlapping.length > 0, 'must sample during cold warm-up');
   assert.ok(result.durationMs > 0);
   // Exclude loop idle time (the planned timer sleep) and run-queue delay, but retain synchronous blocking.
-  assert.ok(result.maxBlockingMs < BUDGET_MS, `max interval blocking ${result.maxBlockingMs.toFixed(3)}ms must be <${BUDGET_MS}ms`);
+  // Exit 2, not an assertion: run-transcript-facts-lag-samples.mjs tells a budget miss from a broken invariant.
+  if (!(result.maxBlockingMs < BUDGET_MS)) {
+    console.error(`max interval blocking ${result.maxBlockingMs.toFixed(3)}ms must be <${BUDGET_MS}ms`);
+    process.exitCode = BUDGET_EXIT_CODE;
+  }
 } finally {
   clearInterval(timer);
   await threadWatch?.stop();
