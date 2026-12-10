@@ -627,7 +627,7 @@ test('prepr runs repository lint for docs-only changes too', async () => {
 const prView = (pr, code = 0) => async (...call) => {
   const [cmd, args] = call.length === 1 ? ['gh', call[0]] : call;
   assert.deepEqual([cmd, ...args.slice(0, 2)], ['gh', 'pr', 'view']);
-  return { code, out: pr === undefined ? '' : JSON.stringify(pr), err: code ? 'no pull requests found for branch "topic"' : '' };
+  return { code, out: pr === undefined ? '' : typeof pr === 'string' ? pr : JSON.stringify(pr), err: code ? 'no pull requests found for branch "topic"' : '' };
 };
 const openPr = (body, labels = []) => ({ number: 7, state: 'OPEN', body, labels: labels.map(name => ({ name })) });
 
@@ -651,7 +651,7 @@ test('over +400 the test budget fails when the open PR body has no Test budget s
     assert.match(line.text, /^- FAIL: test budget: \+401 .*PR #7's body has no non-empty `## Test budget` section.*gh pr edit 7 --body-file/);
   }
   assert.match((await judge(openPr('## Test budget\nb.spec.ts protects x; no test covers it.'))).text, /^- pass: .*PR #7's body has the section\.$/);
-  for (const pr of [{ ...openPr('x'), state: 'MERGED' }, 'not json']) {
+  for (const pr of [{ ...openPr('x'), state: 'MERGED' }, 'not json', '{"state":"OPEN"}']) {
     const line = await judge(pr);
     assert.equal(line.ok, true);
     assert.match(line.text, /^- note: .*No open PR for this branch was read/);
@@ -675,6 +675,14 @@ test('prepr prints the test budget line and fails on an open PR without the sect
   const missing = await prepr({ io: run(openPr('## Summary\nx')), waitMs: 1000 });
   assert.equal(missing.failed, true);
   assert.match(missing.report, /- FAIL: test budget: \+500 net test lines/);
+});
+
+test('prepr reads the open PR once for the complexity ratchet and the test budget', async () => {
+  const io = fakeIo({ numstat: '500\t0\tsrc/a.test.ts\0', responses: { squeal: ok(live([], doneLint)), gh: prView(openPr('## Test budget\nreason', ['baseline-growth'])) } });
+  const r = await prepr({ io, waitMs: 1000 });
+  assert.equal(io.calls.filter(call => call[0] === 'gh').length, 1);
+  assert.match(r.report, /- pass: test budget: .*PR #7's body has the section\./);
+  assert.match(r.report, /complexity \(growth approved by the baseline-growth label\)/);
 });
 
 test('prepr fails on a missing test result and names the file', async () => {

@@ -156,11 +156,12 @@ evidence block for the PR body. It reads Squeal's results for the changed files 
 oxlint, and always runs the lint runner’s repository-only checks (file length, design CSS,
 wait discipline and stale entries). It also runs typecheck (not for a docs-only change), citations, clones,
 spec statuses (`check-spec-status.cjs`), Markdown links (`check-markdown-links.cjs`), the policy and anchor guards, CI's function complexity ratchet and the
-[GitHub patch limits](#github-patch-limits). It reports the [test line budget](#test-line-budget)
-and never fails on it. Its exit code
+[GitHub patch limits](#github-patch-limits). It reports the [test line budget](#test-line-budget);
+over +400 it reads the branch's open PR. Its exit code
 is non-zero on a failing test, a missing direct test result (below), a lint finding, a type error, a bare citation, a new clone,
 a spec without a valid status, a relative Markdown link to a missing file or anchor, a failing policy or anchor guard, a changed function that grew over the complexity limit,
-or a committed file diff over the per-file patch limit or with a NUL byte.
+a committed file diff over the per-file patch limit or with a NUL byte,
+or an open PR over +400 net test lines whose body has no `## Test budget` section.
 
 - The Squeal wait is bounded at 2 minutes (`--wait-ms`). The gate waits first for the edited test
   files and the test files that import or name a changed file directly, then for the rest of

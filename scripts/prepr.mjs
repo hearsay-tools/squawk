@@ -342,12 +342,27 @@ export async function fallbackLines(base, files, io = realIo) {
 
 /** True when the branch's open PR carries the owner's baseline-growth label. Any failed read is false. */
 async function growthApproved(io) {
-  const r = await io.run('gh', ['pr', 'view', '--json', 'state,labels']);
-  // `gh pr view` falls back to a closed PR of the branch: only an open PR's label counts.
+  const pr = await openPullRequest(io);
+  return Boolean(pr?.labels.some(l => l.name === 'baseline-growth'));
+}
+
+// One `gh pr view` read per io, shared by the complexity ratchet and the test budget.
+const prReads = new WeakMap();
+
+/** The open PR for the checked-out branch, or undefined when `gh` has none or cannot answer. */
+function openPullRequest(io) {
+  if (!prReads.has(io)) prReads.set(io, readOpenPullRequest(io));
+  return prReads.get(io);
+}
+
+async function readOpenPullRequest(io) {
+  const r = await io.run('gh', ['pr', 'view', '--json', 'number,state,body,labels'], { timeout: 30_000 });
+  if (r.code !== 0) return undefined;
+  // `gh pr view` falls back to a closed PR of the branch: only an open PR counts.
   try {
     const pr = JSON.parse(r.out);
-    return r.code === 0 && pr.state === 'OPEN' && pr.labels.some(l => l.name === 'baseline-growth');
-  } catch { return false; }
+    return pr?.state === 'OPEN' && Array.isArray(pr.labels) ? pr : undefined;
+  } catch { return undefined; }
 }
 
 /** CI's complexity ratchet on the committed head, with --allow-growth when the owner approved growth. */
@@ -400,24 +415,14 @@ export async function testBudgetLines(base, io = realIo) {
   const counted = `test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s). ${requirement(net)}${created}`;
   if (net <= SECTION_LIMIT) return [{ ok: true, text: `- pass: ${counted}` }];
   const pr = await openPullRequest(io);
-  const check = `Check the body before each push: \`gh pr view --json body -q .body > <file>\`, then \`node .github/scripts/test-budget.cjs --base ${base} --head HEAD --body-file <file>\`.`;
-  if (!pr) return [{ ok: true, text: `- note: ${counted} No open PR for this branch was read. ${check}` }];
+  const check = `Judge a body as CI would: \`node .github/scripts/test-budget.cjs --base ${base} --head HEAD --body-file <file>\`.`;
+  if (!pr) return [{ ok: true, text: `- note: ${counted} No open PR for this branch was read: write the section into the PR body you open. ${check}` }];
   const labels = pr.labels.map(label => label.name);
   if (!budgetSection(pr.body)) {
-    return [entry(false, `${counted} PR #${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it (\`gh pr edit ${pr.number} --body-file <file>\`). ${check}`)];
+    return [entry(false, `${counted} PR #${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --body-file <file>\` before you push. ${check}`)];
   }
   if (net > LABEL_LIMIT && !labels.includes(LABEL)) return [{ ok: true, text: `- note: ${counted} PR #${pr.number} has the section but no \`${LABEL}\` label; only the owner adds it.` }];
   return [entry(true, `${counted} PR #${pr.number}'s body has the section.`)];
-}
-
-/** The open PR for the checked-out branch, or undefined when `gh` has none or cannot answer. */
-async function openPullRequest(io) {
-  const r = await io.run('gh', ['pr', 'view', '--json', 'number,state,body,labels'], { timeout: 30_000 });
-  if (r.code !== 0) return undefined;
-  try {
-    const pr = JSON.parse(r.out);
-    return pr?.state === 'OPEN' && Array.isArray(pr.labels) ? pr : undefined;
-  } catch { return undefined; }
 }
 
 function changedFiles(base, io) {
