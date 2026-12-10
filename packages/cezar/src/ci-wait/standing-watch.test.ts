@@ -996,4 +996,164 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     for (const c of controllers.splice(0)) c.abort();
     await Promise.all([pFc3, pFf2, pSf3, pSlow1]);
   });
+
+  it('deduplicates stuck check attempts individually when a sibling finishes and re-wakes if recovered attempt re-queues', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    let bState: 'QUEUED' | 'SUCCESS' = 'QUEUED';
+    fake.setLifecycle(() => makeLifecycle());
+    fake.setChecks(() => [
+      { name: 'build', state: 'QUEUED', bucket: 'pending', link: 'https://github.com/org/repo/runs/a1', required: true },
+      { name: 'lint', state: bState, bucket: bState === 'QUEUED' ? 'pending' : 'pass', link: 'https://github.com/org/repo/runs/b1', required: true },
+    ]);
+    const sup = track(new CiWatcherSupervisor({ port: fake.port }));
+    const w1 = makeStandingWait(['check_failed', 'checks_settled']);
+    const p1 = sup.watchStanding(w1, signal());
+    await vi.advanceTimersByTimeAsync(15 * 60_000 + STANDING_POLL_FAST_MS);
+    const out1 = await p1;
+    expect(out1.result).toMatchObject({ outcome: 'stuck', watchTrigger: 'check_failed' });
+
+    // B finishes while unchanged A stays QUEUED past 15 min: must NOT re-wake.
+    bState = 'SUCCESS';
+    let fired2 = false;
+    const w2 = buildStandingSuccessor(w1, out1.result, out1.nextState, Date.now())!;
+    const p2 = sup.watchStanding(w2, signal());
+    void p2.then(() => { fired2 = true; });
+    await vi.advanceTimersByTimeAsync(16 * 60_000);
+    expect(fired2).toBe(false);
+
+    // B re-queues and gets stuck again: wakes cleanly because B was pruned when it left QUEUED.
+    bState = 'QUEUED';
+    await vi.advanceTimersByTimeAsync(16 * 60_000);
+    expect((await p2).result).toMatchObject({ outcome: 'stuck', watchTrigger: 'check_failed' });
+
+    // >200 unchanged stuck attempts preserve bounded overflow deduplication across successor watches.
+    const fakeOver = makeFakePort();
+    const rows201: ForgeCheck[] = Array.from({ length: 201 }, (_, i) => ({
+      name: `job-${i}`, state: 'QUEUED', bucket: 'pending', link: `https://github.com/org/repo/runs/o${i}`, required: true,
+    }));
+    fakeOver.setLifecycle(() => makeLifecycle());
+    fakeOver.setChecks(() => rows201);
+    const supOver = track(new CiWatcherSupervisor({ port: fakeOver.port }));
+    const wOver1 = makeStandingWait(['check_failed', 'checks_settled']);
+    const pOver1 = supOver.watchStanding(wOver1, signal());
+    await vi.advanceTimersByTimeAsync(15 * 60_000 + STANDING_POLL_FAST_MS);
+    const over1 = await pOver1;
+    expect(over1.result).toMatchObject({ outcome: 'stuck', watchTrigger: 'check_failed' });
+    let over2Fired = false;
+    const pOver2 = supOver.watchStanding(buildStandingSuccessor(wOver1, over1.result, over1.nextState, Date.now())!, signal());
+    void pOver2.then(() => { over2Fired = true; });
+    await vi.advanceTimersByTimeAsync(16 * 60_000);
+    expect(over2Fired).toBe(false);
+    expect(over1.nextState.seenCursor?.stuckCheckKeys).toHaveLength(200);
+    expect(over1.nextState.seenCursor?.stuckChecksFingerprint).toBeDefined();
+    for (const c of controllers.splice(0)) c.abort();
+    await pOver2;
+  });
+
+  it('holds checks_settled on early check_failed while a required context is still missing', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    let includeReqB = false;
+    fake.setLifecycle(() => makeLifecycle());
+    fake.port.requiredContexts = async () => ['req-a', 'req-b'];
+    fake.setChecks(() => [
+      { name: 'req-a', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/ra', required: true },
+      ...(includeReqB ? [{ name: 'req-b', state: 'SUCCESS', bucket: 'pass' as const, link: 'https://github.com/org/repo/runs/rb', required: true }] : []),
+    ]);
+    const sup = track(new CiWatcherSupervisor({ port: fake.port }));
+    const w1 = makeStandingWait(['check_failed', 'checks_settled']);
+    const out1 = await sup.watchStanding(w1, signal());
+    expect(out1.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+    expect(out1.nextState.seenCursor?.checksSettledOutcome).toBeUndefined();
+
+    // While req-b is still missing, checks_settled stays pending; once req-b finishes, checks_settled fires.
+    let settledFired = false;
+    const p2 = sup.watchStanding(buildStandingSuccessor(w1, out1.result, out1.nextState, Date.now())!, signal());
+    void p2.then(() => { settledFired = true; });
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    expect(settledFired).toBe(false);
+    includeReqB = true;
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    expect((await p2).result).toMatchObject({ outcome: 'failed', watchTrigger: 'checks_settled' });
+  });
+
+  it('fires check_failed on workflow startup_failure while sibling checks stay IN_PROGRESS, suppresses in merge queue, and settles once checks finish', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    let inQueue = true;
+    let siblingDone = false;
+    fake.setLifecycle(() => makeLifecycle({ mergeRequest: { isInMergeQueue: inQueue, autoMergeEnabled: false } }));
+    fake.setChecks(() => [{ name: 'test', state: siblingDone ? 'SUCCESS' : 'IN_PROGRESS', bucket: siblingDone ? 'pass' : 'pending', link: '', required: true }]);
+    fake.setWorkflowRuns(() => ({ active: false, failures: [{ id: 77, workflow: 'Deploy', conclusion: 'startup_failure', url: 'https://github.com/org/repo/actions/runs/77' }] }));
+    const sup = track(new CiWatcherSupervisor({ port: fake.port }));
+    const w1 = makeStandingWait(['check_failed', 'checks_settled']);
+    let fired1 = false;
+    const p1 = sup.watchStanding(w1, signal());
+    void p1.then(() => { fired1 = true; });
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fired1).toBe(false); // suppressed while in merge queue
+    inQueue = false;
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    expect(fired1).toBe(true);
+    const out1 = await p1;
+    expect(out1.result).toMatchObject({ outcome: 'startup_failure', watchTrigger: 'check_failed' });
+    expect(out1.nextState.seenCursor?.checksSettledOutcome).toBeUndefined();
+
+    // Successor keeps startup_failure deduplicated and checks_settled pending while sibling runs; settles when sibling finishes.
+    let fired2 = false;
+    const p2 = sup.watchStanding(buildStandingSuccessor(w1, out1.result, out1.nextState, Date.now())!, signal());
+    void p2.then(() => { fired2 = true; });
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS * 2);
+    expect(fired2).toBe(false);
+    siblingDone = true;
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    expect(fired2).toBe(true);
+    expect((await p2).result).toMatchObject({ outcome: 'startup_failure', watchTrigger: 'checks_settled' });
+  });
+
+  it('resets BLOCKED debounce state on non-BLOCKED check-wake ticks so non-consecutive BLOCKED reads do not fire merge_blocked', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    let mergeState: 'BLOCKED' | 'CLEAN' = 'BLOCKED';
+    let checkBucket: 'pending' | 'fail' = 'pending';
+    fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: mergeState })));
+    fake.setChecks(() => [{ name: 'ci', state: checkBucket === 'pending' ? 'IN_PROGRESS' : 'FAILURE', bucket: checkBucket, link: '', required: true }]);
+    const sup = track(new CiWatcherSupervisor({ port: fake.port }));
+    const w1 = makeStandingWait(['check_failed', 'merge_blocked']);
+    const p1 = sup.watchStanding(w1, signal());
+    // Tick 1 at t=0: BLOCKED + pending check records blockerFirstSeenAt without firing.
+    await vi.advanceTimersByTimeAsync(1);
+    // Tick 2 at t=30s: CLEAN + check_failed wakes on check_failed and MUST clear blockerFirstSeenAt.
+    mergeState = 'CLEAN';
+    checkBucket = 'fail';
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
+    const out1 = await p1;
+    expect(out1.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+    expect(out1.nextState.blockerFirstSeenAt).toBeUndefined();
+
+    // Tick 3: returning to BLOCKED starts a fresh debounce instead of firing immediately.
+    mergeState = 'BLOCKED';
+    let blockedFired = false;
+    const p2 = sup.watchStanding(buildStandingSuccessor(w1, out1.result, out1.nextState, Date.now())!, signal());
+    void p2.then(() => { blockedFired = true; });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(blockedFired).toBe(false);
+    await vi.advanceTimersByTimeAsync(BLOCKED_DEBOUNCE_MS);
+    expect((await p2).result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked' });
+  });
+
+  it('keeps explicit watch.seen node IDs in acknowledgedIds without evicting commentIds while treating acknowledged comments as seen', () => {
+    const existingComments = Array.from({ length: 10 }, (_, i) => `IC_${i}`);
+    const base = buildBaselineCursor(undefined, makeFeedback(makeLifecycle(), { commentIds: existingComments }).fingerprint);
+    const manyReplies = Array.from({ length: 205 }, (_, i) => `PRRC_${i}`);
+    const acked = mergeSeenAck(base, [...manyReplies, 'IC_self'].join(','));
+    expect(acked.commentIds).toEqual(existingComments);
+    expect(acked.acknowledgedIds).toContain('IC_self');
+    const fp = makeFeedback(makeLifecycle(), { commentIds: [...existingComments, 'IC_self'] }).fingerprint;
+    const diff = diffFeedbackAgainstCursor(acked, fp);
+    expect(diff.hasUnseen).toBe(false);
+    expect(diff.advancedCursor.commentIds).toEqual([...existingComments, 'IC_self']);
+  });
 });

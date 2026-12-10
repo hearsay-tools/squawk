@@ -173,7 +173,8 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(updated.seenCursor?.checksSettledOutcome).toBeUndefined(); // B3: checks scope change clears check settlement
     expect(updated.wakeOn).toEqual(['feedback', 'merge_blocked']);
     expect(updated.checks).toBe('all');
-    expect(updated.seenCursor?.commentIds).toEqual(expect.arrayContaining(['IC_1', 'IC_self']));
+    expect(updated.seenCursor?.commentIds).toEqual(['IC_1']);
+    expect(updated.seenCursor?.acknowledgedIds).toEqual(expect.arrayContaining(['IC_self']));
     expect(prEntries(run.id)).toMatchObject([{ id: created.id, watchId: created.watchId, phase: WAIT_PHASE.open }]);
 
     // Withdraw the chain via squawk_cancel_wait.
@@ -372,6 +373,15 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
         watch: { wake_on: [...wakeOn] }, timeout_seconds: 1800,
       }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry);
     }
+    // Plural /pulls/N spelling at the 16-watch cap refreshes the existing watch instead of failing with capacity.
+    const refreshedPlural = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr: 'https://github.com/acme/repo/pulls/100',
+      watch: { wake_on: ['checks_settled', 'feedback'] }, timeout_seconds: 2400,
+    }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry;
+    expect(refreshedPlural.id).toBe(entries[0]!.id);
+    expect(refreshedPlural.watchId).toBe(entries[0]!.watchId);
+    expect(refreshedPlural.timeoutSeconds).toBe(2400);
+    expect(realSup.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT);
     release();
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting && manager.isActive(run.id));
     // Cluster 1: consistently slotless even when checks_settled is armed with pending checks.

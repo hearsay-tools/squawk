@@ -47,9 +47,9 @@ function prFooterItem(wait: PrWaitEntry): string {
   return `${PR_UNTIL_TEXT[wait.until].footer} wait ${wait.id} for ${wait.repository}#${wait.prNumber}, deadline ${wait.deadline}`;
 }
 
-/** One PR, however the agent spelled it: case-insensitive, trailing slash ignored. */
+/** One PR, however the agent spelled it: case-insensitive, trailing slash ignored, `/pulls/N` normalized to `/pull/N`. */
 export function normalizePrUrl(url: string): string {
-  return url.replace(/\/+$/, '').toLowerCase();
+  return url.replace(/\/+$/, '').replace(/\/pulls\/([1-9][0-9]*)$/i, '/pull/$1').toLowerCase();
 }
 
 export function prWaitEntry(identity: CiPrIdentity, parsed: PrRequest, via: WaitVia, generation: string, turnId: string, now: number): PrWaitEntry {

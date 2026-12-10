@@ -18,6 +18,10 @@ export class QueuedCheckClock {
   deadline(): number {
     return Math.min(...Array.from(this.checks.values(),check => check.since + CI_QUEUED_BOUND_MS));
   }
+  /** Keys of checks currently queued on this clock. */
+  queuedKeys(): string[] {
+    return Array.from(this.checks.keys());
+  }
   /** Sorted keys of checks currently at or past `CI_QUEUED_BOUND_MS` on this clock. */
   stuckKeys(): string[] {
     const now = Date.now();

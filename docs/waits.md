@@ -17,7 +17,8 @@ a PR URL in `pr`, Squawk watches the PR outside the model in one of two modes:
 Only `merged` confirms success. The optional `timeout_seconds` defaults to 1,800 and accepts
 1–7,200. For a one-shot PR wait (`until: "checks" | "merge"`), `timeout_seconds` is the total wait
 deadline: when it passes, the wait ends with `deadline`. For a Standing PR Watch (`watch`),
-`timeout_seconds` sets the rolling entry deadline value renewed whenever a poll runs; it does not
+`timeout_seconds` sets the rolling entry deadline value renewed on a poll at or after the current
+entry deadline (capped by `watchExpiresAt`), not on every poll; it does not
 bound when an idle 3-minute poll wakes or how long the run stays parked. The 7-day `watchExpiresAt`
 lifetime and 20-delivery `wake_cap` bound a standing watch. With `kind: "timer"`, `seconds` (60–7,200) and an optional
 `note`, Squawk wakes the agent at that time and hands the note back. No authored configuration
