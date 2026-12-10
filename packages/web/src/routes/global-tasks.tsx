@@ -88,7 +88,7 @@ import {
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
-import { useAutomationsAvailable } from '@/lib/capabilities'
+import { useAutomationsAvailability } from '@/lib/capabilities'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { useTaskListFolds } from '@/lib/use-task-list-folds'
 import { useTaskTableColumns } from '@/lib/use-task-table-columns'
@@ -315,7 +315,8 @@ export function GlobalTasksRoute() {
   const taskTableColumns = useTaskTableColumns()
   const unifiedColumns = React.useMemo(() => unifiedTableColumns(), [])
   const [searchParams, writeSearchParams] = useSearchParamsWriter()
-  const automations = useAutomationsAvailable()
+  const automationsAvailability = useAutomationsAvailability()
+  const automations = automationsAvailability === 'available'
   const { filters: rawFilters, groupBy, view } = React.useMemo(
     () => urlStateFromSearchParams(searchParams, automations),
     [searchParams, automations],
@@ -545,6 +546,7 @@ export function GlobalTasksRoute() {
           origin={origin}
           originCounts={originTotals}
           automations={automations}
+          originsKnown={automationsAvailability !== 'unknown'}
           onOriginChange={setOrigin}
           columns={unifiedColumns}
           showReferences={showReferences}

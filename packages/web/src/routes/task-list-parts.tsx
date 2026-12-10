@@ -356,6 +356,7 @@ export function TaskControlStrip({
   origin,
   originCounts,
   automations,
+  originsKnown,
   onOriginChange,
   columns,
   expandedColumns,
@@ -378,6 +379,9 @@ export function TaskControlStrip({
   origin: TaskOrigin
   originCounts: ReturnType<typeof originCountsFn>
   automations: boolean
+  /** False until health has answered: the chips wait, so the Automations chip never appears later
+   *  and moves the others (hearsay-tools/squawk#5177). Absent reads as known. */
+  originsKnown?: boolean | undefined
   onOriginChange: (origin: TaskOrigin) => void
   columns: readonly TaskColumnDefinition[]
   expandedColumns: NormalizedExpandedColumns
@@ -457,7 +461,7 @@ export function TaskControlStrip({
         ) : null}
         {mobileActions ? <div className="shrink-0 md:hidden">{mobileActions}</div> : null}
       </div>
-      <div className={cn('md:order-2', !originVisibleOnMobile && 'max-md:hidden')}>
+      {originsKnown === false ? null : <div className={cn('md:order-2', !originVisibleOnMobile && 'max-md:hidden')}>
         <OriginFilter
           origin={origin}
           counts={originCounts}
@@ -465,7 +469,7 @@ export function TaskControlStrip({
           onChange={onOriginChange}
           compact
         />
-      </div>
+      </div>}
       <div className="hidden md:order-4 md:block">
         <TaskColumnsPopover
           columns={columns}

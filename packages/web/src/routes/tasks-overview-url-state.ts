@@ -54,3 +54,26 @@ export function useTasksUrlState() {
 }
 
 const QUERY_DEBOUNCE_MS = 250
+
+/** Hands the search text to the page; the page calls `written` with each trimmed text its
+ *  debounced write puts in the URL. */
+export function useUrlQuery(urlQuery: string, onQueryChange: TasksQueryWriter | undefined) {
+  const [query, setQuery] = React.useState(urlQuery)
+  const shown = React.useRef(urlQuery)
+  const typed = React.useRef(urlQuery)
+  const sent = React.useRef<string[]>([])
+  React.useEffect(() => {
+    if (urlQuery === shown.current) return
+    shown.current = urlQuery
+    const own = sent.current.indexOf(urlQuery)
+    sent.current = own === -1 ? [] : sent.current.slice(own + 1)
+    if (own === -1 && urlQuery !== typed.current) setQuery(urlQuery)
+  }, [urlQuery])
+  React.useEffect(() => {
+    typed.current = query.trim()
+    onQueryChange?.(query, (written) => {
+      sent.current.push(written)
+    })
+  }, [onQueryChange, query])
+  return [query, setQuery] as const
+}
