@@ -79,7 +79,8 @@ runner with one native slot clears the first card with `resolvedBy: 'agent'` and
 **R6 Turn end and completion.** The run parks on the barrier like for any blocking card.
 `squawk_done` refuses with `blocking_card_pending` (replaces `human_question_pending` for new runs).
 An open question card, like every blocking card, holds no delivery (owner decision 2026-12-10): a
-worker or peer message, a routed parent answer and a resolved wait result are delivered beside it.
+worker or peer message, a routed parent answer, a parent's steer to its worker and a resolved wait
+result are delivered beside it.
 The agent runs a turn, the card stays open and answerable, and the run parks on the barrier again.
 Only a live native ask (R5) takes nothing but its answer.
 
@@ -119,6 +120,7 @@ Kept:
 | open, only blocking card | plain message | submitted with the text | at once |
 | open, other blocking cards open | plain message | stays open | at once, with the message |
 | open | worker or peer message, routed parent answer, or wait result | stays open; run parks again | at once, beside the card |
+| open | parent's steer to its worker (parent decision 2026-12-10; main held it, hearsay-tools/squawk#2444) | stays open; run parks again | at once, beside the card |
 | open | agent clear / `squawk_cancel_wait` | cleared (`agent`) | none |
 | open | exact repeat `squawk_ask` | unchanged; same ids | none |
 | open (native) | second native ask, one-slot runner | cleared, visible note | none |

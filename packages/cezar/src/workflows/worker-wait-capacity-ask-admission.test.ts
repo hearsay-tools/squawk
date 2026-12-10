@@ -48,17 +48,16 @@ for (const mode of ['fresh', 'continuation'] as const) {
       expect(waitOf(store.getRun(p.id))?.id).toBe(wait.id);
       expect(store.getRun(p.id)?.agentInputs?.[0]?.deliveredAt).toBeUndefined();
       expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
-      // hearsay-tools/squawk#5226: the ask is a blocking question card, and the card barrier holds
-      // background results until its cards close (Supervisor Cards: `blocking`). The wake stays
-      // owed while the question is open; the answer releases it beside the answer, nothing is lost.
-      const { card, askSeq } = openQuestion(p.id);
+      // hearsay-tools/cezarion#1235 ("Messages beside a pending question"): the question no longer
+      // holds the wake back. Once the backend takes input, the result is delivered beside the card,
+      // which stays pending and answerable; it used to release the admission and wait for the answer.
+      // The question is a question card (hearsay-tools/squawk#5226).
+      const { card } = openQuestion(p.id);
       send.mockRestore();
-      expect(store.getRun(p.id)?.agentInputs?.find(input => input.id === wait.id)?.deliveredAt).toBeUndefined();
-      expect(manager.answerPendingQuestion(p.id, { askSeq, text: 'Vitest', source: 'user' })).toMatchObject({ ok: true, askSeq });
       await until(() => !!store.getRun(p.id)?.agentInputs?.find(input => input.id === wait.id)?.deliveredAt, () => timeline(p.id));
-      expect(store.getRun(p.id)?.cards?.find(entry => entry.id === card.id)).toMatchObject({ phase: 'submitted', outcomeSummary: 'Vitest' });
+      expect(openQuestion(p.id).card.id).toBe(card.id);
       expect(waitOf(store.getRun(p.id))).toBeUndefined();
-      expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, answer: 'Vitest' })]);
+      expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
     });
   }
 

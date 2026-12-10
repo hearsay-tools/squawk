@@ -1,7 +1,6 @@
 import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
-import { captureSessions } from './runner-session-capture.testkit.ts';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_AUTO_CONTINUES, WORKER_FALLBACK_HEADER, WORKER_FALLBACK_REPLY_NOTE } from './run.ts';
@@ -72,20 +71,20 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     await until(() => store.getRun(f.w.id)?.status === 'waiting');
   });
 
-it("a worker's own question still holds a parent's steer", async () => {
-    const sessionOf = captureSessions();
+// hearsay-tools/squawk#5226: an open question card holds no delivery, a parent's steer included
+  // (parent decision 2026-12-10). The steer is delivered beside the card, which stays open and
+  // answerable, and the worker parks on the card barrier again.
+  it("a parent's steer is delivered beside the worker's open question card, which stays answerable", async () => {
     const f = await askedPair();
     try {
-      const send = vi.spyOn(sessionOf(f.w.id), 'sendAgentMessage');
       const sent = steer(f.w.id, f.p.id, 'mock:agent-echo Also lint');
-      expect(sent.result).toBe('queued');
-      // Nothing was submitted: the steer waits for the answer, and the question stands.
-      expect(send).not.toHaveBeenCalled();
-      expect(store.getRun(f.w.id)?.agentInputs?.find(input => input.id === sent.id)?.deliveredAt).toBeUndefined();
+      await until(() => !!store.getRun(f.w.id)?.agentInputs?.find(input => input.id === sent.id)?.deliveredAt && said(f.w.id, 'Also lint'));
+      await until(() => store.getRun(f.w.id)?.status === 'waiting');
       expect(eventsOf(f.w.id, 'human-ask-closed')).toEqual([]);
-      // The question is an open card (hearsay-tools/squawk#5226).
       // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
       expect(questionCardOf(f.w.id, f.askSeq)?.phase).toBe('open');
+      await f.reply('Use the parser');
+      await until(() => answered(f.w.id).some(event => event.askSeq === f.askSeq));
     } finally { f.close(); }
   });
 

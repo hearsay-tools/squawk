@@ -15,8 +15,8 @@ describe("worker waits through RunManager", { timeout: 30_000 }, () => {
 // hearsay-tools/cezarion#1235: the message withdraws no wait; it makes the wake's lifecycle
   // opening the human's, keeping its text. hearsay-tools/squawk#5226 (spec §7): the saved ask
   // converts once into an open question card, which a queued message does not answer (only an
-  // answer to the card or the message routes do); the card stays answerable and the owed wake
-  // is delivered once it closes.
+  // answer to the card or the message routes do). The message and the owed wake are delivered
+  // beside the open card, which stays answerable.
   it('restart converts a saved ask beside an owed wait into a question card and still delivers the queued human message', async () => {
     const { p } = await queuedWake();
     const asked = store.eventLog.appendEvent(p.id, { type: 'ask.requested', requestId: randomUUID(), questions: [{
@@ -26,17 +26,17 @@ describe("worker waits through RunManager", { timeout: 30_000 }, () => {
     expect(store.getRun(p.id)?.continuationMessage).toMatchObject({ origin: 'human', text: '', waitWake: true });
     await restart();
     const queuedAnswer = () => store.eventLog.readEvents(p.id).filter(event => event.type === 'user-message' && String(event.text).includes('queued human answer'));
-    await until(() => queuedAnswer().length > 0, () => timeline(p.id));
+    const allDelivered = () => (store.getRun(p.id)?.agentInputs ?? []).every(input => !!input.deliveredAt);
+    await until(() => queuedAnswer().length > 0 && allDelivered() && store.getRun(p.id)?.status === RUN_STATUS.waiting, () => timeline(p.id));
     expect(queuedAnswer()).toHaveLength(1);
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-ask-closed')).toEqual([expect.objectContaining({ askSeq: asked.seq, reason: 'converted' })]);
     const card = questionCardOfAsk(store.getRun(p.id), asked.seq);
     // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
     expect(card).toMatchObject({ phase: 'open', blocking: true });
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
-    await until(() => store.getRun(p.id)?.status === RUN_STATUS.waiting);
     expect(manager.answerPendingQuestion(p.id, { askSeq: asked.seq, text: 'One', source: 'user' })).toMatchObject({ ok: true, askSeq: asked.seq });
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq: asked.seq, answer: 'One' })]);
-    await until(() => (store.getRun(p.id)?.agentInputs ?? []).every(input => !!input.deliveredAt), () => timeline(p.id));
+    await until(allDelivered, () => timeline(p.id));
   });
 
 it('restart with an empty human-origin checkpoint preserves the ask without a synthetic answer', async () => {
