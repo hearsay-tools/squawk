@@ -4,7 +4,7 @@ import { ownedInputGroups, type OwnedInputCells } from './harness-parity-owned-i
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import type { AgentInput } from '@open-mercato/cezar-contract';
 import { agentInputEventSchema } from '@open-mercato/cezar-contract/events';
-import { WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,8 +13,11 @@ import { historyPaths } from '../runs/history-file.ts';
 import { blockRunWrites, hasPendingAsk, muteLockedDatabaseLogs } from '../runs/run-store.testkit.ts';
 import { TranscriptFactsQueue } from '../runs/transcript-facts-queue.ts';
 import { fixtureWork } from '../workflows/fixture-manager.testkit.ts';
+import { questionCardOfAsk } from '../workflows/run/question-cards.ts';
+import type { RunStore } from '../runs/store.ts';
 import { inputDeliveryOf } from './agent-runner-values.ts';
 import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { answerWorkerQuestion } from './harness-parity-run-tier.testkit.ts';
 import { runnersUnderTest } from './runners-under-test.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
 
@@ -22,9 +25,20 @@ export const agentInput = (parentRunId: string, text = '/owned-skill mock:agent-
   id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId, text, createdAt: new Date().toISOString(),
 });
 
+// oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+const CARD_OPEN = 'open';
+// oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+const CARD_SUBMITTED = 'submitted';
+
+/** The card barrier wait `waitId` of `runId`, open, resolved or settled. */
+const cardBarrierOf = (store: RunStore, runId: string, waitId: string) => {
+  const run = store.getRun(runId);
+  return [...(run?.waits ?? []), ...(run?.lastWaits ?? [])].find(wait => wait.id === waitId && wait.kind === WAIT_KIND.card);
+};
+
 const OWNED_INPUT_CELLS: OwnedInputCells = {
   R6: backend => async () => {
-    await withOwnedInputRun(backend, 'ask', async ({ store, manager, repoRoot, runId, parentRunId, answer }) => {
+    await withOwnedInputRun(backend, 'ask', async ({ store, manager, repoRoot, runId, parentRunId }) => {
       // A real registry entry must NOT expand agent-originated slash text.
       const skills = join(repoRoot, '.ai/cezar/skills');
       mkdirSync(skills, { recursive: true });
@@ -34,7 +48,9 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       expect(manager.steerWorker(runId, first)).toBe('queued');
       expect(store.getRun(runId)?.agentInputs).toEqual([first]);
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested'));
+      // A squawk_ask question card opens mid-turn (hearsay-tools/squawk#5226); the run parks on it
+      // at the turn end, where a native ask parks too.
+      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested') && store.getRun(runId)?.status === 'waiting');
       const askSeq = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!.seq;
       const session = [...fixtureWork(manager).liveSessions].find(live => live.open)!;
       const offered = vi.spyOn(session, 'sendAgentMessage');
@@ -60,7 +76,8 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([]);
       const attributed = store.eventLog.readEvents(runId).filter(e => e.type === 'agent-input').map(e => agentInputEventSchema.parse(e).input);
       expect(attributed).toEqual([first, second]);
-      const reply = await answer('Vitest');
+      const reply = await answerWorkerQuestion(store, manager, runId, 'Vitest');
+      expect(reply.askSeq).toBe(askSeq);
       await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('second steering')));
       const texts = store.eventLog.readEvents(runId).filter(e => e.type === 'text').map(e => e.text).join('\n');
@@ -68,10 +85,13 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       expect(texts).not.toContain('EXPANDED HUMAN SKILL');
       // The parent's reply answers it through the answer seam; no human message is shown.
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
-      expect(store.getRun(runId)?.agentInputs?.map(input => input.id)).toEqual([first.id, second.id, reply]);
+      // The answer reaches the agent as one input after the held ones: a native ask's answer input,
+      // or the card barrier's wake for a squawk_ask question card (hearsay-tools/squawk#5226).
+      expect(store.getRun(runId)?.agentInputs?.map(input => input.id)).toEqual([first.id, second.id, reply.inputId]);
+      if (reply.card) expect(questionCardOfAsk(store.getRun(runId), askSeq)?.phase).toBe(CARD_SUBMITTED);
       // The answer retired this ask; the answered turn's end may raise Squawk's fallback question
       // on the idle worker (hearsay-tools/cezarion#1301), which is a new one.
-      expect(store.transcriptFacts.transcriptFacts(runId).pendingAsk?.seq).not.toBe(askSeq);
+      else expect(store.transcriptFacts.transcriptFacts(runId).pendingAsk?.seq).not.toBe(askSeq);
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, source: 'parent' })]);
       await waitFor(() => store.getRun(runId)?.status === 'waiting');
       const afterAsk = agentInput(parentRunId, 'mock:agent-echo after ask');
@@ -80,17 +100,18 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
     });
   },
   R131: backend => async () => {
-    await withOwnedInputRun(backend, 'cezar-ask', async ({ store, manager, runId, parentRunId, answer }) => {
+    await withOwnedInputRun(backend, 'cezar-ask', async ({ store, manager, runId, parentRunId }) => {
       const held = agentInput(parentRunId, 'mock:agent-echo held behind the question');
       const offers: { answered: boolean }[] = [];
       const answeredYet = () => store.eventLog.readEvents(runId).some(e => e.type === 'human-input-delivered');
       const commitWait = store.commitWait.bind(store);
       let steered: ReturnType<typeof manager.steerWorker> | undefined;
-      // Mid-turn: the question's wait is open, its card not shown yet, and the turn not ended.
+      // Mid-turn: squawk_ask opens its question card on the card barrier wait
+      // (hearsay-tools/squawk#5226), and the turn has not ended.
       vi.spyOn(store, 'commitWait').mockImplementation((...args: Parameters<typeof store.commitWait>) => {
         const result = commitWait(...args);
         const [id, wait] = args;
-        if (steered === undefined && id === runId && wait.kind === WAIT_KIND.human && wait.via === WAIT_VIA.squawk_ask && wait.phase === WAIT_PHASE.open) {
+        if (steered === undefined && id === runId && wait.kind === WAIT_KIND.card && wait.phase === WAIT_PHASE.open) {
           for (const session of fixtureWork(manager).liveSessions) {
             const send = session.sendAgentMessage.bind(session);
             vi.spyOn(session, 'sendAgentMessage').mockImplementation((content, inputIds) => {
@@ -108,7 +129,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       expect(steered).toBe('queued');
       expect(offers).toEqual([]);
       expect(delivered()).toBe(false);
-      await answer('Vitest');
+      await answerWorkerQuestion(store, manager, runId, 'Vitest');
       await waitFor(delivered);
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('held behind the question')));
       expect(offers.length).toBeGreaterThan(0);
@@ -134,16 +155,22 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const { store, manager } = recovered!;
       expect(store.getRun(runId)?.status).toBe('waiting');
       expect(store.getRun(runId)?.agentInputs).toEqual([input]);
+      // The question survives the restart as an open question card on the card barrier: a squawk_ask
+      // card stays open, and a saved native ask converts into one (hearsay-tools/squawk#5226, §7).
+      const askSeq = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!.seq;
+      expect(questionCardOfAsk(store.getRun(runId), askSeq)?.phase).toBe(CARD_OPEN);
       // A bare Continue without text does not drain the pending ask; the parent's answer drains it.
       expect(manager.continueRun(runId).ok).toBe(false);
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
-      await fixture.answer('Vitest');
+      const reply = await answerWorkerQuestion(store, manager, runId, 'Vitest');
       await waitFor(() => store.getRun(runId)?.agentInputs?.[0]?.deliveredAt !== undefined);
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('parent steering')));
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
-      // Restarted answers are acknowledged at opening turn completion, after streamed text.
+      // The answer submits that card at once, and its barrier wake reopens the session
+      // (hearsay-tools/squawk#5226).
+      expect(reply).toMatchObject({ askSeq, card: true });
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'human-input-delivered'));
-      expect(store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ source: 'parent' })]);
+      expect(store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq: reply.askSeq, source: 'parent' })]);
     });
   },
   refusedAnswer: backend => async () => {
@@ -151,12 +178,42 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const { manager, store, runId, parentRunId } = fixture;
       manager.enqueueOwnedRun(runId);
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested'));
-      const askSeq = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!.seq;
+      const asked = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!;
+      const askSeq = asked.seq;
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified' && e.askSeq === askSeq) && store.getRun(runId)?.status === 'waiting');
       const session = [...fixtureWork(manager).liveSessions][0]!;
-      // The session refuses the parent's answer once: it stays queued, and the ask stays pending.
+      if (typeof asked.cardId === 'string') {
+        // hearsay-tools/squawk#5226: a squawk_ask answer submits its question card at once and
+        // reaches the agent in the card barrier's wake. The session refuses that wake: the answer
+        // stays recorded and owed, live and after a restart, and no human answers it.
+        const refuse = vi.spyOn(session, 'sendAgentMessage').mockReturnValue(false);
+        const barrierId = questionCardOfAsk(store.getRun(runId), askSeq)!.waitId!;
+        const reply = await answerWorkerQuestion(store, manager, runId, 'refused answer');
+        expect(reply).toEqual({ askSeq, card: true, inputId: barrierId });
+        const wake = (from: RunStore) => from.getRun(runId)?.agentInputs?.find(entry => entry.id === barrierId);
+        await waitFor(() => refuse.mock.calls.length > 0 || !!wake(store)?.deliveredAt);
+        expect(wake(store)).toBeDefined();
+        expect(wake(store)?.deliveredAt).toBeUndefined();
+        expect(questionCardOfAsk(store.getRun(runId), askSeq)?.phase).toBe(CARD_SUBMITTED);
+        expect(cardBarrierOf(store, runId, barrierId)?.phase).toBe(WAIT_PHASE.resolved);
+        expect(store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, source: 'parent' })]);
+        const input = agentInput(parentRunId);
+        expect(manager.steerWorker(runId, input)).toBe('queued');
+        const recovered = await fixture.restart();
+        refuse.mockRestore();
+        // Recovery delivers the owed wake that carries the parent's answer; no human answers it.
+        expect(recovered.manager.continueRun(runId).ok).toBe(false);
+        expect(recovered.store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
+        await waitFor(() => !!recovered.store.getRun(runId)?.agentInputs?.find(entry => entry.id === input.id)?.deliveredAt);
+        await waitFor(() => cardBarrierOf(recovered.store, runId, barrierId)?.phase === WAIT_PHASE.delivered);
+        expect(wake(recovered.store)?.deliveredAt).toBeDefined();
+        expect(recovered.store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, source: 'parent' })]);
+        expect(questionCardOfAsk(recovered.store.getRun(runId), askSeq)?.phase).toBe(CARD_SUBMITTED);
+        return;
+      }
+      // The session refuses the parent's answer to a native ask once: it stays queued, and the ask stays pending.
       const refuse = vi.spyOn(session, 'sendMessage').mockReturnValue(false);
-      const reply = await fixture.answer('refused answer');
+      const reply = (await answerWorkerQuestion(store, manager, runId, 'refused answer')).inputId;
       await waitFor(() => refuse.mock.calls.length > 0 || !!store.getRun(runId)?.agentInputs?.find(entry => entry.id === reply)?.deliveredAt);
       refuse.mockRestore();
       expect(store.getRun(runId)?.agentInputs?.find(entry => entry.id === reply)?.deliveredAt).toBeUndefined();
@@ -237,7 +294,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
     });
   },
   R9: backend => async () => {
-    await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId, answer }) => {
+    await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId }) => {
       manager.enqueueOwnedRun(runId);
       await waitFor(() => store.getRun(runId)?.status === 'waiting');
       manager.finish(runId);
@@ -250,7 +307,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const input = agentInput(parentRunId);
       expect(manager.steerWorker(runId, input)).toBe('queued');
       // The continuation's ask is the worker's own: its parent answers it (hearsay-tools/cezarion#2410).
-      await answer('Vitest');
+      await answerWorkerQuestion(store, manager, runId, 'Vitest');
       await waitFor(() => store.getRun(runId)?.agentInputs?.[0]?.deliveredAt !== undefined);
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes(input.text)));
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message').map(e => e.text))
@@ -289,8 +346,12 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       expect(fixture.manager.steerWorker(runId, input)).toBe('queued');
       const { store, manager } = await fixture.restart();
       const before = store.eventLog.readEvents(runId).at(-1)!.seq;
+      const askSeq = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!.seq;
       // The parent's answer reopens the closed session as its opening input (hearsay-tools/cezarion#2410).
-      const reply = await fixture.answer(outcome === 'rejected' ? 'mock:reject-agent-post' : 'mock:hold');
+      // A native ask saved across the restart is a question card now (hearsay-tools/squawk#5226): the
+      // answer submits it, and the card barrier's wake is that opening input.
+      const reply = await answerWorkerQuestion(store, manager, runId, outcome === 'rejected' ? 'mock:reject-agent-post' : 'mock:hold');
+      expect(reply).toMatchObject({ askSeq, card: true });
       // The reopened session waits for capacity, so it may not have started yet.
       await waitFor(() => manager.isActive(runId) || store.getRun(runId)?.status === 'failed');
       if (outcome !== 'rejected') {
@@ -306,25 +367,27 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
         expect(events.filter(e => e.type === 'error')).toHaveLength(1);
         expect(events.findIndex(e => e.type === 'error')).toBeLessThan(events.findIndex(e => e.type === 'turn-end'));
       }
-      expect(events.filter(e => e.type === 'human-input-delivered')).toEqual([]);
+      // The answer is recorded when it submits the card, before its wake is delivered.
+      expect(events.filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, source: 'parent' })]);
       // #505: the queued message steers into the answering turn right behind the answer,
       // so it may carry a delivery receipt; the input itself is unchanged and never lost.
-      const withoutReceipts = (inputs: AgentInput[] | undefined) => inputs?.filter(entry => entry.id !== reply).map(({ deliveredAt: _d, consumedAt: _c, awaitingRead: _a, ...rest }) => rest);
+      const withoutReceipts = (inputs: AgentInput[] | undefined) => inputs?.filter(entry => entry.id !== reply.inputId).map(({ deliveredAt: _d, consumedAt: _c, awaitingRead: _a, ...rest }) => rest);
       expect(withoutReceipts(store.getRun(runId)?.agentInputs)).toEqual([input]);
-      // hearsay-tools/cezarion#1260: Finish closes the question it never saw answered, without a
-      // delivery. A Stop closes it with the worker (hearsay-tools/cezarion#2410). A rejected answer
-      // leaves it for another answer.
-      const askSeq = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!.seq;
-      const closed = { finished: 'finish', cancelled: 'worker-stopped', rejected: undefined }[outcome];
-      expect(events.filter(e => e.type === 'human-ask-closed')).toEqual(closed ? [expect.objectContaining({ askSeq, reason: closed })] : []);
+      // The submitted question card leaves nothing for Finish or Stop to close unanswered
+      // (hearsay-tools/cezarion#1260, #2410 closed the ask a queued answer had not reached).
+      expect(events.filter(e => e.type === 'human-ask-closed')).toEqual([]);
+      const answerOf = (from: RunStore) => from.getRun(runId)?.agentInputs?.find(entry => entry.id === reply.inputId);
+      if (outcome === 'rejected') expect(answerOf(store)?.deliveredAt).toBeUndefined();
       const recovered = await fixture.restart();
-      expect(hasPendingAsk(recovered.store, runId)).toBe(outcome === 'rejected');
+      // The card stays answered, and a rejected answer's wake is still owed after a restart.
+      expect(questionCardOfAsk(recovered.store.getRun(runId), askSeq)?.phase).toBe(CARD_SUBMITTED);
+      if (outcome === 'rejected') expect(answerOf(recovered.store)).toMatchObject({ id: reply.inputId });
       if (outcome === 'rejected') expect(recovered.manager.continueRun(runId).ok).toBe(false);
       expect(withoutReceipts(recovered.store.getRun(runId)?.agentInputs)).toEqual([input]);
     });
   },
   durableLateReplyDone: (backend, mode) => async () => {
-    await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId, answer }) => {
+    await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId }) => {
       const prompt = 'mock:ask-reply-late-cezar-done';
       if (mode === 'fresh') store.updateRun(runId, { task: prompt });
       manager.enqueueOwnedRun(runId);
@@ -340,7 +403,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       await waitFor(() => store.eventLog.readEvents(runId).filter(e => e.type === 'ask.requested').length > asked);
       const input = agentInput(parentRunId);
       expect(manager.steerWorker(runId, input)).toBe('queued');
-      await answer('Vitest');
+      await answerWorkerQuestion(store, manager, runId, 'Vitest');
       await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt);
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes(input.text)));
       expect(manager.isActive(runId)).toBe(true);

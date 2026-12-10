@@ -8,7 +8,11 @@ import { testHome } from '../home/test-home.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
 import { IDLE_TIMEOUT_MS, type RunManager } from '../workflows/run.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
-import type { ScenarioName } from './harness-parity-core.testkit.ts';
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import { questionAnswerInputId } from '../workflows/run/pending-question-answer.ts';
+import { isAgentQuestionCard, openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
+import { questionNoticeProjectionId } from '../workflows/run/worker-questions.ts';
+import { waitFor, type ScenarioName } from './harness-parity-core.testkit.ts';
 import type { Cells } from './harness-parity-registrar.testkit.ts';
 import { RUN_ROWS } from './harness-parity-rows.testkit.ts';
 import type { RunRowCell } from './harness-parity-run-tier.rows.testkit.ts';
@@ -39,6 +43,37 @@ const askEvents = (obs: RunObservation) =>
 export const openTimerWait = (run?: { waits?: readonly unknown[] | undefined } | null): TimerWaitEntry | undefined =>
   (run?.waits as TimerWaitEntry[] | undefined)?.find(wait => wait.kind === WAIT_KIND.timer && wait.phase === WAIT_PHASE.open);
 export const timerWakeOf = (run?: { waits?: readonly unknown[] | undefined } | null): string | undefined => openTimerWait(run)?.deadline;
+
+/** The open `question` card of the worker's `squawk_ask` that its parent was told about, or
+ *  undefined (hearsay-tools/squawk#5226: a `squawk_ask` question is a card, not a fold ask). */
+export function notifiedQuestionCard(store: RunStore, runId: string): SupervisorCard | undefined {
+  return openQuestionCards(store.getRun(runId)).find(card => isAgentQuestionCard(card) &&
+    store.eventLog.hasProjection(runId, questionNoticeProjectionId(questionCardAskSeq(card)!)));
+}
+
+/** The answer the parent gave: the ask it answered, whether that was a question card, and the agent
+ *  input that carries the answer to the agent. */
+export interface ParentAnswer { readonly askSeq: number; readonly card: boolean; readonly inputId: string }
+
+/**
+ * The parent answers the worker's open question once its notice arrived, as `hsq worker answer
+ * --ask N` does. A `squawk_ask` question is a `question` card (hearsay-tools/squawk#5226): the answer
+ * submits it, and the card barrier's wake (the input named by the barrier wait's id) carries it to the
+ * agent, here the card's only barrier. A native ask keeps its fold ask, and the answer is queued as the
+ * input `questionAnswerInputId` names.
+ */
+export async function answerWorkerQuestion(store: RunStore, manager: RunManager, runId: string, text: string): Promise<ParentAnswer> {
+  const foldAsk = () => {
+    const ask = store.transcriptFacts.transcriptFacts(runId).pendingAsk;
+    return ask !== undefined && (ask.routedMessageId !== undefined || store.eventLog.hasProjection(runId, questionNoticeProjectionId(ask.seq))) ? ask.seq : undefined;
+  };
+  await waitFor(() => notifiedQuestionCard(store, runId) !== undefined || foldAsk() !== undefined);
+  const card = notifiedQuestionCard(store, runId);
+  const askSeq = card ? questionCardAskSeq(card)! : foldAsk()!;
+  const result = manager.answerPendingQuestion(runId, { text, source: 'parent', askSeq });
+  if (!result.ok) throw Error(`answerPendingQuestion failed (${result.code}): ${result.error}`);
+  return { askSeq, card: card !== undefined, inputId: card ? card.waitId! : questionAnswerInputId(runId, askSeq) };
+}
 
 /** Drive the native run with owned capacity and only its idle timer frozen. */
 export function driveObservedRun(
@@ -134,8 +169,8 @@ const RUN_CELLS: Cells<typeof RUN_ROWS, RunCriterion> = {
     // Group 3 / #6, #473 — an ask has to reach the cockpit as exactly one card
     // and park the run for the user. The two wires differ underneath: codex and
     // opencode have native asks their runners map; claude, pi, omp and cursor call
-    // squawk_ask, whose human wait `workflows/run.ts` opens. Above the seam that
-    // difference must be invisible.
+    // squawk_ask, whose question card `workflows/run/` opens (hearsay-tools/squawk#5226).
+    // Above the seam that difference must be invisible.
     settled: (record) => record?.status === 'waiting' || TERMINAL.includes(record?.status ?? ''),
     assert: (obs) => {
       expect(obs.record?.status).toBe('waiting');
