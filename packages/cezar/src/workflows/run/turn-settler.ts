@@ -30,6 +30,7 @@ import type { RunLine } from './run-line.ts';
 import type { WaitRegistry } from './wait-registry.ts';
 import { openSubagentWaitOf, type SubagentWaits } from './subagent-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
+import { findMergeInFlightStandingWatch, prKeyOfWait } from './pr-watch-obligation.ts';
 
 
 
@@ -41,7 +42,7 @@ interface TurnSettlerHost {
   countAutomaticWakes(id: string): number; workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   submitAgentInput(id: string, state: ActiveRun, content: ContentBlock[]): boolean; flushAgentInputs(id: string): boolean; hasQueuedAgentInputs(id: string, except?: readonly string[]): boolean;
   armUnreadInputTimer(id: string, state: ActiveRun): void; armHeldHumanInputTimer(id: string, state: ActiveRun): void;
-  parkOnWaits(id: string, state: ActiveRun): boolean; queueWaitWake(id: string): void; leaveMonitoringPool(id: string): void; chargeAutomaticWake(id: string): number;
+  parkOnWaits(id: string, state: ActiveRun, extraPatch?: RunPatch): boolean; queueWaitWake(id: string): void; leaveMonitoringPool(id: string): void; chargeAutomaticWake(id: string): number;
   canAutoContinue(id: string, state: ActiveRun): boolean;
   sendTurnEndNudge(id: string, state: ActiveRun, step: string | undefined, text: string): boolean; awaitCompletionNudgeReply(id: string, state: ActiveRun, session: AgentSession): void;
   armAutonomousNudgeBound(id: string, state: ActiveRun): void;
@@ -355,9 +356,38 @@ export class TurnSettler {
     return !decision.keepDone && nudgeRefusedAt(state, session) ? { kind: 'readiness' } : { kind: 'running' };
   }
 
-  private carryOutDone({ runId, state, session }: BoundaryCarry): TurnEndOutcome {
+  private carryOutDone({ runId, state, session, stepId }: BoundaryCarry): TurnEndOutcome {
+    const isFinalStep = !(session && state.boundary.nextStep?.session === session);
+    if (isFinalStep && this.tryParkPendingFinish(runId, state, stepId)) {
+      return this.parkedOutcome(runId);
+    }
     this.closeAsDone(runId, state, session);
     return { kind: 'done' };
+  }
+
+  /** Park in Pending Finish on merge instead of cancelling the standing PR watch (spec §6). */
+  private tryParkPendingFinish(runId: string, state: ActiveRun, stepId: string | undefined): boolean {
+    const run = this.context.store.getRun(runId);
+    const mergeWatch = run ? findMergeInFlightStandingWatch(run) : undefined;
+    if (!run || !mergeWatch?.watchId) return false;
+    const close = state.boundary.doneClose;
+    const summary = close?.summary ?? run.doneAccepted?.summary;
+    const pendingFinish: NonNullable<RunRecord['pendingFinish']> = {
+      watchId: mergeWatch.watchId,
+      prKey: prKeyOfWait(mergeWatch),
+      ...(summary !== undefined ? { summary } : {}),
+      acceptedAt: run.doneAccepted?.at ?? new Date().toISOString(),
+      stepId: stepId ?? state.liveSession.currentStepId ?? run.currentStepId ?? 'task',
+    };
+    retireDoneAccepted(this.context.store, runId, 'completed', 'pending finish on merge');
+    if (!this.host.parkOnWaits(runId, state, { pendingFinish })) return false;
+    if (summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: summary });
+    this.context.store.eventLog.appendEvent(runId, {
+      type: 'lifecycle',
+      message: `pending finish — waiting for PR ${pendingFinish.prKey} to merge`,
+      via: close?.via ?? 'squawk_done',
+    });
+    return true;
   }
 
   /** A human wait is shown and parks for the user; CI and timer waits keep their slot. A question

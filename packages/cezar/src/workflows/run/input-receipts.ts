@@ -82,12 +82,13 @@ export function recordOpeningAccepted(context: RunModuleContext, host: InputRece
 /** Bundled messages and answer outcomes commit together. A refused write retries its
  *  accounting best effort; `retryDeliveryCheckpoint` preserves a deferred message's replay
  *  policy (hearsay-tools/cezarion#1805). Returns why the first write was refused. */
-export function commitBundledDelivery(context: RunModuleContext, runId: string, state: ActiveRun, ids: readonly string[], also: readonly RunOutcome[] = []): string | undefined {
+export function commitBundledDelivery(context: RunModuleContext, runId: string, state: ActiveRun, ids: readonly string[], also: readonly RunOutcome[] = [], clearPendingFinish = false): string | undefined {
   const deliveredAt = new Date().toISOString();
   const awaiting = state.inputState.inputDelivery?.consumption === 'observable' ? { awaitingRead: true as const } : {};
   const outcomes = [...also, ...(ids.length ? [{ kind: 'delivered' as const, inputIds: ids, at: deliveredAt, ...awaiting }] : [])];
+  const deps = clearPendingFinish ? { patch: { pendingFinish: undefined } } : {};
   let refused: string | undefined;
-  try { context.store.commitOutcome(runId, outcomes); } catch (error) {
+  try { context.store.commitOutcome(runId, outcomes, deps); } catch (error) {
     refused = error instanceof Error ? error.message : String(error);
     console.warn(`[hsq] bundled delivery checkpoint failed: ${refused}`);
     const retry = retryDeliveryCheckpoint(context.store, runId, outcomes);
@@ -107,11 +108,13 @@ export function commitRoutedAnswer(context: RunModuleContext, runId: string, sta
 }
 
 /** One commit (hearsay-tools/cezarion#1805): the human waits a message answers, the messages bundled
- *  with it and a deferred message's queue entry. A refused queue entry interrupts the session:
- *  stdin and disk cannot transact, so it stays for conservative recovery. */
+ *  with it, a deferred message's queue entry, and retiring any active `pendingFinish`. A refused
+ *  queue entry interrupts the session: stdin and disk cannot transact, so it stays for conservative recovery. */
 export function commitAnswer(context: RunModuleContext, runId: string, state: ActiveRun, answer: { askSeq: number | undefined; bundle: { inputs: AgentInput[] } | undefined }, messageId: string | undefined): void {
   const { askSeq, bundle } = answer;
-  const refused = commitBundledDelivery(context, runId, state, bundle?.inputs.map(input => input.id) ?? [], answerOutcomes(messageId, context.store.getRun(runId)?.automaticWakes, askSeq));
+  const current = context.store.getRun(runId);
+  const clearPendingFinish = current?.pendingFinish !== undefined;
+  const refused = commitBundledDelivery(context, runId, state, bundle?.inputs.map(input => input.id) ?? [], answerOutcomes(messageId, current?.automaticWakes, askSeq), clearPendingFinish);
   if (!refused || !messageId) return;
   state.inputState.recordInputError(`human input delivery checkpoint failed: ${refused}`);
   state.liveSession.session?.interrupt();

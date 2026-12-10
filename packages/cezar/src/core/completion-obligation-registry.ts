@@ -15,6 +15,10 @@ export interface CompletionObligationContext {
   readonly humanFinish: boolean;
   readonly incomingRefused: boolean;
   readonly sentRefused: boolean;
+  /** True when `squawk_done` is completing a non-final workflow step rather than the whole task. */
+  readonly stepScoped?: boolean | undefined;
+  /** Once-per-cycle refusal codes already issued in the current completion cycle. */
+  readonly refusedOnceCodes?: ReadonlySet<DoneErrorCode> | undefined;
 }
 
 export interface CompletionObligationBlocker {

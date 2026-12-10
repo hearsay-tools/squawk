@@ -1,3 +1,4 @@
+import type { DoneErrorCode } from '@open-mercato/cezar-contract';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { CompletionRefusal } from '../completion-policy.ts';
@@ -107,6 +108,7 @@ export class BoundaryGroup {
   #nudge: Nudge | undefined;
   #noWaitNudged: AgentSession | undefined;
   #incomingRequestRefused: boolean | undefined;
+  #refusedOnceCodes: Set<DoneErrorCode> | undefined;
   #sentRequestRefused: boolean | undefined;
   #completionNudged: AgentSession | undefined;
   #completionNudgeAnswered: AgentSession | undefined;
@@ -138,6 +140,7 @@ export class BoundaryGroup {
   get nudge(): Nudge | undefined { return this.#nudge; }
   get noWaitNudged(): AgentSession | undefined { return this.#noWaitNudged; }
   get incomingRequestRefused(): boolean | undefined { return this.#incomingRequestRefused; }
+  get refusedOnceCodes(): ReadonlySet<DoneErrorCode> | undefined { return this.#refusedOnceCodes; }
   get sentRequestRefused(): boolean | undefined { return this.#sentRequestRefused; }
   get completionNudged(): AgentSession | undefined { return this.#completionNudged; }
   get completionNudgeAnswered(): AgentSession | undefined { return this.#completionNudgeAnswered; }
@@ -177,6 +180,7 @@ export class BoundaryGroup {
   }
   #completionCycle(): void {
     this.#incomingRequestRefused = undefined;
+    this.#refusedOnceCodes = undefined;
     this.#sentRequestRefused = undefined;
     this.#completionNudged = undefined;
     this.#completionNudgeAnswered = undefined;
@@ -217,7 +221,11 @@ export class BoundaryGroup {
       case 'nudge-delivered': this.#completionNudged = event.session; return;
       case 'reset-content': this.#noWaitNudgeSawContent = false; return;
       case 'record':
-        if (event.code === 'requests_unanswered' || event.oncePerCycle) this.#incomingRequestRefused = true;
+        if (event.code === 'requests_unanswered' || event.oncePerCycle) {
+          this.#refusedOnceCodes ??= new Set();
+          this.#refusedOnceCodes.add(event.code);
+          if (event.code !== 'pr_unwatched_open') this.#incomingRequestRefused = true;
+        }
         if (event.code !== 'requests_outstanding' && !event.hasAutoWait) return;
         if (event.tool && this.#sentRequestRefused && event.session) this.#requestRefusedDone = event.session;
         this.#sentRequestRefused = true;

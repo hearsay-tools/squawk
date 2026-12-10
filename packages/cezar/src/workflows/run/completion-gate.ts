@@ -58,14 +58,19 @@ function evaluateObligationsForRun(
   run: RunRecord,
   humanFinish: boolean,
 ) {
-  const boundary = host.active.get(runId)?.boundary;
+  const active = host.active.get(runId);
+  const boundary = active?.boundary;
+  const session = active?.liveSession.session;
+  const stepScoped = Boolean(session && boundary?.nextStep?.session === session);
   return evaluateCompletionObligations({
     runId,
     run,
     store: context.store,
     humanFinish,
+    stepScoped,
     incomingRefused: !!boundary?.incomingRequestRefused,
     sentRefused: !!boundary?.sentRequestRefused,
+    ...(boundary?.refusedOnceCodes ? { refusedOnceCodes: boundary.refusedOnceCodes } : {}),
   });
 }
 

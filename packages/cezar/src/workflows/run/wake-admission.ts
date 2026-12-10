@@ -188,7 +188,7 @@ export class WakeAdmission {
    * the next resolution or message to reopen it. Its intent reaches disk before the slot is freed.
    * An open human wait is shown and parks for the user, with no slot (hearsay-tools/cezarion#1234).
    */
-  parkOnWaits(runId: string, state: ActiveRun): boolean {
+  parkOnWaits(runId: string, state: ActiveRun, extraPatch?: RunPatch): boolean {
     const run = this.context.store.getRun(runId);
     if (!run?.waits?.length || !state.liveSession.session?.open || state.liveSession.cancelled || state.boundary.pendingHumanAsk) return false;
     const human = WAIT_KINDS.human.select(openWaits(run))[0];
@@ -204,9 +204,10 @@ export class WakeAdmission {
       return true;
     }
     const { holdsSubagents, keepsSlot } = parkHold(run, state, top);
+    const patch = extraPatch ?? {};
     // A park that frees its slot publishes the intent first: a refused write throws and keeps it.
-    if (keepsSlot) this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
-    else this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
+    if (keepsSlot) this.host.move(runId, 'park', patch, { stepId: state.liveSession.currentStepId });
+    else this.context.store.move(runId, 'park-release', patch, { stepId: state.liveSession.currentStepId });
     this.host.line.park(runId);
     if (keepsSlot) this.host.line.joinPool(runId); else this.leaveMonitoringPool(runId);
     if (!holdsSubagents && (top === 'workers' || top === 'peers' || (top === 'pr' && !keepsSlot))) this.host.armIdleTimer(runId, state);

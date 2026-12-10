@@ -15,6 +15,7 @@ import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
 import { isAskLinkedQuestionCard } from '../../core/question-card.ts';
+import { prWatchActiveCompletionObligation } from './pr-watch-obligation.ts';
 
 export { formatCardBarrierResultText };
 
@@ -295,4 +296,5 @@ export const blockingCardsCompletionObligation: CompletionObligationDefinition =
 
 export function registerCoreCompletionObligations(): void {
   registerCompletionObligation(blockingCardsCompletionObligation);
+  registerCompletionObligation(prWatchActiveCompletionObligation);
 }
