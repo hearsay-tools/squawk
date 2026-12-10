@@ -157,9 +157,11 @@
   inline-size: 100%;
 }
 /* While a non-question dock panel is open above the composer, keep the composer row reachable
- * and let the card panel shrink and scroll inside --thread-footer-limit. */
+ * and cap tall drafts to 40 % of --thread-footer-limit so the open card panel always retains
+ * scrollable room even in short viewports. */
 [data-route='task-thread'] [data-slot='thread-footer-content']:has(> [data-slot='supervisor-card-stack'][data-open-tab]:not(:has([data-slot='ask-card']))) > [data-slot='thread-composer-slot'] {
   flex-shrink: 0;
+  max-block-size: max(56px, calc(var(--thread-footer-limit) * 0.4));
 }
 [data-route='task-thread'] [data-slot='thread-footer-content'] [data-slot='thread-composer-slot'][hidden] {
   display: none;

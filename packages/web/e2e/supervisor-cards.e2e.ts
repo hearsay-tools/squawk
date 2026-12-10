@@ -445,18 +445,31 @@ describe('Supervisor Cards S1b', () => {
       composer: '[data-slot="composer"]',
     })
     const composerReach = browser.evaluate(`(() => {
+      const panel = document.querySelector('[data-slot="card-dock-panel"]');
       const composer = document.querySelector('[data-slot="composer"]');
       const field = composer?.querySelector('textarea');
-      if (!composer || !field) return null;
+      const submit = composer?.querySelector('[data-slot="composer-submit-row"] button, button[type="submit"]');
+      if (!panel || !composer || !field || !submit) return null;
       const box = composer.getBoundingClientRect();
       const fb = field.getBoundingClientRect();
-      const hit = document.elementFromPoint(fb.x + fb.width / 2, fb.y + fb.height / 2);
+      const sb = submit.getBoundingClientRect();
+      const fHit = document.elementFromPoint(fb.x + fb.width / 2, fb.y + fb.height / 2);
+      const sHit = document.elementFromPoint(sb.x + sb.width / 2, sb.y + sb.height / 2);
       return {
+        panelScrolls: panel.clientHeight > 0 && panel.scrollHeight > panel.clientHeight,
         inView: box.top >= 0 && box.bottom <= 640 + 1,
-        fieldHit: !!hit && (hit === field || composer.contains(hit)),
+        fieldHit: fHit === field,
+        submitInView: sb.top >= 0 && sb.bottom <= 640 + 1,
+        submitHit: !!sHit && (sHit === submit || submit.contains(sHit) || (submit.disabled && !!submit.parentElement?.contains(sHit))),
       };
-    })()`) as { inView: boolean; fieldHit: boolean } | null
-    expect(composerReach).toEqual({ inView: true, fieldHit: true })
+    })()`) as { panelScrolls: boolean; inView: boolean; fieldHit: boolean; submitInView: boolean; submitHit: boolean } | null
+    expect(composerReach).toEqual({
+      panelScrolls: true,
+      inView: true,
+      fieldHit: true,
+      submitInView: true,
+      submitHit: true,
+    })
     browser.setViewport(1280, 800)
   })
 
