@@ -318,6 +318,16 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       modules.line.removeWake(id, host.active.has(id));
       modules.line.retireAdmission(id);
     },
+    onPendingFinishMerged: id => {
+      const active = host.active.get(id);
+      if (active) {
+        modules.liveness.clear('idle-close', id);
+        active.liveSession.session?.end();
+        return;
+      }
+      void modules.runSettlement.enforceRetention();
+      modules.runSettlement.reapTerminalScratch(id);
+    },
   }, MAX_AUTO_CONTINUES);
   modules.waitRegistry = new WaitRegistry(context, {
     waitEngine: modules.waitEngine,

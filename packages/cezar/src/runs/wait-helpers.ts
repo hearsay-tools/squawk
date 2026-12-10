@@ -1,4 +1,4 @@
-import type { RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
+import type { PrWaitEntry, RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
 
 /**
  * Store-side wait rules: leaf helpers the run store reads without importing `workflows/`.
@@ -8,6 +8,11 @@ import type { RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-
 /** The one wait kind the user answers. */
 export function isUserAnsweredKind(kind: Wait['kind']): boolean {
   return kind === 'human';
+}
+
+/** A PR wait entry (`kind === 'pr'`). */
+export function isPrWait(wait: Wait): wait is PrWaitEntry {
+  return wait.kind === 'pr';
 }
 
 /** A human question: the one wait kind the user answers. */

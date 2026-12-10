@@ -47,6 +47,8 @@ export interface WaitEngineHost extends WaitFeatureServices {
   abortRegistrations(id: string): void;
   /** Forget the run's wake retries, wake delivery, queued wake and admission, in that order. */
   forgetWakes(id: string): void;
+  /** Called after `succeed-merged` atomically completes a Pending Finish run without waking an agent turn. */
+  onPendingFinishMerged?(id: string): void;
 }
 
 /** The steps a registration path chooses; the row decides the arm, the park guard and the entry returned. */
@@ -322,14 +324,17 @@ export class WaitEngine {
   /** Commit an open wait as resolved together with its lifecycle input (id = wait id, or an
    *  upgraded worker wait's `wakeInputId`), then queue the run's wake. When `successor` is given
    *  (Standing PR Watch chain), resolves `waitId` and inserts the successor `open` entry in one
-   *  atomic `commitOutcome` write, then arms the successor. Throws when the checkpoint fails; a
-   *  wait no longer open is ignored. */
+   *  atomic `commitOutcome` write, then arms the successor. When a Pending Finish run's watched PR
+   *  merges, commits `pending-finish-merged` (`succeed-merged`) without waking an agent turn.
+   *  Throws when the checkpoint fails; a wait no longer open is ignored. */
   resolveWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry, successor?: Wait): void {
-    const latest = this.context.store.getRun(runId)?.waits?.find(wait => wait.id === waitId);
-    if (!latest || latest.phase !== 'open') return;
-    const state = this.host.active(runId);
+    const run = this.context.store.getRun(runId);
+    const latest = run?.waits?.find(wait => wait.id === waitId);
+    if (!run || !latest || latest.phase !== 'open') return;
     const resolvedAt = new Date().toISOString();
     const settled = settledWaitEntry(latest, result, observed, resolvedAt);
+    if (this.tryCompletePendingFinishOnMerge(runId, run, settled, resolvedAt)) return;
+    const state = this.host.active(runId);
     // The count includes a batch still awaiting acknowledgement. The kind row reads the durable
     // result so an empty dependency deadline is free, including at a spent budget.
     if (chargesBudget(settled) && this.host.countAutomaticWakes(runId) >= this.maxAutoContinues) {
@@ -338,20 +343,73 @@ export class WaitEngine {
     }
     const input: AgentInput = { id: waitInputId(settled), parentRunId: runId, source: 'lifecycle', createdAt: resolvedAt,
       text: waitResultText(settled, { workerStatus: this.workerStatus }) };
-    if (successor) {
-      const receipt = this.context.store.commitOutcome(runId, { kind: 'wait-resolved', wait: settled, successor, input });
+    if (successor || run.pendingFinish !== undefined) {
+      const receipt = this.context.store.commitOutcome(runId, { kind: 'wait-resolved', wait: settled, ...(successor ? { successor } : {}), input });
       if (!receipt.committed) {
         if (this.armedWatches.has(waitId)) this.disarmWait(waitId, 'resolved');
         return;
       }
       if (this.armedWatches.has(waitId)) this.disarmWait(waitId, 'resolved');
-      this.armWait(runId, successor);
+      if (successor) this.armWait(runId, successor);
     } else {
       this.context.store.commitWait(runId, settled, input);
       if (this.armedWatches.has(waitId)) this.disarmWait(waitId, 'resolved');
     }
     try { this.host.queueWaitWake(runId); }
     catch { this.host.retryWaitAdmission(runId); }
+  }
+
+  /** Step in before `queueWaitWake` when a Pending Finish run's watched PR merges (spec §6–§7).
+   *  Returns true when handled (either completed `done` or superseded by a terminal/stopping run). */
+  private tryCompletePendingFinishOnMerge(runId: string, run: RunRecord, settled: Wait, resolvedAt: string): boolean {
+    const pending = run.pendingFinish;
+    if (!pending || !WAIT_KINDS.pr.is(settled) || settled.result?.outcome !== 'merged' || settled.watchId !== pending.watchId) {
+      return false;
+    }
+    const receipt = this.context.store.commitOutcome(runId, {
+      kind: 'pending-finish-merged',
+      exit: 'succeed-merged',
+      watchId: pending.watchId,
+      prKey: pending.prKey,
+      waitId: settled.id,
+      result: settled.result,
+      at: resolvedAt,
+    });
+    if (!receipt.committed) {
+      const current = this.context.store.getRun(runId);
+      if (!current || current.stopping || (current.status !== 'running' && current.status !== 'waiting')) {
+        if (this.armedWatches.has(settled.id)) this.disarmWait(settled.id, 'cancelled');
+        return true;
+      }
+      return false;
+    }
+    this.disarmRun(runId, 'cancelled');
+    this.host.forgetWakes(runId);
+    this.recordPendingFinishMergeEvents(runId, pending, receipt.clearedCards);
+    this.host.onPendingFinishMerged?.(runId);
+    const latestRun = this.context.store.getRun(runId);
+    this.host.reconcileWorkerWaits(latestRun?.delegation?.role === 'worker' ? latestRun.delegation.parentRunId : runId);
+    return true;
+  }
+
+  private recordPendingFinishMergeEvents(
+    runId: string,
+    pending: NonNullable<RunRecord['pendingFinish']>,
+    clearedCards: readonly { id: string; kind: string }[] | undefined,
+  ): void {
+    for (const card of clearedCards ?? []) {
+      this.context.store.eventLog.appendEvent(runId, {
+        type: 'card.cleared',
+        cardId: card.id,
+        kind: card.kind,
+        resolvedBy: 'auto-clear',
+      });
+    }
+    const summary = pending.summary?.trim();
+    this.context.store.eventLog.appendEvent(runId, {
+      type: 'lifecycle',
+      message: summary ? `PR ${pending.prKey} merged — run completed (${summary})` : `PR ${pending.prKey} merged — run completed`,
+    });
   }
 
   /** A worker's current status, as a worker wait's result names it. */

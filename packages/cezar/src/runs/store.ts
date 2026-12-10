@@ -729,7 +729,12 @@ export class RunStore {
       this.persistence.touch(live, before, staged.exit);
       return { committed: false, answered: staged.answered, settled: staged.settled };
     }
-    return { committed: true, answered: staged.answered, settled: staged.settled };
+    return {
+      committed: true,
+      answered: staged.answered,
+      settled: staged.settled,
+      ...(staged.clearedCards?.length ? { clearedCards: staged.clearedCards } : {}),
+    };
   }
 
   /** An acknowledged inactive-root Finish must survive the async diff and restart. */
