@@ -26,6 +26,7 @@ import {
   FOOTER_END,
   notes,
   timerOwedWithoutSession,
+  withdrawQuestions,
   useWaitsWakeFixture,
 } from './waits-wake.testkit.ts';
 
@@ -40,6 +41,9 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
   it('claude every delivered turn ends with the open-waits footer, and none when nothing is open', async () => {
     github();
     nativeWire('claude');
+    // hearsay-tools/squawk#5226: a nudge answered with `squawk_ask` leaves a question card whose
+    // barrier is an open wait in the footer. Squawk's own no-wait question is not one.
+    process.env.CEZ_MOCK_NUDGE_REPLY = 'plain';
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting');
     expect(manager.sendMessage(run.id, [{ type: 'text', text: 'first message' }])).toBe(true);
@@ -127,6 +131,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     const retry = wakeRetryClock();
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting');
+    withdrawQuestions(run.id);
     const timer = await openWait(run.id, { kind: WAIT_KIND.timer, seconds: 60, note: 'owed' });
     const later = await openWait(run.id, { kind: WAIT_KIND.timer, seconds: 7200, note: 'later' });
     session().end();
