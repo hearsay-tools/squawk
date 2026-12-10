@@ -1,5 +1,4 @@
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
-import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { agentInputBatch, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
@@ -76,7 +75,6 @@ export function prepareOpeningWake(
   host.restoreWorkerWaitInputs(runId);
   let run = context.store.getRun(runId);
   if (!run) return { kind: 'empty', capped: false, blocked: false };
-  if (hasOpenCardWait(run)) return prompt.trim() ? { kind: 'none' } : { kind: 'empty', capped: false, blocked: false };
   run = ops.supersedeFallbackBeforeFlush(runId, state, run);
   const cappedWaits = cancelCappedOpeningWaits(host, ops.maxAutoContinues, runId, run);
   if (cappedWaits) run = context.store.getRun(runId)!;

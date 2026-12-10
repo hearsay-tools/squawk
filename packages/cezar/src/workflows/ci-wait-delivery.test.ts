@@ -3,7 +3,6 @@ import { observationClock } from '../core/observation-clock.testkit.ts';
 // Register the external CI mock before loading RunManager.
 import { success, ciWaitOf, lastCiWaitOf, github, register, githubByPr, registerPr, acquireExternalCiResources } from './ci-wait-fixture.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import * as runners from '../core/runner-registry.ts';
 import type { AgentEvent, AgentRunResult, AgentRunner, AgentSession } from '../core/agent-runner.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
@@ -58,12 +57,7 @@ describe('CI wait delivery', { timeout: 30_000 }, () => {
     const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
     external.settle(success());
     await until(() => ciWaitOf(run.id)?.phase === 'resolved');
-    // hearsay-tools/squawk#5226: the question is a blocking card, which held the CI wake. Its answer
-    // resolves the barrier: the CI wake and the barrier's now wait for a slot.
-    const askSeq = questionCardAskSeq(openQuestionCards(store.getRun(run.id))[0]!);
-    expect(manager.answerPendingQuestion(run.id, { askSeq, text: 'The first option.', source: 'user' })).toMatchObject({ ok: true });
     await Promise.all([...work.pending].filter(([, label]) => label === 'pump').map(([promise]) => promise));
-    // A plain message starts a human turn: the session loses its turn boundary.
     expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Use the first option.' }])).toBe(true);
     expect(store.getRun(run.id)?.agentInputs?.find(input => input.id === wait.id)?.deliveredAt).toBeUndefined();
     const queued = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:hold', runner: 'claude' });

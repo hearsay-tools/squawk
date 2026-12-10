@@ -12,7 +12,6 @@ import { manager, root, semaphore, store, until, useWorkerWaitFixture, work, too
 import { observationClock } from '../core/observation-clock.testkit.ts';
 import { fireCapturedTimer, timed, type TimedWait } from './waits.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { openQuestionCards } from './run/question-cards.ts';
 import { ciNativeMessages, toolCall } from './waits-parity.testkit.ts';
 
 // hearsay-tools/cezarion#1233: shared setup for the waits-wake-*.test.ts files, which pin how
@@ -75,15 +74,6 @@ export async function parkedOnTimers<const T extends readonly { seconds: number;
   const waits = timers.map(timer => structuredClone(store.getRun(run.id)!.waits!.find(wait => wait.kind === 'timer' && wait.note === timer.note)!)) as { [K in keyof T]: Wait };
   return { run, waits };
 }
-/** The agent withdraws its open question cards (spec R2, hearsay-tools/squawk#5226). The mock answers
- *  a baseline turn's no-wait nudge with a `squawk_ask`, whose blocking card would hold every wake
- *  behind its barrier; a run that only needs to be idle and waiting drops it first. Live session only. */
-export function withdrawQuestions(id: string): void {
-  for (const card of openQuestionCards(store.getRun(id))) {
-    expect(manager.cancelWait(id, card.id, toolGenerationOf(id))).toMatchObject({ cancelled: true });
-  }
-  expect(openQuestionCards(store.getRun(id))).toEqual([]);
-}
 export const fireTimer = (waitId: string) => fireCapturedTimer(waitId);
 export const turnStarted = (id: string) => store.eventLog.readEvents(id).some(event => event.type === 'turn.started');
 export const turnEnds = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'turn-end').length;
@@ -117,7 +107,6 @@ export async function questionBesideCi(runner: string) {
 export async function timerOwedWithoutSession() {
   const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
   await until(() => store.getRun(run.id)?.status === 'waiting');
-  withdrawQuestions(run.id);
   const timer = await openWait(run.id, { kind: WAIT_KIND.timer, seconds: 60, note: 'owed' });
   session().end();
   await until(() => !manager.isActive(run.id));
