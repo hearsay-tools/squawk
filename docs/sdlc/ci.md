@@ -942,8 +942,8 @@ To reproduce a report locally from a downloaded coverage artifact, run
 
 ### Squeal shared results
 
-`squeal-export`, `squeal-publish` and `squeal-ref-check` are normal, non-required
-shared-results jobs. They are not trials.
+`squeal-export` and `squeal-ref-check` are normal, non-required shared-results jobs. They
+are not trials.
 
 Merge groups publish their Vitest, cockpit browser E2E and node:test results for Squeal,
 so a new worktree at a main commit can import those passes instead of running the same test
@@ -985,26 +985,24 @@ D29).
   differ (spec 018 D26). The parts upload as `squeal-parts-node-test`, kept 3 days, also
   when tests failed (the export leaves out failed files). The `unit-tests` job on Node
   24.21.0 stays as it is; this job is not in the merge-queue roster, and `verify` waits for
-  it only through `squeal-export`.
+  it only through `squeal-export`, which `verify` does not wait for.
 - A shard that reruns after a failed first run (§ Rerun of a failed queue shard) records
   the rerun into `$RUNNER_TEMP/squeal-parts-rerun` (Vitest) or
   `$RUNNER_TEMP/squeal-parts-browser-rerun` (browser), and only those parts upload. Each
   shard so has one complete part, which `squeal ci export` needs: it refuses two parts for
   one shard or one file.
-- The `Export Squeal results` job (`squeal-export`) runs after all eight Vitest shards pass
-  in a merge group (waiting for `squeal-node-test` and `cockpit-browser`, without requiring
-  either to pass), with `contents: read` and no stored credentials. It checks out
-  `merge_group.head_sha`, installs dependencies, downloads the Vitest shards' parts, the
+- The `Export and publish Squeal shared results` job (`squeal-export`) runs after all eight
+  Vitest shards pass in a merge group (waiting for `squeal-node-test` and `cockpit-browser`,
+  without requiring either to pass). It checks out `merge_group.head_sha` with full history
+  and no stored credentials, installs dependencies, downloads the Vitest shards' parts, the
   node:test parts when `squeal-node-test` uploaded them, and the browser parts when
   `cockpit-browser` passed (`squeal-parts-browser-shard-*`). It passes browser parts to
   `squeal ci export` only when all eight non-empty shard directories are present, and if an
   export with browser parts writes no file, warns and retries with Vitest and node:test
-  alone so a failed, skipped or refused browser shard never blocks the Vitest export. It
-  uploads `squeal-results.json.gz` as the `squeal-results` artifact, kept 3 days. It runs
-  the queued code, so it never holds write access. An export that writes no file warns and
-  exits 0; the `Check for the Squeal results file` step then sets the job output `results`
-  to `false`, the upload is skipped and the job passes.
-- After the upload, when the export with all eight browser parts wrote the file (the
+  alone so a failed, skipped or refused browser shard never blocks the Vitest export. An
+  export that writes no file warns and exits 0; the `Check for the Squeal results file`
+  step then sets `exists` to `false`, the publish is skipped and the job passes.
+- After the export, when the export with all eight browser parts wrote the file (the
   `Export Squeal results` step output `browser=true`), the `Check browser specs in the
   Squeal export` step runs `.github/scripts/squeal-e2e-coverage.cjs`. It compares the
   export's `e2e` test files with `packages/web/e2e/*.e2e.ts` and names each spec the export
@@ -1016,34 +1014,41 @@ D29).
   keeps the three known causes out of `packages/web/e2e`: a Vite fixture folder under
   `packages/web/`, a per-run Vite fixture name, and a served data folder derived from
   the clone's `.git`.
-- The `Publish Squeal shared results` job (`squeal-publish`) is the only job with
-  `contents: write`, and it runs no repository code: no install, build or package script. It
-  runs only when the export job succeeded and its `results` output is `true`. It
-  checks out the same commit with full history and no stored credentials, sets up Node and
-  Squeal's action, downloads the export and runs `squeal ci publish --keep 100`.
-  That pushes `refs/squeal/<sha>` and deletes refs beyond the newest 100 main commits; it
-  runs only git and reads `squeal.config.json`. The token reaches only that step, as a git
-  extra header in its environment.
+- The job's last step, `Publish Squeal results`, runs `squeal ci publish --keep 100` on the
+  export file. That pushes `refs/squeal/<sha>` and deletes refs beyond the newest 100 main
+  commits. `squeal-export` is the only job with `contents: write`. It also installs and runs
+  the queued code, so the token never goes on disk and reaches only that last step, as a
+  git extra header in its environment; no earlier step and no action gets it
+  (`setup-node` runs with `token: ''`). One job saves a second runner boot, checkout, Node
+  and Squeal setup and the artifact round-trip. The trade: dependency install scripts run
+  in a job that holds a write token, though never in a step that sees it. A stricter split
+  (a read-only export job that uploads the file, and a write job that runs no repository
+  code and only publishes) is the alternative if that trade changes.
 - The `Check the Squeal shared results ref` job (`squeal-ref-check`) runs only in the push
   run for `main`, with `contents: read`. It reads `refs/squeal/<sha>` for the pushed commit
-  through the Git API. A missing ref shows a warning annotation and a warning in the run
-  summary; a present ref shows a one-line note. An unreadable ref also warns. The job never
-  fails, and it is outside `verify.needs`.
-- `verify` (`Unit, build, E2E, and package`) needs both jobs, so it waits for them in a merge
-  group, but it never reads their results, and neither job is in the merge-queue roster:
-  their failure never blocks a merge. The wait makes `refs/squeal/<sha>` exist before `main`
-  moves to the group's commit, so a worktree that fast-forwards or rebases onto the new
-  `main` finds the results to import. It adds the export and publish time to each queue run:
-  about 2 minutes at 0.1.582; Squeal 0.1.588 cut `squeal ci export` on this repository's parts
-  from about 78 s to about 25 s (measured on a sandbox, not on a runner). With `shared.ref` in `squeal.config.json`, developers' Squeal daemons fetch the
-  nearest published ref.
-- The shards and both Squeal jobs read Node from `.node-version` (one exact version), so the
+  through the Git API, and while the ref is missing, reads it again every 15 seconds for up
+  to 10 minutes, since the merge group publishes it beside the merge. A ref still missing
+  then shows a warning annotation and a warning in the run summary; a present ref shows a
+  one-line note. An unreadable ref warns at once. The job never fails, and it is outside
+  `verify.needs`.
+- `verify` (`Unit, build, E2E, and package`) does not need `squeal-export`, and the job is
+  not in the merge-queue roster: a merge group's `main` moves without waiting for its
+  export and publish, and their failure never blocks a merge. Before, `verify` waited for
+  both Squeal jobs, which cost each green merge group 127 s at p50 and 151 s at p90 between
+  the last test job and `verify` (2026-12-06 to 12-10, 259 groups; hearsay-tools/squeal
+  spec 018 `research/ci-runner-savings.md` 2g). For the minute or two until the ref
+  appears, a worktree that fast-forwards or rebases onto the new `main` imports the nearest
+  older published ref, and its daemon looks again for the new one (`shared.lookAgain`,
+  every 30 s for 10 min by default). With `shared.ref` in `squeal.config.json`, developers'
+  Squeal daemons fetch the nearest published ref.
+- The shards and the Squeal jobs read Node from `.node-version` (one exact version), so the
   published results carry the environment developers run. Recording assumes nothing changes
   the tests' input files while the command runs.
 
 `.github/scripts/ci-squeal-results.workflow.test.cjs` pins the event selection, the
-unchanged command and exit code, the action's pin and its place after Node in each job, both
-jobs' permissions, the publish job's token handling and their absence from required checks.
+unchanged command and exit code, the action's pin and its place after Node in each job, the
+export job's permissions and token handling, and its absence from `verify.needs` and the
+required checks.
 `.github/scripts/main-ci-escalation.test.cjs` pins the ref check.
 Dependabot's weekly actions pull request moves the Squeal pin to a newer `v<version>` tag
 (§ Pinned actions). To move it by hand, change the commit and the `# v<version>` comment on
@@ -1605,12 +1610,12 @@ The probe reads only these queue-run jobs (`REQUIRED_QUEUE_JOBS` in
 `Build and package`, `Vitest shard 1/8` to `8/8`, `Cockpit browser E2E shard 1/8`
 to `8/8`, `Unit, build, E2E, and package` and `Validate reviewed queue entry`.
 Each must appear once and succeed. The run's conclusion may be `success` or
-`failure`: a failed job outside this list, such as `Export Squeal shared results`,
+`failure`: a failed job outside this list, such as `Export and publish Squeal shared results`,
 does not cost `main` a full run (hearsay-tools/squawk#3701). A `cancelled` or other
 conclusion is not proof.
 The queue run does not have to be complete. The merge, and so the `main` push run,
-starts when `Unit, build, E2E, and package` passes, after `Export Squeal shared results`
-and `Publish Squeal shared results` end. While the run is
+starts when `Unit, build, E2E, and package` passes, which does not wait for `Export and
+publish Squeal shared results`. While the run is
 still running (no conclusion yet), the probe reads its jobs on each poll and reuses it
 as soon as every job in the list above has succeeded (hearsay-tools/squawk#3754). It does not wait
 for jobs outside the list. A failed, missing or running gate job keeps the probe
