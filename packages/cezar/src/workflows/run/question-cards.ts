@@ -117,6 +117,9 @@ export interface QuestionCardClose {
   /** Why Squawk closed the question unanswered, recorded as `human-ask-closed` as it was for an
    *  ask: the thread and the parent's ledger read it. */
   readonly askClosed?: HumanAskClosedEvent['reason'] | undefined;
+  /** The phase the card closes from: `open`, or `submitting` while the message that answers it
+   *  is delivered. */
+  readonly from?: 'submitting' | undefined;
 }
 
 function answerOutcome(card: SupervisorCard, answer: string): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> {
@@ -153,7 +156,7 @@ export function recordQuestionAnswer(store: RunStore, runId: string, card: Super
 }
 
 /** Close one open `question` card with a text answer or unanswered, and record it on the barrier.
- *  Returns undefined when the card is not open. */
+ *  Returns undefined when the card is not in the phase it closes from (`close.from`). */
 export function closeQuestionCard(
   store: RunStore,
   waitEngine: WaitEngine | undefined,
@@ -163,7 +166,7 @@ export function closeQuestionCard(
 ): { card: SupervisorCard; barrierResolved: boolean } | undefined {
   const run = store.getRun(runId);
   const target = run?.cards?.find((card) => card.id === cardId);
-  if (!run || !target || target.phase !== 'open') return undefined;
+  if (!run || !target || target.phase !== (close.from ?? 'open')) return undefined;
   const now = new Date().toISOString();
   const closed: SupervisorCard = supervisorCardSchema.parse({
     ...stripSubmitScratch(target),

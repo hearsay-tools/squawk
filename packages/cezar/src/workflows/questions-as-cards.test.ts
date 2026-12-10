@@ -34,7 +34,7 @@ async function heldParent() {
   const wire = controlledWire({ firstResultGate: gate, replay: true });
   const run = await parent();
   await until(wire.initialReceived);
-  return { run, release: () => writeFileSync(gate, 'release') };
+  return { run, wire, release: () => writeFileSync(gate, 'release') };
 }
 
 const tools = (runId: string) => manager.squawkToolHandlers(runId, toolGenerationOf(runId));
@@ -238,6 +238,24 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     expect(continued).toHaveBeenCalledWith(run.id, { text: 'Env: Yes', runner: 'claude', effort: 'high' }, false);
     expect(questionCards(run.id).find((card) => card.id === first.cardId)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
     expect(barrier(run.id)).toBeUndefined();
+  });
+
+  // The message that answers a card is delivered while that card is `submitting`: its open-waits
+  // footer does not list the card it answers as still open.
+  it('R3: an image answer delivered to a live session does not name its own card as still open', async () => {
+    const { run, release, wire } = await heldParent();
+    const first = await opened(run.id, ask('Env', 'Ship to staging?'));
+    release();
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card' && manager.isActive(run.id));
+    const askSeq = questionCards(run.id).find((card) => card.id === first.cardId)!.payload.askSeq as number;
+    const image = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png', data: Buffer.from('png bytes').toString('base64') } };
+    const lines = () => wire.inputs().split('\n').filter((line) => line.includes(' line '));
+    const before = lines().length;
+    expect(manager.answerPendingQuestion(run.id, { text: 'Env: Yes, see the shot', source: 'user', askSeq, images: [image] }))
+      .toMatchObject({ ok: true, askSeq });
+    await until(() => lines().length > before);
+    expect(lines().slice(before).join('\n')).not.toContain('blocking card');
+    expect(questionCards(run.id).find((card) => card.id === first.cardId)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
   });
 
   it('§7: a restart without a session keeps open question cards and their barrier', async () => {

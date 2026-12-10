@@ -147,15 +147,38 @@ export class QuestionCards {
     if (!run || !this.claimFamily(run)) return { ok: false, code: 'incompatible_state', error: RUN_IN_USE_ELSEWHERE };
     const card = run.cards?.find((entry) => entry.id === cardId);
     if (card?.phase !== 'open') return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
-    const delivered = message?.();
+    const delivered = message ? this.deliverAnswerMessage(runId, cardId, message) : undefined;
     if (delivered && !delivered.ok) return { ok: false, code: 'incompatible_state', error: delivered.error };
     const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, cardId, {
-      phase: 'submitted', resolvedBy: RESOLVED_BY[actor], answer: text, barrier: delivered ? 'detach' : 'outcome',
+      phase: 'submitted', resolvedBy: RESOLVED_BY[actor], answer: text, ...(delivered ? { barrier: 'detach', from: 'submitting' } : { barrier: 'outcome' }),
     });
     if (!closed && !delivered) return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
     this.retireNotice(runId, card);
     if (actor === 'user') this.host.resetBudgetForHumanAnswer(runId);
     return { ok: true, askSeq: questionCardAskSeq(card), state: delivered?.state ?? (closed?.barrierResolved ? 'delivered' : 'queued') };
+  }
+
+  /** The message that answers a card goes while that card is `submitting`, so the open-waits
+   *  footer the message or a launch carries leaves the card out. A refused or failed delivery
+   *  leaves the card open. */
+  private deliverAnswerMessage(runId: string, cardId: string, message: QuestionCardMessageDelivery): ReturnType<QuestionCardMessageDelivery> {
+    this.moveCardPhase(runId, cardId, 'open', 'submitting');
+    let delivered: ReturnType<QuestionCardMessageDelivery> | undefined;
+    try {
+      delivered = message();
+      return delivered;
+    } finally {
+      if (!delivered?.ok) this.moveCardPhase(runId, cardId, 'submitting', 'open');
+    }
+  }
+
+  private moveCardPhase(runId: string, cardId: string, from: 'open' | 'submitting', to: 'open' | 'submitting'): void {
+    const cards = this.context.store.getRun(runId)?.cards;
+    if (!cards?.some((card) => card.id === cardId && card.phase === from)) return;
+    const updatedAt = new Date().toISOString();
+    this.context.store.updateRun(runId, {
+      cards: cards.map((card) => (card.id === cardId ? supervisorCardSchema.parse({ ...card, phase: to, updatedAt }) : card)),
+    });
   }
 
   /** `squawk_cancel_wait` on a question (spec R2): its card id, or the barrier wait while that

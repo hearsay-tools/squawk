@@ -11,7 +11,7 @@ import { handoffInstructions } from '../../handoff.ts';
 import type { SessionContext } from '../../session-context.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
 import type { RunExitId, ExitCall } from '../../runs/run-exits.ts';
-import { openWaitsFooter } from '../waits.ts';
+import { runOpenWaitsFooter } from '../waits.ts';
 import { agentDirectories, composeSystemPrompt, withResumeContext } from './prompts.ts';
 import { isDisposedDelegatedRun } from './run-guards.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
@@ -231,7 +231,7 @@ export function launchOpening(context: RunModuleContext, host: SessionHelperHost
   stepId: string,
   launch: { body: string; ciTools: LaunchCiTools; checkpoint?: RunRecord['continuationMessage']; resume?: boolean; fallbackForSkill?: boolean },
 ): LaunchOpening {
-  const footer = openWaitsFooter(context.store.getRun(runId)?.waits ?? []);
+  const footer = runOpenWaitsFooter(context.store.getRun(runId));
   const prompt = withResumeContext(footer ? `${launch.body}\n\n${footer}` : launch.body, launch.checkpoint);
   if (launch.resume) {
     const fallback = host.sessionContextFor(runId, state, stepId, launch.fallbackForSkill ? '' : prompt, { recordEvent: false });

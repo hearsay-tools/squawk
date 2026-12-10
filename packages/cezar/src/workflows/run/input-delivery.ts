@@ -14,7 +14,7 @@ import type { ActiveRun } from '../active-run.ts';
 import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
 import { contentBlocksOf, pastedAttachmentsNote } from '../pasted-content.ts';
 import { startCompletionCycle } from '../completion-policy.ts';
-import { hasPrWait, openWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
+import { hasPrWait, runOpenWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
 import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { enqueueAgentInput, agentInputBatch } from '../../core/agent-input-queue.ts';
@@ -678,7 +678,7 @@ export class InputDelivery {
   /** Every delivered turn ends with the waits still open, then the accepted done's note
    *  (`noteAcceptedDone`, hearsay-tools/squawk#2587). */
   private withTurnNotes(runId: string, content: ContentBlock[], delivery: ReturnType<typeof acceptedDoneDelivery>): ContentBlock[] {
-    const footer = openWaitsFooter(this.context.store.getRun(runId)?.waits ?? []);
+    const footer = runOpenWaitsFooter(this.context.store.getRun(runId));
     const done = delivery === undefined ? undefined : delivery === 'withdrawn' ? DONE_RECONSIDERED_NOTE : DONE_KEPT_NOTE;
     return [...content, ...[footer, done].flatMap(note => note ? [{ type: 'text' as const, text: `\n\n${note}` }] : [])];
   }
@@ -960,7 +960,7 @@ export class InputDelivery {
     const bundle = answeringAskSeq !== undefined && state.boundary.atTurnBoundary === state.liveSession.session
       ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), undefined, input => isOpenQuestionAnswer(this.context.store, runId, input)) : undefined;
     // Human input answers all human waits. Agent input gets its footer in submitAgentInput.
-    const footer = openWaitsFooter((this.context.store.getRun(runId)?.waits ?? []).filter(wait => !waitPolicyForWait(wait).userAnswers));
+    const footer = runOpenWaitsFooter(this.context.store.getRun(runId), wait => !waitPolicyForWait(wait).userAnswers);
     const deliverable = [...attached, ...(bundle ? [{ type: 'text' as const, text: bundle.text }] : []),
       ...(footer ? [{ type: 'text' as const, text: `\n\n${footer}` }] : [])];
     return { blocks, expanded, deliverable, answeringAskSeq, bundle };

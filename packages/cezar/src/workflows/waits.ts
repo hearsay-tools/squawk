@@ -115,4 +115,4 @@ export function settledWaitEntry(latest: Wait, result: WaitResult | undefined, o
 }
 
 export { isSquawkHumanWait };
-export { isMonitoringTimer, MONITORING_WAKE_NUDGE, waitResultText, subagentWaitResultText, describeWait, openWaitsFooter } from './run/wait-kinds.ts';
+export { isMonitoringTimer, MONITORING_WAKE_NUDGE, waitResultText, subagentWaitResultText, describeWait, openWaitsFooter, runOpenWaitsFooter } from './run/wait-kinds.ts';
