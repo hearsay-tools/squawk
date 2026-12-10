@@ -9,7 +9,8 @@ import { assertWaitCapacity, WaitCapacityError } from '../../runs/wait-capacity.
 import { waitErrorMessage } from '../../ci-wait/errors.ts';
 import { ProcessWaitSupervisor } from '../../process-wait/supervisor.ts';
 import type { ExitFileRoots } from '../../process-wait/exit-file.ts';
-import { AgentTempDirSettingError, agentTmpDirEnabled, resolveAgentTmpDir } from '../../runs/agent-tmpdir.ts';
+import { AgentTempDirSettingError, resolveAgentTmpDir } from '../../runs/agent-tmpdir.ts';
+import { agentTmpDirEnabled } from '../../runs/agent-tmpdir-setting.ts';
 import { chargesBudget, openWaits, waitInputId, waitResultText, settledWaitEntry, type WaitResult } from '../waits.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { registrationReceipt, type RegistrationIdentity } from './wait-registration.ts';

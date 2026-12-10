@@ -28,14 +28,13 @@ import {
   agentShortTmpDir,
   agentTmpDir,
   agentTmpDirLocations,
-  agentTmpDirEnabled,
   agentTmpEnv,
-  agentTmpSetting,
   firstSocketSafeDir,
   removeAgentTmpDir,
   resolveAgentTmpDir,
   sweepAgentTmpDirs,
 } from './agent-tmpdir.ts';
+import { agentTmpDirEnabled, agentTmpSetting } from './agent-tmpdir-setting.ts';
 import { gitSync } from '../git-command.ts';
 import { seedRuns } from './run-store.testkit.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
@@ -1058,7 +1057,7 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
     const link = join(root, 'link');
     symlinkSync(base, link);
     expect(dirname(minted(dataDir, runId, { HSQ_AGENT_TMPDIR: link }))).toBe(base);
-    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: link })).toEqual({ mode: 'base', base });
+    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: link })).toEqual({ mode: 'base', base, value: link });
   });
 
   it('resolves a symlinked parent of a base that does not exist yet, so the path stays the same after the first spawn', () => {
@@ -1066,10 +1065,10 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
     mkdirSync(parent);
     symlinkSync(parent, join(root, 'link'));
     const viaLink = join(root, 'link', 'new', 'base');
-    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: viaLink })).toEqual({ mode: 'base', base: join(parent, 'new', 'base') });
+    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: viaLink })).toEqual({ mode: 'base', base: join(parent, 'new', 'base'), value: viaLink });
     const dir = minted(dataDir, runId, { HSQ_AGENT_TMPDIR: viaLink });
     expect(dirname(dir)).toBe(join(parent, 'new', 'base'));
-    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: viaLink })).toEqual({ mode: 'base', base: join(parent, 'new', 'base') });
+    expect(agentTmpSetting({ HSQ_AGENT_TMPDIR: viaLink })).toEqual({ mode: 'base', base: join(parent, 'new', 'base'), value: viaLink });
   });
 
   it('keeps the scratch of a run from before the short directories, in its repo-local directory', () => {
@@ -1125,6 +1124,47 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
     sweepAgentTmpDirs(dataDir, ['kept-run']);
     expect(existsSync(kept)).toBe(true);
     expect(existsSync(orphan)).toBe(false);
+  });
+
+  it('sweeps a directory under the base by its owner marker once its control directory is gone', () => {
+    const orphan = minted(dataDir, 'orphan-run');
+    rmSync(agentTmpDir(dataDir, 'orphan-run'), { recursive: true, force: true });
+    seedRuns(dataDir, []);
+    // Without the setting the base is no root of the sweep.
+    sweepAgentTmpDirs(dataDir, []);
+    expect(existsSync(orphan)).toBe(true);
+    vi.stubEnv('HSQ_AGENT_TMPDIR', base);
+    sweepAgentTmpDirs(dataDir, []);
+    expect(existsSync(orphan)).toBe(false);
+  });
+
+  it.each(['t', 'tmp', 'elsewhere'])('refuses a base inside the project data directory (%s)', (name) => {
+    const inside = join(dataDir, name);
+    expect(() => minted(dataDir, runId, { HSQ_AGENT_TMPDIR: inside })).toThrow(AgentTempDirSettingError);
+    expect(() => minted(dataDir, runId, { HSQ_AGENT_TMPDIR: inside })).toThrow('inside a Squawk data directory');
+    expect(existsSync(inside)).toBe(false);
+  });
+
+  it('refuses a base inside another project’s data directory', () => {
+    const inside = join(root, 'r', '.ai', 'squawk', 't');
+    expect(() => minted(dataDir, runId, { HSQ_AGENT_TMPDIR: inside })).toThrow(AgentTempDirSettingError);
+    expect(existsSync(join(root, 'r'))).toBe(false);
+  });
+
+  it('names the configured value and the resolved base when a symlinked base is too long', () => {
+    const long = join(root, 'x'.repeat(MAX_SOCKET_SAFE_DIR_LENGTH));
+    mkdirSync(long);
+    const link = join(root, 'l');
+    symlinkSync(long, link);
+    let thrown: unknown;
+    try {
+      minted(dataDir, runId, { HSQ_AGENT_TMPDIR: link });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(AgentTempDirSettingError);
+    expect((thrown as Error).message).toContain(`HSQ_AGENT_TMPDIR=${link} `);
+    expect((thrown as Error).message).toContain(long);
   });
 
   it('fails a base past the socket budget and creates nothing', () => {
