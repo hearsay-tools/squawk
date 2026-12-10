@@ -917,7 +917,7 @@
       "file": "workflows/worker-parent-attention.testkit.ts",
       "rule": "one-shot-read",
       "site": "expect(store.getRun(p.id)?.status).toBe('waiting');",
-      "count": 2
+      "count": 1
     },
     {
       "file": "workflows/worker-parent-attention.testkit.ts",
