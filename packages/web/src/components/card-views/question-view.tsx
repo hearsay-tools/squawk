@@ -13,18 +13,16 @@ import type { CardViewDefinition, CardViewHost, CardViewProps } from './types'
  * the Supervisor Card submit endpoint and keeping Write a reply on the ask seam.
  */
 
+/** The card records its ask by `askRequestId` and by `askSeq`. The store redacts a payload string
+ *  that looks like a secret, so an `askRequestId` can differ from the transcript's; `askSeq`, the
+ *  `seq` of the ask's `ask.requested` event, cannot. */
 function matchesQuestionCardAsk(card: SupervisorCard, ask: ThreadAsk): boolean {
-  return card.kind === 'question'
-    && typeof card.payload.askRequestId === 'string'
-    && card.payload.askRequestId === ask.id
-}
-
-function coversQuestionCardAsk(card: SupervisorCard, ask: ThreadAsk): boolean {
   if (card.kind !== 'question') return false
   if (typeof card.payload.askRequestId === 'string' && card.payload.askRequestId === ask.id) return true
-  if (typeof card.payload.askSeq === 'number' && ask.askSeq !== undefined && card.payload.askSeq === ask.askSeq) return true
-  return false
+  return typeof card.payload.askSeq === 'number' && ask.askSeq !== undefined && card.payload.askSeq === ask.askSeq
 }
+
+const coversQuestionCardAsk = matchesQuestionCardAsk
 
 function questionPayloadFields(payload: Record<string, unknown>): CardField[] {
   if (!Array.isArray(payload.questions)) return []

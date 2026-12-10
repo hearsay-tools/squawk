@@ -147,8 +147,15 @@ describe('cardViewFor registry and fallbacks', () => {
     expect(cardViewFor(qCard, { fields: [], view: { id: 'toString' } }, { ask: singleAsk }).view).toBe(fieldsView)
     expect(cardViewFor(qCard, { fields: [], view: { id: 'question', props: { extra: 1 } } }, { ask: singleAsk }).view).toBe(fieldsView)
     expect(cardViewFor(qCard, singleQuestionUi, undefined).view).toBe(fieldsView)
-    expect(cardViewFor(qCard, singleQuestionUi, { ask: { ...singleAsk, id: 'other-ask' } }).view).toBe(fieldsView)
+    expect(cardViewFor(qCard, singleQuestionUi, { ask: { ...singleAsk, id: 'other-ask', askSeq: singleAsk.askSeq! + 1 } }).view).toBe(fieldsView)
     expect(cardViewFor(qCard, singleQuestionUi, { ask: singleAsk }).view).toBe(questionView)
+  })
+
+  // The store redacts a payload string that looks like a secret (`ask-<uuid>` holds `sk-…`): the card
+  // still draws its ask, which it records by `askSeq` too (hearsay-tools/squawk#5226).
+  it('draws the question view for its ask by askSeq when the card holds a redacted askRequestId', () => {
+    const redacted = { ...qCard, payload: { ...qCard.payload, askRequestId: 'a[REDACTED]' } }
+    expect(cardViewFor(redacted, singleQuestionUi, { ask: singleAsk }).view).toBe(questionView)
   })
 
   it('maps single-select, multi-select, custom Other, open text, and additionalComment onto card values', () => {

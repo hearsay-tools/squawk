@@ -159,8 +159,9 @@ export function pendingThreadAsk(history: RunHistoryState | undefined, currentTh
   const transcriptAsk = history
     ? pendingAsk !== undefined
     : currentThread.turns.some(turn => turn.items.some(item => item.kind === 'ask' && !item.resolved))
+  // The thread's ask by its `seq`: a question card's `askRequestId` can be a redacted copy.
   const pendingAskId = history
-    ? pendingAsk?.requestId
+    ? (pendingAsk && currentThread.turns.flatMap(turn => turn.items).find((item): item is ThreadAsk => item.kind === 'ask' && item.askSeq === pendingAsk.seq)?.id) ?? pendingAsk?.requestId
     : currentThread.turns.flatMap(turn => turn.items).reverse().find(item => item.kind === 'ask' && !item.resolved)?.id
   const historyLoading = history !== undefined && (history.isPending || history.contextPending)
   return { pendingAsk, transcriptAsk, pendingAskId, historyLoading }

@@ -411,7 +411,9 @@ describe('ActivityTriageDrawer inline resolution', () => {
     expect(within(drawer).getByText('Which approach should I take?')).toBeTruthy()
   })
 
-  it.each(['answer', 'card'] as const)('loads the ask for a %s record with a question card, draws AskCard without Write a reply, and submits via the card route', async (recordKind) => {
+  // A run whose open cards hold a question is a Needs answer row, with a question wait or without
+  // one (`squawk_ask` lives in its card, hearsay-tools/squawk#5226).
+  it.each(['answer', 'card'] as const)('loads the ask for a run with a question card (%s wait), draws AskCard without Write a reply, and submits via the card route', async (recordKind) => {
     const qId = '00000000-0000-4000-8000-000000000088'
     const openPhase = 'open' as const
     const questions = [{ id: 'db', header: 'Storage', question: 'Which storage backend?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }]
@@ -460,7 +462,7 @@ describe('ActivityTriageDrawer inline resolution', () => {
       ...(recordKind === 'answer' ? { wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } } } : {}),
       openCards: [{ id: qId, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Storage' }],
     })])
-    const triggers = screen.getAllByRole('button', { name: recordKind === 'answer' ? 'Answer' : 'Resolve' })
+    const triggers = screen.getAllByRole('button', { name: 'Answer' })
     fireEvent.click(triggers[triggers.length - 1]!)
     const drawer = await screen.findByRole('dialog')
     expect(await within(drawer).findByText('Which storage backend?')).toBeTruthy()
