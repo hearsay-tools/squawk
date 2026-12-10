@@ -700,6 +700,7 @@ export class RunStore {
     if (!run) throw new Error('missing queued message target');
     this.persistence.commitIndex(new Map([[id, { ...run, queuedMessages: [...(run.queuedMessages ?? []), queuedMessageSchema.parse(acceptedHumanMessage)],
       ...(run.continuationMessage ? { continuationMessage: { ...run.continuationMessage, origin: 'human' as const } } : {}),
+      ...(run.pendingFinish !== undefined ? { pendingFinish: undefined } : {}),
     }]]));
   }
 

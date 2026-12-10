@@ -1,7 +1,7 @@
 import type { AgentInput, Wait } from '@open-mercato/cezar-contract';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
-import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
+import type { CiWaitResult, PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import { LAST_WAITS_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 import { waitSchema } from '@open-mercato/cezar-contract/waits';
 import { silentAutoClearPrCardsForPendingFinish } from './pr-card-clear.ts';
@@ -65,6 +65,18 @@ export type RunOutcome =
    *  `deliveryPending`), marks moot undelivered PR-card notices consumed, cancels open/resolved waits,
    *  retires `pendingFinish`, and transitions `waiting -> done`. Writes nothing when the guard fails. */
   | { kind: 'pending-finish-merged'; exit: 'succeed-merged'; watchId: string; prKey: string; waitId: string; result?: CiWaitResult | undefined; at: string }
+  /** Atomically enter Pending Finish on merge (spec §6): retires `doneAccepted`, writes
+   *  `pendingFinish`, upgrades the open standing PR watch's `wakeOn` if needed, and parks the run
+   *  (`park` / `park-release`) in one durable commit. If the commit fails, `doneAccepted` stays
+   *  durable and `pendingFinish` is not written. */
+  | {
+      kind: 'pending-finish-parked';
+      exit: 'park' | 'park-release';
+      pendingFinish: NonNullable<RunRecord['pendingFinish']>;
+      watchWaitId: string;
+      upgradedWakeOn?: readonly PrWatchTrigger[] | undefined;
+      stepId?: string | undefined;
+    }
   /** The accepted done retires: `completed` when the run or step finishes on it, `reconsidered`
    *  with the reason when new input, a wait, a question or a completion refusal withdrew it. Only
    *  `retireDoneAccepted` in `workflows/run/turn-settler.ts` stages it. */
@@ -152,6 +164,29 @@ type Handler<K extends RunOutcome['kind']> = (run: RunRecord, outcome: Extract<R
 const unchanged = (run: RunRecord): Step => ({ run, changed: false });
 
 /** One handler per outcome kind: each stages its own fields and says whether anything changed. */
+/** Upgrade an open standing PR watch's `wakeOn` for Pending Finish; when `'feedback'` is newly
+ *  added, clear any stale feedback baseline on `seenCursor` so the re-armed watcher seeds fresh
+ *  PR feedback instead of firing false wakes on pre-Pending-Finish reviews. */
+function upgradeStandingWatchForPendingFinish(
+  wait: Wait,
+  watchWaitId: string,
+  upgradedWakeOn: readonly PrWatchTrigger[],
+): Wait {
+  if (wait.id !== watchWaitId || !isPrWait(wait) || wait.phase !== 'open') return wait;
+  const addedFeedback = !(wait.wakeOn ?? []).includes('feedback') && upgradedWakeOn.includes('feedback');
+  let nextCursor = wait.seenCursor;
+  if (addedFeedback && nextCursor) {
+    const { digest: _d, reviewDecision: _rd, ...rest } = nextCursor;
+    nextCursor = { ...rest, reviews: [], threads: [], commentIds: [] };
+  }
+  return waitSchema.parse({
+    ...wait,
+    wakeOn: [...upgradedWakeOn],
+    wakeOnConflict: upgradedWakeOn.includes('conflict') || upgradedWakeOn.includes('merge_blocked'),
+    ...(nextCursor ? { seenCursor: nextCursor } : {}),
+  });
+}
+
 const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
   delivered(run, outcome, out) {
     const ids = new Set(outcome.inputIds);
@@ -301,6 +336,22 @@ const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
     const exitPatch = applyExit(next, outcome.exit, { finishedAt: outcome.at });
     out.exit = outcome.exit;
     return { run: { ...next, ...exitPatch }, changed: true };
+  },
+  'pending-finish-parked'(run, outcome, out) {
+    const { doneAccepted: _retired, ...withoutDone } = run;
+    const waits = outcome.upgradedWakeOn && withoutDone.waits?.length
+      ? withoutDone.waits.map((wait) => upgradeStandingWatchForPendingFinish(wait, outcome.watchWaitId, outcome.upgradedWakeOn!))
+      : withoutDone.waits;
+    const nextBase: RunRecord = {
+      ...withoutDone,
+      ...(waits !== withoutDone.waits ? { waits } : {}),
+      pendingFinish: outcome.pendingFinish,
+    };
+    const exitPatch = applyExit(nextBase, outcome.exit, {}, { stepId: outcome.stepId });
+    const spec = RUN_EXITS[outcome.exit];
+    const settled = 'settle' in spec ? spec.settle({ ...nextBase, ...exitPatch }) : { ...nextBase, ...exitPatch };
+    out.exit = outcome.exit;
+    return { run: settled, changed: true };
   },
   'done-retired'(run) {
     if (!run.doneAccepted) return unchanged(run);

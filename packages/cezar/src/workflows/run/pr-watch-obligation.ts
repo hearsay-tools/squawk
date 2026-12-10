@@ -1,3 +1,4 @@
+import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { doneErrorMessage } from '../../ci-wait/errors.ts';
 import type { CompletionObligationDefinition } from '../../core/completion-obligation-registry.ts';
@@ -36,6 +37,27 @@ function unmergedOpenStandingWatches(run: Pick<RunRecord, 'waits'>): PrWaitEntry
       && wait.watchId !== undefined
       && wait.lastObservationSummary?.state !== 'MERGED',
   );
+}
+
+/** Triggers required while parked in Pending Finish so eviction, check failure, feedback,
+ *  conflict, or head/base changes always clear Pending Finish and wake the agent. */
+export const PENDING_FINISH_REQUIRED_TRIGGERS: readonly PrWatchTrigger[] = [
+  'merge_blocked',
+  'check_failed',
+  'feedback',
+  'conflict',
+  'head_changed',
+];
+
+/** Return an upgraded `wakeOn` list containing every supported trigger required during Pending Finish
+ *  (preserving existing triggers such as `checks_settled`), or `undefined` if already covered. */
+export function upgradedPendingFinishWakeOn(
+  wakeOn: readonly PrWatchTrigger[] | undefined,
+  requiredTriggers: readonly PrWatchTrigger[] = PENDING_FINISH_REQUIRED_TRIGGERS,
+): PrWatchTrigger[] | undefined {
+  const existing = wakeOn ?? [];
+  const missing = requiredTriggers.filter((trigger) => !existing.includes(trigger));
+  return missing.length > 0 ? [...existing, ...missing] : undefined;
 }
 
 /** Returns the single open standing PR watch eligible for Pending Finish on merge, or undefined. */

@@ -1,5 +1,6 @@
 import { waitKindForWait, registeredWaitKinds, type WaitDisarmReason, type WaitFeatureServices, type WaitLifecycle, type WaitWatchContext } from './wait-kind-registry.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
+import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { Wait, WaitErrorCode, AskErrorCode, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunModuleContext } from './types.ts';
@@ -83,6 +84,11 @@ export class WaitEngine {
 
   constructor(private readonly context: RunModuleContext, private readonly host: WaitEngineHost, private readonly maxAutoContinues: number,
     private readonly processSupervisor: Pick<ProcessWaitSupervisor, 'watch' | 'close'> = new ProcessWaitSupervisor()) {}
+
+  /** Filter standing watch triggers to those supported by the forge serving `pr`. */
+  supportedStandingTriggers(pr: string, triggers: readonly PrWatchTrigger[]): PrWatchTrigger[] {
+    return this.host.ciSupervisor().supportedStandingTriggers?.(pr, triggers) ?? [...triggers];
+  }
 
   /** Whether the run's open-wait list has room. Each caller keeps its own refusal shape. */
   hasRoom(run: Pick<RunRecord, 'waits'>): boolean {

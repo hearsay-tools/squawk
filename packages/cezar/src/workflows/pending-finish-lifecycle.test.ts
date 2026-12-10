@@ -12,7 +12,13 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
+import type { PrWaitPort } from '../ci-wait/pr-wait-port.ts';
 import type { StandingWatchOutcome } from '../ci-wait/standing-watcher.ts';
+import type { ContentBlock } from '../core/agent-runner.ts';
+import { readPersistedRuns } from '../runs/run-store.testkit.ts';
+import { PENDING_FINISH_REQUIRED_TRIGGERS } from './run/pr-watch-obligation.ts';
+import { RunSkills } from './run/run-skills.ts';
 import { IDLE_TIMEOUT_MS } from './run.ts';
 import {
   controlledWire, manager, restart, root, semaphore, store, until,
@@ -346,5 +352,120 @@ describe('Pending Finish end-to-end lifecycle, blocking cards, non-merge wakes, 
     });
     release();
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.done);
+  });
+
+  it('upgrades feedback-only watch wakeOn on Pending Finish entry and re-arms real watcher to wake on queue eviction', async () => {
+    let evicted = false;
+    const makeLifecycle = () => ({
+      headSha: identity.headSha, state: 'OPEN' as const, isDraft: false, baseRefName: 'main', reviewDecision: 'APPROVED' as const,
+      mergeable: 'MERGEABLE' as const, mergeStateStatus: evicted ? 'BLOCKED' as const : 'CLEAN' as const,
+      mergeRequest: evicted
+        ? { isInMergeQueue: false, autoMergeEnabled: false, event: { kind: 'queue_removal' as const, createdAt: isoOffset(0), reason: 'CI failed' } }
+        : { isInMergeQueue: true, autoMergeEnabled: false },
+    });
+    const port: PrWaitPort = {
+      forge: 'github', label: 'GitHub',
+      resolve: async () => identity,
+      readPullRequest: async () => ({ headSha: identity.headSha, state: 'OPEN' }),
+      readChecks: async () => ({ headSha: identity.headSha, checks: [] }),
+      readLifecycle: async () => makeLifecycle(),
+      readFeedback: async () => ({
+        lifecycle: makeLifecycle(),
+        fingerprint: { digest: 'd1', reviewDecision: 'APPROVED', reviewThreadsTotal: 0, unresolvedThreads: 0, outdatedThreads: 0, reviewThreads: [], reviews: [], commentsTotal: 0, commentIds: [] },
+        changed: false,
+      }),
+    };
+    externalResource.supervisor = new CiWatcherSupervisor({ port });
+    manager.dispose();
+    reopenRuntime();
+
+    const { run, release } = await heldParent();
+    const gen = toolGenerationOf(run.id);
+    const entry = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr, watch: { wake_on: ['feedback'] }, timeout_seconds: 1800,
+    }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry;
+    await until(() => (store.getRun(run.id)?.waits?.[0] as PrWaitEntry | undefined)?.lastObservationSummary?.isInMergeQueue === true);
+    expect(manager.acceptDone(run.id, gen, { summary: 'Queued for merge' })).toMatchObject({ ok: true, finishes: 'on_merge' });
+    evicted = true;
+    release();
+
+    await until(() => store.getRun(run.id)?.lastWaits?.some((w) => w.id === entry.id && w.kind === WAIT_KIND.pr && w.result?.watchTrigger === 'merge_blocked') === true);
+    const settled = store.getRun(run.id)!.lastWaits!.find((w) => w.id === entry.id) as PrWaitEntry;
+    expect(settled.wakeOn).toEqual(expect.arrayContaining(['feedback', 'merge_blocked', 'check_failed', 'conflict', 'head_changed']));
+    expect(store.getRun(run.id)?.doneAccepted).toBeUndefined();
+    expect(store.getRun(run.id)?.pendingFinish).toBeUndefined();
+    expect(store.getRun(run.id)?.status).not.toBe(RUN_STATUS.done);
+
+    // Lifecycle-only forge without readFeedback/readChecks only receives supported triggers (D2).
+    const lifecycleOnly = new CiWatcherSupervisor({ port: { forge: 'custom', label: 'Custom', resolve: port.resolve, readPullRequest: port.readPullRequest, readLifecycle: port.readLifecycle! } });
+    expect(lifecycleOnly.supportedStandingTriggers(pr, PENDING_FINISH_REQUIRED_TRIGGERS)).toEqual(['merge_blocked', 'conflict', 'head_changed']);
+  });
+
+  it('preserves accepted slash-command human input when PR merges while nativeInput resolution is pending', async () => {
+    const script = installStandingSupervisor();
+    const { runId, watch } = await enterPendingFinish(script);
+    let resolveNative!: (blocks: ContentBlock[]) => void;
+    vi.spyOn(RunSkills.prototype, 'nativeInput').mockImplementation(() => new Promise<ContentBlock[]>((r) => { resolveNative = r; }));
+
+    expect(manager.sendMessage(runId, [{ type: 'text', text: '/demo follow-up' }])).toBe(true);
+    expect(store.getRun(runId)?.pendingFinish).toBeUndefined();
+    expect(store.getRun(runId)?.queuedMessages?.some((m) => m.text === '/demo follow-up')).toBe(true);
+
+    // Defense-in-depth store guard also refuses succeed-merged while queuedMessages is non-empty.
+    store.updateRun(runId, { pendingFinish: { watchId: watch.watchId!, prKey: 'acme/repo#12', acceptedAt: isoOffset(-1_000), stepId: 'task' } });
+    expect(store.commitOutcome(runId, { kind: 'pending-finish-merged', exit: 'succeed-merged', watchId: watch.watchId!, prKey: 'acme/repo#12', waitId: watch.id, at: isoOffset(0) }).committed).toBe(false);
+    store.updateRun(runId, { pendingFinish: undefined });
+
+    // MERGED arrives while nativeInput is still pending -> must NOT mark done or drop the message.
+    script.settleNext(makeTerminalOutcome(watch, 'merged'));
+    await until(() => {
+      const r = store.getRun(runId);
+      return [...(r?.waits ?? []), ...(r?.lastWaits ?? [])].some((w) => w.id === watch.id && w.kind === WAIT_KIND.pr && w.result?.outcome === 'merged');
+    });
+    expect(store.getRun(runId)?.status).not.toBe(RUN_STATUS.done);
+    expect(store.getRun(runId)?.queuedMessages?.some((m) => m.text === '/demo follow-up')).toBe(true);
+
+    resolveNative([{ type: 'text', text: '/demo follow-up' }]);
+    await until(() => !(store.getRun(runId)?.queuedMessages?.length));
+    expect(store.getRun(runId)?.status).not.toBe(RUN_STATUS.done);
+  });
+
+  it('keeps doneAccepted durable when the atomic pending-finish-parked checkpoint fails', async () => {
+    installStandingSupervisor();
+    const { run, release } = await heldParent();
+    const gen = toolGenerationOf(run.id);
+    const entry = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr, watch: { wake_on: ['merge_blocked'] }, timeout_seconds: 1800,
+    }, WAIT_VIA.squawk_wait, gen) as PrWaitEntry;
+    // Stale seenCursor feedback baseline is cleared when newly adding 'feedback' (B1).
+    store.updateRun(run.id, {});
+    const withStaleCursor: PrWaitEntry = { ...entry, seenCursor: { digest: 'stale', reviewDecision: 'APPROVED', reviews: [], threads: [], commentIds: ['c1'], baseRefName: 'main' } };
+    store.commitWait(run.id, withStaleCursor);
+    markMergeInFlight(run.id, withStaleCursor);
+    expect(manager.acceptDone(run.id, gen, { summary: 'Queued for merge' })).toMatchObject({ ok: true, finishes: 'on_merge' });
+    expect(store.getRun(run.id)?.doneAccepted?.summary).toBe('Queued for merge');
+
+    let failedPark = false;
+    let stagedCursor: PrWaitEntry['seenCursor'];
+    const origIndex = store.persistence.commitIndex.bind(store.persistence);
+    const spy = vi.spyOn(store.persistence, 'commitIndex').mockImplementation((rows, ...rest) => {
+      const staged = rows.get(run.id);
+      if (staged?.pendingFinish) {
+        stagedCursor = (staged.waits?.[0] as PrWaitEntry | undefined)?.seenCursor;
+        failedPark = true;
+        throw new Error('simulated park-release checkpoint failure');
+      }
+      return origIndex(rows, ...rest);
+    });
+    release();
+    await until(() => failedPark);
+    spy.mockRestore();
+
+    expect(stagedCursor?.digest).toBeUndefined();
+    expect(stagedCursor?.commentIds).toEqual([]);
+    expect(stagedCursor?.baseRefName).toBe('main');
+    const persisted = readPersistedRuns(join(root, '.ai/cezar')).find((r) => r.id === run.id);
+    expect(persisted?.doneAccepted?.summary).toBe('Queued for merge');
+    expect(persisted?.pendingFinish).toBeUndefined();
   });
 });

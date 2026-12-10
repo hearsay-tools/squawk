@@ -1,6 +1,7 @@
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
+import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { Wait, WaitingOn } from '@open-mercato/cezar-contract/waits';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
@@ -60,6 +61,12 @@ export function cleanCloseFailsDelivery(attempt: DeliveryAttempt | undefined, re
 /** A cancelled last wait reparks only a run already parked at its session boundary. */
 export function shouldReparkWithoutWaits(run: RunRecord | undefined, isParked: () => boolean, state: ActiveRun): boolean {
   return !!run && run.status === 'waiting' && isParked() && state.boundary.atTurnBoundary === state.liveSession.session && !run.waits?.length;
+}
+
+export interface PendingFinishPark {
+  readonly pendingFinish: NonNullable<RunRecord['pendingFinish']>;
+  readonly watchWaitId: string;
+  readonly upgradedWakeOn?: readonly PrWatchTrigger[] | undefined;
 }
 
 export class WakeAdmission {
@@ -191,7 +198,7 @@ export class WakeAdmission {
    * the next resolution or message to reopen it. Its intent reaches disk before the slot is freed.
    * An open human wait is shown and parks for the user, with no slot (hearsay-tools/cezarion#1234).
    */
-  parkOnWaits(runId: string, state: ActiveRun, extraPatch?: RunPatch): boolean {
+  parkOnWaits(runId: string, state: ActiveRun, pendingFinishPark?: PendingFinishPark): boolean {
     const run = this.context.store.getRun(runId);
     if (!run?.waits?.length || !state.liveSession.session?.open || state.liveSession.cancelled || state.boundary.pendingHumanAsk) return false;
     const human = WAIT_KINDS.human.select(openWaits(run))[0];
@@ -207,10 +214,21 @@ export class WakeAdmission {
       return true;
     }
     const { holdsSubagents, keepsSlot } = parkHold(run, state, top);
-    const patch = extraPatch ?? {};
     // A park that frees its slot publishes the intent first: a refused write throws and keeps it.
-    if (keepsSlot) this.host.move(runId, 'park', patch, { stepId: state.liveSession.currentStepId });
-    else this.context.store.move(runId, 'park-release', patch, { stepId: state.liveSession.currentStepId });
+    if (pendingFinishPark) {
+      this.context.store.commitOutcome(runId, {
+        kind: 'pending-finish-parked',
+        exit: keepsSlot ? 'park' : 'park-release',
+        pendingFinish: pendingFinishPark.pendingFinish,
+        watchWaitId: pendingFinishPark.watchWaitId,
+        upgradedWakeOn: pendingFinishPark.upgradedWakeOn,
+        stepId: state.liveSession.currentStepId,
+      });
+    } else if (keepsSlot) {
+      this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
+    } else {
+      this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
+    }
     this.host.line.park(runId);
     if (keepsSlot) this.host.line.joinPool(runId); else this.leaveMonitoringPool(runId);
     if (!holdsSubagents && (top === 'workers' || top === 'peers' || (top === 'pr' && !keepsSlot))) this.host.armIdleTimer(runId, state);

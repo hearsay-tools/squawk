@@ -2,7 +2,8 @@ import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
 import { transitionTurnBoundary, type BoundaryCarry, type BoundaryCarrierEffects, type DoneRequest } from './turn-boundary.ts';
 import { nudgeRefusedAt, retireNudge } from './turn-nudges.ts';
-import type { HumanWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
+import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
+import type { HumanWaitEntry, PrWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
 import { TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import type { ContentBlock } from '../../core/agent-runner.ts';
@@ -30,7 +31,8 @@ import type { RunLine } from './run-line.ts';
 import type { WaitRegistry } from './wait-registry.ts';
 import { openSubagentWaitOf, type SubagentWaits } from './subagent-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
-import { findMergeInFlightStandingWatch, prKeyOfWait } from './pr-watch-obligation.ts';
+import { findMergeInFlightStandingWatch, PENDING_FINISH_REQUIRED_TRIGGERS, prKeyOfWait, upgradedPendingFinishWakeOn } from './pr-watch-obligation.ts';
+import type { PendingFinishPark } from './wake-admission.ts';
 
 
 
@@ -42,7 +44,7 @@ interface TurnSettlerHost {
   countAutomaticWakes(id: string): number; workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   submitAgentInput(id: string, state: ActiveRun, content: ContentBlock[]): boolean; flushAgentInputs(id: string): boolean; hasQueuedAgentInputs(id: string, except?: readonly string[]): boolean;
   armUnreadInputTimer(id: string, state: ActiveRun): void; armHeldHumanInputTimer(id: string, state: ActiveRun): void;
-  parkOnWaits(id: string, state: ActiveRun, extraPatch?: RunPatch): boolean; queueWaitWake(id: string): void; leaveMonitoringPool(id: string): void; chargeAutomaticWake(id: string): number;
+  parkOnWaits(id: string, state: ActiveRun, pendingFinishPark?: PendingFinishPark): boolean; queueWaitWake(id: string): void; leaveMonitoringPool(id: string): void; chargeAutomaticWake(id: string): number;
   canAutoContinue(id: string, state: ActiveRun): boolean;
   sendTurnEndNudge(id: string, state: ActiveRun, step: string | undefined, text: string): boolean; awaitCompletionNudgeReply(id: string, state: ActiveRun, session: AgentSession): void;
   armAutonomousNudgeBound(id: string, state: ActiveRun): void;
@@ -367,19 +369,44 @@ export class TurnSettler {
 
   private buildPendingFinishRecord(
     run: RunRecord,
+    mergeWatch: PrWaitEntry,
     state: ActiveRun,
     stepId: string | undefined,
-  ): NonNullable<RunRecord['pendingFinish']> | undefined {
-    const mergeWatch = findMergeInFlightStandingWatch(run);
-    if (!mergeWatch?.watchId) return undefined;
+  ): NonNullable<RunRecord['pendingFinish']> {
     const summary = state.boundary.doneClose?.summary ?? run.doneAccepted?.summary;
     return {
-      watchId: mergeWatch.watchId,
+      watchId: mergeWatch.watchId!,
       prKey: prKeyOfWait(mergeWatch),
       ...(summary !== undefined ? { summary } : {}),
       acceptedAt: run.doneAccepted?.at ?? new Date().toISOString(),
       stepId: stepId ?? state.liveSession.currentStepId ?? run.currentStepId ?? 'task',
     };
+  }
+
+  private finalizePendingFinishPark(
+    runId: string,
+    state: ActiveRun,
+    session: AgentSession | undefined,
+    watchWaitId: string,
+    pendingFinish: NonNullable<RunRecord['pendingFinish']>,
+    upgradedWakeOn: readonly PrWatchTrigger[] | undefined,
+    via: string,
+  ): void {
+    const committed = this.context.store.getRun(runId);
+    if (committed?.pendingFinish?.watchId !== pendingFinish.watchId) return;
+    if (session) {
+      transitionTurnBoundary(state, { kind: 'turn-end', phase: 'record-done', session, done: false, request: undefined, keepClose: false });
+    }
+    if (upgradedWakeOn) {
+      const updatedWatch = committed.waits?.find((wait) => wait.id === watchWaitId && wait.phase === 'open');
+      if (updatedWatch) this.host.waitEngine.refresh(runId, updatedWatch, updatedWatch, undefined, undefined, true);
+    }
+    if (pendingFinish.summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: pendingFinish.summary });
+    this.context.store.eventLog.appendEvent(runId, {
+      type: 'lifecycle',
+      message: `pending finish — waiting for PR ${pendingFinish.prKey} to merge`,
+      via,
+    });
   }
 
   /** Park in Pending Finish on merge instead of cancelling the standing PR watch (spec §6). */
@@ -390,21 +417,14 @@ export class TurnSettler {
     stepId: string | undefined,
   ): boolean {
     const run = this.context.store.getRun(runId);
-    const pendingFinish = run ? this.buildPendingFinishRecord(run, state, stepId) : undefined;
-    if (!pendingFinish) return false;
+    const mergeWatch = run ? findMergeInFlightStandingWatch(run) : undefined;
+    if (!run || !mergeWatch?.watchId) return false;
+    const pendingFinish = this.buildPendingFinishRecord(run, mergeWatch, state, stepId);
+    const supported = this.host.waitEngine.supportedStandingTriggers?.(mergeWatch.prUrl, PENDING_FINISH_REQUIRED_TRIGGERS) ?? PENDING_FINISH_REQUIRED_TRIGGERS;
+    const upgradedWakeOn = upgradedPendingFinishWakeOn(mergeWatch.wakeOn, supported);
     const via = state.boundary.doneClose?.via ?? 'squawk_done';
-    retireDoneAccepted(this.context.store, runId, 'completed', 'pending finish on merge');
-    if (!this.host.parkOnWaits(runId, state, { pendingFinish })) return false;
-    if (session) {
-      transitionTurnBoundary(state, { kind: 'turn-end', phase: 'record-done', session, done: false, request: undefined, keepClose: false });
-    }
-    if (this.context.store.getRun(runId)?.pendingFinish?.watchId !== pendingFinish.watchId) return true;
-    if (pendingFinish.summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: pendingFinish.summary });
-    this.context.store.eventLog.appendEvent(runId, {
-      type: 'lifecycle',
-      message: `pending finish — waiting for PR ${pendingFinish.prKey} to merge`,
-      via,
-    });
+    if (!this.host.parkOnWaits(runId, state, { pendingFinish, watchWaitId: mergeWatch.id, upgradedWakeOn })) return false;
+    this.finalizePendingFinishPark(runId, state, session, mergeWatch.id, pendingFinish, upgradedWakeOn, via);
     return true;
   }
 

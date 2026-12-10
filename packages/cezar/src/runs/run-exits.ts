@@ -163,7 +163,12 @@ function settleParkRelease(run: RunRecord): RunRecord {
 export const RUN_CANCELLED = 'run cancelled';
 
 const rootFinishWaiting = (run: RunRecord) => run.status === 'waiting' && rootFinishPending(run);
-const pendingFinishWaiting = (run: RunRecord) => run.status === 'waiting' && !run.stopping && Boolean(run.pendingFinish);
+const pendingFinishWaiting = (run: RunRecord) =>
+  run.status === 'waiting'
+  && !run.stopping
+  && Boolean(run.pendingFinish)
+  && !run.queuedMessages?.length
+  && !run.continuationMessage;
 
 export const RUN_EXITS = {
   start: { durability: 'debounced', from: ['queued', 'running', 'waiting'], to: 'running', fields: enteredStep },
