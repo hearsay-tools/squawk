@@ -14,7 +14,8 @@ import { ignoreTermSource } from '../packages/cezar/src/stubborn-child.testkit.t
 // qa-fixture makes. It records its argv and environment, and keeps a child in its own process
 // group, so a test can see what reached the server and that `down` stops the whole group.
 // CEZ_STUB_MODE (passed through --server-env) picks a failure, or `hang`, a boot that never
-// prints its banner; CEZ_STUB_CHILD=stubborn makes
+// prints its banner; CEZ_STUB_BANNER_DELAY_MS delays the banner, so stub.json exists for that
+// long while up still waits for the boot; CEZ_STUB_CHILD=stubborn makes
 // the child ignore SIGTERM until its owner, the pid in CEZ_STUB_OWNER, is gone (hearsay-tools/squawk#3941),
 // and CEZ_STUB_CHILD=zombie makes it leave the group without reaping
 // the process it forked, which then stays in the group as a zombie.
@@ -43,8 +44,9 @@ const server = createServer((req, res) => {
   res.setHeader('content-type', 'application/json');
   res.end(JSON.stringify({ projects, bootProject: 'qa-repo', projectsDir: '' }));
 });
+const listen = () => server.listen(0, '127.0.0.1', () => console.log('\\n  cockpit → http://127.0.0.1:' + server.address().port + '\\n'));
 if (mode === 'hang') setInterval(() => {}, 1000);
-else server.listen(0, '127.0.0.1', () => console.log('\\n  cockpit → http://127.0.0.1:' + server.address().port + '\\n'));
+else setTimeout(listen, Number(process.env.CEZ_STUB_BANNER_DELAY_MS ?? 0));
 process.on('SIGTERM', () => process.exit(0));
 `;
 
@@ -420,8 +422,10 @@ test('the watcher stops the server when up is interrupted during boot', async (t
   // Only a failing run leaves a group behind: nothing names it once up's process is gone.
   t.after(() => started.filter(groupAlive).forEach((pid) => process.kill(-pid, 'SIGKILL')));
   const booting = up(f.options({ args: ['--server-env=CEZ_STUB_MODE=hang'], starter: starter.identity, readIdentity, watchIntervalMs: 100, bootTimeoutMs: 120_000 }));
-  const failed = assert.rejects(booting);
-  await until(() => stubStarted(f.tmp), 'the stub server to start');
+  // The watcher removes the root right after it stops the server, so up's boot wait sees either.
+  const failed = assert.rejects(booting, /the server exited during boot|ENOENT: no such file or directory, open '.*server\.log'/);
+  // up is in its boot wait once it has started the watcher, the second process it reads.
+  await until(() => stubStarted(f.tmp) && started.length === 2, 'the stub server and its watcher to start');
   // What Ctrl-C or a SIGKILL does to up's process: none of its cleanup runs.
   starter.exit();
   await until(() => !groupAlive(started[0]), 'the watcher to stop the server');
@@ -442,19 +446,23 @@ test('the watcher stops the seeding server when up is interrupted during the see
   t.after(() => started.filter(groupAlive).forEach((pid) => process.kill(-pid, 'SIGKILL')));
   let release;
   const held = new Promise((done) => { release = done; });
+  let seedingNow;
+  const seeding = new Promise((done) => { seedingNow = done; });
   const seeders = {
     audit: async ({ root, env, serve }) => {
       const repo = join(root, 'projects/acme-api');
       mkdirSync(repo, { recursive: true });
       execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, env });
       await serve(repo, env, 'seed.log');
+      seedingNow();
       await held; // Seeding: up's process dies here.
       throw new Error('seed interrupted');
     },
   };
-  const seeding = up(f.options({ args: ['--seed=audit'], seeders, starter: starter.identity, readIdentity, watchIntervalMs: 100 }));
-  const failed = assert.rejects(seeding, /seed interrupted/);
-  await until(() => stubStarted(f.tmp), 'the seeding server to start');
+  // The banner comes late, so the seeding server exists well before up's boot wait ends.
+  const args = ['--seed=audit', '--server-env=CEZ_STUB_BANNER_DELAY_MS=2000'];
+  const failed = assert.rejects(up(f.options({ args, seeders, starter: starter.identity, readIdentity, watchIntervalMs: 100 })), /seed interrupted/);
+  await seeding;
   // What Ctrl-C or a SIGKILL does to up's process: none of its cleanup runs.
   starter.exit();
   await until(() => !groupAlive(started[0]), 'the watcher to stop the seeding server');
