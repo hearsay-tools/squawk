@@ -15,6 +15,7 @@ import { makePeerWait, SUBAGENT_STATUS, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT
 import type { ToolStatus, UiEvent, UiToolItem } from '../core/ui-events.ts';
 import { IDLE_TIMEOUT_MS, MAX_AUTO_CONTINUES } from './run.ts';
 import { stateOf } from './run-states.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { NO_WAIT_NUDGE_NOTE } from './turn-end.ts';
 import { controlledWire, manager, parent, restart, root, store, semaphore, work, toolGenerationOf, worker, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
@@ -243,7 +244,8 @@ describe('the subagent wait (hearsay-tools/cezarion#2431)', () => {
     const turns = turnEnds(id);
     expect(manager.sendMessage(id, [{ type: 'text', text: 'mock:cezar-ask which one?' }])).toBe(true);
     await until(() => turnEnds(id) > turns && store.getRun(id)?.status === RUN_STATUS.waiting);
-    expect(store.getRun(id)?.waits?.some(entry => entry.kind === WAIT_KIND.human && entry.phase === WAIT_PHASE.open)).toBe(true);
+    // hearsay-tools/squawk#5226: the question is an open question card on the card barrier.
+    expect(openQuestionCards(store.getRun(id))).toHaveLength(1);
     expect(entryOf(id, wait.id)).toMatchObject({ phase: WAIT_PHASE.open });
     expect(semaphore.busy()).toBe(1);
     await noIdleClose(id);
@@ -262,7 +264,10 @@ describe('the subagent wait (hearsay-tools/cezarion#2431)', () => {
     await noIdleClose(run.id);
   });
 
-  it('a child end beside the question wakes the parent once; its park keeps the question and gives the slot back', async () => {
+  // hearsay-tools/squawk#5226: the question is a blocking card, which holds background wait
+  // deliveries until it closes (Supervisor Cards §2). The child end resolves the wait; its result
+  // waits behind the card, and the answer wakes the parent once with both.
+  it('a child end beside the question card is held behind it; the park gives the slot back and the answer wakes the parent once', async () => {
     const { run, release } = await heldParent(undefined, 'mock:cezar-ask which one?');
     startChild(run.id, 'toolu_bg_01');
     release();
@@ -270,14 +275,19 @@ describe('the subagent wait (hearsay-tools/cezarion#2431)', () => {
     const wait = subagentWait(run.id)!;
     const turns = turnEnds(run.id);
     endChild(run.id, 'toolu_bg_01');
-    await until(() => settledOf(run.id, wait.id)?.phase === WAIT_PHASE.delivered && turnEnds(run.id) > turns);
+    await until(() => entryOf(run.id, wait.id)?.phase === WAIT_PHASE.resolved && semaphore.busy() === 0 && idleClock.pending === 1);
     const parked = store.getRun(run.id)!;
+    expect(stateOf(parked)).toBe('waiting:card');
     expect(deriveAttention(parked).rung).toBe('needs-you');
-    expect(parked.waits?.map(entry => [entry.kind, entry.phase])).toEqual([[WAIT_KIND.human, WAIT_PHASE.open]]);
-    expect(inputsNaming(run.id, `Subagent wait ${wait.id}`)).toEqual([expect.objectContaining({ deliveredAt: expect.any(String) })]);
-    expect(semaphore.busy()).toBe(0);
-    expect(idleClock.pending).toBe(1);
+    expect(openQuestionCards(parked)).toHaveLength(1);
+    expect(inputsNaming(run.id, `Subagent wait ${wait.id}`)).toEqual([expect.not.objectContaining({ deliveredAt: expect.any(String) })]);
+    expect(turnEnds(run.id)).toBe(turns);
     expect(wakes(run.id)).toBe(0);
+    const [question] = openQuestionCards(parked);
+    expect(manager.answerPendingQuestion(run.id, { askSeq: questionCardAskSeq(question!), text: 'The first one.', source: 'user' })).toMatchObject({ ok: true });
+    await until(() => settledOf(run.id, wait.id)?.phase === WAIT_PHASE.delivered && turnEnds(run.id) > turns);
+    expect(inputsNaming(run.id, `Subagent wait ${wait.id}`)).toEqual([expect.objectContaining({ deliveredAt: expect.any(String) })]);
+    expect(openQuestionCards(store.getRun(run.id))).toEqual([]);
   });
 
   it('past the child bound the saved wait keeps the latest ends, so a new child\'s end is never dropped', async () => {

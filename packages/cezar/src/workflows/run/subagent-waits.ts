@@ -14,6 +14,7 @@ import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { openWaits } from '../waits.ts';
+import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { RunModuleContext } from './types.ts';
 import { LivenessTimers } from './liveness-timers.ts';
 
@@ -232,6 +233,9 @@ export class SubagentWaits {
       if (!state || !wait || liveSubagents(state) || this.context.disposed() || !this.host.isParked(runId)) return;
       if (!this.refreshWait(runId, state, wait)) return;
       this.host.waitEngine.settleWait(runId, wait.id, { reason: 'settled' });
+      // A blocking card barrier holds the wake, so no turn re-parks the run: the park gives back
+      // the slot it held for the children now (hearsay-tools/squawk#5226).
+      if (hasOpenCardWait(this.context.store.getRun(runId) ?? {})) this.releaseHeldPark(runId, state);
     });
   }
 
