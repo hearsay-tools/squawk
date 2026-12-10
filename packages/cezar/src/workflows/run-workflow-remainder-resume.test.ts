@@ -9,11 +9,19 @@ import { type RunRecord } from '../runs/store.ts';
 import type { WorkflowDef } from './types.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 
 sealTestRunners(claudeRunner);
 describe('RunManager workflow remainder resume', () => {
   const fixture = setupMonitoringFixture();
   const { SINGLE_STEP, waitFor } = fixture;
+  /** hearsay-tools/squawk#5226: the ask is an open question card; its answer (not a direct
+   *  Continue, which answers no card) resumes the run. */
+  const answerQuestion = (id: string, text: string) => {
+    const open = openQuestionCards(fixture.store.getRun(id));
+    expect(open).toHaveLength(1);
+    return fixture.manager.answerPendingQuestion(id, { askSeq: questionCardAskSeq(open[0]!), text, source: 'user' });
+  };
   it.each(['workflow definition', 'legacy persisted steps'].flatMap(shape =>
     ['zero-config', 'delegated root'].map(delegation => ({ shape, delegation }))))(
   'does not let an inactive $delegation skip later workflow steps using $shape', async ({ shape, delegation }) => {
@@ -44,7 +52,7 @@ describe('RunManager workflow remainder resume', () => {
     await fixture.manager.recover();
     expect(fixture.manager.finish(record.id)).toBe(false);
     if (shape === 'workflow definition') {
-      expect(fixture.manager.continueRun(record.id, { text: 'mock:cezar-done answer' })).toEqual({ ok: true });
+      expect(answerQuestion(record.id, 'mock:cezar-done answer')).toMatchObject({ ok: true });
       await waitFor(record.id, (candidate) => candidate?.status === 'done' || candidate?.status === 'review');
       expect(fixture.store.getRun(record.id)?.steps).toEqual(expect.arrayContaining([
         expect.objectContaining({ id: 'task', status: STEP_STATUS.done }),
@@ -99,7 +107,7 @@ describe('RunManager workflow remainder resume', () => {
       flushed.push(structuredClone(fixture.store.getRun(record.id)!));
       originalFlush();
     });
-    expect(fixture.manager.continueRun(record.id, { text: 'mock:cezar-done answer' })).toEqual({ ok: true });
+    expect(answerQuestion(record.id, 'mock:cezar-done answer')).toMatchObject({ ok: true });
     await waitFor(record.id, (candidate) => candidate?.status === 'done' || candidate?.status === 'review');
     expect(flushed).toEqual(expect.arrayContaining([
       expect.objectContaining({

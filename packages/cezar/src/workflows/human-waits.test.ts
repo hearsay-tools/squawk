@@ -21,6 +21,7 @@ import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { eventCheckpoint, manager, parent, restart, root, store, until, delegatingParent, useWorkerWaitFixture, worker, work, toolGenerationOf, fixtureUpdateRun } from './worker-wait-core.testkit.ts';
 import { MAX_AUTO_CONTINUES } from './run.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
+import { stateOf } from './run-states.ts';
 import { toolCall } from './waits-parity.testkit.ts';
 
 sealTestRunners(claudeRunner);
@@ -52,6 +53,9 @@ const turnStarted = (id: string) => store.eventLog.readEvents(id).some(event => 
 const asks = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'ask.requested');
 const gates = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'note' && event.code === PROSE_HUMAN_GATE);
 const humanOpen = (id: string) => store.getRun(id)?.waits?.filter((wait): wait is HumanWaitEntry => wait.kind === 'human') ?? [];
+const questionCards = (id: string) => store.getRun(id)?.cards?.filter(entry => entry.kind === 'question') ?? [];
+// oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+const openQuestions = (id: string) => questionCards(id).filter(entry => entry.phase === 'open');
 const settled = (id: string, waitId: string) => store.getRun(id)?.lastWaits?.find(wait => wait.id === waitId);
 // A card sets `hasPendingHumanAsk`; the gate (no card) reads Needs you from the park alone.
 const needsYou = (id: string) => store.getRun(id)?.status === 'waiting' && deriveAttention(store.getRun(id)!).rung === 'needs-you';
@@ -60,56 +64,74 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
   useWorkerWaitFixture({ nudgeReply: 'card' });
   afterEach(() => vi.restoreAllMocks());
 
-  it('a mid-turn human message settles an unsurfaced human wait', async () => {
+  // hearsay-tools/squawk#5226: `squawk_ask` opens its question card at once and no human wait. A
+  // human message sent with `sendMessage` reaches the agent and never answers the card.
+  it('a mid-turn human message reaches the agent and leaves the question card open', async () => {
     const { run, release } = await heldTurn();
     const registered = await ask(run.id, card('Which module?'));
     if (!registered.ok) throw Error('registration refused');
-    expect(humanOpen(run.id)).toMatchObject([{ id: registered.wait_id, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, questions: card('Which module?') }]);
-    expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Start with the parser.' }])).toBe(true);
-    expect(settled(run.id, registered.wait_id)).toMatchObject({ phase: WAIT_PHASE.delivered });
     expect(humanOpen(run.id)).toEqual([]);
+    expect(openQuestions(run.id)).toMatchObject([{ id: registered.card_id, payload: { questions: card('Which module?') } }]);
+    expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Start with the parser.' }])).toBe(true);
+    expect(openQuestions(run.id).map(question => question.id)).toEqual([registered.card_id]);
     release();
-    // The held turn ends, then the message runs as its own turn.
-    await until(() => store.getRun(run.id)?.status === 'waiting' && store.eventLog.readEvents(run.id).filter(event => event.type === 'turn-end').length >= 2);
-    // The question is answered already: no turn end raises it again. The message's own turn end
-    // gets the no-wait nudge, which the mock answers with a card of its own (phase 2b).
-    expect(asks(run.id).map(event => event.questions)).toEqual([[expect.objectContaining({ header: 'Next step' })]]);
+    // The held turn ends, then the message runs as its own turn and the run parks on the card again.
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card' && store.eventLog.readEvents(run.id).filter(event => event.type === 'turn-end').length >= 2);
+    expect(asks(run.id)).toMatchObject([{ cardId: registered.card_id, questions: card('Which module?') }]);
+    expect(openQuestions(run.id).map(question => question.id)).toEqual([registered.card_id]);
     expect(gates(run.id)).toEqual([]);
   });
 
-  it('a second registration in one turn replaces the card and keeps the wait_id', async () => {
+  // hearsay-tools/squawk#5226: a second, different ask opens its own card beside the first, shown
+  // or not; an exact repeat returns the open card's ids.
+  it('a second, different squawk_ask opens a second card and keeps the first; an exact repeat returns the same ids', async () => {
     const { run, release } = await heldTurn();
     const first = await ask(run.id, card('Which module?'), 'First draft');
     const second = await ask(run.id, card('Which runner?'), 'Second draft');
     if (!first.ok || !second.ok) throw Error('registration refused');
+    expect(second.card_id).not.toBe(first.card_id);
     expect(second.wait_id).toBe(first.wait_id);
-    // hearsay-tools/cezarion#1458: the replacement card brings its own context.
-    expect(humanOpen(run.id)).toMatchObject([{ id: first.wait_id, context: 'Second draft', questions: card('Which runner?') }]);
+    // hearsay-tools/cezarion#1458: each card brings its own context.
+    expect(openQuestions(run.id)).toMatchObject([
+      { id: first.card_id, context: 'First draft', payload: { questions: card('Which module?') } },
+      { id: second.card_id, context: 'Second draft', payload: { questions: card('Which runner?') } },
+    ]);
+    const repeat = await ask(run.id, card('Which runner?'), 'Second draft');
+    expect(repeat).toMatchObject({ ok: true, wait_id: first.wait_id, card_id: second.card_id });
     release();
     await until(() => needsYou(run.id));
-    expect(asks(run.id)).toMatchObject([{ context: 'Second draft', questions: card('Which runner?') }]);
-    expect(humanOpen(run.id)).toMatchObject([{ id: first.wait_id, askSeq: asks(run.id)[0]!.seq }]);
-    // An earlier turn's question still pending: a new registration returns it unchanged.
-    const again = await ask(run.id, card('Which library?'));
-    expect(again).toMatchObject({ ok: true, wait_id: first.wait_id });
-    expect(humanOpen(run.id)).toMatchObject([{ questions: card('Which runner?') }]);
-    expect(asks(run.id)).toHaveLength(1);
+    expect(asks(run.id)).toMatchObject([
+      { cardId: first.card_id, context: 'First draft', questions: card('Which module?') },
+      { cardId: second.card_id, context: 'Second draft', questions: card('Which runner?') },
+    ]);
+    // An earlier turn's questions still pending: a new ask opens a third card beside them.
+    const third = await ask(run.id, card('Which library?'));
+    if (!third.ok) throw Error('registration refused');
+    expect(openQuestions(run.id).map(question => question.id)).toEqual([first.card_id, second.card_id, third.card_id]);
+    expect(asks(run.id)).toHaveLength(3);
+    expect(humanOpen(run.id)).toEqual([]);
   });
 
-  it('squawk_cancel_wait refuses a surfaced human wait with human_question', async () => {
+  // hearsay-tools/squawk#5226 (spec R2): a shown question is a card the agent may clear.
+  it('the agent withdraws a shown squawk_ask question with squawk_cancel_wait by card id', async () => {
     const { run, release } = await heldTurn();
     // Not yet shown (the same turn): the agent may withdraw it.
     const withdrawn = await ask(run.id, card('Which module?'));
     if (!withdrawn.ok) throw Error('registration refused');
-    expect(await tools(run.id).cancelWait({ wait_id: withdrawn.wait_id }, new AbortController().signal)).toMatchObject({ cancelled: true });
+    expect(await tools(run.id).cancelWait({ wait_id: withdrawn.card_id }, new AbortController().signal)).toMatchObject({ cancelled: true });
     const kept = await ask(run.id, card('Which runner?'));
     if (!kept.ok) throw Error('registration refused');
     release();
     await until(() => needsYou(run.id));
-    const refused = await tools(run.id).cancelWait({ wait_id: kept.wait_id }, new AbortController().signal);
-    expect(refused).toMatchObject({ cancelled: false, code: 'human_question', open_waits: [{ wait_id: kept.wait_id, kind: WAIT_KIND.human }] });
-    expect(humanOpen(run.id)).toMatchObject([{ id: kept.wait_id, phase: WAIT_PHASE.open }]);
-    expect(needsYou(run.id)).toBe(true);
+    expect(openQuestions(run.id).map(question => question.id)).toEqual([kept.card_id]);
+    const cancelled = await tools(run.id).cancelWait({ wait_id: kept.card_id }, new AbortController().signal);
+    expect(cancelled).toMatchObject({ cancelled: true });
+    expect(questionCards(run.id)).toMatchObject([
+      { id: withdrawn.card_id, phase: 'cleared', resolvedBy: 'agent' },
+      { id: kept.card_id, phase: 'cleared', resolvedBy: 'agent' },
+    ]);
+    expect(openQuestions(run.id)).toEqual([]);
+    expect(humanOpen(run.id)).toEqual([]);
   });
 
   // hearsay-tools/cezarion#1234: a question without options reaches the user as an open question.
@@ -131,7 +153,9 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     expect(humanOpen(run.id)).toEqual([]);
     store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES });
     expect(await ask(run.id, card('Which module?'))).toMatchObject({ ok: true });
-    expect(humanOpen(run.id)).toHaveLength(1);
+    // hearsay-tools/squawk#5226: the ask opens a question card, not a human wait.
+    expect(openQuestions(run.id)).toHaveLength(1);
+    expect(humanOpen(run.id)).toEqual([]);
   });
 
   // The handlers return their refusals, so the MCP server and the `/api/v1/tools/ask` route carry
@@ -174,7 +198,9 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     } finally { close(); }
   });
 
-  it('recovery surfaces an unsurfaced human wait', async () => {
+  // hearsay-tools/squawk#5226: a mid-turn squawk_ask has no unsurfaced wait any more; its card and
+  // barrier are open at once and survive the restart.
+  it('recovery keeps a mid-turn question card open and the run needs you', async () => {
     const { run } = await heldTurn();
     const registered = await ask(run.id, card('Which module?'), '## Findings\n\n- one');
     if (!registered.ok) throw Error('registration refused');
@@ -183,10 +209,12 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     const disk = readPersistedRuns(join(root, '.ai/cezar'));
     await restart(false, disk, events);
     await until(() => needsYou(run.id));
-    // hearsay-tools/cezarion#1458: the context survives the restart, read from the stored wait.
-    expect(asks(run.id)).toMatchObject([{ context: '## Findings\n\n- one', questions: card('Which module?') }]);
-    expect(humanOpen(run.id)).toMatchObject([{ id: registered.wait_id, askSeq: asks(run.id)[0]!.seq }]);
-    expect(toRunSummary(store.getRun(run.id)!).waitingOn).toEqual({ kind: WAIT_KIND.human, shown: true });
+    // hearsay-tools/cezarion#1458: the context survives the restart, read from the card.
+    expect(asks(run.id)).toMatchObject([{ cardId: registered.card_id, context: '## Findings\n\n- one', questions: card('Which module?') }]);
+    expect(openQuestions(run.id)).toMatchObject([{ id: registered.card_id, context: '## Findings\n\n- one', payload: { askSeq: asks(run.id)[0]!.seq } }]);
+    expect(humanOpen(run.id)).toEqual([]);
+    expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
+    expect(toRunSummary(store.getRun(run.id)!).waitingOn).toEqual({ kind: WAIT_KIND.card, count: 1 });
     expect(manager.isActive(run.id)).toBe(false);
   });
 

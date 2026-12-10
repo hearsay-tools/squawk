@@ -16,6 +16,7 @@ import { takeRunExitViolations } from '../runs/run-exits.ts';
 import { runThenCleanUp } from '../runs/run-exits.testkit.ts';
 import { RUN_TRIGGERS, stateOf, type RunState } from './run-states.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { toolCall } from './waits-parity.testkit.ts';
 import { manager, restart, store, timeline, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 
@@ -46,7 +47,8 @@ const REPLIES: readonly Reply[] = ['pr', 'timer', 'process', 'ask', 'done', 'not
 /** computeWaitingOn's order among the waits this test opens. */
 const TOP: readonly Kind[] = ['pr', 'process', 'timer'];
 
-/** `question` names who asked: the agent, or Squawk after a turn with no wait or done. */
+/** `question` names who asked: the agent, whose `squawk_ask` is an open question card on the card
+ *  barrier (hearsay-tools/squawk#5226), or Squawk after a turn with no wait or done. */
 type Model = { state: RunState; open: Set<Kind>; question: false | 'agent' | 'cezar'; session: boolean };
 type Real = { id: string };
 
@@ -102,13 +104,16 @@ const final = (state: RunState) => state === 'done' || state === 'failed' || sta
 
 /** A turn the run is in ends with `reply`: the turn-end rows of `running`. Returns the turns it takes. */
 function endTurn(model: Model, reply: Reply): number {
-  if (reply === 'done') {
+  // hearsay-tools/squawk#5226: an open question card refuses the done (blocking_card_pending), and
+  // the turn parks on the card barrier; an exact repeat of the ask returns the same card.
+  if (reply === 'done' && model.question !== 'agent') {
     model.state = target('running.done', 'running');
     model.open.clear(); model.question = false; model.session = false;
     return 1;
   }
   if (reply === 'ask') model.question = 'agent';
-  else if (reply !== 'nothing') model.open.add(reply);
+  else if (reply !== 'nothing' && reply !== 'done') model.open.add(reply);
+  if (model.question === 'agent') { model.state = target('running.park-card', 'running'); return 1; }
   if (model.question) { model.state = target('running.ask', 'running'); return 1; }
   const top = TOP.find((kind) => model.open.has(kind));
   if (top) { model.state = target('running.park-monitoring', 'running', `waiting:${top}`); return 1; }
@@ -134,8 +139,10 @@ class HumanMessage implements Command {
   check = (m: Readonly<Model>) => isPark(m.state) && m.session && (this.reply === 'nothing' || this.reply === 'done' || this.reply === 'ask' || !m.open.has(this.reply));
   async run(m: Model, r: Real) {
     const before = turnEnds(r.id);
-    expect(target(m.question ? 'human.answer' : 'waiting.message', m.state)).toBe('running');
-    m.question = false;
+    // hearsay-tools/squawk#5226: a message answers Squawk's own question; it reaches the agent beside
+    // its question card and answers no card, which stays open.
+    expect(target(m.question === 'cezar' ? 'human.answer' : 'waiting.message', m.state)).toBe('running');
+    if (m.question === 'cezar') m.question = false;
     const turns = endTurn(m, this.reply);
     expect(manager.sendMessage(r.id, [{ type: 'text', text: prompt(this.reply) }])).toBe(true);
     await settle(r, m, before, turns);
@@ -151,7 +158,9 @@ class Continue implements Command {
   async run(m: Model, r: Real) {
     const before = turnEnds(r.id);
     expect(target('continue.now', m.state)).toBe('running');
-    m.question = false; m.session = true;
+    // hearsay-tools/squawk#5226: Continue answers no question card.
+    if (m.question === 'cezar') m.question = false;
+    m.session = true;
     const turns = endTurn(m, this.reply);
     expect(manager.continueRun(r.id, { text: prompt(this.reply) })).toMatchObject({ ok: true });
     await settle(r, m, before, turns);
@@ -161,8 +170,10 @@ class Continue implements Command {
 
 class ResolveWait implements Command {
   constructor(readonly kind: Kind) {}
-  // The top wait resolves, or a wait beside a question: the rows a park's state names.
-  check = (m: Readonly<Model>) => isPark(m.state) && m.open.has(this.kind) && (m.question !== false || TOP.find((kind) => m.open.has(kind)) === this.kind);
+  // The top wait resolves, or a wait beside Squawk's question: the rows a park's state names. No row
+  // names a wait that resolves beside an open question card (hearsay-tools/squawk#5226).
+  check = (m: Readonly<Model>) => isPark(m.state) && m.open.has(this.kind) && m.question !== 'agent'
+    && (m.question === 'cezar' || TOP.find((kind) => m.open.has(kind)) === this.kind);
   async run(m: Model, r: Real) {
     const before = turnEnds(r.id);
     const id = m.question ? 'human.beside' : !m.session ? 'waiting.wake-no-session' : this.kind === 'timer' ? 'timer.fires' : `${this.kind}.resolves`;
@@ -181,6 +192,24 @@ class ResolveWait implements Command {
     await settle(r, m, before, turns);
   }
   toString = () => `ResolveWait(${this.kind})`;
+}
+
+/** The user answers the agent's question card by its askSeq (hearsay-tools/squawk#5226): the barrier
+ *  resolves and wakes the agent with the answer, live or through a continuation. */
+class AnswerQuestion implements Command {
+  constructor(readonly reply: Reply) {}
+  check = (m: Readonly<Model>) => m.state === 'waiting:card' && m.question === 'agent'
+    && (this.reply === 'nothing' || this.reply === 'done' || this.reply === 'ask' || !m.open.has(this.reply));
+  async run(m: Model, r: Real) {
+    const before = turnEnds(r.id);
+    target(m.session ? 'card.resolve' : 'waiting.wake-no-session', m.state, m.session ? 'running' : 'queued');
+    m.question = false; m.session = true;
+    const turns = endTurn(m, this.reply);
+    const [card] = openQuestionCards(store.getRun(r.id));
+    expect(manager.answerPendingQuestion(r.id, { askSeq: questionCardAskSeq(card!), text: prompt(this.reply), source: 'user' })).toMatchObject({ ok: true });
+    await settle(r, m, before, turns);
+  }
+  toString = () => `AnswerQuestion(${this.reply})`;
 }
 
 class IdleElapses implements Command {
@@ -237,6 +266,7 @@ const reply = fc.constantFrom(...REPLIES);
 const commands = fc.commands([
   reply.map((value) => new HumanMessage(value)),
   reply.map((value) => new Continue(value)),
+  reply.map((value) => new AnswerQuestion(value)),
   fc.constantFrom<Kind>('pr', 'timer', 'process').map((kind) => new ResolveWait(kind)),
   fc.constant(new IdleElapses()),
   fc.constant(new Stop()),

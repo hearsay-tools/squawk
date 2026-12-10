@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { monitoringTimerWait } from './waits.testkit.ts';
 import { resolveAgentTmpDir } from '../runs/agent-tmpdir.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 
 sealTestRunners(claudeRunner);
 describe('RunManager idle close', () => {
@@ -72,6 +73,13 @@ describe('RunManager idle close', () => {
     expect(fixture.store.getRun(record.id)).toEqual(idleClosed);
     if (mode === 'fresh' && delegation === 'zero-config' && task === 'just do the thing') {
       expect(fixture.manager.finish(record.id)).toBe(true);
+    } else if (task === 'mock:cezar-ask choose') {
+      // hearsay-tools/squawk#5226: the question is an open card after the idle close and the
+      // restart; its answer resumes the run (a direct Continue reaches the agent but answers no card).
+      const question = openQuestionCards(fixture.store.getRun(record.id));
+      expect(question).toHaveLength(1);
+      expect(fixture.manager.answerPendingQuestion(record.id, { askSeq: questionCardAskSeq(question[0]!), text: 'mock:cezar-done resume after idle close', source: 'user' }))
+        .toMatchObject({ ok: true });
     } else {
       expect(fixture.manager.continueRun(record.id, { text: 'mock:cezar-done resume after idle close' })).toEqual({ ok: true });
     }

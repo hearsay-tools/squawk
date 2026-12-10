@@ -10,12 +10,13 @@ import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentInput, ConversationMessage } from '@open-mercato/cezar-contract';
-import { WAIT_VIA, makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { wakeRetryClock } from './waits-wake.testkit.ts';
 import { withHeldAck } from '../core/owned-input-delivery.testkit.ts';
 import '../core/created-runners.testkit.ts';
 import { manager, parent, store, timeline, until, useWorkerWaitFixture, worker } from './worker-wait-core.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner);
 
@@ -123,38 +124,37 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
     expect(accepted.flat()).toEqual(inputs.map(input => input.id));
   });
 
-  // hearsay-tools/cezarion#1235 phase 3a (design § Messages beside a pending question): a pending
-  // `squawk_ask` question does not hold conversation input. The messages go beside the card in one
-  // submission, and the human's answer still answers it alone, through the answer seam.
-  it('delivers messages beside a pending squawk_ask question in one submission, never as its answer', async () => {
+  // hearsay-tools/cezarion#1235 phase 3a: worker messages never answer a pending squawk_ask question.
+  // hearsay-tools/squawk#5226: the question is a blocking card, which holds worker input until it
+  // closes (Supervisor Cards §2); the human's answer submits the card, and the held messages reach
+  // the agent in one submission beside its wake.
+  it('holds worker messages behind a pending squawk_ask question card and delivers them with its answer, never as it', async () => {
     const sessionOf = captureSessions();
     const p = await parent('mock:cezar-ask');
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'ask.requested'));
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const askSeq = store.eventLog.readEvents(p.id).find(event => event.type === 'ask.requested')!.seq;
-    const card = () => store.getRun(p.id)?.waits?.find(wait => wait.kind === 'human' && wait.phase === 'open');
-    expect(card()).toMatchObject({ via: WAIT_VIA.squawk_ask, askSeq });
+    const card = () => openQuestionCards(store.getRun(p.id))[0];
+    expect(card()).toMatchObject({ payload: { askSeq } });
     const w = await worker(p.id);
     const send = conversation(p.id);
     const beside = vi.spyOn(sessionOf(p.id), 'sendAgentMessage');
     const held = ['first finding', 'second finding', 'third finding'].map(text => send(w.id, p.id, 'progress', text));
     manager.deliverConversationInput(p.id);
-    await until(() => held.every(input => !!inputOf(p.id, input.id)?.deliveredAt));
-    const accepted = beside.mock.calls.filter((_, i) => beside.mock.results[i]?.value !== false);
-    expect(accepted).toHaveLength(1);
-    expect(accepted[0]![1]).toEqual(held.map(input => input.id));
-    expect(new Set(held.map(input => inputOf(p.id, input.id)?.deliveredAt)).size).toBe(1);
+    expect(held.map(input => inputOf(p.id, input.id)?.deliveredAt)).toEqual([undefined, undefined, undefined]);
+    expect(beside).not.toHaveBeenCalled();
     // The card stays answerable: nothing answered it.
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered'), timeline(p.id)).toEqual([]);
-    await until(() => store.getRun(p.id)?.status === 'waiting' && turnEnds(p.id) >= 2, () => timeline(p.id));
-    expect(card()).toMatchObject({ askSeq });
-    const write = vi.spyOn(sessionOf(p.id), 'sendMessage');
-    expect(manager.sendMessage(p.id, [{ type: 'text', text: 'mock:agent-echo use Vitest' }])).toBe(true);
-    expect(write).toHaveBeenCalledTimes(1);
-    const content = JSON.stringify(write.mock.calls[0]![0]);
-    expect(content).toContain('use Vitest');
-    for (const input of held) expect(content).not.toContain(input.id);
+    expect(card()).toMatchObject({ payload: { askSeq } });
+    expect(manager.answerPendingQuestion(p.id, { askSeq, text: 'mock:agent-echo use Vitest', source: 'user' })).toMatchObject({ ok: true });
+    await until(() => held.every(input => !!inputOf(p.id, input.id)?.deliveredAt), () => timeline(p.id));
+    const accepted = beside.mock.calls.filter((_, i) => beside.mock.results[i]?.value !== false);
+    const carrying = accepted.filter(call => held.some(input => call[1]?.includes(input.id)));
+    expect(carrying).toHaveLength(1);
+    expect(carrying[0]![1]).toEqual(expect.arrayContaining(held.map(input => input.id)));
+    expect(new Set(held.map(input => inputOf(p.id, input.id)?.deliveredAt)).size).toBe(1);
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered'), timeline(p.id)).toEqual([expect.objectContaining({ askSeq })]);
+    expect(card()).toBeUndefined();
     await until(() => held.every(input => !!inputOf(p.id, input.id)?.consumedAt));
   });
 
@@ -172,7 +172,8 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
   });
 
   // hearsay-tools/squawk#1289: messages bundled behind an answer were handed to the transport, so a
-  // clean close that requeues them unread is a failed wake delivery.
+  // clean close that requeues them unread is a failed wake delivery. hearsay-tools/squawk#5226: the
+  // answer submits the question card, and the barrier's wake carries it with the held message.
   it('counts one failed wake delivery when the answer turn closes cleanly with its bundled messages unread', async () => {
     // The harness never reads the answer line, so the session closes with its bundle unread.
     vi.stubEnv('CEZ_MOCK_DROP_LINES', 'answer never read');
@@ -183,10 +184,13 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id);
     const held = conversation(p.id)(w.id, p.id, 'progress', 'finding bundled behind the answer');
-    const write = vi.spyOn(sessionOf(p.id), 'sendMessage');
-    expect(manager.sendMessage(p.id, [{ type: 'text', text: 'answer never read' }])).toBe(true);
-    expect(JSON.stringify(write.mock.calls[0]![0])).toContain('finding bundled behind the answer');
-    expect(inputOf(p.id, held.id)?.deliveredAt).toBeDefined();
+    const submitted = vi.spyOn(sessionOf(p.id), 'sendAgentMessage');
+    const askSeq = questionCardAskSeq(openQuestionCards(store.getRun(p.id))[0]!);
+    expect(manager.answerPendingQuestion(p.id, { askSeq, text: 'answer never read', source: 'user' })).toMatchObject({ ok: true });
+    await until(() => !!inputOf(p.id, held.id)?.deliveredAt, () => timeline(p.id));
+    const bundle = submitted.mock.calls.find(call => call[1]?.includes(held.id));
+    expect(JSON.stringify(bundle?.[0])).toContain('answer never read');
+    expect(JSON.stringify(bundle?.[0])).toContain('finding bundled behind the answer');
     // The answer registers a wait of the agent's own, which keeps what the close leaves owed.
     store.commitWait(p.id, makeTimerWait());
     // Without a charge the requeued message reopens the run at once as a continuation.
@@ -265,7 +269,9 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
     manager.deliverConversationInput(p.id);
     const seq = store.eventLog.readEvents(p.id).at(-1)!.seq;
     // The answer opens a long turn; only the first message fits its bundle.
-    expect(manager.sendMessage(p.id, [{ type: 'text', text: 'mock:steer-tool answer' }])).toBe(true);
+    // hearsay-tools/squawk#5226: the answer submits the question card by its askSeq.
+    const askSeq = questionCardAskSeq(openQuestionCards(store.getRun(p.id))[0]!);
+    expect(manager.answerPendingQuestion(p.id, { askSeq, text: 'mock:steer-tool answer', source: 'user' })).toMatchObject({ ok: true });
     await until(() => !!inputOf(p.id, held[1]!.id)?.deliveredAt);
     expect(store.eventLog.readEvents(p.id).some(event => event.seq > seq && event.type === 'turn-end'), timeline(p.id, seq)).toBe(false);
   });
