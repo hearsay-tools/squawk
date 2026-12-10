@@ -52,7 +52,17 @@ export function activityWait(run: RunRecord, findMessage: (id: string) => Conver
     case 'pr': {
       const entry = openOf(run, 'pr').find((wait) => wait.id === waitingOn.waitId)!;
       const progress = ci.read(entry.id);
-      return { kind: 'pr', since: entry.registeredAt, deadline: waitingOn.deadline, detail: { number: waitingOn.prNumber, target: waitingOn.until, ...progress } };
+      return {
+        kind: 'pr',
+        since: entry.registeredAt,
+        deadline: waitingOn.deadline,
+        detail: {
+          number: waitingOn.prNumber,
+          target: waitingOn.until,
+          ...(waitingOn.wakeOn?.length ? { wakeOn: [...waitingOn.wakeOn] } : {}),
+          ...progress,
+        },
+      };
     }
     case 'process': {
       const entry = openOf(run, 'process').find((wait) => wait.id === waitingOn.waitId)!;

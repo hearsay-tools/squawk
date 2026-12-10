@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ATTENTION_RUNGS } from './attention-constants.ts';
 import { supervisorCardSummarySchema } from './cards.ts';
-import { prWaitUntilSchema } from './ci-wait.ts';
+import { prWaitUntilSchema, prWatchTriggerSchema } from './ci-wait.ts';
 import { requestOutcomeSchema } from './conversations.ts';
 import { workerWaitModeSchema } from './worker-outcome.ts';
 import { runnerSchema } from './runner.ts';
@@ -107,6 +107,8 @@ export const activityWaitSchema = z.discriminatedUnion('kind', [
     detail: z.object({
       number: z.number().int().positive(),
       target: prWaitUntilSchema,
+      /** Active Standing PR Watch triggers when this wait is a standing watch. */
+      wakeOn: z.array(prWatchTriggerSchema).min(1).max(6).optional(),
       /** Check progress, while the CI progress registry holds some for this wait. */
       checks: activityPrProgressSchema.shape.checks.optional(),
       counts: activityPrProgressSchema.shape.counts.optional(),
@@ -140,6 +142,8 @@ const activityRunShape = {
   error: z.string().max(ACTIVITY_ERROR_MAX).optional(),
   /** Open or submitting Supervisor Cards on this task. */
   openCards: z.array(supervisorCardSummarySchema).optional(),
+  /** Present while the task is parked in Pending Finish awaiting PR merge. */
+  pendingFinish: z.literal(true).optional(),
 };
 
 /** A worker row under its root's card, settled workers included. */
