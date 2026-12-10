@@ -147,7 +147,11 @@ describe('rung ids', () => {
     ['waiting-on-subagents', 'waiting for 2 subagents', { status: RUN_STATUS.waiting, waitingOn: { kind: 'subagents', count: 2 } }],
     ['waiting-on-subagents', 'waiting for subagents', { status: RUN_STATUS.waiting, waitingOn: { kind: 'subagents', count: 0 } }],
     ['waiting-for-ci', 'waiting for CI', { status: RUN_STATUS.waiting, waitingOn: pr('checks') }],
+    ['waiting-for-ci', 'waiting for CI', { status: RUN_STATUS.waiting, waitingOn: { ...pr('checks'), wakeOn: ['checks_settled', 'feedback'] } }],
     ['waiting-for-merge', 'waiting for merge', { status: RUN_STATUS.waiting, waitingOn: pr('merge') }],
+    ['waiting-for-merge', 'waiting for merge', { status: RUN_STATUS.waiting, waitingOn: { ...pr('merge'), wakeOn: ['merge_blocked', 'feedback'] } }],
+    ['waiting-for-merge', 'waiting for merge', { status: RUN_STATUS.waiting, pendingFinish: true, waitingOn: { ...pr('checks'), wakeOn: ['checks_settled', 'feedback'] } }],
+    ['waiting-for-feedback', 'waiting for feedback', { status: RUN_STATUS.waiting, waitingOn: { ...pr('merge'), wakeOn: ['feedback'] } }],
     ['waiting-for-command', 'waiting for a command', { status: RUN_STATUS.waiting, waitingOn: { kind: WAIT_KIND.process, waitId: '77777777-7777-4777-8777-777777777777', pid: 4242, deadline: '2026-10-17T15:30:00.000Z' } }],
     ['monitoring', 'monitoring', { status: RUN_STATUS.waiting, waitingOn: { kind: WAIT_KIND.timer, waitId: '22222222-2222-4222-8222-222222222222', at: '2026-10-17T15:05:00.000Z' } }],
     ['waiting-for-capacity', 'waiting for capacity', { status: RUN_STATUS.waiting, waitWakePending: true }],
@@ -170,6 +174,7 @@ describe('attentionOfRung', () => {
   const presentations: readonly Attention[] = [
     { rung: 'needs-permission', bucket: 'permission', tone: 'info', shape: 'filled', pulse: true, label: 'needs permission' },
     { rung: 'waiting-for-merge', bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'waiting for merge' },
+    { rung: 'waiting-for-feedback', bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'waiting for feedback' },
     { rung: 'monitoring', bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'monitoring' },
     { rung: 'unseen', bucket: 'unseen', tone: 'accent', shape: 'filled', pulse: false, label: 'unseen' },
   ];

@@ -421,6 +421,7 @@ export class StepLoop {
     this.humanWaits.withdrawSquawkHumanWaits(runId);
     this.expireStepDeadlineWaits(runId, step, failure, attempt.startedAt);
     const current = this.context.store.getRun(runId);
+    if (current?.status === 'done') return 'settle';
     if (current && this.host.executionBlockedByRootFinish(current) && !state.liveSession.sessionEverOpened) {
       this.context.store.updateStep(runId, step.id, { status: 'pending' });
       this.requeueWhileHeld(runId, workflow, input, launch.taskBackend, state, attempt.index);

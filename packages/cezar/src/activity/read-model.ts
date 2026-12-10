@@ -183,5 +183,6 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
     rate: activity?.rate.length === ACTIVITY_RATE_SECONDS ? [...activity.rate] : Array.from({ length: ACTIVITY_RATE_SECONDS }, () => 0),
     ...(error === undefined ? {} : { error }),
     ...(openCards.length > 0 ? { openCards } : {}),
+    ...(run.pendingFinish ? { pendingFinish: true as const } : {}),
   };
 }

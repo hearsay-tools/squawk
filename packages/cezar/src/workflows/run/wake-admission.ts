@@ -1,6 +1,7 @@
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
+import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { Wait, WaitingOn } from '@open-mercato/cezar-contract/waits';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
@@ -60,6 +61,12 @@ export function cleanCloseFailsDelivery(attempt: DeliveryAttempt | undefined, re
 /** A cancelled last wait reparks only a run already parked at its session boundary. */
 export function shouldReparkWithoutWaits(run: RunRecord | undefined, isParked: () => boolean, state: ActiveRun): boolean {
   return !!run && run.status === 'waiting' && isParked() && state.boundary.atTurnBoundary === state.liveSession.session && !run.waits?.length;
+}
+
+export interface PendingFinishPark {
+  readonly pendingFinish: NonNullable<RunRecord['pendingFinish']>;
+  readonly watchWaitId: string;
+  readonly upgradedWakeOn?: readonly PrWatchTrigger[] | undefined;
 }
 
 export class WakeAdmission {
@@ -155,7 +162,10 @@ export class WakeAdmission {
   spendWakeAdmission(runId: string, state: ActiveRun, owed: boolean, turnRuns: boolean): void {
     if (!owed) { this.host.retries.stopRetry(runId); }
     this.host.line.unpark(runId); clearIdleTimer(state);
-    if (turnRuns) this.host.move(runId, 'resume');
+    if (turnRuns) {
+      const clearPendingFinish = this.context.store.getRun(runId)?.pendingFinish !== undefined ? { pendingFinish: undefined } : {};
+      this.host.move(runId, 'resume', clearPendingFinish);
+    }
   }
 
   withFailuresCleared(runId: string, outcomes: RunOutcome[], ids: readonly string[], cleared = false): RunOutcome[] {
@@ -188,7 +198,7 @@ export class WakeAdmission {
    * the next resolution or message to reopen it. Its intent reaches disk before the slot is freed.
    * An open human wait is shown and parks for the user, with no slot (hearsay-tools/cezarion#1234).
    */
-  parkOnWaits(runId: string, state: ActiveRun): boolean {
+  parkOnWaits(runId: string, state: ActiveRun, pendingFinishPark?: PendingFinishPark): boolean {
     const run = this.context.store.getRun(runId);
     if (!run?.waits?.length || !state.liveSession.session?.open || state.liveSession.cancelled || state.boundary.pendingHumanAsk) return false;
     const human = WAIT_KINDS.human.select(openWaits(run))[0];
@@ -203,16 +213,32 @@ export class WakeAdmission {
       this.host.parkForUser(runId, state, state.liveSession.currentStepId);
       return true;
     }
-    const { holdsSubagents, keepsSlot } = parkHold(run, state, top);
+    const { holdsSubagents, keepsSlot: waitKeeps } = parkHold(run, state, top, Boolean(pendingFinishPark));
+    const keepsSlot = pendingFinishPark ? false : waitKeeps;
     // A park that frees its slot publishes the intent first: a refused write throws and keeps it.
-    if (keepsSlot) this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
-    else this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
+    this.commitParkIntent(runId, state, keepsSlot, pendingFinishPark);
     this.host.line.park(runId);
     if (keepsSlot) this.host.line.joinPool(runId); else this.leaveMonitoringPool(runId);
-    if (!holdsSubagents && (top === 'workers' || top === 'peers' || (top === 'pr' && !keepsSlot))) this.host.armIdleTimer(runId, state);
+    if (shouldArmIdleAfterPark(holdsSubagents, keepsSlot, top, Boolean(pendingFinishPark), liveSubagents(state) > 0)) this.host.armIdleTimer(runId, state);
     this.host.queueWaitWake(runId);
     this.host.releaseSlot();
     return true;
+  }
+
+  private commitParkIntent(runId: string, state: ActiveRun, keepsSlot: boolean, pendingFinishPark?: PendingFinishPark): void {
+    if (pendingFinishPark) {
+      this.context.store.commitOutcome(runId, {
+        kind: 'pending-finish-parked',
+        exit: 'park-release',
+        pendingFinish: pendingFinishPark.pendingFinish,
+        watchWaitId: pendingFinishPark.watchWaitId,
+        upgradedWakeOn: pendingFinishPark.upgradedWakeOn,
+        stepId: state.liveSession.currentStepId,
+      });
+      return;
+    }
+    if (keepsSlot) this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
+    else this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
   }
 
   /** Parked with a slotless top wait (`workers`, `peers`, `card`, or slotless standing PR watch;
@@ -222,7 +248,7 @@ export class WakeAdmission {
     const run = this.context.store.getRun(runId);
     const top = run?.status === 'waiting' ? computeWaitingOn(run) : undefined;
     if (!top) return false;
-    if (['workers', 'peers', 'card'].includes(top.kind)) return true;
+    if (run?.pendingFinish || ['workers', 'peers', 'card'].includes(top.kind)) return true;
     if ('waitId' in top) {
       const wait = openWaits(run!).find(entry => entry.id === top.waitId);
       return wait !== undefined && !waitKeepsSlot(wait);
@@ -436,6 +462,11 @@ export class WakeAdmission {
   }
 }
 
+function shouldArmIdleAfterPark(holdsSubagents: boolean, keepsSlot: boolean, top: string | undefined, pendingFinish: boolean, hasLiveSubagents: boolean): boolean {
+  if (pendingFinish) return !hasLiveSubagents;
+  return !holdsSubagents && (top === 'workers' || top === 'peers' || (top === 'pr' && !keepsSlot));
+}
+
 /** Native subagents live in the session, so any park with a subagent wait open keeps the session
  *  and a slot, whichever wait ranks first (hearsay-tools/cezarion#2431). */
 function holdsNativeSubagents(run: RunRecord): boolean {
@@ -445,10 +476,10 @@ function holdsNativeSubagents(run: RunRecord): boolean {
 /** Whether the park keeps the session and a slot. Live children hold them even when their wait
  *  could not be saved (a full wait list); a park whose own top wait keeps no slot gives it back when
  *  the last child ends (`heldForSubagents`), also after its subagent wait closed early. */
-function parkHold(run: RunRecord, state: ActiveRun, top: WaitingOn['kind'] | undefined): { holdsSubagents: boolean; keepsSlot: boolean } {
+function parkHold(run: RunRecord, state: ActiveRun, top: WaitingOn['kind'] | undefined, forceSlotless = false): { holdsSubagents: boolean; keepsSlot: boolean } {
   const waited = holdsNativeSubagents(run);
   const holdsSubagents = waited || liveSubagents(state) > 0;
-  const topKeepsSlot = parkTopKeepsSlot(run, top);
+  const topKeepsSlot = forceSlotless ? false : parkTopKeepsSlot(run, top);
   transitionTurnBoundary(state, { kind: 'wait-wake-admitted', phase: 'hold-children', session: state.liveSession.session, held: (liveSubagents(state) > 0 && !topKeepsSlot) || undefined });
   return { holdsSubagents, keepsSlot: holdsSubagents || topKeepsSlot };
 }

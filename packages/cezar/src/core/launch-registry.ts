@@ -42,6 +42,7 @@ export interface LaunchRunSnapshot {
   readonly workspace?: WorkerWorkspace | undefined;
   readonly maySpawn: boolean;
   readonly supervisedByFamilyRecord: boolean;
+  readonly autoMergePr?: boolean | undefined;
 }
 
 /** What a launch part reads. `env` holds the profile env and the entries of earlier parts. */

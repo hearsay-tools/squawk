@@ -1,10 +1,13 @@
 import type { AgentInput, Wait } from '@open-mercato/cezar-contract';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import type { CiWaitResult, PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import { LAST_WAITS_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 import { waitSchema } from '@open-mercato/cezar-contract/waits';
+import { silentAutoClearPrCardsForPendingFinish } from './pr-card-clear.ts';
 import { assertWaitCapacity } from './wait-capacity.ts';
-import { isHumanWait, isSquawkHumanWait, isUserAnsweredWait, supersededResult, waitInputId } from './wait-helpers.ts';
-import { applyExit, type RunExitId } from './run-exits.ts';
+import { isHumanWait, isPrWait, isSquawkHumanWait, isUserAnsweredWait, supersededResult, waitInputId } from './wait-helpers.ts';
+import { applyExit, RUN_EXITS, type RunExitId } from './run-exits.ts';
 import type { RunRecord } from './store.ts';
 import { checkWaitWrite } from './wait-phases.ts';
 
@@ -57,6 +60,23 @@ export type RunOutcome =
   /** Resolve an open wait with its lifecycle input and optionally insert a chained successor open entry
    *  in the same atomic transaction (Standing PR Watch, spec `.ai/specs/2026-12-09-standing-pr-watch.md` §1). */
   | { kind: 'wait-resolved'; wait: Wait; successor?: Wait; input: AgentInput }
+  /** Atomically complete a Pending Finish run when its watched PR merges (spec §6–§7): verifies the
+   *  `succeed-merged` guard and matching `watchId`, silently clears matching open PR cards (no
+   *  `deliveryPending`), marks moot undelivered PR-card notices consumed, cancels open/resolved waits,
+   *  retires `pendingFinish`, and transitions `waiting -> done`. Writes nothing when the guard fails. */
+  | { kind: 'pending-finish-merged'; exit: 'succeed-merged'; watchId: string; prKey: string; waitId: string; result?: CiWaitResult | undefined; at: string }
+  /** Atomically enter Pending Finish on merge (spec §6): retires `doneAccepted`, writes
+   *  `pendingFinish`, upgrades the open standing PR watch's `wakeOn` if needed, and parks the run
+   *  (`park` / `park-release`) in one durable commit. If the commit fails, `doneAccepted` stays
+   *  durable and `pendingFinish` is not written. */
+  | {
+      kind: 'pending-finish-parked';
+      exit: 'park' | 'park-release';
+      pendingFinish: NonNullable<RunRecord['pendingFinish']>;
+      watchWaitId: string;
+      upgradedWakeOn?: readonly PrWatchTrigger[] | undefined;
+      stepId?: string | undefined;
+    }
   /** The accepted done retires: `completed` when the run or step finishes on it, `reconsidered`
    *  with the reason when new input, a wait, a question or a completion refusal withdrew it. Only
    *  `retireDoneAccepted` in `workflows/run/turn-settler.ts` stages it. */
@@ -88,6 +108,8 @@ export interface StagedOutcome {
   settled: Wait[];
   /** The exit `next` applied, for the store's `run.status-changed` (runs/lifecycle.ts). */
   exit?: RunExitId;
+  /** PR-linked supervisor cards silently auto-cleared during `pending-finish-merged`. */
+  clearedCards?: SupervisorCard[];
 }
 
 /** An answer to the question at `askSeq` settles the agent's waits shown up to it, the waits not
@@ -96,12 +118,12 @@ function answeredBy(wait: Wait, askSeq: number | undefined): boolean {
   return askSeq === undefined || !isHumanWait(wait) || isSquawkHumanWait(wait) || wait.askSeq === undefined || wait.askSeq <= askSeq;
 }
 
-/** What the outcomes settled so far: `StagedOutcome.answered` and `settled`. */
-type Settlement = Pick<StagedOutcome, 'answered' | 'settled'>;
+/** What the outcomes settled so far: `StagedOutcome.answered`, `settled`, optional `exit` and `clearedCards`. */
+type Settlement = Pick<StagedOutcome, 'answered' | 'settled' | 'exit' | 'clearedCards'>;
 
 /** What `RunStore.commitOutcome` answers: whether it committed, and what the outcomes settled, so
  *  a caller answers from the committed entry (empty when nothing changed or the run is missing). */
-export type OutcomeReceipt = Settlement & { committed: boolean };
+export type OutcomeReceipt = Pick<StagedOutcome, 'answered' | 'settled' | 'clearedCards'> & { committed: boolean };
 
 /** The receipt fields a `conversation-message` event carries for one delivery step of `input`:
  *  its delivery time, and its read time on the `consumed` step only. */
@@ -142,6 +164,30 @@ type Handler<K extends RunOutcome['kind']> = (run: RunRecord, outcome: Extract<R
 const unchanged = (run: RunRecord): Step => ({ run, changed: false });
 
 /** One handler per outcome kind: each stages its own fields and says whether anything changed. */
+/** Upgrade an open standing PR watch's `wakeOn` for Pending Finish; when `'feedback'` is newly
+ *  added, clear any stale feedback baseline on `seenCursor` so the re-armed watcher seeds fresh
+ *  PR feedback instead of firing false wakes on pre-Pending-Finish reviews. */
+function upgradeStandingWatchForPendingFinish(
+  wait: Wait,
+  watchWaitId: string,
+  upgradedWakeOn: readonly PrWatchTrigger[],
+): Wait {
+  if (wait.id !== watchWaitId || !isPrWait(wait) || wait.phase !== 'open') return wait;
+  const addedFeedback = !(wait.wakeOn ?? []).includes('feedback') && upgradedWakeOn.includes('feedback');
+  let nextCursor = wait.seenCursor;
+  if (addedFeedback && nextCursor) {
+    const { digest: _d, reviewDecision: _rd, ...rest } = nextCursor;
+    nextCursor = { ...rest, reviews: [], threads: [], commentIds: [] };
+  }
+  return waitSchema.parse({
+    ...wait,
+    until: upgradedWakeOn.includes('checks_settled') ? 'checks' : 'merge',
+    wakeOn: [...upgradedWakeOn],
+    wakeOnConflict: upgradedWakeOn.includes('conflict') || upgradedWakeOn.includes('merge_blocked'),
+    ...(nextCursor ? { seenCursor: nextCursor } : {}),
+  });
+}
+
 const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
   delivered(run, outcome, out) {
     const ids = new Set(outcome.inputIds);
@@ -199,7 +245,16 @@ const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
         ? { ...wait, phase: 'cancelled', cancelledAt, result: superseded } as Wait
         : { ...wait, phase: 'cancelled', cancelledAt };
     }), out);
-    return { run: { ...next, ...(run.agentInputs ? { agentInputs: run.agentInputs.filter((input) => !inputs.has(input.id) || input.deliveredAt) } : {}) }, changed: true };
+    const dropPendingFinish = run.pendingFinish !== undefined
+      && waits.some((wait) => isPrWait(wait) && wait.watchId === run.pendingFinish?.watchId);
+    return {
+      run: {
+        ...next,
+        ...(dropPendingFinish ? { pendingFinish: undefined } : {}),
+        ...(run.agentInputs ? { agentInputs: run.agentInputs.filter((input) => !inputs.has(input.id) || input.deliveredAt) } : {}),
+      },
+      changed: true,
+    };
   },
   'message-delivered'(run, outcome) {
     const queuedMessages = (run.queuedMessages ?? []).filter((message) => message.id !== outcome.messageId);
@@ -238,7 +293,66 @@ const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
     const agentInputs = run.agentInputs?.some((row) => row.id === input.id)
       ? run.agentInputs
       : [...(run.agentInputs ?? []), input];
-    return { run: { ...run, waits, agentInputs, lastWaitsError: undefined }, changed: true };
+    const dropPendingFinish = run.pendingFinish !== undefined
+      && !(isPrWait(settled) && settled.result?.outcome === 'merged' && settled.watchId === run.pendingFinish.watchId);
+    return {
+      run: {
+        ...run,
+        waits,
+        agentInputs,
+        lastWaitsError: undefined,
+        ...(dropPendingFinish ? { pendingFinish: undefined } : {}),
+      },
+      changed: true,
+    };
+  },
+  'pending-finish-merged'(run, outcome, out) {
+    if (run.status !== 'waiting' || RUN_EXITS['succeed-merged'].guard(run) === false || run.pendingFinish?.watchId !== outcome.watchId) {
+      return unchanged(run);
+    }
+    const openOrResolved = (run.waits ?? []).filter((wait) => wait.phase === 'open' || wait.phase === 'resolved');
+    const cancelledInputs = new Set(openOrResolved.map(waitInputId));
+    let next = openOrResolved.length
+      ? settle(run, openOrResolved.map((wait): Wait => (
+        wait.id === outcome.waitId && isPrWait(wait) && outcome.result
+          ? { ...wait, phase: 'cancelled', cancelledAt: outcome.at, result: outcome.result }
+          : { ...wait, phase: 'cancelled', cancelledAt: outcome.at }
+      )), out)
+      : run;
+    const cardClear = silentAutoClearPrCardsForPendingFinish(next, outcome.prKey, outcome.at);
+    if (cardClear.changed) {
+      next = { ...next, cards: cardClear.cards };
+      if (cardClear.clearedCards.length) out.clearedCards = [...(out.clearedCards ?? []), ...cardClear.clearedCards];
+    }
+    if (next.agentInputs?.length) {
+      const agentInputs = next.agentInputs
+        .filter((input) => !cancelledInputs.has(input.id) || input.deliveredAt)
+        .map((input) => {
+          if (!cardClear.mootNoticeIds.has(input.id) || input.consumedAt) return input;
+          const { awaitingRead: _awaiting, ...rest } = input;
+          return { ...rest, deliveredAt: input.deliveredAt ?? outcome.at, consumedAt: outcome.at };
+        });
+      next = { ...next, agentInputs };
+    }
+    const exitPatch = applyExit(next, outcome.exit, { finishedAt: outcome.at });
+    out.exit = outcome.exit;
+    return { run: { ...next, ...exitPatch }, changed: true };
+  },
+  'pending-finish-parked'(run, outcome, out) {
+    const { doneAccepted: _retired, ...withoutDone } = run;
+    const waits = outcome.upgradedWakeOn && withoutDone.waits?.length
+      ? withoutDone.waits.map((wait) => upgradeStandingWatchForPendingFinish(wait, outcome.watchWaitId, outcome.upgradedWakeOn!))
+      : withoutDone.waits;
+    const nextBase: RunRecord = {
+      ...withoutDone,
+      ...(waits !== withoutDone.waits ? { waits } : {}),
+      pendingFinish: outcome.pendingFinish,
+    };
+    const exitPatch = applyExit(nextBase, outcome.exit, {}, { stepId: outcome.stepId });
+    const spec = RUN_EXITS[outcome.exit];
+    const settled = 'settle' in spec ? spec.settle({ ...nextBase, ...exitPatch }) : { ...nextBase, ...exitPatch };
+    out.exit = outcome.exit;
+    return { run: settled, changed: true };
   },
   'done-retired'(run) {
     if (!run.doneAccepted) return unchanged(run);
@@ -274,5 +388,13 @@ export function applyOutcomes(run: RunRecord, outcomes: readonly RunOutcome[], d
     next = { ...next, steps: next.steps.map((step) => step.id === resumeStepId && step.status === 'waiting' ? { ...step, status: 'running' as const } : step) };
     changed = true;
   }
-  return { next, changed, ...out, ...(deps.exit ? { exit: deps.exit } : {}) };
+  const finalExit = out.exit ?? deps.exit;
+  return {
+    next,
+    changed,
+    answered: out.answered,
+    settled: out.settled,
+    ...(finalExit ? { exit: finalExit } : {}),
+    ...(out.clearedCards?.length ? { clearedCards: out.clearedCards } : {}),
+  };
 }

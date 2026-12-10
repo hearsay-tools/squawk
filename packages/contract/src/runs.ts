@@ -207,6 +207,17 @@ export const doneAcceptedSchema = z.object({ session: z.string(), at: z.string()
   settledWaits: z.array(z.string()).max(32), lastInput: z.string().optional(), summary: z.string().optional(), freeTurn: z.literal(true).optional() });
 export type DoneAccepted = z.infer<typeof doneAcceptedSchema>;
 
+/** Pending Finish on merge (spec `.ai/specs/2026-12-09-standing-pr-watch.md` §6): keeps a final-step
+ *  task in `waiting` while its watched PR merges, transitioning straight to `done` on `MERGED`. */
+export const pendingFinishSchema = z.object({
+  watchId: z.uuid(),
+  prKey: z.string().min(1).max(512),
+  summary: z.string().max(2000).optional(),
+  acceptedAt: z.iso.datetime(),
+  stepId: z.string().min(1),
+}).strict();
+export type PendingFinish = z.infer<typeof pendingFinishSchema>;
+
 /** A stored run. A new field is optional or has a default, so a row an older version wrote still
  *  parses (`packages/cezar/src/runs/run-record-fields.test.ts` pins the required fields). */
 export const runRecordSchema = z.object({
@@ -233,6 +244,9 @@ export const runRecordSchema = z.object({
   /** An accepted `squawk_done` (ADR 0064, hearsay-tools/squawk#2587): `run-finish.ts` records it,
    *  `turn-settler.ts` decides at each turn end whether it holds and retires it. */
   doneAccepted: doneAcceptedSchema.optional(),
+  /** Pending Finish on merge (spec `.ai/specs/2026-12-09-standing-pr-watch.md` §6): set only on the
+   *  final workflow step when `squawk_done` meets a merge-in-flight Standing PR Watch. */
+  pendingFinish: pendingFinishSchema.optional(),
   /** The last turn carried a malformed explicit structured question. */
   invalidAsk: z.boolean().optional(),
   /** Owned-run authority; absence is legacy, invalid is explicitly quarantined. */
@@ -618,6 +632,8 @@ export const runSummarySchema = z.object({
   openCards: z.array(supervisorCardSummarySchema).optional(),
   /** Present when a submitted card still owes a lifecycle notice or Continue admission. */
   hasPendingCardDelivery: z.literal(true).optional(),
+  /** Present while the run is parked in Pending Finish awaiting its watched PR to merge. */
+  pendingFinish: z.literal(true).optional(),
 });
 export type RunSummary = z.infer<typeof runSummarySchema>;
 
@@ -714,6 +730,7 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
   const statePreview = deriveRunStatePreview(run, waitingOn);
   if (statePreview) summary.statePreview = statePreview;
   if (hasResolvedWait(run)) summary.waitWakePending = true;
+  if (run.pendingFinish) summary.pendingFinish = true;
   if (run.cards?.length) {
     const openCards = run.cards.filter((card) => isOpenCardPhase(card.phase)).map(toSupervisorCardSummary);
     if (openCards.length > 0) summary.openCards = openCards;

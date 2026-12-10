@@ -123,7 +123,10 @@ export class QueuedInput {
     // Human input cancels no wait in the list (hearsay-tools/cezarion#1233, #1235): beside a wait
     // the message is accepted durably and opens the wake's continuation.
     if (run.waits?.length) this.context.store.commitHumanMessageBesideWaits(runId, message);
-    else this.context.store.updateRun(runId, { queuedMessages: [...(atLiveInput.queuedMessages(run) ?? []), message] });
+    else this.context.store.updateRun(runId, {
+      queuedMessages: [...(atLiveInput.queuedMessages(run) ?? []), message],
+      ...(run.pendingFinish !== undefined ? { pendingFinish: undefined } : {}),
+    });
     return message;
   }
 

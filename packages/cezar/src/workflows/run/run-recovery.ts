@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isPrWait } from '../../runs/wait-helpers.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { atContinue } from './launch-read-resolver.ts';
@@ -219,7 +220,12 @@ export class RunRecovery {
       if (!this.host.isActive(run.id) && run.hasPendingPermission) {
         // A permission wait interrupted an unfinished native turn. Route it
         // through interrupted-turn recovery, never the settled-worker fallback.
-        if (run.status === 'waiting' && !run.stopping && !this.host.workerExecutionStopped(run.id)) this.context.store.move(run.id, 'resume', { hasPendingPermission: false });
+        if (run.status === 'waiting' && !run.stopping && !this.host.workerExecutionStopped(run.id)) {
+          this.context.store.move(run.id, 'resume', {
+            hasPendingPermission: false,
+            ...(run.pendingFinish !== undefined ? { pendingFinish: undefined } : {}),
+          });
+        }
         else this.context.store.updateRun(run.id, { hasPendingPermission: false });
       }
       this.context.store.clearExpiredInboxClaims(run.id, new Date().toISOString());
@@ -408,9 +414,12 @@ export class RunRecovery {
     return false;
   }
 
-  /** Parks a recovered run: `waiting`, with each of its open waits re-armed. */
+  /** Parks a recovered run: `waiting`, with each of its open waits re-armed. Clears orphaned
+   *  `pendingFinish` if its standing PR watch is no longer open, while preserving active Pending Finish. */
   private parkOnOpenWaits(run: RunRecord): void {
-    this.host.move(run.id, 'park');
+    const hasPendingFinishWatch = run.pendingFinish !== undefined
+      && (run.waits ?? []).some(wait => wait.phase === 'open' && isPrWait(wait) && wait.watchId === run.pendingFinish?.watchId);
+    this.host.move(run.id, 'park', run.pendingFinish !== undefined && !hasPendingFinishWatch ? { pendingFinish: undefined } : {});
     this.host.waitEngine.rearm(run);
   }
 

@@ -189,18 +189,20 @@ export class ContinuationAcceptance {
     identityStaged: boolean,
   ): continuation.ContinuationRefusal | undefined {
     const queuedPatch = message ? { queuedMessages: [...(atLiveInput.queuedMessages(current) ?? []), message] } : {};
+    const clearPendingFinish = current.pendingFinish !== undefined ? { pendingFinish: undefined } : {};
     if (current.delegation?.role === 'worker') {
       return this.commitWorkerContinuationRecord(runId, 'continue-line', {
         ...(workerOverride ? workerOverride.runPatch : {}),
         stopping: undefined,
         archived: false,
         archivedAt: undefined,
+        ...clearPendingFinish,
         ...queuedPatch,
       }, undefined, conversation, workerOverride, identityStaged);
     }
     try {
       this.context.store.archive.setArchived(runId, false);
-      this.host.move(runId, 'continue-line', { stopping: undefined, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
+      this.host.move(runId, 'continue-line', { stopping: undefined, ...clearPendingFinish, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
       this.context.store.persistence.flush();
     } catch (error) {
       void this.host.finishWorkerExecution(runId);
@@ -270,6 +272,7 @@ export class ContinuationAcceptance {
       continuationMessage: continuation.acceptedMessage(message, stepId, prompt, resumeContext, recovered, conversation, opts, deferForCapacity, run.task),
       ...(!opts.providerRetry && run.autoResumeReason !== undefined ? { autoResumeReason: undefined } : {}),
       ...(toLine ? {} : { currentStepId: stepId }),
+      ...(run.pendingFinish !== undefined ? { pendingFinish: undefined } : {}),
       invalidAsk: undefined,
       archived: false,
       archivedAt: undefined,

@@ -93,6 +93,50 @@ Resource and budget guarantees:
   `headSha` charge `1` wake against the 40-wake budget. Each chain allows at most 20 deliveries
   and 7 days total lifetime.
 
+### Pending Finish on merge and synchronous `squawk_done` gates
+
+When the task is on its final workflow step and holds one open Standing PR Watch whose latest
+observed PR state is `OPEN` with merge already in flight (`isInMergeQueue` or `autoMergeEnabled`),
+calling `squawk_done` enters **Pending Finish** (`finishes: "on_merge"`, `completes: "task"`):
+
+- The turn parks slotless (`waiting`, `park-release`) with `pendingFinish` recorded on the run,
+  keeping the standing PR watch armed and the task worktree alive (`archiveWhenDone`,
+  `archiveFinished`, `archiveOnMerge`, and worktree retention all skip `waiting` runs).
+- When GitHub reports `MERGED`, Squawk atomically runs the guarded `succeed-merged` exit
+  (`waiting -> done`) with **zero extra LLM turns**: matching open `merge_pr` and PR-linked
+  `manual` Supervisor Cards are cleared silently (`resolvedBy: "auto-clear"`, no `deliveryPending`),
+  moot undelivered PR-card lifecycle notices are marked consumed, the watch chain is cancelled,
+  `pendingFinish` is retired, and `archiveWhenDone` is evaluated in the same commit. Non-PR
+  non-blocking cards (`start_task`, unlinked `manual`) stay open and preserve the worktree via
+  `hasCardArchiveBlocker`. The background 60-second `card-auto-clear` sweep skips runs whose
+  `pendingFinish.prKey` matches the merged PR so it never wakes a Pending Finish task.
+- A concurrent operator **Stop** (`cancelled`) always wins over `succeed-merged` — the exit guard
+  fails and writes nothing.
+- Any non-merge event (`CLOSED`, `merge_blocked` including draft change, `check_failed`, `feedback`,
+  `conflict`, `head_changed` including base change, fatal forge error, 7-day expiry `deadline`,
+  `wake_cap`, or a human message / Continue) clears `pendingFinish` and wakes the agent.
+- Pending Finish is restricted to the final workflow step; intermediate steps still settle
+  `completes: "step"` immediately.
+
+Two synchronous, zero-network completion obligations guard `squawk_done` on the final workflow step
+(both set `bypassOnHumanFinish: true` so operator **Finish** is never blocked, while open
+`blocking: true` Supervisor Cards still refuse both `squawk_done` and operator Finish with
+`blocking_card_pending`):
+
+- `pr_watch_active` (core): refuses while an open Standing PR Watch has no observed merge in
+  flight — including before its first poll (`lastObservationSummary` absent) — or while more than
+  one unmerged Standing PR Watch is open. Passes once merge-in-flight is observed (entering Pending
+  Finish) or after the watch is withdrawn with `squawk_cancel_wait`.
+- `pr_unwatched_open` (GitHub feature plugin): refuses at most once per completion cycle
+  (`oncePerCycle: true`) when the task created a GitHub PR with no open PR wait and no cached merge
+  observation in `mergedPullRequestObservations`. Calling `squawk_done` a second time in the same
+  cycle succeeds. Because `mergedPullRequestObservations` is an in-memory per-process cache, after
+  a server restart the cache starts empty and the gate refuses once more until repeated or observed
+  merged.
+
+Tasks started with `autoMergePr: true` receive session guidance (`launch-context.ts`) reminding the
+agent to supervise its PR with a standing PR watch and use Pending Finish once merge is in flight.
+
 A checks wait waits on the checks GitHub requires for the PR (`checks:
 "required"`, the default), as branch protection or rulesets mark them. A check
 that is not required, a check run or a commit status, neither keeps the wait open

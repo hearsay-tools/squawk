@@ -72,7 +72,9 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   workspace: contractRunRecordSchema.shape.workspace.catch(undefined),
   workspaceRemoval: contractRunRecordSchema.shape.workspaceRemoval.catch(undefined),
   supervisorRunId: contractRunRecordSchema.shape.supervisorRunId.catch(undefined),
-  doneAccepted: contractRunRecordSchema.shape.doneAccepted.catch(undefined), archived: z.boolean().default(false),
+  doneAccepted: contractRunRecordSchema.shape.doneAccepted.catch(undefined),
+  pendingFinish: contractRunRecordSchema.shape.pendingFinish.catch(undefined),
+  archived: z.boolean().default(false),
   workflowDef: workflowDefSchema.optional().catch(undefined),
   steps: z.array(stepStateSchema),
   automation: contractRunRecordSchema.shape.automation.unwrap().extend({

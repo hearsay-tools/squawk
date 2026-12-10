@@ -43,7 +43,16 @@ function setup() {
     store.commitRootFinishIntent(id);
     const from = exit === 'withdraw-hold' ? RUN_STATUS.waiting : RUN_EXITS[exit].from[0]!;
     {
-      const { status: fixtureStatus, ...fixtureExtras }: NonNullable<Parameters<typeof setRunStatus>[3]> & { status: Parameters<typeof setRunStatus>[2] } = { status: from, currentStepId: 'b', ...(exit === 'withdraw-hold' ? { autoResumeAt: '2099-01-01T00:00:00.000Z' } : {}), ...patch };
+      const pendingFinish = exit === 'succeed-merged'
+        ? { watchId: randomUUID(), prKey: 'github.com/org/repo#1', acceptedAt: EARLIER, stepId: 'b' }
+        : undefined;
+      const { status: fixtureStatus, ...fixtureExtras }: NonNullable<Parameters<typeof setRunStatus>[3]> & { status: Parameters<typeof setRunStatus>[2] } = {
+        status: from,
+        currentStepId: 'b',
+        ...(exit === 'withdraw-hold' ? { autoResumeAt: '2099-01-01T00:00:00.000Z' } : {}),
+        ...(pendingFinish ? { pendingFinish } : {}),
+        ...patch,
+      };
       setRunStatus(store, id, fixtureStatus, fixtureExtras);
     }
     return id;
@@ -76,7 +85,7 @@ function setup() {
 describe('B1-B3: every settling exit clears currentStepId and retires the root\'s Finish intent', () => {
   it('names the settling exits', () => {
     expect([...SETTLING].sort()).toEqual(['accept-review', 'cancel', 'cancel-late', 'cancel-root', 'draft-pr', 'fail', 'fail-continue', 'fail-crash',
-      'fail-interrupted', 'fail-start', 'stop-worker', 'succeed', 'succeed-review', 'succeed-root', 'succeed-root-review', 'withdraw-hold']);
+      'fail-interrupted', 'fail-start', 'stop-worker', 'succeed', 'succeed-merged', 'succeed-review', 'succeed-root', 'succeed-root-review', 'withdraw-hold']);
   });
 
   it.each(SETTLING.filter(exit => exit !== 'stop-worker'))('%s on a root with a pending Finish', (exit) => {

@@ -37,6 +37,8 @@ export const LIVENESS_BOUNDS = {
   'inbox-claim': { scope: 'run' },
   /** Retry of a failed non-worker `executionEnded` checkpoint write (`RunManager.#finishNonWorkerExecution`). */
   'execution-ended-retry': { scope: 'run' },
+  /** Bounded retry of a refused `pending-finish-parked` checkpoint (`TurnSettler.armPendingFinishParkRetry`). */
+  'pending-finish-park-retry': { scope: 'execution' },
 } as const satisfies Readonly<Record<string, { readonly scope: LivenessScope }>>;
 
 export type LivenessKind = keyof typeof LIVENESS_BOUNDS;

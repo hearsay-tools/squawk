@@ -42,6 +42,7 @@ export const ATTENTION_RUNGS = [
   'waiting-on-subagents',
   'waiting-for-ci',
   'waiting-for-merge',
+  'waiting-for-feedback',
   'waiting-for-command',
   'monitoring',
   'waiting-for-capacity',

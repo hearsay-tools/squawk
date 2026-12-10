@@ -198,6 +198,7 @@ export class RunSettlement {
       this.context.store.persistence.flush();
     }
     sink.sessionEnded(state.liveSession.cancelled ? 'cancelled' : 'end_turn');
+    if (this.context.store.getRun(runId)?.status === 'done') return undefined;
     const incomplete = this.continuationLeftOpen(state, stepId, resumedNext);
     const kind = stepDecisions.continuationCloseKind(state.liveSession.cancelled, incomplete,
       sessionCloseKeepsWaiting({ get cancelled() { return state.liveSession.cancelled; }, get incomplete() { return incomplete; },
@@ -345,7 +346,7 @@ export class RunSettlement {
     clearAutosaveTimer(state);
     await this.host.saveWorktree(runId, state, 'run finalize');
 
-    if (this.host.preserveRunAfterDisposal(runId, state)) {
+    if (this.host.preserveRunAfterDisposal(runId, state) || this.context.store.getRun(runId)?.status === 'done') {
       clearIdleTimer(state);
       this.host.dropActive(runId);
       return;

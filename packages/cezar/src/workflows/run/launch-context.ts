@@ -65,12 +65,21 @@ export function agentEnvForStep(...args: Parameters<typeof atStepOpen.agentEnvFo
   return reads.agentEnvForStep(...args);
 }
 
+/** Session prompt guidance appended when `autoMergePr: true` is enabled on the task
+ *  (spec `.ai/specs/2026-12-09-standing-pr-watch.md` §8, hearsay-tools/squawk#5190). */
+export const AUTO_MERGE_PR_GUIDANCE = [
+  '## Auto-merge PR',
+  'Auto-merge is enabled for this task. After you open a pull request, supervise it with a standing PR watch (`squawk_wait` with `kind: "pr"` and `watch: { wake_on: [...] }`) until checks pass, review feedback is addressed, and merge is in flight (merge queue or GitHub auto-merge), or until the PR is ready for Squawk to merge.',
+  'While a standing PR watch has merge in flight (`isInMergeQueue` or `autoMergeEnabled`), calling `squawk_done` parks the task in Pending Finish and completes it automatically when the PR merges. If the PR is blocked or closed before merging, Squawk wakes you to fix it.',
+].join('\n');
+
 /** Read-only snapshot of the launching run's supervision and delegation facts for launch parts. */
 export function launchRunSnapshot(store: RunStore, runId: string): LaunchRunSnapshot | undefined {
   const run = store.getRun(runId);
   if (!run) return undefined;
   const supervisorRunId = supervisorIdOf(run);
   const recordedRunner = atTaskHead.recordedRunner(run);
+  const autoMergePr = atTaskHead.autoMergePr(run);
   return Object.freeze({
     id: run.id,
     ...(supervisorRunId === undefined ? {} : { supervisorRunId }),
@@ -84,13 +93,14 @@ export function launchRunSnapshot(store: RunStore, runId: string): LaunchRunSnap
     ...(run.delegation?.role === 'worker' ? { workspace: run.delegation.workspace } : {}),
     maySpawn: maySpawn(run),
     supervisedByFamilyRecord: supervisedByFamilyRecord(run),
+    ...(autoMergePr ? { autoMergePr: true } : {}),
   });
 }
 
 /** The registered launch parts for one launch: their env, system-prompt parts, cross-session
  *  restriction and cleanup revokers, read when a session starts. `env` is the step's profile env,
  *  which each part can read. */
-export function launchParts(
+export async function launchParts(
   { store, repoRoot, dataDir, home }: LaunchContext,
   host: Pick<LaunchSettingsHost, 'launchSession' | 'historyDeletionPending'>,
   cockpit: CockpitAddress,
@@ -106,7 +116,7 @@ export function launchParts(
   const ensureRootDelegation = attachment?.ensureRootDelegation
     ? () => attachment.ensureRootDelegation?.(runId)
     : undefined;
-  return resolveLaunchParts({
+  const resolved = await resolveLaunchParts({
     runId,
     dataDir,
     repoRoot,
@@ -119,6 +129,8 @@ export function launchParts(
     ...(run ? { run } : {}),
     ...(ensureRootDelegation ? { ensureRootDelegation } : {}),
   }, cleanup ? { cleanup } : {});
+  if (!run?.autoMergePr) return resolved;
+  return { ...resolved, prompts: [...resolved.prompts, AUTO_MERGE_PR_GUIDANCE] };
 }
 
 /**

@@ -6,9 +6,11 @@
  */
 import type { SquawkPluginApi } from '../../plugin/index.ts';
 import { githubForge } from './github-forge.ts';
+import { githubUnwatchedPrObligation } from './unwatched-pr-obligation.ts';
 
-export { githubForge };
+export { githubForge, githubUnwatchedPrObligation };
 
 export default function setup(api: SquawkPluginApi): void {
   api.registerForge(githubForge);
+  api.registerCompletionObligation(githubUnwatchedPrObligation);
 }

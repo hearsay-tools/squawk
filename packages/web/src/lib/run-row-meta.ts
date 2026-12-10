@@ -27,6 +27,7 @@ const STATE_WORD: Record<AttentionRung, 'none' | 'label' | 'queue-position' | 'r
   'waiting-on-subagents': 'label',
   'waiting-for-ci': 'label',
   'waiting-for-merge': 'label',
+  'waiting-for-feedback': 'label',
   'waiting-for-command': 'until',
   monitoring: 'next-check',
   'waiting-for-capacity': 'label',

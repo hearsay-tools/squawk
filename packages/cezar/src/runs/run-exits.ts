@@ -40,7 +40,7 @@ export type StepSettlement = ExitSettlement & { finishedAt: string; error?: stri
 export type ExitDurability = 'debounced' | 'committed';
 
 /** What an exit's `fields` and `steps` read off the record a write applies it to. */
-export type ExitRead = Pick<RunRecord, 'status' | 'delegation'> & Partial<Pick<RunRecord, 'finishedAt' | 'currentStepId' | 'error' | 'workflowCursor'>> & { steps?: readonly StepState[] };
+export type ExitRead = Pick<RunRecord, 'status' | 'delegation'> & Partial<Pick<RunRecord, 'finishedAt' | 'currentStepId' | 'error' | 'workflowCursor' | 'pendingFinish'>> & { steps?: readonly StepState[] };
 
 /**
  * One kind of status write: the statuses it may leave from and the one it writes. `fields` are
@@ -71,11 +71,15 @@ type WithLegacyActivity = RunRecord & { activity?: undefined };
 /** A root that holds a pending Finish intent. */
 const rootFinishPending = (run: RunRecord) => run.delegation?.role === 'root' && !!run.delegation.finishRequestedAt;
 
-/** The root's pending Finish intent, retired as a patch (SRF): nothing when the run holds none. */
-export function retiredFinishPatch(run: Pick<RunRecord, 'delegation'>): Pick<RunPatch, 'delegation'> {
-  if (run.delegation?.role !== 'root' || !run.delegation.finishRequestedAt) return {};
-  const { finishRequestedAt: _intent, ...delegation } = run.delegation;
-  return { delegation };
+/** The root's pending Finish intent and Pending Finish on merge, retired as a patch (SRF): nothing when the run holds neither. */
+export function retiredFinishPatch(run: Pick<RunRecord, 'delegation' | 'pendingFinish'>): Pick<RunPatch, 'delegation' | 'pendingFinish'> {
+  const patch: Pick<RunPatch, 'delegation' | 'pendingFinish'> = {};
+  if (run.delegation?.role === 'root' && run.delegation.finishRequestedAt) {
+    const { finishRequestedAt: _intent, ...delegation } = run.delegation;
+    patch.delegation = delegation;
+  }
+  if (run.pendingFinish !== undefined) patch.pendingFinish = undefined;
+  return patch;
 }
 
 /** The statuses a run settles at. `review` is one, though not final: a settled turn rests there. */
@@ -159,6 +163,12 @@ function settleParkRelease(run: RunRecord): RunRecord {
 export const RUN_CANCELLED = 'run cancelled';
 
 const rootFinishWaiting = (run: RunRecord) => run.status === 'waiting' && rootFinishPending(run);
+const pendingFinishWaiting = (run: RunRecord) =>
+  run.status === 'waiting'
+  && !run.stopping
+  && Boolean(run.pendingFinish)
+  && !run.queuedMessages?.length
+  && !run.continuationMessage;
 
 export const RUN_EXITS = {
   start: { durability: 'debounced', from: ['queued', 'running', 'waiting'], to: 'running', fields: enteredStep },
@@ -187,6 +197,8 @@ export const RUN_EXITS = {
   // A root's durable Finish: a concurrent explicit cancellation is never overwritten.
   'succeed-root': { durability: 'committed', from: ['waiting'], to: 'done', guard: rootFinishWaiting, fields: succeeded, steps: succeededStep },
   'succeed-root-review': { durability: 'committed', from: ['waiting'], to: 'review', guard: rootFinishWaiting, fields: succeeded, steps: succeededStep },
+  // Pending Finish on PR merge (spec 2026-12-09-standing-pr-watch.md §6): a concurrent Stop is never overwritten.
+  'succeed-merged': { durability: 'committed', from: ['waiting'], to: 'done', guard: pendingFinishWaiting, fields: succeeded, steps: succeededStep },
   'accept-review': { durability: 'debounced', from: ['review'], to: 'done' },
   // Draft PR (`POST /runs/:id/pr`): the cockpit offers it on review and on settled runs, so a
   // settled run that is published reads done too. The route refuses a usage-limit hold (spec B13).

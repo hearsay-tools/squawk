@@ -1,9 +1,7 @@
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import {
-  cardPullRequestFromRecord,
   pruneClosedCards,
-  supervisorCardSchema,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import { ForgeRateLimitedError } from '../core/forge-registry.ts';
@@ -13,15 +11,20 @@ import { pullRequestKey } from '../runs/pull-requests.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { barrierReferencedCardIds, openCardBarrierWait } from '../workflows/run/card-barrier.ts';
 import {
+  canReceiveAutoClearNotice,
   cardAutoClearNoticeId,
+  commitAutoClearedCards,
+  extractAutoClearPr,
+  findMatchedAutoClearCards,
   formatAutoClearCardNotice,
   noticeParentRunId,
   stripDeliveryPending,
-  stripSubmitScratch,
 } from '../workflows/run/card-helpers.ts';
 import { familyOf } from '../workflows/run/run-guards.ts';
 import type { ArchiveProject } from './archive-on-merge.ts';
 import { BoundedProjectPoller } from './bounded-project-poller.ts';
+
+export { extractAutoClearPr };
 
 /**
  * Bounded PR-merge auto-clear sweep for open `merge_pr` and PR-linked `manual` Supervisor Cards
@@ -32,8 +35,6 @@ import { BoundedProjectPoller } from './bounded-project-poller.ts';
  * with `notify: 'while-open'`, and NEVER triggers `Continue` on settled tasks.
  */
 
-const AUTO_CLEAR_KINDS = new Set(['merge_pr', 'manual']);
-const LIVE_NOTICE_STATUSES = new Set<RunRecord['status']>(['running', 'waiting']);
 const PAGE_LIMIT = 64;
 const MAX_PRS_PER_PROJECT_TICK = 64;
 
@@ -57,20 +58,6 @@ interface CandidateCollection {
   readonly runIds: readonly string[];
   readonly pullRequests: readonly ArchivePullRequestIdentity[];
   readonly nextCursor: number;
-}
-
-/** Extract the PR identity from an open `merge_pr` or PR-linked `manual` card (`submitting` is never touched). */
-export function extractAutoClearPr(card: SupervisorCard): ArchivePullRequestIdentity | undefined {
-  if (card.phase !== 'open' || !AUTO_CLEAR_KINDS.has(card.kind)) return undefined;
-  return card.pr
-    ?? cardPullRequestFromRecord(card.effectiveTarget)
-    ?? cardPullRequestFromRecord(card.payload);
-}
-
-function canReceiveAutoClearNotice(run: RunRecord, card: Pick<SupervisorCard, 'notify'>): boolean {
-  if (card.notify !== 'while-open') return false;
-  if (!LIVE_NOTICE_STATUSES.has(run.status) || run.stopping) return false;
-  return !(run.delegation?.role === 'worker' && run.delegation.destroy);
 }
 
 function clearPendingAutoClearDelivery(store: RunStore, runId: string, deliveredCardIds: ReadonlySet<string>): void {
@@ -134,20 +121,6 @@ function deliverAutoClearNotices(
   if (added || deliveredCardIds.size > 0) manager?.deliverConversationInput(run.id);
 }
 
-function findMatchedAutoClearCards(
-  cards: readonly SupervisorCard[],
-  mergedByKey: ReadonlyMap<string, MergedPullRequest>,
-): Array<{ card: SupervisorCard; prKey: string }> {
-  const matched: Array<{ card: SupervisorCard; prKey: string }> = [];
-  for (const card of cards) {
-    const pr = extractAutoClearPr(card);
-    if (!pr) continue;
-    const key = pullRequestKey(pr);
-    if (mergedByKey.has(key)) matched.push({ card, prKey: key });
-  }
-  return matched;
-}
-
 function detachColdBarrierWait(store: RunStore, runId: string, clearedBlockingIds: readonly string[]): void {
   const run = store.getRun(runId);
   const barrier = openCardBarrierWait(run);
@@ -160,31 +133,6 @@ function detachColdBarrierWait(store: RunStore, runId: string, clearedBlockingId
     return;
   }
   store.commitOutcome(runId, { kind: 'cancelled', waitIds: [barrier.id] });
-}
-
-function commitAutoClearedCards(
-  store: RunStore,
-  run: RunRecord,
-  matched: readonly { card: SupervisorCard; prKey: string }[],
-  now: string,
-): void {
-  const matchedIds = new Set(matched.map((entry) => entry.card.id));
-  const updatedCards = pruneClosedCards(
-    (run.cards ?? []).map((card) => {
-      if (!matchedIds.has(card.id)) return card;
-      const deliveryPending = canReceiveAutoClearNotice(run, card) ? ('notify' as const) : undefined;
-      return supervisorCardSchema.parse({
-        ...stripSubmitScratch(card),
-        phase: 'cleared',
-        resolvedAt: now,
-        resolvedBy: 'auto-clear',
-        ...(deliveryPending ? { deliveryPending } : {}),
-        updatedAt: now,
-      });
-    }),
-    barrierReferencedCardIds(run),
-  );
-  store.updateRun(run.id, { cards: updatedCards.length > 0 ? updatedCards : undefined });
 }
 
 function appendAutoClearEvents(store: RunStore, runId: string, matched: readonly { card: SupervisorCard; prKey: string }[]): void {
@@ -213,7 +161,9 @@ export function applyAutoClearToRun(
   const fresh = store.getRun(runId);
   if (!fresh || fresh.archived || !fresh.cards?.length) return 0;
 
-  const matched = findMatchedAutoClearCards(fresh.cards, mergedByKey);
+  // Skip cards whose PR is owned by Pending Finish: `succeed-merged` clears them silently without waking the task.
+  const matched = findMatchedAutoClearCards(fresh.cards, mergedByKey)
+    .filter(({ prKey }) => prKey !== fresh.pendingFinish?.prKey);
   if (matched.length === 0) return 0;
 
   const now = new Date().toISOString();
@@ -286,7 +236,7 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
         if (!run || run.archived || !run.cards?.length) continue;
         const runPrs = run.cards
           .map(extractAutoClearPr)
-          .filter((pr): pr is ArchivePullRequestIdentity => pr !== undefined);
+          .filter((pr): pr is ArchivePullRequestIdentity => pr !== undefined && pullRequestKey(pr) !== run.pendingFinish?.prKey);
         if (runPrs.length === 0) continue;
         const additions = runPrs.filter((pr) => !uniquePrs.has(pullRequestKey(pr)));
         if (uniquePrs.size > 0 && uniquePrs.size + additions.length > MAX_PRS_PER_PROJECT_TICK) {

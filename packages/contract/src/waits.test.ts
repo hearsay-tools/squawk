@@ -391,6 +391,11 @@ describe('squawk_done', () => {
     // hearsay-tools/cezarion#1620: a step's done names the step it starts; a task's names none.
     const step = { ok: true, finishes: 'at_turn_end', completes: 'step', next_step: 'Review', open_waits: [] };
     expect(squawkDoneAnswerSchema.parse(step)).toEqual(step);
+    const pendingFinish = { ok: true, finishes: 'on_merge', completes: 'task', watch_id: '77777777-7777-4777-8777-777777777777', pr_key: 'acme/repo#12', open_waits: [] };
+    expect(squawkDoneAnswerSchema.parse(pendingFinish)).toEqual(pendingFinish);
+    expect(squawkDoneAnswerSchema.safeParse({ ...pendingFinish, watch_id: undefined }).success).toBe(false);
+    expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'pr_watch_active', message: 'm' }).ok).toBe(false);
+    expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'pr_unwatched_open', message: 'm' }).ok).toBe(false);
     expect(squawkDoneAnswerSchema.safeParse({ ...step, next_step: undefined }).success).toBe(false);
     expect(squawkDoneAnswerSchema.safeParse({ ...step, completes: 'task' }).success).toBe(false);
     expect(squawkDoneAnswerSchema.safeParse({ ok: true, finishes: 'at_turn_end', open_waits: [] }).success).toBe(false);
