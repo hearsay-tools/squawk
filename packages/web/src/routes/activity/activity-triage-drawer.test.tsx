@@ -410,36 +410,91 @@ describe('ActivityTriageDrawer inline resolution', () => {
     expect(within(drawer).getByText('Which approach should I take?')).toBeTruthy()
   })
 
-  it('renders unified question card inside SupervisorCardStack without duplicate QuestionView chrome', async () => {
+  it.each(['answer', 'card'] as const)('loads the ask for a %s record with a question card, draws AskCard without Write a reply, and submits via the card route', async (recordKind) => {
     const qId = '00000000-0000-4000-8000-000000000088'
     const openPhase = 'open' as const
+    const questions = [{ id: 'db', header: 'Storage', question: 'Which storage backend?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }]
     const qCard = {
       id: qId, kind: 'question', authority: 'supervisor' as const, blocking: true, notify: 'while-open' as const,
       phase: openPhase, title: 'Storage', context: 'Pick one backend.',
-      payload: { questions: [{ id: 'db', header: 'Storage', question: 'Which storage backend?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }], askSeq: 7 },
+      payload: { questions, askSeq: 7, askRequestId: 'ask-card-1' },
       createdAt: iso(-20_000), updatedAt: iso(-20_000), createdByRunId: CARD_RUN_ID,
     }
-    fetchMock.mockImplementation(async (input) => {
+    const cardUis = {
+      [qId]: {
+        view: { id: 'question' },
+        tabLabel: 'Question',
+        submitLabel: 'Answer',
+        fields: [{
+          id: 'q_0', type: 'single_select' as const, label: 'Which storage backend?', header: 'Storage',
+          options: [{ value: 'SQLite', label: 'SQLite' }, { value: 'Postgres', label: 'Postgres' }],
+          allowFreeText: true, required: true,
+        }],
+      },
+    }
+    fetchMock.mockImplementation(async (input, init) => {
       const path = new URL(String(input), 'http://localhost').pathname
       if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}`) {
         return jsonResponse({
           id: CARD_RUN_ID, title: 'Pick an approach', task: 'Pick', workflow: 'quick-task', runner: 'claude',
           status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [], sessionActive: true, finishBlocked: null,
-          waits: [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, context: 'Pick one backend.', questions: CARD_QUESTIONS })],
+          waits: [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, context: 'Pick one backend.', questions })],
           cards: [qCard],
+          cardUis,
         })
+      }
+      if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}/history-context`) {
+        return jsonResponse({
+          asOfSeq: 7,
+          contextEvents: [{ seq: 7, ts: iso(-30_000), type: 'ask.requested', requestId: 'ask-card-1', context: 'Pick one backend.', questions }],
+        })
+      }
+      if (init?.method === 'POST' && path === `/api/v1/p/acme/runs/${CARD_RUN_ID}/cards/${qId}/submit`) {
+        return jsonResponse({ submitted: true, card: { ...qCard, phase: 'submitted' }, resumed: true })
       }
       return jsonResponse({ error: `unexpected ${path}` }, 404)
     })
     renderView([run({
       runId: CARD_RUN_ID, title: 'Pick an approach', status: RUN_STATUS.waiting, rung: 'needs-you',
-      wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } },
+      ...(recordKind === 'answer' ? { wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } } } : {}),
       openCards: [{ id: qId, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Storage' }],
     })])
-    fireEvent.click(screen.getAllByRole('button', { name: 'Answer' })[1]!)
+    const triggers = screen.getAllByRole('button', { name: recordKind === 'answer' ? 'Answer' : 'Resolve' })
+    fireEvent.click(triggers[triggers.length - 1]!)
     const drawer = await screen.findByRole('dialog')
     expect(await within(drawer).findByText('Which storage backend?')).toBeTruthy()
     expect(drawer.querySelectorAll('[data-slot="supervisor-card"][data-card-kind="question"]')).toHaveLength(1)
-    expect(drawer.querySelectorAll('[data-slot="ask-card"]')).toHaveLength(0)
+    expect(drawer.querySelectorAll('[data-slot="ask-card"]')).toHaveLength(1)
+    expect(within(drawer).getByText('Pick one backend.')).toBeTruthy()
+    expect(within(drawer).queryByRole('button', { name: 'Write a reply' })).toBeNull()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Postgres' }))
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url, init]) => init?.method === 'POST' && String(url).includes(`/cards/${qId}/submit`))).toBe(true),
+    )
+    const submitCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+    expect(JSON.parse(String(submitCall[1]?.body))).toEqual({ values: { q_0: 'Postgres' } })
+  })
+
+  it('drops the answered ask instead of falling back to legacy QuestionView when a second blocking card stays open', async () => {
+    const [qId, mId, openPhase] = ['00000000-0000-4000-8000-000000000089', '00000000-0000-4000-8000-000000000090', 'open' as const]
+    const questions = [{ id: 'db', header: 'Storage', question: 'Which storage backend?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }]
+    const qCard = { id: qId, kind: 'question', authority: 'supervisor' as const, blocking: true, notify: 'while-open' as const, phase: openPhase, title: 'Storage', payload: { questions, askSeq: 7, askRequestId: 'ask-card-2' }, createdAt: iso(-20_000), updatedAt: iso(-20_000), createdByRunId: CARD_RUN_ID }
+    const mCard = { id: mId, kind: 'manual', authority: 'supervisor' as const, blocking: true, notify: 'while-open' as const, phase: openPhase, title: 'Confirm rollback', payload: {}, createdAt: iso(-19_000), updatedAt: iso(-19_000), createdByRunId: CARD_RUN_ID }
+    let answered = false
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}`) return jsonResponse({ id: CARD_RUN_ID, title: 'Pick an approach', task: 'Pick', workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [], sessionActive: true, finishBlocked: null, waits: answered ? [] : [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, questions })], cards: answered ? [{ ...qCard, phase: 'submitted' }, mCard] : [qCard, mCard], cardUis: answered ? {} : { [qId]: { view: { id: 'question' }, tabLabel: 'Question', submitLabel: 'Answer', fields: [{ id: 'q_0', type: 'single_select' as const, label: 'Which storage backend?', header: 'Storage', options: [{ value: 'SQLite', label: 'SQLite' }, { value: 'Postgres', label: 'Postgres' }], allowFreeText: true, required: true }] } } })
+      if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}/history-context`) return jsonResponse({ asOfSeq: 7, contextEvents: [{ seq: 7, ts: iso(-30_000), type: 'ask.requested', requestId: 'ask-card-2', questions }] })
+      if (init?.method === 'POST' && path === `/api/v1/p/acme/runs/${CARD_RUN_ID}/cards/${qId}/submit`) { answered = true; return jsonResponse({ submitted: true, card: { ...qCard, phase: 'submitted' }, resumed: false }) }
+      return jsonResponse({ error: `unexpected ${path}` }, 404)
+    })
+    renderView([run({ runId: CARD_RUN_ID, title: 'Pick an approach', status: RUN_STATUS.waiting, rung: 'needs-you', wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } }, openCards: [{ id: qId, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Storage' }, { id: mId, kind: 'manual', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Confirm rollback' }] })])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Answer' }).at(-1)!)
+    const drawer = await screen.findByRole('dialog')
+    fireEvent.click(await within(drawer).findByRole('button', { name: 'Postgres' }))
+    await waitFor(() => expect(drawer.querySelector('[data-slot="ask-card"]')).toBeNull())
+    expect(drawer.querySelector('[data-slot="question-view"]')).toBeNull()
+    expect(within(drawer).getByText('Confirm rollback')).toBeTruthy()
   })
 })

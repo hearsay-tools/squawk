@@ -85,11 +85,26 @@ describe('questionCardKind', () => {
     });
     expect(cardUiDescriptorSchema.safeParse(blockingUi).success).toBe(true);
     expect(blockingUi.submitLabel).toBe('Answer');
+    expect(blockingUi.tabLabel).toBe('Question');
+    expect(blockingUi.view).toBeUndefined();
     expect(blockingUi.fields).toMatchObject([
       { id: 'q_0', type: 'single_select', header: 'Env', allowFreeText: true, required: true },
       { id: 'q_1', type: 'multi_select', header: 'Checks', allowFreeText: false, required: true },
       { id: 'q_2', type: 'text', header: 'Notes', multiline: true, required: true },
     ]);
+
+    const linkedInput = questionCardInputSchema.parse({
+      questions: input.questions,
+      askSeq: 4,
+      askRequestId: 'ask-req-4',
+    });
+    const linkedUi = questionCardKind.describeUi(linkedInput, {
+      run: { id: 'run-1', status: RUN_STATUS.waiting, archived: false, branch: undefined },
+      card: baseCard({ blocking: true, notify: 'while-open' }),
+    });
+    expect(cardUiDescriptorSchema.safeParse(linkedUi).success).toBe(true);
+    expect(linkedUi.view).toEqual({ id: 'question' });
+    expect(linkedUi.tabLabel).toBe('Question');
 
     const settledUi = questionCardKind.describeUi(input, {
       run: { id: 'run-1', status: RUN_STATUS.done, archived: false, branch: undefined },

@@ -391,11 +391,11 @@ describe('activity view', () => {
     browser.click(`${drawer} button[aria-label="Close triage drawer"]`)
     browser.waitForFunction(`document.querySelector('${drawer}') === null`)
 
-    // A live question, answered from the drawer's unified card stack: the drawer closes and the task gets the answer.
+    // A live question, answered from the drawer's `question` card view: the drawer closes and the task gets the answer.
     browser.setViewport(1440, 900)
     browser.click(`[data-activity-card="${liveAskId}"] [data-slot="activity-triage-trigger"]`)
-    const qCard = `${drawer} [data-slot="supervisor-card"][data-card-kind="question"]`
-    const option = `${qCard} [data-field-id] button`
+    const qCard = `${drawer} [data-slot="supervisor-card"][data-card-kind="question"][data-card-view="question"]`
+    const option = `${qCard} [data-slot="ask-question"] button`
     const label = waitForSettledSample<string>(
       browser,
       `(() => {
@@ -403,14 +403,16 @@ describe('activity view', () => {
         if (!el) return null;
         const r = el.getBoundingClientRect();
         if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return null;
-        return (el.querySelector('span span')?.textContent ?? el.textContent).trim();
+        return (el.firstElementChild?.textContent ?? el.textContent).trim();
       })()`,
       (value) => value.length > 0,
       drawer,
     )
     browser.click(option)
-    browser.waitForFunction(`document.querySelector('${qCard} [data-action="card-submit"]')?.hasAttribute('disabled') === false`)
-    browser.click(`${qCard} [data-action="card-submit"]`)
+    browser.evaluate(`(() => {
+      const send = [...document.querySelectorAll('${qCard} [data-slot="ask-footer"] button')].find(el => el.textContent.includes('Answer') || el.textContent.includes('Send answer'));
+      if (send && !send.disabled) send.click();
+    })()`)
     browser.waitForFunction(`document.querySelector('${drawer}') === null`)
     expect(browser.waitForValue<string>('location.pathname')).toBe(`/p/${project}/activity`)
     browser.goto(`${base}/p/${project}/tasks/${liveAskId}`)

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router'
 
 import type { ApiRun, RunEvent, UiAskQuestion } from '@open-mercato/cezar-api-client'
+import { hasOpenCard, isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
 import { askCardOf, pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
@@ -12,13 +13,13 @@ import { onLiveReconcile } from '@/api/live-coordinator'
 import { queryKeys, useProjectRun } from '@/api/queries'
 import { runAddress } from '@/api/run-address'
 import { dropFinishVerdict } from '@/api/run-detail-refresh'
+import { hasCardCoveringHostAsk } from '@/components/card-views'
 import { ArchiveIcon, XIcon } from '@/components/design-icons'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
-import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
 import { cn } from '@/lib/utils'
 
 import { useAskAnswer } from '@/routes/task-thread/ask-answer'
@@ -106,11 +107,18 @@ function toThreadAsk(run: ApiRun, events: readonly RunEvent[]): ThreadAsk | unde
   return {
     kind: 'ask',
     id: card.id,
+    askSeq: card.askSeq,
     questions: card.questions.map(toUiQuestion),
     ...(card.context !== undefined ? { context: card.context } : {}),
     resolved: false,
     ...(run.delegation?.role === 'worker' ? { parentRunId: run.delegation.parentRunId } : {}),
   }
+}
+
+function runRequestsQuestionView(run: ApiRun): boolean {
+  return (run.cards ?? []).some(
+    (card) => isOpenCardPhase(card.phase) && run.cardUis?.[card.id]?.view?.id === 'question',
+  )
 }
 
 function QuickReplyFallback({
@@ -176,6 +184,47 @@ function QuickReplyFallback({
   )
 }
 
+function openHumanWaitOf(run: ApiRun): Extract<NonNullable<ApiRun['waits']>[number], { kind: 'human' }> | undefined {
+  return (run.waits ?? []).find(
+    (wait): wait is Extract<typeof wait, { kind: 'human' }> =>
+      wait.kind === 'human' && wait.phase === 'open' && wait.source !== 'cezar',
+  )
+}
+
+function runStillAwaitsAsk(run: ApiRun, ask: ThreadAsk): boolean {
+  if (hasCardCoveringHostAsk(run.cards, ask)) return true
+  if (run.waits === undefined) return true
+  const openHuman = openHumanWaitOf(run)
+  if (!openHuman) return false
+  return openHuman.askSeq === undefined || ask.askSeq === undefined || openHuman.askSeq === ask.askSeq
+}
+
+/** Always read fresh history context when opening a question or a card run requesting the `question` view:
+ *  answering Q1 and opening Q2 on the same task within 5 minutes must never reuse Q1's cached options. */
+function useTriageAskContext(record: DecisionRecord, run: ApiRun, enabled: boolean) {
+  const openHuman = openHumanWaitOf(run)
+  const query = useQuery({
+    queryKey: [
+      'activity-triage',
+      'history-context',
+      record.projectId,
+      record.runId,
+      record.ageSince ?? '',
+      record.blockingReason,
+      openHuman?.id ?? '',
+      openHuman?.askSeq ?? '',
+    ] as const,
+    queryFn: ({ signal }) => getRunHistoryContext(record.runId, { projectId: record.projectId, signal }),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+  })
+  const rawAsk = enabled && query.data ? toThreadAsk(run, query.data.contextEvents as RunEvent[]) : undefined
+  const ask = rawAsk && runStillAwaitsAsk(run, rawAsk) ? rawAsk : undefined
+  return { isPending: enabled && query.isPending && query.fetchStatus !== 'paused', ask }
+}
+
 function AskDrawerBody({
   record,
   run,
@@ -185,39 +234,29 @@ function AskDrawerBody({
   run: ApiRun
   onResolved: () => void
 }) {
-  const openHumanWait = (run.waits ?? []).find(
-    (wait): wait is Extract<typeof wait, { kind: 'human' }> =>
-      wait.kind === 'human' && wait.phase === 'open' && wait.source !== 'cezar',
-  )
-  const unifiedQuestionCard = openHumanWait
-    ? (openHumanWait.askSeq !== undefined && hasOpenQuestionCard(run, { askSeq: openHumanWait.askSeq }))
-    : hasOpenQuestionCard(run)
-  // Always read fresh history context when opening a legacy question: answering Q1 and opening Q2
-  // on the same task within 5 minutes must never reuse Q1's cached options.
-  const contextQuery = useQuery({
-    queryKey: ['activity-triage', 'history-context', record.projectId, record.runId, record.ageSince ?? '', record.blockingReason] as const,
-    queryFn: ({ signal }) => getRunHistoryContext(record.runId, { projectId: record.projectId, signal }),
-    enabled: !unifiedQuestionCard,
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnMount: 'always',
-  })
+  const openHumanWait = openHumanWaitOf(run)
+  const needsAsk = openHumanWait !== undefined || runRequestsQuestionView(run) || run.waits === undefined
+  const { isPending, ask } = useTriageAskContext(record, run, needsAsk)
 
-  if (unifiedQuestionCard) {
+  if (isPending) {
+    return <DrawerScroller><p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading question…</p></DrawerScroller>
+  }
+  if (ask && hasCardCoveringHostAsk(run.cards, ask)) {
     return (
       <DrawerScroller>
-        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" onAllResolved={onResolved} />
+        <SupervisorCardStack
+          run={run}
+          projectId={record.projectId}
+          surface="drawer"
+          host={{ ask }}
+          onAllResolved={onResolved}
+        />
       </DrawerScroller>
     )
   }
-
-  if (contextQuery.isPending) {
-    return <DrawerScroller><p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading question…</p></DrawerScroller>
-  }
-  const ask = contextQuery.data ? toThreadAsk(run, contextQuery.data.contextEvents as RunEvent[]) : undefined
   if (ask) {
-    // The Question view fills the drawer's body: the context scrolls, the card stays pinned. The
-    // Activity pages hold no composer for the task, so the card offers no `Write a reply`.
+    // Legacy pending ask without a matching question card: the Question view fills the drawer's
+    // body (context scrolls, card stays pinned) with no `Write a reply`.
     return (
       <div data-slot="activity-triage-question" className="flex min-h-0 flex-1 flex-col">
         <div className="max-h-[40%] shrink-0 overflow-y-auto border-b border-border px-4 py-3 empty:hidden">
@@ -229,10 +268,17 @@ function AskDrawerBody({
       </div>
     )
   }
+  if (hasOpenCard(run) && openHumanWait === undefined) {
+    return (
+      <DrawerScroller>
+        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" onAllResolved={onResolved} />
+      </DrawerScroller>
+    )
+  }
   return (
     <DrawerScroller>
       <div className="flex flex-col gap-4">
-        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" />
+        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" onAllResolved={onResolved} />
         <QuickReplyFallback
           run={run}
           projectId={record.projectId}
@@ -240,6 +286,32 @@ function AskDrawerBody({
           onResolved={onResolved}
         />
       </div>
+    </DrawerScroller>
+  )
+}
+
+function CardDrawerBody({
+  record,
+  run,
+  onResolved,
+}: {
+  record: DecisionRecord
+  run: ApiRun
+  onResolved: () => void
+}) {
+  const { isPending, ask } = useTriageAskContext(record, run, runRequestsQuestionView(run))
+  if (isPending) {
+    return <DrawerScroller><p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading question…</p></DrawerScroller>
+  }
+  return (
+    <DrawerScroller>
+      <SupervisorCardStack
+        run={run}
+        projectId={record.projectId}
+        surface="drawer"
+        host={ask ? { ask } : undefined}
+        onAllResolved={onResolved}
+      />
     </DrawerScroller>
   )
 }
@@ -398,13 +470,7 @@ function DrawerContentBody({
     ? { ...runQuery.data, finishBlocked: undefined }
     : runQuery.data
   if (record.kind === 'answer') return <AskDrawerBody record={record} run={run} onResolved={onResolved} />
-  if (record.kind === 'card') {
-    return (
-      <DrawerScroller>
-        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" onAllResolved={onResolved} />
-      </DrawerScroller>
-    )
-  }
+  if (record.kind === 'card') return <CardDrawerBody record={record} run={run} onResolved={onResolved} />
   return (
     <DrawerScroller>
       <div className="flex flex-col gap-4">

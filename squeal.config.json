@@ -160,6 +160,9 @@
     "packages/cezar/src/{workflows/waits-parity,lint/runner-fact-combination}.test.ts": [
       "packages/cezar/src/runners/*/waits-*-parity.test.ts"
     ],
+    "packages/web/src/components/card-views/card-views.guard.test.ts": [
+      "packages/web/src/components/card-views/**/*.{ts,tsx}"
+    ],
     "packages/web/src/test/{agent-browser-interact,fixture-server-start}.test.ts": [
       "packages/web/e2e/*.ts"
     ],

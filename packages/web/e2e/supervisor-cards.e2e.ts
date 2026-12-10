@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
-import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
+import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
@@ -33,6 +35,7 @@ const fixtureIds = () => ({
     manualDone: randomUUID(),
     activityCard: randomUUID(),
     questionStack: randomUUID(),
+    askQuestion: randomUUID(),
   },
   card: {
     blk1: randomUUID(),
@@ -46,6 +49,8 @@ const fixtureIds = () => ({
     qCard: randomUUID(),
     qManual: randomUUID(),
     qStart: randomUUID(),
+    askQ: randomUUID(),
+    askManual: randomUUID(),
   },
 })
 type FixtureIds = ReturnType<typeof fixtureIds>
@@ -69,8 +74,32 @@ const mkRun = (id: string, title: string, over: Partial<RunRecord>): Partial<Run
   status: RUN_STATUS.done, createdAt: ts(-300), finishedAt: ts(-60), tokensUsed: 0, steps: [], ...over,
 })
 
-/** The six task runs of one fixture set; `age` shifts every timestamp back by that many seconds. */
-function cardRuns(f: FixtureIds, age: number): (Partial<RunRecord> & { id: string })[] {
+const ASK_VIEW_QUESTIONS = [
+  { header: 'Target', question: 'Which environment should receive this release?', options: [{ label: 'Staging', description: 'Safe soak' }, { label: 'Production', description: 'Live traffic' }] },
+  { header: 'Suites', question: 'Which verification suites must run?', options: [{ label: 'Unit' }, { label: 'E2E' }], multiSelect: true },
+]
+const ASK_VIEW_CONTEXT = 'Staging soak passed with zero regressions. Pick the release target and verification suites.'
+
+function seedAskQuestionTranscript(dataRoot: string, runId: string, requestId: string): number {
+  const baseMs = Date.now() - 120_000
+  const events: Array<Record<string, unknown>> = [
+    { type: 'step-start', stepId: 'task', name: 'Do the task', kind: STEP_KIND.agent, iteration: 1 },
+    { type: 'session.started', sessionId: `sess-${runId}`, backend: 'claude', stepId: 'task' },
+    { type: 'turn.started', turnId: 'turn_1', stepId: 'task' },
+    { type: 'ask.requested', stepId: 'task', requestId, context: ASK_VIEW_CONTEXT, questions: ASK_VIEW_QUESTIONS },
+  ]
+  const ndjson = events
+    .map((event, index) => JSON.stringify({ ...event, seq: index + 1, ts: new Date(baseMs + index * 100).toISOString(), runId }))
+    .join('\n') + '\n'
+  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${runId}.ndjson`), ndjson)
+  return events.length
+}
+
+/** The seven task runs of one fixture set; `age` shifts every timestamp back by that many seconds. */
+function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecord> & { id: string })[] {
+  const askRequestId = `ask-${f.run.askQuestion}`
+  const cardWaitId = randomUUID()
   return [
     mkRun(f.run.barrier, 'Release cutover checklist', {
       createdAt: ts(-500 - age),
@@ -139,6 +168,56 @@ function cardRuns(f: FixtureIds, age: number): (Partial<RunRecord> & { id: strin
         }),
       ],
     }),
+    mkRun(f.run.askQuestion, 'Release target question view', {
+      status: RUN_STATUS.waiting,
+      finishedAt: undefined,
+      createdAt: ts(-40 - age),
+      steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.running, iterations: 1, tokensUsed: 0, sessionId: `sess-${f.run.askQuestion}` }],
+      waits: [
+        {
+          id: randomUUID(),
+          kind: WAIT_KIND.human,
+          source: WAIT_SOURCE.agent,
+          via: WAIT_VIA['ask-line'],
+          registeredAt: ts(-40 - age),
+          phase: WAIT_PHASE.open,
+          turnId: 'turn_1',
+          askSeq,
+          context: ASK_VIEW_CONTEXT,
+          questions: ASK_VIEW_QUESTIONS,
+        },
+        {
+          id: cardWaitId,
+          kind: WAIT_KIND.card,
+          source: WAIT_SOURCE.agent,
+          via: WAIT_VIA.squawk_action,
+          turnId: 'turn_1',
+          cardIds: [f.card.askQ, f.card.askManual],
+          registeredAt: ts(-40 - age),
+          phase: WAIT_PHASE.open,
+        },
+      ],
+      cards: [
+        mkCard(f.card.askQ, f.run.askQuestion, {
+          kind: 'question',
+          blocking: true,
+          notify: 'while-open',
+          title: 'Target · Suites',
+          context: ASK_VIEW_CONTEXT,
+          waitId: cardWaitId,
+          payload: {
+            questions: ASK_VIEW_QUESTIONS,
+            askSeq,
+            askRequestId,
+          },
+        }),
+        mkCard(f.card.askManual, f.run.askQuestion, {
+          blocking: true,
+          title: 'Confirm canary alert dashboard',
+          waitId: cardWaitId,
+        }),
+      ],
+    }),
   ]
 }
 
@@ -165,7 +244,13 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-qm', 'init')
 
-  seedRuns(root, [...cardRuns(shown, 0), ...cardRuns(live, LIVE_AGE_SEC).filter(run => run.id !== live.run.review)])
+  const shownAskSeq = seedAskQuestionTranscript(root, shown.run.askQuestion, `ask-${shown.run.askQuestion}`)
+  const liveAskSeq = seedAskQuestionTranscript(root, live.run.askQuestion, `ask-${live.run.askQuestion}`)
+  // Keep 6 `shown` runs (using `askQuestion` as the tier-1 question run) so all 6 stay inside
+  // the sidebar's 10-row Needs you cut alongside the older `live` runs.
+  const shownRuns = cardRuns(shown, 0, shownAskSeq).filter(run => run.id !== shown.run.questionStack)
+  const liveRuns = cardRuns(live, LIVE_AGE_SEC, liveAskSeq).filter(run => run.id !== live.run.review)
+  seedRuns(root, [...shownRuns, ...liveRuns])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
     { env: fixtureServeEnv(root), stdio: 'ignore' }, { deadline })
@@ -185,8 +270,11 @@ afterAll(async () => {
 describe('Supervisor Cards S1b', () => {
   it('orders Needs you by 5 tiers with amber section dot, honest done dots, urgent tint, and card badges', () => {
     browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    const shownRunIds = Object.entries(shown.run)
+      .filter(([key]) => key !== 'questionStack')
+      .map(([, id]) => id)
     const order = waitForSettledSample(browser, `(() => {
-      const own = new Set(${JSON.stringify(Object.values(shown.run))});
+      const own = new Set(${JSON.stringify(shownRunIds)});
       const count = (els, selector) => els.reduce((n, el) => n + el.querySelectorAll(selector).length, 0);
       const group = document.querySelector('[data-slot="task-status-group"][data-bucket="Needs you"]');
       if (!group) return null;
@@ -205,7 +293,7 @@ describe('Supervisor Cards S1b', () => {
     })()`) as { tone: string; ids: string[]; urgentCount: number; tableBadges: number; sidebarBadges: number; doneDotCount: number }
 
     expect(order.tone).toBe('pending')
-    expect(order.ids).toEqual([shown.run.questionStack, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
+    expect(order.ids).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
     expect(order.urgentCount).toBe(6)
     expect(order.tableBadges).toBe(5)
     expect(order.sidebarBadges).toBe(5)
@@ -445,5 +533,101 @@ describe('Supervisor Cards S1b', () => {
     expect(browser.evaluate(`document.querySelector('[data-card-id="${live.card.qManual}"]') !== null`)).toBe(true)
     browser.click(`[data-card-id="${live.card.qManual}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="card-group-blocking"]') === null`)
+  })
+
+  it('draws ask-linked question card with AskCard in thread and Activity drawer across desktop/mobile light/dark and submits through the card route', () => {
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.askQuestion}`)
+    const threadView = waitForSettledSample(browser, `(() => {
+      const card = document.querySelector('[data-card-id="${shown.card.askQ}"][data-card-view="question"]');
+      const ask = card?.querySelector('[data-slot="ask-card"]');
+      const composer = document.querySelector('[data-slot="thread-composer-slot"]');
+      if (!card || !ask || !composer) return null;
+      return {
+        hasStepPills: ask.querySelector('[data-slot="ask-step-pills"]') !== null,
+        hasShowContext: ask.querySelector('[data-slot="ask-show-context"]') !== null,
+        hasWriteReply: ask.querySelector('[data-slot="ask-mode-reply"]') !== null,
+        composerHidden: composer.hasAttribute('hidden'),
+        barrier: document.querySelector('[data-slot="card-barrier-header"]')?.textContent?.trim() ?? null,
+      };
+    })()`) as { hasStepPills: boolean; hasShowContext: boolean; hasWriteReply: boolean; composerHidden: boolean; barrier: string | null }
+
+    expect(threadView.hasStepPills).toBe(true)
+    expect(threadView.hasShowContext).toBe(true)
+    expect(threadView.hasWriteReply).toBe(true)
+    expect(threadView.composerHidden).toBe(true)
+    expect(threadView.barrier).toBe('2 required items · task resumes when all 2 are done')
+
+    snap('question-view-thread-desktop-dark', '[data-slot="thread-dock"]', 'dark')
+    snap('question-view-thread-desktop-light', '[data-slot="thread-dock"]', 'light')
+
+    // Write a reply mode shows the composer cleanly, then switching back hides it again.
+    browser.click(`[data-card-id="${shown.card.askQ}"] [data-slot="ask-mode-reply"]`)
+    browser.waitForFunction(`!document.querySelector('[data-slot="thread-composer-slot"]')?.hasAttribute('hidden')`)
+    browser.click(`[data-card-id="${shown.card.askQ}"] [data-slot="ask-mode-options"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="thread-composer-slot"]')?.hasAttribute('hidden') === true`)
+
+    browser.setViewport(360, 640)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.askQuestion}`)
+    // On a phone, open the folded AskCard so the visual screenshot verifies the open mobile question view.
+    browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.askQ}"] [data-slot="ask-card"]') !== null`)
+    const foldedRow = browser.evaluate(`document.querySelector('[data-card-id="${shown.card.askQ}"] [data-slot="ask-folded-row"]') !== null`)
+    if (foldedRow) {
+      browser.click(`[data-card-id="${shown.card.askQ}"] [data-slot="ask-folded-row"]`)
+    }
+    const mobileThread = waitForSettledSample(browser, `(() => {
+      const card = document.querySelector('[data-card-id="${shown.card.askQ}"][data-card-view="question"]');
+      const ask = card?.querySelector('[data-slot="ask-card"]');
+      if (!ask || ask.getAttribute('data-folded') === 'true') return null;
+      return {
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        hasOptions: ask.querySelector('[data-slot="ask-options"]') !== null,
+      };
+    })()`) as { overflow: boolean; hasOptions: boolean }
+    expect(mobileThread.overflow).toBe(false)
+    expect(mobileThread.hasOptions).toBe(true)
+
+    snap('question-view-thread-mobile-dark', '[data-slot="thread-dock"]', 'dark')
+    snap('question-view-thread-mobile-light', '[data-slot="thread-dock"]', 'light')
+
+    // Activity drawer: loads the ask, shows context above AskCard with no Write a reply, and submits via card route leaving the 2nd blocking card open.
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/activity`)
+    const rowSel = `[data-activity-row="${live.run.askQuestion}"]`
+    browser.waitForFunction(`document.querySelector('${rowSel} [data-slot="activity-triage-trigger"]') !== null`)
+    browser.click(`${rowSel} [data-slot="activity-triage-trigger"]`)
+    const drawerState = waitForSettledSample(browser, `(() => {
+      const drawer = document.querySelector('[data-slot="activity-triage-drawer"]');
+      const ask = drawer?.querySelector('[data-card-id="${live.card.askQ}"][data-card-view="question"] [data-slot="ask-card"]');
+      if (!drawer || !ask) return null;
+      return {
+        hasContext: drawer.querySelector('[data-slot="ask-context"]') !== null,
+        hasStepPills: ask.querySelector('[data-slot="ask-step-pills"]') !== null,
+        hasWriteReply: ask.querySelector('[data-slot="ask-mode-reply"]') !== null,
+        hasSecondCard: drawer.querySelector('[data-card-id="${live.card.askManual}"]') !== null,
+      };
+    })()`) as { hasContext: boolean; hasStepPills: boolean; hasWriteReply: boolean; hasSecondCard: boolean }
+
+    expect(drawerState.hasContext).toBe(true)
+    expect(drawerState.hasStepPills).toBe(true)
+    expect(drawerState.hasWriteReply).toBe(false)
+    expect(drawerState.hasSecondCard).toBe(true)
+
+    snap('question-view-drawer-desktop-dark', '[data-slot="activity-triage-drawer"]', 'dark')
+    snap('question-view-drawer-desktop-light', '[data-slot="activity-triage-drawer"]', 'light')
+
+    browser.setViewport(360, 640)
+    snap('question-view-drawer-mobile-dark', '[data-slot="activity-triage-drawer"]', 'dark')
+    snap('question-view-drawer-mobile-light', '[data-slot="activity-triage-drawer"]', 'light')
+
+    browser.setViewport(1280, 800)
+    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.includes('Staging'))).click()`)
+    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.trim() === 'Next')).click()`)
+    browser.waitForFunction(`[...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].some(b => b.textContent?.trim() === 'Unit')`)
+    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.trim() === 'Unit')).click()`)
+    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.trim() === 'Answer')).click()`)
+    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"]') === null`)
+    // Second blocking card keeps the drawer open until it is also completed.
+    expect(browser.evaluate(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askManual}"]') !== null`)).toBe(true)
   })
 })

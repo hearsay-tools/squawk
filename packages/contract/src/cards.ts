@@ -14,6 +14,8 @@ export const CARD_CONTEXT_MAX = ASK_LIMITS.context;
 export const CARD_OUTCOME_SUMMARY_MAX = 1_000;
 export const CARD_KEY_MAX = 128;
 export const CARD_KIND_MAX = 64;
+export const CARD_VIEW_ID_MAX = 64;
+export const CARD_TAB_LABEL_MAX = 24;
 
 export const cardPhaseSchema = z.enum(['open', 'submitting', 'submitted', 'dismissed', 'cleared']);
 export type CardPhase = z.infer<typeof cardPhaseSchema>;
@@ -110,8 +112,20 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
 ]);
 export type CardField = z.infer<typeof cardFieldSchema>;
 
+export const cardViewSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(CARD_VIEW_ID_MAX),
+  props: z.record(z.string(), z.unknown()).optional(),
+}).strict();
+export type CardView = z.infer<typeof cardViewSchema>;
+
+/** Strict empty props schema for views that take no descriptor `view.props`. */
+export const emptyCardViewPropsSchema = z.object({}).strict();
+export type EmptyCardViewProps = z.infer<typeof emptyCardViewPropsSchema>;
+
 export const cardUiDescriptorSchema = z.object({
   fields: z.array(cardFieldSchema),
+  view: cardViewSchema.optional(),
+  tabLabel: z.string().min(1).max(CARD_TAB_LABEL_MAX).optional(),
   submitLabel: z.string().min(1).max(60).optional(),
   dismissLabel: z.string().min(1).max(60).optional(),
 }).strict();
