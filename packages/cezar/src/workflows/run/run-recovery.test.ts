@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { CardWaitEntry, HumanWaitEntry } from '@open-mercato/cezar-contract';
 import { makeTimerWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
+import { askOf, pinnedAskOf } from '@open-mercato/cezar-contract/pending-ask';
 import { asksQuestion, questionWaits } from '@open-mercato/cezar-contract/waiting-on';
 import { seedWaits } from '../../runs/run-store.testkit.ts';
 import { PROSE_HUMAN_GATE } from '../../runs/transcript-facts.ts';
@@ -126,6 +127,34 @@ describe('restart recovery converts a saved ask into a question card', () => {
     expectConverted(record.id, ask.seq);
     expect(asks(record.id)).toHaveLength(1);
     expect(fixture.store.getRun(record.id)?.lastWaits).toEqual(expect.arrayContaining([expect.objectContaining({ id: unbound.id, phase: WAIT_PHASE.cancelled })]));
+  }, 30_000);
+
+  // The cockpit pins a question card's ask by its `askRequestId` (`pinnedAskOf`, review B8 on
+  // hearsay-tools/squawk#5246): a converted card records the requestId of the ask it shows.
+  it('a saved squawk_ask wait the transcript never showed converts into a card that pins its new ask', async () => {
+    const record = await closedWaitingRun();
+    const unshown = { id: '00000000-0000-4000-8000-0000000000b1', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
+      registeredAt: '2026-12-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'saved', questions, context };
+    seedWaits(fixture.store, record.id, { waits: [unshown] });
+    await restart();
+    expect(asks(record.id)).toHaveLength(1);
+    const appended = askOf(asks(record.id)[0]!)!;
+    expect(questionCards(record.id)[0]?.payload).toMatchObject({ questions, askSeq: appended.seq, askRequestId: appended.requestId });
+    expect(pinnedAskOf(fixture.store.getRun(record.id), fixture.store.eventLog.readEvents(record.id)))
+      .toMatchObject({ seq: appended.seq, requestId: appended.requestId, questions, context });
+  }, 30_000);
+
+  it('a saved squawk_ask wait bound to an ask a newer one replaced converts into a card that pins its own ask', async () => {
+    const record = await closedWaitingRun();
+    const older = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'replaced-question', context, questions });
+    fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'newer-question', questions: [{ header: 'Docs', question: 'Update the docs?' }] });
+    const saved = { id: '00000000-0000-4000-8000-0000000000b2', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
+      registeredAt: '2026-12-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'saved', askSeq: older.seq, questions, context };
+    seedWaits(fixture.store, record.id, { waits: [saved] });
+    await restart();
+    expect(questionCards(record.id).find(card => card.payload.askSeq === older.seq)?.payload).toMatchObject({ askRequestId: 'replaced-question' });
+    expect(pinnedAskOf(fixture.store.getRun(record.id), fixture.store.eventLog.readEvents(record.id)))
+      .toMatchObject({ seq: older.seq, requestId: 'replaced-question' });
   }, 30_000);
 
   it('a wait for a human gate without a card stays without one', async () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
+import { askOf, askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { PendingAskFacts } from '../../runs/transcript-facts.ts';
 import { pruneClosedCards, supervisorCardSchema, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { HumanWaitEntry } from '@open-mercato/cezar-contract/waits';
@@ -97,20 +97,14 @@ function convertSavedAsk(store: RunStore, waitEngine: WaitEngine, runId: string,
   if (opensCard && !barrierCanTake(run, waitEngine, saved?.id, ask.waitIds.length > 0)) return false;
   // The old waits close first: in a full wait list their slot is the barrier's.
   if (ask.waitIds.length) waitEngine.cancel(runId, ask.waitIds, { onCommitFailure: 'skip', log: '[hsq] converted ask wait cancel failed' });
-  // A wait the transcript never showed gets its `ask.requested` now; the card id comes first.
-  const shownSeq = ask.askSeq;
-  const unshownId = shownSeq === undefined ? randomUUID() : undefined;
-  const askSeq = shownSeq ?? store.eventLog.appendEvent(runId, {
-    type: 'ask.requested', requestId: randomUUID(), cardId: unshownId, questions: ask.request.questions,
-    ...(ask.request.context !== undefined ? { context: ask.request.context } : {}),
-  }).seq;
+  const { askSeq, requestId, unshownId } = transcriptAsk(store, runId, ask);
   const id = unshownId ?? convertedQuestionCardId(runId, askSeq);
   if (opensCard) {
     const attached = attachBlockingCardToBarrier(store, waitEngine, runId, undefined, saved?.id ?? id);
     const waitId = attached.ok ? attached.waitId : undefined;
     const card: SupervisorCard = saved
       ? convertedNativeCard(saved, waitId)
-      : buildQuestionCard({ id, key: askCardKey(ask.request), runId, questions: ask.request.questions, context: ask.request.context, askSeq, askRequestId: ask.requestId, waitId, now: new Date().toISOString() });
+      : buildQuestionCard({ id, key: askCardKey(ask.request), runId, questions: ask.request.questions, context: ask.request.context, askSeq, askRequestId: requestId, waitId, now: new Date().toISOString() });
     const latest = store.getRun(runId) ?? run;
     const others = (latest.cards ?? []).filter((entry) => entry.id !== card.id);
     store.updateRun(runId, { cards: pruneClosedCards([...others, card], barrierReferencedCardIds(latest)).map((entry) => supervisorCardSchema.parse(entry)) });
@@ -118,6 +112,24 @@ function convertSavedAsk(store: RunStore, waitEngine: WaitEngine, runId: string,
   }
   if (foldSeq === askSeq) store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: 'converted' });
   return true;
+}
+
+/** The transcript ask a saved ask's card shows, by `askSeq` and `requestId`: the cockpit pins the
+ *  card's ask by its `askRequestId` (`pinnedAskOf`). A wait the transcript never showed gets its
+ *  `ask.requested` now, with the card id it names. A wait bound to an ask the fold does not hold
+ *  reads that ask's `requestId` from the transcript. */
+function transcriptAsk(store: RunStore, runId: string, ask: SavedAsk): { askSeq: number; requestId: string | undefined; unshownId: string | undefined } {
+  if (ask.askSeq !== undefined) {
+    const shown = ask.requestId === undefined ? store.eventLog.readEvents(runId).find((entry) => entry.seq === ask.askSeq) : undefined;
+    return { askSeq: ask.askSeq, requestId: ask.requestId ?? (shown && askOf(shown)?.requestId), unshownId: undefined };
+  }
+  const unshownId = randomUUID();
+  const requestId = randomUUID();
+  const appended = store.eventLog.appendEvent(runId, {
+    type: 'ask.requested', requestId, cardId: unshownId, questions: ask.request.questions,
+    ...(ask.request.context !== undefined ? { context: ask.request.context } : {}),
+  });
+  return { askSeq: appended.seq, requestId, unshownId };
 }
 
 /** A native ask's card outlives its tool call after a restart: it becomes an ordinary question card. */
