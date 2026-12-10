@@ -549,8 +549,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           return c.json(await continueTaskActorRun(project, c.get('caller')!, id, body, home, { models: modelCatalog, providers: providerStatus }));
         } catch (error) { return taskFailure(c, error); }
       }
-      const { store, manager } = project;
-      const run = store.getRun(id);
+      const { manager } = project;
+      const run = project.store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
       // Continue text with one open question card submits that card (spec R4).
       const submitted = questionCardMessageAnswer(manager, run, { text: body.text ?? '', images: body.images ?? [], askSeq: body.askSeq });
