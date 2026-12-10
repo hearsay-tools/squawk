@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { vi, expect, onTestFinished, describe, beforeEach, afterEach, it as registerTest } from 'vitest';
 import { WAIT_PHASE, WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { CiWaitResult, ProcessWaitResult, Wait, HumanWaitEntry, RequestWaitEntry, TaskWaitEntry, ConversationMessage, RunRecord } from '@open-mercato/cezar-contract';
+import type { CardWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { RunnerFactory } from '../core/agent-runner.ts';
 import { useRunners, runnersUnderTest } from '../core/runners-under-test.testkit.ts';
 import { FixtureAdapter } from '../runners/fixture/fixture-adapter.testkit.ts';
@@ -164,6 +166,22 @@ export const askPrompt = () => toolCall('squawk_ask', { context: ASK_CONTEXT, qu
 export const humanOpen = (id: string) => store.getRun(id)?.waits?.filter((wait): wait is HumanWaitEntry => wait.kind === 'human') ?? [];
 /** The run waits on an open human wait it has shown: as a card, or as the gate a wait without one raises. */
 export const gated = (id: string) => store.getRun(id)?.status === 'waiting' && humanOpen(id)[0]?.askSeq !== undefined;
+
+// hearsay-tools/squawk#5226: squawk_ask opens one blocking `question` card on the run's card
+// barrier (`kind: 'card'`) and no human wait. Its `askSeq` is the seq of its `ask.requested`.
+export const questionCards = (id: string): SupervisorCard[] => (store.getRun(id)?.cards ?? []).filter(card => card.kind === 'question');
+export const openQuestionCards = (id: string): SupervisorCard[] =>
+  // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+  questionCards(id).filter(card => card.blocking && card.phase === 'open');
+export const cardBarrier = (id: string): CardWaitEntry | undefined =>
+  store.getRun(id)?.waits?.find((wait): wait is CardWaitEntry => wait.kind === WAIT_KIND.card && wait.phase === WAIT_PHASE.open);
+export const askSeqOf = (card: SupervisorCard): number => card.payload.askSeq as number;
+/** The run parked on its open question cards: waiting on the card barrier that holds every one. */
+export const parkedOnQuestion = (id: string): boolean => store.getRun(id)?.status === 'waiting' && openQuestionCards(id).length > 0 &&
+  openQuestionCards(id).every(card => cardBarrier(id)?.cardIds.includes(card.id) === true);
+/** Answer one question card by its askSeq, as the cockpit, `task_send --ask N` and a worker answer do. */
+export const answerQuestion = (id: string, card: SupervisorCard, text = answerOf(id)) =>
+  manager.answerPendingQuestion(id, { askSeq: askSeqOf(card), text, source: 'user' });
 /** `Header: label` per question of the newest card: the line every native answer seam parses. An
  *  open question takes typed words, as the card sends them. */
 export const answerOf = (id: string) => (asks(id).at(-1) as unknown as { questions: Array<{ header: string; options?: Array<{ label: string }> }> })

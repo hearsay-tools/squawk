@@ -1,10 +1,9 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { runnerDefinition } from '../core/runner-registry.ts';
-import { waitPartDescribers, inputsFor, retryClock, nativeWire, askPrompt, pendingQuestion, asks, answered, expectAdmissionRetryCleared, settled, prompted, fireTimer, flushMicrotasks, humanOpen, answerOf, retryAtOnce, observeAdmissionRetries, timerWaits, sessionOf, agentWaits, turnEnds, parkedOn, waitOfKind, blockedDone, liveRefusal, expectPoolCapacity, github, pr } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, inputsFor, retryClock, nativeWire, askPrompt, ASK_CONTEXT, asks, answered, expectAdmissionRetryCleared, settled, prompted, fireTimer, flushMicrotasks, retryAtOnce, parkedOnQuestion, openQuestionCards, askSeqOf, answerQuestion, observeAdmissionRetries, timerWaits, sessionOf, agentWaits, turnEnds, parkedOn, waitOfKind, blockedDone, liveRefusal, expectPoolCapacity, github, pr } from './waits-parity-fixture.testkit.ts';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE, MAX_AUTO_CONTINUES, WAKE_SESSION_CLOSED_ERROR, WAITS_DISCARDED_NOTE, COMPLETION_NUDGE_NOTE } from './run.ts';
 import { join } from 'node:path';
 import { expect, onTestFinished, it as registerTest } from 'vitest';
-import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { Wait, RunRecord } from '@open-mercato/cezar-contract';
@@ -13,7 +12,7 @@ import { HARNESS_ADAPTERS, exemptionFor } from '../core/harness-parity-core.test
 import { store, manager, until, toolGenerationOf, semaphore, terminal, root, parent, worker, waitOf } from './worker-wait-core.testkit.ts';
 import { timed } from './waits.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { hasPendingAsk, muteLockedDatabaseLogs, blockRunWrites } from '../runs/run-store.testkit.ts';
+import { muteLockedDatabaseLogs, blockRunWrites } from '../runs/run-store.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
 import { withDelayedAck, withHeldAck, withRejectedInput, withTurnOpenAfterAck } from '../core/owned-input-delivery.testkit.ts';
 import { persistentWakeFailure, toolCall, gatedProviderFailure } from './waits-parity.testkit.ts';
@@ -40,26 +39,43 @@ function expectHeldAtTheBound(id: string, waitId: string, { error = /^continue f
   expect(retryClock.pending).toBe(0);
 }
 
-/** A squawk_ask question parked, then a timer whose note carries a native mock's ACK marker. */
+/** The question card of `askSeq` is still open (hearsay-tools/squawk#5226: a squawk_ask is a card). */
+const questionOpen = (id: string, askSeq: number) => openQuestionCards(id).some(card => askSeqOf(card) === askSeq);
+
+/** A squawk_ask question parked on its card, then a timer whose note carries a native mock's ACK marker. */
 async function timerBesideQuestion(runner: string, note: string) {
   nativeWire(runner);
   const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner });
   await until(() => store.getRun(run.id)?.status === 'waiting');
   expect(manager.sendMessage(run.id, [{ type: 'text', text: askPrompt() }])).toBe(true);
-  await until(() => pendingQuestion(run.id) && asks(run.id).length === 1);
+  await until(() => parkedOnQuestion(run.id) && asks(run.id).length === 1);
   const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
   const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note }, 'squawk_wait', new AbortController().signal);
   if (!('wait' in registered)) throw Error('registration refused');
   return { run, timer: registered.wait, askSeq: asks(run.id)[0]!.seq };
 }
 
-/** The question is still the one the human answers: its card stays, and the answer keeps its askSeq. */
-async function answerQuestion(id: string, askSeq: number) {
-  await until(() => pendingQuestion(id));
-  expect(deriveAttention(store.getRun(id)!).label).toBe('needs you');
-  expect(asks(id)[0]!.seq).toBe(askSeq);
-  expect(manager.sendMessage(id, [{ type: 'text', text: 'Parser' }])).toBe(true);
-  await until(() => answered(id, asks(id).at(-1)!.seq));
+/** A second question, asked in an answer's wake turn. */
+const NEXT_QUESTIONS = [{ header: 'Runner', question: 'Which runner next?', options: [{ label: 'Codex' }, { label: 'Pi' }] }];
+
+/** hearsay-tools/squawk#5226: the open question card is a blocking card, which holds a background
+ *  wait's result until it closes. The timer fired beside it is resolved, never offered to the
+ *  session, and the run stays parked on the card. */
+async function heldBehindQuestion(runner: string, id: string, timer: Wait) {
+  fireTimer(timer.id);
+  await until(() => store.getRun(id)?.waits?.find(wait => wait.id === timer.id)?.phase === WAIT_PHASE.resolved);
+  await flushMicrotasks();
+  expect(prompted(runner, `Timer ${timer.id} fired`)).toEqual([]);
+  expect(inputsFor(id, timer.id).map(input => input.deliveredAt)).toEqual([undefined]);
+  expect(parkedOnQuestion(id)).toBe(true);
+}
+
+/** The answer by its askSeq submits the one open question card, which releases the held result. */
+function answerReleases(id: string, askSeq: number, text = 'Parser') {
+  const [card, ...more] = openQuestionCards(id);
+  expect(more).toEqual([]);
+  expect(askSeqOf(card!)).toBe(askSeq);
+  expect(answerQuestion(id, card!, text)).toMatchObject({ ok: true, askSeq });
 }
 
 /** Every status the store publishes for run `id` from now on. */
@@ -96,30 +112,34 @@ async function continueDelivers(runner: string, id: string, timer: Wait, later: 
 
 export function deliveryCells(runners: string[], it: typeof registerTest = registerTest): void {
   for (const runner of runners) {
-    it(`${runner} U12 a wait result beside a pending portable question is checkpointed only on its delayed provider acknowledgement, and the question stays answerable`, async () => {
+    // hearsay-tools/squawk#5226: an open question card is a blocking card, which holds a background
+    // wait's result until it closes (supervisor cards, `blocking`). The answer releases the result
+    // with the barrier's wake, and the acknowledgement rules below hold for that delivery.
+    it(`${runner} U12 a wait result held behind an open question card is released by its answer and checkpointed only on its delayed provider acknowledgement`, async () => {
       if (exemptionFor('U12', runner)) {
         expect(exemptionFor('U12', runner)?.kind).toBe('capability-absent');
         return;
       }
       const exercise = async (release: () => void) => {
         const { run, timer, askSeq } = await timerBesideQuestion(runner, 'mock:agent-echo delay-owned-ack');
-        fireTimer(timer.id);
+        await heldBehindQuestion(runner, run.id, timer);
+        answerReleases(run.id, askSeq);
         await until(() => prompted(runner, `Timer ${timer.id} fired`).length > 0);
         await flushMicrotasks();
         // On the wire, acknowledgement withheld: the result is not delivered yet.
         expect(store.getRun(run.id)?.waits?.find(wait => wait.id === timer.id)?.phase).toBe('resolved');
         expect(inputsFor(run.id, timer.id).map(input => input.deliveredAt)).toEqual([undefined]);
-        expect(hasPendingAsk(store, run.id)).toBe(true);
+        expect(answered(run.id, askSeq)).toBe(true);
         release();
         await until(() => settled(run.id, timer.id)?.phase === 'delivered');
-        // An acknowledgement after the wake turn ended still leaves the run in the question's park.
-        await answerQuestion(run.id, askSeq);
+        expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(1);
       };
       await withDelayedAck(runner, exercise);
     });
 
     // hearsay-tools/squawk#1239: the acknowledgement of a wake whose turn already ended
-    // checkpoints the delivery in the question's park, with no `running` write between.
+    // checkpoints the delivery in the question's park, with no `running` write between. The
+    // answer's wake turn asks the next question, so the run parks on its card.
     it(`${runner} U12 a wake acknowledged after its turn ended keeps the run waiting, with no running write`, async () => {
       if (exemptionFor('U12', runner)) {
         expect(exemptionFor('U12', runner)?.kind).toBe('capability-absent');
@@ -127,28 +147,28 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       }
       await withHeldAck(runner, async release => {
         const { run, timer, askSeq } = await timerBesideQuestion(runner, 'mock:agent-echo delay-owned-ack');
+        await heldBehindQuestion(runner, run.id, timer);
         const ends = turnEnds(run.id);
-        fireTimer(timer.id);
+        answerReleases(run.id, askSeq, toolCall('squawk_ask', { context: ASK_CONTEXT, questions: NEXT_QUESTIONS }));
+        const parkedOnNext = () => asks(run.id).length === 2 && parkedOnQuestion(run.id) && askSeqOf(openQuestionCards(run.id)[0]!) === asks(run.id)[1]!.seq;
         if (runnerDefinition(runner).mock.promptResponseEndsTurn) {
           // The wake's first agent work acknowledges it, before the response that ends its turn:
           // no acknowledgement follows that turn end.
           await until(() => settled(run.id, timer.id)?.phase === 'delivered');
           expect(turnEnds(run.id)).toBe(ends);
           release();
-          await until(() => turnEnds(run.id) > ends && pendingQuestion(run.id));
-          await answerQuestion(run.id, askSeq);
+          await until(() => turnEnds(run.id) > ends && parkedOnNext());
           return;
         }
-        await until(() => prompted(runner, `Timer ${timer.id} fired`).length > 0 && turnEnds(run.id) > ends);
+        await until(() => prompted(runner, `Timer ${timer.id} fired`).length > 0 && turnEnds(run.id) > ends && parkedOnNext());
         expect(settled(run.id, timer.id)).toBeUndefined();
         expect(store.getRun(run.id)?.status).toBe('waiting');
         const statuses = publishedStatuses(run.id);
         release();
-        await until(() => settled(run.id, timer.id)?.phase === 'delivered' && pendingQuestion(run.id));
+        await until(() => settled(run.id, timer.id)?.phase === 'delivered' && parkedOnNext());
         await flushMicrotasks();
         expect(statuses).not.toContain('running');
         expect(statuses.at(-1)).toBe('waiting');
-        await answerQuestion(run.id, askSeq);
       });
     });
 
@@ -160,9 +180,10 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       // The turn is held open after the acknowledgement: the turn is still running when it lands.
       await withTurnOpenAfterAck(runner, async (release, held) => {
         const { run, timer, askSeq } = await timerBesideQuestion(runner, 'mock:agent-echo hold-wake-response');
+        await heldBehindQuestion(runner, run.id, timer);
         const ends = turnEnds(run.id);
         const statuses = publishedStatuses(run.id);
-        fireTimer(timer.id);
+        answerReleases(run.id, askSeq);
         await until(held);
         await until(() => settled(run.id, timer.id)?.phase === 'delivered');
         expect(turnEnds(run.id)).toBe(ends);
@@ -170,11 +191,14 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         release();
         await until(() => turnEnds(run.id) > ends);
         expect(statuses).toContain('running');
-        await answerQuestion(run.id, askSeq);
+        expect(answered(run.id, askSeq)).toBe(true);
       }, 'hold-wake-response');
     });
 
-    it(`${runner} U12 a human answer resets the budget while a timer acknowledgement keeps its reserved charge`, async () => {
+    // The question is a card, which a human message beside it does not answer; the human message is
+    // still the human action that restarts the budget, and the timer held behind the card is charged
+    // once when the answer releases it.
+    it(`${runner} U12 a human message beside an open question card resets the budget, and the timer it holds is charged once on release`, async () => {
       if (exemptionFor('U12', runner)) {
         expect(exemptionFor('U12', runner)?.kind).toBe('capability-absent');
         return;
@@ -182,22 +206,23 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       await withDelayedAck(runner, async release => {
         const { run, timer, askSeq } = await timerBesideQuestion(runner, 'mock:agent-echo delay-owned-ack');
         store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES - 1 });
-        fireTimer(timer.id);
-        await until(() => prompted(runner, `Timer ${timer.id} fired`).length > 0);
-        expect(settled(run.id, timer.id)).toBeUndefined();
-        const human = humanOpen(run.id)[0]!;
+        await heldBehindQuestion(runner, run.id, timer);
         store.updateRun(run.id, { waitDeliveryFailures: 2 });
         const commits = recordCommits(join(root, '.ai/cezar'));
-        expect(manager.sendMessage(run.id, [{ type: 'text', text: answerOf(run.id) }])).toBe(true);
+        expect(manager.sendMessage(run.id, [{ type: 'text', text: 'carry on u12' }])).toBe(true);
         commits.stop();
         expect(store.getRun(run.id)?.automaticWakes).toBe(0);
         expect(store.getRun(run.id)?.waitDeliveryFailures).toBeUndefined();
-        commits.expectEveryCommit(run.id, row => !row.lastWaits?.some(wait => wait.id === human.id && wait.phase === 'delivered') ||
-          (row.automaticWakes === 0 && row.waitDeliveryFailures === undefined), 'an answer beside an in-flight timer and its reset wake budget');
+        commits.expectEveryCommit(run.id, row => (row.automaticWakes === 0) === (row.waitDeliveryFailures === undefined),
+          'a human message beside a held timer and its reset wake budget');
+        // The message reaches the agent; the card stays open and still holds the timer.
+        await until(() => prompted(runner, 'carry on u12').length > 0 && parkedOnQuestion(run.id));
+        expect(questionOpen(run.id, askSeq)).toBe(true);
+        expect(prompted(runner, `Timer ${timer.id} fired`)).toEqual([]);
+        answerReleases(run.id, askSeq);
+        await until(() => prompted(runner, `Timer ${timer.id} fired`).length > 0);
         release();
         await until(() => settled(run.id, timer.id)?.phase === 'delivered' && answered(run.id, askSeq));
-        // The timer spends one reserved unit on the restarted budget. The answer's own no-wait
-        // turn may already have spent the next unit on its nudge by the time this ACK is observed.
         expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && String(event.message).startsWith('automatic timer wake-up (')).map(event => event.message))
           .toEqual(['automatic timer wake-up (1/40)']);
         expect(manager.finish(run.id)).toBe(true);
@@ -205,7 +230,7 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       });
     });
 
-    it(`${runner} U13 a wait result beside a pending portable question whose acknowledgement is rejected stays resolved, is retried, and the question stays answerable`, async () => {
+    it(`${runner} U13 a wait result released by a question card's answer whose acknowledgement is rejected stays resolved, is retried, and is delivered once`, async () => {
       if (exemptionFor('U13', runner)) {
         expect(exemptionFor('U13', runner)?.kind).toBe('capability-absent');
         return;
@@ -213,7 +238,8 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       await withRejectedInput(runner, async () => {
         retryAtOnce();
         const { run, timer, askSeq } = await timerBesideQuestion(runner, 'reject-owned-turn');
-        fireTimer(timer.id);
+        await heldBehindQuestion(runner, run.id, timer);
+        answerReleases(run.id, askSeq);
         await until(() => settled(run.id, timer.id)?.phase === 'delivered');
         // The acknowledged delivery ends the run of failed attempts.
         expect(store.getRun(run.id)?.waitDeliveryFailures).toBeUndefined();
@@ -222,11 +248,11 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         expect(prompted(runner, `Timer ${timer.id} fired`).length).toBeGreaterThanOrEqual(2);
         expect(inputsFor(run.id, timer.id)).toHaveLength(1);
         expect(store.getRun(run.id)?.status).not.toBe('failed');
-        await answerQuestion(run.id, askSeq);
+        expect(answered(run.id, askSeq)).toBe(true);
       });
     });
 
-    it(`${runner} U13 a persistently rejected wait result beside a pending portable question stops after the delivery bound, the run fails keeping the result and the question, and Continue delivers it once`, async () => {
+    it(`${runner} U13 a persistently rejected wait result released by a question card's answer stops after the delivery bound, the run fails keeping the result, and Continue delivers it once`, async () => {
       if (exemptionFor('U13', runner)) {
         expect(exemptionFor('U13', runner)?.kind).toBe('capability-absent');
         return;
@@ -234,23 +260,23 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       await withRejectedInput(runner, async lift => {
         retryAtOnce();
         const { run, timer, askSeq } = await timerBesideQuestion(runner, 'reject-owned-turn');
-        fireTimer(timer.id);
+        await heldBehindQuestion(runner, run.id, timer);
+        answerReleases(run.id, askSeq);
         // The failure is recorded before the failing session is dropped.
         await until(() => store.getRun(run.id)?.status === 'failed' && !manager.isActive(run.id));
         // One rejected submission per attempt, each in its own session, then nothing.
         expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
         expectHeldAtTheBound(run.id, timer.id);
-        expect(hasPendingAsk(store, run.id)).toBe(true);
-        expect(asks(run.id).map(ask => ask.seq)).toEqual([askSeq]);
+        expect(answered(run.id, askSeq)).toBe(true);
+        expect(openQuestionCards(run.id)).toEqual([]);
         lift();
-        // The answer opens the turn that also delivers the result.
-        expect(manager.continueRun(run.id, { text: 'Parser' })).toEqual({ ok: true });
-        await until(() => settled(run.id, timer.id)?.phase === 'delivered' && answered(run.id, askSeq));
+        // The Continue opens the turn that delivers the result once.
+        expect(manager.continueRun(run.id, { text: 'go on' })).toEqual({ ok: true });
+        await until(() => settled(run.id, timer.id)?.phase === 'delivered');
         expect(inputsFor(run.id, timer.id)).toHaveLength(1);
         expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS + 1);
       }, { persistent: true });
     });
-
     // A held result wakes nothing: the wake is queued synchronously inside the resolution, so its
     it(`${runner} U9c with a delivery-failure count on the record and the store refusing writes, Finish still stops the run`, async () => {
       nativeWire(runner);
