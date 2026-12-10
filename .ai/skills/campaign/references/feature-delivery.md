@@ -60,6 +60,10 @@ even without a predicted hot file. Report a complete committed head and readines
 evidence; request release and
 open only after an explicit reply for that head. A changed head or base
 invalidates release: request a fresh check under campaign/references/hot-file-release.md.
+Send every release and decision request to the coordinator with
+hsq message request ... --timeout-seconds 7200: the default deadline is 600
+seconds, and the coordinator may be waiting on the owner. The deadline is the
+flag; text in the message does not set it.
 
 Use <implement-issue id, or: read and follow <SKILL.md path>; the skills it
 names are in the sibling folders, and a skill read from there counts as

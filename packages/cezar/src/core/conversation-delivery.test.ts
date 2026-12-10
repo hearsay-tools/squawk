@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import type { AgentInput, ConversationMessage } from '@open-mercato/cezar-contract';
 import { projectConversationEvents } from '../features/conversations/conversations.ts';
 import { WORKER_FALLBACK_HEADER } from '../workflows/run.ts';
+import { conversationHeader, inputRequestDeadline } from '../runs/conversation-ledger.ts';
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
 
@@ -80,7 +81,7 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       for (const input of inputs) {
         const echoed = store.eventLog.readEvents(runId).filter(event => event.type === 'text' && String(event.text).includes(input.text));
         expect(echoed).toHaveLength(1);
-        expect(String(echoed[0]!.text)).toContain(JSON.stringify({ id: input.id, ...input.conversation }));
+        expect(String(echoed[0]!.text)).toContain(conversationHeader(input, inputRequestDeadline(input, store.conversations)));
       }
       const checkpoints = store.getRun(runId)!.agentInputs;
       // The parent's two messages go in one submission; its reply is the answer, delivered on its own.
