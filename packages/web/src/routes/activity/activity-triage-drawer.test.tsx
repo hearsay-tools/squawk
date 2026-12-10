@@ -459,7 +459,9 @@ describe('ActivityTriageDrawer inline resolution', () => {
     })
     renderView([run({
       runId: CARD_RUN_ID, title: 'Pick an approach', status: RUN_STATUS.waiting, rung: 'needs-you',
-      ...(recordKind === 'answer' ? { wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } } } : {}),
+      wait: recordKind === 'answer'
+        ? { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } }
+        : { kind: ACTIVITY_WAIT_KIND.card, since: iso(-20_000), detail: { count: 1 } },
       openCards: [{ id: qId, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Storage' }],
     })])
     const triggers = screen.getAllByRole('button', { name: 'Answer' })
