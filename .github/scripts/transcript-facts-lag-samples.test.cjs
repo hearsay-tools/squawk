@@ -42,7 +42,7 @@ test('a persistent regression fails: two of three samples over budget', async ()
   for (const samples of [[over(21), pass(9), over(20)], [over(25), over(30), over(22)]]) {
     const run = await gate(samples);
     assert.equal(run.exitCode, 2);
-    assert.match(run.err, /^median max interval blocking \d+\.\d{3}ms must be <20ms \(\d of 3 samples over\)$/m);
+    assert.match(run.err, /^::error title=Strict cold-history timing::median max interval blocking \d+\.\d{3}ms must be <20ms \(\d of 3 samples over\)$/m);
     assert.doesNotMatch(run.err, /::warning/);
   }
 });
@@ -58,7 +58,7 @@ test('a broken invariant or crash fails at once without more samples', async () 
     assert.equal(run.exitCode, 1);
     assert.equal(run.started, 2);
     assert.equal(run.aggregate.medianMaxBlockingMs, null);
-    assert.match(run.err, /^lag sample 2 failed an invariant or crashed/m);
+    assert.match(run.err, /^::error title=Strict cold-history timing::lag sample 2 failed an invariant or crashed/m);
   }
 });
 

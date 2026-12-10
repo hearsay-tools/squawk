@@ -3,7 +3,7 @@
  * sample opens a cold store with a cold JIT. A broken invariant or a crash in any sample fails at
  * once: correctness gets no second sample. The blocking budget fails on the median sample, so a
  * persistent regression fails while one tick that happens to hold two adjacent slices does not.
- * A single sample over budget stays visible as a GitHub warning annotation.
+ * A single sample over budget stays visible as a GitHub warning annotation, a failure as an error one.
  * Prints one JSON object that keeps every sample's full result. Exits 0, BUDGET_EXIT_CODE or 1.
  */
 import { spawnSync } from 'node:child_process';
@@ -52,8 +52,8 @@ export function main({ probe = DEFAULT_PROBE, sample = () => runSample(probe), o
   const verdict = evaluate(samples);
   out(JSON.stringify({ kind: 'transcript-facts-lag-samples', budgetMs: BUDGET_MS, samplesPlanned: SAMPLES, ...verdict,
     samples: samples.map(({ stderr, ...taken }) => taken) }));
-  if (verdict.exitCode === 0 && verdict.message) err(`::warning title=Strict cold-history timing::${verdict.message}`);
-  else if (verdict.message) err(verdict.message);
+  // Annotations: the workflow replays `::` lines to the step log, so the verdict shows on the run page.
+  if (verdict.message) err(`::${verdict.exitCode === 0 ? 'warning' : 'error'} title=Strict cold-history timing::${verdict.message}`);
   return verdict.exitCode;
 }
 
