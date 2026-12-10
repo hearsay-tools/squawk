@@ -1,5 +1,6 @@
-import { cardFieldSchema, emptyCardViewPropsSchema, type CardField, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import { cardFieldSchema, emptyCardViewPropsSchema, openCardCountOf, type CardField, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
+import { Button } from '@/components/ui/button'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 import { AskCard, AskContext, type AskOptionsAnswers, type AskOptionsDelivery } from '@/routes/task-thread/ask-card'
 import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
@@ -92,10 +93,22 @@ export function answersToQuestionCardValues(
   return values
 }
 
+function isJoinedToThreadComposer(
+  run: ApiRun,
+  ask: ThreadAsk,
+  card: SupervisorCard | undefined,
+): boolean {
+  if (card && !card.blocking) return false
+  const openCount = openCardCountOf(run)
+  if (openCount === 0) return card === undefined
+  return openCount === 1 && card !== undefined && coversQuestionCardAsk(card, ask)
+}
+
 function renderAskSurface({
   run,
   projectId,
   ask,
+  card,
   host,
   surface,
   compact,
@@ -104,10 +117,13 @@ function renderAskSurface({
   optionsDelivery,
   sendLabel,
   onAnswered,
+  dismiss,
+  busy,
 }: {
   run: ApiRun
   projectId: string | undefined
   ask: ThreadAsk
+  card?: SupervisorCard | undefined
   host: CardViewHost | undefined
   surface: 'thread' | 'drawer'
   compact: boolean
@@ -116,7 +132,25 @@ function renderAskSurface({
   optionsDelivery?: AskOptionsDelivery | undefined
   sendLabel?: string | undefined
   onAnswered?: (() => void) | undefined
+  dismiss?: (() => void) | undefined
+  busy?: boolean | undefined
 }) {
+  const dismissRow = card && !card.blocking && dismiss ? (
+    <div className="flex justify-end px-1 pt-1.5">
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        data-action="card-dismiss"
+        disabled={busy}
+        aria-label={`Dismiss: ${card.title}`}
+        onClick={dismiss}
+      >
+        Dismiss
+      </Button>
+    </div>
+  ) : null
+
   if (surface === 'drawer') {
     return (
       <div data-slot={drawerSlot} className="flex flex-col gap-3">
@@ -138,11 +172,12 @@ function renderAskSurface({
           onAnswered={onAnswered}
           compact={compact}
         />
+        {dismissRow}
       </div>
     )
   }
 
-  return (
+  const askCard = (
     <AskCard
       key={ask.id}
       ask={{ ...ask, placement: 'pinned' }}
@@ -163,14 +198,28 @@ function renderAskSurface({
       compact={compact}
     />
   )
+
+  if (isJoinedToThreadComposer(run, ask, card) && dismissRow === null) return askCard
+
+  return (
+    <div
+      data-slot="question-card-detached"
+      className="min-w-0 [&>[data-slot=ask-card]]:rounded-b-xl [&>[data-slot=ask-card]]:border-b"
+    >
+      {askCard}
+      {dismissRow}
+    </div>
+  )
 }
 
 function QuestionCardView({
   run,
   projectId,
+  card,
   fields,
   submit,
   submitLabel,
+  dismiss,
   busy,
   error,
   surface,
@@ -200,6 +249,7 @@ function QuestionCardView({
     run,
     projectId,
     ask,
+    card,
     host,
     surface,
     compact,
@@ -207,6 +257,8 @@ function QuestionCardView({
     delivery: effectiveDelivery,
     optionsDelivery,
     sendLabel: submitLabel,
+    dismiss,
+    busy,
   })
 }
 

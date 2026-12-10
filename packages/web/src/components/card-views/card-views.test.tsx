@@ -298,10 +298,13 @@ describe('SupervisorCardStack card views and question view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
     const btn = screen.getByRole('button', { name: 'Answer & continue' }) as HTMLButtonElement
     expect(btn.disabled).toBe(false)
+    expect(screen.getByRole('button', { name: 'Dismiss: Target · Suites' })).toBeTruthy()
     fireEvent.click(btn)
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(await screen.findByRole('status')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Target · Suites' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`/cards/${qId}/dismiss`))).toBe(true))
   })
 
   it('falls back to the submittable generic field grid for unknown view, invalid props, missing ask, and throwing view', async () => {
@@ -442,32 +445,16 @@ describe('SupervisorCardStack card views and question view', () => {
     const fold: PendingAskFold = { phone: false, folded: false, open: vi.fn(), setFolded: vi.fn() }
     fetchMock.mockResolvedValue(jsonResponse({}))
 
-    const { container } = renderWithApp(
-      <ThreadDecisionZone
-        run={run}
-        thread={emptyThread}
-        pinnedAsk={singleAsk}
-        besideQuestion={false}
-        pendingQuestions={1}
-        scroll={{ pillVisible: false } as never}
-        onJump={vi.fn()}
-        onShowOrigin={vi.fn()}
-        sessionOpen
-        attention={{ bucket: 'waiting', tone: 'pending', shape: 'solid', pulse: false } as never}
-        queued={false}
-        continuable={false}
-        continueAction={{ startsNewConversation: false, providerPending: false, continueWith: vi.fn(), pills: null } as never}
-        stopAction={{ stop: vi.fn(), stopping: false } as never}
-        finishAction={{ mutateAsync: vi.fn(), isPending: false } as never}
-        needsAnswer
-        sendMessage={{ mutateAsync: vi.fn() } as never}
-        reply={reply}
-        providerBlocked={false}
-        providerReason={undefined}
-        removedRunnerNotice={undefined}
-        fold={fold}
-      />,
-    )
+    const zoneProps = {
+      thread: emptyThread, pinnedAsk: singleAsk, besideQuestion: false, pendingQuestions: 1,
+      scroll: { pillVisible: false } as never, onJump: vi.fn(), onShowOrigin: vi.fn(), sessionOpen: true,
+      attention: { bucket: 'waiting', tone: 'pending', shape: 'solid', pulse: false } as never, queued: false,
+      continuable: false, continueAction: { startsNewConversation: false, providerPending: false, continueWith: vi.fn(), pills: null } as never,
+      stopAction: { stop: vi.fn(), stopping: false } as never, finishAction: { mutateAsync: vi.fn(), isPending: false } as never,
+      needsAnswer: true, sendMessage: { mutateAsync: vi.fn() } as never, reply, providerBlocked: false,
+      providerReason: undefined, removedRunnerNotice: undefined, fold,
+    }
+    const { container } = renderWithApp(<ThreadDecisionZone {...zoneProps} run={run} />)
 
     const composerSlot = container.querySelector('[data-slot="thread-composer-slot"]') as HTMLElement
     // Hidden while question is in Options mode.
@@ -483,6 +470,11 @@ describe('SupervisorCardStack card views and question view', () => {
     fireEvent.keyDown(textarea, { key: 'Enter' })
 
     await waitFor(() => expect(reply.send).toHaveBeenCalledWith('Let us wait until tomorrow morning.', []))
+
+    // With another open card following the question card, neither card nor composer drops its border.
+    const barrierRun = makeRun({ id: 'run-reply-barrier', cards: [qCard, makeCard('00000000-0000-4000-8000-000000000402', { blocking: true })], cardUis: { [qId]: singleQuestionUi } })
+    const barrier = renderWithApp(<ThreadDecisionZone {...zoneProps} run={barrierRun} />)
+    expect(barrier.container.querySelector('[data-slot="question-card-detached"]')).toBeTruthy()
   })
 
   it('resets CardViewErrorBoundary when resetKey changes', () => {

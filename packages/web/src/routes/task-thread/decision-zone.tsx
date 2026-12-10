@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { hasOpenCard, openCardCountOf } from '@open-mercato/cezar-api-client/contract/cards'
+import { hasOpenCard, isOpenCardPhase, openCardCountOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { hasCardCoveringHostAsk, type CardViewHost } from '@/components/card-views'
 import { Composer } from '@/components/composer/composer'
@@ -174,7 +174,10 @@ function shouldJoinReplyToCard(
 ): boolean {
   if (!unifiedReplyActive) return false
   const openCount = openCardCountOf(run)
-  return openCount === 0 || (openCount === 1 && hasCardCoveringHostAsk(run.cards, pinnedAsk))
+  if (openCount === 0) return true
+  if (openCount !== 1 || !pinnedAsk) return false
+  const soleCard = (run.cards ?? []).find((card) => isOpenCardPhase(card.phase))
+  return soleCard !== undefined && soleCard.blocking && hasCardCoveringHostAsk([soleCard], pinnedAsk)
 }
 
 function resolveDecisionZoneView({
