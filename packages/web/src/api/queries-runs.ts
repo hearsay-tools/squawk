@@ -549,6 +549,7 @@ function useCardMutation<TResult, TVariables>(
   projectId: string | undefined,
   hostId: string | undefined,
   mutationFn: (variables: TVariables) => Promise<TResult>,
+  invalidateOnErrorStatuses: readonly number[] = [409],
 ) {
   const queryClient = useQueryClient()
   const writer = useRunCacheWriter()
@@ -561,7 +562,7 @@ function useCardMutation<TResult, TVariables>(
       if (address) invalidateAfterCardMutation(queryClient, writer, address)
     },
     onError: (error, _variables, address) => {
-      if (error instanceof ApiError && error.status === 409 && address) {
+      if (error instanceof ApiError && invalidateOnErrorStatuses.includes(error.status) && address) {
         invalidateAfterCardMutation(queryClient, writer, address)
       }
     },
@@ -581,20 +582,11 @@ export function useDismissRunCard(runId: string, projectId?: string, hostId?: st
 
 /** Withdraw an active Standing PR Watch chain and refresh run detail, summaries, index, and Activity. */
 export function useWithdrawPrWatch(runId: string, projectId?: string, hostId?: string) {
-  const queryClient = useQueryClient()
-  const writer = useRunCacheWriter()
-  return useMutation({
-    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), runId) }),
-    retry: false,
-    mutationFn: (watchId: string) => withdrawPrWatch(runId, watchId, { projectId, hostId }),
-    onMutate: () => projectAddress({ projectId, hostId }),
-    onSuccess: (_result, _watchId, address) => {
-      if (address) invalidateAfterCardMutation(queryClient, writer, address)
-    },
-    onError: (error, _watchId, address) => {
-      if (error instanceof ApiError && (error.status === 404 || error.status === 409) && address) {
-        invalidateAfterCardMutation(queryClient, writer, address)
-      }
-    },
-  })
+  return useCardMutation(
+    runId,
+    projectId,
+    hostId,
+    (watchId: string) => withdrawPrWatch(runId, watchId, { projectId, hostId }),
+    [404, 409],
+  )
 }

@@ -352,7 +352,7 @@ function RowStatusPills({ model }: { model: TaskRowModel }) {
   return (
     <>
       <Pill
-        data-slot={model.pendingFinish ? 'pending-finish-pill' : undefined}
+        data-pending-finish={model.pendingFinish ? 'true' : undefined}
         dot={status.tone}
         shape={status.shape}
         pulse={model.hostStale ? false : status.pulse}
