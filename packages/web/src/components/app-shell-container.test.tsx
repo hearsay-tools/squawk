@@ -436,36 +436,50 @@ describe('sidebar wiring', () => {
     expect(screen.queryByRole('link', { name: 'Automations' })).toBeNull()
   })
 
-  it('commits the view rows and the task rows only once health and the registry answered (hearsay-tools/squawk#5177)', async () => {
+  it.each([
+    { held: '/api/v1/health', route: '/p/cezar/new', below: '[data-run-id="boot-task"]', issue: 'hearsay-tools/squawk#5177' },
+    { held: '/api/v1/projects', route: '/p/cezar/settings/agent-defaults', below: '[data-slot="settings-nav"]', issue: 'hearsay-tools/squawk#5211' },
+  ])('commits every view row with the list below it when $held answers last ($issue)', async ({ held, route, below }) => {
     const boot = run({ id: 'boot-task', titleSummary: 'Boot task' })
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
-    let releaseHealth!: () => void
-    const healthHeld = new Promise<void>(resolve => { releaseHealth = resolve })
+    let release!: () => void
+    const answer = new Promise<void>(resolve => { release = resolve })
+    const bodies: Record<string, unknown> = {
+      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', capabilities: { ...HEALTH.capabilities, automations: true } },
+      '/api/v1/projects': { projects: [{ ...PROJECT, forge: 'github' }], bootProject: 'cezar', projectsDir: '/projects' },
+      '/api/v1/run-summaries': [boot],
+      '/api/v1/p/cezar/run-summaries': [boot],
+      '/api/v1/providers/status': PROVIDERS,
+      '/api/v1/workspace/ui-state': {},
+      [RUNNERS_PATH]: RUNNERS_RESPONSE,
+    }
     fetchMock.mockImplementation(async (input) => {
       const path = String(input).replace('?archived=recent', '')
-      if (path === '/api/v1/health') {
-        await healthHeld
-        return json({ ...HEALTH, bootProject: 'cezar', capabilities: { ...HEALTH.capabilities, automations: true } })
-      }
-      if (path === '/api/v1/projects') return json({ projects: [{ ...PROJECT, forge: 'github' }], bootProject: 'cezar', projectsDir: '/projects' })
-      if (path === '/api/v1/run-summaries' || path === '/api/v1/p/cezar/run-summaries') return json([boot])
-      if (path === '/api/v1/providers/status') return json(PROVIDERS)
-      if (path === '/api/v1/workspace/ui-state') return json({})
-      if (path === RUNNERS_PATH) return json(RUNNERS_RESPONSE)
-      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 })
+      if (path === held) await answer
+      return path in bodies ? json(bodies[path]) : new Response(JSON.stringify({ error: 'not found' }), { status: 404 })
     })
-    const { client } = renderShell('/p/cezar/new')
-    await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.projects)).toBeDefined())
-    await waitFor(() => expect(client.getQueryData(['cezar', 'runs', 'list'])).toEqual([boot]))
-    // The registry already names a GitHub project, but health has not said whether Automations
-    // exists: a row list committed now would grow by one row and move everything below it.
+    // Every DOM state that shows the rows: each must already hold the final rows, so nothing
+    // inserts above a row on screen and the list below never moves.
+    const seen = new Set<string>()
+    const record = () => {
+      const nav = document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]')
+      if (nav) seen.add([...nav.querySelectorAll('[data-view-tab]')].map(row => row.getAttribute('aria-label')).join(','))
+    }
+    const observer = new MutationObserver(record)
+    observer.observe(document.body, { childList: true, subtree: true })
+    const { client } = renderShell(route)
+    // The other answer is in: without the gate, the rows it chooses would now be on screen.
+    const other = held === '/api/v1/health' ? 'projects' : 'health'
+    await waitFor(() => expect(client.getQueryCache().findAll().some(query =>
+      query.queryKey.includes(other) && query.state.data !== undefined)).toBe(true))
     expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
-    expect(document.querySelector('[data-run-id="boot-task"]')).toBeNull()
+    expect(document.querySelector(below)).toBeNull()
 
-    await act(async () => { releaseHealth() })
-    await waitFor(() => expect(mainNav().getByRole('link', { name: 'Automations' })).toBeTruthy())
-    expect(mainNav().getByRole('link', { name: 'GitHub' })).toBeTruthy()
-    await waitFor(() => expect(document.querySelector('[data-run-id="boot-task"]')).not.toBeNull())
+    await act(async () => { release() })
+    await waitFor(() => expect(document.querySelector(below)).not.toBeNull())
+    record()
+    observer.disconnect()
+    expect([...seen]).toEqual(['Tasks,Activity,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'])
   })
 
   it('counts only current-project sessions in the task list header', async () => {

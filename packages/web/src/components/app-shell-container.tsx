@@ -29,6 +29,7 @@ import { useDocumentTitle } from '@/lib/use-document-title'
 import { GitSidebar } from '@/routes/repo-git/git-sidebar'
 import { GithubSidebar } from '@/routes/github/github-sidebar'
 import { SettingsSidebar } from '@/routes/settings/settings-sidebar'
+import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 import { pathnameProjectId, useActiveProjectId, stripProjectPrefix } from '@/lib/project-router'
 import { listCounts, runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
@@ -97,11 +98,12 @@ function shellForgeAvailable(sidebarProject: ProjectListEntry | undefined): bool
   return sidebarProject?.forge === 'github'
 }
 
-type AnswerState = { isPending: boolean; isFetched: boolean }
+type AnswerState = { isPending: boolean; failureCount: number; isFetched: boolean }
 
-/** True until the request has answered once, with data or an error; a later refetch keeps the answer. */
+/** `awaitingFirstAnswer` (hearsay-tools/squawk#4433), latched: a refetch of an errored query is
+ *  pending again with no failure yet, but it has answered once. */
 function unanswered(query: AnswerState): boolean {
-  return query.isPending && !query.isFetched
+  return awaitingFirstAnswer(query) && !query.isFetched
 }
 
 /** Health and the registry choose the view rows: until both answered, none commits (`SidebarViewTabs`). */
