@@ -4,7 +4,7 @@ import { productEnv } from '../core/product-env.ts';
 /**
  * Task-owned temp directories with real-byte write probes and a Unix socket path budget. Prefer
  * short repo-local paths; fall back to marked digest directories. CEZ_AGENT_TMPDIR=0 bypasses
- * the mechanism.
+ * the mechanism, and an absolute path selects a base directory for the fallback directories.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { checkpointFallbackRemoval, fallbackIdentity, readFallbackRemovals, type FallbackRemoval } from './agent-tmpdir-removal.ts';
@@ -14,7 +14,7 @@ import { gitSync } from '../git-command.ts';
 import type { Dirent } from 'node:fs';
 import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 /** Run ids are uuids; anything else must never reach a recursive `rmSync`.
  *
@@ -138,6 +138,18 @@ function writeScratchBoundary(root: string): void {
   }
 }
 
+/** The pre-#1022 control directory `adoptLegacyTmpDir` would move to `short`, or undefined. */
+function adoptableLegacyTmpDir(dataDir: string, runId: string, short: string): string | undefined {
+  const legacy = agentTmpDir(dataDir, runId);
+  try {
+    if (existsSync(short) || !lstatSync(legacy).isDirectory()) return undefined;
+    if (readdirSync(legacy).some((name) => name.startsWith('.cez-fallback'))) return undefined;
+    return legacy;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Carry a pre-hearsay-tools/cezarion#1022 run's scratch over to its new
  * directory, so a Continue after the upgrade keeps its files (#515). Only a
@@ -147,10 +159,9 @@ function writeScratchBoundary(root: string): void {
  * failure just leaves a fresh directory, and the old one is still reaped.
  */
 function adoptLegacyTmpDir(dataDir: string, runId: string, short: string): void {
-  const legacy = agentTmpDir(dataDir, runId);
+  const legacy = adoptableLegacyTmpDir(dataDir, runId, short);
+  if (legacy === undefined) return;
   try {
-    if (existsSync(short) || !lstatSync(legacy).isDirectory()) return;
-    if (readdirSync(legacy).some((name) => name.startsWith('.cez-fallback'))) return;
     mkdirSync(dirname(short), { recursive: true });
     renameSync(legacy, short);
   } catch {
@@ -243,6 +254,50 @@ function osTempRoots(): string[] {
 
 const FALLBACK_PREFIX = 'cez-agent-';
 const FALLBACK_NAME_LENGTH = 12;
+
+/** What `HSQ_AGENT_TMPDIR` selects: `local` (unset or empty) is the default repo-local scratch,
+ *  `off` is `0`, `base` is an absolute path that holds the fallback directories, and
+ *  `invalid` is any other value, which fails the spawn. */
+export type AgentTmpSetting =
+  | { mode: 'off' }
+  | { mode: 'local' }
+  | { mode: 'base'; base: string }
+  | { mode: 'invalid'; value: string };
+
+/** The base normalized with `resolve`, then symlink-resolved: `bind(2)` measures the path the
+ *  kernel walks. The first spawn makes a base that does not exist yet, so the nearest existing
+ *  ancestor is resolved and the missing names are appended: the path is the same before and
+ *  after that spawn. */
+function normalizedBase(value: string): string {
+  const path = resolve(value);
+  let head = path;
+  let tail = '';
+  for (;;) {
+    try {
+      return join(realpathSync(head), tail);
+    } catch {
+      const parent = dirname(head);
+      if (parent === head) return path;
+      tail = join(basename(head), tail);
+      head = parent;
+    }
+  }
+}
+
+export function agentTmpSetting(env: NodeJS.ProcessEnv = process.env): AgentTmpSetting {
+  const value = productEnv('AGENT_TMPDIR', env);
+  if (value === undefined || value === '') return { mode: 'local' };
+  if (value === '0') return { mode: 'off' };
+  return isAbsolute(value) ? { mode: 'base', base: normalizedBase(value) } : { mode: 'invalid', value };
+}
+
+/** Every root a fallback directory can hang off for scans, reap and sweep: the base first when
+ *  one is set, then the OS temp roots. */
+function fallbackRoots(env: NodeJS.ProcessEnv = process.env): string[] {
+  const setting = agentTmpSetting(env);
+  const roots = osTempRoots();
+  return setting.mode === 'base' ? [setting.base, ...roots.filter((root) => root !== setting.base)] : roots;
+}
 
 /** The marker file inside a fallback directory naming the dataDir that minted
  *  it. The directory name digests `dataDir:runId` and is not reversible, so
@@ -484,7 +539,9 @@ export function firstSocketSafeDir(paths: readonly string[]): string | undefined
  * Read-only resolution — nothing is created, nothing is
  * probed; `agentTmpEnv` owns the side effects.
  */
-export function resolveAgentTmpDir(dataDir: string, runId: string): string {
+export function resolveAgentTmpDir(dataDir: string, runId: string, env: NodeJS.ProcessEnv = process.env): string {
+  const setting = agentTmpSetting(env);
+  if (setting.mode === 'invalid') throw invalidSettingError(setting.value);
   const recorded = recordedFallback(dataDir, runId);
   // A pointer recorded under the pre-#1022 ceiling is not reused: resolution
   // picks a fallback that fits, and `agentTmpEnv` moves the scratch there.
@@ -492,6 +549,7 @@ export function resolveAgentTmpDir(dataDir: string, runId: string): string {
   // An id that is not a plain identifier never names a repo-local directory;
   // the digest-named fallback is safe for any input.
   const local = safeRunId(runId) ? agentShortTmpDir(dataDir, runId) : agentTmpDir(dataDir, runId);
+  if (setting.mode === 'base') return resolveUnderBase(setting.base, dataDir, runId, recorded === undefined, local);
   // A legacy pointer's scratch moves to another fallback, never into the
   // repo-local directory: the control directory keeps owning its location.
   if (!recorded && safeRunId(runId) && fitsSocketBudget(local)) {
@@ -523,6 +581,25 @@ export function resolveAgentTmpDir(dataDir: string, runId: string): string {
   );
 }
 
+/** Base mode: a run keeps repo-local scratch it already has, every other run gets the digest
+ *  directory under the base. A free short directory is not used, and a base too long for the
+ *  socket budget fails the spawn instead of falling back to the OS temp roots. */
+function resolveUnderBase(base: string, dataDir: string, runId: string, unrecorded: boolean, local: string): string {
+  if (unrecorded && safeRunId(runId) && fitsSocketBudget(local)
+      && (shortTmpDirClaim(local, runId) === 'ours' || adoptableLegacyTmpDir(dataDir, runId, local) !== undefined)) {
+    return local;
+  }
+  const candidate = fallbackTmpDir(base, dataDir, runId);
+  if (fitsSocketBudget(candidate)) return candidate;
+  const maxBase = MAX_SOCKET_SAFE_DIR_LENGTH - `/${FALLBACK_PREFIX}`.length - FALLBACK_NAME_LENGTH;
+  throw new AgentTempDirSettingError(base, `the base is ${Buffer.byteLength(base, 'utf8')} bytes; `
+    + `the longest base that keeps task directories inside the unix socket budget is ${maxBase} bytes`);
+}
+
+function invalidSettingError(value: string): AgentTempDirSettingError {
+  return new AgentTempDirSettingError(value, 'it is neither 0 nor an absolute path');
+}
+
 /** `errno` → the phrasing a human recognises from their shell. */
 const REASONS: Readonly<Record<string, string>> = {
   EDQUOT: 'Disk quota exceeded',
@@ -540,13 +617,13 @@ const REASONS: Readonly<Record<string, string>> = {
 export class AgentTempDirError extends Error {
   readonly path: string;
 
-  constructor(path: string, reason: unknown) {
+  constructor(path: string, reason: unknown, message?: string) {
     const code = (reason as NodeJS.ErrnoException | undefined)?.code;
     const why = (code && REASONS[code])
       ?? code
       ?? (reason instanceof Error ? reason.message : String(reason));
     super(
-      `agent temp directory is not writable: ${path} (${why}) — free disk space, `
+      message ?? `agent temp directory is not writable: ${path} (${why}) — free disk space, `
         + 'or set CEZ_AGENT_TMPDIR=0 to fall back to the host TMPDIR',
     );
     this.name = 'AgentTempDirError';
@@ -554,10 +631,22 @@ export class AgentTempDirError extends Error {
   }
 }
 
+/** The `HSQ_AGENT_TMPDIR` value is unusable: not `0` or an absolute path, or a base too long for
+ *  unix sockets. Same channel as `AgentTempDirError`, so callers need no new case. */
+export class AgentTempDirSettingError extends AgentTempDirError {
+  constructor(value: string, reason: string) {
+    super(value, new Error(reason),
+      `HSQ_AGENT_TMPDIR=${value} cannot be used: ${reason} — set it to an absolute path, `
+        + '0 (use the host TMPDIR), or leave it unset');
+    this.name = 'AgentTempDirSettingError';
+  }
+}
+
 /** Opt-out spelling matches the house style for default-on behaviour
- *  (`CEZ_AUTONAME=0`): only an exact `0` disables. */
+ *  (`CEZ_AUTONAME=0`): only an exact `0` disables. Every other value, an invalid one
+ *  included, leaves the mechanism on so the spawn can fail with the setting error. */
 export function agentTmpDirEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return productEnv('AGENT_TMPDIR', env) !== '0';
+  return agentTmpSetting(env).mode !== 'off';
 }
 
 /** Distinguishes concurrent probes from one process; the pid alone would let two
@@ -609,7 +698,7 @@ export function agentTmpEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
   if (!agentTmpDirEnabled(env)) return {};
-  const dir = resolveAgentTmpDir(dataDir, runId);
+  const dir = resolveAgentTmpDir(dataDir, runId, env);
   const repoLocal = safeRunId(runId) && dir === agentShortTmpDir(dataDir, runId);
   try {
     if (repoLocal) {
@@ -637,7 +726,7 @@ export function agentTmpEnv(
 /** Reading a persisted location is not deletion authority. Keep it in holder scans even
  * when its ownership marker is unreadable, so evidence cannot disappear from the proof. */
 function fallbackLocations(dataDir: string, runId: string): { paths: string[]; removals: FallbackRemoval[]; complete: boolean } {
-  const paths = new Set(osTempRoots().flatMap(root => dataDirIdentities(dataDir).map(id => fallbackTmpDir(root, id, runId))));
+  const paths = new Set(fallbackRoots().flatMap(root => dataDirIdentities(dataDir).map(id => fallbackTmpDir(root, id, runId))));
   let complete = true, removals: FallbackRemoval[] = [];
   for (const file of [LOCATION_FILE, PREVIOUS_LOCATION_FILE]) {
     try {
@@ -865,7 +954,7 @@ function sweepFallbackRoots(dataDir: string, keep: ReadonlySet<string>, spare: (
   const claimed = new Set([...keep].filter(safeRunId).flatMap((id) =>
     dataDirIdentities(dataDir).map((identity) => basename(fallbackTmpDir(osTempRoot(), identity, id)))));
   const reaped: string[] = [];
-  for (const osRoot of osTempRoots()) {
+  for (const osRoot of fallbackRoots()) {
     let fallbackEntries: Dirent[];
     try {
       fallbackEntries = readdirSync(osRoot, { withFileTypes: true });
