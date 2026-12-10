@@ -1,6 +1,7 @@
 # Questions as ordinary Supervisor Cards
+Status: active
 
-Status: approved 2026-12-10 at the design gate of hearsay-tools/squawk#5226. Slice 1 ships with it; slices 2 and 3 are hearsay-tools/squawk#5232 and hearsay-tools/squawk#5233.
+Approved 2026-12-10 at the design gate of hearsay-tools/squawk#5226. Slice 1 ships with it; slices 2 and 3 are hearsay-tools/squawk#5232 and hearsay-tools/squawk#5233.
 Completes Supervisor Cards Slice 4 (`.ai/specs/2026-12-06-supervisor-cards.md`): "`question` joins
 the `card` barrier automatically". Depends on the dock of `.ai/specs/2026-12-09-supervisor-card-views.md`
 (5207, 5208) for the cockpit slice only. Replaces the rule "One human wait per run" in
@@ -22,7 +23,7 @@ error.
 | Native ask after a `squawk_ask` | Replaces `pendingAsk` with no close event; `supersedeOlderAskCards` auto-clears the older card | code read only |
 
 Three campaign runs lost ~55 minutes to this (friction reports in hearsay-tools/squawk#3624,
-#4657, #4825).
+hearsay-tools/squawk#4657, hearsay-tools/squawk#4825).
 
 The cause is structural. Every other blocking request is a card: one record (`RunRecord.cards[]`),
 one barrier wait (`kind: 'card'`, `cardIds[]`, `outcomes[]`), a kind that registers only schema,

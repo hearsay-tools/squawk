@@ -374,7 +374,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const withoutReceipts = (inputs: AgentInput[] | undefined) => inputs?.filter(entry => entry.id !== reply.inputId).map(({ deliveredAt: _d, consumedAt: _c, awaitingRead: _a, ...rest }) => rest);
       expect(withoutReceipts(store.getRun(runId)?.agentInputs)).toEqual([input]);
       // The submitted question card leaves nothing for Finish or Stop to close unanswered
-      // (hearsay-tools/cezarion#1260, #2410 closed the ask a queued answer had not reached).
+      // (hearsay-tools/cezarion#1260, hearsay-tools/cezarion#2410 closed the ask a queued answer had not reached).
       expect(events.filter(e => e.type === 'human-ask-closed')).toEqual([]);
       const answerOf = (from: RunStore) => from.getRun(runId)?.agentInputs?.find(entry => entry.id === reply.inputId);
       if (outcome === 'rejected') expect(answerOf(store)?.deliveredAt).toBeUndefined();
