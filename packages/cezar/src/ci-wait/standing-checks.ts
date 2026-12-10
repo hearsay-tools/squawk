@@ -27,6 +27,7 @@ export interface FiredCheck {
   diagnostic?: string;
   failedFp?: string;
   cancelledFp?: string;
+  stuckFp?: string;
   stuckKeys?: string[];
   workflowFailureFp?: string;
   settledOutcome?: string;
@@ -37,6 +38,7 @@ export interface CheckClears {
   clearFailed?: boolean;
   clearCancelled?: boolean;
   clearStuck?: boolean;
+  clearStuckFp?: boolean;
   nextStuckKeys?: string[];
   clearWorkflowFailure?: boolean;
 }
@@ -83,13 +85,17 @@ function earlyStartupFailure(forced: ReturnType<typeof runsFailure>, flags: Chec
 function computeStuckClear(
   queued: QueuedCheckClock,
   flags: CheckFlags,
-): { clearStuck?: boolean; nextStuckKeys?: string[]; hasRetainedStuck: boolean } {
+): { clearStuck?: boolean; clearStuckFp?: boolean; nextStuckKeys?: string[]; hasRetainedStuck: boolean } {
   const queuedIds = new Set(queued.queuedKeys().map(stuckAttemptId));
   if (flags.prevStuckKeys !== undefined) {
     const retained = flags.prevStuckKeys.filter(id => queuedIds.has(id));
     if (retained.length === 0) return { clearStuck: true, hasRetainedStuck: false };
-    if (retained.length < flags.prevStuckKeys.length) return { nextStuckKeys: retained, hasRetainedStuck: true };
-    return { hasRetainedStuck: true };
+    const clearStuckFp = flags.prevStuckFp !== undefined && queuedIds.size <= MAX_STUCK_CHECK_KEYS;
+    return {
+      ...(retained.length < flags.prevStuckKeys.length ? { nextStuckKeys: retained } : {}),
+      ...(clearStuckFp ? { clearStuckFp: true } : {}),
+      hasRetainedStuck: true,
+    };
   }
   if (flags.prevStuckFp !== undefined) {
     return queuedIds.size > 0 ? { hasRetainedStuck: true } : { clearStuck: true, hasRetainedStuck: false };
@@ -102,17 +108,22 @@ function evaluateStuckCheck(queued: QueuedCheckClock, flags: CheckFlags): FiredC
   if (!stuckDiag || (!flags.wantsFailed && !flags.wantsSettled)) return undefined;
   const rawStuck = queued.stuckKeys();
   const stuckIds = rawStuck.map(stuckAttemptId);
+  const stuckFp = failedChecksFingerprint(['stuck', ...rawStuck]);
+  if (flags.prevStuckFp !== undefined && stuckFp === flags.prevStuckFp) return undefined;
   if (flags.prevStuckKeys !== undefined) {
     const prevSet = new Set(flags.prevStuckKeys);
     if (stuckIds.every(id => prevSet.has(id))) return undefined;
-  } else if (flags.prevStuckFp !== undefined && failedChecksFingerprint(['stuck', ...rawStuck]) === flags.prevStuckFp) {
-    return undefined;
   }
   const queuedIds = new Set(queued.queuedKeys().map(stuckAttemptId));
   const retainedPrev = (flags.prevStuckKeys ?? []).filter(id => queuedIds.has(id));
-  const nextStuckKeys = [...new Set([...retainedPrev, ...stuckIds])].slice(-MAX_STUCK_CHECK_KEYS);
+  const combined = [...new Set([...retainedPrev, ...stuckIds])];
+  const overflowed = combined.length > MAX_STUCK_CHECK_KEYS;
+  const nextStuckKeys = overflowed ? combined.slice(-MAX_STUCK_CHECK_KEYS) : combined;
   const trigger = flags.wantsFailed ? 'check_failed' : 'checks_settled';
-  return { trigger, outcome: 'stuck', diagnostic: stuckDiag, stuckKeys: nextStuckKeys, settledOutcome: 'stuck' };
+  return {
+    trigger, outcome: 'stuck', diagnostic: stuckDiag,
+    stuckKeys: nextStuckKeys, ...(overflowed ? { stuckFp } : {}), settledOutcome: 'stuck',
+  };
 }
 
 function evaluateFailOrCancel(

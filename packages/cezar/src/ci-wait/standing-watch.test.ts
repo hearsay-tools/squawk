@@ -1026,6 +1026,29 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     bState = 'QUEUED';
     await vi.advanceTimersByTimeAsync(16 * 60_000);
     expect((await p2).result).toMatchObject({ outcome: 'stuck', watchTrigger: 'check_failed' });
+
+    // >200 unchanged stuck attempts preserve bounded overflow deduplication across successor watches.
+    const fakeOver = makeFakePort();
+    const rows201: ForgeCheck[] = Array.from({ length: 201 }, (_, i) => ({
+      name: `job-${i}`, state: 'QUEUED', bucket: 'pending', link: `https://github.com/org/repo/runs/o${i}`, required: true,
+    }));
+    fakeOver.setLifecycle(() => makeLifecycle());
+    fakeOver.setChecks(() => rows201);
+    const supOver = track(new CiWatcherSupervisor({ port: fakeOver.port }));
+    const wOver1 = makeStandingWait(['check_failed', 'checks_settled']);
+    const pOver1 = supOver.watchStanding(wOver1, signal());
+    await vi.advanceTimersByTimeAsync(15 * 60_000 + STANDING_POLL_FAST_MS);
+    const over1 = await pOver1;
+    expect(over1.result).toMatchObject({ outcome: 'stuck', watchTrigger: 'check_failed' });
+    let over2Fired = false;
+    const pOver2 = supOver.watchStanding(buildStandingSuccessor(wOver1, over1.result, over1.nextState, Date.now())!, signal());
+    void pOver2.then(() => { over2Fired = true; });
+    await vi.advanceTimersByTimeAsync(16 * 60_000);
+    expect(over2Fired).toBe(false);
+    expect(over1.nextState.seenCursor?.stuckCheckKeys).toHaveLength(200);
+    expect(over1.nextState.seenCursor?.stuckChecksFingerprint).toBeDefined();
+    for (const c of controllers.splice(0)) c.abort();
+    await pOver2;
   });
 
   it('holds checks_settled on early check_failed while a required context is still missing', async () => {

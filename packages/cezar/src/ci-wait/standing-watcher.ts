@@ -565,7 +565,7 @@ function evaluateNonCheckTriggers(
 
 function applyCheckClears(
   cursor: PrWatchCursor,
-  clears: Pick<ChecksEval, 'clearSettled' | 'clearFailed' | 'clearCancelled' | 'clearStuck' | 'nextStuckKeys' | 'clearWorkflowFailure'>,
+  clears: Pick<ChecksEval, 'clearSettled' | 'clearFailed' | 'clearCancelled' | 'clearStuck' | 'clearStuckFp' | 'nextStuckKeys' | 'clearWorkflowFailure'>,
 ): PrWatchCursor {
   const next = { ...cursor };
   if (clears.clearSettled) delete next.checksSettledOutcome;
@@ -574,9 +574,9 @@ function applyCheckClears(
   if (clears.clearStuck) {
     delete next.stuckChecksFingerprint;
     delete next.stuckCheckKeys;
-  } else if (clears.nextStuckKeys !== undefined) {
-    next.stuckCheckKeys = clears.nextStuckKeys;
-    delete next.stuckChecksFingerprint;
+  } else {
+    if (clears.nextStuckKeys !== undefined) next.stuckCheckKeys = clears.nextStuckKeys;
+    if (clears.clearStuckFp) delete next.stuckChecksFingerprint;
   }
   if (clears.clearWorkflowFailure) delete next.workflowFailureFingerprint;
   return next;
@@ -588,7 +588,9 @@ function mergeCheckFingerprints(cleaned: PrWatchCursor, fired: NonNullable<Check
   const failedChecksFingerprint = pick(fired.failedFp, cleaned.failedChecksFingerprint);
   const cancelledChecksFingerprint = pick(fired.cancelledFp, cleaned.cancelledChecksFingerprint);
   const stuckCheckKeys = fired.stuckKeys ?? (clearAllOnGreen ? undefined : cleaned.stuckCheckKeys);
-  const stuckChecksFingerprint = fired.stuckKeys !== undefined ? undefined : (clearAllOnGreen ? undefined : cleaned.stuckChecksFingerprint);
+  const stuckChecksFingerprint = fired.stuckKeys !== undefined
+    ? fired.stuckFp
+    : (clearAllOnGreen ? undefined : cleaned.stuckChecksFingerprint);
   const workflowFailureFingerprint = pick(fired.workflowFailureFp, cleaned.workflowFailureFingerprint);
   return {
     ...(fired.settledOutcome !== undefined ? { checksSettledOutcome: fired.settledOutcome } : {}),
@@ -638,7 +640,7 @@ async function runChecksStep(
     queued: ctx.state.queued, required: ctx.state.required, progress: ctx.options.progress,
     waitId: ctx.options.wait.id, discoveryDeadlineMs: ctx.state.discoveryDeadlineMs, nowMs: tickNow, signal: ctx.signal,
   });
-  if (checksEval && ctx.state.cursor && (checksEval.clearSettled || checksEval.clearFailed || checksEval.clearCancelled || checksEval.clearStuck || checksEval.nextStuckKeys !== undefined || checksEval.clearWorkflowFailure)) {
+  if (checksEval && ctx.state.cursor && (checksEval.clearSettled || checksEval.clearFailed || checksEval.clearCancelled || checksEval.clearStuck || checksEval.clearStuckFp || checksEval.nextStuckKeys !== undefined || checksEval.clearWorkflowFailure)) {
     ctx.state.cursor = applyCheckClears(ctx.state.cursor, checksEval);
   }
   return checksEval;
