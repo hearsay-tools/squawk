@@ -325,17 +325,50 @@ export async function deleteOperatorRun(
   } finally { release(); }
 }
 
-/** A message that answers a question card submits it (spec R3, R4): one bound to the card's
- *  `askSeq`, or a plain text message while that card is the run's one open blocking card. Undefined
- *  when the message answers no question card: it goes to the run as a message. */
+/** A Continue whose text answers a question card submits that card (spec R4), after the operator
+ *  Continue gates. The answer joins the card barrier's wake, which keeps the session's runner,
+ *  model and effort, so a Continue that picks one is refused. Undefined: it answers no card. */
+export async function continueQuestionCardAnswer(
+  project: ProjectContext,
+  run: RunRecord,
+  body: Parameters<typeof checkOperatorContinueGates>[2] & { text?: string | undefined; images?: QuestionCardMessage['images'] | undefined },
+  home: Home,
+  providerActionError: ProviderStatusBundle['providerActionError'],
+): Promise<{ status: 200 } | { status: 409; body: { code?: 'stale_question'; error: string } } | undefined> {
+  const message = { text: body.text ?? '', images: body.images ?? [], askSeq: body.askSeq };
+  if (questionCardMessageSeq(run, message) === undefined) return undefined;
+  if (body.runner !== undefined || body.model !== undefined || body.effort !== undefined) {
+    return { status: 409, body: { error: 'A question answer keeps the runner, model and effort: answer it, then Continue to change them' } };
+  }
+  const gate = await checkOperatorContinueGates(project, run, { ...body, askSeq: undefined }, home, providerActionError);
+  if ('status' in gate) return gate;
+  const submitted = questionCardMessageAnswer(project.manager, run, message, { resumes: true })!;
+  return submitted.status === 409 ? submitted : { status: 200 };
+}
+
+type QuestionCardMessage = { text: string; images: Parameters<typeof toPastedContent>[0][]; askSeq?: number | undefined };
+
+/** The `askSeq` of the question card a message answers (spec R3, R4): the card it is bound to, or
+ *  the run's one open blocking card when the message has no `askSeq`. Undefined when it answers no
+ *  question card: it goes to the run as a message. */
+export function questionCardMessageSeq(run: RunRecord, data: QuestionCardMessage): number | undefined {
+  const sole = data.askSeq === undefined && (data.text.trim() || data.images.length) ? soleOpenQuestionCard(run) : undefined;
+  const askSeq = data.askSeq ?? (sole ? questionCardAskSeq(sole) : undefined);
+  return askSeq !== undefined && questionCardTarget(run, askSeq) ? askSeq : undefined;
+}
+
+/** A message that answers a question card submits it (`questionCardMessageSeq`). One with images
+ *  is delivered as itself; with no live session it is refused as `session closed`, so the client
+ *  sends it through Continue and its gates. Undefined when the message answers no question card. */
 export function questionCardMessageAnswer(
   manager: ProjectContext['manager'],
   run: RunRecord,
-  data: { text: string; images: Parameters<typeof toPastedContent>[0][]; askSeq?: number | undefined },
+  data: QuestionCardMessage,
+  opts: { resumes: boolean },
 ): { status: 200; body: { delivered: true } } | { status: 409; body: { code?: 'stale_question'; error: string } } | undefined {
-  const sole = data.askSeq === undefined && data.text.trim() && !data.images.length ? soleOpenQuestionCard(run) : undefined;
-  const askSeq = data.askSeq ?? (sole ? questionCardAskSeq(sole) : undefined);
-  if (askSeq === undefined || !questionCardTarget(run, askSeq)) return undefined;
+  const askSeq = questionCardMessageSeq(run, data);
+  if (askSeq === undefined) return undefined;
+  if (data.images.length && !opts.resumes && !manager.isActive(run.id)) return { status: 409, body: { error: 'session closed' } };
   const answered = manager.answerPendingQuestion(run.id, { text: data.text, source: 'user', askSeq, images: data.images.map(toPastedContent) });
   if (answered.ok) return { status: 200, body: { delivered: true } };
   return { status: 409, body: answered.code === 'stale_question' ? { code: 'stale_question', error: answered.error } : { error: answered.error } };

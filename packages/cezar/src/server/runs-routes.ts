@@ -127,6 +127,7 @@ import {
   taskFailure,
   UNREADABLE_RUN_ERROR,
   questionCardMessageAnswer,
+  continueQuestionCardAnswer,
   withLiveUsage,
   withUsage,
 } from './runs-routes-helpers.ts';
@@ -449,7 +450,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const { store, manager } = project;
       const run = store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
-      const cardAnswer = questionCardMessageAnswer(manager, run, parsed.data);
+      const cardAnswer = questionCardMessageAnswer(manager, run, parsed.data, { resumes: false });
       if (cardAnswer) return cardAnswer.status === 200 ? c.json(cardAnswer.body, 200) : c.json(cardAnswer.body, 409);
       if (parsed.data.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== parsed.data.askSeq) {
         return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
@@ -552,10 +553,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const { manager } = project;
       const run = project.store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
-      // Continue text with one open question card submits that card (spec R4).
-      const submitted = questionCardMessageAnswer(manager, run, { text: body.text ?? '', images: body.images ?? [], askSeq: body.askSeq });
-      if (submitted?.status === 409) return c.json(submitted.body, 409);
-      if (submitted) return c.json({ continued: true });
+      const cardAnswer = await continueQuestionCardAnswer(project, run, body, home, providerActionError);
+      if (cardAnswer?.status === 409) return c.json(cardAnswer.body, 409);
+      if (cardAnswer) return c.json({ continued: true });
       const gate = await checkOperatorContinueGates(project, run, body, home, providerActionError);
       if ('status' in gate) return c.json(gate.body, gate.status);
       const result = manager.continueRun(id, {
