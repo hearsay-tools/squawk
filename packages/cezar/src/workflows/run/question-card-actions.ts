@@ -20,7 +20,7 @@ import {
   detachBlockingCardFromBarrier,
   openCardBarrierWait,
 } from './card-barrier.ts';
-import { askCardKey, buildQuestionCard, closeQuestionCard, openQuestionCards } from './question-cards.ts';
+import { askCardKey, buildQuestionCard, closeQuestionCard, isAgentQuestionCard, openQuestionCards } from './question-cards.ts';
 import { familyOf } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
@@ -164,11 +164,20 @@ export class QuestionCards {
 
   /** Operator Finish (spec R7): open cards of a `closeOnFinish` kind close unanswered. */
   closeCardsOnFinish(runId: string): void {
+    this.closeCards(runId, closesOnFinish, 'operator', 'finish');
+  }
+
+  /** A step's authored deadline bounds its questions too (#427 Q8): open question cards close unanswered. */
+  closeQuestionsOnStepTimeout(runId: string): void {
+    this.closeCards(runId, isAgentQuestionCard, 'auto-clear', 'step-timeout');
+  }
+
+  private closeCards(runId: string, closes: (card: SupervisorCard) => boolean, resolvedBy: 'operator' | 'auto-clear', reason: 'finish' | 'step-timeout'): void {
     const run = this.context.store.getRun(runId);
     if (!run?.cards?.length || this.context.store.claims.writeRefusal(runId)) return;
     for (const card of run.cards) {
-      if (card.phase !== 'open' || !closesOnFinish(card) || isNativeQuestionCard(card)) continue;
-      closeQuestionCard(this.context.store, this.host.waitEngine, runId, card.id, { phase: 'cleared', resolvedBy: 'operator', barrier: 'detach', askClosed: 'finish' });
+      if (card.phase !== 'open' || !closes(card) || isNativeQuestionCard(card)) continue;
+      closeQuestionCard(this.context.store, this.host.waitEngine, runId, card.id, { phase: 'cleared', resolvedBy, barrier: 'detach', askClosed: reason });
       this.retireNotice(runId, card);
     }
   }

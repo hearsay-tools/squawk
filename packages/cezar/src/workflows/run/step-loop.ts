@@ -49,6 +49,7 @@ interface StepLoopHost {
   workerExecutionStopped(id: string): boolean;
   workerWorkspaces(): WorkerWorkspacePort | undefined;
   executionBlockedByRootFinish(run: RunRecord): boolean;
+  closeQuestionsOnStepTimeout(id: string): void;
 }
 
 /** Owns fresh workflow launch, worktree setup and step execution. */
@@ -440,8 +441,9 @@ export class StepLoop {
 
   /**
    * An authored step deadline bounds the whole step, its question included (#427 Q8, #470 T3):
-   * once it has passed, the step's human waits expire with it and the failure settles as it
-   * did before questions were waits. CI and timer waits still park the failure
+   * once it has passed, the step's human waits expire with it, its open question cards close
+   * unanswered (`step-timeout`, hearsay-tools/squawk#5226), and the failure settles as it did
+   * before questions were waits. CI and timer waits still park the failure
    * (`settleAgentStepWakes`). The clock starts before session setup, so a failure that close to
    * the deadline counts as it.
    */
@@ -449,6 +451,7 @@ export class StepLoop {
     if (failure && step.timeoutMs && Date.now() - attemptStartedAt >= step.timeoutMs) {
       const human = openWaits(this.context.store.getRun(runId) ?? {}).filter(wait => waitPolicyForWait(wait).userAnswers).map(wait => wait.id);
       if (human.length) this.host.waitEngine.cancel(runId, human);
+      this.host.closeQuestionsOnStepTimeout(runId);
     }
   }
 

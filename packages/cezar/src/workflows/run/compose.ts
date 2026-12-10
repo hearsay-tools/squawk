@@ -551,6 +551,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     cleanCloseFailsDelivery: (id, state) => modules.wakeAdmission.cleanCloseFailsDelivery(id, state),
     workerExecutionStopped: id => host.workerExecutionStopped(id), workerWorkspaces: () => host.workerWorkspaces(),
     executionBlockedByRootFinish: run => host.executionBlockedByRootFinish(run),
+    closeQuestionsOnStepTimeout: id => modules.questionCards.closeQuestionsOnStepTimeout(id),
   }, modules.line, modules.worktreeAutosave, modules.humanWaits, modules.runSettlement, modules.stepSession,
   modules.completionGateHost, WAKE_SESSION_CLOSED_ERROR);
   modules.runStart = new RunStart(context, {
