@@ -22,7 +22,9 @@ function fakeBrowser(results: unknown[]) {
   writeFileSync(counter, '0')
   writeFileSync(script, `
     import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
-    const args = process.argv.slice(2)
+    const rawArgs = process.argv.slice(2)
+    // Every attached session launches with Chrome flags; the log keeps the command alone.
+    const args = rawArgs[0] === '--args' ? rawArgs.slice(2) : rawArgs
     appendFileSync(process.env.FAKE_LOG, JSON.stringify(args) + '\\n')
     const command = args[2]
     if (command === 'eval') {
