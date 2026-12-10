@@ -102,7 +102,7 @@ that has not been requested.
   After a thread is reopened or resolved by hand, see AGENTS.md § Dev flow bindings, Board.
 - Before each push, run `npm run prepr`. Review fixes can take the PR over +400
   net test lines: prepr then reads the PR body and fails when it has no
-  `## Test budget` section. Add the section with `gh pr edit <n> --body-file <file>`
+  `## Test budget` section. Add the section with `gh pr edit <n> --repo hearsay-tools/squawk --body-file <file>`
   before you push. To judge a body as CI would, run
   `node .github/scripts/test-budget.cjs --base origin/main --head HEAD --body-file <file>`
   ([Test line budget](../../../../docs/sdlc/ci.md#test-line-budget)).

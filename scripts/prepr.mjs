@@ -355,8 +355,13 @@ function openPullRequest(io) {
   return prReads.get(io);
 }
 
+// PR branches live in this repository; a fork or upstream default remote must not pick the PR.
+const PR_REPO = 'hearsay-tools/squawk';
+
 async function readOpenPullRequest(io) {
-  const r = await io.run('gh', ['pr', 'view', '--json', 'number,state,body,labels'], { timeout: 30_000 });
+  const branch = io.git('rev-parse', '--abbrev-ref', 'HEAD').trim();
+  if (!branch || branch === 'HEAD') return undefined;
+  const r = await io.run('gh', ['pr', 'view', branch, '--repo', PR_REPO, '--json', 'number,state,body,labels'], { timeout: 30_000 });
   if (r.code !== 0) return undefined;
   // `gh pr view` falls back to a closed PR of the branch: only an open PR counts.
   try {
@@ -419,7 +424,7 @@ export async function testBudgetLines(base, io = realIo) {
   if (!pr) return [{ ok: true, text: `- note: ${counted} No open PR for this branch was read: write the section into the PR body you open. ${check}` }];
   const labels = pr.labels.map(label => label.name);
   if (!budgetSection(pr.body)) {
-    return [entry(false, `${counted} PR #${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --body-file <file>\` before you push. ${check}`)];
+    return [entry(false, `${counted} PR #${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --repo ${PR_REPO} --body-file <file>\` before you push. ${check}`)];
   }
   if (net > LABEL_LIMIT && !labels.includes(LABEL)) return [{ ok: true, text: `- note: ${counted} PR #${pr.number} has the section but no \`${LABEL}\` label; only the owner adds it.` }];
   return [entry(true, `${counted} PR #${pr.number}'s body has the section.`)];

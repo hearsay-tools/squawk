@@ -626,7 +626,8 @@ test('prepr runs repository lint for docs-only changes too', async () => {
 // fakeIo passes only the arguments; a fixture repo's `run` gets the command too.
 const prView = (pr, code = 0) => async (...call) => {
   const [cmd, args] = call.length === 1 ? ['gh', call[0]] : call;
-  assert.deepEqual([cmd, ...args.slice(0, 2)], ['gh', 'pr', 'view']);
+  assert.deepEqual([cmd, args[0], args[1], ...args.slice(3, 5)], ['gh', 'pr', 'view', '--repo', 'hearsay-tools/squawk']);
+  assert.match(args[2], /^(topic|abc1234)$/);
   return { code, out: pr === undefined ? '' : typeof pr === 'string' ? pr : JSON.stringify(pr), err: code ? 'no pull requests found for branch "topic"' : '' };
 };
 const openPr = (body, labels = []) => ({ number: 7, state: 'OPEN', body, labels: labels.map(name => ({ name })) });
@@ -648,7 +649,7 @@ test('over +400 the test budget fails when the open PR body has no Test budget s
   for (const body of ['## Summary\nx', '## Test budget\n<!-- why -->\n## Evidence\ny']) {
     const line = await judge(openPr(body));
     assert.equal(line.ok, false, body);
-    assert.match(line.text, /^- FAIL: test budget: \+401 .*PR #7's body has no non-empty `## Test budget` section.*gh pr edit 7 --body-file/);
+    assert.match(line.text, /^- FAIL: test budget: \+401 .*PR #7's body has no non-empty `## Test budget` section.*gh pr edit 7 --repo hearsay-tools\/squawk --body-file/);
   }
   assert.match((await judge(openPr('## Test budget\nb.spec.ts protects x; no test covers it.'))).text, /^- pass: .*PR #7's body has the section\.$/);
   for (const pr of [{ ...openPr('x'), state: 'MERGED' }, 'not json', '{"state":"OPEN"}']) {
