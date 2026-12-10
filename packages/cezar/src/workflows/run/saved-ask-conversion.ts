@@ -118,7 +118,8 @@ function convertSavedAsk(store: RunStore, waitEngine: WaitEngine, runId: string,
   if (opensCard && !barrierCanTake(run, waitEngine, saved?.id, ask.waitIds.length > 0)) return false;
   const { askSeq, requestId } = transcriptAsk(store, runId, ask, id);
   if (opensCard) {
-    const card = saved ?? buildQuestionCard({ id, key: askCardKey(ask.request), runId, questions: ask.request.questions, context: ask.request.context, askSeq, askRequestId: requestId, now: new Date().toISOString() });
+    const key = askCardKey(ask.request);
+    const card = saved ? { ...saved, key } : buildQuestionCard({ id, key, runId, questions: ask.request.questions, context: ask.request.context, askSeq, askRequestId: requestId, now: new Date().toISOString() });
     if (!openConvertedCard(store, waitEngine, runId, card, ask.waitIds, !saved)) return false;
   } else if (ask.waitIds.length) {
     waitEngine.cancel(runId, ask.waitIds, { onCommitFailure: 'skip', log: '[hsq] converted ask wait cancel failed' });
@@ -167,7 +168,8 @@ function transcriptAsk(store: RunStore, runId: string, ask: SavedAsk, cardId: st
   return { askSeq: appended.seq, requestId };
 }
 
-/** A native ask's card outlives its tool call after a restart: it becomes an ordinary question card. */
+/** A native ask's card outlives its tool call after a restart: it becomes an ordinary question card.
+ *  The caller gives it the `squawk_ask` key of its ask, so a repeat of that ask returns this card. */
 function convertedNativeCard(card: SupervisorCard, waitId: string): SupervisorCard {
   const { native: _native, ...payload } = card.payload;
   return { ...card, payload, waitId, updatedAt: new Date().toISOString() };
