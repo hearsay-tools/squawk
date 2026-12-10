@@ -10,7 +10,7 @@ import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { atTaskHead } from './launch-read-resolver.ts';
-import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitResultText } from '../waits.ts';
+import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitKeepsSlot, waitResultText } from '../waits.ts';
 import type { RunExitId, ExitCall, RunPatch } from '../../runs/run-exits.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -209,18 +209,25 @@ export class WakeAdmission {
     else this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
     this.host.line.park(runId);
     if (keepsSlot) this.host.line.joinPool(runId); else this.leaveMonitoringPool(runId);
-    if (!holdsSubagents && (top === 'workers' || top === 'peers')) this.host.armIdleTimer(runId, state);
+    if (!holdsSubagents && (top === 'workers' || top === 'peers' || (top === 'pr' && !keepsSlot))) this.host.armIdleTimer(runId, state);
     this.host.queueWaitWake(runId);
     this.host.releaseSlot();
     return true;
   }
 
-  /** Parked with `workers`, `peers`, or `card` as its top wait (hearsay-tools/cezarion#1235,
-   *  hearsay-tools/cezarion#1995, hearsay-tools/squawk#5039): the park holds no slot, so
-   *  spontaneous runner activity resumes it as it resumes a monitoring park while keeping the wait. */
+  /** Parked with a slotless top wait (`workers`, `peers`, `card`, or slotless standing PR watch;
+   *  hearsay-tools/cezarion#1235, hearsay-tools/cezarion#1995, hearsay-tools/squawk#5039, hearsay-tools/squawk#5189): the park holds no slot,
+   *  so spontaneous runner activity resumes it as it resumes a monitoring park while keeping the wait. */
   parkedOnWorkers(runId: string): boolean {
     const run = this.context.store.getRun(runId);
-    return run?.status === 'waiting' && ['workers', 'peers', 'card'].includes(computeWaitingOn(run)?.kind ?? '');
+    const top = run?.status === 'waiting' ? computeWaitingOn(run) : undefined;
+    if (!top) return false;
+    if (['workers', 'peers', 'card'].includes(top.kind)) return true;
+    if ('waitId' in top) {
+      const wait = openWaits(run!).find(entry => entry.id === top.waitId);
+      return wait !== undefined && !waitKeepsSlot(wait);
+    }
+    return false;
   }
 
   /** Leave the monitoring pool. Only a turn end or a terminal path does; a member's slot
@@ -452,7 +459,8 @@ function parkTopKeepsSlot(run: RunRecord, top: WaitingOn['kind'] | undefined): b
   if (top === 'human' || top === 'card' || top === 'usage-limit') return false;
   const selected = computeWaitingOn(run);
   const selectedWait = selected && 'waitId' in selected ? openWaits(run).find(wait => wait.id === selected.waitId) : undefined;
-  if (selectedWait) return waitPolicyForWait(selectedWait).keepsSlot;
+  if (selectedWait) return waitKeepsSlot(selectedWait);
   const kind = top === 'workers' || top === 'peers' ? 'task' : top === 'subagents' ? 'subagent' : top;
-  return WAIT_KINDS[kind].keepsSlot;
+  const keeps = WAIT_KINDS[kind].keepsSlot;
+  return typeof keeps === 'function' ? false : keeps;
 }

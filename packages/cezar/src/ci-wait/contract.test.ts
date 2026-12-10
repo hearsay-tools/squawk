@@ -12,9 +12,21 @@ import { squawkServerInstructions, squawkToolEnvNames, squawkTools, doneToolDefi
 import { waitInvalidInput } from './errors.ts';
 
 describe('CI wait contract', () => {
-  it('accepts merge supervision and requires bounded evidence for blocked results only', () => {
-    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12', until: 'merge_or_blocked' }))
-      .toMatchObject({ until: 'merge_or_blocked' });
+  it('accepts standing watch upsert, rejects removed merge_or_blocked, and requires bounded evidence for blocked results only', () => {
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12', until: 'merge_or_blocked' }).success).toBe(false);
+    const standingParsed = squawkWaitRequestSchema.parse({
+      kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12',
+      watch: { wake_on: ['checks_settled', 'feedback', 'merge_blocked'], checks: 'all', seen: 'v1:e30' },
+    });
+    expect(standingParsed).toMatchObject({ watch: { wake_on: ['checks_settled', 'feedback', 'merge_blocked'], checks: 'all', seen: 'v1:e30' } });
+    expect(squawkWaitRequestSchema.parse(standingParsed)).toEqual(standingParsed);
+    expect(squawkWaitRequestSchema.safeParse({
+      kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12',
+      watch: { wake_on: ['feedback', 'feedback'] },
+    }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12', until: 'merge', watch: { wake_on: ['feedback'] } }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12', wake_on_conflict: false, watch: { wake_on: ['feedback'] } }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.pr, pr: 'https://github.com/org/repo/pull/12', checks: 'all', watch: { wake_on: ['feedback'] } }).success).toBe(false);
     const blocked = { outcome: 'blocked', headSha: 'a'.repeat(40), observedAt: new Date().toISOString(), checks: [], totalChecks: 0, truncated: false,
       mergeBlock: { reason: 'no_pending_merge', isInMergeQueue: false, autoMergeEnabled: false,
         event: { kind: 'queue_removal', createdAt: '2026-11-04T06:33:39Z', reason: 'failed_checks' } } };

@@ -12,7 +12,7 @@ import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation';
 import { type AskErrorCode, type WaitErrorCode, type WaitVia, type HumanWaitEntry, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type DeadlinedRequestWaitEntry, type ProcessWaitEntry, type TaskWaitFor, type TaskWaitRelation } from '@open-mercato/cezar-contract/waits';
-import { squawkAskRequestSchema, builtInSquawkWaitRequestSchema, type BuiltInSquawkWaitRequest, type SquawkAskRequest, type SquawkWaitRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
+import { squawkAskRequestSchema, squawkWaitRequestSchema, type BuiltInSquawkWaitRequest, type SquawkAskRequest, type SquawkWaitRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
 import { toolSessionRefusal } from './squawk-tools.ts';
@@ -187,7 +187,7 @@ export class WaitRegistry {
   async registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<RegisteredWait> {
     const plugin = waitKindRow(request.kind);
     if (plugin?.isPlugin) return this.registerPluginWait(runId, request, via, generation, capabilitySignal);
-    const parsed = builtInSquawkWaitRequestSchema.parse(request);
+    const parsed = squawkWaitRequestSchema.parse(request) as BuiltInSquawkWaitRequest;
     const registration = registrationIdentity(parsed);
     const replay = replayRegistration(this.context.store.getRun(runId), registration);
     if (replay) return replay as RegisteredWait;
@@ -221,6 +221,10 @@ export class WaitRegistry {
       repeat: (wait, timeoutSeconds) => repeatRegistration(this.context.store, runId, wait, timeoutSeconds, registration),
       repeatOrRefuseFull: turnId => this.repeatOrRefuseFull(runId, run, request, turnId, registration, refuse),
       open: wait => this.host.waitEngine.open(runId, state, wait, OPEN_REGISTERED(registration)).wait!,
+      refresh: (previous, next) => {
+        this.host.waitEngine.refresh(runId, previous, next, 'persistence', registration, true);
+        return next;
+      },
       inFlight: (key, timeoutSeconds, start) => this.inFlight(runId, key, timeoutSeconds, registration, capabilitySignal, start),
     };
   }

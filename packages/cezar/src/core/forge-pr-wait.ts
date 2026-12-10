@@ -75,6 +75,10 @@ export type ForgeReviewDecision = 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQ
 export interface ForgePrLifecycle extends ForgeMergeProgress {
   isDraft: boolean;
   baseRefName: string;
+  /** PR head branch name (for own-branch ancestor head adoption; absent on forges that omit it). */
+  headRefName?: string;
+  /** True when the PR head comes from a fork repository (never silently adopted). */
+  isCrossRepository?: boolean;
   reviewDecision: ForgeReviewDecision;
 }
 
@@ -163,7 +167,7 @@ export interface ForgePrWaitMethods {
   watchChecks?(pr: CiPrIdentity, signal: AbortSignal): Promise<void>;
   /** The workflow runs of `pr.headSha`. Default: none runs and none failed. */
   workflowRuns?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeWorkflowRuns>;
-  /** The merge state with the pending merge. `until: "merge_or_blocked"` needs it. */
+  /** The merge state with the pending merge (legacy merge-progress read). */
   mergeProgress?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeMergeProgress>;
   /**
    * The check names the PR's base branch requires, whether or not they ran on the head yet
@@ -197,10 +201,13 @@ export const PR_WAIT_METHODS = [
 export class PrWaitError extends Error {
   readonly code: CiWaitErrorCode;
   readonly transient: boolean;
-  constructor(code: CiWaitErrorCode, message: string, transient = false) {
+  /** Optional epoch-ms backoff deadline preserved from a forge rate-limit error. */
+  readonly retryAfterMs?: number;
+  constructor(code: CiWaitErrorCode, message: string, transient = false, retryAfterMs?: number) {
     super(message);
     this.code = code;
     this.transient = transient;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
   }
 }
 

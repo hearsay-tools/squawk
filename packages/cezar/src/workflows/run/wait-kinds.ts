@@ -34,7 +34,7 @@ import { registerTaskWaitKind } from './task-wait-kind.ts';
 /** Each wait kind: its deadline, whether it keeps a slot while it is the top wait, who resolves it. */
 export type WaitKindSpec = {
   deadline: 'required' | 'agent-only' | 'none';
-  keepsSlot: boolean;
+  keepsSlot: boolean | ((wait: Wait) => boolean);
   resolves: readonly { trigger: string; firedBy: FiredBy }[];
   cancels: readonly string[];
   humanOnly?: string;
@@ -99,7 +99,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   repeatTimeout: (wait: Wait) => number | undefined;
   requestedTimeout: (request: SquawkWaitRequest) => number | undefined;
 
-  chargesWake: K extends 'process' | 'task' | 'subagent' ? (wait: Wait) => boolean : boolean;
+  chargesWake: K extends 'pr' | 'process' | 'task' | 'subagent' ? (wait: Wait) => boolean : boolean;
   /** The result ends the wait without what the agent waited for: a failed, cancelled or timed-out
    *  check, process, task, request or subagent. Such a result withdraws an accepted
    *  `squawk_done`; a success keeps it (hearsay-tools/squawk#2587). A human wait has no such
@@ -110,7 +110,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   cancellable: K extends 'human' ? 'unshown' : K extends 'card' ? 'never' : true;
   timersDisabled: K extends 'timer' | 'process' ? true : false;
   userAnswers: boolean;
-  holdsConversationInput: boolean;
+  holdsConversationInput: boolean | ((wait: Wait) => boolean);
   runnerResumeCancels: readonly Wait['phase'][];
 } & {
   pr: {};

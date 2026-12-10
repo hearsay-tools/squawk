@@ -1,6 +1,8 @@
 import type { AgentInput, Wait } from '@open-mercato/cezar-contract';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { LAST_WAITS_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
+import { waitSchema } from '@open-mercato/cezar-contract/waits';
+import { assertWaitCapacity } from './wait-capacity.ts';
 import { isHumanWait, isSquawkHumanWait, isUserAnsweredWait, supersededResult, waitInputId } from './wait-helpers.ts';
 import { applyExit, type RunExitId } from './run-exits.ts';
 import type { RunRecord } from './store.ts';
@@ -52,6 +54,9 @@ export type RunOutcome =
   /** The accepted done's one free delivery turn is spent: later deliveries charge as wakes do.
    *  Only `spendDoneFreeTurn` in `workflows/run/turn-settler.ts` stages it. */
   | { kind: 'done-free-turn' }
+  /** Resolve an open wait with its lifecycle input and optionally insert a chained successor open entry
+   *  in the same atomic transaction (Standing PR Watch, spec `.ai/specs/2026-12-09-standing-pr-watch.md` §1). */
+  | { kind: 'wait-resolved'; wait: Wait; successor?: Wait; input: AgentInput }
   /** The accepted done retires: `completed` when the run or step finishes on it, `reconsidered`
    *  with the reason when new input, a wait, a question or a completion refusal withdrew it. Only
    *  `retireDoneAccepted` in `workflows/run/turn-settler.ts` stages it. */
@@ -213,6 +218,27 @@ const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
   'done-free-turn'(run) {
     if (!run.doneAccepted || run.doneAccepted.freeTurn) return unchanged(run);
     return { run: { ...run, doneAccepted: { ...run.doneAccepted, freeTurn: true } }, changed: true };
+  },
+  'wait-resolved'(run, outcome) {
+    const existing = run.waits ?? [];
+    const prior = existing.find((wait) => wait.id === outcome.wait.id);
+    if (!prior || prior.phase !== 'open') return unchanged(run);
+    const settled = waitSchema.parse(outcome.wait);
+    if (settled.phase !== 'resolved') throw new Error('wait-resolved outcome requires a resolved wait');
+    checkWaitWrite(run, settled);
+    let waits = existing.map((wait) => wait.id === settled.id ? settled : wait);
+    if (outcome.successor) {
+      const successor = waitSchema.parse(outcome.successor);
+      if (successor.phase !== 'open') throw new Error('wait-resolved successor requires an open wait');
+      assertWaitCapacity({ waits }, successor.id);
+      checkWaitWrite({ waits, lastWaits: run.lastWaits }, successor);
+      waits = [...waits, successor];
+    }
+    const input = agentInputSchema.parse(outcome.input);
+    const agentInputs = run.agentInputs?.some((row) => row.id === input.id)
+      ? run.agentInputs
+      : [...(run.agentInputs ?? []), input];
+    return { run: { ...run, waits, agentInputs, lastWaitsError: undefined }, changed: true };
   },
   'done-retired'(run) {
     if (!run.doneAccepted) return unchanged(run);

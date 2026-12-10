@@ -425,6 +425,7 @@ export class GithubCiClient implements PrWaitPort {
       const fingerprint = buildFeedbackFingerprint(
         {
           url: pr.prUrl, number: pr.prNumber, headRefOid: lifecycle.headSha, baseRefName: lifecycle.baseRefName,
+          headRefName: lifecycle.headRefName, isCrossRepository: lifecycle.isCrossRepository,
           isDraft: lifecycle.isDraft, state: lifecycle.state, mergeable: lifecycle.mergeable ?? 'UNKNOWN',
           mergeStateStatus: lifecycle.mergeStateStatus ?? 'UNKNOWN', mergedAt: lifecycle.mergedAt ?? null,
           mergeCommit: lifecycle.mergeCommitSha ? { oid: lifecycle.mergeCommitSha } : null,

@@ -68,11 +68,15 @@ describe('registration', () => {
     expect((error as Error).message).toMatch(/^Forge `fake` cannot report checks/);
   });
 
-  it('refuses merge_or_blocked on a forge without mergeProgress, naming the forge and merge progress', async () => {
-    const error = await refusalOf(supervisor().resolve(URL_7, signal(), 'merge_or_blocked'));
-    expect(error).toBeInstanceOf(PrWaitRefusal);
-    expect(error).toMatchObject({ code: 'unsupported_host' });
-    expect((error as Error).message).toMatch(/^Forge `fake` cannot report merge progress/);
+  it('refuses standing PR watch on a forge without readLifecycle/readFeedback, naming the forge', async () => {
+    const lifecycleError = await refusalOf(supervisor().resolveStanding(URL_7, ['merge_blocked'], signal()));
+    expect(lifecycleError).toBeInstanceOf(PrWaitRefusal);
+    expect(lifecycleError).toMatchObject({ code: 'unsupported_host' });
+    expect((lifecycleError as Error).message).toMatch(/^Forge `fake` cannot report pull request lifecycle state/);
+    const feedbackError = await refusalOf(supervisor().resolveStanding(URL_7, ['feedback'], signal()));
+    expect(feedbackError).toBeInstanceOf(PrWaitRefusal);
+    expect(feedbackError).toMatchObject({ code: 'unsupported_host' });
+    expect((feedbackError as Error).message).toMatch(/^Forge `fake` cannot report pull request feedback/);
   });
 
   it('refuses a PR URL on a host that no forge matches', async () => {

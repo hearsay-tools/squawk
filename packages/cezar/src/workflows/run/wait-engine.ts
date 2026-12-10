@@ -1,4 +1,4 @@
-import { waitKindForWait, registeredWaitKinds, type WaitFeatureServices, type WaitLifecycle, type WaitWatchContext } from './wait-kind-registry.ts';
+import { waitKindForWait, registeredWaitKinds, type WaitDisarmReason, type WaitFeatureServices, type WaitLifecycle, type WaitWatchContext } from './wait-kind-registry.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { Wait, WaitErrorCode, AskErrorCode, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { ActiveRun } from '../active-run.ts';
@@ -116,14 +116,26 @@ export class WaitEngine {
   }
 
   /**
-   * Commit a changed open wait, then arm it. A moved deadline disarms the old one first; an
-   * unchanged one keeps what is armed, including a checkpoint retry. False when the commit failed
-   * under a `log` policy: the saved wait and what is armed stay as they were.
+   * Commit a changed open wait, then arm it. A moved deadline (or explicit `restart`) disarms the
+   * old one first; an unchanged one (or `restart: false` progress update) keeps what is armed.
+   * False when the commit failed under a `log` policy: the saved wait and what is armed stay as they were.
    */
-  refresh(runId: string, previous: Wait, next: Wait, onCommitFailure?: { log: string }): boolean {
-    if (next !== previous && !this.commitOpened(runId, next, onCommitFailure)) return false;
+  refresh(
+    runId: string,
+    previous: Wait,
+    next: Wait,
+    onCommitFailure?: CommitFailure,
+    receipt?: RegistrationIdentity,
+    restart?: boolean,
+  ): boolean {
+    if (next !== previous && !this.commitOpened(runId, next, onCommitFailure, receipt)) return false;
     const deadline = (wait: Wait) => 'deadline' in wait ? wait.deadline : undefined;
-    if (deadline(next) !== deadline(previous)) this.disarmWait(previous.id);
+    if (restart === false) {
+      const armed = this.armedWatches.get(next.id);
+      if (armed) armed.context.wait = next;
+      return true;
+    }
+    if (restart === true || deadline(next) !== deadline(previous)) this.disarmWait(previous.id, 'refreshed');
     this.armWait(runId, next);
     return true;
   }
@@ -195,14 +207,15 @@ export class WaitEngine {
     const isCurrent = () => !abort.signal.aborted && !this.context.disposed() && this.armedWatches.get(wait.id)?.context === context;
     const context: WaitWatchContext = {
       runId, store: this.context.store, host: this.host, wait, signal: abort.signal,
-      resolve: (result, observed) => { if (isCurrent()) this.settleWait(runId, wait.id, result, observed); },
-      refresh: (previous, next) => (isCurrent() ? this.refresh(runId, previous, next) : false),
+      resolve: (result, observed, successor) => { if (isCurrent()) this.settleWait(runId, wait.id, result, observed, successor); },
+      refresh: (previous, next, opts) => (isCurrent() ? this.refresh(runId, previous, next, undefined, undefined, opts?.restart) : false),
       disposed: () => this.context.disposed(),
       deadlineArmed: () => this.waitTimers.has(wait.id),
       armTimer: (delay, due) => { if (isCurrent()) this.armTimer(runId, context.wait, delay, () => { if (isCurrent()) due(); }); },
       armDeadline: (due = () => context.resolve()) => { if (isCurrent()) this.armDeadline(runId, context.wait, () => { if (isCurrent()) due(); }); },
       processes: this.processSupervisor,
       exitFileRoots: () => this.exitFileRoots(runId),
+      worktreeDir: () => recordedDirectory(this.context.store.getRun(runId), this.context.repoRoot),
     };
     this.armedWatches.set(wait.id, { context, abort, armed: false });
     return context;
@@ -236,7 +249,7 @@ export class WaitEngine {
   }
 
   /** Stop everything that could still resolve this wait. */
-  private disarmWait(waitId: string): void {
+  private disarmWait(waitId: string, reason: WaitDisarmReason = 'cancelled'): void {
     const watch = this.armedWatches.get(waitId);
     if (watch) {
       watch.abort.abort();
@@ -246,27 +259,27 @@ export class WaitEngine {
     const retry = this.settleRetries.get(waitId); if (retry) clearTimeout(retry.timer); this.settleRetries.delete(waitId);
     this.workerResolveRetries.delete(waitId);
     if (watch) {
-      try { waitKindForWait(watch.context.wait)?.lifecycle?.disarm?.(watch.context); }
+      try { waitKindForWait(watch.context.wait)?.lifecycle?.disarm?.(watch.context, reason); }
       catch (error) { console.warn(`[hsq] wait disarm hook failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
   }
 
   /** `resolveWait`, retried while its durable checkpoint is unavailable: a failed write may not
    *  drop the accepted intent or publish a false result. */
-  settleWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry): void {
+  settleWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry, successor?: Wait): void {
     if (this.context.disposed() || this.settleRetries.has(waitId)) return;
-    try { this.resolveWait(runId, waitId, result, observed); }
+    try { this.resolveWait(runId, waitId, result, observed, successor); }
     catch {
       console.warn(`[hsq] wait checkpoint unavailable; retaining result for retry.`);
-      const timer = setTimeout(() => { this.settleRetries.delete(waitId); this.settleWait(runId, waitId, result, observed); }, 1000);
+      const timer = setTimeout(() => { this.settleRetries.delete(waitId); this.settleWait(runId, waitId, result, observed, successor); }, 1000);
       timer.unref(); this.settleRetries.set(waitId, { runId, timer });
     }
   }
 
-  private disarmRun(runId: string): void {
-    for (const [id, watch] of this.armedWatches) if (watch.context.runId === runId) this.disarmWait(id);
-    for (const [id, entry] of this.waitTimers) if (entry.runId === runId) this.disarmWait(id);
-    for (const [id, retry] of this.settleRetries) if (retry.runId === runId) this.disarmWait(id);
+  private disarmRun(runId: string, reason: WaitDisarmReason = 'cancelled'): void {
+    for (const [id, watch] of [...this.armedWatches]) if (watch.context.runId === runId) this.disarmWait(id, reason);
+    for (const [id, entry] of [...this.waitTimers]) if (entry.runId === runId) this.disarmWait(id, reason);
+    for (const [id, retry] of [...this.settleRetries]) if (retry.runId === runId) this.disarmWait(id, reason);
   }
 
   /** Re-arm the caller's recovery snapshot. Do not re-read between waits: an overdue
@@ -276,7 +289,7 @@ export class WaitEngine {
   }
 
   disposeWatches(): void {
-    for (const id of this.armedWatches.keys()) this.disarmWait(id);
+    for (const id of [...this.armedWatches.keys()]) this.disarmWait(id, 'disposed');
     for (const row of registeredWaitKinds()) row.lifecycle?.dispose?.();
     this.processSupervisor.close();
   }
@@ -307,10 +320,11 @@ export class WaitEngine {
   }
 
   /** Commit an open wait as resolved together with its lifecycle input (id = wait id, or an
-   *  upgraded worker wait's `wakeInputId`), then queue the run's wake. A task or request wait passes
-   *  the entry as reconciled, with its outcomes and `result`. Throws when the checkpoint fails; a
+   *  upgraded worker wait's `wakeInputId`), then queue the run's wake. When `successor` is given
+   *  (Standing PR Watch chain), resolves `waitId` and inserts the successor `open` entry in one
+   *  atomic `commitOutcome` write, then arms the successor. Throws when the checkpoint fails; a
    *  wait no longer open is ignored. */
-  resolveWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry): void {
+  resolveWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry, successor?: Wait): void {
     const latest = this.context.store.getRun(runId)?.waits?.find(wait => wait.id === waitId);
     if (!latest || latest.phase !== 'open') return;
     const state = this.host.active(runId);
@@ -324,8 +338,18 @@ export class WaitEngine {
     }
     const input: AgentInput = { id: waitInputId(settled), parentRunId: runId, source: 'lifecycle', createdAt: resolvedAt,
       text: waitResultText(settled, { workerStatus: this.workerStatus }) };
-    this.context.store.commitWait(runId, settled, input);
-    if (this.armedWatches.has(waitId)) this.disarmWait(waitId);
+    if (successor) {
+      const receipt = this.context.store.commitOutcome(runId, { kind: 'wait-resolved', wait: settled, successor, input });
+      if (!receipt.committed) {
+        if (this.armedWatches.has(waitId)) this.disarmWait(waitId, 'resolved');
+        return;
+      }
+      if (this.armedWatches.has(waitId)) this.disarmWait(waitId, 'resolved');
+      this.armWait(runId, successor);
+    } else {
+      this.context.store.commitWait(runId, settled, input);
+      if (this.armedWatches.has(waitId)) this.disarmWait(waitId, 'resolved');
+    }
     try { this.host.queueWaitWake(runId); }
     catch { this.host.retryWaitAdmission(runId); }
   }
@@ -339,12 +363,12 @@ export class WaitEngine {
     try { this.resolveWait(runId, entry.id, undefined, observed); }
     catch {
       if (!this.workerResolveRetries.has(entry.id)) console.warn(`[hsq] worker wait checkpoint failed; retrying in 1 second`);
-      this.disarmWait(entry.id);
+      this.disarmWait(entry.id, 'resolved');
       this.workerResolveRetries.add(entry.id);
       waitKindForWait(entry)?.lifecycle?.rearm?.(this.watchContext(runId, entry), 1_000);
       return false;
     }
-    this.disarmWait(entry.id);
+    this.disarmWait(entry.id, 'resolved');
     return true;
   }
 
@@ -358,7 +382,7 @@ export class WaitEngine {
       console.warn(`${opts.log ?? `[hsq] wait cancellation failed`}: ${error instanceof Error ? error.message : String(error)}`);
       return [];
     }
-    for (const id of ids) this.disarmWait(id);
+    for (const id of ids) this.disarmWait(id, 'cancelled');
     return settled;
   }
 
@@ -373,7 +397,7 @@ export class WaitEngine {
     const remaining = (this.context.store.getRun(runId)?.waits ?? []).map(wait => wait.id);
     try { if (remaining.length) this.context.store.commitOutcome(runId, { kind: 'cancelled', waitIds: remaining }); }
     catch (error) { console.warn(`[hsq] wait cancellation failed: ${error instanceof Error ? error.message : String(error)}`); }
-    for (const wait of before) this.disarmWait(wait.id);
+    for (const wait of before) this.disarmWait(wait.id, 'cancelled');
     this.forgetRun(runId);
   }
 

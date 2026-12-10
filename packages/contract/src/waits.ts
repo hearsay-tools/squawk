@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { askContextSchema, askRequestSchema } from './ask-schema.ts';
 import { ATTENTION_BUCKETS } from './attention-constants.ts';
-import { ciPrIdentitySchema, ciWaitErrorCodeSchema, ciWaitResultSchema, prWaitChecksSchema, prWaitUntilSchema } from './ci-wait.ts';
+import { ciPrIdentitySchema, ciWaitErrorCodeSchema, ciWaitResultSchema, prWaitChecksSchema, prWaitUntilSchema, prWatchCursorSchema, prWatchSummarySchema, prWatchTriggerSchema } from './ci-wait.ts';
 import { listsWorkers, peerWaitResultSchema, refinePeerWaitResult, workerIdsSchema } from './delegation.ts';
 import { runStatusSchema } from './run-status.ts';
 import { workerOutcomeSchema, workerWaitModeSchema, type WorkerOutcome } from './worker-outcome.ts';
@@ -127,6 +127,16 @@ export const prWaitEntrySchema = z.object({
   checks: prWaitChecksSchema.optional(),
   /** The caller named a head GitHub did not show yet at registration (hearsay-tools/squawk#3972). */
   callerHead: z.literal(true).optional(),
+  /** Standing PR Watch fields (spec `.ai/specs/2026-12-09-standing-pr-watch.md` §1); absent on one-shot PR waits. */
+  watchId: z.uuid().optional(),
+  wakeOn: z.array(prWatchTriggerSchema).min(1).max(6).optional(),
+  seenCursor: prWatchCursorSchema.optional(),
+  blockerFingerprint: z.string().max(512).optional(),
+  blockerFirstSeenAt: z.iso.datetime().optional(),
+  watchWakeCount: z.number().int().nonnegative().optional(),
+  watchExpiresAt: z.iso.datetime().optional(),
+  lastObservedAt: z.iso.datetime().optional(),
+  lastObservationSummary: prWatchSummarySchema.optional(),
   result: ciWaitResultSchema.optional(),
 }).strict();
 export type PrWaitEntry = z.infer<typeof prWaitEntrySchema>;
@@ -591,9 +601,16 @@ const waitingOnUnionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('plugin'), pluginKind: z.string().min(1).max(64), waitId: z.uuid(), summary: z.string().max(256), deadline: z.iso.datetime().optional() }),
   z.object({ kind: z.literal('timer'), waitId: z.uuid(), at: z.iso.datetime(), note: z.string().max(NOTE_MAX).optional() }),
 ]);
-/** Stored summaries written before hearsay-tools/cezarion#1425 carry `{ kind: 'ci' }`: a checks wait. */
+/** Stored summaries written before hearsay-tools/cezarion#1425 carry `{ kind: 'ci' }`: a checks wait.
+ *  Stored summaries written before hearsay-tools/squawk#5189 may carry `until: 'merge_or_blocked'`: upgrade on read to `'merge'`. */
 export const waitingOnSchema = z.preprocess(
-  (value) => value && typeof value === 'object' && (value as { kind?: unknown }).kind === 'ci' ? { ...value, kind: 'pr', until: 'checks' } : value,
+  (value) => {
+    if (!value || typeof value !== 'object') return value;
+    const record = value as { kind?: unknown; until?: unknown };
+    if (record.kind === 'ci') return { ...record, kind: 'pr', until: 'checks' };
+    if (record.kind === 'pr' && record.until === 'merge_or_blocked') return { ...record, until: 'merge' };
+    return value;
+  },
   waitingOnUnionSchema,
 );
 export type WaitingOn = z.infer<typeof waitingOnSchema>;

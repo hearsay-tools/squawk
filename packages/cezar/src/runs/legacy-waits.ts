@@ -23,8 +23,17 @@ type WaitLists = { opened: Array<Wait | StoredWorkerWaitEntry>; settled: Array<W
 
 /** A stored `waits`/`lastWaits` entry of kind `ci`, the kind `pr` replaced (hearsay-tools/cezarion#1425). */
 const isCiKindEntry = (entry: unknown) => !!entry && typeof entry === 'object' && (entry as { kind?: unknown }).kind === 'ci';
+/** A stored `waits`/`lastWaits` PR entry with removed `until: 'merge_or_blocked'` (hearsay-tools/squawk#5189). */
+const isLegacyMergeBlockedEntry = (entry: unknown) => !!entry && typeof entry === 'object'
+  && ((entry as { kind?: unknown }).kind === 'pr' || (entry as { kind?: unknown }).kind === 'ci')
+  && (entry as { until?: unknown }).until === 'merge_or_blocked';
+const isLegacyPrWaitEntry = (entry: unknown) => isCiKindEntry(entry) || isLegacyMergeBlockedEntry(entry);
 function hasCiKindEntries(row: Record<string, unknown>): boolean {
-  return (['waits', 'lastWaits'] as const).some((key) => Array.isArray(row[key]) && (row[key] as unknown[]).some(isCiKindEntry));
+  if ((['waits', 'lastWaits'] as const).some((key) => Array.isArray(row[key]) && (row[key] as unknown[]).some(isLegacyPrWaitEntry))) {
+    return true;
+  }
+  return Array.isArray(row.waitRegistrations)
+    && (row.waitRegistrations as unknown[]).some((reg) => !!reg && typeof reg === 'object' && isLegacyPrWaitEntry((reg as { wait?: unknown }).wait));
 }
 
 export function hasLegacyWaitFields(row: unknown): boolean {
@@ -166,18 +175,34 @@ function setLiveStatus(row: Record<string, unknown>, exit: 'park' | 'resume'): v
 }
 const resumeParked = (row: Record<string, unknown>) => setLiveStatus(row, 'resume');
 
-/** Kind `ci` waited for checks and woke on a conflict (hearsay-tools/cezarion#1425). */
+function rewriteLegacyPrEntry(entry: unknown): unknown {
+  if (isCiKindEntry(entry)) return { ...(entry as object), kind: 'pr', until: 'checks', wakeOnConflict: true };
+  if (isLegacyMergeBlockedEntry(entry)) return { ...(entry as object), until: 'merge' };
+  return entry;
+}
+
+/** Kind `ci` waited for checks and woke on a conflict (hearsay-tools/cezarion#1425).
+ *  Removed `until: 'merge_or_blocked'` (hearsay-tools/squawk#5189) upgrades on read to `'merge'`. */
 function rewriteCiKindWaits(row: Record<string, unknown>): void {
   for (const key of ['waits', 'lastWaits'] as const) {
-    if (Array.isArray(row[key])) row[key] = (row[key] as unknown[]).map((entry) => isCiKindEntry(entry)
-      ? { ...(entry as object), kind: 'pr', until: 'checks', wakeOnConflict: true } : entry);
+    if (Array.isArray(row[key])) row[key] = (row[key] as unknown[]).map(rewriteLegacyPrEntry);
+  }
+  if (Array.isArray(row.waitRegistrations)) {
+    row.waitRegistrations = (row.waitRegistrations as unknown[]).map((reg) => {
+      if (!reg || typeof reg !== 'object') return reg;
+      const wait = (reg as { wait?: unknown }).wait;
+      return isLegacyPrWaitEntry(wait) ? { ...(reg as object), wait: rewriteLegacyPrEntry(wait) } : reg;
+    });
   }
 }
 
 /** One legacy CI field into the open or settled list. True when the value does not parse. */
 function readLegacyCi(row: Record<string, unknown>, key: 'ciWait' | 'lastCiWait', lists: WaitLists): boolean {
-  const value = row[key];
-  if (value === undefined) return false;
+  const raw = row[key];
+  if (raw === undefined) return false;
+  const value = raw && typeof raw === 'object' && (raw as { until?: unknown }).until === 'merge_or_blocked'
+    ? { ...(raw as object), until: 'merge' }
+    : raw;
   const parsed = ciWaitSchema.safeParse(value);
   if (!parsed.success) return true;
   const entry = ciWaitEntry(parsed.data);

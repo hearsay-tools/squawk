@@ -1634,8 +1634,8 @@ live pilot in hearsay-tools/cezarion#2404. Current ruleset `22473654` is active:
 squash, two concurrent queue builds, minimum/maximum merge count 1, `ALLGREEN`,
 and a 45-minute check timeout (verified 2026-11-05). Queue admission is pending
 work, not a completed merge. An agent that requests a merge follows it with
-`squawk_wait` using `kind: "pr"`, `until: "merge_or_blocked"`. A rejection that leaves
-neither queue membership nor enabled auto-merge wakes it with `blocked` and any
+`squawk_wait` using `kind: "pr"` and `watch: { wake_on: ["merge_blocked", "feedback", "conflict"] }`. A rejection that leaves
+neither queue membership nor enabled auto-merge (or a persistent `BLOCKED` state) wakes it with `blocked` and any
 known removal/disable reason. It inspects the PR before retrying under its existing
 authority. Dependency agents can keep an ordinary `until: "merge"` wait; queue
 removal does not end that wait.

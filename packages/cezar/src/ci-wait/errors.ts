@@ -223,9 +223,10 @@ function waitFieldRules(): Record<string, string> {
     // hearsay-tools/cezarion#1425, hearsay-tools/squawk#4808: agents using removed kinds learn the current spelling here.
     kind: `must be ${formatQuotedKinds(kinds)} (wait on tasks with task_wait, and kind "ci" was replaced by kind "pr"); ask the user with squawk_ask`,
     pr: 'must be an HTTPS pull request URL (kind "pr")',
-    until: 'must be "checks", "merge" or "merge_or_blocked" (kind "pr")',
+    until: 'must be "checks" or "merge" (kind "pr"; use `watch` for standing merge-block supervision)',
     wake_on_conflict: 'must be true or false (kind "pr")',
     checks: 'must be "required" or "all" (kind "pr")',
+    watch: 'must be `{ wake_on: [...], checks?: "required" | "all", seen?: string }` with 1–6 unique triggers (kind "pr")',
     timeout_seconds: hasRequest
       ? 'must be an integer between 1 and 7200 (kind "pr", "process" or "request")'
       : 'must be an integer between 1 and 7200 (kind "pr" or "process")',
@@ -243,7 +244,7 @@ function waitFieldRules(): Record<string, string> {
 
 function waitFieldsSummary(): string {
   const requestPart = hasRegisteredWaitKind('request') ? 'kind "request" takes request_ids, mode and timeout_seconds; ' : '';
-  return `kind "pr" takes pr, until, wake_on_conflict, checks and timeout_seconds; ${requestPart}kind "timer" takes seconds and note; kind "process" takes pid, exit_file, timeout_seconds and note`;
+  return `kind "pr" takes pr, watch, until, wake_on_conflict, checks, head_sha and timeout_seconds; ${requestPart}kind "timer" takes seconds and note; kind "process" takes pid, exit_file, timeout_seconds and note`;
 }
 
 export function waitInvalidInput(error?: z.ZodError): string {

@@ -3,9 +3,9 @@
  * what the CI watcher reads of one PR, from the forge whose host the PR URL names. The watcher
  * keeps deadlines, the queued-check clock and progress; the forge answers the reads.
  */
-import { ciPrIdentitySchema, type CiPrIdentity, type PrWaitUntil } from '@open-mercato/cezar-contract/ci-wait';
+import { ciPrIdentitySchema, type CiPrIdentity, type PrWaitUntil, type PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import { pullRequestUrlParts } from '@open-mercato/cezar-contract/pull-request-urls';
-import { forgeForPullRequest, type ForgeDefinition, type ForgePullRequest } from '../core/forge-registry.ts';
+import { forgeForPullRequest, ForgeRateLimitedError, type ForgeDefinition, type ForgePullRequest } from '../core/forge-registry.ts';
 import { PrWaitError, PrWaitRefusal, type ForgeMergeState, type ForgePrWaitMethods, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
 import { stripTerminal } from './text.ts';
 
@@ -34,7 +34,8 @@ function forgeName(forge: { id: string }): string {
 /** A plain error from a forge method is a transient `command_failed` that names the forge; a `PrWaitError` keeps its code. */
 function forgeFailure(forge: ForgeDefinition, error: unknown): unknown {
   if (error instanceof PrWaitError || (error instanceof Error && error.name === 'AbortError')) return error;
-  return new PrWaitRefusal('command_failed', `Forge ${forgeName(forge)} could not read the pull request; retry when it is available.`, true);
+  const retryAfterMs = error instanceof ForgeRateLimitedError ? (error.until ?? 0) : undefined;
+  return new PrWaitRefusal('command_failed', `Forge ${forgeName(forge)} could not read the pull request; retry when it is available.`, true, retryAfterMs);
 }
 
 function guarded<A extends unknown[], T>(forge: ForgeDefinition, read: (...args: A) => Promise<T>): (...args: A) => Promise<T> {
@@ -144,8 +145,21 @@ export function prWaitRefusal(port: PrWaitPort, until: PrWaitUntil): PrWaitRefus
   if (until === 'checks' && !port.readChecks) {
     return new PrWaitRefusal('unsupported_host', `Forge ${name} cannot report checks, so a wait with until "checks" is not possible on this pull request. Use until "merge" to wait for its merge.`);
   }
-  if (until === 'merge_or_blocked' && !port.mergeProgress) {
-    return new PrWaitRefusal('unsupported_host', `Forge ${name} cannot report merge progress, so a wait with until "merge_or_blocked" is not possible on this pull request. Use until "merge" to wait for its merge.`);
+  return undefined;
+}
+
+/** Check forge capabilities required by a Standing PR Watch's `wakeOn` trigger list. */
+export function standingWatchRefusal(port: PrWaitPort, wakeOn: readonly PrWatchTrigger[]): PrWaitRefusal | undefined {
+  if (wakeOn.includes('feedback')) {
+    const feedback = prWaitCapabilityRefusal(port, 'feedback');
+    if (feedback) return feedback;
+  } else {
+    const lifecycle = prWaitCapabilityRefusal(port, 'lifecycle');
+    if (lifecycle) return lifecycle;
+  }
+  if (wakeOn.includes('checks_settled') || wakeOn.includes('check_failed')) {
+    const checks = prWaitRefusal(port, 'checks');
+    if (checks) return checks;
   }
   return undefined;
 }

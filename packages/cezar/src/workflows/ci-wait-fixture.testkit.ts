@@ -13,14 +13,30 @@ export const externalResource = hoistedResource;
 /** Pass to `useWorkerWaitFixture`: the real CI resources, with the supervisor a test sets in `externalResource`. */
 export function acquireExternalCiResources(workspace: object) {
   const resources = acquireCiResources(workspace);
+  type ExternalSupervisor = Pick<typeof resources.supervisor, 'resolve' | 'watch' | 'close'>
+    & Partial<Pick<typeof resources.supervisor, 'resolveStanding' | 'watchStanding' | 'canRegisterStandingWatch' | 'releaseStandingWatch'>>;
   const current = () => 'resolve' in hoistedResource.supervisor
-    ? hoistedResource.supervisor as Pick<typeof resources.supervisor, 'resolve' | 'watch' | 'close'>
+    ? hoistedResource.supervisor as ExternalSupervisor
     : resources.supervisor;
   return { ...resources, supervisor: {
     resolve: (...args: Parameters<typeof resources.supervisor.resolve>) =>
       current().resolve(...args),
+    resolveStanding: (...args: Parameters<NonNullable<typeof resources.supervisor.resolveStanding>>) => {
+      const sup = current();
+      return sup.resolveStanding ? sup.resolveStanding(...args) : sup.resolve(args[0], args[2]);
+    },
     watch: (...args: Parameters<typeof resources.supervisor.watch>) =>
       current().watch(...args),
+    watchStanding: (...args: Parameters<NonNullable<typeof resources.supervisor.watchStanding>>) => {
+      const sup = current();
+      if (!sup.watchStanding) throw new Error('standing watch not configured on external supervisor');
+      return sup.watchStanding(...args);
+    },
+    canRegisterStandingWatch: (...args: Parameters<NonNullable<typeof resources.supervisor.canRegisterStandingWatch>>) =>
+      current().canRegisterStandingWatch?.(...args) ?? true,
+    releaseStandingWatch: (...args: Parameters<NonNullable<typeof resources.supervisor.releaseStandingWatch>>) => {
+      current().releaseStandingWatch?.(...args);
+    },
     close: () => current().close(),
   } };
 }

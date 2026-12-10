@@ -10,10 +10,11 @@ const jobs = () => cliCommandAdvertised('job');
 const descriptions: Record<string, string> = {
   operation_id: 'Optional retry identity. Reuse it with exactly the same arguments after an unknown outcome; never use it for a different registration.',
   pr: 'kind "pr": the HTTPS pull request URL.',
-  until: 'kind "pr": "checks" (default) watches checks; "merge" waits for merge or closure and ignores queue removal. After requesting a merge, use "merge_or_blocked": wakes on merge, closure, conflict, or neither queue membership nor enabled auto-merge remaining. Pending checks or a queue slot alone do not end it. All targets retain their deadline and query-error exits. Only "merged" confirms success; "blocked" requires inspection and grants no permission to retry or merge.',
-  wake_on_conflict: 'kind "pr": Default true for "checks" and "merge". Set false when your work depends on another PR merging and you want to ignore its conflicts. "merge_or_blocked" always reports conflicts, regardless of this setting. With "checks", a conflicting PR may have no checks, ending as no_checks or deadline.',
-  checks: 'kind "pr" with until "checks": "required" (default) waits on the checks GitHub requires for this PR (branch protection or rulesets) and takes the outcome from them; with no required check on the PR it waits on every check, and the result says so. A check the base branch requires that has not started on the head keeps either mode waiting. "all" waits on every check. The result names each check outside the scope that is still pending or failed.',
+  until: 'kind "pr" (one-shot): "checks" (default) watches checks; "merge" waits for merge or closure and ignores queue removal. For standing PR supervision (checks, feedback, merge blocks, conflicts, head changes), pass `watch` instead. Only "merged" confirms success.',
+  wake_on_conflict: 'kind "pr" (one-shot): Default true for "checks" and "merge". Set false when your work depends on another PR merging and you want to ignore its conflicts. With "checks", a conflicting PR may have no checks, ending as no_checks or deadline.',
+  checks: 'kind "pr" with until "checks" (one-shot; for standing watch use `watch.checks`): "required" (default) waits on the checks GitHub requires for this PR (branch protection or rulesets) and takes the outcome from them; with no required check on the PR it waits on every check, and the result says so. A check the base branch requires that has not started on the head keeps either mode waiting. "all" waits on every check. The result names each check outside the scope that is still pending or failed.',
   head_sha: 'kind "pr": optional. Right after you push, pass the pushed commit (`git rev-parse HEAD`): the wait watches it while GitHub still shows the previous head, for up to 60 seconds.',
+  watch: 'kind "pr": Standing PR Watch upsert (`{ wake_on, checks?, seen? }`). Maintains one chained poll-only watch per (task, PR) across turns without holding conversation input, an agent slot past idle timeout, or a CI watcher permit. `wake_on` accepts any non-empty unique subset of "checks_settled", "check_failed", "feedback", "merge_blocked", "conflict", "head_changed" ("merged" and "closed" are always active and end the watch). Pass `seen` with the delivered snapshot `cursor` token (and/or comma-separated node IDs of replies/comments you posted) to acknowledge feedback.',
   request_ids: 'kind "request": the requests you sent, to a worker, your parent or a peer task, to wait for a reply to (1–32 unique ids).',
   mode: 'kind "request": "any" wakes you when one selected id matches (default), "all" when every one has, "one" takes exactly one id.',
   timeout_seconds: 'The deadline in seconds. kind "pr": 1–7200, default 1800. kind "request": 1–7200, default 600 (the default shown is the pr one). kind "process": 1–7200, default 1800.',
@@ -27,7 +28,7 @@ const descriptions: Record<string, string> = {
   },
   note: 'kind "timer" or "process": what to re-check, handed back to you at the wake.',
 };
-const kindDescriptions = '"pr" waits for a GitHub pull request: its checks or its merge (see `until`); "request" waits for replies to requests you sent; "timer" wakes you after `seconds`; "process" wakes you when a background command ends.'.split('; ');
+const kindDescriptions = '"pr" waits for a GitHub pull request: a standing watch (`watch`), or one-shot checks/merge (`until`); "request" waits for replies to requests you sent; "timer" wakes you after `seconds`; "process" wakes you when a background command ends.'.split('; ');
 
 /** Built-in request order and shared-field precedence stay identical to the shipped schema. */
 export function builtInWaitInputs(kind: string): WaitInputDescriptor[] {

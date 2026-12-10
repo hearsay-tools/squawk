@@ -62,21 +62,21 @@ describe('wait list helpers (hearsay-tools/cezarion#1233)', () => {
     const merge = [ci({ until: 'merge' })];
     expect(identicalWait(merge, { kind: WAIT_KIND.pr, pr: ci().prUrl, until: 'merge' }, 'turn-2')).toBe(merge[0]);
     expect(identicalWait(merge, { kind: WAIT_KIND.pr, pr: ci().prUrl }, 'turn-2')).toBeUndefined();
-    expect(identicalWait(merge, { kind: WAIT_KIND.pr, pr: ci().prUrl, until: 'merge_or_blocked' }, 'turn-2')).toBeUndefined();
-    const initiated = ci({ until: 'merge_or_blocked' });
-    expect(identicalWait([initiated], { kind: WAIT_KIND.pr, pr: ci().prUrl, until: 'merge_or_blocked' }, 'turn-2')).toBe(initiated);
-    expect(ciWatchRequest(initiated).until).toBe('merge_or_blocked');
+    // Standing watches upsert in registerPrWait instead of matching one-shot waits via identicalWait.
+    expect(identicalWait(merge, { kind: WAIT_KIND.pr, pr: ci().prUrl, watch: { wake_on: ['merge_blocked'] } }, 'turn-2')).toBeUndefined();
+    const standing = ci({ until: 'merge', watchId: '11111111-1111-4111-8111-111111111111', wakeOn: ['merge_blocked'] });
+    expect(identicalWait([standing], { kind: WAIT_KIND.pr, pr: ci().prUrl, until: 'merge' }, 'turn-2')).toBeUndefined();
   });
 
-  it('names merge supervision and explains blocked as an observation, never merge authority', () => {
-    const wait = ci({ until: 'merge_or_blocked' });
-    expect(openWaitList([wait])[0]!.summary).toBe('merge or blockage of Acme/Repo#12');
-    expect(openWaitsFooter([wait])).toContain(`merge_or_blocked wait ${wait.id}`);
-    const text = waitResultText({ ...wait, phase: WAIT_PHASE.resolved, result: { ...result, outcome: 'blocked',
+  it('names a standing PR watch and explains blocked as an observation, never merge authority', () => {
+    const wait = ci({ until: 'merge', watchId: '11111111-1111-4111-8111-111111111111', wakeOn: ['merge_blocked'] });
+    expect(openWaitList([wait])[0]!.summary).toBe('watching Acme/Repo#12 (merge_blocked)');
+    expect(openWaitsFooter([wait])).toContain(`PR watch ${wait.id}`);
+    const text = waitResultText({ ...wait, phase: WAIT_PHASE.resolved, result: { ...result, outcome: 'blocked', watchTrigger: 'merge_blocked',
       mergeBlock: { reason: 'no_pending_merge', isInMergeQueue: false, autoMergeEnabled: false } } });
-    expect(text).toContain('(until merge_or_blocked)');
+    expect(text).toContain(`watch ${wait.watchId}`);
     expect(text).toContain('Only "merged" confirms a merge');
-    expect(text).toContain('does not authorize retrying or merging');
+    expect(text).toContain('Inspect external data before acting');
   });
 
   it('names a merge wait as one in its summary, footer and delivered text', () => {

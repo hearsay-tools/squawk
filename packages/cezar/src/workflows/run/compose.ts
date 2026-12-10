@@ -59,7 +59,7 @@ import { clearUnreadInputTimer, clearHeldHumanInputTimer } from './input-timers.
 import type { RunExitId, ExitCall } from '../../runs/run-exits.ts';
 import { type PreviewHostLike } from '../../preview/registration.ts';
 import type { CiResources } from '../../ci-wait/resource-pool.ts';
-import type { CiWatcherSupervisor } from '../../ci-wait/supervisor.ts';
+import type { CiWatchPort } from './wait-kind-registry.ts';
 import type { SquawkToolHandlers } from '../../ci-wait/controller.ts';
 import { type WorkerAccountBinding } from '../../core/execution-identity.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
@@ -152,7 +152,7 @@ export interface FacadeHost {
   deliverConversationInput(runId: string): void;
   reconcileWorkerWaits(familyRootId?: string): void;
   canProceedWithRun(runId: string, run: RunRecord | undefined): run is RunRecord;
-  ciSupervisor: Pick<CiWatcherSupervisor, 'resolve' | 'watch' | 'close'>;
+  ciSupervisor: CiWatchPort;
   executionBlockedByRootFinish(run: RunRecord): boolean;
   agentEnvForStep(runId: string, backend: string, options?: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' }): Promise<{ env: Record<string, string>; profileId: string; accountBinding?: WorkerAccountBinding | undefined }>;
   cockpit?: { origin: string; projectId: string } | undefined;
