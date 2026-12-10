@@ -97,6 +97,18 @@ function shellForgeAvailable(sidebarProject: ProjectListEntry | undefined): bool
   return sidebarProject?.forge === 'github'
 }
 
+type AnswerState = { isPending: boolean; isFetched: boolean }
+
+/** True until the request has answered once, with data or an error; a later refetch keeps the answer. */
+function unanswered(query: AnswerState): boolean {
+  return query.isPending && !query.isFetched
+}
+
+/** Health and the registry choose the view rows: until both answered, none commits (`SidebarViewTabs`). */
+function shellNavPending(shellHealth: HealthResponse | undefined, health: AnswerState, registry: AnswerState): boolean {
+  return (shellHealth === undefined && unanswered(health)) || unanswered(registry)
+}
+
 /** Views that have their own sidebar list; everything else keeps the task list. */
 function shellViewSidebar(
   flatPathname: string,
@@ -266,8 +278,8 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const shellHealth = health.data ?? lastKnownHealth.current
   // Without the server's word for it the nav must not offer a tab whose every request would 409.
   const automations = automationsAvailable(shellHealth)
-  // Reports ships on a default install: keep it visible while health is loading (`unknown`), and
-  // hide it once health confirms the bundled feature is absent.
+  // Reports ships on a default install: keep its page title while health is loading (`unknown`),
+  // and hide it once health confirms the bundled feature is absent.
   const reports = reportsAvailability(shellHealth) !== 'absent'
   // Unread done items (#unread-done-items) for the Tasks badge. Reads the same active-scope run
   // list the sidebar quick-list and Tasks table already hold — one cache entry, no extra fetch.
@@ -341,6 +353,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     health.data,
   )
   const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
+  const navPending = shellNavPending(shellHealth, health, projectsQuery)
   const hostOffline = hostConnection.offline
 
   return (
@@ -360,6 +373,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         automationsAvailable={automations}
         // Hidden when health confirms the bundled reports feature is absent (hearsay-tools/squawk#4570).
         reportsAvailable={reports}
+        navPending={navPending}
         hostLive={hostOffline ? 'false' : undefined}
         {...projectSlots}
         banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}

@@ -14,7 +14,7 @@ import { commandShortcutHint } from '@/lib/use-command-shortcut'
 import { Link, pathnameProjectId, stripProjectPrefix, useNavigate } from '@/lib/project-router'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 import { StatusDot } from '@/components/status-dot'
-import { SidebarViewTabs } from '@/components/sidebar-view-tabs'
+import { SidebarViewTabs, sidebarViews } from '@/components/sidebar-view-tabs'
 import { SidebarWorkspaceNav } from '@/components/sidebar-workspace-nav'
 import { SidebarWorkspaceHeader } from '@/components/sidebar-project-header'
 import { API_PREFIX, getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -83,6 +83,9 @@ export type AppShellProps = {
    *  bundled reports feature is absent. Defaults to shown so presentational mounts and loading
    *  states match a default install. */
   reportsAvailable?: boolean
+  /** True until the server has said which views exist (see `SidebarViewTabs`): the view rows, the
+   *  phone tab bar and the sidebar list below the rows wait, so they commit together. */
+  navPending?: boolean
   /** Global chrome banner, rendered in its own row above the scroller. Absent renders nothing —
    *  the slot is generic and currently unused (the #391 skills promo it once held is gone,
    *  replaced by the opt-in Import panel on the Skills page). */
@@ -173,6 +176,7 @@ export function AppShell({
   forgeAvailable = true,
   automationsAvailable = true,
   reportsAvailable = true,
+  navPending = false,
   banner,
   mobileProjects,
   projectHeader,
@@ -281,6 +285,7 @@ export function AppShell({
           hasProjects={hasProjects}
           needsYou={needsYou}
           workspace={sidebarWorkspace}
+          navPending={navPending}
         />
         {/* The drawer leaves a visible dismissal strip beside the shared navigation. */}
         <MobileNavDrawer release={release} taskQuickList={taskQuickList} sidebarProjectId={sidebarProjectId} mobileProjects={mobileProjects} currentProjectId={currentProjectId} toolsStatus={toolsStatus} onNavigate={() => setMenuOpen(false)} onCloseAutoFocus={(event) => {
@@ -317,7 +322,7 @@ export function AppShell({
             </SessionLayoutOwnerContext.Provider>
           </main>
 
-          <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
+          <ShellComposerRow showTabBar={showTabBar && hasProjects && !navPending} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
         </div>
       </div>
     </Sheet>
@@ -411,6 +416,7 @@ type NavProps = {
   needsYou?: boolean | undefined
   /** A global route: the sidebar names the workspace and lists workspace pages, not a project's views. */
   workspace?: boolean | undefined
+  navPending?: boolean | undefined
 }
 
 /** True on a global route (`/tasks`, `/activity`, `/tools`, `/settings/global/*`): the desktop
@@ -661,6 +667,7 @@ function SidebarContent({
   hasProjects = true,
   needsYou,
   workspace,
+  navPending,
   onNavigate,
 }: NavProps & {
   /** Fires on any in-drawer navigation. The route-change effect already closes the drawer for
@@ -668,6 +675,7 @@ function SidebarContent({
    *  navigates home even when already active), which changes no pathname at all. */
   onNavigate?: (() => void) | undefined
 }) {
+  const views = sidebarViews(hasProjects && !workspace, navPending)
   return (
     <SidebarNavigationScope projectId={sidebarProjectId} onNavigate={onNavigate}><div
       data-slot="sidebar-content"
@@ -714,11 +722,11 @@ function SidebarContent({
 
       {sessionScope ? <div className="shrink-0 px-3 pt-2">{sessionScope}</div> : null}
       {/* A global route has no project views: the rail switches projects (hearsay-tools/squawk#4947). */}
-      {hasProjects && !workspace ? <SidebarViewTabs items={items} activeTo={activeTo} needsYou={needsYou} onNavigate={onNavigate} /> : null}
+      {views === 'shown' ? <SidebarViewTabs items={items} activeTo={activeTo} needsYou={needsYou} onNavigate={onNavigate} /> : null}
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
           {/* A global route lists the workspace pages, never one project's tasks (hearsay-tools/squawk#4913). */}
-          {sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
+          {views === 'pending' ? null : sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
             <div data-slot="sidebar-empty-projects" className="px-2 py-4 text-xs text-soft-foreground">
               Add a repository from the main view or project rail to see its tasks here.
             </div>

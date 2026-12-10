@@ -238,12 +238,11 @@ describe('sidebar wiring', () => {
     expect(inSidebar().queryByRole('link', { name: 'Reports' })).toBeNull()
   })
 
-  it('keeps the Reports row and the page title while health is loading', () => {
+  it('keeps the Reports page title while health is loading', () => {
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
     renderShell('/p/cezar/reports')
 
     expect(document.title).toBe('Reports · Squawk')
-    expect(mainNav().getByRole('link', { name: 'Reports' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('shows no chips at all while health has not answered', () => {
@@ -253,7 +252,6 @@ describe('sidebar wiring', () => {
 
     expect(repoChip()?.textContent).toMatch(/Loading project|Project unavailable/)
     expect(versionChip()).toBeNull()
-    expect(mainNav().queryByRole('link', { name: 'Reports' })).not.toBeNull()
     // …and the app itself is up. The chips being empty is not a loading screen.
     expect(screen.getByText('route content')).toBeTruthy()
     expect(document.querySelector('[data-slot="sidebar"]')).not.toBeNull()
@@ -438,44 +436,36 @@ describe('sidebar wiring', () => {
     expect(screen.queryByRole('link', { name: 'Automations' })).toBeNull()
   })
 
-  it('keeps the task rows mounted while health renames the boot list to its default key (hearsay-tools/squawk#3048)', async () => {
+  it('commits the view rows and the task rows only once health and the registry answered (hearsay-tools/squawk#5177)', async () => {
     const boot = run({ id: 'boot-task', titleSummary: 'Boot task' })
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
     let releaseHealth!: () => void
     const healthHeld = new Promise<void>(resolve => { releaseHealth = resolve })
-    let releaseDefaultList!: () => void
-    const defaultListHeld = new Promise<void>(resolve => { releaseDefaultList = resolve })
-    const listRequests: string[] = []
     fetchMock.mockImplementation(async (input) => {
       const path = String(input).replace('?archived=recent', '')
-      if (path === '/api/v1/health') { await healthHeld; return json({ ...HEALTH, bootProject: 'cezar' }) }
-      // The registry never answers here, so health alone names the boot project.
-      if (path === '/api/v1/projects') return new Promise<Response>(() => {})
-      if (path === '/api/v1/p/cezar/run-summaries') {
-        listRequests.push(path)
-        // The first list answers under the project id key; the `default` key's own fetch waits.
-        if (listRequests.length > 1) await defaultListHeld
-        return json([boot])
+      if (path === '/api/v1/health') {
+        await healthHeld
+        return json({ ...HEALTH, bootProject: 'cezar', capabilities: { ...HEALTH.capabilities, automations: true } })
       }
+      if (path === '/api/v1/projects') return json({ projects: [{ ...PROJECT, forge: 'github' }], bootProject: 'cezar', projectsDir: '/projects' })
+      if (path === '/api/v1/run-summaries' || path === '/api/v1/p/cezar/run-summaries') return json([boot])
       if (path === '/api/v1/providers/status') return json(PROVIDERS)
       if (path === '/api/v1/workspace/ui-state') return json({})
+      if (path === RUNNERS_PATH) return json(RUNNERS_RESPONSE)
       return new Response(JSON.stringify({ error: 'not found' }), { status: 404 })
     })
     const { client } = renderShell('/p/cezar/new')
-    await waitFor(() => expect(document.querySelector('[data-run-id="boot-task"]')).not.toBeNull())
-    expect(client.getQueryData(['cezar', 'runs', 'list'])).toEqual([boot])
-    // A tap needs the SAME element: a row that unmounts and mounts again also drops the tap.
-    const row = document.querySelector('[data-run-id="boot-task"]')
+    await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.projects)).toBeDefined())
+    await waitFor(() => expect(client.getQueryData(['cezar', 'runs', 'list'])).toEqual([boot]))
+    // The registry already names a GitHub project, but health has not said whether Automations
+    // exists: a row list committed now would grow by one row and move everything below it.
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
+    expect(document.querySelector('[data-run-id="boot-task"]')).toBeNull()
 
-    // Health names `cezar` as the boot project: the sidebar's key becomes `['default', …]`,
-    // which has no data yet, and its fetch is held.
     await act(async () => { releaseHealth() })
-    await waitFor(() => expect(client.getQueryState(['default', 'runs', 'list'])?.fetchStatus).toBe('fetching'))
-    expect(document.querySelector('[data-run-id="boot-task"]')).toBe(row)
-
-    await act(async () => { releaseDefaultList() })
-    await waitFor(() => expect(client.getQueryData(['default', 'runs', 'list'])).toEqual([boot]))
-    expect(document.querySelector('[data-run-id="boot-task"]')).toBe(row)
+    await waitFor(() => expect(mainNav().getByRole('link', { name: 'Automations' })).toBeTruthy())
+    expect(mainNav().getByRole('link', { name: 'GitHub' })).toBeTruthy()
+    await waitFor(() => expect(document.querySelector('[data-run-id="boot-task"]')).not.toBeNull())
   })
 
   it('counts only current-project sessions in the task list header', async () => {

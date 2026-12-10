@@ -28,11 +28,23 @@ function moveViewFocus(event: KeyboardEvent<HTMLElement>) {
   links[next]?.focus()
 }
 
+/** A global route has no project views; a project route shows them once they are known. */
+export function sidebarViews(projectRoute: boolean, navPending: boolean | undefined): 'none' | 'pending' | 'shown' {
+  if (!projectRoute) return 'none'
+  return navPending ? 'pending' : 'shown'
+}
+
 /**
  * The project views as compact labeled rows (hearsay-tools/squawk#5162), the same shape as the
  * Workspace list on a global route. Every available view keeps its own visible row, so no view
  * hides behind an overflow menu. Arrow keys, Home and End move focus between the rows. On a short
  * window the list takes at most 40% of the column and scrolls, so the task list and footer stay.
+ *
+ * Health and the project registry choose the rows (GitHub, Automations, Reports). Until both have
+ * answered, the shell renders no rows, no phone tab bar and no sidebar list below the rows
+ * (`navPending`), so all of them commit together: a row that appears later moves every control
+ * below it, and a click aimed before the move lands on the wrong control
+ * (hearsay-tools/squawk#5177).
  */
 export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate }: {
   items: NavItem[]
