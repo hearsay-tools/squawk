@@ -12,9 +12,11 @@ import { toolCall } from './waits-parity.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
 import { delegatingParent, deliveredBesideWorkerMessages, fixtureUpdateRun, manager, parent, queuedWake, register, spendWorkerBudget, store, terminal, worker, until, semaphore, useWorkerWaitFixture, waitOf, workerEntryOf } from './worker-wait-core.testkit.ts';
-import { hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { hasOpenAgentQuestion } from './run/question-cards.ts';
 import { ATTENTION_GROUPS, type AttentionGroup, type AttentionRow } from './worker-parent-attention-rows.testkit.ts';
 
+// hearsay-tools/squawk#5226: a `squawk_ask` question is an open question card.
+const questionOpen = (id: string) => hasOpenAgentQuestion(store.getRun(id) ?? {});
 const ASK_PROMPT = toolCall('squawk_ask', { context: 'A choice is needed.', questions: [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner' }] }] });
 
 export function registerAttentionGroup(group: AttentionGroup): void {
@@ -28,7 +30,7 @@ const native = () => {
 const capacity = (id: string) => {
     const run = store.getRun(id)!;
     expect(waitOf(run)?.phase).toBe('wake-pending');
-    expect(hasPendingAsk(store, id)).toBe(false);
+    expect(questionOpen(id)).toBe(false);
     expect(deliveredBesideWorkerMessages(run)).toBe(false);
     expect(deriveAttention(run)).toMatchObject({ bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity' });
     expect(attentionFields(run)).toEqual({ attention: 'none', attentionLabel: 'waiting for capacity' });
@@ -92,7 +94,7 @@ it(`${mode} ${mode === 'fresh' ? 'M26' : 'M27'} worker progress through an input
             await until(() => semaphore.busy() === 0);
             expect(store.eventLog.readEvents(p.id).some(event => event.type === 'conversation-message')).toBe(true);
             expect(store.getRun(p.id)).toMatchObject({ status: RUN_STATUS.waiting });
-            expect(hasPendingAsk(store, p.id)).not.toBe(true);
+            expect(questionOpen(p.id)).toBe(false);
             expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === 'human') ?? []).toEqual([]);
             expect(monitoringWakeOf(store.getRun(p.id))).toBeDefined();
           } finally { release(); close(); }
@@ -124,11 +126,10 @@ it(`${mode} spawn without wait parks as monitoring and a real ASK still wins`, a
       const timer = monitoringWakeOf(store.getRun(p.id));
       expect(timer).toBeDefined();
       manager.sendMessage(p.id, [{ type: 'text', text: ASK_PROMPT }]);
-      await until(() => hasPendingAsk(store, p.id) === true);
-      expect(store.getRun(p.id)?.status).toBe('waiting');
+      // The card shows at once, mid-turn; the turn then ends and the run parks on it.
       // hearsay-tools/cezarion#1233: the question outranks the open timer, which an ask never cancels.
-      expect(deriveAttention(store.getRun(p.id)!).label).toBe('needs you');
-      expect(monitoringWakeOf(store.getRun(p.id))).toBe(timer);
+      await until(() => questionOpen(p.id) && store.getRun(p.id)?.status === 'waiting' &&
+        deriveAttention(store.getRun(p.id)!).rung === 'needs-you' && monitoringWakeOf(store.getRun(p.id)) === timer);
     });
 }
 if(row.family === 'completion') {
@@ -213,14 +214,16 @@ it('keeps a wake-pending parent with a pending human ask as Needs you (#971)', a
     await send(ASK_PROMPT, () => {
       expect(register(p.id, [w.id]).phase).toBe('registered');
     });
-    expect(hasPendingAsk(store, p.id)).toBe(true);
+    expect(questionOpen(p.id)).toBe(true);
     expect(store.getRun(p.id)?.status).toBe('waiting');
-    expect(waitOf(store.getRun(p.id))?.phase).toBe('registered');
+    // The ask's turn end parks the run on the card barrier beside the worker wait, which parks too
+    // (hearsay-tools/squawk#5226); no human wait owns the park.
+    expect(waitOf(store.getRun(p.id))?.phase).toBe('parked');
     fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
     manager.reconcileWorkerWaits();
     await until(() => waitOf(store.getRun(p.id))?.phase === 'wake-pending');
     const run = store.getRun(p.id)!;
-    expect(hasPendingAsk(store, p.id)).toBe(true);
+    expect(questionOpen(p.id)).toBe(true);
     expect(run.agentInputs?.some(input => input.deliveredAt)).not.toBe(true);
     expect(deriveAttention(run)).toMatchObject({ bucket: 'waiting', label: 'needs you' });
     expect(attentionFields(run)).toEqual({ attention: 'waiting', attentionLabel: 'needs you' });
