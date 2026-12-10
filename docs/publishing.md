@@ -147,7 +147,8 @@ One dispatch takes one **candidate commit** through every stage
 4. **Test the published candidate**
    ([`release-candidate-tests.yml`](../.github/workflows/release-candidate-tests.yml)).
    [`scripts/release-smoke.mjs`](../scripts/release-smoke.mjs) waits up to 15 min until
-   the registry serves the new version (npm processes a publish for minutes), then installs the candidate,
+   the registry lists the new version (npm processes a publish for minutes) and up to 5 min more until it
+   serves the version's tarball, then installs the candidate,
    and its alias when one is published, from the registry into an empty prefix, boots it and loads the cockpit, then boots
    the version its stable dist-tag holds now (`latest`, or `latest-x.y` on a maintenance
    line) on a fresh home and project and upgrades it to the candidate. On Windows the

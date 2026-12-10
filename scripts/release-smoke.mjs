@@ -57,10 +57,16 @@ export function bootEnv(env, home) {
 // npm processes a new version before the registry serves it. On 2026-11-13 a nightly
 // appeared 6 min 12 s after `npm publish` returned (hearsay-tools/squawk#3483).
 export const PUBLISH_WAIT_MS = 15 * 60_000;
-// The registry CDN keeps each metadata document for up to 300 s, and `npm install` reads
-// the abbreviated document, not the full one `npm view` reads.
-export const INSTALL_WAIT_MS = 5 * 60_000;
+// The registry lists a new version before its CDN serves the tarball and the abbreviated
+// document `npm install` reads; on 2026-12-09 the tarball came 4 min 15 s after the listing
+// (hearsay-tools/squawk#5203).
+export const TARBALL_WAIT_MS = 5 * 60_000;
+export const INSTALL_WAIT_MS = 3 * 60_000;
 export const POLL_MS = 15_000;
+// One npm call of each kind: a slow runner still finishes a working call within it.
+export const VIEW_ATTEMPT_MS = 30_000;
+export const FETCH_ATTEMPT_MS = 60_000;
+export const INSTALL_ATTEMPT_MS = 4 * 60_000;
 
 // npm's own CLI, started by this Node without a shell: on Windows `npm.cmd` needs cmd.exe,
 // and a timeout that ends cmd.exe leaves npm running (hearsay-tools/squawk#5024).
@@ -152,13 +158,13 @@ export function failureLine(error) {
   return `release-smoke: Error: ${errors.map(describe).join('; then ')}`;
 }
 
-// Each attempt may run for what is left of `waitMs`, and at least one poll interval, so a
-// stalled npm call cannot outlive the phase by more than that interval.
-async function untilDeadline(what, attempt, waitMs, { now, sleep, log }) {
+// Each attempt runs with the same fixed limit, and a new attempt starts only while the
+// phase has time left, so a phase ends at most one attempt limit after `waitMs`.
+async function untilDeadline(what, attempt, { waitMs, attemptMs }, { now, sleep, log }) {
   const start = now();
   const left = () => waitMs - (now() - start);
   for (let n = 1; ; n++) {
-    try { return await attempt(Math.max(left(), POLL_MS)); } catch (error) {
+    try { return await attempt(attemptMs); } catch (error) {
       const elapsed = Math.round((now() - start) / 1000);
       if (left() <= 0) throw new Error(`${what} after ${elapsed} s (${n} attempts): ${reason(error)}`, { cause: error });
       const pause = Math.min(POLL_MS, left());
@@ -168,7 +174,20 @@ async function untilDeadline(what, attempt, waitMs, { now, sleep, log }) {
   }
 }
 
-// Wait until the registry serves the exact version, then install it.
+// npm's own output goes through `relay`, so a failed attempt cannot become the filed cause.
+async function relayed(exec, args, timeout, log) {
+  try {
+    relay(await exec(args, { quiet: true, timeout }), log);
+  } catch (error) {
+    relay(error.stdout, log);
+    relay(error.stderr, log);
+    throw error;
+  }
+}
+
+// Wait until the registry lists the exact version and serves its tarball, then install it.
+// `npm cache add` fetches the abbreviated document and the tarball as `npm install` does,
+// without resolving the dependency tree first.
 export async function registryInstall(prefix, spec, { exec = runNpm, now = Date.now, sleep = delay, log = console.log } = {}) {
   const clock = { now, sleep, log };
   mkdirSync(prefix, { recursive: true });
@@ -176,18 +195,15 @@ export async function registryInstall(prefix, spec, { exec = runNpm, now = Date.
   await untilDeadline(`${spec} is not on the registry`, async (timeout) => {
     const shown = `${await exec(['view', spec, 'version', '--prefer-online'], { quiet: true, timeout }) ?? ''}`.trim();
     if (shown !== version) throw new Error(`npm view printed "${shown}"`);
-  }, PUBLISH_WAIT_MS, clock);
-  log(`release-smoke: the registry serves ${spec}.`);
-  // npm's own output goes through `relay`, so a failed attempt cannot become the filed cause.
-  await untilDeadline(`${spec} did not install`, async (timeout) => {
-    try {
-      relay(await exec(['install', '--prefer-online', '--prefix', prefix, '--no-audit', '--no-fund', '--loglevel=error', spec], { quiet: true, timeout }), log);
-    } catch (error) {
-      relay(error.stdout, log);
-      relay(error.stderr, log);
-      throw error;
-    }
-  }, INSTALL_WAIT_MS, clock);
+  }, { waitMs: PUBLISH_WAIT_MS, attemptMs: VIEW_ATTEMPT_MS }, clock);
+  log(`release-smoke: the registry lists ${spec}.`);
+  await untilDeadline(`the registry does not serve the ${spec} tarball`,
+    timeout => relayed(exec, ['cache', 'add', spec, '--prefer-online', '--loglevel=error'], timeout, log),
+    { waitMs: TARBALL_WAIT_MS, attemptMs: FETCH_ATTEMPT_MS }, clock);
+  log(`release-smoke: the registry serves the ${spec} tarball.`);
+  await untilDeadline(`${spec} did not install`,
+    timeout => relayed(exec, ['install', '--prefer-online', '--prefix', prefix, '--no-audit', '--no-fund', '--loglevel=error', spec], timeout, log),
+    { waitMs: INSTALL_WAIT_MS, attemptMs: INSTALL_ATTEMPT_MS }, clock);
 }
 
 function binary(prefix, name) {
