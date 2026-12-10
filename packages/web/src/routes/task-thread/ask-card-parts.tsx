@@ -6,6 +6,7 @@ import { isHostConnectionError } from '@/api/host-connection'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { ComposerThumbs } from '@/components/composer/composer-parts'
 import { Pill } from '@/components/pill'
+import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
 import { Textarea } from '@/components/ui/textarea'
@@ -355,43 +356,29 @@ export function DesktopStepPills({
         const active = stepIndex === index
         const answered = questionAnswered(index, selections, otherAnswers)
         return (
-          <button
+          <PillTab
             key={question.id ?? index}
-            type="button"
+            active={active}
+            surface={answered ? 'filled' : 'default'}
             aria-current={active ? 'step' : undefined}
             onClick={() => onSelectStep(index)}
-            className={cn(
-              'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-              active
-                ? 'border-accent-strong bg-accent-strong/15 text-foreground'
-                : answered
-                  ? 'border-border bg-card text-foreground hover:border-accent-strong/50'
-                  : 'border-border bg-transparent text-muted-foreground hover:text-foreground',
-            )}
           >
             <span className="tabular-nums text-xs font-semibold">
               {answered ? <CheckIcon aria-hidden="true" className="size-3 text-semantic-green" /> : `${index + 1}.`}
             </span>
             <span className="max-w-[140px] truncate">{question.header}</span>
-          </button>
+          </PillTab>
         )
       })}
-      <button
-        type="button"
+      <PillTab
+        active={stepIndex === commentStepIndex}
+        surface={hasComment ? 'filled' : 'dashed'}
         aria-current={stepIndex === commentStepIndex ? 'step' : undefined}
         onClick={() => onSelectStep(commentStepIndex)}
-        className={cn(
-          'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-          stepIndex === commentStepIndex
-            ? 'border-accent-strong bg-accent-strong/15 text-foreground'
-            : hasComment
-              ? 'border-border bg-card text-foreground hover:border-accent-strong/50'
-              : 'border-dashed border-border bg-transparent text-muted-foreground hover:text-foreground',
-        )}
       >
         <MessageSquareTextIcon aria-hidden="true" className="size-3" />
         <span>Comment</span>
-      </button>
+      </PillTab>
     </div>
   )
 }

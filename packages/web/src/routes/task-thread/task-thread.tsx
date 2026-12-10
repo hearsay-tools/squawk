@@ -46,7 +46,9 @@ import { useThreadScroll, type ThreadScrollControls } from './thread-scroller'
 import { AskOriginMarker, pinnedAnswerControl, pinnedAskFocus } from './pending-ask-navigation'
 import { useRevealAskOrigin } from './use-reveal-ask-origin'
 import { useSessionViewport } from './session-viewport'
-import { ThreadDecisionZone, usePendingAskFold } from './decision-zone'
+import { openDockQuestion } from '@/lib/card-dock-state'
+import { useIsDesktop } from '@/lib/use-desktop'
+import { ThreadDecisionZone } from './decision-zone'
 import { useSplitPaneKind } from './preview/preview-split'
 import { useTaskThreads } from './activity-tab'
 import {
@@ -202,8 +204,7 @@ export function ThreadView({
     [currentThread, sectionsAskId],
   )
   const pendingQuestions = pinnedAsk?.questions.length ?? 0
-  const askFold = usePendingAskFold(run.id, pinnedAsk)
-  const openAsk = askFold.open
+  const phone = !useIsDesktop()
   const sections = useMemo(
     () => mainTranscriptSections(run, thread, currentThread, sectionsAskId, { pinPendingAskInTranscript: false }),
     [run, thread, currentThread, sectionsAskId],
@@ -237,11 +238,11 @@ export function ThreadView({
   useSessionRevealRequests(run.id, () => navigationRef.current.reveal())
 
   const focusPinnedQuestion = useCallback(() => {
-    openAsk()
+    openDockQuestion(run.id, run, pinnedAsk ? { ask: pinnedAsk } : undefined)
     const root = viewportRef.current ?? document.body
     const target = pinnedAnswerControl(root)
     target?.focus({ preventScroll: true })
-  }, [viewportRef, openAsk])
+  }, [run, pinnedAsk, viewportRef])
 
   const renderAsk = useCallback((ask: ThreadAsk) => {
     if (ask.placement === 'origin') {
@@ -252,8 +253,8 @@ export function ThreadView({
         </div>
       )
     }
-    return <AskCard ask={ask} run={run} compact={askFold.phone} onShowOrigin={() => navigationRef.current.reveal()} />
-  }, [run, focusPinnedQuestion, askFold.phone])
+    return <AskCard ask={ask} run={run} compact={phone} onShowOrigin={() => navigationRef.current.reveal()} />
+  }, [run, focusPinnedQuestion, phone])
 
   useKeyboardInsetVar(scroll.restickIfStuck)
   const currentComplete = history?.currentComplete ?? true
@@ -333,7 +334,6 @@ export function ThreadView({
             providerBlocked={providerBlocked}
             providerReason={providerReason}
             removedRunnerNotice={removedRunnerNotice}
-            fold={askFold}
           />
         </div>
       </div>

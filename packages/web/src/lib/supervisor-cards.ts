@@ -69,10 +69,10 @@ export function submittingButtonLabel(
   return cardWillContinueOnSubmit(card, runStatus) ? 'Continuing…' : 'Submitting…'
 }
 
-/** Header copy when more than one blocking card is open in the barrier (§5). */
+/** Desktop strip barrier copy when 2 or more blocking cards are open across all kinds (D4). */
 export function barrierCounterLabel(blockingCount: number): string | undefined {
   if (blockingCount <= 1) return undefined
-  return `${blockingCount} required items · task resumes when all ${blockingCount} are done`
+  return `${blockingCount} required before the task resumes`
 }
 
 /** Compact label for the static task-list card badge. */

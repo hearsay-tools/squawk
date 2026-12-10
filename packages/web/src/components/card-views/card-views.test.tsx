@@ -8,8 +8,9 @@ import { CARD_OPEN_LIMIT } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { createQueryClient } from '@/api/query-client'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
+import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
-import { ThreadDecisionZone, type PendingAskFold } from '@/routes/task-thread/decision-zone'
+import { ThreadDecisionZone } from '@/routes/task-thread/decision-zone'
 import type { ThreadAsk, ThreadState } from '@/routes/task-thread/thread-state'
 import { jsonResponse } from '@/test/fetch-routes'
 import { openQuestionWait } from '@/test/run-summary-fixture'
@@ -127,6 +128,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  resetCardDockMemoryForTests()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -233,7 +235,7 @@ describe('SupervisorCardStack card views and question view', () => {
     expect(container.querySelector('[data-slot="ask-context"]')?.textContent).toContain('Two rollout decisions')
     expect(container.querySelector('[data-slot="ask-step-pills"]')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
-    expect(screen.getByText('2 required items · task resumes when all 2 are done')).toBeTruthy()
+    expect(screen.getByText('2 required before the task resumes')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -343,9 +345,15 @@ describe('SupervisorCardStack card views and question view', () => {
     )
 
     expect(container.querySelectorAll('[data-slot="ask-card"]')).toHaveLength(0)
-    expect(container.querySelectorAll('[data-slot="card-fields"]')).toHaveLength(3)
+    // Only one card is open at a time in the dock; switch through all three fallback cards.
+    expect(container.querySelectorAll('[data-slot="card-fields"]')).toHaveLength(1)
+    expect(container.querySelector(`[data-card-id="${unknownId}"]`)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Bad props card/ }))
+    expect(container.querySelector(`[data-card-id="${badPropsId}"] [data-slot="card-fields"]`)).toBeTruthy()
 
     // Submit the question card without an ask through the generic field grid.
+    fireEvent.click(screen.getByRole('tab', { name: /No ask card/ }))
     const noAskArticle = container.querySelector(`[data-card-id="${noAskId}"]`) as HTMLElement
     fireEvent.click(noAskArticle.querySelector('button[aria-pressed]')!)
     fireEvent.click(noAskArticle.querySelector('[data-action="card-submit"]')!)
@@ -408,23 +416,30 @@ describe('SupervisorCardStack card views and question view', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     preCards.unmount()
 
-    // 2. Run at CARD_OPEN_LIMIT with 5 non-question cards
+    // 2. Run at CARD_OPEN_LIMIT with 5 non-question checklist cards + uncovered pending ask
     const fiveCards = Array.from({ length: CARD_OPEN_LIMIT }, (_, idx) =>
       makeCard(`00000000-0000-4000-8000-00000000030${idx}`, { title: `Manual item ${idx + 1}` }),
+    )
+    const fiveCardUis = Object.fromEntries(
+      fiveCards.map((c) => [c.id, { view: { id: 'checklist' }, submitLabel: 'Done', fields: [] } satisfies CardUiDescriptor]),
     )
     const limitDelivery = makeDelivery()
     const fullRun = renderWithApp(
       <SupervisorCardStack
-        run={makeRun({ cards: fiveCards })}
+        run={makeRun({ id: 'run-limit-5', cards: fiveCards, cardUis: fiveCardUis })}
         projectId="acme"
         surface="thread"
         host={{ ask: singleAsk, replyDelivery: limitDelivery }}
       />,
     )
-    expect(fullRun.container.querySelectorAll('[data-slot="supervisor-card"]')).toHaveLength(CARD_OPEN_LIMIT)
+    // Blocking standalone ask opens first; the 5 manual items share the To do 5 tab.
     expect(fullRun.container.querySelector('[data-slot="ask-card"]')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /To do\s*5/ })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Prod/ }))
     await waitFor(() => expect(limitDelivery.send).toHaveBeenCalledWith('Target: Prod', undefined, singleAsk.askSeq))
+    // Switching to To do reveals all 5 manual items.
+    fireEvent.click(screen.getByRole('tab', { name: /To do\s*5/ }))
+    expect(fullRun.container.querySelectorAll('[data-slot="supervisor-card"]')).toHaveLength(CARD_OPEN_LIMIT)
   })
 
   it('supports Write a reply in ThreadDecisionZone just like before hearsay-tools/squawk#5114', async () => {
@@ -442,7 +457,6 @@ describe('SupervisorCardStack card views and question view', () => {
     })
     const reply = makeDelivery()
     const emptyThread: ThreadState = { turns: [], streaming: null, activeTools: [], pendingPermissions: [], activity: [] } as unknown as ThreadState
-    const fold: PendingAskFold = { phone: false, folded: false, open: vi.fn(), setFolded: vi.fn() }
     fetchMock.mockResolvedValue(jsonResponse({}))
 
     const zoneProps = {
@@ -452,7 +466,7 @@ describe('SupervisorCardStack card views and question view', () => {
       continuable: false, continueAction: { startsNewConversation: false, providerPending: false, continueWith: vi.fn(), pills: null } as never,
       stopAction: { stop: vi.fn(), stopping: false } as never, finishAction: { mutateAsync: vi.fn(), isPending: false } as never,
       needsAnswer: true, sendMessage: { mutateAsync: vi.fn() } as never, reply, providerBlocked: false,
-      providerReason: undefined, removedRunnerNotice: undefined, fold,
+      providerReason: undefined, removedRunnerNotice: undefined,
     }
     const { container } = renderWithApp(<ThreadDecisionZone {...zoneProps} run={run} />)
 

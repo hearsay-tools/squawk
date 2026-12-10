@@ -1,0 +1,329 @@
+// real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import type { ThreadAsk } from '@/routes/task-thread/thread-state'
+import {
+  STANDALONE_ASK_TAB_ID,
+  TODO_TAB_ID,
+  arrivalTabId,
+  buildDockModel,
+  nextTabAfterSettle,
+  openDockQuestion,
+  remainingTabsWithoutCard,
+  resetCardDockMemoryForTests,
+  truncateDockLabel,
+  useCardDockState,
+} from './card-dock-state'
+
+const CARD_OPEN: SupervisorCard['phase'] = 'open'
+
+const mkCard = (id: string, over: Partial<SupervisorCard> = {}): SupervisorCard => ({
+  id,
+  kind: 'manual',
+  authority: 'supervisor',
+  blocking: false,
+  notify: 'while-open',
+  phase: CARD_OPEN,
+  title: 'Manual item',
+  payload: {},
+  createdAt: '2026-12-10T10:00:00.000Z',
+  updatedAt: '2026-12-10T10:00:00.000Z',
+  createdByRunId: 'run-1',
+  ...over,
+})
+
+const mkRun = (id: string, cards: SupervisorCard[], cardUis?: Record<string, CardUiDescriptor>): ApiRun => ({
+  id,
+  title: 'Task',
+  task: 'Task',
+  workflow: 'quick-task',
+  runner: 'claude',
+  status: RUN_STATUS.waiting,
+  createdAt: '2026-12-10T10:00:00.000Z',
+  tokensUsed: 0,
+  archived: false,
+  steps: [],
+  cards,
+  cardUis,
+})
+
+const ask: ThreadAsk = {
+  kind: 'ask',
+  id: 'ask-1',
+  askSeq: 3,
+  resolved: false,
+  questions: [{ header: 'Env', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] }],
+}
+
+const questionUi: CardUiDescriptor = {
+  view: { id: 'question' },
+  tabLabel: 'Question',
+  submitLabel: 'Answer',
+  fields: [{ id: 'q_0', type: 'single_select', label: 'Deploy target?', options: [{ value: 'Staging', label: 'Staging' }, { value: 'Prod', label: 'Prod' }] }],
+}
+
+const checklistUi: CardUiDescriptor = {
+  view: { id: 'checklist' },
+  submitLabel: 'Done',
+  fields: [],
+}
+
+const startUi: CardUiDescriptor = {
+  tabLabel: 'Start task',
+  submitLabel: 'Start',
+  fields: [{ id: 'task', type: 'text', label: 'Task', defaultValue: 'Run checks', required: true }],
+}
+
+afterEach(() => {
+  cleanup()
+  resetCardDockMemoryForTests()
+  vi.restoreAllMocks()
+})
+
+describe('buildDockModel and label rules', () => {
+  it('orders blocking cards, non-blocking operator cards, other non-blocking cards, then To do (blocking first inside To do)', () => {
+    const q = mkCard('c-q', { kind: 'question', blocking: true, title: 'Target', payload: { askRequestId: ask.id } })
+    const op = mkCard('c-op', { kind: 'start_task', authority: 'operator', title: 'Launch smoke' })
+    const other = mkCard('c-other', { kind: 'custom', authority: 'supervisor', title: 'A very long custom card title exceeding twenty four characters' })
+    const m1 = mkCard('c-m1', { title: 'Non-blocking manual 1' })
+    const m2 = mkCard('c-m2', { blocking: true, title: 'Blocking manual' })
+    const m3 = mkCard('c-m3', { title: 'Non-blocking manual 2' })
+    const run = mkRun('run-order', [m1, other, op, m2, q, m3], {
+      'c-q': questionUi,
+      'c-op': startUi,
+      'c-m1': checklistUi,
+      'c-m2': checklistUi,
+      'c-m3': checklistUi,
+    })
+
+    const model = buildDockModel(run, { ask })
+    expect(model.totalItemCount).toBe(6)
+    expect(model.blockingCount).toBe(2)
+    expect(model.tabs.map((t) => t.id)).toEqual(['c-q', 'c-op', 'c-other', TODO_TAB_ID])
+    expect(model.tabs.map((t) => t.label)).toEqual([
+      'Question',
+      'Start task',
+      truncateDockLabel(other.title, 24),
+      'To do',
+    ])
+    expect(model.tabs.map((t) => t.blocking)).toEqual([true, false, false, true])
+
+    const todoTab = model.tabs[3]!
+    expect(todoTab.kind).toBe('todo')
+    if (todoTab.kind === 'todo') {
+      expect(todoTab.count).toBe(3)
+      expect(todoTab.cards.map((e) => e.card.id)).toEqual(['c-m2', 'c-m1', 'c-m3'])
+    }
+  })
+
+  it('disambiguates duplicate tabLabels with a short card title', () => {
+    const s1 = mkCard('c-s1', { kind: 'start_task', authority: 'operator', title: 'Run nightly smoke suite' })
+    const s2 = mkCard('c-s2', { kind: 'start_task', authority: 'operator', title: 'Update release notes' })
+    const run = mkRun('run-dup', [s1, s2], { 'c-s1': startUi, 'c-s2': startUi })
+    const model = buildDockModel(run)
+    expect(model.tabs.map((t) => t.label)).toEqual([
+      'Start task · Run nightly smoke s…',
+      'Start task · Update release notes',
+    ])
+  })
+
+  it('adds a standalone Question tab for an uncovered pending ask', () => {
+    const run = mkRun('run-standalone', [])
+    const model = buildDockModel(run, { ask })
+    expect(model.totalItemCount).toBe(1)
+    expect(model.blockingCount).toBe(1)
+    expect(model.tabs).toHaveLength(1)
+    expect(model.tabs[0]).toMatchObject({ id: STANDALONE_ASK_TAB_ID, label: 'Question', blocking: true, isQuestion: true })
+  })
+})
+
+describe('arrival and general D3 after-settle rules', () => {
+  it('opens first blocking tab on desktop and drawer, and folds to strip on phone thread', () => {
+    const op = mkCard('c-op', { kind: 'start_task', authority: 'operator', title: 'Start' })
+    const mBlk = mkCard('c-mblk', { blocking: true, title: 'Confirm rollout' })
+    const model = buildDockModel(mkRun('run-arr', [op, mBlk], { 'c-op': startUi, 'c-mblk': checklistUi }))
+    expect(arrivalTabId(model.tabs, 'thread', false)).toBe(TODO_TAB_ID)
+    expect(arrivalTabId(model.tabs, 'thread', true)).toBeNull()
+    expect(arrivalTabId(model.tabs, 'drawer', true)).toBe(TODO_TAB_ID)
+    expect(arrivalTabId(model.tabs, 'drawer', false)).toBe(TODO_TAB_ID)
+  })
+
+  it('advances across blocking tabs, keeps grouped tabs with remaining non-blocking items open, and folds when a tab closes with no blocking left', () => {
+    const q1 = mkCard('c-q1', { kind: 'question', blocking: true, title: 'Question 1' })
+    const q2 = mkCard('c-q2', { kind: 'question', blocking: true, title: 'Question 2' })
+    const s1 = mkCard('c-s1', { kind: 'start_task', authority: 'operator', title: 'Start 1' })
+    const m1 = mkCard('c-m1', { title: 'Check A' })
+    const m2 = mkCard('c-m2', { title: 'Check B' })
+    const run = mkRun('run-d3', [q1, q2, s1, m1, m2], {
+      'c-q1': { ...questionUi, view: undefined },
+      'c-q2': { ...questionUi, view: undefined },
+      'c-s1': startUi,
+      'c-m1': checklistUi,
+      'c-m2': checklistUi,
+    })
+    const initial = buildDockModel(run).tabs
+
+    // Submit blocking Q1 -> opens blocking Q2.
+    const afterQ1 = remainingTabsWithoutCard(initial, 'c-q1')
+    expect(nextTabAfterSettle(afterQ1, 'c-q1')).toBe('c-q2')
+
+    // Submit blocking Q2 -> no blocking left, tab closed -> folds to strip.
+    const afterQ2 = remainingTabsWithoutCard(afterQ1, 'c-q2')
+    expect(nextTabAfterSettle(afterQ2, 'c-q2')).toBeNull()
+
+    // User opens To do (2 non-blocking items), submits item 1 -> To do still exists -> stays open.
+    const afterM1 = remainingTabsWithoutCard(afterQ2, 'c-m1')
+    expect(nextTabAfterSettle(afterM1, TODO_TAB_ID)).toBe(TODO_TAB_ID)
+
+    // Submit item 2 (last To do item) -> To do closes, no blocking left -> folds to strip.
+    const afterM2 = remainingTabsWithoutCard(afterM1, 'c-m2')
+    expect(nextTabAfterSettle(afterM2, TODO_TAB_ID)).toBeNull()
+
+    // Submit non-blocking Start 1 -> closes tab, no blocking left -> folds to strip.
+    const afterS1 = remainingTabsWithoutCard(afterM2, 'c-s1')
+    expect(nextTabAfterSettle(afterS1, 'c-s1')).toBeNull()
+  })
+
+  it('switches from a grouped tab to another blocking tab when the grouped tab loses its last blocking item', () => {
+    const q = mkCard('c-q', { kind: 'question', blocking: true, title: 'Question' })
+    const mBlk = mkCard('c-mblk', { blocking: true, title: 'Required manual' })
+    const mOpt = mkCard('c-mopt', { title: 'Optional manual' })
+    const model = buildDockModel(mkRun('run-switch', [q, mBlk, mOpt], { 'c-mblk': checklistUi, 'c-mopt': checklistUi }))
+
+    // Submitting mBlk leaves To do non-blocking while Question is still blocking -> switches to Question.
+    const afterMBlk = remainingTabsWithoutCard(model.tabs, 'c-mblk')
+    expect(nextTabAfterSettle(afterMBlk, TODO_TAB_ID)).toBe('c-q')
+  })
+})
+
+describe('State restore cases (useCardDockState)', () => {
+  it('1) First arrival, 2) Session remount (open or folded), and 6) page reload', () => {
+    const c1 = mkCard('c-1', { kind: 'start_task', authority: 'operator', title: 'Start' })
+    const c2 = mkCard('c-2', { title: 'Manual' })
+    const run = mkRun('run-remount', [c1, c2], { 'c-1': startUi, 'c-2': checklistUi })
+
+    // Desktop arrival opens first card (c-1).
+    const first = renderHook(() => useCardDockState(run, 'thread', false))
+    expect(first.result.current.activeTab?.id).toBe('c-1')
+
+    // User switches to To do, then Session remounts (even with an empty-tabs history-reload tick).
+    act(() => first.result.current.clickTab(first.result.current.model.tabs[1]!))
+    expect(first.result.current.activeTab?.id).toBe(TODO_TAB_ID)
+    first.unmount()
+
+    const reloading = renderHook(({ cards }) => useCardDockState(mkRun('run-remount', cards, run.cardUis), 'thread', false), {
+      initialProps: { cards: [] as SupervisorCard[] },
+    })
+    reloading.rerender({ cards: [c1, c2] })
+    expect(reloading.result.current.activeTab?.id).toBe(TODO_TAB_ID)
+
+    // User clicks active To do to fold -> survives remount.
+    act(() => reloading.result.current.clickTab(reloading.result.current.activeTab!))
+    expect(reloading.result.current.activeTab).toBeUndefined()
+    reloading.unmount()
+
+    const afterFoldRemount = renderHook(() => useCardDockState(run, 'thread', false))
+    expect(afterFoldRemount.result.current.activeTab).toBeUndefined()
+    afterFoldRemount.unmount()
+
+    // Page reload clears page-life memory -> back to arrival rule.
+    resetCardDockMemoryForTests()
+    const reloaded = renderHook(() => useCardDockState(run, 'thread', false))
+    expect(reloaded.result.current.activeTab?.id).toBe('c-1')
+  })
+
+  it('3) Switching between two tasks keeps each task\'s recorded card separate', () => {
+    const a1 = mkCard('a-1', { kind: 'start_task', authority: 'operator', title: 'A start' })
+    const a2 = mkCard('a-2', { title: 'A manual' })
+    const b1 = mkCard('b-1', { kind: 'start_task', authority: 'operator', title: 'B start' })
+    const b2 = mkCard('b-2', { title: 'B manual' })
+    const runA = mkRun('run-a', [a1, a2], { 'a-1': startUi, 'a-2': checklistUi })
+    const runB = mkRun('run-b', [b1, b2], { 'b-1': startUi, 'b-2': checklistUi })
+
+    const hook = renderHook(({ run }) => useCardDockState(run, 'thread', false), { initialProps: { run: runA } })
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[1]!))
+    expect(hook.result.current.activeTab?.id).toBe(TODO_TAB_ID)
+
+    hook.rerender({ run: runB })
+    expect(hook.result.current.activeTab?.id).toBe('b-1')
+
+    hook.rerender({ run: runA })
+    expect(hook.result.current.activeTab?.id).toBe(TODO_TAB_ID)
+  })
+
+  it('4) Recorded card closed externally opens next blocking card, else folds to strip', () => {
+    const b1 = mkCard('b-1', { blocking: true, kind: 'start_task', authority: 'operator', title: 'Blocking 1' })
+    const b2 = mkCard('b-2', { blocking: true, kind: 'start_task', authority: 'operator', title: 'Blocking 2' })
+    const opt = mkCard('o-1', { title: 'Optional' })
+    const uis = { 'b-1': startUi, 'b-2': startUi, 'o-1': checklistUi }
+
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-ext', cards, uis), 'thread', false), {
+      initialProps: { cards: [b1, b2, opt] },
+    })
+    expect(hook.result.current.activeTab?.id).toBe('b-1')
+
+    // b-1 closed externally -> b-2 (blocking) opens.
+    hook.rerender({ cards: [b2, opt] })
+    expect(hook.result.current.activeTab?.id).toBe('b-2')
+
+    // b-2 closed externally -> no blocking left -> folds to strip.
+    hook.rerender({ cards: [opt] })
+    expect(hook.result.current.activeTab).toBeUndefined()
+  })
+
+  it('5) Beside Question view: Question tab stays active with no panel and focuses Question view; other tabs still open', () => {
+    const q = mkCard('q-1', { kind: 'question', blocking: true, title: 'Target', payload: { askRequestId: ask.id } })
+    const op = mkCard('op-1', { kind: 'start_task', authority: 'operator', title: 'Start' })
+    const run = mkRun('run-beside', [q, op], { 'q-1': questionUi, 'op-1': startUi })
+    const onFocusQuestionView = vi.fn()
+
+    const hook = renderHook(() =>
+      useCardDockState(run, 'thread', false, { ask, besideQuestion: true, onFocusQuestionView }),
+    )
+    expect(hook.result.current.activeTab?.id).toBe('q-1')
+    expect(hook.result.current.panelTab).toBeUndefined()
+
+    // Clicking Question focuses the side-pane Question view instead of opening in the dock.
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
+    expect(onFocusQuestionView).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.panelTab).toBeUndefined()
+
+    // Clicking Start task opens Start task in the dock even while Question view is beside Session.
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[1]!))
+    expect(hook.result.current.panelTab?.id).toBe('op-1')
+
+    // Clicking Question again returns to strip-only and focuses Question view.
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
+    expect(onFocusQuestionView).toHaveBeenCalledTimes(2)
+    expect(hook.result.current.activeTab?.id).toBe('q-1')
+    expect(hook.result.current.panelTab).toBeUndefined()
+  })
+
+  it('openDockQuestion synchronously opens a folded question tab on a phone', () => {
+    const run = mkRun('run-phone-open', [])
+    const hook = renderHook(() => useCardDockState(run, 'thread', true, { ask }))
+    expect(hook.result.current.activeTab).toBeUndefined()
+
+    act(() => openDockQuestion('run-phone-open', run, { ask }))
+    expect(hook.result.current.activeTab?.id).toBe(STANDALONE_ASK_TAB_ID)
+    expect(hook.result.current.panelTab?.id).toBe(STANDALONE_ASK_TAB_ID)
+  })
+
+  it('folds a brand-new question arriving on a phone after an earlier question closed', () => {
+    const q1 = mkCard('q-phone-1', { kind: 'question', blocking: true, title: 'Q1' })
+    const q2 = mkCard('q-phone-2', { kind: 'question', blocking: true, title: 'Q2' })
+    const hook = renderHook(
+      ({ cards }) => useCardDockState(mkRun('run-phone-next', cards), 'thread', true),
+      { initialProps: { cards: [q1] } },
+    )
+    expect(hook.result.current.activeTab).toBeUndefined()
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
+    expect(hook.result.current.activeTab?.id).toBe('q-phone-1')
+
+    // Previous question closes externally and a fresh one arrives -> phone arrival rule folds it.
+    hook.rerender({ cards: [q2] })
+    expect(hook.result.current.activeTab).toBeUndefined()
+  })
+})

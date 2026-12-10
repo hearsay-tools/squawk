@@ -103,14 +103,14 @@ afterAll(async () => {
 function openTask(width: number, height: number, query = ''): void {
   browser.setViewport(width, height)
   browser.goto(`${baseUrl}/p/${project}/tasks/${RUN_ID}${query}`)
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
+  browser.waitForFunction(`document.querySelector('[data-slot="card-dock-strip"]') !== null`)
   browser.waitForStable(`window.__cezIdle !== false`, { holdMs: 50 })
-  // A phone starts the question folded, so the transcript keeps the screen: tap it open.
+  // A phone starts the dock folded to the strip, so the transcript keeps the screen: tap Question open.
   if (width < 768) {
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'true'`)
-    browser.click('[data-slot="ask-folded-row"]')
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'false'`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) === null`)
+    browser.click('[data-slot="card-dock-tab"]')
   }
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
 }
 
 /** Leave the tail through the scroll owner, as a reader scrolling up would. */

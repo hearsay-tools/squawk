@@ -183,7 +183,6 @@ function renderAskSurface({
       stopping={host?.stop?.stopping}
       onFinish={host?.finish?.onFinish}
       finishing={host?.finish?.finishing}
-      fold={host?.fold}
       compact={compact}
     />
   )

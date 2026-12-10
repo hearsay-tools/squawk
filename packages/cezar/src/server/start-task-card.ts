@@ -165,6 +165,7 @@ export const startTaskCardKind: CardKindDefinition<StartTaskCardInput, StartTask
   describeUi(input: StartTaskCardInput): CardUiDescriptor {
     return {
       fields: buildStartTaskFields(input),
+      tabLabel: 'Start task',
       submitLabel: 'Start',
       dismissLabel: 'Dismiss',
     };

@@ -64,7 +64,8 @@ describe('supervisor-cards helpers', () => {
   it('shows barrier counter only when more than one blocking card is open', () => {
     expect(barrierCounterLabel(0)).toBeUndefined()
     expect(barrierCounterLabel(1)).toBeUndefined()
-    expect(barrierCounterLabel(3)).toBe('3 required items · task resumes when all 3 are done')
+    expect(barrierCounterLabel(2)).toBe('2 required before the task resumes')
+    expect(barrierCounterLabel(3)).toBe('3 required before the task resumes')
   })
 
   it('extracts only safe HTTP(S) link pills', () => {

@@ -183,11 +183,11 @@ const path = (id: string, tab = '') => `/p/${project}/tasks/${id}${tab ? `/${tab
 const questionTab = (id: string) => `[data-slot="run-tabs"] a[href="${path(id, 'question')}"]`
 
 /** Open a task with the side-pane switch set first: `off` (the default), or `on`. */
-/** On a phone Session's question starts folded, so the transcript keeps the screen: tap it open. */
+/** On a phone Session's dock starts folded to the strip: tap the Question tab open. */
 function unfoldPinned() {
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'true'`)
-  browser.click('[data-slot="ask-folded-row"]')
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'false'`)
+  browser.waitForFunction(`document.querySelector('[data-slot="card-dock-tab"]') !== null && document.querySelector(${JSON.stringify(PINNED)}) === null`)
+  browser.click('[data-slot="card-dock-tab"]')
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
 }
 
 function open(id: string, width: number, height: number, pane: 'on' | 'off' = 'off', tab = '') {
@@ -326,9 +326,8 @@ describe('the Question tab', () => {
     browser.click(questionTab(liveSide))
     pathname(path(liveSide, 'question'))
     browser.waitForFunction(`document.querySelector('${SIDE_QUESTION} ${VIEW}') !== null`)
-    // Session's own card folds to its one row; one answer form shows, in the side pane.
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'true'`)
-    expect(browser.count('[data-slot="ask-folded-row"]')).toBe(1)
+    // Session's dock shows only the strip with Question active; one answer form shows, in the side pane.
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) === null && document.querySelector('[data-slot="card-dock-tab"][aria-selected="true"]') !== null`)
     expect(browser.count('[data-slot="ask-question"]')).toBe(1)
     expect(browser.count(`${SIDE_QUESTION} [data-slot="ask-question"]`)).toBe(1)
     expect(browser.evaluate(`document.querySelector('${SESSION}') === window.__sessionMount`)).toBe(true)
@@ -361,8 +360,8 @@ describe('the Question tab', () => {
     browser.click(questionTab(chosenSide))
     pathname(path(chosenSide, 'question'))
     browser.waitForFunction(`document.querySelector('${SIDE_QUESTION} ${VIEW_CARD}') !== null`)
-    // One answer form: Session's card is the folded row, the view beside it holds the choice.
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'true'`)
+    // One answer form: Session's dock shows only the strip with Question active, the view beside it holds the choice.
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) === null && document.querySelector('[data-slot="card-dock-tab"][aria-selected="true"]') !== null`)
     expect(browser.count('[data-slot="ask-question"]')).toBe(1)
     answerChoiceFromView(chosenSide, SIDE_QUESTION, label)
     expect(browser.count(SIDE_QUESTION)).toBe(0)
@@ -385,8 +384,8 @@ describe('the Question tab', () => {
   it('walks the tab at 1024 px with no side pane: the context scrolls and the card stays in view', () => {
     open(WAITING, 1024, 768, 'on')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
-    // Below 1280 px the side pane cannot show, so Session's card starts open rather than auto-folded.
-    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.folded ?? null`)).toBe('false')
+    // Below 1280 px the side pane cannot show, so Session's card starts open in the dock.
+    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-tab"]')?.getAttribute('aria-selected') ?? null`)).toBe('true')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
     pathname(path(WAITING, 'question'))
     const before = sampleView((value) => value.context !== null)
@@ -419,7 +418,7 @@ describe('the Question tab', () => {
 
   it('walks the tab at 390 px: Question tab is reachable without scrolling, Context opens the view, and its card folds to read the context', () => {
     open(WAITING, 390, 844, 'on')
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-strip"]') !== null`)
     // Directly after Session and wholly inside the phone tab row without horizontal scrolling.
     expect(browser.waitForValue(`(() => {
       if (document.fonts.status !== 'loaded') return null;
