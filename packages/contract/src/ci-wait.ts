@@ -75,7 +75,7 @@ export type CiWaitError = z.infer<typeof ciWaitErrorSchema>;
 export type CiWaitErrorCode = z.infer<typeof ciWaitErrorCodeSchema>;
 /** Current merge progress, not attribution to a particular command or permission to retry it. */
 export const mergeBlockSchema = z.object({
-  reason: z.enum(['conflict', 'no_pending_merge', 'merge_state_blocked', 'draft']),
+  reason: z.enum(['conflict', 'no_pending_merge', 'merge_state_blocked', 'checks_failed', 'draft']),
   isInMergeQueue: z.boolean(),
   autoMergeEnabled: z.boolean(),
   event: z.object({

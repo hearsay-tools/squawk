@@ -5,7 +5,7 @@ import type {
   PrWatchCursor,
   PrWatchTrigger,
 } from '@open-mercato/cezar-contract';
-import type { ForgeCheck } from '../core/forge-pr-wait.ts';
+import type { ForgeCheck, ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
 import type { PrWaitPort } from './pr-wait-port.ts';
 import type { CiProgressRegistry } from './progress.ts';
 import type { QueuedCheckClock } from './queued-checks.ts';
@@ -48,6 +48,14 @@ export interface ChecksEval extends CheckClears {
   summary: PrWatchChecksSummary;
   pending: boolean;
   fired?: FiredCheck;
+  /** Failed or cancelled deciding checks (the required ones when the head has any); absent when none. */
+  failing?: ForgeCheck[];
+  /** Attempt fingerprint of `failing`, so a rerun that fails again reads as a new failure. */
+  failingFp?: string;
+  /** `merge_blocked` only: a check in scope runs, or a required check has not appeared while CI can still report it. */
+  running?: boolean;
+  /** `merge_blocked` only: a workflow run ended in `startup_failure`, so its required checks never appear. */
+  startupFailure?: { diagnostic: string; fp: string };
 }
 
 interface CheckFlags {
@@ -281,6 +289,8 @@ async function evaluateWorkflowRunsStep(
   flags: CheckFlags,
   signal: AbortSignal,
 ): Promise<{ eval?: ChecksEval; clearWorkflowFailure?: boolean }> {
+  // Only the check triggers use the workflow runs here; `merge_blocked` reads them itself when it needs them.
+  if (!flags.wantsFailed && !flags.wantsSettled) return {};
   const runs = port.workflowRuns ? await port.workflowRuns(identity, signal) : { active: false, failures: [] };
   signal.throwIfAborted();
   const forced = runsFailure(runs);
@@ -305,6 +315,12 @@ async function evaluateWorkflowRunsStep(
   const canSettle = forced.outcome === 'startup_failure' || !required.holds();
   const fired = firedWorkflowRun(forced, canSettle, flags);
   return { eval: { rows, summary, pending: !canSettle, ...(fired ? { fired } : {}), ...computeSettledClears(checksMode, scoped, flags) } };
+}
+
+/** Failed and cancelled deciding rows: the checks that can block the merge. */
+function failingInScope(scoped: ForgeCheck[]): Pick<ChecksEval, 'failing' | 'failingFp'> {
+  const failing = deciding(scoped).filter(c => c.bucket === 'fail' || c.bucket === 'cancel');
+  return failing.length > 0 ? { failing, failingFp: failedChecksFingerprint(failing.map(checkAttemptKey)) } : {};
 }
 
 export async function evaluateChecksTick(input: {
@@ -338,6 +354,65 @@ export async function evaluateChecksTick(input: {
   const scoped = narrowed ? rows.filter(c => c.required) : rows;
   queued.observe(scoped);
 
+  const failing = failingInScope(scoped);
+  const evaluated = await evaluateScopedChecks({ identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, discoveryDeadlineMs, nowMs, signal }, rows, scoped, summary, narrowed);
+  // A fired check trigger is delivered as it is: no extra read may delay or fail it.
+  if (evaluated.fired) return { ...evaluated, ...failing };
+  return { ...evaluated, ...failing, ...await mergeBlockerChecks(input, scoped, required, queued) };
+}
+
+/**
+ * Check state for the `merge_blocked` rule. Only deciding checks hold it, and a deciding check queued
+ * past the stuck bound holds nothing. A missing required check counts as running only while a workflow
+ * run is active on the head or within the discovery window. Workflow runs are read only for a missing
+ * required check with no deciding failure, and a failed read never ends the watch.
+ */
+async function mergeBlockerChecks(
+  input: { identity: CiPrIdentity; wakeOn: readonly PrWatchTrigger[]; port: PrWaitPort; discoveryDeadlineMs: number; nowMs: number; signal: AbortSignal },
+  scoped: ForgeCheck[],
+  required: RequiredChecks,
+  queued: QueuedCheckClock,
+): Promise<Pick<ChecksEval, 'running' | 'startupFailure'>> {
+  if (!input.wakeOn.includes('merge_blocked')) return {};
+  const decidingRows = deciding(scoped);
+  // A deciding failure already explains the BLOCKED read: nothing more to read.
+  if (decidingRows.some(c => c.bucket === 'fail' || c.bucket === 'cancel')) return { running: false };
+  const decidingPending = decidingRows.some(c => c.bucket === 'pending' && !queued.isStuck(c));
+  if (!required.holds()) return { running: decidingPending };
+  const discovering = input.nowMs < input.discoveryDeadlineMs;
+  const runs = await readRunsForBlocker(input);
+  if (!runs) return { running: decidingPending || discovering };
+  // Read the runs before the pending hold: a startup_failure blocks the merge while sibling checks still run.
+  const forced = runsFailure(runs);
+  if (forced?.outcome === 'startup_failure') {
+    return { running: false, startupFailure: { diagnostic: forced.diagnostic, fp: workflowFailureFp(forced.outcome, forced.failure.workflow, forced.failure.id) } };
+  }
+  return { running: decidingPending || runs.active || discovering };
+}
+
+/** Workflow runs for the `merge_blocked` rule, or undefined when the forge has none or the read fails. */
+async function readRunsForBlocker(input: { identity: CiPrIdentity; port: PrWaitPort; signal: AbortSignal }): Promise<ForgeWorkflowRuns | undefined> {
+  if (!input.port.workflowRuns) return undefined;
+  try {
+    return await input.port.workflowRuns(input.identity, input.signal);
+  } catch (error) {
+    if (input.signal.aborted) throw error;
+    return undefined;
+  }
+}
+
+async function evaluateScopedChecks(
+  input: {
+    identity: CiPrIdentity; checksMode: 'required' | 'all'; wakeOn: readonly PrWatchTrigger[]; inMergeQueue: boolean;
+    cursor: PrWatchCursor | undefined; port: PrWaitPort; queued: QueuedCheckClock; required: RequiredChecks;
+    discoveryDeadlineMs: number; nowMs: number; signal: AbortSignal;
+  },
+  rows: ForgeCheck[],
+  scoped: ForgeCheck[],
+  summary: PrWatchChecksSummary,
+  narrowed: boolean,
+): Promise<ChecksEval> {
+  const { identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, discoveryDeadlineMs, nowMs, signal } = input;
   const flags = buildCheckFlags(wakeOn, inMergeQueue, cursor, identity.headSha);
   const hasPending = scoped.some(c => c.bucket === 'pending');
   const hasUnfinished = hasPending || required.holds();

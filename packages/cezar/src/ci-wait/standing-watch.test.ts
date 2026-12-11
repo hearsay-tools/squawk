@@ -19,6 +19,8 @@ import {
 import {
   BLOCKED_DEBOUNCE_MS,
   buildStandingSuccessor,
+  evaluateMergeBlocked,
+  failedChecksDiagnostic,
   FEEDBACK_COALESCE_MAX_MS,
   FEEDBACK_COALESCE_QUIET_MS,
   STANDING_POLL_FAST_MS,
@@ -436,6 +438,148 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
       mergeBlock: { reason: 'merge_state_blocked', autoMergeEnabled: true },
       watchSnapshot: { reviewDecision: 'REVIEW_REQUIRED', unresolvedThreads: 1, outdatedThreads: 1, answeredThreads: 0 },
     });
+  });
+
+  it('holds merge_blocked while a required check runs under armed auto-merge, then names the failed check (hearsay-tools/squawk#5274)', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setFeedback(() => makeFeedback(makeLifecycle({
+      mergeStateStatus: 'BLOCKED',
+      mergeRequest: { isInMergeQueue: false, autoMergeEnabled: true },
+    })));
+    let ci: ForgeCheck = { name: 'ci', state: 'IN_PROGRESS', bucket: 'pending', link: 'https://github.com/org/repo/runs/1', required: true };
+    fake.setChecks(() => [ci, { name: 'lint', state: 'SUCCESS', bucket: 'pass', link: 'https://github.com/org/repo/runs/2', required: true }]);
+    const supervisor = track(new CiWatcherSupervisor({ port: fake.port }));
+    const promise = supervisor.watchStanding(makeStandingWait(['merge_blocked', 'feedback', 'conflict']), signal());
+
+    // Many BLOCKED reads >= 30 s apart: the running check explains them, so the watch stays silent.
+    expect(await settleWithin(promise, 5 * BLOCKED_DEBOUNCE_MS)).toBeUndefined();
+
+    ci = { ...ci, state: 'FAILURE', bucket: 'fail' };
+    const out = await settleWithin(promise, STANDING_POLL_FAST_MS);
+    expect(out?.result).toMatchObject({
+      outcome: 'blocked',
+      watchTrigger: 'merge_blocked',
+      mergeBlock: { reason: 'checks_failed', autoMergeEnabled: true, isInMergeQueue: false },
+      checks: expect.arrayContaining([expect.objectContaining({ name: 'ci', state: 'FAILURE' })]),
+    });
+    expect(out?.result.diagnostic).toContain('ci');
+    expect(out?.result.diagnostic).not.toContain('lint');
+  });
+
+  it('counts a missing required check as running only while CI can report it, and wakes merge_blocked on startup_failure', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const blocked = () => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED', mergeRequest: { isInMergeQueue: false, autoMergeEnabled: true } }));
+    const startWatch = (runs: ForgeWorkflowRuns) => {
+      const fake = makeFakePort();
+      fake.setFeedback(blocked);
+      fake.port.requiredContexts = async () => ['ci'];
+      fake.setWorkflowRuns(() => runs);
+      return track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['merge_blocked']), signal());
+    };
+    // An active workflow run: the missing required check is still coming, so the watch stays silent.
+    expect(await settleWithin(startWatch({ active: true, failures: [] }), 5 * BLOCKED_DEBOUNCE_MS)).toBeUndefined();
+    // startup_failure: the check never appears, so merge_blocked wakes with the workflow diagnostic.
+    const startup = await settleWithin(startWatch({ active: false, failures: [{ id: 99, workflow: 'CI', conclusion: 'startup_failure', url: 'https://github.com/org/repo/actions/runs/99' }] }));
+    expect(startup?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'checks_failed' } });
+    expect(startup?.result.diagnostic).toContain('startup_failure');
+    // No run and no check after the discovery window: the BLOCKED debounce applies as before.
+    const idle = await settleWithin(startWatch({ active: false, failures: [] }));
+    expect(idle?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
+  });
+
+  it('lets only deciding checks hold merge_blocked, and reports a startup_failure while a sibling check runs', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const startWatch = (checks: ForgeCheck[], runs: ForgeWorkflowRuns, requiredNames: string[] = []) => {
+      const fake = makeFakePort();
+      fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' })));
+      fake.setChecks(() => checks);
+      fake.setWorkflowRuns(() => runs);
+      fake.port.requiredContexts = async () => requiredNames;
+      return track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['merge_blocked'], { checks: 'all' }), signal());
+    };
+    // Required ci passed and optional lint runs: lint decides nothing, so the BLOCKED debounce fires.
+    const optional = await settleWithin(startWatch([
+      { name: 'ci', state: 'SUCCESS', bucket: 'pass', link: '', required: true },
+      { name: 'lint', state: 'IN_PROGRESS', bucket: 'pending', link: '', required: false },
+    ], { active: true, failures: [] }), 2 * BLOCKED_DEBOUNCE_MS);
+    expect(optional?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
+    // Required build is missing after startup_failure while required ci still runs: wake at once.
+    const startup = await settleWithin(startWatch(
+      [{ name: 'ci', state: 'IN_PROGRESS', bucket: 'pending', link: '', required: true }],
+      { active: true, failures: [{ id: 7, workflow: 'Build', conclusion: 'startup_failure' }] },
+      ['ci', 'build'],
+    ), 1);
+    expect(startup?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'checks_failed' } });
+  });
+
+  it('releases the merge_blocked hold once a required check stays queued past the stuck bound', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED', mergeRequest: { isInMergeQueue: false, autoMergeEnabled: true } })));
+    fake.setChecks(() => [{ name: 'ci', state: 'QUEUED', bucket: 'pending', link: 'https://github.com/org/repo/runs/3', required: true }]);
+    const promise = track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['merge_blocked', 'feedback', 'conflict']), signal());
+    expect(await settleWithin(promise, 14 * 60_000)).toBeUndefined();
+    const out = await settleWithin(promise, 3 * 60_000);
+    expect(out?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
+  });
+
+  it('holds merge_blocked for a running required check next to a stuck optional one, and fails over a refused runs read', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const watchWith = (checks: ForgeCheck[], requiredNames: string[] = []) => {
+      const fake = makeFakePort();
+      fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED' })));
+      fake.setChecks(() => checks);
+      fake.port.requiredContexts = async () => requiredNames;
+      fake.setWorkflowRuns(() => { throw new PrWaitRefusal('command_failed', 'HTTP 403: Resource not accessible by integration'); });
+      return track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['merge_blocked'], { checks: 'all' }), signal());
+    };
+    const mixed = watchWith([
+      { name: 'ci', state: 'IN_PROGRESS', bucket: 'pending', link: 'https://github.com/org/repo/runs/5', required: true },
+      { name: 'docs', state: 'QUEUED', bucket: 'pending', link: 'https://github.com/org/repo/runs/6', required: false },
+    ]);
+    expect(await settleWithin(mixed, 20 * 60_000)).toBeUndefined();
+    // A failed required check and a missing one: checks_failed, with no runs read to refuse it.
+    const failed = await settleWithin(watchWith([{ name: 'ci', state: 'FAILURE', bucket: 'fail', link: '', required: true }], ['ci', 'build']), 1);
+    expect(failed?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'checks_failed' } });
+    // Only a missing required check, and the runs read is refused: the debounce applies after discovery.
+    const missing = await settleWithin(watchWith([], ['build']));
+    expect(missing?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
+  });
+
+  it('delivers a fired check_failed without reading workflow runs for merge_blocked', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED' })));
+    fake.setChecks(() => [{ name: 'ci', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/4', required: true }]);
+    fake.port.requiredContexts = async () => ['ci', 'build'];
+    fake.setWorkflowRuns(() => { throw new PrWaitRefusal('command_failed', 'HTTP 403: Resource not accessible by integration'); });
+    const promise = track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['check_failed', 'merge_blocked']), signal());
+    const out = await settleWithin(promise, 1);
+    expect(out?.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+  });
+
+  it('keeps the failed-check diagnostic within the 4096-byte result limit for long multibyte names', () => {
+    const failing: ForgeCheck[] = Array.from({ length: 30 }, (_, i) => ({ name: `${i}${'検'.repeat(300)}`, state: 'FAILURE', bucket: 'fail', link: '', required: true }));
+    const diagnostic = failedChecksDiagnostic(failing);
+    expect(Buffer.byteLength(diagnostic)).toBeLessThanOrEqual(4096);
+    expect(diagnostic).toMatch(/and \d+ more\.$/);
+  });
+
+  it('leaves a failed check to check_failed and keeps the debounce for BLOCKED reads that checks do not explain', () => {
+    const failing: ForgeCheck[] = [{ name: 'ci', state: 'FAILURE', bucket: 'fail', link: '', required: true }];
+    const lifecycle = makeLifecycle({ mergeStateStatus: 'BLOCKED', mergeRequest: { isInMergeQueue: false, autoMergeEnabled: true } });
+    const base = { lifecycle, headSha: HEAD_1, unresolvedThreads: 0, outdatedThreads: 0, nowMs: BASE_TIME };
+    const owned = evaluateMergeBlocked({ ...base, checks: { pending: false, failing, failingFp: 'fp', checkFailedArmed: true } });
+    expect(owned).toEqual({ nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false });
+    const fired = evaluateMergeBlocked({ ...base, checks: { pending: true, failing, failingFp: 'fp', checkFailedArmed: false } });
+    expect(fired.fired?.mergeBlock.reason).toBe('checks_failed');
+    expect(evaluateMergeBlocked({ ...base, previousFingerprint: fired.fired?.fingerprint, checks: { pending: false, failing, failingFp: 'fp', checkFailedArmed: false } }).fired).toBeUndefined();
+    // All checks passed: BLOCKED has another cause, so the 30 s debounce starts as before.
+    expect(evaluateMergeBlocked({ ...base, checks: { pending: false, failing: [], checkFailedArmed: false } }).debouncing).toBe(true);
+    // In the merge queue the PR-head checks do not explain BLOCKED.
+    const queued = makeLifecycle({ mergeStateStatus: 'BLOCKED', mergeRequest: { isInMergeQueue: true, autoMergeEnabled: false } });
+    expect(evaluateMergeBlocked({ ...base, lifecycle: queued, checks: { pending: true, failing: [], checkFailedArmed: false } }).debouncing).toBe(true);
   });
 
   it('silently adopts ancestor head changes and refuses adoption for non-ancestor heads or forks (F14, D7)', async () => {
@@ -1164,9 +1308,10 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
     const fake = makeFakePort();
     let mergeState: 'BLOCKED' | 'CLEAN' = 'BLOCKED';
-    let checkBucket: 'pending' | 'fail' = 'pending';
+    let checkBucket: 'pending' | 'fail' | 'pass' = 'pending';
+    const checkState = { pending: 'IN_PROGRESS', fail: 'FAILURE', pass: 'SUCCESS' } as const;
     fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: mergeState })));
-    fake.setChecks(() => [{ name: 'ci', state: checkBucket === 'pending' ? 'IN_PROGRESS' : 'FAILURE', bucket: checkBucket, link: '', required: true }]);
+    fake.setChecks(() => [{ name: 'ci', state: checkState[checkBucket], bucket: checkBucket, link: '', required: true }]);
     const sup = track(new CiWatcherSupervisor({ port: fake.port }));
     const w1 = makeStandingWait(['check_failed', 'merge_blocked']);
     const p1 = sup.watchStanding(w1, signal());
@@ -1180,15 +1325,18 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(out1.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
     expect(out1.nextState.blockerFirstSeenAt).toBeUndefined();
 
-    // Tick 3: returning to BLOCKED starts a fresh debounce instead of firing immediately.
+    // BLOCKED by the failed check that check_failed already delivered: no second wake (hearsay-tools/squawk#5274).
     mergeState = 'BLOCKED';
     let blockedFired = false;
     const p2 = sup.watchStanding(buildStandingSuccessor(w1, out1.result, out1.nextState, Date.now())!, signal());
     void p2.then(() => { blockedFired = true; });
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(3 * BLOCKED_DEBOUNCE_MS);
     expect(blockedFired).toBe(false);
-    await vi.advanceTimersByTimeAsync(BLOCKED_DEBOUNCE_MS);
-    expect((await p2).result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked' });
+    // The check passes and BLOCKED stays: the debounce rule applies again.
+    // Nothing runs while the failed check holds the PR, so the next read comes at the slow cadence.
+    checkBucket = 'pass';
+    const out2 = await settleWithin(p2, STANDING_POLL_FEEDBACK_MS + BLOCKED_DEBOUNCE_MS);
+    expect(out2?.result).toMatchObject({ outcome: 'blocked', watchTrigger: 'merge_blocked', mergeBlock: { reason: 'merge_state_blocked' } });
   });
 
   it('keeps explicit watch.seen node IDs in acknowledgedIds without evicting commentIds while treating acknowledged comments as seen', () => {

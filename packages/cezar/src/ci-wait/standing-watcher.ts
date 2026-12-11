@@ -39,6 +39,7 @@ import {
   buildWatchSummary,
   evaluateMergeBlocked,
   FEEDBACK_COALESCE_MAX_MS,
+  type MergeBlockedChecks,
   FEEDBACK_COALESCE_QUIET_MS,
   isQueueMergedEvent,
   STANDING_POLL_FAST_MS,
@@ -453,6 +454,17 @@ function updateFeedbackCoalesce(
   }
 }
 
+function mergeBlockedChecks(ctx: WatchCtx, checksEval: ChecksEval | undefined): MergeBlockedChecks | undefined {
+  if (!checksEval) return undefined;
+  return {
+    pending: checksEval.running ?? false,
+    failing: checksEval.failing ?? [],
+    failingFp: checksEval.failingFp,
+    startupFailure: checksEval.startupFailure,
+    checkFailedArmed: ctx.wakeOn.includes('check_failed'),
+  };
+}
+
 function evaluateMergeBlockedStep(
   ctx: WatchCtx,
   lifecycle: ForgePrLifecycle,
@@ -461,6 +473,7 @@ function evaluateMergeBlockedStep(
   feedbackDiff: FeedbackDiffResult | undefined,
   counts: { unresolvedThreads: number; outdatedThreads: number },
   tickNow: number,
+  checks: MergeBlockedChecks | undefined,
 ): { outcome?: StandingWatchOutcome; debouncingBlocked: boolean } {
   if (!ctx.wantsMergeBlocked || !ctx.state.headSeen) return { debouncingBlocked: false };
   const { state } = ctx;
@@ -468,7 +481,8 @@ function evaluateMergeBlockedStep(
     lifecycle, headSha: state.headSha, unresolvedThreads: counts.unresolvedThreads, outdatedThreads: counts.outdatedThreads,
     previousFingerprint: state.blockerFingerprint, lastDeliveredMergeEvent: state.cursor?.lastDeliveredMergeEvent,
     blockerFirstSeenAt: state.blockerFirstSeenAt,
-    watchStartedAtMs: ctx.watchStartedAtMs, observedPendingMerge: state.observedPendingMerge, nowMs: tickNow,
+    watchStartedAtMs: ctx.watchStartedAtMs, observedPendingMerge: state.observedPendingMerge,
+    checks, nowMs: tickNow,
   });
   if (lifecycle.mergeRequest.isInMergeQueue || lifecycle.mergeRequest.autoMergeEnabled) state.observedPendingMerge = true;
   state.blockerFirstSeenAt = blockedEval.nextBlockerFirstSeenAt;
@@ -549,7 +563,7 @@ function evaluateNonCheckTriggers(
   tickNow: number,
 ): { outcome?: StandingWatchOutcome; debouncingBlocked: boolean; coalesceRemainingMs?: number } {
   const rows = checksEval?.rows ?? [];
-  const blocked = evaluateMergeBlockedStep(ctx, lifecycle, summary, rows, feedbackDiff, counts, tickNow);
+  const blocked = evaluateMergeBlockedStep(ctx, lifecycle, summary, rows, feedbackDiff, counts, tickNow, mergeBlockedChecks(ctx, checksEval));
   if (blocked.outcome) return blocked;
   const conflict = evaluateConflictStep(ctx, lifecycle, summary, rows, feedbackDiff);
   if (conflict) return { outcome: conflict, debouncingBlocked: blocked.debouncingBlocked };
@@ -620,13 +634,19 @@ function finalizeFiredChecks(
   }, feedbackDiff?.hasUnseen ? feedbackDiff.newFeedback : undefined);
 }
 
+/** GitHub reports running required checks as BLOCKED: `merge_blocked` reads checks only to explain such a read. */
+function mergeBlockedNeedsChecks(ctx: WatchCtx, lifecycle: ForgePrLifecycle): boolean {
+  return ctx.wantsMergeBlocked && lifecycle.mergeStateStatus === 'BLOCKED' && !lifecycle.mergeRequest.isInMergeQueue
+    && lifecycle.mergeable !== 'CONFLICTING' && !lifecycle.isDraft;
+}
+
 async function runChecksStep(
   ctx: WatchCtx,
   identity: CiPrIdentity,
   lifecycle: ForgePrLifecycle,
   tickNow: number,
 ): Promise<ChecksEval | undefined> {
-  if (!ctx.wantsChecks || !ctx.state.headSeen) return undefined;
+  if (!(ctx.wantsChecks || mergeBlockedNeedsChecks(ctx, lifecycle)) || !ctx.state.headSeen) return undefined;
   const checksEval = await evaluateChecksTick({
     identity: { ...identity, headSha: ctx.state.headSha }, checksMode: ctx.checksMode, wakeOn: ctx.wakeOn,
     inMergeQueue: lifecycle.mergeRequest.isInMergeQueue, cursor: ctx.state.cursor, port: ctx.options.port,

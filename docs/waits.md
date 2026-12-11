@@ -61,7 +61,15 @@ Supported `watch.wake_on` triggers (`merged`, `closed`, `deadline`, and `error` 
 - `merge_blocked`: Edge-triggered by blocker fingerprint; fires immediately on non-merge
   `RemovedFromMergeQueueEvent`, `AutoMergeDisabledEvent`, draft state, or conflict, and after
   two consecutive `mergeStateStatus === BLOCKED` reads at least 30 seconds apart (including when
-  auto-merge is armed). `RemovedFromMergeQueueEvent` and `AutoMergeDisabledEvent` are suppressed
+  auto-merge is armed). The watch reads the checks in its `checks` scope for this trigger. Outside
+  the merge queue, only deciding checks count: the required checks when the head has any,
+  otherwise every check in scope. A `BLOCKED` read with a deciding check still running is no
+  blocker: the debounce does not start, until a check stays queued for 15 observed minutes. A required check that has not appeared counts as running
+  only while a workflow run is active on the head or within 60 seconds of the head appearing. A
+  `BLOCKED` read with a failed or cancelled deciding check, or with a workflow run that ended in
+  `startup_failure`, fires at once with `mergeBlock.reason: "checks_failed"`, a diagnostic that
+  names the checks or the workflow, and the check rows in the result. When `check_failed` is armed, that
+  trigger owns the failure and `merge_blocked` does not wake for it again. `RemovedFromMergeQueueEvent` and `AutoMergeDisabledEvent` are suppressed
   while either merge-queue membership (`isInMergeQueue`) or auto-merge (`autoMergeEnabled`) remains
   active, and historical pre-watch events from before the watch started are ignored unless the watch
   has observed a pending merge. A queue removal with `reason: "merged"` keeps the watch open and
