@@ -18,12 +18,23 @@ const readJson = (file) => {
 const posix = (file) => file.split(path.sep).join('/');
 const sorted = (set) => [...set].sort();
 
-// Every file the plan knows, by project: selected or kept. A full project lists all its files as selected.
-function planFiles(plan) {
+// Every file the plan runs, by project: selected or kept. A full project runs its whole project, so its
+// selection is every file it lists plus every file the runners discover in it. A plan Squeal could not make
+// (`full: true`, no project list: the action's fallback) runs the full command, so every discovered project
+// is full and its counts come from the discovered inventory, with no time estimate.
+const isFallback = (plan) => plan.full === true && !(plan.projects ?? []).length;
+function planFiles(plan, discovered) {
   const byProject = new Map();
+  if (isFallback(plan)) {
+    for (const [project, files] of discovered) byProject.set(project, { runner: 'unknown', full: true,
+      reasons: plan.reasons ?? [], selected: new Set(files), kept: new Set(), selectedMs: null });
+    return byProject;
+  }
   for (const project of plan.projects ?? []) {
-    const selected = new Set((project.selected ?? []).map((entry) => entry.path));
-    byProject.set(project.project, { runner: project.runner, full: project.full === true, reasons: project.reasons ?? [],
+    const full = project.full === true;
+    const selected = new Set([...(project.selected ?? []).map((entry) => entry.path),
+      ...(full ? discovered.get(project.project) ?? [] : [])]);
+    byProject.set(project.project, { runner: project.runner, full, reasons: project.reasons ?? [],
       selected, kept: new Set(project.kept ?? []),
       selectedMs: (project.selected ?? []).reduce((sum, entry) => sum + (entry.estimatedMs ?? 0), 0) });
   }
@@ -82,18 +93,18 @@ function coverage(planned, discovered) {
 }
 
 function compareShadow({ plan, testChanged, discovered }) {
-  const planned = planFiles(plan);
+  const planned = planFiles(plan, discovered);
   const planUnit = new Set(UNIT_PROJECTS.flatMap((project) => [...(planned.get(project)?.selected ?? [])]));
   const changedUnit = testChangedFiles(testChanged, discovered);
   const projects = sorted(new Set([...planned.keys(), ...discovered.keys()])).map((project) => {
     const entry = planned.get(project);
     return { project, runner: entry?.runner ?? 'unknown', full: entry?.full ?? null, reasons: entry?.reasons ?? [],
       selected: entry?.selected.size ?? 0, kept: entry?.kept.size ?? 0, discovered: discovered.get(project)?.size ?? 0,
-      selectedSeconds: Math.round((entry?.selectedMs ?? 0) / 1000) };
+      selectedSeconds: entry?.selectedMs === null ? null : Math.round((entry?.selectedMs ?? 0) / 1000) };
   });
   return {
     format: 'squawk-select-shadow/1',
-    plan: { full: plan.full === true, reasons: plan.reasons ?? [], exports: plan.exports ?? [] },
+    plan: { full: plan.full === true, fallback: isFallback(plan), reasons: plan.reasons ?? [], exports: plan.exports ?? [] },
     testChanged: { mode: testChanged.mode, reason: testChanged.reason, files: changedUnit.size },
     projects,
     unit: { plan: planUnit.size, testChanged: changedUnit.size,
@@ -116,10 +127,12 @@ function renderSummary(result) {
   const { plan, testChanged, unit, discovery } = result;
   const lines = ['## Squeal selection in shadow', '',
     'Shadow only: the Vitest shards ran the selection of `scripts/test-changed.mjs`; this plan changed nothing.', '',
-    `Plan: ${plan.full ? `**full** (${plan.reasons.join(', ') || 'no reason given'})` : 'selective'} against ${exportLine(plan.exports)}.`,
+    plan.fallback
+      ? `Plan: **full run** (${plan.reasons.join(', ') || 'no reason given'}): Squeal made no plan and asks for the full command; the counts below are the discovered files, with no time estimate.`
+      : `Plan: ${plan.full ? `**full** (${plan.reasons.join(', ') || 'no reason given'})` : 'selective'} against ${exportLine(plan.exports)}.`,
     `test-changed: **${testChanged.mode}**, ${testChanged.reason}.`, '',
     '| Project | Runner | Plan | Selected | Kept | Discovered | Selected s (est.) |', '|---|---|---|---:|---:|---:|---:|',
-    ...result.projects.map((p) => `| ${p.project} | ${p.runner} | ${p.full === null ? 'absent' : p.full ? `full: ${p.reasons.join(', ')}` : 'selective'} | ${p.selected} | ${p.kept} | ${p.discovered} | ${p.selectedSeconds} |`),
+    ...result.projects.map((p) => `| ${p.project} | ${p.runner} | ${p.full === null ? 'absent' : p.full ? `full: ${p.reasons.join(', ')}` : 'selective'} | ${p.selected} | ${p.kept} | ${p.discovered} | ${p.selectedSeconds ?? 'n/a'} |`),
     '', `Vitest unit files (${UNIT_PROJECTS.join(', ')}): plan ${unit.plan}, test-changed ${unit.testChanged}, both ${unit.both}.`];
   if (unit.emptyPlan) lines.push('', '> [!WARNING]\n> The plan selects no unit file where test-changed selects some.');
   // Against a selective test-changed, each such file is a possible false skip; against a full one, the saving.

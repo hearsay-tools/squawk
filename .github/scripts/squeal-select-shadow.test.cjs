@@ -70,6 +70,36 @@ test('a full plan reports its reason; a full project lists its files as selected
   assert.match(renderSummary(result), /Plan: \*\*full\*\* \(global-trigger: pnpm-lock\.yaml\)/);
 });
 
+test('a fallback plan (full, no project list) counts the discovered files as one full run', () => {
+  const found = discovered([...SERVER, ['e2e', 'packages/web/e2e/x.e2e.ts']]);
+  const result = compareShadow({
+    plan: { format: 'squeal-select/1', full: true, reasons: ['squeal-crashed'], exports: [], projects: [] },
+    testChanged: changed(['packages/cezar/src/a.test.ts']), discovered: found,
+  });
+  assert.equal(result.plan.fallback, true);
+  assert.deepEqual([result.unit.plan, result.unit.both, result.unit.emptyPlan], [2, 1, false]);
+  assert.deepEqual(result.unit.onlyTestChanged, []);
+  assert.deepEqual(result.discovery, { unknown: [], vanished: [], newProjects: [] });
+  const summary = renderSummary(result);
+  assert.match(summary, /Plan: \*\*full run\*\* \(squeal-crashed\): Squeal made no plan/);
+  assert.match(summary, /\| server \| unknown \| full: squeal-crashed \| 2 \| 0 \| 2 \| n\/a \|/);
+  assert.doesNotMatch(summary, /selects no unit file|neither selects nor keeps/);
+});
+
+test('one full project runs all its discovered files; the other projects keep their selective selection', () => {
+  const WEB = [['web', 'packages/web/src/c.test.ts'], ['web', 'packages/web/src/d.test.ts'], ['web', 'packages/web/src/e.test.ts']];
+  const result = compareShadow({
+    plan: plan([project('server', ['packages/cezar/src/a.test.ts'], [], { full: true, reasons: ['missing-test-patterns'] }),
+      project('web', ['packages/web/src/c.test.ts'], ['packages/web/src/d.test.ts'])], { full: true, reasons: [] }),
+    testChanged: changed(['packages/cezar/src/b.test.ts']), discovered: discovered([...SERVER, ...WEB]),
+  });
+  assert.equal(result.plan.fallback, false);
+  assert.deepEqual(result.projects.map((p) => [p.project, p.full, p.selected, p.kept]), [['server', true, 2, 0], ['web', false, 1, 1]]);
+  assert.deepEqual(result.unit.onlyTestChanged, []);
+  assert.deepEqual(result.unit.onlyPlan, ['packages/cezar/src/a.test.ts', 'packages/web/src/c.test.ts']);
+  assert.deepEqual(result.discovery.unknown, ['web: packages/web/src/e.test.ts']);
+});
+
 test('the command writes the comparison and never fails on a missing input', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'squeal-shadow-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

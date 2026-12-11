@@ -1076,7 +1076,10 @@ continues on error.
   from the `nodeTest` entries of `squeal.config.json`.
 - `.github/scripts/squeal-select-shadow.cjs` writes the step summary: the plan's export, each
   project's selected, kept and discovered files, the unit files only test-changed or only the plan
-  would run, and every discovered file or project the plan neither selects nor keeps. The plan,
+  would run, and every discovered file or project the plan neither selects nor keeps. A full
+  project counts every file discovered in it as selected. A plan Squeal could not make (full, no
+  project list) is reported as a full run: its counts are the discovered files, with no time
+  estimate. The plan,
   test-changed's selection, the file list and `comparison.json` upload as `squeal-select-shadow`,
   kept 14 days.
 - A file test-changed selects and the plan does not, when test-changed did not run the full
