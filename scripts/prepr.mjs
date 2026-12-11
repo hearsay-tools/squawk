@@ -460,11 +460,16 @@ const hooksOf = text => [...text.matchAll(HOOK)].map(m => m[1]);
 // A use of a value: in a hook attribute (`[data-slot="x"]`, `[data-slot=x]`), through a prefix or suffix
 // selector, or as a whole quoted string (`slot('run-actions')`) when it has a hyphen. A one-word string is
 // often a tag, role, event or branch name (`'input'`, `'main'`); a bare word or a word in backticks is code or prose.
-const exactUse = (text, hook) => new RegExp(`data-(?:slot|action|testid)=["'\`]?${hook}(?![\\w-])${hook.includes('-') ? `|(["'])${hook}\\1` : ''}`).test(text);
-// `[data-slot^="attention-"]` and `[data-slot$="pill"]` select every hook that starts or ends with the value.
-const AFFIX = /data-(?:slot|action|testid)([$^])=["'`]([\w-]+)["'`]/g;
-const affixUse = (text, hook) => [...text.matchAll(AFFIX)].some(([, op, v]) => (op === '^' ? hook.startsWith(v) : hook.endsWith(v)));
-const usesHook = (text, hook) => exactUse(text, hook) || affixUse(text, hook);
+const SELECTOR = /data-(?:slot|action|testid)([$^]?)=["'`]?([\w-]+)/g;
+const HYPHENATED = /(["'])([\w-]*-[\w-]*)\1/g;
+
+/** A test for whether a spec's text uses a hook, parsed once: `^=` and `$=` select every hook that starts or ends with the value. */
+function hookUses(text) {
+  const exact = new Set([...text.matchAll(HYPHENATED)].map(m => m[2]));
+  const affixes = [];
+  for (const [, op, value] of text.matchAll(SELECTOR)) op ? affixes.push([op, value]) : exact.add(value);
+  return hook => exact.has(hook) || affixes.some(([op, value]) => (op === '^' ? hook.startsWith(value) : hook.endsWith(value)));
+}
 const SPEC_DIR = 'packages/web/e2e';
 const HELPER_IMPORT = /from ['"]\.\/([\w.-]+?)(?:\.ts)?['"]/g;
 
@@ -478,8 +483,8 @@ function specText(path, io) {
 function specsUsing(hooks, io) {
   const specs = io.git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', `${SPEC_DIR}/*.e2e.ts`).split('\0').filter(Boolean);
   return specs.map(path => {
-    const text = specText(path, io);
-    return { path, count: hooks.filter(hook => usesHook(text, hook)).length };
+    const uses = hookUses(specText(path, io));
+    return { path, count: hooks.filter(uses).length };
   }).filter(s => s.count).sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
 }
 
