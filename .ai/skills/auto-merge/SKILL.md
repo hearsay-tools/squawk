@@ -62,7 +62,10 @@ when the owner can merge:
 
 Until then the status alone is correct: keep your PR watch with
 `checks_settled` and `checks: "all"`, and attach no card. The default
-`checks: "required"` neither waits for an optional check nor reports its failure. When all hold, call `squawk_action`:
+`checks: "required"` neither waits for an optional check nor reports its failure.
+When the checks are done and `review-apps.cjs` still prints `PENDING`, no check
+event follows: register a 5-minute timer wait beside the watch and run the
+script again. When all hold, call `squawk_action`:
 
 - `action`: `set`, `kind`: `merge_pr`, `key`: `merge-pr-<n>`
 - `title`: `Merge PR #<n>`
@@ -78,7 +81,8 @@ parent, not the owner.
 
 The card does not block. While it is open, stay parked on a Standing PR Watch
 with `checks: "all"` and
-`wake_on: ["check_failed", "feedback", "conflict", "merge_blocked"]`, and do not
+`wake_on: ["check_failed", "feedback", "conflict", "merge_blocked", "head_changed"]`
+(`head_changed` also reports a new base branch), and do not
 finish the task: a finished task has no watch, and nobody clears its card. A
 wake is a reason to check the list above again, not a reason to clear. When the
 PR stops being ready (a failed check, a new thread, a conflict, a removal from
