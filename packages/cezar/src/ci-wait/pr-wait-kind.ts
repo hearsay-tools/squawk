@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ciWaitResultSchema, type CiPrIdentity, type CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
+import { prWaitEndsAt } from '@open-mercato/cezar-contract/waiting-on';
 import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, PrWaitEntry, Wait, WaitVia } from '@open-mercato/cezar-contract';
 import { isUserAnsweredKind, waitInputId } from '../runs/wait-helpers.ts';
 import { registerWaitKind, type WaitKindRegistration, type WaitLifecycle, type WaitRequestContext, type WaitWatchContext } from '../workflows/run/wait-kind-registry.ts';
@@ -42,7 +43,7 @@ function prSummary(wait: PrWaitEntry): string {
 
 function prFooterItem(wait: PrWaitEntry): string {
   if (isStandingPrWatch(wait)) {
-    return `PR watch ${wait.id} for ${wait.repository}#${wait.prNumber} (wake_on: ${(wait.wakeOn ?? []).join(', ')}), deadline ${wait.deadline}`;
+    return `PR watch ${wait.id} for ${wait.repository}#${wait.prNumber} (wake_on: ${(wait.wakeOn ?? []).join(', ')}), deadline ${prWaitEndsAt(wait)}`;
   }
   return `${PR_UNTIL_TEXT[wait.until].footer} wait ${wait.id} for ${wait.repository}#${wait.prNumber}, deadline ${wait.deadline}`;
 }

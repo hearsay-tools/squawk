@@ -1,4 +1,5 @@
 import type { ApiRun, Wait } from '@open-mercato/cezar-api-client'
+import { prWaitEndsAt } from '@open-mercato/cezar-api-client/contract/waiting-on'
 
 import { shortSha } from '@/components/data-primitives'
 import { formatPrWatchSummaryFacts, PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
@@ -159,9 +160,9 @@ function ciWaitLabel(run: ApiRun, wait: CiWait, settled: boolean) {
   return outcomes[result.outcome]
 }
 
-/** The instant a CI wait line dates: its deadline while open, else when it was cancelled or observed. */
+/** The instant a CI wait line dates: when it ends while open (a standing watch's 7-day expiry), else when it was cancelled or observed. */
 function ciWaitInstant(wait: CiWait, settled: boolean) {
-  return !settled ? wait.deadline : wait.phase === 'cancelled' ? wait.cancelledAt : wait.result?.observedAt
+  return !settled ? prWaitEndsAt(wait) : wait.phase === 'cancelled' ? wait.cancelledAt : wait.result?.observedAt
 }
 
 function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWait; settled?: boolean }) {

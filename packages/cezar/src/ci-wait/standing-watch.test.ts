@@ -505,6 +505,13 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(second?.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed', headSha: HEAD_2 });
   });
 
+  it('names the 7-day expiry, not the rolling entry deadline, in the agent footer of a standing watch', () => {
+    const wait = makeStandingWait(['check_failed']);
+    const footerItem = PR_WAIT_ROW.footerItem as (wait: PrWaitEntry) => string;
+    expect(footerItem(wait)).toContain(`deadline ${wait.watchExpiresAt}`);
+    expect(footerItem(wait)).not.toContain(wait.deadline);
+  });
+
   it('never takes a CI_WATCHER_LIMIT permit, never spawns watchChecks, adapts cadence, backs off on rate limit, and enforces the 16-watch cap (SC3)', async () => {
     vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
     const fake = makeFakePort();
