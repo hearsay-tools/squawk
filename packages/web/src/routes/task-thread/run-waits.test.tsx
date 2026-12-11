@@ -440,6 +440,15 @@ describe('RunWaitDetails', () => {
     const labels = [...document.querySelectorAll('[data-slot="ci-wait-status"]')].map((el) => el.textContent)
     expect(labels).toEqual([expect.stringContaining('Waiting for feedback'), expect.stringContaining('Waiting for CI')])
   })
+
+  it('dates an open standing PR watch by its 7-day expiry, not its rolling entry deadline', () => {
+    const entryDeadline = ciEntry().deadline
+    const expiresAt = new Date(Date.parse(entryDeadline) + 6 * 86_400_000).toISOString()
+    const watch = ciEntry({ id: 'w-exp', watchId: '00000000-0000-4000-8000-000000000103', wakeOn: ['check_failed'], watchExpiresAt: expiresAt })
+    renderWaits(run('waiting', { waits: [watch] }))
+    const time = document.querySelector('[data-slot="ci-wait-status"] time')
+    expect(time?.getAttribute('dateTime')).toBe(expiresAt)
+  })
 })
 
 describe('hasWaitDetails', () => {

@@ -58,9 +58,7 @@ export interface HeadAdoptionCheckInput {
   repository: string;
   prNumber: number;
   remoteHeadSha: string;
-  prHeadRefName?: string | undefined;
   isCrossRepository?: boolean | undefined;
-  runBranch?: string | undefined;
   worktreeDir?: string | undefined;
   now?: number;
   signal?: AbortSignal;
@@ -68,15 +66,14 @@ export interface HeadAdoptionCheckInput {
 }
 
 /**
- * Safe head adoption (spec `.ai/specs/2026-12-09-standing-pr-watch.md` §4, Decision D7):
- * silently adopt a new remote `headSha` only when BOTH hold:
- * 1. The PR is not a cross-repository fork PR and its head ref equals the run's own branch.
- * 2. `git merge-base --is-ancestor <remote> HEAD` succeeds in the task worktree, OR a push was
- *    recorded via `branchPushed`.
+ * Safe head adoption (spec `.ai/specs/2026-12-09-standing-pr-watch.md` §4, F14):
+ * silently adopt a new remote `headSha` only when the PR is not a cross-repository fork PR and
+ * `git merge-base --is-ancestor <remote> HEAD` succeeds in the task worktree. Without a worktree,
+ * a push recorded via `branchPushed` stands in for that proof. The branch name is not compared:
+ * agents push to branches they name themselves, so it differs from the run's own branch.
  */
 export async function canAdoptRemoteHead(input: HeadAdoptionCheckInput): Promise<boolean> {
   if (input.isCrossRepository === true) return false;
-  if (!input.runBranch || !input.prHeadRefName || input.prHeadRefName !== input.runBranch) return false;
   // When a local task worktree exists, always prove commit ancestry so an unrelated remote push
   // within the TTL window is never silently adopted; fall back to `branchPushed` only without a worktree.
   if (input.worktreeDir) {

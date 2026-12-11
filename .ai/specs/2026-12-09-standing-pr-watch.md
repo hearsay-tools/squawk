@@ -75,7 +75,7 @@ Extend `squawk_wait(kind: "pr")` rather than adding a new tool across all six ru
 | `feedback` | New submitted review, review dismissal, `reviewDecision` change, new review thread, new thread reply, thread resolved/reopened, or new PR conversation comment not in `seenCursor`. Comment edits never wake. |
 | `merge_blocked` | Edge-triggered by blocker fingerprint: fires immediately on `RemovedFromMergeQueueEvent` (non-merge; preserving `queueMerged` rapid retries on `reason: MERGED`), `AutoMergeDisabledEvent`, `closed`, `converted_to_draft`, `conflict`, or **any persistent `mergeStateStatus === BLOCKED` across 2 consecutive reads at least 30 s apart** (including missing human approval or unresolved/outdated threads, returning structured counts so the agent wakes to hand off or attach a Supervisor Card). |
 | `conflict` | `mergeable === CONFLICTING`. |
-| `head_changed` | Remote `headSha` (unadopted) or `baseRefName` changed. |
+| `head_changed` | Remote `headSha` (unadopted) or `baseRefName` changed. An unadopted head fires even when `wake_on` does not arm it. |
 
 Every wake returns the same bounded PR snapshot (`state`, `isDraft`, `headSha`, `baseRefName`, `mergeable`, `mergeStateStatus`, checks summary, `reviewDecision`, unresolved/outdated/answered thread counts, new feedback IDs/authors since cursor, queue/auto-merge state, last queue/auto-merge event, `observedAt`, and new `cursor` token).
 
@@ -97,7 +97,7 @@ Every wake returns the same bounded PR snapshot (`state`, `isDraft`, `headSha`, 
   - `seenCursor` tracks seen review IDs + state, thread IDs + `(isResolved, isOutdated, commentCount)`, and conversation comment IDs.
   - Every delivery emits a compact `cursor` token representing the exact IDs delivered. Calling `squawk_wait` (update) or `squawk_done` with `seen: <token>` acknowledges those IDs (plus any self-authored replies the agent explicitly includes or acknowledges after writing).
   - Mid-turn arrival (`C2` arriving after waking on `C1`): `C2` is absent from `seenCursor` and stays pending. If the agent already replied after `C2` on that thread (or resolved it), the answered-thread check advances past `C2` silently; otherwise `C2` wakes the agent on park or refuses `squawk_done` with `input_pending`.
-- **Safe head adoption (`F14`):** Silently adopt a new remote `headSha` (and reset check tracking for it) only when **both** hold: (1) the PR head ref equals the run's own branch, and (2) `git merge-base --is-ancestor <remote> HEAD` succeeds in the task worktree (or the push was recorded via `branchPushed`). Never adopt for foreign branches or fork PRs. Preserve the 60 s propagation-lag grace window (`callerHead`).
+- **Safe head adoption (`F14`):** Silently adopt a new remote `headSha` (and reset check tracking for it) only when the PR is not a fork PR and `git merge-base --is-ancestor <remote> HEAD` succeeds in the task worktree (without a worktree, when the push was recorded via `branchPushed`). The PR head ref is not compared with the run's branch: agents push to branches they name themselves. A head that is not adopted always fires `head_changed`, whether or not `wake_on` arms it, and the successor follows that head, so a watch never stays on a head it cannot see. Each adoption writes a run note. Preserve the 60 s propagation-lag grace window (`callerHead`).
 
 ### 5. Wake accounting and safety bounds
 
@@ -212,6 +212,6 @@ Approved by the owner across 2026-12-06 to 2026-12-09 (task `59b01ac8`):
 | D4 | Merge-queue & auto-merge forge support | Add optional `enqueuePR` / `enableAutoMerge` to `ForgeProjectClient` so `merge_pr` cards and `autoMergePr` work on queue-protected repos |
 | D5 | Armed auto-merge with persistent `BLOCKED` (including missing human review) | Fire `merge_blocked` after 2 consecutive reads (>=30 s apart) on any persistent `BLOCKED` state so the agent wakes to hand off or attach a Supervisor Card |
 | D6 | Wake accounting & safety bounds | First delivery per trigger per `headSha` + terminal `merged`/`closed` cost `0`; repeat wakes charge `1` against the 40-wake budget; 60–120 s burst coalescing, 20-delivery cap per watch, 7-day lifetime, 16-watch cockpit cap |
-| D7 | Self-echo & mid-turn feedback | Node-ID set cursor + explicit `seen` ack token (no login-based or local-clock suppression); own-branch ancestor check for head adoption |
+| D7 | Self-echo & mid-turn feedback | Node-ID set cursor + explicit `seen` ack token (no login-based or local-clock suppression); ancestor check for head adoption (no branch-name check); an unadopted head always fires `head_changed` |
 | D8 | Supervisor Cards composition | Blocking cards refuse Pending Finish; non-blocking `merge_pr` cards compose with Standing Watch; `succeed-merged` clears matching PR cards silently in the same atomic commit |
 | D9 | Campaign merge authority | Coordinator merge where allowed by `.ai/skills/auto-merge/check.mjs`; owner merges S0 spec review, breaking `!` slices (S2), and owner-path / E2E slices (S4) |

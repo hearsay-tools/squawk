@@ -6,6 +6,7 @@ import { externalResource, pr, identity, acquireExternalCiResources } from './ci
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { waitingOnSchema } from '@open-mercato/cezar-contract/waits';
+import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import type { PrWaitEntry, Wait } from '@open-mercato/cezar-contract';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,7 @@ import { RunStore } from '../runs/store.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import type { StandingWatchOutcome } from '../ci-wait/standing-watcher.ts';
+import type { StandingWatchHostContext } from './run/wait-kind-registry.ts';
 import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
 import { STANDING_WATCH_LIMIT } from '../ci-wait/standing-triggers.ts';
 import type { PrWaitPort } from '../ci-wait/pr-wait-port.ts';
@@ -35,11 +37,13 @@ sealTestRunners();
 
 interface StandingScript {
   watched: PrWaitEntry[];
+  hosts: Array<StandingWatchHostContext | undefined>;
   settleNext: (outcome: StandingWatchOutcome) => void;
 }
 
 function installStandingSupervisor(): StandingScript {
   const watched: PrWaitEntry[] = [];
+  const hosts: Array<StandingWatchHostContext | undefined> = [];
   const resolvers: Array<(outcome: StandingWatchOutcome) => void> = [];
   const inFlight = new Map<string, { signal: AbortSignal; promise: Promise<StandingWatchOutcome> }>();
   externalResource.supervisor = {
@@ -47,10 +51,11 @@ function installStandingSupervisor(): StandingScript {
     resolveStanding: async () => identity,
     canRegisterStandingWatch: () => true,
     watch: () => new Promise(() => undefined),
-    watchStanding: (wait: PrWaitEntry, signal: AbortSignal) => {
+    watchStanding: (wait: PrWaitEntry, signal: AbortSignal, host?: StandingWatchHostContext) => {
       const existing = inFlight.get(wait.id);
       if (existing && !existing.signal.aborted && existing.signal === signal) return existing.promise;
       watched.push(wait);
+      hosts.push(host);
       const promise = new Promise<StandingWatchOutcome>(done => {
         const onAbort = () => done({
           result: { outcome: 'cancelled', headSha: wait.headSha, observedAt: isoOffset(0), checks: [], totalChecks: 0, truncated: false },
@@ -68,6 +73,7 @@ function installStandingSupervisor(): StandingScript {
   reopenRuntime();
   return {
     watched,
+    hosts,
     settleNext: outcome => {
       const next = resolvers.shift();
       if (!next) throw new Error('no active standing watch waiting to settle');
@@ -144,6 +150,10 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(created.watchId).toBeDefined();
     expect(created.watchWakeCount).toBe(0);
     expect(created.watchExpiresAt).toBeDefined();
+    // The rolling entry deadline never wakes the agent, so every reported deadline is the 7-day expiry.
+    expect(created.deadline).not.toBe(created.watchExpiresAt);
+    expect(ipc1.answer).toMatchObject({ deadline: created.watchExpiresAt, open_waits: [{ wait_id: created.id, deadline: created.watchExpiresAt }] });
+    expect(computeWaitingOn(store.getRun(run.id)!)).toMatchObject({ kind: WAIT_KIND.pr, deadline: created.watchExpiresAt });
     expect(hasPrWait(store.getRun(run.id)!)).toBe(false); // SC3: holdsConversationInput === false
 
     // Seed settled check state on the stored watch cursor so B3 verifies scope change (`required` -> `all`) clears it.
@@ -462,5 +472,28 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(prEntries(run.id).some(w => w.phase === WAIT_PHASE.open)).toBe(true);
     expect(w14.watchId).toBeDefined();
     expect(wNew.watchId).toBeDefined();
+  });
+
+  it('writes a run note when the watch follows a new head, and none for progress on the same head', async () => {
+    const script = installStandingSupervisor();
+    const { run, release } = await heldParent();
+    const entry = await manager.registerWait(run.id, {
+      kind: WAIT_KIND.pr, pr, watch: { wake_on: ['check_failed'] }, timeout_seconds: 1800,
+    }, WAIT_VIA.squawk_wait, toolGenerationOf(run.id)) as PrWaitEntry;
+    release();
+    await until(() => script.hosts.length > 0);
+    const persist = script.hosts.at(-1)!.onPersistProgress!;
+    const summary = {
+      state: 'OPEN' as const, isDraft: false, headSha: entry.headSha, baseRefName: 'main',
+      reviewDecision: 'NONE' as const, unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0,
+      isInMergeQueue: false, autoMergeEnabled: false, observedAt: isoOffset(0),
+    };
+    const notes = () => store.eventLog.readEvents(run.id).map(event => String(event.message ?? '')).filter(m => m.startsWith('PR watch '));
+    persist({ lastObservedAt: isoOffset(0), lastObservationSummary: summary });
+    expect(notes()).toEqual([]);
+    const next = 'c'.repeat(40);
+    persist({ headSha: next, lastObservedAt: isoOffset(0), lastObservationSummary: { ...summary, headSha: next } });
+    expect(prEntries(run.id).find(w => w.id === entry.id)?.headSha).toBe(next);
+    expect(notes()).toEqual([`PR watch acme/repo#12 now follows head ccccccc (was aaaaaaa): the new head is a commit of this task's worktree`]);
   });
 });

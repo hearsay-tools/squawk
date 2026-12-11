@@ -76,12 +76,18 @@ function workersOwed(open: readonly Wait[]): number | undefined {
   return new Set(entries.flatMap((wait) => workerWaitTargets(wait).filter((target) => !target.settled).map((target) => target.key))).size;
 }
 
-function earliest<T extends PrWaitEntry | TimerWaitEntry | ProcessWaitEntry>(waits: readonly T[]): T | undefined {
+function earliest<T extends PrWaitEntry | TimerWaitEntry | ProcessWaitEntry>(waits: readonly T[], endsAt: (wait: T) => string = (wait) => wait.deadline): T | undefined {
   let best: T | undefined;
   for (const wait of waits) {
-    if (!best || Date.parse(wait.deadline) < Date.parse(best.deadline)) best = wait;
+    if (!best || Date.parse(endsAt(wait)) < Date.parse(endsAt(best))) best = wait;
   }
   return best;
+}
+
+/** When a PR wait ends if nothing fires. A standing watch moves its stored `deadline` forward on
+ *  each poll and never wakes on it, so it ends at its 7-day `watchExpiresAt` instead. */
+export function prWaitEndsAt(pr: Pick<PrWaitEntry, 'deadline' | 'watchId' | 'watchExpiresAt'>): string {
+  return pr.watchId !== undefined && pr.watchExpiresAt !== undefined ? pr.watchExpiresAt : pr.deadline;
 }
 
 function prWaitingOn(pr: PrWaitEntry): Extract<WaitingOn, { kind: 'pr' }> {
@@ -92,7 +98,7 @@ function prWaitingOn(pr: PrWaitEntry): Extract<WaitingOn, { kind: 'pr' }> {
     prUrl: pr.prUrl,
     repository: pr.repository,
     prNumber: pr.prNumber,
-    deadline: pr.deadline,
+    deadline: prWaitEndsAt(pr),
     ...(pr.wakeOn?.length ? { wakeOn: [...pr.wakeOn] } : {}),
   };
 }
@@ -118,7 +124,7 @@ export function computeWaitingOn(run: WaitingOnInput): WaitingOn | undefined {
   const subagentWaits = open.filter((wait): wait is SubagentWaitEntry => wait.kind === 'subagent');
   // Each running child once, however many open entries name it (hearsay-tools/cezarion#2588).
   if (subagentWaits.length) return { kind: 'subagents', count: new Set(subagentWaits.flatMap((wait) => wait.children.filter((child) => child.status === 'running').map((child) => child.id))).size };
-  const pr = earliest(open.filter((wait): wait is PrWaitEntry => wait.kind === 'pr'));
+  const pr = earliest(open.filter((wait): wait is PrWaitEntry => wait.kind === 'pr'), prWaitEndsAt);
   if (pr) return prWaitingOn(pr);
   const process = earliest(open.filter((wait): wait is ProcessWaitEntry => wait.kind === 'process'));
   if (process) return { kind: 'process', waitId: process.id, pid: process.pid, deadline: process.deadline, ...(process.note === undefined ? {} : { note: process.note }) };

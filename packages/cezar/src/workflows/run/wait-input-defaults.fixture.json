@@ -114,7 +114,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 7200,
-      "description": "The deadline in seconds. kind \"pr\": 1–7200, default 1800. kind \"request\": 1–7200, default 600 (the default shown is the pr one). kind \"process\": 1–7200, default 1800."
+      "description": "The deadline in seconds. kind \"pr\": 1–7200, default 1800; a standing watch (`watch`) never wakes on it and ends only on a trigger, merge, close, error or its 7-day limit. kind \"request\": 1–7200, default 600 (the default shown is the pr one). kind \"process\": 1–7200, default 1800."
     },
     "seconds": {
       "type": "integer",

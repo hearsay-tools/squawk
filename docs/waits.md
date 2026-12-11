@@ -19,8 +19,9 @@ Only `merged` confirms success. The optional `timeout_seconds` defaults to 1,800
 deadline: when it passes, the wait ends with `deadline`. For a Standing PR Watch (`watch`),
 `timeout_seconds` sets the rolling entry deadline value renewed on a poll at or after the current
 entry deadline (capped by `watchExpiresAt`), not on every poll; it does not
-bound when an idle 3-minute poll wakes or how long the run stays parked. The 7-day `watchExpiresAt`
-lifetime and 20-delivery `wake_cap` bound a standing watch. With `kind: "timer"`, `seconds` (60–7,200) and an optional
+bound when an idle 3-minute poll wakes or how long the run stays parked, and it never wakes the
+agent. The 7-day `watchExpiresAt` lifetime and 20-delivery `wake_cap` bound a standing watch, so
+the `deadline` that `squawk_wait`, `open_waits` and the cockpit report for it is `watchExpiresAt`. With `kind: "timer"`, `seconds` (60–7,200) and an optional
 `note`, Squawk wakes the agent at that time and hands the note back. No authored configuration
 or worker delegation permission is needed. A PR wait reads the PR through the forge that serves
 the URL's host: the bundled GitHub forge serves `github.com` and needs `gh` and access to the
@@ -67,9 +68,11 @@ Supported `watch.wake_on` triggers (`merged`, `closed`, `deadline`, and `error` 
   retries after 1, 5, and 15 seconds until GitHub reports `MERGED`.
 - `conflict`: `mergeable === CONFLICTING`.
 - `head_changed`: Unadopted remote `headSha` change or `baseRefName` change. When the PR is not a
-  fork, its head ref equals this run's branch, and `git merge-base --is-ancestor <remote> HEAD`
-  succeeds in the task worktree (or a push was recorded via `branchPushed`), Squawk silently
-  adopts the new head and resets check tracking without firing `head_changed`.
+  fork and `git merge-base --is-ancestor <remote> HEAD` succeeds in the task worktree (without a
+  worktree, when a push was recorded via `branchPushed`), Squawk adopts the new head, resets check
+  tracking and writes a run note, without firing `head_changed`. The branch name does not matter.
+  A head change Squawk cannot adopt always fires `head_changed`, even when `wake_on` does not list
+  it, and the watch then follows the new head.
 
 Every standing watch wake delivers a bounded PR snapshot (counts, review decision, queue/auto-merge
 state, new feedback IDs and author logins — never comment bodies) and a compact `cursor` token.

@@ -171,6 +171,13 @@ const supervisors: CiWatcherSupervisor[] = [];
 const controllers: AbortController[] = [];
 function track<T extends CiWatcherSupervisor>(s: T): T { supervisors.push(s); return s; }
 function signal(): AbortSignal { const c = new AbortController(); controllers.push(c); return c.signal; }
+/** Advances fake time by `ms` and returns the outcome, or undefined when the watch is still silent. */
+async function settleWithin<T>(promise: Promise<T>, ms = 10 * 60_000): Promise<T | undefined> {
+  let value: T | undefined;
+  void promise.then(v => { value = v; }, () => undefined);
+  await vi.advanceTimersByTimeAsync(ms);
+  return value;
+}
 
 afterEach(() => {
   for (const s of supervisors.splice(0)) s.close();
@@ -431,7 +438,7 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     });
   });
 
-  it('silently adopts own-branch ancestor head changes and refuses adoption for foreign branches or forks (F14, D7)', async () => {
+  it('silently adopts ancestor head changes and refuses adoption for non-ancestor heads or forks (F14, D7)', async () => {
     vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
     const fake = makeFakePort();
     let step = 0;
@@ -442,7 +449,7 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     const sup = track(new CiWatcherSupervisor({ port: fake.port, isAncestor: async (_dir, sha) => sha === HEAD_2 }));
     const out = await (async () => {
       const p = sup.watchStanding(makeStandingWait(['head_changed']), signal(), {
-        worktreeDir: '/tmp/wt', runBranch: 'feat/watch',
+        worktreeDir: '/tmp/wt',
         onPersistProgress: u => { if (u.headSha) adoptedUpdates.push(u.headSha); },
       });
       await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS);
@@ -451,14 +458,14 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(adoptedUpdates).toEqual([HEAD_2]);
     expect(out.result.outcome).toBe('merged');
 
-    // Foreign branch MUST NOT adopt, fires head_changed, and clears stale head-bound checks!
+    // A head that is not an ancestor of the worktree MUST NOT adopt, fires head_changed, and clears stale head-bound checks!
     const fakeForeign = makeFakePort();
     fakeForeign.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'other/branch', isCrossRepository: false }));
     const progress = new CiProgressRegistry();
     const foreignWait = makeStandingWait(['head_changed']);
     progress.publish(foreignWait.watchId!, [{ name: 'old-head-check', state: 'SUCCESS', bucket: 'pass', link: '' }]);
-    const supForeign = track(new CiWatcherSupervisor({ port: fakeForeign.port, progress, isAncestor: async () => true }));
-    const foreignOut = await supForeign.watchStanding(foreignWait, signal(), { worktreeDir: '/tmp/wt', runBranch: 'feat/watch' });
+    const supForeign = track(new CiWatcherSupervisor({ port: fakeForeign.port, progress, isAncestor: async () => false }));
+    const foreignOut = await supForeign.watchStanding(foreignWait, signal(), { worktreeDir: '/tmp/wt' });
     expect(foreignOut.result).toMatchObject({ outcome: 'head_changed', observedHeadSha: HEAD_2, watchTrigger: 'head_changed' });
     expect(progress.read(foreignWait.watchId!)?.checks ?? []).toEqual([]);
 
@@ -467,8 +474,42 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     const fakeFork = makeFakePort();
     fakeFork.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'feat/watch', isCrossRepository: true }));
     const supFork = track(new CiWatcherSupervisor({ port: fakeFork.port, isAncestor: async () => true }));
-    const forkOut = await supFork.watchStanding(makeStandingWait(['head_changed']), signal(), { worktreeDir: '/tmp/wt', runBranch: 'feat/watch' });
+    const forkOut = await supFork.watchStanding(makeStandingWait(['head_changed']), signal(), { worktreeDir: '/tmp/wt' });
     expect(forkOut.result).toMatchObject({ outcome: 'head_changed', observedHeadSha: HEAD_2 });
+  });
+
+  it('adopts an ancestor head when the agent renamed its branch and fires check_failed on it', async () => {
+    // The task branch is `cez/<id>`, but the agent pushed its work to a branch it named itself.
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'feat/named' }));
+    fake.setChecks(() => [{ name: 'review', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/7', required: false }]);
+    const sup = track(new CiWatcherSupervisor({ port: fake.port, isAncestor: async (_dir, sha) => sha === HEAD_2 }));
+    const out = await settleWithin(sup.watchStanding(makeStandingWait(['check_failed'], { checks: 'all' }), signal(), { worktreeDir: '/tmp/wt' }));
+    expect(out?.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed', headSha: HEAD_2 });
+    expect(out?.nextState.headSha).toBe(HEAD_2);
+  });
+
+  it('wakes once on a head it cannot adopt even when head_changed is not armed, then watches checks on that head', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'other/branch' }));
+    fake.setChecks(() => [{ name: 'ci', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/8', required: true }]);
+    const sup = track(new CiWatcherSupervisor({ port: fake.port, isAncestor: async () => false }));
+    const wait = makeStandingWait(['check_failed']);
+    const first = await settleWithin(sup.watchStanding(wait, signal(), { worktreeDir: '/tmp/wt' }));
+    expect(first?.result).toMatchObject({ outcome: 'head_changed', watchTrigger: 'head_changed', observedHeadSha: HEAD_2 });
+    const successor = buildStandingSuccessor(wait, first!.result, first!.nextState, Date.now())!;
+    expect(successor.headSha).toBe(HEAD_2);
+    const second = await settleWithin(sup.watchStanding(successor, signal(), { worktreeDir: '/tmp/wt' }));
+    expect(second?.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed', headSha: HEAD_2 });
+  });
+
+  it('names the 7-day expiry, not the rolling entry deadline, in the agent footer of a standing watch', () => {
+    const wait = makeStandingWait(['check_failed']);
+    const footerItem = PR_WAIT_ROW.footerItem as (wait: PrWaitEntry) => string;
+    expect(footerItem(wait)).toContain(`deadline ${wait.watchExpiresAt}`);
+    expect(footerItem(wait)).not.toContain(wait.deadline);
   });
 
   it('never takes a CI_WATCHER_LIMIT permit, never spawns watchChecks, adapts cadence, backs off on rate limit, and enforces the 16-watch cap (SC3)', async () => {
@@ -669,7 +710,7 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(Buffer.byteLength(JSON.stringify(bounded))).toBeLessThanOrEqual(CI_RESULT_LIMIT);
     expect(bounded.truncated).toBe(true);
 
-    // Cluster 3: unadopted/fork head never silently adopts when head_changed is unarmed; grace ignores stale conflict.
+    // Cluster 3: an unadopted fork head never adopts silently; with head_changed unarmed it still wakes once; grace ignores stale conflict.
     const fakeGrace = makeFakePort();
     let conflict = true;
     const persistedHeads: string[] = [];
@@ -686,9 +727,10 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     await vi.advanceTimersByTimeAsync(1);
     expect(graceFired).toBe(false); // stale pre-push conflict skipped while awaitingHead
     conflict = false;
-    await vi.advanceTimersByTimeAsync(61_000); // grace expires -> fork head is NOT adopted and fork checks are NOT reported
+    await vi.advanceTimersByTimeAsync(61_000); // grace expires -> fork head is NOT adopted silently and fork checks are NOT reported
     expect(persistedHeads).not.toContain(HEAD_1);
-    expect(graceFired).toBe(false);
+    expect(graceFired).toBe(true);
+    expect((await pGrace).result).toMatchObject({ outcome: 'head_changed', watchTrigger: 'head_changed', observedHeadSha: HEAD_1, checks: [] });
 
     for (const c of controllers.splice(0)) c.abort();
     await Promise.all([pConflict2, pCheck2, pOld2, pGrace]);
@@ -778,7 +820,7 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     const fakeSim = makeFakePort();
     fakeSim.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'feat/watch', baseRefName: 'release' }));
     const supSim = track(new CiWatcherSupervisor({ port: fakeSim.port, isAncestor: async () => true }));
-    const simOut = await supSim.watchStanding(makeStandingWait(['head_changed'], { seenCursor: { reviews: [], threads: [], commentIds: [], baseRefName: 'main' } }), signal(), { worktreeDir: '/tmp/wt', runBranch: 'feat/watch' });
+    const simOut = await supSim.watchStanding(makeStandingWait(['head_changed'], { seenCursor: { reviews: [], threads: [], commentIds: [], baseRefName: 'main' } }), signal(), { worktreeDir: '/tmp/wt' });
     expect(simOut.result).toMatchObject({ outcome: 'head_changed' });
     expect(simOut.result.diagnostic).toContain('main to release');
 
