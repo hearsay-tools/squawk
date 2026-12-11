@@ -12,6 +12,7 @@ import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { blockingCardsCompletionObligation } from './run/card-barrier.ts';
 import { questionCardAskSeq } from './run/question-cards.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { createMonitoringWebhookProbe } from '../features/webhooks/fetch.testkit.ts';
 import { withUsage } from '../server/runs-routes-helpers.ts';
 import { stateOf } from './run-states.ts';
 import {
@@ -81,6 +82,26 @@ describe('Supervisor Cards S4 question convergence', () => {
     expect(submitted.card.outcomeSummary).toBe('Env: Staging\nNotes: Ship after smoke tests');
     expect(store.transcriptFacts.transcriptFacts(run.id).pendingAsk).toBeUndefined();
     expect(store.getRun(run.id)?.waits?.filter((w) => w.kind === WAIT_KIND.human && w.phase === WAIT_PHASE.open) ?? []).toHaveLength(0);
+  });
+
+  // The barrier wait commits before the card: the first commit already enters Needs you with no
+  // question, so the card's own write is the one that opens the question.
+  it('sends one task.question with its content for the first squawk_ask of a running task that notifies', async () => {
+    const { run, release } = await heldParent();
+    store.updateRun(run.id, { notify: true });
+    const probe = createMonitoringWebhookProbe(store, root);
+    try {
+      const questions = [{ header: 'Target', question: 'Which target?', options: [{ label: 'Staging' }, { label: 'Prod' }] }];
+      await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).ask({ context: 'Pick a target.', questions }, new AbortController().signal);
+      release();
+      await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+      await probe.idle();
+      const asked = probe.calls.filter((call) => call.event === 'task.question');
+      expect(asked).toHaveLength(1);
+      expect(asked[0]!.task).toMatchObject({ question: questions, questionContext: 'Pick a target.' });
+    } finally {
+      probe.dispose();
+    }
   });
 
   it('settles the linked question card when answered via answerPendingQuestion (askSeq)', async () => {

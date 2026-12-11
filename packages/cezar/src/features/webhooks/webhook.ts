@@ -218,6 +218,12 @@ export class TaskWebhook {
       this.enqueue({ event, run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
       if (state === 'needs-you') return;
     }
+    // A question that opens while the run is already under Needs you (an open card, or the card
+    // barrier `squawk_ask` commits before its card) is its own `task.question`.
+    if (state === 'needs-you' && previous.webhookState === 'needs-you' && !previous.asksQuestion && current.asksQuestion) {
+      this.enqueue({ event: 'task.question', run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
+      return;
+    }
     // Unarchived root opening its first non-blocking card fires `needs-you` once when not already in `needs-you`.
     if (
       !run.archived &&
