@@ -4,7 +4,7 @@ import type { PendingAskFacts } from '../../runs/transcript-facts.ts';
 import { pruneClosedCards, supervisorCardSchema, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { HumanWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { AskRequest } from '../../core/ask.ts';
-import { questionCardAskSeq } from '../../core/question-card.ts';
+import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { stripSubmitScratch } from '../../runs/pr-card-clear.ts';
@@ -170,7 +170,31 @@ function transcriptAsk(store: RunStore, runId: string, ask: SavedAsk, cardId: st
 
 /** A native ask's card outlives its tool call after a restart: it becomes an ordinary question card.
  *  The caller gives it the `squawk_ask` key of its ask, so a repeat of that ask returns this card. */
-function convertedNativeCard(card: SupervisorCard, waitId: string): SupervisorCard {
+function convertedNativeCard(card: SupervisorCard, waitId: string | undefined): SupervisorCard {
   const { native: _native, ...payload } = card.payload;
-  return { ...card, payload, waitId, updatedAt: new Date().toISOString() };
+  return { ...card, payload, ...(waitId !== undefined ? { waitId } : {}), updatedAt: new Date().toISOString() };
+}
+
+/** After a restart, no live native tool call survived: demote any open `payload.native: true`
+ *  question cards to ordinary blocking question cards on the card barrier (spec R5, §7). */
+export function demoteRecoveredNativeCards(store: RunStore, waitEngine: WaitEngine, runId: string): boolean {
+  const run = store.getRun(runId);
+  if (!run || run.archived || !run.cards?.length || store.claims.writeRefusal(runId)) return false;
+  const openNative = run.cards.filter((card) => card.phase === 'open' && isNativeQuestionCard(card));
+  if (!openNative.length) return false;
+  let changed = false;
+  for (const card of openNative) {
+    const attached = card.waitId !== undefined
+      ? { ok: true as const, waitId: card.waitId }
+      : attachBlockingCardToBarrier(store, waitEngine, runId, undefined, card.id);
+    // Keep `payload.native` intact when the wait list is full so reconciliation retries once a wait
+    // slot frees instead of leaving an unattached ordinary card whose answer would drop silently.
+    if (!attached.ok) continue;
+    const latest = store.getRun(runId);
+    if (!latest?.cards) continue;
+    const nextCards = latest.cards.map((entry) => (entry.id === card.id ? supervisorCardSchema.parse(convertedNativeCard(entry, attached.waitId)) : entry));
+    store.updateRun(runId, { cards: nextCards });
+    changed = true;
+  }
+  return changed;
 }

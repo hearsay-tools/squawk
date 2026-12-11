@@ -21,6 +21,7 @@ import { recordUsageUiEvent } from './usage-accounting.ts';
 import type { LaunchOpening, StepProfile } from './types.ts';
 import type { RunLine } from './run-line.ts';
 import type { HumanWaits } from './human-waits.ts';
+import type { NativeAskInput } from './question-card-actions.ts';
 import * as inputReceipts from './input-receipts.ts';
 
 import type { AgentEvent, AgentSession } from '../../core/agent-runner.ts';
@@ -149,6 +150,8 @@ export interface SessionHelperHost {
   supersedeOnRunnerResume(runId: string): void;
   releaseSlot(): void;
   routeWorkerQuestion(runId: string): void;
+  /** Open a blocking `question` card (`payload.native: true`) for a runner-native ask (spec R5). */
+  openNativeAskCard(runId: string, state: ActiveRun, ask: NativeAskInput): unknown;
   /** `TurnSettler.holdNativeAsk`: a native ask's park holds for native subagents up to their deadline, or arms its idle close. */
   holdNativeAsk(runId: string, state: ActiveRun): void;
   /** `SubagentWaits.endParkHold`: a permission park ends the park's hold for native subagents. */
@@ -316,6 +319,12 @@ const openModelItems = new WeakMap<ActiveRun, Set<string>>();
 export function handleRunnerUiEvent(context: RunModuleContext, host: SessionHelperHost, runId: string, state: ActiveRun, sink: UiEventSink, event: UiEvent, emitting: AgentSession | undefined): void {
   if (isDisposedDelegatedRun(context.store, context.disposed, runId)) return;
   recordUsageUiEvent(context.store, runId, state, event);
+  const ask = askPayloadOf(event);
+  if (ask) {
+    if (state.liveSession.cancelled) return;
+    handleNativeAskRequested(context, host, runId, state, sink, event, ask);
+    return;
+  }
   sink.handle(event);
   if (state.liveSession.cancelled) return;
   host.trackSubagentEvent(runId, state, event);
@@ -337,11 +346,6 @@ export function handleRunnerUiEvent(context: RunModuleContext, host: SessionHelp
   }
   if (event.type === 'permission.resolved' && state.liveSession.resolvePermission(event.requestId)) {
     handlePermissionResolved(context, host, runId, state, state.liveSession.pendingPermissions);
-    return;
-  }
-  const ask = askPayloadOf(event);
-  if (ask) {
-    handleNativeAskRequested(context, host, runId, state, ask);
     return;
   }
   // Pi can resume autonomously when an async subagent completes — the mapper
@@ -391,12 +395,28 @@ export function handlePermissionResolved(context: RunModuleContext, host: Sessio
   }
 }
 
-export function handleNativeAskRequested(context: RunModuleContext, host: SessionHelperHost, runId: string, state: ActiveRun, ask: NonNullable<ReturnType<typeof askPayloadOf>>): void {
+export function handleNativeAskRequested(
+  context: RunModuleContext,
+  host: SessionHelperHost,
+  runId: string,
+  state: ActiveRun,
+  sink: UiEventSink,
+  event: UiEvent,
+  ask: NonNullable<ReturnType<typeof askPayloadOf>>,
+): void {
+  const parsed = askRequestOf(ask);
+  if (!parsed) {
+    sink.handle(event);
+    return;
+  }
+  sink.flushAll();
   host.humanWaits.prepareHumanAsk(state);
-  // A native ask is a human wait the user already sees (hearsay-tools/cezarion#1234).
-  const questions = askRequestOf({ questions: ask.questions })?.questions;
-  const wait = host.humanWaits.openHumanAlias(runId, state, 'native-ask', questions ? { questions } : undefined);
-  if (wait) host.humanWaits.markHumanWaitSurfaced(runId, wait, questions ? { questions } : undefined);
+  host.humanWaits.withdrawSquawkHumanWaits(runId);
+  host.openNativeAskCard(runId, state, {
+    requestId: ask.requestId,
+    questions: parsed.questions,
+    ...(parsed.context !== undefined ? { context: parsed.context } : {}),
+  });
   host.line.park(runId);
   host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
   // The open turn holds the question; the idle close drops it, and the answer reopens the session.

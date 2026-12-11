@@ -18,6 +18,7 @@ interface ConversationWakeReads {
 interface WakeReads {
   routedAnswer(runId: string): AgentInput | undefined;
   pendingConversationWakes(run: RunRecord, beforeHumanReset?: { spent: number }): AgentInput[];
+  hasLiveNativeAsk?(run: RunRecord): boolean;
 }
 
 /** The closing session leaves something undelivered: a resolved wait, or a wake of messages
@@ -93,7 +94,7 @@ export function pendingConversationWakes(run: RunRecord, reads: ConversationWake
  *  (hearsay-tools/cezarion#1235, parent spec § Wakes beside questions). */
 function owedWakeSources(run: RunRecord, reads: WakeReads, beforeHumanReset?: { spent: number }): (() => string[])[] {
   const answer = () => { const id = reads.routedAnswer(run.id)?.id; return id === undefined ? [] : [id]; };
-  if (WAIT_KINDS.human.select(openWaits(run)).some(wait => wait.via === 'native-ask')) return [answer];
+  if (reads.hasLiveNativeAsk?.(run) || WAIT_KINDS.human.select(openWaits(run)).some(wait => wait.via === 'native-ask')) return [answer];
   // Open blocking cards hold nothing: results and messages are delivered beside them, and the
   // cards stay open (hearsay-tools/squawk#5226).
   const questionOpen = isQuestionPending(run);

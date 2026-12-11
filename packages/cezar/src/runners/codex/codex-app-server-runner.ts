@@ -13,6 +13,16 @@ import { codexTurnOutcome } from './codex-turn-outcome.ts';
 import { codexNetworkIsRestricted, codexMinimalSandbox, codexPermissionOverrides } from './codex-permissions.ts';
 import { codexApproval, isCodexApprovalRequest, type CodexApproval } from './codex-approvals.ts';
 import { codexAskQuestions, userInputAnswers } from './codex-questions.ts';
+import {
+  NON_TOOL_ITEMS,
+  TURN_LIFECYCLE_METHODS,
+  clean,
+  isStreamProgress,
+  safeStringify,
+  textOf,
+  threadIdOf,
+  tokenTotal,
+} from './codex-session-helpers.ts';
 import { codexThreadConfig } from './codex-thread-config.ts';
 import {
   CodexAppServerRpc,
@@ -100,6 +110,7 @@ type TurnTextInput = ({ type: 'text'; text: string; text_elements: never[] } | {
 type TurnClientIds = { clientUserMessageId?: string };
 
 interface PendingUserInput {
+  readonly requestId: string;
   readonly rpcId: number | string;
   readonly questions: AskQuestion[];
 }
@@ -374,22 +385,30 @@ class CodexSession implements AgentSession {
     this.autoEndTimer.unref?.();
   }
 
+  respondQuestion(requestId: string, text: string): boolean {
+    if (!this.open || this.pendingApprovals.size) return false;
+    const pending = this.pendingUserInput;
+    if (!pending || pending.requestId !== requestId) return false;
+    this.agentInputReady = false;
+    if (this.autoEndTimer) {
+      clearTimeout(this.autoEndTimer);
+      this.autoEndTimer = undefined;
+    }
+    this.pendingUserInput = undefined;
+    this.rpc.respond({ id: pending.rpcId, result: { answers: userInputAnswers(pending.questions, text) } });
+    return this.open;
+  }
+
   sendMessage(content: ContentBlock[]): boolean {
     if (this.refusesSkill(content)) return false;
+    if (!this.open || this.pendingApprovals.size || this.pendingUserInput) return false;
     this.agentInputReady = false;
-    if (!this.open || this.pendingApprovals.size) return false;
     if (this.autoEndTimer) {
       clearTimeout(this.autoEndTimer);
       this.autoEndTimer = undefined;
     }
     const text = textOf(content);
     if (!text && !skillOf(content)) return true;
-    if (this.pendingUserInput) {
-      const pending = this.pendingUserInput;
-      this.pendingUserInput = undefined;
-      this.rpc.respond({ id: pending.rpcId, result: { answers: userInputAnswers(pending.questions, text) } });
-      return this.open;
-    }
     // Wait for the thread to exist, then steer the live turn or start a new one. Agent input
     // waits until this prompt's request settles, so it can never overtake it.
     const clientUserMessageId = randomUUID();
@@ -885,9 +904,10 @@ class CodexSession implements AgentSession {
       return;
     }
     if (this.isCurrentTurn(params)) this.clearStreamRetry();
+    const requestId = `codex-${String(rpcId)}`;
     if (this.pendingUserInput) this.rejectPendingUserInput('superseded by a newer requestUserInput');
-    this.pendingUserInput = { rpcId, questions };
-    this.opts.onUiEvent?.({ type: 'ask.requested', requestId: `codex-${String(rpcId)}`, questions: uiAskQuestions(questions) });
+    this.pendingUserInput = { requestId, rpcId, questions };
+    this.opts.onUiEvent?.({ type: 'ask.requested', requestId, questions: uiAskQuestions(questions) });
   }
 
   private rejectPendingUserInput(message: string): void {
@@ -1092,70 +1112,5 @@ class CodexSession implements AgentSession {
     } catch {
       // v2 mapping is best-effort; v1 consumers stay unaffected.
     }
-  }
-}
-
-// ---- helpers --------------------------------------------------------------
-
-/** Only model/tool output proves recovery; bookkeeping, user input and retry
- * chatter do not. Unknown notifications are deliberately not heartbeats. */
-function isStreamProgress(method: string, params: Record<string, unknown>): boolean {
-  if (STREAM_PROGRESS_DELTAS.has(method)) {
-    return typeof params.delta === 'string' && params.delta.length > 0;
-  }
-  if (method !== 'item/started' && method !== 'item/completed') return false;
-  const item = params.item;
-  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
-  const record = item as Record<string, unknown>;
-  return !!stringField(record, 'id') && !!stringField(record, 'type') && record.type !== 'userMessage';
-}
-
-const STREAM_PROGRESS_DELTAS = new Set([
-  'item/agentMessage/delta', 'item/reasoning/textDelta', 'item/reasoning/summaryDelta',
-  'item/reasoning/summaryTextDelta', 'item/commandExecution/outputDelta',
-]);
-
-/** ThreadItem `type`s that are conversation text, not tool activity. */
-const NON_TOOL_ITEMS = new Set(['agentMessage', 'userMessage', 'reasoning', 'plan']);
-
-/** Turn-lifecycle notification methods — the only frames whose child-thread copies must be
- *  dropped so a sub-agent turn can't be mistaken for the parent's (#600). */
-const TURN_LIFECYCLE_METHODS = new Set(['turn/started', 'turn/completed', 'turn/failed']);
-
-function textOf(content: ContentBlock[]): string {
-  return content
-    .filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text')
-    .map((b) => b.text)
-    .join('\n')
-    .trim();
-}
-
-/** Drop undefined values so we never send `"model": null` to the server. */
-function clean<T extends Record<string, unknown>>(obj: T): Partial<T> {
-  const out: Partial<T> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined && v !== null) out[k as keyof T] = v as T[keyof T];
-  }
-  return out;
-}
-
-function threadIdOf(res: Record<string, unknown>): string | undefined {
-  const thread = res.thread as { id?: unknown } | undefined;
-  return typeof thread?.id === 'string' ? thread.id : stringField(res, 'threadId');
-}
-
-/** Cumulative tokens from a `thread/tokenUsage/updated` notification:
- *  `params.tokenUsage.total.totalTokens`. */
-function tokenTotal(params: Record<string, unknown>): number {
-  const usage = params.tokenUsage as { total?: { totalTokens?: unknown } } | undefined;
-  const total = usage?.total?.totalTokens;
-  return typeof total === 'number' ? total : 0;
-}
-
-function safeStringify(value: unknown): string {
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
   }
 }

@@ -42,6 +42,7 @@ beforeEach(() => {
       emit = event => onEvent?.(event);
       queueMicrotask(() => { emit({ type: 'session', sessionId: 'native-input', resumed: false }); openedResolve(); });
       return { get open() { return open; }, result, sendMessage: blocks => { sent.push(structuredClone(blocks)); return true; },
+        respondQuestion: (_requestId, text) => { sent.push([{ type: 'text', text }]); return true; },
         sendAgentMessage: async () => {}, discardQueuedMessages: () => {}, holdsHumanInput: () => false,
         end: close, interrupt: close };
     },
@@ -194,7 +195,8 @@ it('delivers a native question answer ahead of a held trigger, then sends the tr
   expect(say(id, '/known after the answer')).toBe(true);
   runnerHook.uiEvent({ type: 'ask.requested', requestId: 'native-question',
     questions: [{ header: 'Choice', question: 'Which implementation?' }] });
-  expect(say(id, 'Use the first implementation')).toBe(true);
+  expect(say(id, 'Use the first implementation')).toBe(false);
+  expect(f.manager.answerPendingQuestion(id, { text: 'Use the first implementation', source: 'user' })).toMatchObject({ ok: true, state: 'delivered' });
   expect(sent).toHaveLength(1);
   expect(sent[0]?.[0]).toEqual({ type: 'text', text: 'Use the first implementation' });
   expect(f.store.getRun(id)?.queuedMessages?.map(message => message.text)).toEqual(['/known after the answer']);

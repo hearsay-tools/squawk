@@ -139,7 +139,8 @@ describe('Antigravity permission-wait steer deferral (hearsay-tools/squawk#4181)
       await waitFor(() => ui.some(event => event.type === 'ask.requested') && ui.some(event => event.type === 'turn.completed'));
       // The deferred agent steer must not answer the native ask_question card.
       expect(events.filter(event => event.type === 'text').map(event => event.text).join('')).not.toContain('Answer received:');
-      expect(session.sendMessage([{ type: 'text', text: 'Question: Vitest' }])).toBe(true);
+      const ask = ui.find((event): event is Extract<UiEvent, { type: 'ask.requested' }> => event.type === 'ask.requested')!;
+      expect(session.respondQuestion?.(ask.requestId, 'Question: Vitest')).toBe(true);
       await ack;
       await session.result;
       const text = events.filter(event => event.type === 'text').map(event => event.text).join('');

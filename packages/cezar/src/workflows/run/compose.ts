@@ -38,7 +38,7 @@ import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from
 import { AttachmentWriter } from './attachment-writer.ts';
 import { CardController } from './card-controller.ts';
 import { QuestionCards } from './question-card-actions.ts';
-import { isLiveNativeAsk, settleLinkedAskForBarrier } from './question-card-bridge.ts';
+import { demoteRecoveredNativeCards } from './saved-ask-conversion.ts';
 import { QueuedInput } from './queued-input.ts';
 import { RepoRootLease } from './repo-root-lease.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
@@ -273,6 +273,14 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     reviveQueuedRun: (run, reason) => host.reviveQueuedRun(run, reason), pump: () => modules.line.pump(),
     busySlots: () => modules.line.busySlots(),
   });
+  const questionCallbacks = {
+    routeWorkerQuestion: (id: string) => modules.workerQuestions.routeWorkerQuestion(id),
+    retireQuestionNotice: (id: string, askSeq: number) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
+    resetBudgetForHumanAnswer: (id: string) => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
+    answerNativeQuestion: (runId: string, requestId: string, answer: string) => modules.inputDelivery.answerNativeQuestion(runId, requestId, answer),
+    afterNativeQuestionAnswered: (runId: string) => modules.inputDelivery.afterNativeQuestionAnswered(runId),
+    isLiveNativeSession: (runId: string) => modules.inputDelivery.isLiveNativeSession(runId),
+  };
   modules.workerQuestions = new WorkerQuestions(context, {
     get waitEngine() { return modules.waitEngine; },
     active: id => host.active.get(id), deliverConversationInput: id => host.deliverConversationInput(id),
@@ -286,6 +294,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     retireUnreadParentQuestion: (id, request) => modules.workerQuestions.retireUnreadParentQuestion(id, request),
     deleteUnreadInput: (id, input) => { host.active.get(id)?.inputState.forgetUnreadInput(input); },
     updatePendingHumanAsk: (id, value) => { const state = host.active.get(id); if (state) transitionTurnBoundary(state, { kind: 'human-wait-opened', phase: 'refresh-question', session: state.liveSession.session, pending: value }); },
+    answerNativeQuestion: questionCallbacks.answerNativeQuestion,
+    afterNativeQuestionAnswered: questionCallbacks.afterNativeQuestionAnswered,
   }, MAX_AUTO_CONTINUES, modules.memory);
   modules.familyReconciler = new FamilyReconciler(context, {
     get waitEngine() { return modules.waitEngine; },
@@ -346,9 +356,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   }, MAX_AUTO_CONTINUES);
   modules.questionCards = new QuestionCards(context, {
     get waitEngine() { return modules.waitEngine; },
-    routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
-    retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
-    resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
+    ...questionCallbacks,
   });
   modules.subagentWaits = new SubagentWaits(context, {
     waitEngine: modules.waitEngine,
@@ -372,6 +380,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     supersedeOnRunnerResume: id => modules.subagentWaits.supersedeOnRunnerResume(id),
     releaseSlot: () => modules.line.releaseSlot(),
     routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
+    openNativeAskCard: (id, state, ask) => modules.questionCards.openNativeAskCard(id, state, ask),
     holdNativeAsk: (id, state) => modules.turnSettler.holdNativeAsk(id, state),
     endParkHold: (id, state) => modules.subagentWaits.endParkHold(id, state),
   };
@@ -458,6 +467,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     workerStep: (...args) => launchContext.workerStep(context, ...args),
     beginUsageInvocation: (...args) => beginUsageInvocation(context.store, ...args),
     recordUsagePeaks: id => recordUsagePeaks(context.store, { isDisposedDelegatedRun: id => isDisposedDelegatedRun(context.store, () => context.disposed(), id) }, id),
+    demoteNativeCards: id => { demoteRecoveredNativeCards(context.store, modules.waitEngine, id); },
   }, sessionEventHost(), launchPreambleHost(), modules.sessionHelperHost, modules.line,
   modules.runSkills, modules.humanWaits, modules.inputReceiptHost, modules.inputReceiptSteps);
   modules.autoResumeScheduler = new AutoResumeScheduler(context,
@@ -531,6 +541,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       autosaveCleanupBlocker: id => host.autosaveCleanupBlocker(id),
       claimWorktreeReclaim: id => host.claimWorktreeReclaim(id), preview: host.preview,
       forgetExecutionMemory: id => modules.memory.forgetExecution(id), releaseRunMemory,
+      demoteNativeCards: id => { demoteRecoveredNativeCards(context.store, modules.waitEngine, id); },
     }, WAKE_SESSION_CLOSED_ERROR, WAKE_DELIVERY_CAP_NOTE);
   modules.continuationSession = new ContinuationSession(context, {
     move: (...args) => host.move(...args), dropActive: id => host.dropActive(id),
@@ -638,24 +649,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     createTask: (input, opts) => modules.runStart.createTaskFromCard(input, opts),
     deliverConversationInput: id => host.deliverConversationInput(id),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
-    routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
-    retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
-    resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
-    answerPendingQuestion: (taskId, opts) => modules.inputDelivery.answerPendingQuestion(taskId, opts),
-    isLiveNativeAsk: (runId, askSeq) => isLiveNativeAsk(context.store, host.active, runId, askSeq),
-    settleLinkedAskForBarrier: (runId, askSeq, answerText, actor) =>
-      settleLinkedAskForBarrier(
-        {
-          store: context.store,
-          active: host.active,
-          closeAsk: (id, close) => modules.workerQuestions.closeAsk(id, close),
-          retireQuestionNotice: (id, seq) => modules.workerQuestions.retireQuestionNotice(id, seq),
-        },
-        runId,
-        askSeq,
-        answerText,
-        actor,
-      ),
+    ...questionCallbacks,
   });
   modules.squawkToolsHost = { store: context.store,
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),

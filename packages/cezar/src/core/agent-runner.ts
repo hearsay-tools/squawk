@@ -234,6 +234,9 @@ export interface AgentSession {
   sendMessage(content: ContentBlock[]): boolean;
   /** Resolve a native approval using opaque runner-owned request/option ids. */
   respondPermission?(requestId: string, optionId: string): boolean;
+  /** Answer a live native question using the `requestId` emitted on its `ask.requested` event.
+   *  Returns false when closed or when `requestId` no longer matches the pending native ask. */
+  respondQuestion?(requestId: string, text: string): boolean;
   /** Synchronous non-human reservation: false refuses without writing; a Promise
    * confirms the HARNESS ACCEPTED the input — mid-turn on a `steer` runner — not that
    * the model consumed it (#505). Reject retains caller ownership for replay.

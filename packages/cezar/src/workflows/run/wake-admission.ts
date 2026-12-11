@@ -29,6 +29,7 @@ import type { WorkerQuestions } from './worker-questions.ts';
 import { questionAnswerState } from './pending-question-answer.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { isQuestionPending, type HumanWaits } from './human-waits.ts';
+import { hasLiveNativeQuestionCard } from './question-cards.ts';
 import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
 
 type HumanAnswerBudget = { spent: number };
@@ -410,7 +411,11 @@ export class WakeAdmission {
   }
 
   private wakeReads() {
-    return { routedAnswer: (id: string) => this.routedAnswer(id), pendingConversationWakes: (record: RunRecord, budget?: HumanAnswerBudget) => this.pendingConversationWakes(record, budget) };
+    return {
+      routedAnswer: (id: string) => this.routedAnswer(id),
+      pendingConversationWakes: (record: RunRecord, budget?: HumanAnswerBudget) => this.pendingConversationWakes(record, budget),
+      hasLiveNativeAsk: (record: RunRecord) => hasLiveNativeQuestionCard(record, this.host.active),
+    };
   }
 
   takesWake(runId: string, state: ActiveRun): boolean {

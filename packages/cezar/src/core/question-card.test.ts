@@ -174,4 +174,52 @@ describe('questionCardKind', () => {
     });
     expect(wsResult.outcomeData?.answers).toEqual({ q_0: ' Fast ', q_1: [' alpha ', 'beta'] });
   });
+
+  it('delivers live native question answers immediately and maps stale/refused/closed states', async () => {
+    const input = questionCardInputSchema.parse({
+      questions: [{ header: 'Env', question: 'Target?', options: [{ label: 'Staging' }, { label: 'Prod' }] }],
+      askSeq: 3,
+      askRequestId: 'native-req-1',
+      native: true,
+    });
+    const runExecute = (answerNativeQuestion: NonNullable<NonNullable<Parameters<typeof questionCardKind.execute>[0]['services']>['answerNativeQuestion']>) =>
+      questionCardKind.execute({
+        runId: 'run-1',
+        card: baseCard({ payload: input }),
+        input,
+        submit: { q_0: 'Prod' },
+        actor: OPERATOR_ACTOR,
+        submitToken: '00000000-0000-4000-8000-000000000106',
+        services: {
+          createTask: () => { throw new Error('unused'); },
+          findRunByClientRequestId: () => undefined,
+          answerNativeQuestion,
+        },
+      });
+
+    const deliveredCalls: Array<[string, string, string]> = [];
+    const delivered = await runExecute((runId, reqId, answer) => {
+      deliveredCalls.push([runId, reqId, answer]);
+      return { status: 'delivered' };
+    });
+    expect(deliveredCalls).toEqual([['run-1', 'native-req-1', 'Env: Prod']]);
+    expect(delivered.immediateDelivery).toBe(true);
+    expect(delivered.outcomeSummary).toBe('Env: Prod');
+
+    const closed = await runExecute(() => ({ status: 'no_live_session' }));
+    expect(closed.immediateDelivery).toBeUndefined();
+    expect(closed.outcomeSummary).toBe('Env: Prod');
+
+    await expect(runExecute(() => ({ status: 'stale' }))).rejects.toMatchObject({
+      code: 'stale_question',
+      status: 409,
+      mutated: false,
+    } satisfies Partial<CardSubmitRefusalError>);
+
+    await expect(runExecute(() => ({ status: 'refused', error: 'busy' }))).rejects.toMatchObject({
+      code: 'incompatible_state',
+      status: 409,
+      mutated: false,
+    } satisfies Partial<CardSubmitRefusalError>);
+  });
 });

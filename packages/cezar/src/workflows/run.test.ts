@@ -1554,7 +1554,8 @@ describe('native Codex requestUserInput parks and resumes the run (#565)', () =>
     await waitFor(() => store.getRun(record.id)?.status === 'waiting');
     const eventsPath = join(repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`);
     expect(readFileSync(eventsPath, 'utf8')).toContain('"type":"ask.requested"');
-    expect(manager.sendMessage(record.id, [{ type: 'text', text: 'Library: Vitest' }])).toBe(true);
+    expect(manager.sendMessage(record.id, [{ type: 'text', text: 'Library: Vitest' }])).toBe(false);
+    expect(manager.answerPendingQuestion(record.id, { text: 'Library: Vitest', source: 'user' })).toMatchObject({ ok: true, state: 'delivered' });
     // The native turn-end precedes the committed park (hearsay-tools/cezarion#1641).
     // Controlled ordering proof: .ai/specs/2026-10-27-native-codex-park-proof.md.
     await waitFor(() => readFileSync(eventsPath, 'utf8').includes('"type":"turn-end"')

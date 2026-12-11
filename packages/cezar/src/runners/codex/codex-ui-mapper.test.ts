@@ -974,7 +974,9 @@ describe('CodexAppServerRunner v2 wiring (against the bundled mock app-server)',
           { label: 'Node test', description: 'Use node:test.' }],
       }],
     });
-    expect(session.sendMessage([{ type: 'text', text: 'Library: Vitest' }])).toBe(true);
+    expect(session.sendMessage([{ type: 'text', text: 'Library: Vitest' }])).toBe(false);
+    expect(session.respondQuestion?.('codex-stale', 'Library: Vitest')).toBe(false);
+    expect(session.respondQuestion?.('codex-ask-1', 'Library: Vitest')).toBe(true);
     await expect(session.result).resolves.toMatchObject({ sessionId: 'th_mock_1' });
   }, 30_000);
 
@@ -982,15 +984,16 @@ describe('CodexAppServerRunner v2 wiring (against the bundled mock app-server)',
     const runner = new CodexAppServerRunner({ bin: mockBin, timeoutMs: 60_000 });
     let resolveAsk!: () => void;
     const asked = new Promise<void>((resolve) => { resolveAsk = resolve; });
+    let askRequestId = '';
     const session = runner.startSession(
       { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:native-codex-ask multi free text', cwd: process.cwd() },
       undefined,
       { autoEndAfterFirstTurn: true, onUiEvent: (event) => {
-        if (event.type === 'ask.requested') resolveAsk();
+        if (event.type === 'ask.requested') { askRequestId = event.requestId; resolveAsk(); }
       } },
     );
     await asked;
-    expect(session.sendMessage([{ type: 'text', text: 'Use sensible defaults' }])).toBe(true);
+    expect(session.respondQuestion?.(askRequestId, 'Use sensible defaults')).toBe(true);
     await expect(session.result).resolves.toMatchObject({ sessionId: 'th_mock_1' });
   }, 30_000);
 

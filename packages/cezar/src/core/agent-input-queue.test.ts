@@ -26,6 +26,7 @@ import { enqueueAgentInput, nextAgentInput, agentInputBatch } from './agent-inpu
 import { setRunStatus, blockRunWrites } from '../runs/run-store.testkit.ts';
 import { noRunners } from './runners-under-test.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { isNativeQuestionCard, openQuestionCards } from '../workflows/run/question-cards.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 // A settled run reaps its scratch, which asks the removal slots.
 import '../built-in-run-slots.testkit.ts';
@@ -100,6 +101,7 @@ type LiveInputRun = {
   session: AgentSession; options: SessionOptions; emit: (event: AgentEvent) => void;
   send: ReturnType<typeof vi.fn<(content: Parameters<AgentSession['sendAgentMessage']>[0]) => false | Promise<void>>>;
   human: ReturnType<typeof vi.fn<AgentSession['sendMessage']>>;
+  respondQuestion: ReturnType<typeof vi.fn<NonNullable<AgentSession['respondQuestion']>>>;
   close(): void; onCleanup(callback: () => void): void;
 };
 
@@ -118,9 +120,10 @@ async function withLiveInputRun(check: (fixture: LiveInputRun) => Promise<void> 
   let open = true;
   const send = vi.fn<(content: Parameters<AgentSession['sendAgentMessage']>[0]) => false | Promise<void>>(() => Promise.resolve());
   const human = vi.fn<AgentSession['sendMessage']>(() => true);
+  const respondQuestion = vi.fn<NonNullable<AgentSession['respondQuestion']>>(() => true);
   const result = new Promise<AgentRunResult>(resolve => { terminate = resolve; });
   const session: AgentSession = { get open() { return open; }, result, sendAgentMessage: send,
-    sendMessage: human, discardQueuedMessages() {}, holdsHumanInput: () => false,
+    sendMessage: human, respondQuestion, discardQueuedMessages() {}, holdsHumanInput: () => false,
     end() { open = false; }, interrupt() { open = false; } };
   const runner = vi.spyOn(runners, 'createRunner').mockImplementation(async () => ({
     backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
@@ -147,7 +150,7 @@ async function withLiveInputRun(check: (fixture: LiveInputRun) => Promise<void> 
   }
   try {
     await ready;
-    await check({ store, manager, dir, runId: record.id, work, session, options, emit, send, human, close, onCleanup: callback => cleanups.push(callback) });
+    await check({ store, manager, dir, runId: record.id, work, session, options, emit, send, human, respondQuestion, close, onCleanup: callback => cleanups.push(callback) });
   } finally {
     manager.cancel(record.id); for (const cleanup of cleanups) cleanup(); close(); manager.dispose();
     while (work.pending.size) await Promise.allSettled([...work.pending.keys()]);
@@ -167,7 +170,7 @@ function inputDelivered(store: RunStore, runId: string, id: string): Promise<voi
 }
 
 it('readiness hints guard startup, human asks, duplicate and reentrant drains, and disposal', async () => {
-  await withLiveInputRun(async ({ store, manager, runId, options, send, human }) => {
+  await withLiveInputRun(async ({ store, manager, runId, options, send, human, respondQuestion }) => {
     expect(send).not.toHaveBeenCalled();
     options.onUiEvent?.({ type: 'ask.requested', requestId: 'choice', questions: [{
       header: 'Choice', question: 'Choose?', options: [{ label: 'One' }, { label: 'Two' }],
@@ -176,8 +179,11 @@ it('readiness hints guard startup, human asks, duplicate and reentrant drains, a
     options.onAgentInputReady?.();
     expect(send).not.toHaveBeenCalled();
     send.mockReturnValue(false);
-    expect(manager.sendMessage(runId, [{ type: 'text', text: 'One' }])).toBe(true);
-    expect(human).toHaveBeenCalledOnce();
+    expect(manager.sendMessage(runId, [{ type: 'text', text: 'One' }])).toBe(false);
+    expect(human).not.toHaveBeenCalled();
+    expect(manager.answerPendingQuestion(runId, { text: 'One', source: 'user' })).toMatchObject({ ok: true, state: 'delivered' });
+    expect(respondQuestion).toHaveBeenCalledOnce();
+    expect(respondQuestion).toHaveBeenCalledWith('choice', 'One');
     // The public human answer may bundle the input it answers beside. A fresh input
     // then proves readiness drains exactly once after that answer.
     const next = { ...input, id: randomUUID() };
@@ -331,7 +337,7 @@ it('ACK cannot answer a newly visible human ask or drain its queued successor', 
     acknowledge(); await delivered;
     expect(store.getRun(runId)?.agentInputs).toEqual([{ ...input, deliveredAt: expect.any(String) }, second]);
     expect(send).toHaveBeenCalledOnce(); expect(human).not.toHaveBeenCalled();
-    expect(store.transcriptFacts.transcriptFacts(runId).pendingGateSeq).toBeDefined();
+    expect(openQuestionCards(store.getRun(runId)).some(isNativeQuestionCard)).toBe(true);
     expect(store.eventLog.readEvents(runId).filter(event => event.type === 'human-input-delivered')).toEqual([]);
   });
 });

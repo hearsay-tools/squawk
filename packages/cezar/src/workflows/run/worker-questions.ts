@@ -47,7 +47,8 @@ import {
 export { questionAnswerInputId };
 import { settleQuestionCardOnAcceptedAnswer, settleQuestionCardOnAskClose } from './question-card-bridge.ts';
 import type { RunMemory } from './run-memory.ts';
-import { closeQuestionCard, isAgentQuestionCard, openQuestionCards, questionCardAskSeq, questionCardOfAsk } from './question-cards.ts';
+import { closeQuestionCard, isAgentQuestionCard, isNativeQuestionCard, openQuestionCards, questionCardAskSeq, questionCardOfAsk } from './question-cards.ts';
+import type { NativeQuestionAnswerResult } from '../../core/card-kind-registry.ts';
 import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { WaitEngine } from './wait-engine.ts';
 
@@ -70,6 +71,8 @@ interface WorkerQuestionsHost {
   retireUnreadParentQuestion(id: string, request: string): void;
   deleteUnreadInput(id: string, input: string): void;
   updatePendingHumanAsk(id: string, value: boolean): void;
+  answerNativeQuestion?(runId: string, requestId: string, answer: string): NativeQuestionAnswerResult;
+  afterNativeQuestionAnswered?(runId: string): void;
 }
 type HumanAnswerBudget = { spent: number };
 /** Who answers a supervised task's pending question: its supervisor, or Squawk when a live
@@ -363,11 +366,23 @@ export class WorkerQuestions {
     const notice = `Not delivered to your parent task ${parentId}: ${reason}. Decide without its answer, ${commandText('or message your parent later with cez message request.')}`;
     const questions = askRequestOf({ questions: card.payload.questions })?.questions;
     const text = questions?.length ? questions.map(question => `${question.header}: ${notice}`).join('\n') : notice;
+    let deliveredLiveNative = false;
+    if (isNativeQuestionCard(card) && typeof card.payload.askRequestId === 'string' && this.host.answerNativeQuestion) {
+      const delivery = this.host.answerNativeQuestion(workerId, card.payload.askRequestId, text);
+      if (delivery.status === 'delivered') deliveredLiveNative = true;
+      else if (delivery.status !== 'no_live_session') return;
+    }
     try { this.context.store.commitOutcome(workerId, { kind: 'charged', automaticWakes: spent }); }
-    catch (error) { console.warn(`[hsq] undelivered question answer not charged: ${error instanceof Error ? error.message : String(error)}`); return; }
-    closeQuestionCard(this.context.store, this.host.waitEngine, workerId, card.id, { phase: 'submitted', resolvedBy: 'auto-clear', answer: text, barrier: 'outcome' });
+    catch (error) {
+      console.warn(`[hsq] undelivered question answer not charged: ${error instanceof Error ? error.message : String(error)}`);
+      if (!deliveredLiveNative) return;
+    }
+    closeQuestionCard(this.context.store, this.host.waitEngine, workerId, card.id, {
+      phase: 'submitted', resolvedBy: 'auto-clear', answer: text, barrier: deliveredLiveNative ? 'detach' : 'outcome',
+    });
     this.retireQuestionNotice(workerId, askSeq);
     this.recordUndelivered(workerId, askSeq, reason);
+    if (deliveredLiveNative) this.host.afterNativeQuestionAnswered?.(workerId);
   }
 
   /** The answers queued for the task's pending question that it has not taken: a supervisor

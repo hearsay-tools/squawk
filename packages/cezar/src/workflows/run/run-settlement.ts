@@ -21,6 +21,7 @@ import { reviewGateEnabled } from '../../runs/review-gate.ts';
 import { settlesAsDone } from './steps.ts';
 import { clearIdleTimer, clearAutosaveTimer } from './input-timers.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { hasOpenAgentQuestion } from './question-cards.ts';
 import { nudgeHeldRunning } from './turn-nudges.ts';
 import { waitingBeforeFinalWorkflowStep, waitingWorkflowStepIndex, ciWorkflowResumeStepIndex, workflowStartIndex } from './workflow-position.ts';
 import * as stepDecisions from './step-decisions.ts';
@@ -57,6 +58,8 @@ interface RunSettlementHost {
   forgetExecutionMemory(id: string): void;
   /** Release the run's `RunMemory` slot when the run has ended (`runMemoryReleases`). */
   releaseRunMemory(id: string): void;
+  /** Demote open `payload.native` question cards when their owning session ends (hearsay-tools/squawk#5233). */
+  demoteNativeCards?(id: string): void;
 }
 export class RunSettlement {
   constructor(private readonly context: RunModuleContext, private readonly humanWaits: HumanWaits,
@@ -150,7 +153,7 @@ export class RunSettlement {
   supersedeFallbackThenWorkflowAsk(runId: string, state: ActiveRun): boolean {
     if (!state.liveSession.finishRequested) this.workerQuestions.supersedeWorkerFallback(runId);
     const run = this.context.store.getRun(runId);
-    return !state.liveSession.finishRequested && !!run && hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) &&
+    return !state.liveSession.finishRequested && !!run && (hasOpenAgentQuestion(run) || hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id))) &&
       waitingBeforeFinalWorkflowStep(run, this.host.isSyntheticContinuation, record => this.waitingWorkflowStepIndex(record));
   }
 
@@ -544,6 +547,9 @@ export class RunSettlement {
 
   /** What a closed session leaves to do on the run, also for a disposed manager's run. */
   private afterSessionClosed(runId: string): void {
+    // A native ask lives only on the session that opened it (hearsay-tools/squawk#5233): demote
+    // surviving native cards before a wake opens a replacement session.
+    if (!this.context.disposed()) this.host.demoteNativeCards?.(runId);
     // Open waits keep their watch or timer: their result reopens the run when it resolves. A
     // refusal queued for the closing session reopens it now (hearsay-tools/cezarion#1301).
     // A queued wake can pump before the usage-limit schedule. This is safe because

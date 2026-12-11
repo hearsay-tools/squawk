@@ -56,10 +56,18 @@ export interface CardSubmitOptions {
   readonly forge?: CardForgeServices | undefined;
 }
 
+export type NativeQuestionAnswerResult =
+  | { readonly status: 'delivered' }
+  | { readonly status: 'no_live_session' }
+  | { readonly status: 'stale' }
+  | { readonly status: 'refused'; readonly error: string };
+
 export interface CardTaskServices {
   createTask(input: CardStartTaskInput): Promise<CardStartTaskResult>;
   findRunByClientRequestId(clientRequestId: string): Pick<RunRecord, 'id' | 'title' | 'workflow'> | undefined;
   readonly forge?: CardForgeServices | undefined;
+  /** Deliver a native question card's answer directly to its live runner tool call (spec R5). */
+  answerNativeQuestion?(runId: string, requestId: string, answer: string): NativeQuestionAnswerResult;
 }
 
 export type CardRunContext = Pick<RunRecord, 'id' | 'branch' | 'pullRequestUrl' | 'pullRequests' | 'worktreePath'>;
@@ -119,6 +127,8 @@ export interface CardExecuteContext<
 export interface CardExecutionResult {
   readonly outcomeSummary: string;
   readonly outcomeData?: Record<string, unknown> | undefined;
+  /** Handler delivered the answer directly to a live runner tool call (spec R5): detach from barrier instead of bundling. */
+  readonly immediateDelivery?: true | undefined;
 }
 
 export type CardReconcileOutcome =

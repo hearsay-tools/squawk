@@ -1,4 +1,5 @@
 import {
+  CARD_OPEN_LIMIT,
   hasBlockingOpenCard,
   isOpenCardPhase,
   pruneClosedCards,
@@ -14,7 +15,6 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
-import { isNativeQuestionCard } from '../../core/question-card.ts';
 import { cardKind } from '../../core/card-kind-registry.ts';
 import { prWatchActiveCompletionObligation } from './pr-watch-obligation.ts';
 
@@ -68,13 +68,17 @@ function appendBarrierOutcome(
   return list;
 }
 
+const CARD_BARRIER_IDS_MAX = CARD_OPEN_LIMIT + 1;
+
 /** True when the card barrier of `run` can take `cardId`: the open barrier has room for one more
- *  outcome, or a new barrier wait fits the wait list. `freesWaitSlot`: the caller cancels one of the
- *  run's open waits before it opens the barrier. */
+ *  card ID and outcome, or a new barrier wait fits the wait list. `freesWaitSlot`: the caller
+ *  cancels one of the run's open waits before it opens the barrier. */
 export function barrierCanTake(run: RunRecord, waitEngine: WaitEngine, cardId: string | undefined, freesWaitSlot = false): boolean {
   const existing = openCardBarrierWait(run);
   if (!existing) return freesWaitSlot || waitEngine.hasRoom(run);
-  return (cardId !== undefined && existing.cardIds.includes(cardId)) || existing.cardIds.length + (existing.outcomes?.length ?? 0) < CARD_BARRIER_OUTCOMES_MAX;
+  return (cardId !== undefined && existing.cardIds.includes(cardId))
+    || (existing.cardIds.length < CARD_BARRIER_IDS_MAX
+      && existing.cardIds.length + (existing.outcomes?.length ?? 0) < CARD_BARRIER_OUTCOMES_MAX);
 }
 
 /** Attach a blocking card to the run's single open `kind: 'card'` barrier wait (creating one if absent). */
@@ -117,12 +121,12 @@ export function attachBlockingCardToBarrier(
   return { ok: true, waitId: opened.wait.id };
 }
 
-/** A new barrier wait for `cardId`, not yet committed. An open native question card joins it
- *  automatically (Slice 4): `joinedIds`, which `markJoinedCards` points at the barrier once it is open. */
+/** A new barrier wait for `cardId`, not yet committed. */
 export function newCardBarrier(run: RunRecord, state: ActiveRun | undefined, cardId: string): { wait: CardWaitEntry; joinedIds: string[] } {
   const joinedIds = (run.cards ?? [])
-    .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && isNativeQuestionCard(card))
-    .map((card) => card.id);
+    .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && card.waitId === undefined)
+    .map((card) => card.id)
+    .slice(0, CARD_BARRIER_IDS_MAX - 1);
   return { wait: WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', [...joinedIds, cardId]), joinedIds };
 }
 
@@ -135,10 +139,11 @@ export function markJoinedCards(store: RunStore, runId: string, joinedIds: reado
   store.updateRun(runId, { cards: latest.cards.map((card) => (joined.has(card.id) ? { ...card, waitId } : card)) });
 }
 
-/** Remove a cleared/downgraded/directly-delivered blocking card from the barrier wait; resolve if
- *  other outcomes were already submitted, or cancel cleanly when no blocking cards or outcomes
- *  remain. Pass `queueWake: false` when a Continue is already starting so the barrier resolves
- *  durably without queuing a second wake before the opening turn runs. */
+/** Remove a cleared/downgraded/immediately-delivered blocking card from the barrier wait and clear
+ *  its `waitId` association so later reconciliation never folds it back into the barrier outcomes.
+ *  Resolves if other outcomes were already submitted, or cancels when none remain. Pass
+ *  `queueWake: false` when a Continue is already starting so the barrier resolves durably without
+ *  queuing a second wake before the opening turn runs. */
 export function detachBlockingCardFromBarrier(
   store: RunStore,
   waitEngine: WaitEngine,
@@ -148,7 +153,16 @@ export function detachBlockingCardFromBarrier(
 ): void {
   const run = store.getRun(runId);
   const barrier = openCardBarrierWait(run);
-  if (!barrier || !barrier.cardIds.includes(cardId)) return;
+  if (!barrier) return;
+  if (run?.cards?.some((card) => card.id === cardId && card.waitId === barrier.id)) {
+    const nextCards = run.cards.map((card): SupervisorCard => {
+      if (card.id !== cardId || card.waitId !== barrier.id) return card;
+      const { waitId: _removed, ...rest } = card;
+      return rest;
+    });
+    store.updateRun(runId, { cards: nextCards });
+  }
+  if (!barrier.cardIds.includes(cardId)) return;
   const remaining = barrier.cardIds.filter((id) => id !== cardId);
   if (remaining.length > 0) {
     store.commitWait(runId, { ...barrier, cardIds: remaining });
@@ -210,9 +224,10 @@ function collectOpenBlockingIds(
       .filter((card) => card.blocking && isOpenCardPhase(card.phase) && card.id !== excludeId)
       .map((card) => card.id),
   );
-  const ordered = existingIds.filter((id) => openSet.has(id));
+  const ordered = existingIds.filter((id) => openSet.has(id)).slice(0, CARD_BARRIER_IDS_MAX);
   const seen = new Set(ordered);
   for (const id of openSet) {
+    if (ordered.length >= CARD_BARRIER_IDS_MAX) break;
     if (!seen.has(id)) {
       ordered.push(id);
       seen.add(id);
@@ -300,15 +315,14 @@ export function closesOnFinish(card: Pick<SupervisorCard, 'kind'>): boolean {
 
 /** Core completion obligation refusing both `squawk_done` (`blocking_card_pending`) and Operator
  *  Finish (`bypassOnHumanFinish: false`) while any blocking card is open (§2). Finish closes the
- *  cards of a `closeOnFinish` kind instead. A native ask's card defers to its human wait's own
- *  `human_question_pending` gate until hearsay-tools/squawk#5233. */
+ *  cards of a `closeOnFinish` kind instead. */
 export const blockingCardsCompletionObligation: CompletionObligationDefinition = {
   id: 'core:blocking-cards',
   bypassOnHumanFinish: false,
   evaluate({ run, humanFinish }) {
     if (!hasBlockingOpenCard(run)) return undefined;
     const blocking = (run.cards ?? []).filter(
-      (card) => card.blocking && isOpenCardPhase(card.phase) && !isNativeQuestionCard(card)
+      (card) => card.blocking && isOpenCardPhase(card.phase)
         && !(humanFinish && closesOnFinish(card)),
     );
     const count = blocking.length;

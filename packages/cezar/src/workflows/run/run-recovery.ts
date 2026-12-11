@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { convertSavedAsks } from './saved-ask-conversion.ts';
+import { convertSavedAsks, demoteRecoveredNativeCards } from './saved-ask-conversion.ts';
 import { restoreUnsavedAskCards } from './unsaved-ask-cards.ts';
 import { isPrWait } from '../../runs/wait-helpers.ts';
 import type { WaitEngine } from './wait-engine.ts';
@@ -368,8 +368,9 @@ export class RunRecovery {
     // write was not is restored on its barrier.
     // Squawk's own wait not replaced by that ask is withdrawn, as a live ask withdraws it.
     const converted = convertSavedAsks(this.context.store, this.host.waitEngine, run.id);
+    const demoted = demoteRecoveredNativeCards(this.context.store, this.host.waitEngine, run.id);
     const restored = restoreUnsavedAskCards(this.context.store, run.id);
-    if (converted || restored) {
+    if (converted || demoted || restored) {
       this.host.humanWaits.withdrawSquawkHumanWaits(run.id);
       run = this.context.store.getRun(run.id)!;
     }

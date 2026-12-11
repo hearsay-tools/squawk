@@ -118,6 +118,17 @@ export function startManagedSession(
       } catch (error) { rollback(); throw error; }
     },
     ...(live.respondPermission ? { respondPermission: (requestId: string, optionId: string) => live.respondPermission!(requestId, optionId) } : {}),
+    ...(live.respondQuestion ? {
+      respondQuestion: (requestId: string, text: string) => {
+        if (pendingPermissions.size) return false;
+        const wasOpen = turnOpen;
+        if (!wasOpen) begin();
+        const admissionPhase = phase;
+        const accepted = live.respondQuestion!(requestId, text);
+        if (!accepted && !wasOpen && phase === admissionPhase) pause();
+        return accepted;
+      },
+    } : {}),
     discardQueuedMessages: () => live.discardQueuedMessages(),
     holdsHumanInput: () => live.holdsHumanInput(),
     ...(live.heldHumanInputCount ? { heldHumanInputCount: () => live.heldHumanInputCount!() } : {}),

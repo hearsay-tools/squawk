@@ -10,6 +10,7 @@ import * as gitWorktree from '../git-worktree.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { agentTmpDir, resolveAgentTmpDir } from '../runs/agent-tmpdir.ts';
 import { hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { hasOpenAgentQuestion } from '../workflows/run/question-cards.ts';
 import { apiRequest } from '../server/loopback-request.testkit.ts';
 import { createApp } from '../server/server.ts';
 import { cleanupCheckpoint, seedSettledFamily } from '../workflows/delegation-reconcile.testkit.ts';
@@ -272,15 +273,16 @@ const SETTLEMENT_CELLS: SettlementCells = {
       let observation!: IdleClosedAnswer;
       try {
         await withOwnedInputRun(backend, ask.scenario, async ({ manager, store, runId, answer }) => {
+          const hasOpenAsk = () => hasPendingAsk(store, runId) || hasOpenAgentQuestion(store.getRun(runId));
           manager.enqueueOwnedRun(runId);
           // bound: the native ask frame parks the run with its question open.
-          await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting && hasPendingAsk(store, runId));
+          await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting && hasOpenAsk());
           // bound: the parked native ask arms its shipped idle timer.
           await waitFor(() => idle.pending > 0);
           await idle.advance(IDLE_TIMEOUT_MS);
           // bound: idle expiry closes the native process and releases its active run.
           await waitFor(() => !manager.isActive(runId));
-          const closedWhileAsking = { active: manager.isActive(runId), status: store.getRun(runId)?.status, pendingAsk: hasPendingAsk(store, runId) };
+          const closedWhileAsking = { active: manager.isActive(runId), status: store.getRun(runId)?.status, pendingAsk: hasOpenAsk() };
           idle.restore();
           const answerSeq = store.eventLog.readEvents(runId).length;
           // The reopened session does not hear its task again (hearsay-tools/squawk#3882), so the
@@ -291,7 +293,7 @@ const SETTLEMENT_CELLS: SettlementCells = {
           const events = store.eventLog.readEvents(runId);
           const run = store.getRun(runId);
           observation = {
-            closedWhileAsking, status: run?.status, pendingAsk: hasPendingAsk(store, runId),
+            closedWhileAsking, status: run?.status, pendingAsk: hasOpenAsk(),
             openHumanWaits: (run?.waits ?? []).filter(wait => wait.kind === WAIT_KIND.human && wait.phase === WAIT_PHASE.open),
             idleCloses: events.filter(event => event.type === 'lifecycle' && /session closed after \d+m of inactivity/.test(String(event.message))).length,
             delivered: events.filter(event => event.type === 'human-input-delivered'),

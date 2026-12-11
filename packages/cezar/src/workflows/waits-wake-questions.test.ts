@@ -75,7 +75,8 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     await flushMicrotasks();
     expect(store.getRun(run.id)?.agentInputs?.find(input => input.id === ci.id)?.deliveredAt).toBeUndefined();
     expect(existsSync(join(root, 'args')) && readFileSync(join(root, 'args'), 'utf8').includes(ci.id)).toBe(false);
-    expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Library: Vitest' }])).toBe(true);
+    expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Library: Vitest' }])).toBe(false);
+    expect(manager.answerPendingQuestion(run.id, { text: 'Library: Vitest', source: 'user' })).toMatchObject({ ok: true, state: 'delivered' });
     await until(() => settled(run.id, ci.id)?.phase === 'delivered' && prompted('codex', `CI wait observation ${ci.id}`).length > 0);
     const events = store.eventLog.readEvents(run.id);
     const answer = events.find(event => event.type === 'human-input-delivered')!;

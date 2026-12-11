@@ -11,6 +11,7 @@ import {
 } from '@open-mercato/cezar-contract/cards';
 import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
+import type { ActiveRun } from '../active-run.ts';
 import {
   barrierReferencedCardIds,
   detachBlockingCardFromBarrier,
@@ -41,9 +42,12 @@ export function questionCardTitle(questions: readonly AskQuestion[]): string {
   return questions.map((question) => question.header).join(' · ').slice(0, CARD_TITLE_MAX);
 }
 
-/** A question the agent asked: a `question` card that records its `ask.requested` (`askSeq`). */
+/** Visible note recorded on a native question card cleared when a newer native ask takes the one slot (spec R5). */
+export const NATIVE_ASK_SUPERSEDED_NOTE = 'replaced by a newer question';
+
+/** A question the agent asked (`squawk_ask` or runner-native): a `question` card with an `askSeq`. */
 export function isAgentQuestionCard(card: Pick<SupervisorCard, 'kind' | 'payload'>): boolean {
-  return questionCardAskSeq(card) !== undefined && !isNativeQuestionCard(card);
+  return questionCardAskSeq(card) !== undefined;
 }
 
 /** The open questions, oldest first: open or submitting blocking `question` cards. */
@@ -51,10 +55,20 @@ export function openQuestionCards(run: Pick<RunRecord, 'cards'> | undefined): Su
   return (run?.cards ?? []).filter((card) => card.kind === 'question' && card.blocking && isOpenCardPhase(card.phase));
 }
 
-/** Whether the run has an open `squawk_ask` question card: an unanswered question for the turn
- *  end, recovery and the completion gate (spec R6, R9). */
+/** Whether the run has an open question card (`squawk_ask` or native): an unanswered question for
+ *  the turn end, recovery and the completion gate (spec R5, R6, R9). */
 export function hasOpenAgentQuestion(run: Pick<RunRecord, 'cards'> | undefined): boolean {
   return openQuestionCards(run).some(isAgentQuestionCard);
+}
+
+/** Whether the run has an open native question card on a live open session (spec R5, R6). */
+export function hasLiveNativeQuestionCard(
+  run: Pick<RunRecord, 'id' | 'cards'> | undefined,
+  active: Pick<ReadonlyMap<string, ActiveRun>, 'get'> | undefined,
+): boolean {
+  if (!run || !openQuestionCards(run).some(isNativeQuestionCard)) return false;
+  const state = active?.get(run.id);
+  return !!state?.liveSession.session?.open && !state.liveSession.cancelled && !state.boundary.idleClosed;
 }
 
 /** The card of the agent's question `askSeq`, in any phase. */
@@ -67,7 +81,7 @@ export function questionCardOfAsk(run: Pick<RunRecord, 'cards'> | undefined, ask
 export function soleOpenQuestionCard(run: Pick<RunRecord, 'cards'> | undefined): SupervisorCard | undefined {
   const blocking = (run?.cards ?? []).filter((card) => card.blocking && isOpenCardPhase(card.phase));
   const only = blocking.length === 1 ? blocking[0]! : undefined;
-  return only && only.phase === 'open' && only.kind === 'question' && !isNativeQuestionCard(only) ? only : undefined;
+  return only && only.phase === 'open' && only.kind === 'question' ? only : undefined;
 }
 
 export interface QuestionCardDraft {
@@ -111,6 +125,8 @@ export interface QuestionCardClose {
   readonly phase: 'submitted' | 'cleared';
   readonly resolvedBy: NonNullable<SupervisorCard['resolvedBy']>;
   readonly answer?: string | undefined;
+  /** Visible summary on a cleared card (e.g. a superseded native question, spec R5). */
+  readonly outcomeSummary?: string | undefined;
   /** `outcome`: the answer joins the barrier's bundled wake. `detach`: the card leaves the barrier
    *  without an outcome (a plain message that answered it is delivered as itself). */
   readonly barrier: 'outcome' | 'detach';
@@ -123,6 +139,10 @@ export interface QuestionCardClose {
   /** `false` when detaching while a Continue is starting so prior barrier outcomes resolve durably
    *  without queuing a wake before the opening turn runs. */
   readonly queueWake?: boolean | undefined;
+  /** Override whether `recordQuestionAnswer` appends a `user-message` event (default: `barrier === 'outcome'`). */
+  readonly recordUserMessage?: boolean | undefined;
+  /** Persisted attachment URLs to include on the recorded `user-message` event. */
+  readonly images?: readonly string[] | undefined;
 }
 
 function answerOutcome(card: SupervisorCard, answer: string): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> {
@@ -145,7 +165,13 @@ const RECEIPT_SOURCE: Partial<Record<NonNullable<SupervisorCard['resolvedBy']>, 
  *  was: it names the ask it answers (`askSeq`), since several questions can be open. `asMessage`
  *  false: the answer is a message delivered as itself, which records its own. The `pendingAsk`
  *  fold does not read either, since the card's ask is not in the fold. */
-export function recordQuestionAnswer(store: RunStore, runId: string, card: SupervisorCard, asMessage = true): void {
+export function recordQuestionAnswer(
+  store: RunStore,
+  runId: string,
+  card: SupervisorCard,
+  asMessage = true,
+  images?: readonly string[],
+): void {
   const askSeq = questionCardAskSeq(card);
   if (card.kind !== 'question' || card.phase !== 'submitted' || askSeq === undefined) return;
   const formatted = card.outcomeData?.formattedAnswer;
@@ -153,9 +179,20 @@ export function recordQuestionAnswer(store: RunStore, runId: string, card: Super
   const source = card.resolvedBy === undefined ? undefined : RECEIPT_SOURCE[card.resolvedBy];
   if (source === 'human' && asMessage) {
     const stepId = store.getRun(runId)?.currentStepId;
-    store.eventLog.appendEvent(runId, { type: 'user-message', ...(stepId ? { stepId } : {}), text: answer ?? '', askSeq, imageCount: 0, images: [] });
+    const savedImages = images ? [...images] : [];
+    store.eventLog.appendEvent(runId, { type: 'user-message', ...(stepId ? { stepId } : {}), text: answer ?? '', askSeq, imageCount: savedImages.length, images: savedImages });
   }
   store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, ...(source ? { source } : {}), ...(answer ? { answer } : {}) });
+}
+
+function closedCardOutcome(
+  target: SupervisorCard,
+  close: QuestionCardClose,
+): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> | Record<string, never> {
+  if (close.phase === 'submitted') return answerOutcome(target, close.answer ?? '');
+  return close.outcomeSummary !== undefined
+    ? { outcomeSummary: close.outcomeSummary.slice(0, CARD_OUTCOME_SUMMARY_MAX) }
+    : {};
 }
 
 /** Close one open `question` card with a text answer or unanswered, and record it on the barrier.
@@ -178,7 +215,7 @@ export function closeQuestionCard(
     phase: close.phase,
     resolvedAt: now,
     resolvedBy: close.resolvedBy,
-    ...(close.phase === 'submitted' ? answerOutcome(target, close.answer ?? '') : {}),
+    ...closedCardOutcome(target, close),
     updatedAt: now,
   });
   store.updateRun(runId, {
@@ -186,8 +223,8 @@ export function closeQuestionCard(
   });
   store.eventLog.appendEvent(runId, close.phase === 'submitted'
     ? { type: 'card.submitted', cardId, kind: closed.kind, resolvedBy: close.resolvedBy, outcomeSummary: closed.outcomeSummary }
-    : { type: 'card.cleared', cardId, kind: closed.kind, resolvedBy: close.resolvedBy });
-  recordQuestionAnswer(store, runId, closed, close.barrier === 'outcome');
+    : { type: 'card.cleared', cardId, kind: closed.kind, resolvedBy: close.resolvedBy, ...(closed.outcomeSummary !== undefined ? { outcomeSummary: closed.outcomeSummary } : {}) });
+  recordQuestionAnswer(store, runId, closed, close.recordUserMessage ?? close.barrier === 'outcome', close.images);
   const askSeq = questionCardAskSeq(closed);
   if (close.askClosed !== undefined && askSeq !== undefined) store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: close.askClosed });
   const inBarrier = openCardBarrierWait(store.getRun(runId))?.cardIds.includes(cardId) === true;
