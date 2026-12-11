@@ -488,6 +488,31 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(idle?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
   });
 
+  it('lets only deciding checks hold merge_blocked, and reports a startup_failure while a sibling check runs', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const startWatch = (checks: ForgeCheck[], runs: ForgeWorkflowRuns, requiredNames: string[] = []) => {
+      const fake = makeFakePort();
+      fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' })));
+      fake.setChecks(() => checks);
+      fake.setWorkflowRuns(() => runs);
+      fake.port.requiredContexts = async () => requiredNames;
+      return track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['merge_blocked'], { checks: 'all' }), signal());
+    };
+    // Required ci passed and optional lint runs: lint decides nothing, so the BLOCKED debounce fires.
+    const optional = await settleWithin(startWatch([
+      { name: 'ci', state: 'SUCCESS', bucket: 'pass', link: '', required: true },
+      { name: 'lint', state: 'IN_PROGRESS', bucket: 'pending', link: '', required: false },
+    ], { active: true, failures: [] }), 2 * BLOCKED_DEBOUNCE_MS);
+    expect(optional?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
+    // Required build is missing after startup_failure while required ci still runs: wake at once.
+    const startup = await settleWithin(startWatch(
+      [{ name: 'ci', state: 'IN_PROGRESS', bucket: 'pending', link: '', required: true }],
+      { active: true, failures: [{ id: 7, workflow: 'Build', conclusion: 'startup_failure' }] },
+      ['ci', 'build'],
+    ), 1);
+    expect(startup?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'checks_failed' } });
+  });
+
   it('keeps the failed-check diagnostic within the 4096-byte result limit for long multibyte names', () => {
     const failing: ForgeCheck[] = Array.from({ length: 30 }, (_, i) => ({ name: `${i}${'検'.repeat(300)}`, state: 'FAILURE', bucket: 'fail', link: '', required: true }));
     const diagnostic = failedChecksDiagnostic(failing);

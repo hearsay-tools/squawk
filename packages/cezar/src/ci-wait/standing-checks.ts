@@ -360,8 +360,9 @@ export async function evaluateChecksTick(input: {
 }
 
 /**
- * Check state for the `merge_blocked` rule. A missing required check counts as running only while a
- * workflow run is active on the head or within the discovery window; workflow runs are read only then.
+ * Check state for the `merge_blocked` rule. Only deciding checks hold it. A missing required check counts
+ * as running only while a workflow run is active on the head or within the discovery window; workflow
+ * runs are read only then.
  */
 async function mergeBlockerChecks(
   input: { identity: CiPrIdentity; wakeOn: readonly PrWatchTrigger[]; port: PrWaitPort; discoveryDeadlineMs: number; nowMs: number; signal: AbortSignal },
@@ -369,17 +370,18 @@ async function mergeBlockerChecks(
   required: RequiredChecks,
 ): Promise<Pick<ChecksEval, 'running' | 'startupFailure'>> {
   if (!input.wakeOn.includes('merge_blocked')) return {};
-  if (scoped.some(c => c.bucket === 'pending')) return { running: true };
-  if (!required.holds()) return { running: false };
+  const decidingPending = deciding(scoped).some(c => c.bucket === 'pending');
+  if (!required.holds()) return { running: decidingPending };
   const discovering = input.nowMs < input.discoveryDeadlineMs;
-  if (!input.port.workflowRuns) return { running: discovering };
+  if (!input.port.workflowRuns) return { running: decidingPending || discovering };
+  // Read the runs before the pending hold: a startup_failure blocks the merge while sibling checks still run.
   const runs = await input.port.workflowRuns(input.identity, input.signal);
   input.signal.throwIfAborted();
   const forced = runsFailure(runs);
   if (forced?.outcome === 'startup_failure') {
     return { running: false, startupFailure: { diagnostic: forced.diagnostic, fp: workflowFailureFp(forced.outcome, forced.failure.workflow, forced.failure.id) } };
   }
-  return { running: runs.active || discovering };
+  return { running: decidingPending || runs.active || discovering };
 }
 
 async function evaluateScopedChecks(
