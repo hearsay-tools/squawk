@@ -171,6 +171,13 @@ const supervisors: CiWatcherSupervisor[] = [];
 const controllers: AbortController[] = [];
 function track<T extends CiWatcherSupervisor>(s: T): T { supervisors.push(s); return s; }
 function signal(): AbortSignal { const c = new AbortController(); controllers.push(c); return c.signal; }
+/** Advances fake time by `ms` and returns the outcome, or undefined when the watch is still silent. */
+async function settleWithin<T>(promise: Promise<T>, ms = 10 * 60_000): Promise<T | undefined> {
+  let value: T | undefined;
+  void promise.then(v => { value = v; }, () => undefined);
+  await vi.advanceTimersByTimeAsync(ms);
+  return value;
+}
 
 afterEach(() => {
   for (const s of supervisors.splice(0)) s.close();
@@ -469,6 +476,33 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     const supFork = track(new CiWatcherSupervisor({ port: fakeFork.port, isAncestor: async () => true }));
     const forkOut = await supFork.watchStanding(makeStandingWait(['head_changed']), signal(), { worktreeDir: '/tmp/wt', runBranch: 'feat/watch' });
     expect(forkOut.result).toMatchObject({ outcome: 'head_changed', observedHeadSha: HEAD_2 });
+  });
+
+  it('adopts an ancestor head when the agent renamed its branch and fires check_failed on it', async () => {
+    // The task branch is `cez/<id>`, but the agent pushed its work to a branch it named itself.
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'feat/named' }));
+    fake.setChecks(() => [{ name: 'review', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/7', required: false }]);
+    const sup = track(new CiWatcherSupervisor({ port: fake.port, isAncestor: async (_dir, sha) => sha === HEAD_2 }));
+    const out = await settleWithin(sup.watchStanding(makeStandingWait(['check_failed'], { checks: 'all' }), signal(), { worktreeDir: '/tmp/wt', runBranch: 'cez/abc' }));
+    expect(out?.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed', headSha: HEAD_2 });
+    expect(out?.nextState.headSha).toBe(HEAD_2);
+  });
+
+  it('wakes once on a head it cannot adopt even when head_changed is not armed, then watches checks on that head', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setLifecycle(() => makeLifecycle({ headSha: HEAD_2, headRefName: 'other/branch' }));
+    fake.setChecks(() => [{ name: 'ci', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/8', required: true }]);
+    const sup = track(new CiWatcherSupervisor({ port: fake.port, isAncestor: async () => false }));
+    const wait = makeStandingWait(['check_failed']);
+    const first = await settleWithin(sup.watchStanding(wait, signal(), { worktreeDir: '/tmp/wt', runBranch: 'cez/abc' }));
+    expect(first?.result).toMatchObject({ outcome: 'head_changed', watchTrigger: 'head_changed', observedHeadSha: HEAD_2 });
+    const successor = buildStandingSuccessor(wait, first!.result, first!.nextState, Date.now())!;
+    expect(successor.headSha).toBe(HEAD_2);
+    const second = await settleWithin(sup.watchStanding(successor, signal(), { worktreeDir: '/tmp/wt', runBranch: 'cez/abc' }));
+    expect(second?.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed', headSha: HEAD_2 });
   });
 
   it('never takes a CI_WATCHER_LIMIT permit, never spawns watchChecks, adapts cadence, backs off on rate limit, and enforces the 16-watch cap (SC3)', async () => {
