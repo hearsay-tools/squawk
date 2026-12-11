@@ -30,6 +30,7 @@ import {
   until,
   useWorkerWaitFixture,
 } from './worker-wait-core.testkit.ts';
+import { fireCapturedTimer } from './waits.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -73,6 +74,8 @@ async function heldParent() {
   return { run, release: () => writeFileSync(gate, 'release') };
 }
 
+const delivered = (runId: string, inputId: string) => store.getRun(runId)?.agentInputs?.find((input) => input.id === inputId)?.deliveredAt;
+
 async function setBlockingCard(runId: string, title: string, key?: string) {
   const res = await manager.handleCardAction(
     runId,
@@ -86,7 +89,7 @@ async function setBlockingCard(runId: string, title: string, key?: string) {
 describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
   useBarrierFixture();
 
-  it('parks in waiting:card, enforces done/Finish/Continue gates, holds worker input, allows human messages, and wakes once on final submit', async () => {
+  it('parks in waiting:card, enforces done/Finish/Continue gates, delivers worker input and human messages beside the cards, and wakes once on final submit', async () => {
     const { run, release } = await heldParent();
     const c1 = await setBlockingCard(run.id, 'Approve schema');
     const c2 = await setBlockingCard(run.id, 'Confirm window');
@@ -101,10 +104,11 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(barrierWaitId).toBeTruthy();
     const cancelCardWait = await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).cancelWait({ wait_id: barrierWaitId! }, new AbortController().signal);
     expect(cancelCardWait).toMatchObject({ cancelled: false, code: 'blocking_card' });
-    // Worker/lifecycle input queued behind an open blocking card must not prevent parking at turn end
-    store.commitAgentInputs(run.id, [{ id: randomUUID(), source: 'lifecycle', parentRunId: run.id, text: 'Held behind barrier', createdAt: new Date().toISOString() }]);
+    // Worker/lifecycle input queued beside open blocking cards is delivered; the run then parks again.
+    const queuedId = randomUUID();
+    store.commitAgentInputs(run.id, [{ id: queuedId, source: 'lifecycle', parentRunId: run.id, text: 'Beside the barrier', createdAt: new Date().toISOString() }]);
     release();
-    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    await until(() => !!delivered(run.id, queuedId) && store.getRun(run.id)?.status === RUN_STATUS.waiting);
     const parked = store.getRun(run.id)!;
     expect(stateOf(parked)).toBe('waiting:card');
     expect(parked.parkReason).toBe('turn');
@@ -113,12 +117,13 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(deriveWebhookState(parked)).toBe('needs-you');
     expect(matchTaskWait({ run: parked, unreadable: false, executionEnded: false }, ['attention'])).toMatchObject({ state: 'matched', reason: 'attention' });
 
-    // Ask precedence: worker message is held behind blocking barrier; human message resumes & re-parks
+    // Open blocking cards hold no delivery (hearsay-tools/squawk#5226): a worker message is delivered
+    // beside them, the cards stay open, and the run parks again on the barrier.
     const workerInputId = randomUUID();
-    store.commitAgentInputs(run.id, [{ id: workerInputId, source: 'lifecycle', parentRunId: run.id, text: 'worker ping', createdAt: new Date().toISOString() }]);
+    store.commitAgentInputs(run.id, [...(store.getRun(run.id)?.agentInputs ?? []), { id: workerInputId, source: 'lifecycle', parentRunId: run.id, text: 'worker ping', createdAt: new Date().toISOString() }]);
     manager.deliverConversationInput(run.id);
-    expect(store.getRun(run.id)?.agentInputs?.find((i) => i.id === workerInputId)?.deliveredAt).toBeUndefined();
-    expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
+    await until(() => !!delivered(run.id, workerInputId) && stateOf(store.getRun(run.id)!) === 'waiting:card');
+    expect(computeWaitingOn(store.getRun(run.id)!)).toEqual({ kind: WAIT_KIND.card, count: 2 });
 
     expect(manager.sendMessage(run.id, [{ type: 'text', text: 'checking in' }])).toBe(true);
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
@@ -137,20 +142,57 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(deliveredInput!.text.indexOf('Confirm window')).toBeLessThan(deliveredInput!.text.indexOf('Approve schema'));
   });
 
-  it('reopens after 15m idle close on final blocking submit, refuses sessionless Continue, survives restart, and respects squawk_ask & Stop', async () => {
+  // hearsay-tools/squawk#5226, owner decision 2026-12-10: no blocking card holds deliveries. A worker
+  // message and a resolved timer reach the agent beside an open manual card and an open question
+  // card; both cards stay open and the run parks again on the barrier.
+  it('delivers a worker message and a resolved timer beside an open blocking card and an open question card, which stay open', async () => {
+    const { run, release } = await heldParent();
+    const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
+    const manual = await setBlockingCard(run.id, 'Approve schema');
+    const asked = await tools.ask({ context: 'About the env.', questions: [{ header: 'Env', question: 'Ship to staging?', options: [{ label: 'Yes' }, { label: 'No' }] }] }, new AbortController().signal);
+    if (!asked.ok) throw new Error(`squawk_ask refused: ${asked.code}`);
+    const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'beside the cards' }, 'squawk_wait', new AbortController().signal);
+    if (!('wait' in registered)) throw new Error('timer registration refused');
+    const timerId = registered.wait.id;
+    release();
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
+    const openCards = () => (store.getRun(run.id)?.cards ?? []).filter((card) => card.phase === CARD_OPEN).map((card) => card.id).sort();
+    const expectedCards = [manual.id, asked.card_id].sort();
+    expect(openCards()).toEqual(expectedCards);
+
+    const workerInputId = randomUUID();
+    store.commitAgentInputs(run.id, [...(store.getRun(run.id)?.agentInputs ?? []), { id: workerInputId, source: 'lifecycle', parentRunId: run.id, text: 'worker ping beside the cards', createdAt: new Date().toISOString() }]);
+    manager.deliverConversationInput(run.id);
+    await until(() => !!delivered(run.id, workerInputId) && stateOf(store.getRun(run.id)!) === 'waiting:card');
+    expect(openCards()).toEqual(expectedCards);
+
+    fireCapturedTimer(timerId);
+    await until(() => store.getRun(run.id)?.lastWaits?.some((wait) => wait.id === timerId && wait.phase === WAIT_PHASE.delivered) === true &&
+      stateOf(store.getRun(run.id)!) === 'waiting:card');
+    expect(openCards()).toEqual(expectedCards);
+    expect(store.getRun(run.id)?.waits?.find((wait) => wait.kind === WAIT_KIND.card && wait.phase === WAIT_PHASE.open)).toMatchObject({ cardIds: expect.arrayContaining(expectedCards) });
+  });
+
+  it('reopens after 15m idle close on final blocking submit, refuses a bare Continue, delivers a routed answer beside the cards, survives restart, and respects squawk_ask & Stop', async () => {
     const { run, release } = await heldParent();
     const c1 = await setBlockingCard(run.id, 'Gate 1');
     const c2 = await setBlockingCard(run.id, 'Gate 2');
     release();
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
 
-    // 15m idle closes session while keeping waiting:card; bare Operator Continue and automated routed answers refuse
+    // 15m idle closes session while keeping waiting:card; a bare Operator Continue, which carries nothing, refuses
     await idleClock.advance(IDLE_TIMEOUT_MS);
     await until(() => !manager.isActive(run.id));
     expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
     expect(manager.continueRun(run.id, {}, false)).toMatchObject({ ok: false, error: 'pending blocking card' });
-    expect(manager.continueRun(run.id, { text: 'Routed parent reply', answerInputId: randomUUID() }, true)).toMatchObject({ ok: false, error: 'pending blocking card' });
     expect(manager.finish(run.id)).toBe(false);
+
+    // A routed parent answer is delivered beside the cards: it reopens the closed session and the barrier stays open
+    expect(manager.continueRun(run.id, { text: 'Routed parent reply', answerInputId: randomUUID() }, true)).toMatchObject({ ok: true });
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card' && manager.isActive(run.id));
+    expect(store.getRun(run.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open)).toBe(true);
+    await idleClock.advance(IDLE_TIMEOUT_MS);
+    await until(() => !manager.isActive(run.id));
 
     // Explicit human message after idle close reopens the closed session while keeping the card barrier open
     expect(manager.continueRun(run.id, { text: 'Use staging cluster while reviewing gates' }, false)).toMatchObject({ ok: true });
@@ -203,7 +245,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     await until(() => store.getRun(run3.id)?.status === RUN_STATUS.cancelled);
   });
 
-  it('respects squawk_ask precedence on live/opening wakes and keeps Stop cancellation reachable when card cleanup throws', async () => {
+  it('holds a squawk_ask question on the card barrier beside another blocking card and keeps Stop cancellation reachable when card cleanup throws', async () => {
     const second = await heldParent();
     const run2 = second.run;
     const blk = await setBlockingCard(run2.id, 'Final signoff');
@@ -222,9 +264,11 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     const timerId = timer.answer.wait_id;
     second.release();
     await until(() => store.getRun(run2.id)?.status === RUN_STATUS.waiting);
-    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:human');
+    // hearsay-tools/squawk#5226: a squawk_ask question is a blocking card, not a human wait, so the
+    // run waits on the card barrier, before and after the other blocking card is submitted.
+    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:card');
     expect(await manager.submitCard(run2.id, blk.id, {}, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
-    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:human');
+    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:card');
 
     // Slice 4: squawk_ask joins the shared card barrier, so submitting `blk` keeps the barrier open
     // on the question card and holds the background timer across idle close until the question closes.

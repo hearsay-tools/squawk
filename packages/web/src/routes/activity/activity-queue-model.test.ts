@@ -95,4 +95,22 @@ describe('activity-queue-model', () => {
     // oxlint-disable-next-line cez/test-enum-literal -- AttentionItem kind, not Wait kind
     expect(attention[3]).toMatchObject({ runId: 'c-man', kind: 'card', stateLabel: 'Action needed', actionLabel: 'Resolve', blockingReason: 'Confirm DNS cutover' })
   })
+
+  // hearsay-tools/squawk#5226: a squawk_ask question lives in its open question card; the row still
+  // says Needs answer, also beside another blocking card.
+  it('shows a run whose open cards hold a blocking question as Needs answer', () => {
+    const openPhase = 'open' as const
+    const since = iso(-50_000)
+    const asked = run({
+      runId: 'q-card', title: 'Schema migration', status: RUN_STATUS.waiting, rung: 'needs-you',
+      wait: { kind: ACTIVITY_WAIT_KIND.card, since, detail: { count: 2 } },
+      openCards: [
+        { id: '00000000-0000-4000-8000-000000000094', kind: 'manual', authority: 'supervisor', blocking: true, notify: 'always', phase: openPhase, title: 'Approve cutover' },
+        { id: '00000000-0000-4000-8000-000000000095', kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Rollout' },
+      ],
+    })
+    const { attention } = partitionActivity([project({ projectId: 'acme', name: 'acme', tasks: [asked] })])
+    // oxlint-disable-next-line cez/test-enum-literal -- AttentionItem kind, not Wait kind
+    expect(attention[0]).toMatchObject({ runId: 'q-card', kind: 'answer', stateLabel: 'Needs answer', actionLabel: 'Answer', blockingReason: 'Rollout', ageSince: since })
+  })
 })

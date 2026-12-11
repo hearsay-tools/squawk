@@ -476,7 +476,28 @@ it('compact context retires only the matched delivered ask and excludes answered
   appendFileSync(file, JSON.stringify({ seq: 12, ts: '2026-09-07T00:00:00.000Z', type: 'human-input-delivered', askSeq: 10 }) + '\n');
   expect((await deriveRunContextEvents(dataDir, id)).contextEvents.some(event => event.type === 'ask.requested')).toBe(false);
 });
-it('compact context keeps the latest valid pending ask when a malformed ask follows', async () => {
+// hearsay-tools/squawk#5226: a squawk_ask question is read from its open card, so compact context
+// keeps only the pending native ask, and a later card ask does not replace it.
+it('compact context keeps the pending native ask and no card ask', async () => {
+  const context = await contextFrom([question, { ...question, seq: 11, requestId: 'card-question', cardId: '00000000-0000-4000-8000-000000000001' }]);
+  expect(context.contextEvents.filter(event => event.type === 'ask.requested').map(event => event.requestId)).toEqual(['pending-question']);
+});
+// Spec R9: the cockpit pins an open question card's ask, so compact context keeps the asks of the
+// open question cards it is given, far above the newest page, and no other card ask.
+it('compact context keeps the asks of the open question cards, also a saved ask that was converted', async () => {
+  const { dataDir, id } = fixture([
+    { ...question, seq: 3, requestId: 'converted-question' },
+    { seq: 4, type: 'human-ask-closed', askSeq: 3, reason: 'converted' },
+    { ...question, seq: 5, requestId: 'open-card', cardId: '00000000-0000-4000-8000-000000000001' },
+    { ...question, seq: 6, requestId: 'closed-card', cardId: '00000000-0000-4000-8000-000000000002' },
+    ...Array.from({ length: 1000 }, (_, i) => ({ seq: i + 7, type: 'note', message: 'later history' })),
+  ]);
+  const context = await deriveRunContextEvents(dataDir, id, [3, 5]);
+  expect(context.contextEvents.filter(event => event.type === 'ask.requested').map(event => event.requestId)).toEqual(['converted-question', 'open-card']);
+  // The converted close stays with its ask, so the cockpit holds it on its card, as over the full transcript.
+  expect(context.contextEvents.filter(event => event.type === 'human-ask-closed')).toMatchObject([{ seq: 4, askSeq: 3, reason: 'converted' }]);
+});
+it('compact context keeps the latest valid pending native ask when a malformed ask follows', async () => {
   const context = await contextFrom([question, { ...question, seq: 11, requestId: 'new-question' }, { seq: 12, type: 'ask.requested', requestId: 'invalid', questions: [] }]);
   expect(context.contextEvents.filter(event => event.type === 'ask.requested').map(event => event.requestId)).toEqual(['new-question']);
 });

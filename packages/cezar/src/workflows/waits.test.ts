@@ -1,6 +1,6 @@
 import '../features/conversations/boot.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
-import { makePluginWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeCardWait, makePluginWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { describe, expect, it } from 'vitest';
 import { ciWaitSchema } from '@open-mercato/cezar-contract/ci-wait';
 import type { PrWaitEntry, HumanWaitEntry, ProcessWaitEntry, RequestWaitEntry, TaskWaitEntry, TimerWaitEntry, Wait } from '@open-mercato/cezar-contract';
@@ -117,6 +117,20 @@ describe('wait list helpers (hearsay-tools/cezarion#1233)', () => {
     expect(openWaitsFooter([ci(), timer({ note: 'deploy' }), timer({ id: '33333333-3333-4333-8333-333333333333' })])).toBe(
       `Still open: CI wait ${ci().id} for Acme/Repo#12, deadline ${ci().deadline}; timer ${timer().id} at ${timer().deadline} (deploy); ` +
       `timer 33333333-3333-4333-8333-333333333333 at ${timer().deadline}. Call squawk_cancel_wait for any you no longer need.`);
+  });
+
+  // A card whose answer is being delivered is `submitting`: the message that answers it does not
+  // list it as still open, and a barrier with no open card is left out.
+  it('with the run\'s cards, a card barrier names only its open cards', () => {
+    const [open, sending] = ['66666666-6666-4666-8666-666666666666', '77777777-7777-4777-8777-777777777777'];
+    const barrier = makeCardWait({ id: '88888888-8888-4888-8888-888888888888', cardIds: [open, sending] });
+    expect(openWaitsFooter([barrier])).toContain(`blocking card barrier ${barrier.id} (2 open)`);
+    // oxlint-disable-next-line cez/test-enum-literal -- card phases; cards export no phase constants
+    const cards = [{ id: open, phase: 'open' as const }, { id: sending, phase: 'submitting' as const }];
+    expect(openWaitsFooter([barrier], cards)).toBe(`Still open: blocking card barrier ${barrier.id} (1 open). Use squawk_action clear for any blocking card you no longer need.`);
+    expect(openWaitsFooter([barrier, ci()], cards.slice(1))).toBe(
+      `Still open: CI wait ${ci().id} for Acme/Repo#12, deadline ${ci().deadline}. Call squawk_cancel_wait for any you no longer need.`);
+    expect(openWaitsFooter([barrier], cards.slice(1))).toBeUndefined();
   });
 
   it('a question is answered by the reply; only the other waits are offered for cancel', () => {

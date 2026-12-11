@@ -9,7 +9,7 @@ import { TaskSessionClient as DelegationService } from '../server/task-session-c
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { eventCheckpoint, manager, restart, root, semaphore, store, until, waitOf, work } from './worker-wait-claude.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
-import { eventsOf, closedAs, noHumanCard, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, closedAs, noHumanCard, askedPair, answered, questionCardOf, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -53,12 +53,15 @@ it("waits for capacity before a parent's answer resumes the worker", async () =>
         // The send queued an admission pump. Observe that pump's completion with the slot held.
         await semaphore.release();
         await Promise.all([...work.pending].filter(([, label]) => label === 'pump').map(([task]) => task));
-        expect(store.getRun(f.w.id)?.agentInputs?.filter(input => !input.deliveredAt)).toEqual(
-          expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining('Use the parser') })]));
-        expect(answered(f.w.id)).toEqual([]);
+        // hearsay-tools/squawk#5226: the answer submitted the question card at once; its outcome is
+        // the barrier's wake, which waits for the slot like any wake.
+        // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+        expect(questionCardOf(f.w.id, f.askSeq)).toMatchObject({ phase: 'submitted', resolvedBy: 'parent' });
+        expect(answered(f.w.id)).toHaveLength(1);
+        expect(said(f.w.id, 'Use the parser')).toBe(false);
         // Freeing the slot admits the worker, and the held answer goes in.
         manager.cancel(blocker.id);
-        await until(() => answered(f.w.id).length === 1);
+        await until(() => said(f.w.id, 'Use the parser'));
       } finally { clearInterval(sample); }
       expect(peak).toBeLessThanOrEqual(1);
     } finally { f.close(); }

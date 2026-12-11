@@ -25,6 +25,7 @@ import type {
   RequestOutcome,
 } from '@open-mercato/cezar-contract';
 import type { Wait, BuiltInSquawkWaitRequest as SquawkWaitRequest } from '@open-mercato/cezar-contract';
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation';
 import type { FiredBy } from '../run-states.ts';
 import type { RegistrationIdentity } from './wait-registration.ts';
@@ -140,7 +141,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   };
   human: {
     aliasEntry: typeof humanAliasEntry;
-    recoveredEntry: typeof recoveredAskEntry;
+    recoveredEntry: typeof recoveredGateEntry;
     aliasSource: (via: WaitVia) => 'agent' | 'cezar';
   };
   timer: {
@@ -284,7 +285,7 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     inputId: waitInputId,
     entry: askWaitEntry,
     aliasEntry: humanAliasEntry,
-    recoveredEntry: recoveredAskEntry,
+    recoveredEntry: recoveredGateEntry,
     aliasSource: via => via === 'budget' || via === 'no-wait' || via === 'completion' ? 'cezar' : 'agent',
     duplicate: () => false,
     canonicalize: () => {},
@@ -474,8 +475,10 @@ function humanAliasEntry(source: 'agent' | 'cezar', via: WaitVia, turnId: string
   return wait;
 }
 
-function recoveredAskEntry(askSeq: number, card: Pick<HumanWaitEntry, 'questions' | 'context'> | undefined): HumanWaitEntry {
-  return { id: randomUUID(), kind: 'human', source: 'agent', via: 'ask-line', registeredAt: new Date().toISOString(), phase: 'open', turnId: 'recovered', ...card, askSeq };
+/** The cardless wait recovery opens for a prose human gate the transcript shows (an ask converts
+ *  into a question card instead, hearsay-tools/squawk#5226). */
+function recoveredGateEntry(askSeq: number): HumanWaitEntry {
+  return { id: randomUUID(), kind: 'human', source: 'agent', via: 'ask-line', registeredAt: new Date().toISOString(), phase: 'open', turnId: 'recovered', askSeq };
 }
 
 function subagentWaitEntry(turnId: string, deadline: string, children: SubagentChild[]): SubagentWaitEntry {
@@ -567,9 +570,11 @@ export function describeWait(wait: Wait): string {
 
 /** The footer a delivered turn ends with: every wait still open, or undefined when none is. The
  *  user's reply settles a question and a question the user saw cannot be cancelled, so cancel is
- *  offered only for CI, worker, request, peer, process and subagent waits and timers (hearsay-tools/cezarion#1234). */
-export function openWaitsFooter(waits: readonly Wait[]): string | undefined {
-  const open = waits.filter((wait) => wait.phase === 'open' && !isSquawkHumanWait(wait));
+ *  offered only for CI, worker, request, peer, process and subagent waits and timers (hearsay-tools/cezarion#1234).
+ *  With the run's `cards`, a card barrier names only its cards still `open`: a card whose answer
+ *  is being delivered (`submitting`) is not, and a barrier with none is left out. */
+export function openWaitsFooter(waits: readonly Wait[], cards?: readonly Pick<SupervisorCard, 'id' | 'phase'>[]): string | undefined {
+  const open = waits.filter((wait) => wait.phase === 'open' && !isSquawkHumanWait(wait)).flatMap((wait) => awaitedPart(wait, cards));
   if (!open.length) return undefined;
   const items = open.map(describeWait);
   const asked = open.some((wait) => waitPolicyForWait(wait).userAnswers);
@@ -583,6 +588,21 @@ export function openWaitsFooter(waits: readonly Wait[]): string | undefined {
     : cancellable ? `Use squawk_action clear for any blocking card you no longer need; call squawk_cancel_wait for any ${kindList} you no longer need.`
     : 'Use squawk_action clear for any blocking card you no longer need.';
   return `Still open: ${items.join('; ')}. ${close}`;
+}
+
+/** `openWaitsFooter` of a run: its open waits that `keep` accepts, with its cards. */
+export function runOpenWaitsFooter(
+  run: { waits?: readonly Wait[] | undefined; cards?: readonly Pick<SupervisorCard, 'id' | 'phase'>[] | undefined } | undefined,
+  keep: (wait: Wait) => boolean = () => true,
+): string | undefined {
+  return openWaitsFooter((run?.waits ?? []).filter(keep), run?.cards ?? []);
+}
+
+/** `wait` as the footer names it: a card barrier holds only its cards still `open`, if any. */
+function awaitedPart(wait: Wait, cards: readonly Pick<SupervisorCard, 'id' | 'phase'>[] | undefined): Wait[] {
+  if (wait.kind !== 'card' || !cards) return [wait];
+  const cardIds = wait.cardIds.filter((id) => cards.some((card) => card.id === id && card.phase === 'open'));
+  return cardIds.length ? [{ ...wait, cardIds }] : [];
 }
 
 /** The first budgeted wait label, with monitoring timers ahead of ordinary timers, processes and peers. */

@@ -4,7 +4,7 @@ import type { Home } from '../../home/home.ts';
 import { randomUUID } from 'node:crypto';
 import type { ApiRun, RunStatus, WebhookTrigger } from '@open-mercato/cezar-contract';
 import { DEFAULT_WEBHOOK_TRIGGERS } from '@open-mercato/cezar-contract/attention';
-import { pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
+import { openQuestionCardAsk, pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
 import { asksQuestion } from '@open-mercato/cezar-contract/waiting-on';
 import { projectStatus } from '../../task-cli/projections.ts';
 import { registryEntry } from '../../workspace/registry-entry.ts';
@@ -218,6 +218,12 @@ export class TaskWebhook {
       this.enqueue({ event, run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
       if (state === 'needs-you') return;
     }
+    // A question that opens while the run is already under Needs you (an open card, or the card
+    // barrier `squawk_ask` commits before its card) is its own `task.question`.
+    if (state === 'needs-you' && previous.webhookState === 'needs-you' && !previous.asksQuestion && current.asksQuestion) {
+      this.enqueue({ event: 'task.question', run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
+      return;
+    }
     // Unarchived root opening its first non-blocking card fires `needs-you` once when not already in `needs-you`.
     if (
       !run.archived &&
@@ -279,7 +285,7 @@ export class TaskWebhook {
     const seq = (this.seqs.get(seqKey) ?? 0) + 1;
     this.seqs.set(seqKey, seq);
     const url = threadUrl(this.options.origin(), projectId, run.id);
-    const question = asksQuestion(run) ? await pendingQuestion(this.store.claims.sourceDataDir(run.id), run.id) : undefined;
+    const question = openQuestionCardAsk(run) ?? (asksQuestion(run) ? await pendingQuestion(this.store.claims.sourceDataDir(run.id), run.id) : undefined);
     return {
       event: pending.event,
       deliveryId: randomUUID(),

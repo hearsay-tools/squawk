@@ -24,7 +24,7 @@ export type SquawkTool = {
  * they cut from a rejected card as sent. Both hints say where that context belongs: `context`.
  */
 export function askAnswerHint(answer: SquawkAskAnswer): string {
-  if (answer.ok) return `Asked. Squawk shows the context and question card to the user. End your turn; the user's answer wakes you.`;
+  if (answer.ok) return `Asked. Squawk shows the context and question card to the user. End your turn; you wake once every open question is answered or cleared.`;
   if (answer.code === 'invalid_request') return 'Not asked. The user never sees a rejected call. Fix the call from the message: put the detail in context and keep each question short.';
   return 'Not asked. Fix the call from the message, or continue without asking.';
 }

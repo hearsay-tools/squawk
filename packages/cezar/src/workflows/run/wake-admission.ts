@@ -84,6 +84,17 @@ export class WakeAdmission {
     }
   }
 
+  /** A human answer to a question card restarts the automatic-wake budget and clears the failed
+   *  delivery count, as a human message does (unified waits). */
+  resetBudgetForHumanAnswer(runId: string): void {
+    const run = this.context.store.getRun(runId);
+    if (!run?.automaticWakes && run?.waitDeliveryFailures === undefined) return;
+    this.context.store.commitOutcome(runId, [
+      ...(run.automaticWakes ? [{ kind: 'charged' as const, automaticWakes: 0 }] : []),
+      { kind: 'counted', waitDeliveryFailures: undefined },
+    ], {}, { bestEffort: true });
+  }
+
   /** A parked run whose last wait was cancelled at the budget without a wake waits on the user: a
    *  `budget` human wait opens and is shown (hearsay-tools/cezarion#1234), and the run leaves the
    *  monitoring pool and its slot, as `parkForUser` does. A turn in progress is left to its own

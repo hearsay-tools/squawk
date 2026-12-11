@@ -1,8 +1,7 @@
-import type { AskQuestion, AskRequest } from '@open-mercato/cezar-contract/ask-schema';
+import type { AskRequest } from '@open-mercato/cezar-contract/ask-schema';
 import {
   CARD_OPEN_LIMIT,
   CARD_OUTCOME_SUMMARY_MAX,
-  CARD_TITLE_MAX,
   isOpenCardPhase,
   openCardCountOf,
   pruneClosedCards,
@@ -12,7 +11,6 @@ import {
 } from '@open-mercato/cezar-contract/cards';
 import { cardKindsSealed, hasCardKind, type CardExecutionResult } from '../../core/card-kind-registry.ts';
 import {
-  isAskLinkedQuestionCard,
   questionCardAskSeq,
   questionCardInputSchema,
   questionCardSubmitSchema,
@@ -33,11 +31,10 @@ import {
 } from './card-barrier.ts';
 import {
   CardActionError,
-  hasNonAskBlockingOpenCard,
   noSessionContinueRefusal,
   stripSubmitScratch,
 } from './card-helpers.ts';
-export { hasNonAskBlockingOpenCard, isAskLinkedQuestionCard, questionCardAskSeq };
+import { buildQuestionCard, isNativeQuestionCard } from './question-cards.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import { isQuestionPending } from './human-waits.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
@@ -53,9 +50,9 @@ import { transitionTurnBoundary } from './turn-boundary.ts';
 import type { WaitEngine } from './wait-engine.ts';
 
 /**
- * Bridge converging `squawk_ask` / native structured questions onto the shared Supervisor Cards
- * controller and `kind: 'card'` blocking barrier without breaking legacy `ask.requested`,
- * `HumanWaitEntry`, `task_send (askSeq)`, or `hsq worker answer` flows (Slice 4).
+ * The card of a runner-native ask (`payload.native`), which keeps its `HumanWaitEntry`,
+ * `ask.requested` fold and live tool call until hearsay-tools/squawk#5233 makes native asks
+ * ordinary `question` cards. `squawk_ask` questions are cards from the start (`question-cards.ts`).
  */
 
 export function questionCardKeyForAsk(askSeq: number): string {
@@ -66,19 +63,16 @@ export function questionCardIdForAsk(runId: string, askSeq: number): string {
   return uuidFrom(`question-card:${runId}:${askSeq}`);
 }
 
-export function questionCardTitle(questions: readonly AskQuestion[]): string {
-  if (questions.length === 1) return questions[0]!.header.slice(0, CARD_TITLE_MAX);
-  return questions.map((question) => question.header).join(' · ').slice(0, CARD_TITLE_MAX);
-}
-
-function supersedeOlderAskCards(
+/** A newer native ask replaces the run's one native slot: only native cards are superseded, never
+ *  a `squawk_ask` question. */
+function supersedeOlderNativeCards(
   cards: readonly SupervisorCard[] | undefined,
   askSeq: number,
   now: string,
 ): { cards: SupervisorCard[]; supersededIds: string[] } {
   const supersededIds: string[] = [];
   const next = (cards ?? []).map((entry): SupervisorCard => {
-    if (!isOpenCardPhase(entry.phase) || !isAskLinkedQuestionCard(entry) || questionCardAskSeq(entry) === askSeq) {
+    if (!isOpenCardPhase(entry.phase) || !isNativeQuestionCard(entry) || questionCardAskSeq(entry) === askSeq) {
       return entry;
     }
     supersededIds.push(entry.id);
@@ -93,9 +87,9 @@ function supersedeOlderAskCards(
   return { cards: next, supersededIds };
 }
 
-/** Create and track a `question` card for a newly surfaced structured ask, joining any open
+/** Create and track the `question` card of a newly surfaced native ask, joining any open
  *  `kind: 'card'` barrier wait automatically when another blocking card already exists. */
-export function syncQuestionCardForAsk(
+export function syncNativeQuestionCard(
   store: RunStore,
   waitEngine: WaitEngine,
   runId: string,
@@ -117,24 +111,8 @@ export function syncQuestionCardForAsk(
 
   const now = new Date().toISOString();
   const id = questionCardIdForAsk(runId, askSeq);
-  let card: SupervisorCard = supervisorCardSchema.parse({
-    id,
-    key,
-    kind: 'question',
-    authority: 'supervisor',
-    blocking: true,
-    notify: 'while-open',
-    phase: 'open',
-    title: questionCardTitle(ask.questions),
-    ...(ask.context !== undefined ? { context: ask.context } : {}),
-    payload: {
-      questions: ask.questions,
-      askSeq,
-      ...(askRequestId ? { askRequestId } : {}),
-    },
-    createdAt: now,
-    updatedAt: now,
-    createdByRunId: runId,
+  let card: SupervisorCard = buildQuestionCard({
+    id, key, runId, questions: ask.questions, context: ask.context, askSeq, askRequestId, native: true, now,
   });
 
   // Join the shared `kind: 'card'` barrier if another blocking card is already open.
@@ -147,7 +125,7 @@ export function syncQuestionCardForAsk(
   }
 
   const latest = store.getRun(runId) ?? run;
-  const { cards: baseCards, supersededIds } = supersedeOlderAskCards(latest.cards, askSeq, now);
+  const { cards: baseCards, supersededIds } = supersedeOlderNativeCards(latest.cards, askSeq, now);
   const nextCards = pruneClosedCards([...baseCards, card], barrierReferencedCardIds(latest));
   try {
     store.updateRun(runId, { cards: nextCards });
@@ -480,6 +458,7 @@ export function settleLinkedAskForBarrier(
       type: 'user-message',
       ...(stepId ? { stepId } : {}),
       text: answerText,
+      askSeq,
       imageCount: 0,
       images: [],
     });

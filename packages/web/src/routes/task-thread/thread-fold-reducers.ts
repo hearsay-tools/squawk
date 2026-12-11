@@ -5,7 +5,7 @@ import {
   conversationMessageEventSchema,
   requestOutcomeEventSchema,
 } from '@open-mercato/cezar-api-client/contract/events'
-import { askCardOf, askOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
+import { askCardIdOf, askCardOf, askOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { previewServerSchema, previewServerStateSchema } from '@open-mercato/cezar-api-client/contract/preview'
 
 import {
@@ -162,15 +162,10 @@ function reduceAgentInput(fold: FoldState, event: RunEvent): void {
 
 function reduceUserMessage(fold: FoldState, event: RunEvent): void {
   const text = str(event.text) ?? ''
-  const answeredAsk = fold.pendingAsk
-  // Client-side resolution of the pending AskUser card (#473): the reply
-  // that follows an ask closes it and records the answer.
-  if (fold.pendingAsk && !fold.pendingAsk.resolved) {
-    fold.pendingAsk.resolved = true
-    fold.pendingAsk.answeredBy = 'human'
-    if (text !== '') fold.pendingAsk.answer = text
-    fold.pendingAsk = undefined
-  }
+  // Client-side resolution of the pending AskUser card (#473): the reply that follows an ask
+  // closes it and records the answer. An answer that names its ask (`askSeq`) closes that one.
+  const answeredAsk = typeof event.askSeq === 'number' ? openAskFor(fold, event) : fold.pendingAsk
+  if (answeredAsk && !answeredAsk.resolved) answerAsk(fold, answeredAsk, 'human', text)
   const turn = newTurn(fold, event.seq)
   const ts = stamp(event.ts)
   turn.userMessage = {
@@ -542,13 +537,27 @@ function reduceAskRequested(fold: FoldState, event: RunEvent): void {
   const ts = stamp(event.ts)
   const entry: ThreadAsk = { kind: 'ask', ...card, questions: card.questions as UiAskQuestion[], resolved: false, ...(ts === undefined ? {} : { ts }) }
   pushMeta(fold, entry)
-  fold.pendingAsk = entry
+  if (entry.askSeq !== undefined) fold.openAsks.set(entry.askSeq, entry)
+  if (askCardIdOf(event) === undefined) fold.pendingAsk = entry
+  else if (entry.askSeq !== undefined) fold.cardAskSeqs.add(entry.askSeq)
 }
 
-/** The pending ask the event names by `askSeq`, while it is still open. */
+/** The ask the event names by `askSeq`, while it is still open. */
 function openAskFor(fold: FoldState, event: RunEvent): ThreadAsk | undefined {
-  const ask = fold.pendingAsk
-  return ask && !ask.resolved && ask.askSeq === event.askSeq ? ask : undefined
+  const ask = typeof event.askSeq === 'number' ? fold.openAsks.get(event.askSeq) : undefined
+  return ask && !ask.resolved ? ask : undefined
+}
+
+function settleAsk(fold: FoldState, ask: ThreadAsk): void {
+  ask.resolved = true
+  if (ask.askSeq !== undefined) fold.openAsks.delete(ask.askSeq)
+  if (fold.pendingAsk === ask) fold.pendingAsk = undefined
+}
+
+function answerAsk(fold: FoldState, ask: ThreadAsk, by: 'human' | 'parent', answer: string | undefined): void {
+  settleAsk(fold, ask)
+  ask.answeredBy = by
+  if (answer !== undefined && answer !== '') ask.answer = answer
 }
 
 // A supervised task's question notifies its supervisor while staying answerable by the operator
@@ -584,26 +593,33 @@ const ASK_CLOSED_REASONS: ReadonlySet<unknown> = new Set<AskClosedReason>(['fini
 
 function reduceHumanAskClosed(fold: FoldState, event: RunEvent): void {
   const ask = openAskFor(fold, event)
-  if (ask && ASK_CLOSED_REASONS.has(event.reason)) closeAsk(fold, ask, event.reason as AskClosedReason)
+  if (!ask) return
+  if (event.reason === 'converted') holdAskOnCard(fold, ask)
+  else if (ASK_CLOSED_REASONS.has(event.reason)) closeAsk(fold, ask, event.reason as AskClosedReason)
+}
+
+/** Recovery converted a saved ask into a question card (`reason: 'converted'`): the ask stays
+ *  open, and from here on only an event that names it settles it, as for any card's ask. */
+function holdAskOnCard(fold: FoldState, ask: ThreadAsk): void {
+  if (ask.askSeq === undefined) return
+  fold.cardAskSeqs.add(ask.askSeq)
+  if (fold.pendingAsk === ask) fold.pendingAsk = undefined
 }
 
 function closeAsk(fold: FoldState, ask: ThreadAsk, reason: AskClosedReason): void {
-  ask.resolved = true
+  settleAsk(fold, ask)
   ask.closed = reason
-  fold.pendingAsk = undefined
 }
 
 function reduceHumanInputDelivered(fold: FoldState, event: RunEvent): void {
-  // A human answer resolves on its `user-message`; only the parent's and Squawk's answers have none.
+  // A human answer resolves on its `user-message`; only the parent's and Squawk's answers have
+  // none. A question card's answer delivered as the person's own message (images, a Continue
+  // pick) records a `user-message` that names no ask: its delivery resolves the card's ask.
   const ask = openAskFor(fold, event)
   if (!ask) return
   if (event.source === 'cezar') { closeAsk(fold, ask, 'undeliverable'); return }
-  if (event.source !== 'parent') return
-  ask.resolved = true
-  ask.answeredBy = 'parent'
-  const answer = str(event.answer)
-  if (answer !== undefined && answer !== '') ask.answer = answer
-  fold.pendingAsk = undefined
+  if (event.source === 'parent') answerAsk(fold, ask, 'parent', str(event.answer))
+  else if (ask.askSeq !== undefined && fold.cardAskSeqs.has(ask.askSeq)) answerAsk(fold, ask, 'human', str(event.answer))
 }
 
 const ignore: EventReducer = () => {}

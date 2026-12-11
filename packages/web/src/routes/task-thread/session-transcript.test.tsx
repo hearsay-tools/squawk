@@ -12,6 +12,8 @@ import claudeSubagent from '../../../../cezar/src/runners/claude/__fixtures__/su
 import ompSkillTrigger from '../../../../cezar/src/runners/omp/__fixtures__/skill-trigger.expected.json'
 import codexReview from '../../../../cezar/src/runners/codex/__fixtures__/review-mode.expected.json'
 import opencodeSubtask from '../../../../cezar/src/runners/opencode/__fixtures__/subtask-nested.expected.json'
+import { createContextTrackers } from '../../../../cezar/src/runs/event-history-context.ts'
+import type { RunHistoryEvent } from '@open-mercato/cezar-api-client/contract/events'
 
 import {
   PENDING_ASK_SECTION_ID,
@@ -20,9 +22,13 @@ import {
   askRow,
   buildTranscriptRows,
   mainTranscriptSections,
+  pinnedThreadAsk,
   type TranscriptSection,
 } from './session-transcript'
 import { createQueryClient } from '@/api/query-client'
+import { orderedUnique, type RunHistoryState } from '@/api/run-history'
+import { openQuestionCardAskSeqs } from '@open-mercato/cezar-api-client/contract/pending-ask'
+import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
 import { clearThreadScrollCaches } from './thread-scroll'
 import { clearOpenCardCache } from './thread-open-cards'
@@ -293,6 +299,47 @@ describe('pending ask placement (#1495)', () => {
     const thread = visible(ask('q1', { resolved: true }))
     const sections = mainTranscriptSections(run({ task: '' }), thread, thread, 'q1')
     expect(sections.map(section => section.id)).toEqual(['t1'])
+  })
+})
+
+// Recovery converts a saved ask into a question card. With another blocking card open, a plain
+// message answers no question, so the converted question stays pinned until an answer names it.
+describe('a converted saved ask with another blocking card open', () => {
+  const questions = [{ header: 'Library', question: 'Which?', options: [{ label: 'date-fns' }, { label: 'Luxon' }] }]
+  const phase = cardPhaseSchema.enum.open
+  const cards = [
+    { id: 'c-question', kind: 'question', blocking: true, phase, payload: { askSeq: 1, askRequestId: 'ask_1', questions } },
+    { id: 'c-other', kind: 'approval', blocking: true, phase, payload: {} },
+  ] as unknown as ApiRun['cards']
+  const converted = [
+    { type: 'ask.requested', requestId: 'ask_1', questions },
+    { type: 'human-ask-closed', askSeq: 1, reason: 'converted' },
+    { type: 'user-message', text: 'Status?' },
+  ]
+  const pinnedOver = (currentEvents: RunEvent[]) => {
+    const history = { currentEvents, isPending: false, contextPending: false } as RunHistoryState
+    return pinnedThreadAsk(history, reduceThread(currentEvents), run({ cards }))
+  }
+  const pinned = (events: object[]) => pinnedOver(asRunEvents(events))
+
+  it('keeps the question pinned after a plain message', () => {
+    expect(pinned(converted)).toMatchObject({ id: 'ask_1', askSeq: 1, resolved: false })
+  })
+
+  it('unpins it once an answer names its ask', () => {
+    expect(pinned([...converted, { type: 'user-message', text: 'Library: Luxon', askSeq: 1 }])).toBeUndefined()
+  })
+
+  // A loaded page folds the server's compact context, then the events after its `asOfSeq`, as
+  // `useRunHistory` does: the context must carry the converted close with the ask it keeps.
+  it('keeps the question pinned on a loaded page whose context holds the converted ask', () => {
+    const notes = Array.from({ length: 200 }, (_, index) => ({ type: 'note', message: `n${index}` }))
+    const transcript = asRunEvents([...converted.slice(0, 2), ...notes, converted[2]!])
+    const asOfSeq = transcript.length - 1
+    const context = createContextTrackers(openQuestionCardAskSeqs(run({ cards })))
+    for (const event of transcript.filter(({ seq }) => seq <= asOfSeq)) context.observe(event as RunHistoryEvent)
+    const currentEvents = orderedUnique([...context.events()] as RunEvent[], transcript.filter(({ seq }) => seq > asOfSeq))
+    expect(pinnedOver(currentEvents)).toMatchObject({ id: 'ask_1', askSeq: 1, resolved: false })
   })
 })
 

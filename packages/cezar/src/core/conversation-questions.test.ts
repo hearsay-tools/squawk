@@ -1,13 +1,15 @@
 import '../features/conversations/boot.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import { expect, it } from 'vitest';
+import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { questionAnswerInputId, questionNoticeId } from '../workflows/run/worker-questions.ts';
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
 
 // E5 S5 on every real runner wire: the supervised task's ask (native or squawk_ask) sends a
 // `source: 'lifecycle'` inbox notice to its supervisor with no conversation ledger write,
-// and the supervisor's answer through `answerPendingQuestion` answers it through the answer seam.
+// and the supervisor's answer through `answerPendingQuestion` answers it: a native ask through the
+// answer seam, a squawk_ask by submitting its question card.
 for (const backend of BUILT_IN_RUNNER_IDS) {
   it(`${backend} worker question notifies the supervisor and answerPendingQuestion answers it`, async () => {
     await withOwnedInputRun(backend, 'ask', async ({ runId, parentRunId, store, manager }) => {
@@ -29,7 +31,14 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
 
       await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'human-input-delivered'));
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq: ask.seq, source: 'parent' })]);
-      await waitFor(() => !!store.getRun(runId)?.agentInputs?.find(entry => entry.id === answerId)?.deliveredAt);
+      // A squawk_ask question is a card (hearsay-tools/squawk#5226): the answer submits it and its
+      // barrier wakes the worker. A native ask keeps its queued answer input.
+      if (typeof ask.cardId === 'string') {
+        expect(store.getRun(runId)?.cards?.find(card => card.id === ask.cardId)).toMatchObject({ resolvedBy: 'parent', outcomeSummary: 'Vitest' });
+        await waitFor(() => !!store.getRun(runId)?.lastWaits?.some(wait => wait.kind === WAIT_KIND.card && wait.phase === WAIT_PHASE.delivered));
+      } else {
+        await waitFor(() => !!store.getRun(runId)?.agentInputs?.find(entry => entry.id === answerId)?.deliveredAt);
+      }
       // The supervisor's answer is never recorded as a human message.
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'user-message')).toEqual([]);
       // Unread supervisor notice was retired on answer.

@@ -7,6 +7,7 @@ import { boundaryOrderFixture } from './boundary-order.testkit.ts';
 import { WaitEngine } from './wait-engine.ts';
 import { WaitRegistry } from './wait-registry.ts';
 import { isQuestionPending, pendingQuestion } from './human-waits.ts';
+import { QuestionCards, type QuestionCardsHost } from './question-card-actions.ts';
 
 // hearsay-tools/squawk#1293: whether a question is pending is read from the open human wait rows.
 describe('isQuestionPending', () => {
@@ -97,19 +98,24 @@ describe('the answered question\'s wait yields its slot at the wait limit', () =
     expect(humanOpen()).toMatchObject([{ id: wait!.id, askSeq: nativeSeq }]);
   });
 
-  it('a squawk_ask registers its own wait in place of the answered one', async () => {
-    const { f, settled, humanOpen } = answeringAtLimit();
+  // hearsay-tools/squawk#5226: a squawk_ask opens a question card on the card barrier, not a human
+  // wait, so it takes no answered wait's slot: at the wait limit it refuses `capacity`.
+  it('a squawk_ask at the wait limit refuses capacity and leaves the answered wait to its turn', async () => {
+    const { f, settled, humanOpen, answered } = answeringAtLimit();
     f.state.liveSession.beginCiGeneration('generation');
-    // A mid-turn registration parks nothing: the turn has not reached its boundary.
     const waitEngine = new WaitEngine(f.context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', {
       withdrawSquawkHumanWaits: id => f.humanWaits.withdrawSquawkHumanWaits(id), isParked: () => false,
     }), 40);
+    const cards = new QuestionCards(f.context, unused<QuestionCardsHost>('cards', { waitEngine }));
     const registry = new WaitRegistry(f.context, unused<ConstructorParameters<typeof WaitRegistry>[1]>('registry', {
       waitEngine, active: id => f.active.get(id), workerExecutionStopped: () => false,
       executionBlockedByRootFinish: () => false, countAutomaticWakes: () => 0,
+      openAskCard: (id, ask, state) => cards.openAskCard(id, ask, state),
     }), 40);
-    const wait = await registry.registerAsk(f.run.id, { context: 'A choice.', questions: card('Portable question?') }, 'generation');
-    expect(settled()).toMatchObject({ phase: WAIT_PHASE.delivered });
-    expect(humanOpen()).toMatchObject([{ id: wait.id, source: WAIT_SOURCE.agent }]);
+    await expect(registry.registerAsk(f.run.id, { context: 'A choice.', questions: card('Portable question?') }, 'generation'))
+      .rejects.toMatchObject({ code: 'capacity' });
+    expect(settled()).toBeUndefined();
+    expect(humanOpen()).toMatchObject([{ id: answered.id, phase: WAIT_PHASE.open }]);
+    expect(f.store.getRun(f.run.id)?.cards ?? []).toEqual([]);
   });
 });

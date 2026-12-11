@@ -8,15 +8,16 @@ import { syncBuiltinESMExports } from 'node:module';
 import { afterEach, expect, vi } from 'vitest';
 import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import { TaskSessionClient } from '../server/task-session-client.testkit.ts';
-import { bookkeeping, delegatingParent, eventCheckpoint, fixtureUpdateRun, manager, parent, restart, root, store, until, useWorkerWaitFixture, worker } from './worker-wait-claude.testkit.ts';
+import { bookkeeping, delegatingParent, eventCheckpoint, fixtureUpdateRun, manager, parent, restart, root, store, toolGenerationOf, until, useWorkerWaitFixture, worker } from './worker-wait-claude.testkit.ts';
 import { setRunStatus, hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { uuidFrom } from '../core/uuid-from.ts';
-import { questionAnswerInputId, questionNoticeProjectionId } from './run/worker-questions.ts';
+import { questionAnswerInputId, questionNoticeProjectionId, WorkerQuestions } from './run/worker-questions.ts';
 import { recordQuestionAnswerBinding } from './run/pending-question-answer.ts';
+import { questionCardOfAsk } from './run/question-cards.ts';
 
 export const conversationOf = (rootId: string) => { const d = store.getRun(rootId)?.delegation; return d?.role === 'root' ? d.conversation : undefined; };
 
@@ -101,6 +102,68 @@ export async function askedPair(parentTask = 'mock:hold'): Promise<{
     const reply = (text: string, id?: string) => service.answer(parentCaller!, { workerId: w.id }, { askSeq, text, ...(id ? { id } : {}) });
     return { p, w, askSeq, questionId, answerInputId, service, parentCaller: parentCaller!, workerCaller: workerCaller!, reply, close };
   }
+
+/** A transcript-fold ask on `taskId`: an `ask.requested` without `cardId`, the shape a runner-native
+ *  ask or a saved pre-E5 ask leaves. A `squawk_ask` question is a card (hearsay-tools/squawk#5226);
+ *  only a fold ask still takes queued answers. With `routedTo`, it is a pre-E5 routed ask
+ *  (`worker-question-routed`), which recovery keeps on its legacy path. Returns its `askSeq`. */
+export function seedFoldAsk(taskId: string, routedTo?: string): number {
+  const askSeq = store.eventLog.appendEvent(taskId, { type: 'ask.requested', requestId: randomUUID(), questions: [{ header: 'Choice', question: 'Which parser?' }] }).seq;
+  if (routedTo !== undefined) {
+    store.eventLog.appendEvent(taskId, { type: 'worker-question-routed', askSeq, messageId: uuidFrom(`worker-question:${taskId}:${askSeq}`), parentRunId: routedTo });
+  }
+  return askSeq;
+}
+
+/** `askedPair` on a pre-E5 routed fold ask: the state an upgrade keeps from a pre-E5 `squawk_ask`,
+ *  its routed `ask.requested` (`seedFoldAsk`) and the agent's `human` wait for it. The ask lands
+ *  inside the worker's first turn, as the pre-E5 tool call did, at its `squawk_wait` registration
+ *  (`mock:cezar-wait`): the turn end parks the worker for the question and frees its slot, so
+ *  answers to the ask queue as agent inputs. The timer is then withdrawn. */
+export async function routedAskPair(parentTask = 'mock:hold'): Promise<Awaited<ReturnType<typeof askedPair>>> {
+    const { p, service, callerFor, close } = await delegatingParent({ task: parentTask, permissions: ['spawn', 'wait', 'steer'] });
+    await until(() => store.getRun(p.id)?.status === 'waiting');
+    const w = await worker(p.id, 'mock:cezar-wait');
+    let seeded: number | undefined;
+    let seeding = false;
+    const commitWait = store.commitWait.bind(store);
+    const seed = vi.spyOn(store, 'commitWait').mockImplementation((...args: Parameters<typeof store.commitWait>) => {
+      const result = commitWait(...args);
+      if (args[0] === w.id && !seeding && seeded === undefined) {
+        seeding = true;
+        const askSeq = seedFoldAsk(w.id, p.id);
+        commitWait(w.id, { kind: WAIT_KIND.human, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: new Date().toISOString(), phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq });
+        seeded = askSeq;
+      }
+      return result;
+    });
+    manager.enqueueOwnedRun(w.id);
+    await until(() => seeded !== undefined && store.getRun(w.id)?.status === 'waiting' && eventsOf(w.id, 'turn-end').length > 0);
+    seed.mockRestore();
+    // The timer only carried the turn: without it the worker waits on the question alone, as a
+    // pre-E5 ask left it, and recovery does not reopen it to keep a timer.
+    const timer = store.getRun(w.id)?.waits?.find(wait => wait.kind === WAIT_KIND.timer && wait.phase === WAIT_PHASE.open);
+    expect(manager.cancelWait(w.id, timer!.id, toolGenerationOf(w.id))).toEqual({ cancelled: true });
+    const askSeq = seeded!;
+    const questionId = String(eventsOf(w.id, 'worker-question-routed').find(event => event.askSeq === askSeq)!.messageId);
+    const answerInputId = questionAnswerInputId(w.id, askSeq);
+    const parentCaller = callerFor(p.id), workerCaller = callerFor(w.id);
+    const reply = (text: string, id?: string) => service.answer(parentCaller!, { workerId: w.id }, { askSeq, text, ...(id ? { id } : {}) });
+    return { p, w, askSeq, questionId, answerInputId, service, parentCaller: parentCaller!, workerCaller: workerCaller!, reply, close };
+  }
+
+/** Hold every question route of `taskId` until the returned restore runs: its question cards open
+ *  without notifying the supervisor, as a crash between the card's commit and its notice leaves them. */
+export function holdQuestionRouting(taskId: string): () => void {
+  const route = WorkerQuestions.prototype.routeWorkerQuestion;
+  const spy = vi.spyOn(WorkerQuestions.prototype, 'routeWorkerQuestion').mockImplementation(function (this: WorkerQuestions, id: string) {
+    if (id !== taskId) route.call(this, id);
+  });
+  return () => spy.mockRestore();
+}
+
+/** The `question` card of the agent's ask `askSeq` on `runId`, in any phase (hearsay-tools/squawk#5226). */
+export const questionCardOf = (runId: string, askSeq: number) => questionCardOfAsk(store.getRun(runId), askSeq);
 
 /** A supervisor answer `answerPendingQuestion` accepted and has not delivered: its ask binding,
  *  then the queued input, as production writes them (hearsay-tools/squawk#4779). */

@@ -71,7 +71,9 @@ interface OpenOptions {
 type CommitFailure = 'persistence' | { log: string } | { capacity: () => Error };
 export type OpenResult<W extends Wait> = { status: 'opened'; wait: W } | { status: 'refused'; wait?: undefined };
 
-interface CancelWaitsOptions { onCommitFailure?: 'throw' | 'skip'; superseded?: true; log?: string }
+/** `successor`: an open wait committed with the cancellation, in a slot it frees, and armed as
+ *  `open` arms one. */
+interface CancelWaitsOptions { onCommitFailure?: 'throw' | 'skip'; superseded?: true; log?: string; successor?: Wait }
 
 export type WithdrawPrWatchResult =
   | { ok: true; watchId: string; clearedPendingFinish: boolean }
@@ -111,16 +113,22 @@ export class WaitEngine {
     if (options.withdraw) this.host.withdrawSquawkHumanWaits(runId);
     if (!this.commitOpened(runId, wait, options.onCommitFailure, options.receipt)) return { status: 'refused' };
     const settled = 'result' in options;
-    const hooks = waitKindForWait(wait)?.lifecycle;
-    if (!settled) this.armOpened(runId, wait, hooks);
-    if (hooks?.postOpen && this.context.store.getRun(runId)?.waits?.some(entry => entry.id === wait.id && entry.phase === 'open')) {
-      hooks.postOpen(this.watchContext(runId, wait));
-    }
+    const hooks = this.startOpened(runId, wait, !settled);
     if (options.park) this.park(runId, state, wait, hooks);
     // The answer is the wait as opened, even when the result resolves it at once.
     const opened = this.openedEntry(runId, wait);
     if (settled) this.settleWait(runId, wait.id, options.result);
     return { status: 'opened', wait: opened };
+  }
+
+  /** Arm a committed new wait (unless `arm` is false) and run its row's post-open hook. */
+  private startOpened(runId: string, wait: Wait, arm: boolean): WaitLifecycle | undefined {
+    const hooks = waitKindForWait(wait)?.lifecycle;
+    if (arm) this.armOpened(runId, wait, hooks);
+    if (hooks?.postOpen && this.context.store.getRun(runId)?.waits?.some(entry => entry.id === wait.id && entry.phase === 'open')) {
+      hooks.postOpen(this.watchContext(runId, wait));
+    }
+    return hooks;
   }
 
   /** A row's open hook replaces the arm a newly opened wait takes. */
@@ -462,13 +470,16 @@ export class WaitEngine {
   cancel(runId: string, ids: readonly string[], opts: CancelWaitsOptions = {}): Wait[] {
     let settled: Wait[];
     try {
-      ({ settled } = this.context.store.commitOutcome(runId, { kind: 'cancelled', waitIds: ids, ...(opts.superseded ? { superseded: true } : {}) }));
+      ({ settled } = this.context.store.commitOutcome(runId, {
+        kind: 'cancelled', waitIds: ids, ...(opts.superseded ? { superseded: true } : {}), ...(opts.successor ? { successor: opts.successor } : {}),
+      }));
     } catch (error) {
       if (opts.onCommitFailure !== 'skip') throw error;
       console.warn(`${opts.log ?? `[hsq] wait cancellation failed`}: ${error instanceof Error ? error.message : String(error)}`);
       return [];
     }
     for (const id of ids) this.disarmWait(id, 'cancelled');
+    if (opts.successor && settled.length) this.startOpened(runId, opts.successor, true);
     return settled;
   }
 

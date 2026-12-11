@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { convertSavedAsks } from './saved-ask-conversion.ts';
+import { restoreUnsavedAskCards } from './unsaved-ask-cards.ts';
 import { isPrWait } from '../../runs/wait-helpers.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
@@ -14,7 +16,6 @@ import type { InboxClaims } from './inbox-claims.ts';
 import type { TaskOrphans } from './task-orphans.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { retireStaleQueuedAnswers } from './pending-question-answer.ts';
-import { askCardFields } from './turn-markers.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
@@ -324,19 +325,17 @@ export class RunRecovery {
     return Boolean(parent.delegation.finishRequestedAt);
   }
 
-  /** An unanswered `ask.requested` with no open human wait (a row written before every ask opened
-   *  one) gets an open agent wait shown as that ask, with its card (hearsay-tools/squawk#4798).
-   *  Answer delivery still reads the transcript.
-   *  Squawk's own wait not shown as that ask is replaced, as the live ask does: a crash between
-   *  saving the ask and replacing it leaves that wait open (review of #1437). */
-  private adoptTranscriptAsk(runId: string): boolean {
+  /** A prose human gate the transcript shows with no wait gets its cardless wait, as the live gate
+   *  does. Runs after `convertSavedAsks`, which closes every ask it converts, so the gate left is
+   *  one without questions. Squawk's own wait not shown as that gate is replaced, as the live gate
+   *  does: a crash between saving the gate and replacing it leaves that wait open (review of #1437). */
+  private adoptTranscriptGate(runId: string): boolean {
     const askSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, runId);
     const human = WAIT_KINDS.human.select(openWaits(this.context.store.getRun(runId) ?? {}));
     if (askSeq === undefined || !this.context.store.getRun(runId) || human.some(wait => !isSquawkHumanWait(wait) || wait.askSeq === askSeq)) return false;
     this.host.humanWaits.withdrawSquawkHumanWaits(runId);
     if (WAIT_KINDS.human.select(openWaits(this.context.store.getRun(runId) ?? {})).length) return false;
-    const card = this.host.humanWaits.pendingAskCard(runId, askSeq);
-    return this.host.waitEngine.open(runId, undefined, WAIT_KINDS.human.recoveredEntry(askSeq, card && askCardFields(card)), {
+    return this.host.waitEngine.open(runId, undefined, WAIT_KINDS.human.recoveredEntry(askSeq), {
       withdraw: false, onCommitFailure: { log: `[hsq] human wait checkpoint failed` }, park: false,
     }).status === 'opened';
   }
@@ -364,9 +363,17 @@ export class RunRecovery {
     // A worker no process survived for is a closed session: Squawk's fallback question goes as at an
     // idle close, and the worker recovers as its plain park did (hearsay-tools/cezarion#1301).
     if (supervisorIdOf(run) !== undefined && run.status === 'waiting' && this.workerQuestions.supersedeWorkerFallback(run.id)) run = this.context.store.getRun(run.id)!;
-    // Phase 4b (hearsay-tools/cezarion#1236): attention reads the human wait, so an unanswered ask
-    // an older Squawk left without one gets one now, attached to that ask.
-    if (this.adoptTranscriptAsk(run.id)) run = this.context.store.getRun(run.id)!;
+    // A run saved with an open ask converts once into an open question card on the card barrier
+    // (hearsay-tools/squawk#5226, spec §7). A question card whose ask was saved and whose card
+    // write was not is restored on its barrier.
+    // Squawk's own wait not replaced by that ask is withdrawn, as a live ask withdraws it.
+    const converted = convertSavedAsks(this.context.store, this.host.waitEngine, run.id);
+    const restored = restoreUnsavedAskCards(this.context.store, run.id);
+    if (converted || restored) {
+      this.host.humanWaits.withdrawSquawkHumanWaits(run.id);
+      run = this.context.store.getRun(run.id)!;
+    }
+    if (this.adoptTranscriptGate(run.id)) run = this.context.store.getRun(run.id)!;
     // A stored pending-question flag can be stale: the answer's receipt reached the transcript and
     // the row's save did not. The wait read from it is answered (review of #1437).
     if (this.settleAnsweredLegacyAsk(run.id)) run = this.context.store.getRun(run.id)!;

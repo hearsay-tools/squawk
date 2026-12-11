@@ -1,5 +1,6 @@
 import { advancePendingHumanAsk } from '@open-mercato/cezar-contract/ask';
 import type { RunHistoryEvent } from '@open-mercato/cezar-contract/events';
+import { askPayloadOf } from '@open-mercato/cezar-contract/pending-ask';
 import { permissionRequestedSchema } from '@open-mercato/cezar-contract/permissions';
 
 import { AgentItemsContextTracker } from './event-history-agent-context.ts';
@@ -33,6 +34,32 @@ class AskContextTracker implements ContextTracker {
 
   events(): RunHistoryEvent[] {
     return this.pending ? [this.pending] : [];
+  }
+}
+
+const ASK_SETTLE_TYPES: ReadonlySet<string> = new Set(['human-ask-closed', 'human-input-delivered']);
+
+/** The `ask.requested` events of the run's open `question` cards (`squawk_ask` questions live in
+ *  their cards, hearsay-tools/squawk#5226): the cockpit pins one even far above the newest page.
+ *  Each retained ask keeps its settle events too (a recovery `converted` close moves a saved ask
+ *  onto its card), so the cockpit folds the ask as it does over the full transcript. */
+class QuestionCardAskContextTracker implements ContextTracker {
+  private readonly retained: RunHistoryEvent[] = [];
+  private readonly retainedAskSeqs = new Set<number>();
+
+  constructor(private readonly askSeqs: ReadonlySet<number>) {}
+
+  observe(event: RunHistoryEvent): void {
+    if (this.askSeqs.has(event.seq) && askPayloadOf(event)) {
+      this.retained.push(event);
+      this.retainedAskSeqs.add(event.seq);
+    } else if (ASK_SETTLE_TYPES.has(event.type) && typeof event.askSeq === 'number' && this.retainedAskSeqs.has(event.askSeq)) {
+      this.retained.push(event);
+    }
+  }
+
+  events(): RunHistoryEvent[] {
+    return this.retained;
   }
 }
 
@@ -97,17 +124,19 @@ export class BoundaryContextTracker implements ContextTracker {
   }
 }
 
-/** Preserve observation and merge order, including pruning before boundaries are collected. */
-export function createContextTrackers(): ContextTracker {
+/** Preserve observation and merge order, including pruning before boundaries are collected.
+ *  `questionAskSeqs`: the `askSeq` of each open `question` card (`openQuestionCardAskSeqs`). */
+export function createContextTrackers(questionAskSeqs: readonly number[] = []): ContextTracker {
   const ask = new AskContextTracker();
+  const questionCards = new QuestionCardAskContextTracker(new Set(questionAskSeqs));
   const permissions = new PermissionContextTracker();
   const routing = new AskRoutingContextTracker(ask);
   const browser = new SnapshotContextTracker(event => event.type === 'preview.agent-browser');
   const plan = new SnapshotContextTracker(event => event.type === 'plan.updated' || (event.type === 'tool-call' && event.tool === 'TodoWrite'));
   const boundaries = new BoundaryContextTracker();
   const agents = new AgentItemsContextTracker(boundaries);
-  const observers = [ask, permissions, routing, browser, plan, boundaries, agents];
-  const collectors = [plan, browser, ask, permissions, routing, boundaries, agents];
+  const observers = [ask, questionCards, permissions, routing, browser, plan, boundaries, agents];
+  const collectors = [plan, browser, ask, questionCards, permissions, routing, boundaries, agents];
 
   return {
     observe(event) {

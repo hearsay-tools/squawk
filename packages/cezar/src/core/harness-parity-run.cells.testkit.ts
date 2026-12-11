@@ -10,17 +10,23 @@ import { join } from 'node:path';
 import { expect, vi } from 'vitest';
 import { nativeRecording, sessionWire } from '../workflows/runner-session-wires.testkit.ts';
 import { hasPendingAsk, readPersistedRuns } from '../runs/run-store.testkit.ts';
+import { questionCardOfAsk } from '../workflows/run/question-cards.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { createFixtureManager, drainFixtureManagers } from '../workflows/fixture-manager.testkit.ts';
 import { IDLE_TIMEOUT_MS } from '../workflows/run.ts';
 import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
 import { runGroups, type ServerFatalScenario, type RunCells } from './harness-parity-run.rows.testkit.ts';
-import { driveObservedRun, openTimerWait, runRowCell, TERMINAL, timerWakeOf } from './harness-parity-run-tier.testkit.ts';
+import { answerWorkerQuestion, driveObservedRun, openTimerWait, runRowCell, TERMINAL, timerWakeOf } from './harness-parity-run-tier.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
 import { RUNNER_FACTS } from './runner-facts.ts';
 import { runnerGolden } from './runner-golden.testkit.ts';
 import { driveRun, type RunObservation } from './workflow-parity-core.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+
+// oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+const CARD_OPEN = 'open';
+// oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+const CARD_SUBMITTED = 'submitted';
 
 // #723: use the real RunManager on both event-handler construction paths.
 async function continueDiagnosticRun(backend: string, prompt: string): Promise<RunObservation> {
@@ -206,10 +212,15 @@ const RUN_CELLS: RunCells = {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   },
   R26: (backend, ask) => async () => {
-    await withOwnedInputRun(backend, ask.scenario, async ({ store, manager, runId, answer }) => {
+    await withOwnedInputRun(backend, ask.scenario, async ({ store, manager, runId }) => {
       manager.enqueueOwnedRun(runId);
       await waitFor(() => store.getRun(runId)?.status === 'waiting');
-      expect(hasPendingAsk(store, runId)).toBe(true);
+      // hearsay-tools/squawk#5226: a squawk_ask question is an open question card; a native ask is
+      // the transcript's pending ask.
+      const askSeq = store.eventLog.readEvents(runId).find(event => event.type === 'ask.requested')!.seq;
+      const card = () => questionCardOfAsk(store.getRun(runId), askSeq);
+      if (card()) expect(card()?.phase).toBe(CARD_OPEN);
+      else expect(hasPendingAsk(store, runId)).toBe(true);
       // Check the real ask card too: relabelling the question fixture as a
       // plan fixture must not silently remove create_plan coverage.
       const expectedHeader = runnerDefinition(backend).mock.askResumeCases.find(entry => entry.kind === ask.kind)?.header ?? (ask.kind === 'cursor/create_plan' ? 'Plan'
@@ -223,7 +234,7 @@ const RUN_CELLS: RunCells = {
       const stopRecordStatus = onRunWrite(store.lifecycle, recordStatus);
       try {
         // The parent answers (hearsay-tools/cezarion#2410): the parked worker takes it as a wake.
-        await answer(ask.answer);
+        await answerWorkerQuestion(store, manager, runId, ask.answer);
         await waitFor(() => store.getRun(runId)?.status !== 'waiting');
         statuses.length = 0;
         await waitFor(() => !manager.isActive(runId) || statuses.includes('waiting'));
@@ -231,6 +242,7 @@ const RUN_CELLS: RunCells = {
         expect(store.getRun(runId)?.status).toBe('done');
         expect(store.getRun(runId)?.steps[0]?.status).toBe('done');
         expect(hasPendingAsk(store, runId)).toBe(false);
+        if (card()) expect(card()?.phase).toBe(CARD_SUBMITTED);
       } finally {
         stopRecordStatus();
       }
@@ -246,22 +258,37 @@ const RUN_CELLS: RunCells = {
       fixture.manager.enqueueOwnedRun(fixture.runId);
       const asks = (store: typeof fixture.store) => store.eventLog.readEvents(fixture.runId).filter(event => event.type === 'ask.requested');
       await waitFor(() => asks(fixture.store).length === 1 && fixture.store.getRun(fixture.runId)?.status === 'waiting');
-      const { store } = await fixture.restart();
-      const first = store.getRun(fixture.runId)!.waits!.find(wait => wait.kind === WAIT_KIND.human)!;
-      expect(first).toMatchObject({ phase: WAIT_PHASE.open, askSeq: asks(store)[0]!.seq });
-      await fixture.answer(`Vitest. ${promptFor(backend, RUNNER_FACTS[backend]!.nativeAsk === 'answerable' ? 'ask' : 'cezar-ask')}`);
+      const { store, manager } = await fixture.restart();
+      // The open question and the wait that carries its answer: a question card on the card barrier
+      // for a squawk_ask question, and for a native ask saved across a restart, which converts into
+      // one (hearsay-tools/squawk#5226); a live native ask keeps its own human wait.
+      const openQuestion = (askSeq: number, questions: unknown) => {
+        const run = store.getRun(fixture.runId);
+        const card = questionCardOfAsk(run, askSeq);
+        if (card) {
+          expect(card).toMatchObject({ phase: CARD_OPEN, payload: { questions, askSeq } });
+          expect(run?.waits?.find(wait => wait.id === card.waitId)).toMatchObject({ kind: WAIT_KIND.card, phase: WAIT_PHASE.open, cardIds: expect.arrayContaining([card.id]) });
+          return card.waitId!;
+        }
+        const human = run?.waits?.find(wait => wait.kind === WAIT_KIND.human && wait.askSeq === askSeq);
+        expect(human).toMatchObject({ phase: WAIT_PHASE.open, questions });
+        return human!.id;
+      };
+      const first = asks(store)[0]!;
+      const firstWait = openQuestion(first.seq, first.questions);
+      await answerWorkerQuestion(store, manager, fixture.runId, `Vitest. ${promptFor(backend, RUNNER_FACTS[backend]!.nativeAsk === 'answerable' ? 'ask' : 'cezar-ask')}`);
       await waitFor(() => asks(store).length === 2 && store.getRun(fixture.runId)?.status === 'waiting');
+      // The answer's turn asks again: its question opens on its own, never on the answered one.
       const second = asks(store)[1]!;
-      const human = (store.getRun(fixture.runId)?.waits ?? []).filter(wait => wait.kind === WAIT_KIND.human);
-      // The open wait shows the new question, never the answered one.
-      const next = human.find(wait => wait.askSeq === second.seq);
-      expect(next).toMatchObject({ phase: WAIT_PHASE.open, questions: second.questions });
-      expect(human.filter(wait => wait.id === first.id && wait.askSeq !== first.askSeq)).toEqual([]);
+      const nextWait = openQuestion(second.seq, second.questions);
+      const firstCard = questionCardOfAsk(store.getRun(fixture.runId), first.seq);
+      if (firstCard) expect(firstCard.phase).toBe(CARD_SUBMITTED);
+      expect(store.getRun(fixture.runId)?.waits?.filter(wait => wait.id === firstWait && wait.phase === WAIT_PHASE.open)).toEqual([]);
       // Its answer settles it, and the answered question's wait with it at the latest.
-      await fixture.answer('Library: Vitest');
+      await answerWorkerQuestion(store, manager, fixture.runId, 'Library: Vitest');
       const settled = (id: string) => store.getRun(fixture.runId)?.lastWaits?.find(wait => wait.id === id);
-      await waitFor(() => !!settled(first.id) && !!settled(next!.id));
-      expect([settled(first.id)?.phase, settled(next!.id)?.phase]).toEqual([WAIT_PHASE.delivered, WAIT_PHASE.delivered]);
+      await waitFor(() => !!settled(firstWait) && !!settled(nextWait));
+      expect([settled(firstWait)?.phase, settled(nextWait)?.phase]).toEqual([WAIT_PHASE.delivered, WAIT_PHASE.delivered]);
     });
   },
   R36: backend => monitoringContractCell(backend, false),
@@ -335,7 +362,13 @@ const RUN_CELLS: RunCells = {
           try {
             await recovered.recover();
             afterRestart = rebooted.getRun(runId)?.status;
-            answered = recovered.continueRun(runId, { text: promptFor(backend, 'cezar-done') });
+            // A squawk_ask question is a question card (hearsay-tools/squawk#5226): the user answers
+            // the card, whose barrier wake carries the answer. A native ask takes a Continue.
+            const asked = rebooted.eventLog.readEvents(runId).find(event => event.type === 'ask.requested');
+            const card = asked && questionCardOfAsk(rebooted.getRun(runId), asked.seq);
+            answered = card
+              ? { ok: recovered.answerPendingQuestion(runId, { askSeq: asked.seq, text: promptFor(backend, 'cezar-done'), source: 'user' }).ok }
+              : recovered.continueRun(runId, { text: promptFor(backend, 'cezar-done') });
             if (answered.ok) await waitFor(() => TERMINAL.includes(rebooted.getRun(runId)?.status ?? '') && !recovered.isActive(runId), 30_000);
             final = structuredClone(rebooted.getRun(runId));
           } finally {

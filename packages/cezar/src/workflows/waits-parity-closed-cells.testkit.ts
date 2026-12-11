@@ -1,7 +1,7 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { runnerDefinition } from '../core/runner-registry.ts';
 import { assertPromptResponseCompletion } from '../core/owned-input-delivery.testkit.ts';
-import { waitPartDescribers, prompted, workerWaits, parkedOn, viaOf, gated, retryAtOnce, parentWithWorker, sessionOf, nudgeNotes, retryClock, silenceRefusals, noReplyNotes, humanOpen, nativeWire, asks, delivered, ASK_CONTEXT, questions, settled } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, prompted, workerWaits, parkedOn, viaOf, gated, retryAtOnce, parentWithWorker, sessionOf, nudgeNotes, retryClock, silenceRefusals, noReplyNotes, humanOpen, nativeWire, asks, delivered, ASK_CONTEXT, questions, settled, parkedOnQuestion, openQuestionCards, cardBarrier, askSeqOf, questionCards } from './waits-parity-fixture.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_SESSION_CLOSED_ERROR, WAKE_DELIVERY_CAP_NOTE, COMPLETION_NUDGE_NOTE, REFUSAL_DISCARDED_NOTE, WORKER_FALLBACK_QUESTION, NO_WAIT_NUDGE_NOTE, WORKER_FALLBACK_HEADER, WORKER_FALLBACK_REPLY_NOTE, MAX_AUTO_CONTINUES } from './run.ts';
 import { questionAnswerInputId } from './run/worker-questions.ts';
@@ -378,30 +378,36 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
 
     // hearsay-tools/cezarion#1805: the reply opens a continuation, and the opening turn's
     // acknowledgement reads the reply and answers the worker's question in one commit, so a reopened
-    // store never reads the reply consumed with the question still open.
-    it(`${runner} U24r a parent's reply to a worker question whose session closed opens a continuation that answers it in one commit`, async () => {
+    // store never reads the reply consumed with the question still open. hearsay-tools/squawk#5226:
+    // the question is a card; the parent's reply submits it, and the card barrier's wake carries it.
+    it(`${runner} U24r a parent's reply to a worker question card whose session closed opens a continuation that delivers it in one commit`, async () => {
       nativeWire(runner);
       const { p, service, callerFor } = await delegatingParent({ task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner, permissions: ['spawn', 'wait', 'steer'] });
       await until(() => store.getRun(p.id)?.status === 'waiting');
       const w = await worker(p.id, toolCall('squawk_ask', { context: ASK_CONTEXT, questions }), runner);
       manager.enqueueOwnedRun(w.id);
       const routed = () => store.eventLog.readEvents(w.id).find(event => event.type === 'supervisor-question-notified');
-      await until(() => routed() !== undefined && humanOpen(w.id)[0]?.askSeq !== undefined && store.getRun(w.id)?.status === 'waiting');
-      const [question] = humanOpen(w.id);
+      await until(() => routed() !== undefined && parkedOnQuestion(w.id));
+      const [question] = openQuestionCards(w.id);
+      const barrier = cardBarrier(w.id)!;
       const askSeq = Number(routed()!.askSeq);
+      expect(askSeqOf(question!)).toBe(askSeq);
       sessionOf(w.id).end();
       await until(() => !manager.isActive(w.id) && store.getRun(w.id)?.status === 'waiting');
-      expect(humanOpen(w.id).map(wait => wait.id)).toEqual([question!.id]);
+      expect(openQuestionCards(w.id).map(card => card.id)).toEqual([question!.id]);
+      expect(humanOpen(w.id)).toEqual([]);
       const commits = recordCommits(join(root, '.ai/cezar'));
-      const replyId = questionAnswerInputId(w.id, askSeq);
       await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq, text: 'Choice: Parser' });
-      await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'human-input-delivered' && event.source === 'parent'));
-      await until(() => !!store.getRun(w.id)?.agentInputs?.find(input => input.id === replyId)?.consumedAt && humanOpen(w.id).every(wait => wait.id !== question!.id));
-      expect(settled(w.id, question!.id)?.phase).toBe('delivered');
-      const reply = (row: RunRecord) => row.agentInputs?.find(input => input.id === replyId);
-      commits.expectEveryCommit(w.id, row => !reply(row)?.consumedAt || !row.waits?.some(wait => wait.id === question!.id), 'the read reply and its question');
-      commits.expectEveryCommit(w.id, row => !row.lastWaits?.some(wait => wait.id === question!.id && wait.phase === 'delivered') || !!reply(row)?.deliveredAt ||
-        row.continuationMessage?.agentInputId === replyId, 'the answered question and its reply');
+      await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'human-input-delivered' && event.source === 'parent' && event.askSeq === askSeq));
+      expect(questionCards(w.id).find(card => card.id === question!.id)).toMatchObject({ phase: 'submitted', resolvedBy: 'parent' });
+      // The answer closed the question when it was submitted; what the continuation owes is the
+      // barrier's wake that carries it.
+      const wake = (row: RunRecord) => row.agentInputs?.find(input => input.id === barrier.id);
+      await until(() => settled(w.id, barrier.id)?.phase === 'delivered' && prompted(runner, 'Choice: Parser').length > 0);
+      expect(prompted(runner, 'Choice: Parser')).toHaveLength(1);
+      commits.expectEveryCommit(w.id, row => !wake(row)?.consumedAt || !row.waits?.some(wait => wait.id === barrier.id), 'the read wake and its barrier');
+      commits.expectEveryCommit(w.id, row => !row.lastWaits?.some(wait => wait.id === barrier.id && wait.phase === 'delivered') || !!wake(row)?.deliveredAt ||
+        row.continuationMessage?.agentInputId === barrier.id, 'the answered question card and its wake');
     });
 
     // hearsay-tools/cezarion#1301: an automatic message to a worker supersedes Squawk's pending fallback

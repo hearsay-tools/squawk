@@ -540,7 +540,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
       unused('turnSettler'),
       unused<ConstructorParameters<typeof runFinish.RunFinish>[4]>('turnNudges', { queueCompletionRefusal }),
       unused('line'),
-      unused('finishHost'),
+      unused<ConstructorParameters<typeof runFinish.RunFinish>[6]>('finishHost', { closeCardsOnFinish: () => undefined }),
     );
 
     const makeParkedPlain = (title: string) => {

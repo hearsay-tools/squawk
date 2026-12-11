@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import type { AgentInput, ConversationMessage } from '@open-mercato/cezar-contract';
 import { projectConversationEvents } from '../features/conversations/conversations.ts';
 import { WORKER_FALLBACK_HEADER } from '../workflows/run.ts';
+import { questionCardOfAsk } from '../workflows/run/question-cards.ts';
 import { conversationHeader, inputRequestDeadline } from '../runs/conversation-ledger.ts';
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
@@ -13,10 +14,10 @@ import { withOwnedInputRun } from './worker-parity.testkit.ts';
 // R6/R7 already pin native/portable answer routing and queue recovery. This
 // integration adds the conversation-specific seam: durable structured identity
 // survives projections/restart and reaches each real wire as attributed text.
-// Beside a pending portable question the messages are delivered at once and the card stays
-// answerable; a pending native question takes nothing until its answer's turn end, and a restart
-// does not reopen it for them (hearsay-tools/cezarion#1235 phase 3a, § Messages beside a pending
-// question).
+// Beside an open question card (hearsay-tools/squawk#5226) the messages are delivered at once and
+// the card stays answerable; a pending native question takes nothing until its answer's turn end,
+// and a restart does not reopen it for them (hearsay-tools/cezarion#1235 phase 3a, § Messages beside
+// a pending question). A restart converts a saved native ask into a question card (spec §7).
 for (const backend of BUILT_IN_RUNNER_IDS) {
   it(`${backend} conversation correlation survives ask recovery without projection-driven delivery`, async () => {
     await withOwnedInputRun(backend, 'ask', async fixture => {
@@ -48,21 +49,23 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
         manager.deliverConversationInput(runId);
       };
       replay(); replay();
-      const question = () => store.getRun(runId)?.waits?.find(wait => wait.kind === 'human' && wait.phase === 'open');
-      const portable = question()?.via !== 'native-ask';
+      const question = () => questionCardOfAsk(store.getRun(runId), ask.seq);
+      // A live native ask keeps its own human wait; a squawk_ask question is a question card.
+      const nativeAsk = () => store.getRun(runId)?.waits?.some(wait => wait.kind === 'human' && wait.phase === 'open' && wait.via === 'native-ask' && wait.askSeq === ask.seq) === true;
+      const portable = !nativeAsk();
       if (portable) {
         await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
         // The beside turn ends and parks for the question again before the restart.
         await waitFor(() => inputs.every(input => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(input.text))));
         await waitFor(() => store.getRun(runId)?.status === 'waiting');
       }
-      // Delivered beside a portable question (one submission), held behind a native one.
+      // Delivered beside a question card (one submission), held behind a native ask.
       const beforeAnswer = portable ? store.getRun(runId)!.agentInputs! : inputs;
       expect(beforeAnswer.map(({ deliveredAt: _d, consumedAt: _c, ...input }) => input)).toEqual(inputs);
       if (portable) expect(new Set(beforeAnswer.map(input => input.deliveredAt)).size).toBe(1);
       expect(store.getRun(runId)?.agentInputs).toEqual(beforeAnswer);
-      // The card stays answerable either way.
-      expect(question()).toMatchObject({ askSeq: ask.seq });
+      // The question stays answerable either way.
+      expect(portable ? question()?.phase === 'open' : nativeAsk()).toBe(true);
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'human-input-delivered')).toEqual([]);
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'user-message')).toEqual([]);
 
@@ -70,12 +73,13 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       replay(); replay();
       expect(manager.continueRun(runId).ok).toBe(false);
       expect(store.getRun(runId)?.agentInputs).toEqual(beforeAnswer);
-      expect(question()).toMatchObject({ askSeq: ask.seq });
+      expect(question()?.phase).toBe('open');
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'ask.requested')).toEqual([ask]);
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'human-input-delivered')).toEqual([]);
 
       // Supervisor answers the worker's pending ask through the shared answer seam.
       await fixture.answer('Vitest');
+      expect(question()?.phase).toBe('submitted');
       await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
       await waitFor(() => store.getRun(runId)?.status === 'waiting');
       for (const input of inputs) {
@@ -84,7 +88,7 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
         expect(String(echoed[0]!.text)).toContain(conversationHeader(input, inputRequestDeadline(input, store.conversations)));
       }
       const checkpoints = store.getRun(runId)!.agentInputs;
-      // The parent's two messages go in one submission; its reply is the answer, delivered on its own.
+      // The parent's two messages go in one submission; its reply is the card's answer, not a message.
       expect(new Set(checkpoints!.filter(entry => inputs.some(input => input.id === entry.id)).map(input => input.deliveredAt)).size).toBe(1);
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'text' &&
         inputs.every(input => String(event.text).includes(input.text)))).toHaveLength(1);

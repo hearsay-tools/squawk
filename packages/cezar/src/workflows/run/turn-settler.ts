@@ -31,6 +31,7 @@ import type { RunLine } from './run-line.ts';
 import type { WaitRegistry } from './wait-registry.ts';
 import { openSubagentWaitOf, type SubagentWaits } from './subagent-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
+import { hasOpenAgentQuestion } from './question-cards.ts';
 import { findMergeInFlightStandingWatch, PENDING_FINISH_REQUIRED_TRIGGERS, prKeyOfWait, upgradedPendingFinishWakeOn } from './pr-watch-obligation.ts';
 import type { PendingFinishPark } from './wake-admission.ts';
 
@@ -124,6 +125,7 @@ export class TurnSettler {
     const read = classifyTurnEnd({
       sessionOpen, pendingHumanAsk: !!state.boundary.pendingHumanAsk,
       scheduledWake: turn.scheduleWakeup !== undefined,
+      questionCardOpen: hasOpenAgentQuestion(this.context.store.getRun(runId)),
       liveWorkers: monitorsLiveWorkers(this.context, this.host.completionGateHost, runId),
       humanWait, doneRequested: !!doneRequest,
     });

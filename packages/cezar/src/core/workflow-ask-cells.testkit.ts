@@ -12,7 +12,8 @@ import { driveRun } from './workflow-parity-core.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { workflowDefSchema } from '../workflows/types.ts';
 import { createFixtureManager, drainFixtureManagers, fixtureWork } from '../workflows/fixture-manager.testkit.ts';
-import { hasPendingAsk, readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
+import { readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
+import { openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 
 const STEP_TIMEOUT_MS = 2_000;
@@ -60,6 +61,9 @@ export const describeWorkflowAsk = workflowAsk((backend, row) => async () => {
       const events = () => store.eventLog.readEvents(runId);
       const run = () => store.getRun(runId)!;
       const checks = () => events().filter(e => e.type === 'check-output');
+      // hearsay-tools/squawk#5226: the question is an open question card; its answer submits it.
+      const askSeqs = () => openQuestionCards(run()).map(card => questionCardAskSeq(card));
+      const answer = (text: string) => manager.answerPendingQuestion(runId, { text, source: 'user', askSeq: askSeqs()[0]! });
       const complete = async () => {
         await waitFor(() => !manager.isActive(runId));
         expect(run().status).toBe('done');
@@ -96,7 +100,9 @@ export const describeWorkflowAsk = workflowAsk((backend, row) => async () => {
         expect(run().status).toBe('waiting');
         expect(run().steps.map(s => s.status)).toEqual(['waiting', 'pending']);
         expect(manager.isActive(runId)).toBe(false);
-        expect(manager.continueRun(runId, { text: 'Vitest. mock:cezar-done' }).ok).toBe(true);
+        const asked = events().find(e => e.type === 'ask.requested')!.seq;
+        expect(askSeqs()).toEqual([asked]);
+        expect(answer('Vitest. mock:cezar-done')).toMatchObject({ ok: true, askSeq: asked });
         await complete();
         return;
       }
@@ -111,24 +117,26 @@ export const describeWorkflowAsk = workflowAsk((backend, row) => async () => {
         expect(run().error).toContain('timed out');
         expect(run().steps[0]?.status).toBe('failed');
       } else {
-        // Q4: idle close, then a Continue that asks again. That Continue closes cleanly before its
-        // answer and keeps the question; the next Continue asks again, and its answer runs the tail.
+        // Q4: idle close, then a Continue that asks the same question again: the exact repeat returns
+        // the open card (spec R1), so no second ask. That Continue closes cleanly before its answer
+        // and keeps the question; the card's answer then runs the tail.
         await idleClock!.advance(IDLE_TIMEOUT_MS);
         await waitFor(() => !manager.isActive(runId));
         expect(run().status).toBe('waiting');
         expect(run().steps.map(s => s.status)).toEqual(['waiting', 'pending']);
+        const asked = events().find(e => e.type === 'ask.requested')!.seq;
+        const before = events().at(-1)!.seq;
         expect(manager.continueRun(runId, { text: promptFor(backend, 'cezar-ask') }).ok).toBe(true);
-        await waitFor(() => run().status === 'waiting');
-        expect(events().filter(e => e.type === 'ask.requested')).toHaveLength(2);
+        await waitFor(() => run().status === 'waiting' && events().some(e => e.type === 'turn-end' && e.seq > before));
+        expect(events().filter(e => e.type === 'ask.requested')).toHaveLength(1);
+        expect(askSeqs()).toEqual([asked]);
         [...fixtureWork(manager).liveSessions][0]!.end();
         await waitFor(() => !manager.isActive(runId));
         expect(run().status).toBe('waiting');
         expect(run().steps.map(s => s.status)).toEqual(['waiting', 'pending', 'waiting']);
-        expect(hasPendingAsk(store, runId)).toBe(true);
+        expect(askSeqs()).toEqual([asked]);
         expect(checks()).toEqual([]);
-        expect(manager.continueRun(runId, { text: promptFor(backend, 'cezar-ask') }).ok).toBe(true);
-        await waitFor(() => run().status === 'waiting' && events().filter(e => e.type === 'ask.requested').length === 3);
-        expect(manager.sendMessage(runId, [{ type: 'text', text: 'Vitest. mock:cezar-done' }])).toBe(true);
+        expect(answer('Vitest. mock:cezar-done')).toMatchObject({ ok: true, askSeq: asked });
         await complete();
         return;
       }

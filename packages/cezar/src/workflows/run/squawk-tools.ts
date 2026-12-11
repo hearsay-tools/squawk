@@ -8,7 +8,7 @@ import type { RunModuleContext } from './types.ts';
 import type { SquawkToolHandlers } from '../../ci-wait/controller.ts';
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
 import type { SquawkActionAnswer, SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
-import { askErrorCodeSchema, type WaitVia, type HumanWaitEntry, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type RequestWaitEntry, type ProcessWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { askErrorCodeSchema, type WaitVia, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type RequestWaitEntry, type ProcessWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { type SquawkAskAnswer, type SquawkCancelWaitAnswer, type SquawkWaitRequestInput, type SquawkAskRequest, type SquawkDoneRequest, type SquawkDoneAnswer } from '@open-mercato/cezar-contract/wait-tools';
 import type { PreviewServeRequest, PreviewServeResult, PreviewStopRequest, PreviewStopResult } from '@open-mercato/cezar-contract/preview';
 import { CANCEL_MESSAGES, openWaitList } from '../waits.ts';
@@ -63,7 +63,7 @@ export class PluginToolServicesSlot {
 export type ToolHost = {
   store: RunStore;
   registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, signal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry>;
-  registerAsk(runId: string, request: SquawkAskRequest, generation: string, signal?: AbortSignal): Promise<HumanWaitEntry>;
+  registerAsk(runId: string, request: SquawkAskRequest, generation: string, signal?: AbortSignal): Promise<{ waitId: string; cardId: string }>;
   cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' | 'blocking_card' };
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
   handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): Promise<SquawkActionAnswer>;
@@ -82,12 +82,13 @@ export function squawkToolHandlers(runId: string, generation: string, host: Tool
     registerWait: registrationToolHandler(runId, generation, host),
     ask: async (request, signal): Promise<SquawkAskAnswer> => {
       try {
-        const wait = await host.registerAsk(runId, request, generation, signal);
-        return { ok: true, wait_id: wait.id, open_waits: listOpen() };
+        const opened = await host.registerAsk(runId, request, generation, signal);
+        return { ok: true, wait_id: opened.waitId, card_id: opened.cardId, open_waits: listOpen() };
       } catch (error) {
         const code = askErrorCodeSchema.safeParse(thrownCode(error));
         if (!code.success) throw error;
-        return { ok: false, code: code.data, message: askErrorMessage(code.data), open_waits: listOpen() };
+        const openCards = error && typeof error === 'object' && 'openCards' in error && Array.isArray(error.openCards) ? { open_cards: error.openCards } : {};
+        return { ok: false, code: code.data, message: askErrorMessage(code.data), open_waits: listOpen(), ...openCards };
       }
     },
     cancelWait: async ({ wait_id }) => {

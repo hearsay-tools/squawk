@@ -285,8 +285,9 @@ export const SESSION_GROUPS = {
         }, 45_000);
 
         // A native ask is the runner's own: it refuses non-human input until a human answers. A
-        // squawk_ask is the workflow's human wait, which the runner never sees, so the run tier holds
-        // that input instead (R6); the exemption pins that the seam does not.
+        // squawk_ask is the workflow's question card (hearsay-tools/squawk#5226), which the runner
+        // never sees, so the run tier delivers that input beside the card, never as its answer (R6);
+        // the exemption pins that the seam admits it.
         const s11 = exemptionFor('S11', backend);
         it(s11 ? `${backend} is exempt from S11 — ${s11.reason}` : `${backend} S11 non-human input cannot answer a native ask`, async () => {
           const obs = await driveSeam(backend, runnerDefinition(backend).mock.nativeAskScenario ?? 'ask', {

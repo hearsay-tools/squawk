@@ -1,6 +1,5 @@
 import { WAIT_KINDS } from './wait-kinds.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract';
-import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import { applyOutcomes, type RunOutcome } from '../../runs/outcome-commit.ts';
@@ -95,9 +94,8 @@ export function pendingConversationWakes(run: RunRecord, reads: ConversationWake
 function owedWakeSources(run: RunRecord, reads: WakeReads, beforeHumanReset?: { spent: number }): (() => string[])[] {
   const answer = () => { const id = reads.routedAnswer(run.id)?.id; return id === undefined ? [] : [id]; };
   if (WAIT_KINDS.human.select(openWaits(run)).some(wait => wait.via === 'native-ask')) return [answer];
-  // Ask precedence for blocking supervisor cards: hold worker messages and background wait results
-  // until all open blocking cards close (human messages still deliver via deliverMessage).
-  if (hasOpenCardWait(run)) return [];
+  // Open blocking cards hold nothing: results and messages are delivered beside them, and the
+  // cards stay open (hearsay-tools/squawk#5226).
   const questionOpen = isQuestionPending(run);
   return [
     () => resolvedWaits(run).filter(wait => !questionOpen || !WAIT_KINDS.card.is(wait)).map(waitInputId),

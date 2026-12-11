@@ -1,5 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
-import { waitPartDescribers, conversingParent, askPrompt, pendingQuestion, asks, turnEnds, delivered, prompted, answered, humanOpen, listed, settled } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, conversingParent, askPrompt, asks, turnEnds, delivered, prompted, answered, humanOpen, listed, settled, parkedOnQuestion, openQuestionCards, cardBarrier, askSeqOf, answerQuestion, questionCards } from './waits-parity-fixture.testkit.ts';
 import { MAX_AUTO_CONTINUES } from './run.ts';
 import { randomUUID } from 'node:crypto';
 import { it as registerTest, expect } from 'vitest';
@@ -14,26 +14,36 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 // A wait parity file imports this module first, so it loads no other part's cells (hearsay-tools/cezarion#3242).
 export const { describeWaitParity } = waitPartDescribers('conversations', conversationsCells);
 
+/** hearsay-tools/squawk#5226: the question is still its one open blocking card, on the card barrier,
+ *  with no human wait, and the run reads Needs you. */
+function expectSameQuestionOpen(id: string, askSeq: number) {
+  const [card, ...more] = openQuestionCards(id);
+  expect(more).toEqual([]);
+  expect(askSeqOf(card!)).toBe(askSeq);
+  expect(cardBarrier(id)?.cardIds).toEqual([card!.id]);
+  expect(questionCards(id)).toHaveLength(1);
+  expect(humanOpen(id)).toEqual([]);
+  expect(deriveAttention(store.getRun(id)!).label).toBe('needs you');
+}
+
 export function conversationsCells(runners: string[], it: typeof registerTest = registerTest): void {
   for (const runner of runners) {
     it(`${runner} U19 a worker message beside a pending portable question is delivered and the question stays answerable`, async () => {
       const f = await conversingParent(runner);
       expect(manager.sendMessage(f.p.id, [{ type: 'text', text: askPrompt() }])).toBe(true);
-      await until(() => pendingQuestion(f.p.id) && asks(f.p.id).length === 1);
+      await until(() => parkedOnQuestion(f.p.id) && asks(f.p.id).length === 1);
       const askSeq = asks(f.p.id)[0]!.seq;
       const turns = turnEnds(f.p.id);
       const id = await f.progress('Worker progress u19');
       await until(() => delivered(f.p.id, id) && prompted(runner, 'Worker progress u19').length > 0);
       // Delivered beside the card, which no message answers or replaces: after the beside turn the
-      // pending question is still the original one, with its askSeq.
-      await until(() => turnEnds(f.p.id) > turns && pendingQuestion(f.p.id));
+      // run parks on the same question card, with its askSeq.
+      await until(() => turnEnds(f.p.id) > turns && parkedOnQuestion(f.p.id));
       expect(answered(f.p.id, askSeq)).toBe(false);
       expect(asks(f.p.id).map(event => event.seq)).toEqual([askSeq]);
-      expect(humanOpen(f.p.id)).toEqual([expect.objectContaining({ phase: WAIT_PHASE.open, askSeq })]);
-      expect(store.transcriptFacts.transcriptFacts(f.p.id).pendingAsk?.seq).toBe(askSeq);
-      expect(deriveAttention(store.getRun(f.p.id)!).label).toBe('needs you');
+      expectSameQuestionOpen(f.p.id, askSeq);
       // The human's answer checkpoints that same question.
-      expect(manager.sendMessage(f.p.id, [{ type: 'text', text: 'Parser' }])).toBe(true);
+      expect(answerQuestion(f.p.id, openQuestionCards(f.p.id)[0]!, 'Parser')).toMatchObject({ ok: true, askSeq });
       await until(() => answered(f.p.id, askSeq));
     });
 
@@ -55,7 +65,7 @@ export function conversationsCells(runners: string[], it: typeof registerTest = 
       const f = await conversingParent(runner);
       const peer = peerOf(f, f.p.id);
       expect(manager.sendMessage(f.p.id, [{ type: 'text', text: askPrompt() }])).toBe(true);
-      await until(() => pendingQuestion(f.p.id) && asks(f.p.id).length === 1);
+      await until(() => parkedOnQuestion(f.p.id) && asks(f.p.id).length === 1);
       const askSeq = asks(f.p.id)[0]!.seq;
       const turns = turnEnds(f.p.id);
       const users = store.eventLog.readEvents(f.p.id).filter(event => event.type === 'user-message').length;
@@ -65,14 +75,12 @@ export function conversationsCells(runners: string[], it: typeof registerTest = 
       const [prompt] = prompted(runner, 'Peer progress u19p');
       expect(prompt).toContain(`"senderRunId":"${peer.id}"`);
       expect(prompt).toContain('"relationship":"peer"');
-      await until(() => turnEnds(f.p.id) > turns && pendingQuestion(f.p.id));
+      await until(() => turnEnds(f.p.id) > turns && parkedOnQuestion(f.p.id));
       expect(store.eventLog.readEvents(f.p.id).filter(event => event.type === 'user-message')).toHaveLength(users);
       expect(answered(f.p.id, askSeq)).toBe(false);
       expect(asks(f.p.id).map(event => event.seq)).toEqual([askSeq]);
-      expect(humanOpen(f.p.id)).toEqual([expect.objectContaining({ phase: WAIT_PHASE.open, askSeq })]);
-      expect(store.transcriptFacts.transcriptFacts(f.p.id).pendingAsk?.seq).toBe(askSeq);
-      expect(deriveAttention(store.getRun(f.p.id)!).label).toBe('needs you');
-      expect(manager.sendMessage(f.p.id, [{ type: 'text', text: 'Parser' }])).toBe(true);
+      expectSameQuestionOpen(f.p.id, askSeq);
+      expect(answerQuestion(f.p.id, openQuestionCards(f.p.id)[0]!, 'Parser')).toMatchObject({ ok: true, askSeq });
       await until(() => answered(f.p.id, askSeq));
     });
 

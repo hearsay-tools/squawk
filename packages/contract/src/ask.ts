@@ -14,6 +14,9 @@ export const HUMAN_ASK_EVENT_TYPES: ReadonlySet<string> = new Set(['ask.requeste
 /** Only a matching successful human delivery, or the Finish that closed the question, retires the
  * latest valid ask. Attempt bubbles, agent input and lifecycle events are not acknowledgements. */
 export function advancePendingHumanAsk<T extends RunEvent>(pending: T | undefined, event: T): T | undefined {
+  // A `squawk_ask` question is a `question` card (`cardId`): `run.cards` holds it, not this fold
+  // (hearsay-tools/squawk#5226). The fold keeps native asks and saved asks.
+  if (event.type === 'ask.requested' && typeof event.cardId === 'string') return pending;
   if (event.type === 'ask.requested' && typeof event.requestId === 'string' &&
     askRequestSchema.safeParse({ questions: event.questions }).success) return event;
   if (event.type === 'human-input-delivered' || event.type === 'human-ask-closed') {

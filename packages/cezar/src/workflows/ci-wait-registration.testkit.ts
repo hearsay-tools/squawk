@@ -71,6 +71,8 @@ function modules(store: RunStore, root: string, active: Map<string, ActiveRun>, 
   registry = new WaitRegistry(context, unused<RegistryHost>('registry host', {
     waitEngine: engine, active: id => active.get(id), ciSupervisor: () => supervisor, countAutomaticWakes,
     workerExecutionStopped: stopped, executionBlockedByRootFinish: run => executionBlockedByRootFinish(store, run),
+    // These runs hold no question card, so no wait id names one.
+    withdrawQuestion: () => undefined,
   }), MAX_AUTO_CONTINUES);
   const toolHost = unused<ToolHost>('tool host', { store,
     registerWait: (...args) => registry.registerWait(...args), cancelWait: (...args) => registry.cancelWait(...args) });

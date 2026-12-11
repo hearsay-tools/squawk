@@ -3,33 +3,37 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { eventCheckpoint, manager, restart, store, toolGenerationOf, until } from './worker-wait-claude.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { eventsOf, askedPair, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, askedPair, questionCardOf, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
 describe('operator direct answer and supervisor done gate (hearsay-tools/squawk#4779)', { timeout: 45_000 }, () => {
   useWorkerQuestionsFixture();
 
-  it('allows an operator to answer a live supervised ask directly and retires the unread supervisor notice', async () => {
+  // hearsay-tools/squawk#5226: the worker's question is a card. The operator answers it directly
+  // (`task_send --ask N`), which submits the card; a plain `sendMessage` never answers a card.
+  it('allows an operator to answer a live supervised question card directly and retires the unread supervisor notice', async () => {
     const f = await askedPair();
     try {
-      expect(manager.sendMessage(f.w.id, [{ type: 'text', text: 'mock:agent-echo human answer' }])).toBe(true);
+      expect(manager.answerPendingQuestion(f.w.id, { askSeq: f.askSeq, text: 'mock:agent-echo human answer', source: 'user' })).toMatchObject({ ok: true, askSeq: f.askSeq });
       await until(() => eventsOf(f.w.id, 'human-input-delivered').length === 1);
-      expect(eventsOf(f.w.id, 'human-input-delivered')[0]).toMatchObject({ askSeq: f.askSeq });
-      expect(eventsOf(f.w.id, 'human-input-delivered')[0]!.source).toBeUndefined();
+      expect(eventsOf(f.w.id, 'human-input-delivered')[0]).toMatchObject({ askSeq: f.askSeq, source: 'human', answer: 'mock:agent-echo human answer' });
+      // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+      expect(questionCardOf(f.w.id, f.askSeq)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
       await until(() => said(f.w.id, 'human answer'));
-      expect(eventsOf(f.w.id, 'user-message').some(event => String(event.text).includes('human answer'))).toBe(true);
       const notice = store.getRun(f.p.id)?.agentInputs?.find(input => input.id === f.questionId);
       expect(!notice || !!notice.consumedAt || !notice.awaitingRead).toBe(true);
     } finally { f.close(); }
   });
 
-  it('allows a human Continue to answer a sessionless supervised ask after restart', async () => {
+  it("allows a human answer to a sessionless supervised question card after restart", async () => {
     const f = await askedPair();
     f.close();
     await restart(false, undefined, eventCheckpoint());
     await until(() => ['running', 'waiting'].includes(store.getRun(f.p.id)?.status ?? '') && store.getRun(f.w.id)?.status === 'waiting');
-    expect(manager.continueRun(f.w.id, { text: 'mock:agent-echo human answer' })).toEqual({ ok: true });
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(questionCardOf(f.w.id, f.askSeq)?.phase).toBe('open');
+    expect(manager.answerPendingQuestion(f.w.id, { askSeq: f.askSeq, text: 'mock:agent-echo human answer', source: 'user' })).toMatchObject({ ok: true, askSeq: f.askSeq });
     await until(() => eventsOf(f.w.id, 'human-input-delivered').length === 1);
     await until(() => said(f.w.id, 'human answer'));
   });

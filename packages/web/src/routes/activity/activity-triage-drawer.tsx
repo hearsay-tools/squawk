@@ -5,7 +5,7 @@ import { Link as RouterLink } from 'react-router'
 
 import type { ApiRun, RunEvent, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { hasOpenCard, isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
-import { askCardOf, pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
+import { askCardOf, pinnedAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { archiveRun, getRunHistoryContext } from '@/api/client'
@@ -63,9 +63,10 @@ function openTaskHref(record: Pick<DecisionRecord, 'projectId' | 'runId' | 'kind
   return record.kind === 'answer' && run !== undefined && questionWaits(run) ? `${href}/question` : href
 }
 
-/** The padded scroller of every drawer body but the Question view, which owns its own scrolling. */
+/** The padded scroller of the drawer bodies. A card stack whose open view owns its scrolling (the
+ *  Question view) fills its height instead of scrolling in it. */
 function DrawerScroller({ children }: { children: ReactNode }) {
-  return <div data-slot="activity-triage-scroll" className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
+  return <div data-slot="activity-triage-scroll" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4">{children}</div>
 }
 
 function OpenTaskLink({ record }: { record: DecisionRecord }) {
@@ -100,7 +101,7 @@ function toUiQuestion(question: ReturnType<typeof askCardOf> extends infer T ? T
 }
 
 function toThreadAsk(run: ApiRun, events: readonly RunEvent[]): ThreadAsk | undefined {
-  const pending = pendingAskOf(events)
+  const pending = pinnedAskOf(run, events)
   if (!pending) return undefined
   const card = askCardOf(pending)
   if (!card) return undefined

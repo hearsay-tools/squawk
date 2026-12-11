@@ -57,7 +57,10 @@ describe('wait tool definitions', () => {
     expect(askToolDefinition.description).toContain('leave the options out to let the user type the answer');
     // hearsay-tools/cezarion#1458: the content goes in context, the tested text (research 77dfb5c4).
     expect(askToolDefinition.description).toMatch(new RegExp(String.raw`^Ask the user for a decision or missing input\. Put the full draft, findings, evidence and option meanings needed for the decision in context\. Squawk renders context as Markdown above the question card\. The user cannot see your reasoning or rejected tool calls\. The question is a short choice, not the place for supporting detail\. `));
-    expect(askToolDefinition.description).toMatch(/Then end your turn; the user's answer wakes you\.$/);
+    expect(askToolDefinition.description).toMatch(/Then end your turn; the answers wake you\.$/);
+    // hearsay-tools/squawk#5226: several questions may be open; the agent wakes once, when all are answered or cleared.
+    expect(askToolDefinition.description).toContain('Several questions may be open at once, up to the open card limit; you wake once, when every open question is answered or cleared, with all answers together.');
+    expect(askToolDefinition.description).toContain('pass its card_id to squawk_cancel_wait');
     expect(askToolDefinition.description).not.toContain('assistant text');
     expect(askToolDefinition.description).toContain('a header of at most 12 characters, a short question of at most 400 characters');
     expect(squawkServerInstructions()).toContain('- squawk_ask: load for a user decision or missing input; provide the full draft or findings in its rendered context field.');
@@ -68,7 +71,7 @@ describe('wait tool definitions', () => {
   it('tells a rejected squawk_ask to put the detail it cuts in context before it retries', () => {
     expect(askAnswerHint({ ok: false, code: 'invalid_request', message: 'too long' })).toBe('Not asked. The user never sees a rejected call. Fix the call from the message: put the detail in context and keep each question short.');
     expect(askAnswerHint({ ok: false, code: 'autonomous_run', message: 'continue', open_waits: [] })).toBe('Not asked. Fix the call from the message, or continue without asking.');
-    expect(askAnswerHint({ ok: true, wait_id: 'w', open_waits: [] })).toBe(`Asked. Squawk shows the context and question card to the user. End your turn; the user's answer wakes you.`);
+    expect(askAnswerHint({ ok: true, wait_id: 'w', card_id: 'c', open_waits: [] })).toBe(`Asked. Squawk shows the context and question card to the user. End your turn; you wake once every open question is answered or cleared.`);
   });
 });
 
@@ -209,7 +212,9 @@ describe('U0 wait tools on every native wire', () => {
   const context = '## Findings\n\n- the parser drops comments';
   const questions = [{ header: 'Area', question: 'Which area should I start with?', multiSelect: false, options: [{ label: 'Parser' }, { label: 'Lexer' }] }];
   const humanId = '22222222-2222-4222-8222-222222222222';
-  const humanOpen = [{ wait_id: humanId, kind: WAIT_KIND.human, summary: 'human: Which area should I start with?' }];
+  // hearsay-tools/squawk#5226: squawk_ask answers the question card and its barrier wait.
+  const cardId = '33333333-3333-4333-8333-333333333333';
+  const humanOpen = [{ wait_id: humanId, kind: WAIT_KIND.card, summary: 'blocking card barrier (1 open)' }];
   const cases = [
     { tool: 'squawk_wait', args: { kind: WAIT_KIND.pr, pr: wait.prUrl }, resume: false },
     { tool: 'squawk_wait', args: { kind: WAIT_KIND.pr, pr: wait.prUrl }, resume: true },
@@ -244,7 +249,7 @@ describe('U0 wait tools on every native wire', () => {
           calls.push(['wait', request, via]);
           return { answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: openWaits }, wait };
         },
-        ask: async request => { calls.push(['ask', request]); return { ok: true, wait_id: humanId, open_waits: humanOpen }; },
+        ask: async request => { calls.push(['ask', request]); return { ok: true, wait_id: humanId, card_id: cardId, open_waits: humanOpen }; },
         cancelWait: async request => { calls.push(['cancel', request]); return { cancelled: true, wait_id: wait.id, open_waits: [] }; },
         finishTurn: async request => { calls.push(['done', request]); return { ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: openWaits }; },
       });
@@ -260,8 +265,8 @@ describe('U0 wait tools on every native wire', () => {
         const [json, hint] = result.response.content[0].text.split('\n');
         if (tool === 'squawk_ask') {
           expect(calls).toEqual([['ask', { context, questions }]]);
-          expect(JSON.parse(json)).toEqual({ ok: true, wait_id: humanId, open_waits: humanOpen });
-          expect(hint).toBe(`Asked. Squawk shows the context and question card to the user. End your turn; the user's answer wakes you.`);
+          expect(JSON.parse(json)).toEqual({ ok: true, wait_id: humanId, card_id: cardId, open_waits: humanOpen });
+          expect(hint).toBe(`Asked. Squawk shows the context and question card to the user. End your turn; you wake once every open question is answered or cleared.`);
         } else if (tool === 'squawk_wait') {
           expect(calls).toEqual([['wait', { ...args, operation_id: expect.any(String), timeout_seconds: 1800, until: 'checks', wake_on_conflict: true, checks: 'required' }, 'squawk_wait']]);
           expect(JSON.parse(json)).toEqual({ ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: openWaits });

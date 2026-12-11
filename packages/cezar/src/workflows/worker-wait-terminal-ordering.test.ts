@@ -11,6 +11,7 @@ import { RunStore } from '../runs/store.ts';
 import '../core/created-runners.testkit.ts';
 import { captureState, controlledWire, fixtureUpdateRun, manager, parent, register, restart, root, semaphore, store, timeline, until, useWorkerWaitFixture, waitOf, workerEntryOf, worker } from './worker-wait-core.testkit.ts';
 import { setRunStatus, blockRunWrites } from '../runs/run-store.testkit.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
 sealTestRunners(claudeRunner);
@@ -51,10 +52,16 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     expect(manager.isActive(p.id)).toBe(false);
     expect(manager.continueRun(p.id).ok).toBe(false);
     expect(store.eventLog.readEvents(p.id).filter(e => e.type === 'human-input-delivered')).toEqual([]);
-    expect(manager.continueRun(p.id, { text: 'Vitest' }).ok).toBe(true);
+    // hearsay-tools/squawk#5226: the ask is a question card, still open after the restart and the
+    // refused bare Continue; the explicit answer submits it and its barrier wakes the parent.
+    const [question, ...more] = openQuestionCards(store.getRun(p.id));
+    expect(more).toEqual([]);
+    const askSeq = questionCardAskSeq(question!);
+    const answeredAt = store.eventLog.readEvents(p.id).at(-1)?.seq ?? 0;
+    expect(manager.answerPendingQuestion(p.id, { askSeq, text: 'Vitest', source: 'user' })).toMatchObject({ ok: true, askSeq });
     // hearsay-tools/cezarion#1235: the answer withdraws nothing; the answered turn parks on the wait.
     await until(() => store.getRun(p.id)?.status === 'waiting' && waitOf(store.getRun(p.id))?.phase === 'parked' &&
-      store.eventLog.readEvents(p.id).some(e => e.type === 'human-input-delivered'));
+      store.eventLog.readEvents(p.id).some(e => e.seq > answeredAt && e.type === 'turn-end'), () => timeline(p.id, answeredAt));
     expect(waitOf(store.getRun(p.id))).toMatchObject({ id: wait.id, workerIds: [w.id] });
     expect(store.eventLog.readEvents(p.id).filter(e => e.type === 'human-input-delivered')).toHaveLength(1);
   });

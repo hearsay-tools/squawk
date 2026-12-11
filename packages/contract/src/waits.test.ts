@@ -346,13 +346,20 @@ describe('human waits', () => {
 
   it('lists an open human wait without a deadline in every answer', () => {
     const human = { wait_id: HUMAN_ID, kind: WAIT_KIND.human, summary: 'human: Which test library?' };
-    expect(squawkAskAnswerSchema.parse({ ok: true, wait_id: HUMAN_ID, open_waits: [human] }).ok).toBe(true);
     expect(squawkCancelWaitAnswerSchema.parse({ cancelled: false, code: 'human_question', message: 'm', open_waits: [human] }).cancelled).toBe(false);
   });
 });
 
 // hearsay-tools/cezarion#1234: the user is asked with its own tool, which always carries a card.
 describe('squawk_ask', () => {
+  // hearsay-tools/squawk#5226: the ask opens a question card; wait_id is the card barrier.
+  it('answers the card id beside the barrier wait id', () => {
+    const barrier = { wait_id: CI_ID, kind: WAIT_KIND.card, summary: 'blocking card barrier (1 open)' };
+    const answer = { ok: true, wait_id: CI_ID, card_id: HUMAN_ID, open_waits: [barrier] };
+    expect(squawkAskAnswerSchema.parse(answer)).toEqual(answer);
+    expect(squawkAskAnswerSchema.safeParse({ ok: true, wait_id: CI_ID, open_waits: [barrier] }).success).toBe(false);
+  });
+
   it('requires a card within the ask bounds and takes nothing else', () => {
     expect(squawkAskRequestSchema.parse({ context: 'c', questions: CARD })).toEqual({ context: 'c', questions: CARD });
     expect(squawkAskRequestSchema.safeParse({}).success).toBe(false);
@@ -762,6 +769,19 @@ describe('questionWaits', () => {
     expect(asksQuestion({ waits: [monitoring] })).toBe(true);
     expect(questionWaits({ waits: [monitoring] })).toBe(false);
     expect(questionWaits({})).toBe(false);
+  });
+  // hearsay-tools/squawk#5226: a squawk_ask question lives only in its card, which records its ask.
+  // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+  const OPEN = 'open';
+  it.each([
+    { name: 'an open question card that records its ask', card: { phase: OPEN, payload: { askSeq: 4 } }, expected: true },
+    { name: 'a submitting question card', card: { phase: 'submitting', payload: { askSeq: 4 } }, expected: true },
+    { name: 'a question card with no ask', card: { phase: OPEN, payload: {} }, expected: false },
+    { name: 'a submitted question card', card: { phase: 'submitted', payload: { askSeq: 4 } }, expected: false },
+    { name: 'a non-blocking question card', card: { phase: OPEN, blocking: false, payload: { askSeq: 4 } }, expected: false },
+    { name: 'a blocking manual card', card: { kind: 'manual', phase: OPEN, payload: { askSeq: 4 } }, expected: false },
+  ])('$name: $expected', ({ card, expected }) => {
+    expect(questionWaits({ waits: [], cards: [{ kind: 'question', blocking: true, ...card }] })).toBe(expected);
   });
 });
 

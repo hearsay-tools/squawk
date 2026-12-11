@@ -37,23 +37,30 @@ import { fixedSkillCatalog } from './runner-skill-fixture.testkit.ts';
 import { HARNESS_ADAPTERS, promptFor, waitFor, type ScenarioName } from './harness-parity-core.testkit.ts';
 import { trackTurnBookkeeping } from './workflow-parity-core.testkit.ts';
 import { questionAnswerInputId, questionNoticeProjectionId } from '../workflows/run/worker-questions.ts';
+import { isAgentQuestionCard, openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
 
 const execFileAsync = promisify(execFile);
 const GIT_IDENTITY = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
 /**
  * The supervisor answers the supervised task's pending question via the shared core
- * `answerPendingQuestion` operation (hearsay-tools/squawk#4779).
+ * `answerPendingQuestion` operation (hearsay-tools/squawk#4779), once its notice arrived: the open
+ * `squawk_ask` question card (hearsay-tools/squawk#5226), else a native ask the transcript fold holds.
+ * Returns the agent input that carries the answer: the card barrier's wake, or the queued answer.
  */
 export async function answerAsParent(store: RunStore, manager: RunManager, _parentRunId: string, workerRunId: string, text: string): Promise<string> {
-  await waitFor(() => {
+  const notifiedCard = () => openQuestionCards(store.getRun(workerRunId)).find(card => isAgentQuestionCard(card) &&
+    store.eventLog.hasProjection(workerRunId, questionNoticeProjectionId(questionCardAskSeq(card)!)));
+  const foldAsk = () => {
     const ask = store.transcriptFacts.transcriptFacts(workerRunId).pendingAsk;
-    return ask !== undefined && (ask.routedMessageId !== undefined || store.eventLog.hasProjection(workerRunId, questionNoticeProjectionId(ask.seq)));
-  });
-  const askSeq = store.transcriptFacts.transcriptFacts(workerRunId).pendingAsk!.seq;
+    return ask !== undefined && (ask.routedMessageId !== undefined || store.eventLog.hasProjection(workerRunId, questionNoticeProjectionId(ask.seq))) ? ask.seq : undefined;
+  };
+  await waitFor(() => notifiedCard() !== undefined || foldAsk() !== undefined);
+  const card = notifiedCard();
+  const askSeq = card ? questionCardAskSeq(card)! : foldAsk()!;
   const result = manager.answerPendingQuestion(workerRunId, { text, source: 'parent', askSeq });
   if (!result.ok) throw Error(`answerPendingQuestion failed (${result.code}): ${result.error}`);
-  return questionAnswerInputId(workerRunId, askSeq);
+  return card ? card.waitId! : questionAnswerInputId(workerRunId, askSeq);
 }
 
 function readOptional(path: string): string | undefined {

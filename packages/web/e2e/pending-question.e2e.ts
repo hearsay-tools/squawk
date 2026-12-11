@@ -323,7 +323,7 @@ describe('reopening and reduced motion', () => {
       browser.evaluate(`document.querySelector('${PINNED} textarea')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })`)
       browser.fill(`${PINNED} textarea`, 'Custom mobile answer')
       browser.waitForFunction(
-        `[...document.querySelectorAll('${PINNED} [data-slot="ask-footer"] button')].some((el) => el.textContent?.includes('Send answer') && !el.disabled)`,
+        `[...document.querySelectorAll('${PINNED} [data-slot="ask-footer"] button')].some((el) => el.textContent?.trim() === 'Answer' && !el.disabled)`,
       )
       const state = waitForSettledSample<{
         textareaHeight: number
@@ -333,7 +333,7 @@ describe('reopening and reduced motion', () => {
         sendHeight: number
       }>(browser, `(() => {
         const textarea = document.querySelector('${PINNED} textarea')
-        const send = [...document.querySelectorAll('${PINNED} [data-slot="ask-footer"] button')].find((el) => el.textContent?.includes('Send answer'))
+        const send = [...document.querySelectorAll('${PINNED} [data-slot="ask-footer"] button')].find((el) => el.textContent?.trim() === 'Answer')
         if (!textarea || !send) return null
         const tb = textarea.getBoundingClientRect()
         const sb = send.getBoundingClientRect()

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { stall, waitForRelease } from './mock-lifecycle.mjs';
 import { silentNudge } from './mock-nudge.mjs';
+import { answersLibraryQuestion } from './mock-ask-answer.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const text = (...parts) => ({ kind: 'text', parts });
@@ -306,7 +307,7 @@ function trailingScenario(prompt, context) {
   const matches = name => has(prompt, name) && !context.unsupported?.includes(name.replace(/:$/, ''));
   if (matches('hold-cezar-done')) return scenario('hold-cezar-done', held(done(context, 'parity hold-done: content after the pause')));
   if (matches('hold-cezar-ask')) return scenario('hold-cezar-ask', held(ask(context)));
-  if (matches('cezar-done') || !context.unsupported?.includes('cezar-done') && context.session.resumeAfterAsk && prompt.trim() === 'Library: Vitest') {
+  if (matches('cezar-done') || !context.unsupported?.includes('cezar-done') && context.session.resumeAfterAsk && answersLibraryQuestion(prompt)) {
     return scenario('cezar-done', [effect(() => { context.session.resumeAfterAsk = false; }), open(), text(done(context, 'parity done: the task is complete')), end()]);
   }
   if (matches('cezar-ask')) {

@@ -37,6 +37,7 @@ import { PluginToolServicesSlot, provisionCiSession, type ToolHost, type CiSessi
 import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from '../../preview/run-tools.ts';
 import { AttachmentWriter } from './attachment-writer.ts';
 import { CardController } from './card-controller.ts';
+import { QuestionCards } from './question-card-actions.ts';
 import { isLiveNativeAsk, settleLinkedAskForBarrier } from './question-card-bridge.ts';
 import { QueuedInput } from './queued-input.ts';
 import { RepoRootLease } from './repo-root-lease.ts';
@@ -124,6 +125,7 @@ export interface RunModules {
   runCancel: RunCancel;
   inputDelivery: InputDelivery;
   cardController: CardController;
+  questionCards: QuestionCards;
   squawkToolsHost: ToolHost;
 }
 
@@ -335,7 +337,19 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     executionBlockedByRootFinish: run => host.executionBlockedByRootFinish(run), ciSupervisor: () => host.ciSupervisor,
     countAutomaticWakes: id => modules.wakeAdmission.automaticWakes(id),
     reconcileWorkerWaits: family => host.reconcileWorkerWaits(family),
+    openAskCard: (id, ask, state) => {
+      const opened = modules.questionCards.openAskCard(id, ask, state);
+      modules.humanWaits.withdrawSquawkHumanWaits(id);
+      return opened;
+    },
+    withdrawQuestion: (id, waitOrCardId) => modules.questionCards.withdrawQuestion(id, waitOrCardId),
   }, MAX_AUTO_CONTINUES);
+  modules.questionCards = new QuestionCards(context, {
+    get waitEngine() { return modules.waitEngine; },
+    routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
+    retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
+    resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
+  });
   modules.subagentWaits = new SubagentWaits(context, {
     waitEngine: modules.waitEngine,
     active: host.active, isParked: id => modules.line.isParked(id), isAdmitted: id => modules.line.isAdmitted(id),
@@ -548,6 +562,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     cleanCloseFailsDelivery: (id, state) => modules.wakeAdmission.cleanCloseFailsDelivery(id, state),
     workerExecutionStopped: id => host.workerExecutionStopped(id), workerWorkspaces: () => host.workerWorkspaces(),
     executionBlockedByRootFinish: run => host.executionBlockedByRootFinish(run),
+    closeQuestionsOnStepTimeout: id => modules.questionCards.closeQuestionsOnStepTimeout(id),
   }, modules.line, modules.worktreeAutosave, modules.humanWaits, modules.runSettlement, modules.stepSession,
   modules.completionGateHost, WAKE_SESSION_CLOSED_ERROR);
   modules.runStart = new RunStart(context, {
@@ -583,6 +598,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     retireEmptyWake: id => modules.wakeAdmission.retireEmptyWake(id),
     retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
     closeAsk: (id, close) => modules.workerQuestions.closeAsk(id, close),
+    closeCardsOnFinish: id => modules.questionCards.closeCardsOnFinish(id),
   }, MAX_AUTO_CONTINUES);
   modules.runCancel = new RunCancel(context, modules.line, modules.workerExecutions, modules.waitEngine, modules.turnNudges, {
     active: host.active, cancel: id => host.cancel(id), isActive: id => host.isActive(id),
@@ -598,6 +614,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     canProceedWithRun: (id, run) => host.canProceedWithRun(id, run),
     workerExecutionStopped: id => host.workerExecutionStopped(id), executionBlockedByRootFinish: run => host.executionBlockedByRootFinish(run),
     hasUnansweredHumanAsk: id => host.hasUnansweredHumanAsk(id), countAutomaticWakes: (id, budget) => modules.wakeAdmission.automaticWakes(id, budget),
+    answerQuestionCard: (...args) => modules.questionCards.answerQuestionCard(...args),
     recoveringRun: id => modules.recovery.recoveringRun(id), continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
     endParkHold: (id, state) => modules.subagentWaits.endParkHold(id, state),
     parkForUser: (id, state, step) => modules.turnSettler.parkForUser(id, state, step), settleTurn: (id, state, entry, turn) => modules.turnSettler.settleTurn(id, state, entry, turn),
@@ -621,6 +638,9 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     createTask: (input, opts) => modules.runStart.createTaskFromCard(input, opts),
     deliverConversationInput: id => host.deliverConversationInput(id),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
+    routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
+    retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
+    resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
     answerPendingQuestion: (taskId, opts) => modules.inputDelivery.answerPendingQuestion(taskId, opts),
     isLiveNativeAsk: (runId, askSeq) => isLiveNativeAsk(context.store, host.active, runId, askSeq),
     settleLinkedAskForBarrier: (runId, askSeq, answerText, actor) =>

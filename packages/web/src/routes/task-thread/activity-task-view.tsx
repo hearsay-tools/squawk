@@ -99,7 +99,7 @@ function TaskTranscript({ run, history, thread, currentThread }: {
   thread: ThreadState
   currentThread: ThreadState
 }) {
-  const { pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread)
+  const { pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread, run)
   const askId = historyLoading ? undefined : (pendingAskId ?? null)
   const sections = useMemo(() => mainTranscriptSections(run, thread, currentThread, askId), [run, thread, currentThread, askId])
   const { taskTitles, recipientBackends } = useThreadTaskMetadata(run)

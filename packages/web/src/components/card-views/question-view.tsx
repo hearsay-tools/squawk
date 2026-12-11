@@ -2,8 +2,8 @@ import { cardFieldSchema, emptyCardViewPropsSchema, type CardField, type Supervi
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { Button } from '@/components/ui/button'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
-import { AskCard, AskContext, type AskOptionsAnswers, type AskOptionsDelivery } from '@/routes/task-thread/ask-card'
-import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
+import { AskCard, type AskOptionsAnswers, type AskOptionsDelivery } from '@/routes/task-thread/ask-card'
+import { QuestionViewLayout } from '@/routes/task-thread/question-view'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 import type { CardViewDefinition, CardViewHost, CardViewProps } from './types'
 
@@ -13,18 +13,16 @@ import type { CardViewDefinition, CardViewHost, CardViewProps } from './types'
  * the Supervisor Card submit endpoint and keeping Write a reply on the ask seam.
  */
 
+/** The card records its ask by `askRequestId` and by `askSeq`. The store redacts a payload string
+ *  that looks like a secret, so an `askRequestId` can differ from the transcript's; `askSeq`, the
+ *  `seq` of the ask's `ask.requested` event, cannot. */
 function matchesQuestionCardAsk(card: SupervisorCard, ask: ThreadAsk): boolean {
-  return card.kind === 'question'
-    && typeof card.payload.askRequestId === 'string'
-    && card.payload.askRequestId === ask.id
-}
-
-function coversQuestionCardAsk(card: SupervisorCard, ask: ThreadAsk): boolean {
   if (card.kind !== 'question') return false
   if (typeof card.payload.askRequestId === 'string' && card.payload.askRequestId === ask.id) return true
-  if (typeof card.payload.askSeq === 'number' && ask.askSeq !== undefined && card.payload.askSeq === ask.askSeq) return true
-  return false
+  return typeof card.payload.askSeq === 'number' && ask.askSeq !== undefined && card.payload.askSeq === ask.askSeq
 }
+
+const coversQuestionCardAsk = matchesQuestionCardAsk
 
 function questionPayloadFields(payload: Record<string, unknown>): CardField[] {
   if (!Array.isArray(payload.questions)) return []
@@ -141,27 +139,33 @@ function renderAskSurface({
   ) : null
 
   if (surface === 'drawer') {
+    // The drawer shows the Question view (spec 2026-12-09-supervisor-card-views §2): the context
+    // scrolls and the card stays pinned under it, so a long context never pushes the answer away.
     return (
-      <div data-slot={drawerSlot} className="flex flex-col gap-3">
-        {ask.context ? (
-          <TaskFileScope runId={run.id}>
-            <AskContext text={ask.context} ts={ask.ts} />
-          </TaskFileScope>
-        ) : null}
-        <AskCard
-          key={ask.id}
-          ask={ask}
-          run={run}
-          projectId={projectId}
-          surface="question"
-          replyMode={false}
-          delivery={delivery}
-          optionsDelivery={optionsDelivery}
-          sendLabel={sendLabel}
-          onAnswered={onAnswered}
-          compact={compact}
+      <div data-slot={drawerSlot} className="-mx-4 flex min-h-0 flex-1 flex-col">
+        <QuestionViewLayout
+          runId={run.id}
+          context={ask.context}
+          contextTs={ask.ts}
+          card={
+            <>
+              <AskCard
+                key={ask.id}
+                ask={ask}
+                run={run}
+                projectId={projectId}
+                surface="question"
+                replyMode={false}
+                delivery={delivery}
+                optionsDelivery={optionsDelivery}
+                sendLabel={sendLabel}
+                onAnswered={onAnswered}
+                compact={compact}
+              />
+              {dismissRow}
+            </>
+          }
         />
-        {dismissRow}
       </div>
     )
   }

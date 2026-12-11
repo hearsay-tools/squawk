@@ -4,11 +4,19 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import '../runners/claude/claude-runner.testkit.ts';
-import { answerAsParent } from '../core/worker-parity-core.testkit.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { grantSteer, eventCheckpoint, timeline, controlledWire, fixtureUpdateRun, manager, parent, register, restart, root, store, until, waitOf, worker, work } from './worker-wait-claude.testkit.ts';
-import { setRunStatus, readPersistedRuns, hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { setRunStatus, readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { useWorkerCapacityFixture } from './worker-wait-capacity.testkit.ts';
 sealTestRunners();
+
+/** The run's one open `squawk_ask` question card (hearsay-tools/squawk#5226). */
+function openQuestion(runId: string) {
+  const [card, ...more] = openQuestionCards(store.getRun(runId));
+  expect(more).toEqual([]);
+  expect(card).toBeDefined();
+  return { card: card!, askSeq: questionCardAskSeq(card!)! };
+}
 
 describe("worker waits through RunManager", { timeout: 30_000 }, () => {
   useWorkerCapacityFixture();
@@ -43,16 +51,18 @@ for (const mode of ['fresh', 'continuation'] as const) {
       // hearsay-tools/cezarion#1235 ("Messages beside a pending question"): the question no longer
       // holds the wake back. Once the backend takes input, the result is delivered beside the card,
       // which stays pending and answerable; it used to release the admission and wait for the answer.
+      // The question is a question card (hearsay-tools/squawk#5226).
+      const { card } = openQuestion(p.id);
       send.mockRestore();
-      await until(() => !!store.getRun(p.id)?.agentInputs?.[0]?.deliveredAt);
-      expect(hasPendingAsk(store, p.id)).toBe(true);
+      await until(() => !!store.getRun(p.id)?.agentInputs?.find(input => input.id === wait.id)?.deliveredAt, () => timeline(p.id));
+      expect(openQuestion(p.id).card.id).toBe(card.id);
       expect(waitOf(store.getRun(p.id))).toBeUndefined();
       expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
     });
   }
 
 for (const role of ['root', 'worker'] as const) {
-    it(`${role}: restart re-admits a persisted human answer before its first boundary`, async () => {
+    it(`${role}: restart re-admits an answered question's wake before its first boundary`, async () => {
       const replyGate = join(root, 'release-human-reply'); const wire = controlledWire({ humanAnswerGate: replyGate });
       const p = await parent('mock:cezar-ask');
       await until(() => store.getRun(p.id)?.status === 'waiting');
@@ -69,34 +79,36 @@ for (const role of ['root', 'worker'] as const) {
       expect(session).toBeDefined();
       session!.end();
       await until(() => !manager.isActive(target.id));
-      // Only an explicit answer may answer the ask: the human's Continue on the root, the parent's
-      // reply on the worker, which reopens it through the same human-origin continuation.
-      if (role === 'root') expect(manager.continueRun(target.id, { text: 'human answer mock:hold' }).ok).toBe(true);
-      else await answerAsParent(store, manager, p.id, w.id, 'human answer mock:hold');
-      await until(() => store.getRun(target.id)?.continuationMessage !== undefined);
+      // hearsay-tools/squawk#5226: only an explicit answer answers the question: the human's on the
+      // root, the parent's on the worker. It submits the question card at once (recording
+      // human-input-delivered with its source), and the card barrier's wake reopens the session.
+      const { card, askSeq } = openQuestion(target.id);
+      const answered = manager.answerPendingQuestion(target.id, { askSeq, text: 'human answer mock:hold', source: role === 'root' ? 'user' : 'parent' });
+      expect(answered).toMatchObject({ ok: true, askSeq });
+      expect(store.getRun(target.id)?.cards?.find(entry => entry.id === card.id)).toMatchObject({ phase: 'submitted', outcomeSummary: 'human answer mock:hold' });
+      const answerReceipt = [expect.objectContaining({ askSeq, source: role === 'root' ? 'human' : 'parent', answer: 'human answer mock:hold' })];
+      expect(store.eventLog.readEvents(target.id).filter(event => event.type === 'human-input-delivered')).toEqual(answerReceipt);
       if (role === 'root') setRunStatus(store, w.id, RUN_STATUS.queued, { finishedAt: undefined });
       // The transcripts belong to the crash checkpoint too: the cancel below closes a worker's
       // question as it stops (hearsay-tools/cezarion#2410), which a crash never writes.
       store.persistence.flush(); const checkpoint = readPersistedRuns(join(root, '.ai/cezar')); const events = eventCheckpoint();
-      expect(store.getRun(target.id)?.continuationMessage?.origin).toBe('human');
       await until(() => manager.isActive(target.id) && store.getRun(target.id)?.steps.some(step => !!step.sessionId) === true);
-      // The real wire received the accepted input but cannot reply until released.
+      // The real wire received the answer but cannot reply until released.
       await until(() => wire.received() === 1, () => `${wire.received()} human answers reached the wire; wire processes:\n${wire.inputs()}\n${timeline(target.id)}`);
       manager.cancel(target.id);
       await until(() => !manager.isActive(target.id));
-      expect(store.eventLog.readEvents(target.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
       await restart(false, checkpoint, events);
       expect(store.getRun(target.id)?.status).not.toBe('failed');
       expect(store.getRun(w.id)?.status).not.toBe('cancelled');
-      expect(store.eventLog.readEvents(target.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
+      const restartedAt = store.eventLog.readEvents(target.id).at(-1)?.seq ?? 0;
       // A miss names the count, each wire's start and stdin lines, and the target's timeline
       // with event times (hearsay-tools/squawk#2535).
       await until(() => wire.received() === 2, () => `${wire.received()} human answers reached the wire; wire processes:\n${wire.inputs()}\n${timeline(target.id)}`);
-      expect(store.eventLog.readEvents(target.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
       writeFileSync(replyGate, 'release');
-      await until(() => store.eventLog.readEvents(target.id).some(event => event.type === 'human-input-delivered'));
-      expect(store.eventLog.readEvents(target.id).filter(event => event.type === 'human-input-delivered')).toEqual([expect.objectContaining(role === 'root' ? {} : { source: 'parent' })]);
-      if (role === 'root') expect(store.eventLog.readEvents(target.id).filter(event => event.type === 'user-message').at(-1)?.text).toContain('human answer');
+      await until(() => store.eventLog.readEvents(target.id).some(event => event.seq > restartedAt && event.type === 'turn-end'), () => timeline(target.id, restartedAt));
+      // The re-admitted wake carried the answer once; the answer was recorded once.
+      expect(wire.received()).toBe(2);
+      expect(store.eventLog.readEvents(target.id).filter(event => event.type === 'human-input-delivered')).toEqual(answerReceipt);
     });
   }
 });

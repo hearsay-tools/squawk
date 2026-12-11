@@ -82,10 +82,30 @@ function decisionPriority(record: DecisionRecord): number {
   return 7
 }
 
+/** An open blocking `question` card is the agent's question (`squawk_ask` lives in its card,
+ *  hearsay-tools/squawk#5226): the row says `Needs answer`, as a question wait did. */
+function questionCardDecision(
+  base: Pick<DecisionRecord, 'runId' | 'projectId' | 'projectName' | 'task'>,
+  card: NonNullable<ActivityRun['openCards']>[number],
+): DecisionRecord {
+  const { task } = base
+  return {
+    ...base,
+    kind: 'answer',
+    stateLabel: 'Needs answer',
+    tone: 'pending',
+    blockingReason: card.title,
+    ageSince: (task.wait && 'since' in task.wait ? task.wait.since : undefined) ?? task.startedAt ?? task.createdAt,
+    actionLabel: 'Answer',
+  }
+}
+
 function cardDecision(
   base: Pick<DecisionRecord, 'runId' | 'projectId' | 'projectName' | 'task'>,
 ): DecisionRecord {
   const cards = base.task.openCards ?? []
+  const question = cards.find((card) => card.kind === 'question' && card.blocking)
+  if (question) return questionCardDecision(base, question)
   const count = cards.length
   const lead = cards.find((card) => card.blocking)
     ?? cards.find((card) => card.authority === 'operator')

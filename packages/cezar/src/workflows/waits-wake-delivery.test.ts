@@ -40,6 +40,9 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
   it('claude every delivered turn ends with the open-waits footer, and none when nothing is open', async () => {
     github();
     nativeWire('claude');
+    // hearsay-tools/squawk#5226: a nudge answered with `squawk_ask` leaves a question card whose
+    // barrier is an open wait in the footer. Squawk's own no-wait question is not one.
+    process.env.CEZ_MOCK_NUDGE_REPLY = 'plain';
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting');
     expect(manager.sendMessage(run.id, [{ type: 'text', text: 'first message' }])).toBe(true);

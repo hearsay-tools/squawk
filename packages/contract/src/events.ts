@@ -61,11 +61,11 @@ export type HumanInputDeliveredEvent = z.infer<typeof humanInputDeliveredEventSc
  * fallback question (`superseded`, hearsay-tools/cezarion#1301). A worker's question has one
  * addressee, its parent (hearsay-tools/cezarion#2410): it also closes when the parent stopped
  * (`parent-stopped`), when the worker stopped (`worker-stopped`), or when a live parent could not
- * take it (`undeliverable`). It retires the question like a delivery does, but nobody answered it. */
+ * take it (`undeliverable`). A step's authored deadline closes its open questions (`step-timeout`). It retires the question like a delivery does, but nobody answered it. */
 export const humanAskClosedEventSchema = runEventSchema.extend({
   type: z.literal('human-ask-closed'),
   askSeq: z.number().int().nonnegative(),
-  reason: z.enum(['finish', 'superseded', 'parent-stopped', 'worker-stopped', 'undeliverable']),
+  reason: z.enum(['finish', 'superseded', 'parent-stopped', 'worker-stopped', 'undeliverable', 'converted', 'step-timeout']),
 });
 export type HumanAskClosedEvent = z.infer<typeof humanAskClosedEventSchema>;
 

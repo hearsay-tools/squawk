@@ -2,6 +2,7 @@ import type { AskErrorCode, DoneDeliveredInput, DoneErrorCode, DoneOwedInput, Wa
 import { TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
+import { CARD_OPEN_LIMIT } from '@open-mercato/cezar-contract/cards';
 import type { CiWaitErrorCode } from '@open-mercato/cezar-contract';
 import { advertisedWaitInputs, hasRegisteredWaitKind } from '../workflows/run/wait-kind-registry.ts';
 import type { z } from 'zod';
@@ -89,6 +90,7 @@ export function waitErrorMessage(code: WaitErrorCode): string {
 const askMessages: Record<AskErrorCode, string> = {
   autonomous_run: 'This is an autonomous run: do not wait for the user. Make a reasonable assumption and continue; the user can steer you at any time.',
   capacity: `Squawk cannot open another wait now: this run has the maximum open waits. Cancel a wait you no longer need with squawk_cancel_wait, then ask again.`,
+  cards_full: `This task has the maximum open supervisor cards (${CARD_OPEN_LIMIT}); open_cards lists them. Clear a card you no longer need with squawk_action clear, or end your turn and ask again after the user answers.`,
   invalid_request: 'Invalid squawk_ask arguments.',
   persistence: 'Your question could not be saved; retry once, and if it fails again ask it in your final message.',
   unavailable: `Squawk could not show your question now. Retry once; if it fails again, ask it in your final message.`,

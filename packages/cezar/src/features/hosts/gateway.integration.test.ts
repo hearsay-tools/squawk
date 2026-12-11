@@ -13,7 +13,23 @@ import { healthResponseSchema } from '@open-mercato/cezar-contract/health';
 import { hostsProjectsResponseSchema } from '@open-mercato/cezar-contract/hosts';
 import { projectPaths } from '../../project-paths.ts';
 import { artifactDirectory, publishArtifact } from '../../task-files/artifact-kind.ts';
-import { GatewayTestRig, TINY_PNG, waitForRunCondition } from './gateway.testkit.ts';
+import { cardKindsSealed, sealCardKinds } from '../../core/card-kind-registry.ts';
+import { registerBuiltInCardKinds } from '../../core/manual-card.ts';
+import { registerQuestionCardKind } from '../../core/question-card.ts';
+import { GatewayTestRig, TINY_PNG, waitForRunCondition, type RunView } from './gateway.testkit.ts';
+
+// The servers' completion gate reads card kinds (a question card closes on Finish), sealed as boot
+// does: a squawk_ask question is a card (hearsay-tools/squawk#5226).
+if (!cardKindsSealed()) {
+  registerBuiltInCardKinds();
+  registerQuestionCardKind();
+  sealCardKinds();
+}
+
+type QuestionCardView = { kind: string; phase: string; payload?: { questions?: Array<{ question: string }> } };
+const openQuestionCard = (run: RunView) =>
+  // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+  (run as RunView & { cards?: QuestionCardView[] }).cards?.find((card) => card.kind === 'question' && card.phase === 'open');
 
 describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () => {
   const rig = new GatewayTestRig();
@@ -103,14 +119,13 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
       await sseReader.cancel().catch(() => undefined);
 
       // 5. Wait for question, answer through gateway, wait for completion, and read diff.
+      // The question is an open question card (hearsay-tools/squawk#5226); the plain message answers
+      // it as the run's one open question (spec R4).
       const waitingRun = await waitForRunCondition(
         `${gwBase}/p/${remoteProject.id}/runs/${runId}`,
-        (run) =>
-          run.status === 'waiting'
-          && Boolean(run.waits?.some((w) => w.kind === 'human' && w.phase === 'open' && (w.questions?.length ?? 0) > 0)),
+        (run) => run.status === 'waiting' && (openQuestionCard(run)?.payload?.questions?.length ?? 0) > 0,
       );
-      expect(waitingRun.waits?.find((w) => w.kind === 'human' && w.phase === 'open')?.questions?.[0]?.question)
-        .toContain('Which test library?');
+      expect(openQuestionCard(waitingRun)?.payload?.questions?.[0]?.question).toContain('Which test library?');
 
       const answerRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/messages`, {
         method: 'POST',

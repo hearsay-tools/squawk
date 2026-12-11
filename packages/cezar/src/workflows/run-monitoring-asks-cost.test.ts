@@ -15,6 +15,7 @@ import { RunStore, type RunRecord } from '../runs/store.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { RunManager } from './run.ts';
 import { type WorkflowDef } from './types.ts';
+import { stateOf } from './run-states.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { monitoringTimerWait, monitoringWakeOf } from './waits.testkit.ts';
@@ -296,7 +297,9 @@ describe('squawk_ask parks as waiting and emits ask.requested (#473)', () => {
     expect(questions[0]!.options).toHaveLength(2);
   }, 30_000);
 
-  it('a mid-turn follow-up does not resume past a squawk_ask park', async () => {
+  // hearsay-tools/squawk#5226: a follow-up sent with `sendMessage` never answers the question card. It
+  // reaches the agent after the asking turn, and the run parks again on the card, still unanswered.
+  it('a mid-turn follow-up reaches the agent and the run parks again on the open squawk_ask card', async () => {
     savedEnv.CEZ_OPENCODE_BIN = process.env.CEZ_OPENCODE_BIN;
     process.env.CEZ_OPENCODE_BIN = join(
       dirname(fileURLToPath(import.meta.url)),
@@ -318,11 +321,15 @@ describe('squawk_ask parks as waiting and emits ask.requested (#473)', () => {
       }
     });
     expect(manager.sendMessage(record.id, [{ type: 'text', text: 'just resolve it' }])).toBe(true);
-    await waitFor(record.id, (r) => r?.status === 'waiting');
+    await waitFor(record.id, (r) => !!r && stateOf(r) === 'waiting:card' && readEvents(record.id).filter((e) => e.type === 'turn-end').length >= 2);
 
     const events = readEvents(record.id);
-    expect(events.filter((e) => e.type === 'ask.requested')).toHaveLength(1);
-    expect(events.filter((e) => e.type === 'turn.started')).toHaveLength(1);
+    const asks = events.filter((e) => e.type === 'ask.requested');
+    expect(asks).toHaveLength(1);
+    expect(events.filter((e) => e.type === 'turn.started')).toHaveLength(2);
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    expect(store.getRun(record.id)?.cards?.filter((card) => card.kind === 'question' && card.phase === 'open').map((card) => card.id)).toEqual([asks[0]!.cardId]);
+    expect(events.some((e) => e.type === 'human-input-delivered')).toBe(false);
   }, 30_000);
 
   // `runContinuation`'s turn end must raise the card as `runAgentStep`'s does: a lifecycle change

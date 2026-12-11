@@ -6,6 +6,7 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { agentEnv, agentEnvForStep } from './run/launch-context.ts';
 import { terminalScratchDisposition } from './run/run-settlement.ts';
+import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
@@ -116,7 +117,13 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
     writeFileSync(join(scratch, 'scratch'), 'x', 'utf8');
     if (status === 'review') writeFileSync(join(store.getRun(run.id)!.worktreePath!, 'change.txt'), 'review this');
     if (status === 'cancelled') manager.cancel(run.id);
-    else if (status === 'failed') expect(manager.sendMessage(run.id, [{ type: 'text', text: 'mock:request-error' }])).toBe(true);
+    else if (status === 'failed') {
+      // hearsay-tools/squawk#5226: the ask is an open question card. A plain sendMessage answers no
+      // card, and a session that fails beside an open card keeps the run waiting
+      // (waiting.failed-attempt); the failing turn is the one the answer wakes.
+      const [question] = openQuestionCards(store.getRun(run.id));
+      expect(manager.answerPendingQuestion(run.id, { askSeq: questionCardAskSeq(question!), text: 'mock:request-error', source: 'user' })).toMatchObject({ ok: true });
+    }
     else expect(manager.finish(run.id)).toBe(true);
     // bound: status and registry release follow the owned runner's exit.
     await vi.waitFor(() => {

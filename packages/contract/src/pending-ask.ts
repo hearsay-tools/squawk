@@ -45,6 +45,17 @@ export function askOf(event: RunEvent): PendingAsk | undefined {
   return payload && { seq: event.seq, ...payload };
 }
 
+/** The question card a stored `ask.requested` event names (`cardId`), or undefined. */
+export function askCardIdOf(event: RunEvent): string | undefined {
+  return event.type === 'ask.requested' && typeof event.cardId === 'string' ? event.cardId : undefined;
+}
+
+/** The ask of the `ask.requested` event that names question card `cardId`, or undefined. */
+export function askOfCard(events: Iterable<RunEvent>, cardId: string): PendingAsk | undefined {
+  for (const event of events) if (askCardIdOf(event) === cardId) return askOf(event);
+  return undefined;
+}
+
 /**
  * One step of the fold `pendingAskOf` runs, for a reader that folds a transcript as it grows:
  * the next pending ask after `event`. Same ask in, same object out; a newer valid ask replaces it,
@@ -67,6 +78,57 @@ export function pendingAskOf(events: Iterable<RunEvent>): PendingAsk | undefined
 export function askRequestOf(ask: AskContent): AskRequest | undefined {
   const parsed = askRequestSchema.safeParse({ questions: ask.questions, ...(ask.context !== undefined ? { context: ask.context } : {}) });
   return parsed.success ? parsed.data : undefined;
+}
+
+/** The card fields `openQuestionCardAsk` reads from a full run record's `cards`. */
+interface QuestionCardAskFields {
+  kind: string;
+  blocking: boolean;
+  phase: string;
+  context?: string | undefined;
+  payload: Record<string, unknown>;
+}
+
+/**
+ * The ask of the oldest open blocking `question` card, or undefined. `squawk_ask` questions live
+ * only in their cards (hearsay-tools/squawk#5226), so `cez task status` and the task webhook read
+ * them here before the transcript's pending ask, which now holds only a native runner's ask.
+ */
+export function openQuestionCardAsk(run: { cards?: readonly QuestionCardAskFields[] | undefined }): AskContent | undefined {
+  const card = openQuestionCards(run)[0];
+  return card && { questions: card.payload.questions, ...(card.context === undefined ? {} : { context: card.context }) };
+}
+
+/** The open blocking `question` cards, oldest first. */
+function openQuestionCards<T extends QuestionCardAskFields>(run: { cards?: readonly T[] | undefined }): T[] {
+  return (run.cards ?? []).filter((entry) => entry.kind === 'question' && entry.blocking && (entry.phase === 'open' || entry.phase === 'submitting'));
+}
+
+/** The `askSeq` of a question card: the `seq` of the `ask.requested` event it records. */
+function questionCardSeq(card: QuestionCardAskFields): number | undefined {
+  const seq = card.payload.askSeq;
+  return typeof seq === 'number' && Number.isInteger(seq) && seq > 0 ? seq : undefined;
+}
+
+/** The `askSeq` of every open `question` card. The history context keeps their `ask.requested`
+ *  events, so the cockpit shows a question asked far above the newest page. */
+export function openQuestionCardAskSeqs(run: { cards?: readonly QuestionCardAskFields[] | undefined }): number[] {
+  return openQuestionCards(run).flatMap((card) => questionCardSeq(card) ?? []);
+}
+
+/**
+ * The question the cockpit pins and answers (spec R9 of `.ai/specs/2026-12-10-questions-as-cards.md`):
+ * a native runner's pending ask in `events`, else the ask of the oldest open `question` card,
+ * which the card records by `askSeq` and `askRequestId`.
+ */
+export function pinnedAskOf(run: { cards?: readonly QuestionCardAskFields[] | undefined } | undefined, events: Iterable<RunEvent>): PendingAsk | undefined {
+  const pending = pendingAskOf(events);
+  if (pending || !run) return pending;
+  const card = openQuestionCards(run)[0];
+  const seq = card && questionCardSeq(card);
+  const requestId = card?.payload.askRequestId;
+  if (seq === undefined || typeof requestId !== 'string') return undefined;
+  return { seq, requestId, questions: card!.payload.questions, ...(card!.context === undefined ? {} : { context: card!.context }) };
 }
 
 /** What `cez task status` and the task webhook print: the questions as `question`, the context as `questionContext`. */

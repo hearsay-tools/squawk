@@ -8,6 +8,7 @@ import {
 } from '@open-mercato/cezar-contract/test-factories.testkit';
 import {
   makePeerWait,
+  makeCardWait,
   makeWorkerWait,
   WAIT_KIND,
   WAIT_PHASE,
@@ -21,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { historyPaths } from '../../runs/history-file.ts';
 import { publishRunWrite, RunLifecycle, snapshotRun } from '../../runs/lifecycle.ts';
 import type { Wait } from '@open-mercato/cezar-contract';
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
 import { mergeWriteWorkspaceConfig } from '../../workspace/config.ts';
 import { registerProject } from '../../workspace/projects.ts';
@@ -205,6 +207,33 @@ describe('TaskWebhook', () => {
     expect(calls.map((call) => [call.body.event, call.body.state, call.body.previousStatus])).toEqual([
       ['task.question', 'needs-you', 'running'],
     ]);
+  });
+
+  // A question card opens after the run is under Needs you: `squawk_ask` commits its barrier wait
+  // first, and a later question can open beside a card that is not one.
+  it('sends task.question each time the run goes from no open question card to one', async () => {
+    const { calls, fetchImpl } = recorder();
+    const webhook = attach(fetchImpl);
+    const run = optedIn();
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    const ids = ['00000000-0000-4000-8000-0000000000c1', '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-0000000000c3'];
+    const questionCard = (id: string, askSeq: number, phase: SupervisorCard['phase'] = 'open'): SupervisorCard => ({
+      id, key: `ask:${id}`, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase, title: `Q${askSeq}`,
+      payload: { askSeq, questions: [{ header: `Q${askSeq}`, question: `Question ${askSeq}?` }] },
+      createdAt: run.createdAt, updatedAt: run.createdAt, createdByRunId: run.id,
+    });
+    store.commitWait(run.id, makeCardWait({ id: '00000000-0000-4000-8000-0000000000b1', cardIds: ids }));
+    store.updateRun(run.id, { cards: [questionCard(ids[0]!, 1)] });
+    store.updateRun(run.id, { cards: [questionCard(ids[0]!, 1), questionCard(ids[1]!, 2)] });
+    store.updateRun(run.id, { cards: [questionCard(ids[0]!, 1, 'submitted'), questionCard(ids[1]!, 2, 'cleared')] });
+    store.updateRun(run.id, { cards: [questionCard(ids[0]!, 1, 'submitted'), questionCard(ids[1]!, 2, 'cleared'), questionCard(ids[2]!, 3)] });
+    await webhook.idle();
+    expect(calls.map((call) => [call.body.event, call.body.state])).toEqual([
+      ['task.status', 'needs-you'],
+      ['task.question', 'needs-you'],
+      ['task.question', 'needs-you'],
+    ]);
+    expect(calls[2]!.body.task).toMatchObject({ question: [{ header: 'Q3', question: 'Question 3?' }] });
   });
 
   // hearsay-tools/cezarion#1458: the payload carries the context the card shows above the question.

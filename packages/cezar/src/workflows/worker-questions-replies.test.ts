@@ -4,8 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { manager, store, until, waitOf, worker } from './worker-wait-claude.testkit.ts';
-import { hasPendingAsk } from '../runs/run-store.testkit.ts';
-import { eventsOf, steeringParent, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, steeringParent, askedPair, answered, questionCardOf, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -19,7 +18,10 @@ it('a supervisor answer unblocks the worker without human input', async () => {
       await until(() => answered(f.w.id).length === 1);
       expect(answered(f.w.id)[0]).toMatchObject({ askSeq: eventsOf(f.w.id, 'ask.requested')[0]!.seq });
       await until(() => said(f.w.id, 'Use the parser'));
-      expect(store.getRun(f.w.id)?.agentInputs?.find(input => input.id === f.answerInputId)?.deliveredAt).toBeDefined();
+      // hearsay-tools/squawk#5226: the answer submits the worker's question card; it is no agent input.
+      // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+      expect(questionCardOf(f.w.id, f.askSeq)).toMatchObject({ phase: 'submitted', resolvedBy: 'parent', outcomeSummary: 'mock:agent-echo Use the parser' });
+      expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === f.answerInputId) ?? false).toBe(false);
       expect(eventsOf(f.w.id, 'user-message').some(event => String(event.text).includes('Use the parser'))).toBe(false);
     } finally { f.close(); }
   });
@@ -52,16 +54,20 @@ it('progress and follow-ups never answer a pending worker question', async () =>
       await until(() => beside().length === 3 && beside().every(input => !!input.deliveredAt));
       await until(() => said(f.w.id, 'Only src'));
       expect(answered(f.w.id)).toEqual([]);
-      await until(() => store.getRun(f.w.id)?.status === 'waiting' && hasPendingAsk(store, f.w.id) === true);
+      // The question card stays open, and the worker parks on it again (hearsay-tools/squawk#5226).
+      // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+      await until(() => store.getRun(f.w.id)?.status === 'waiting' && questionCardOf(f.w.id, f.askSeq)?.phase === 'open');
       await f.reply('mock:agent-echo Use the parser');
       await until(() => answered(f.w.id).length === 1);
     } finally { f.close(); }
   });
 
 // hearsay-tools/cezarion#1235: the worker's question reaches the parent beside the parent's own
-  // pending question, which stays the human's to answer.
+  // pending question, which stays the human's to answer. The parent's question is a question card
+  // (hearsay-tools/squawk#5226); the human answers it by its askSeq.
   it('delivers a worker question beside the parent\'s own pending question, which stays answerable', async () => {
     const p = await steeringParent('mock:cezar-ask'); await until(() => eventsOf(p.id, 'ask.requested').length === 1 && store.getRun(p.id)?.status === 'waiting');
+    const parentAskSeq = eventsOf(p.id, 'ask.requested')[0]!.seq;
     const w = await worker(p.id, 'mock:cezar-ask'); manager.enqueueOwnedRun(w.id);
     await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 1);
     const questionId = String(eventsOf(w.id, 'supervisor-question-notified')[0]!.noticeId);
@@ -69,12 +75,12 @@ it('progress and follow-ups never answer a pending worker question', async () =>
     expect(question()).toBeDefined();
     await until(() => !!question()?.deliveredAt);
     expect(eventsOf(p.id, 'human-input-delivered')).toEqual([]);
-    await until(() => store.getRun(p.id)?.status === 'waiting' && hasPendingAsk(store, p.id) === true);
-    expect(manager.sendMessage(p.id, [{ type: 'text', text: 'Vitest' }])).toBe(true);
+    // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+    await until(() => store.getRun(p.id)?.status === 'waiting' && questionCardOf(p.id, parentAskSeq)?.phase === 'open');
+    expect(manager.answerPendingQuestion(p.id, { askSeq: parentAskSeq, text: 'Vitest', source: 'user' })).toMatchObject({ ok: true, askSeq: parentAskSeq });
     await until(() => eventsOf(p.id, 'human-input-delivered').length === 1);
     const human = eventsOf(p.id, 'human-input-delivered');
-    expect(human).toHaveLength(1);
-    expect(human[0]!.source).toBeUndefined();
+    expect(human).toEqual([expect.objectContaining({ askSeq: parentAskSeq, source: 'human', answer: 'Vitest' })]);
   });
 
 it('refuses a second answer to an answered question with stale_question', async () => {

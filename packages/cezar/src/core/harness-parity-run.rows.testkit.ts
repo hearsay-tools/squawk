@@ -127,9 +127,10 @@ export function runGroups(cells: RunCells) {
         }
         // hearsay-tools/squawk#1293: the parent's answer reopens the closed worker through a
         // continuation, and the mock asks again in the answer's turn: natively where nativeAsk is
-        // answerable, through squawk_ask otherwise. That question waits on its own human wait.
+        // answerable, through squawk_ask otherwise. That question opens on its own: a native ask's
+        // human wait, or a new squawk_ask question card (hearsay-tools/squawk#5226).
         for (const backend of runners) {
-          it(`${backend} R130 a question asked in its answer's turn gets its own human wait`, cells.R130(backend), 45_000);
+          it(`${backend} R130 a question asked in its answer's turn gets its own question card or native ask wait`, cells.R130(backend), 45_000);
         }
       });
     },

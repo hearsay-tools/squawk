@@ -1,6 +1,6 @@
 import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunLookup } from '../../runs/ports.ts';
+import type { RunAccess, RunLookup } from '../../runs/ports.ts';
 
 export function rootFinishRequested(store: RunLookup, runId: string): boolean {
   const delegation = store.getRun(runId)?.delegation;
@@ -35,6 +35,13 @@ export function canProceedWithRun(
 /** The delegation family a run belongs to, by its root's id: a worker's parent, else itself. */
 export function familyOf(run: RunRecord): string {
   return run.delegation?.role === 'worker' ? run.delegation.parentRunId : run.id;
+}
+
+/** True when this store may write `run`: no write refusal, and it holds the run's family claim. */
+export function claimRunFamily(store: { claims: Pick<RunAccess, 'writeRefusal'> & { claimFamilies(families: string[]): ReadonlySet<string> } }, run: RunRecord): boolean {
+  const family = familyOf(run);
+  if (store.claims.writeRefusal(run.id)) return false;
+  return store.claims.claimFamilies([family]).has(family);
 }
 
 export function isDisposedDelegatedRun(store: RunLookup, disposed: () => boolean, runId: string): boolean {

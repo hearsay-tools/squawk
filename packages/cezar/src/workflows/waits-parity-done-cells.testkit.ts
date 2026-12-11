@@ -1,5 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
-import { waitPartDescribers, github, nativeWire, turnEnds, pr, stepStatus, prompted, ASK_CONTEXT, questions, pendingQuestion, humanOpen, sessionOf, settled, gated, parentTurn, blockedDone } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, github, nativeWire, turnEnds, pr, stepStatus, prompted, ASK_CONTEXT, questions, humanOpen, sessionOf, settled, gated, parentTurn, blockedDone, parkedOnQuestion, openQuestionCards, cardBarrier, answerQuestion, askSeqOf, answered, questionCards } from './waits-parity-fixture.testkit.ts';
 import { NO_WAIT_NUDGE_NOTE, MAX_AUTO_CONTINUES, NO_WAIT_NOTE } from './run.ts';
 import { rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +9,7 @@ import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { WAIT_KIND, WAIT_PHASE, WAIT_VIA, WAIT_SOURCE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
+import type { RunRecord } from '@open-mercato/cezar-contract';
 import { enqueueAgentInput } from '../core/agent-input-queue.ts';
 
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
@@ -196,14 +197,17 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE))).toHaveLength(nudged);
     });
 
-    // The answer a Continue opens with is no longer a pending question to squawk_done.
-    it(`${runner} U7d a Continue that answers the question finishes through squawk_done`, async () => {
+    // The answer a wake turn opens with is no longer a pending question to squawk_done.
+    // hearsay-tools/squawk#5226: the answer submits the question card by its askSeq, and the card
+    // barrier's wake carries it to a session that had closed, at a spent wake budget.
+    it(`${runner} U7d an answer to the question card finishes through squawk_done in its wake turn`, async () => {
       nativeWire(runner);
       const answers = join(root, 'done-answers');
       process.env.CEZ_MOCK_CI_RESULT = answers;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }), runner });
-      await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined);
-      const [wait] = humanOpen(run.id);
+      await until(() => parkedOnQuestion(run.id));
+      const [card] = openQuestionCards(run.id);
+      const barrier = cardBarrier(run.id)!;
       sessionOf(run.id).end();
       await until(() => !manager.isActive(run.id));
       rmSync(answers, { force: true });
@@ -211,22 +215,22 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       // What a crash after any commit would leave (hearsay-tools/cezarion#1805): every committed row.
       const commits = recordCommits(join(root, '.ai/cezar'));
       const answer = toolCall('squawk_done', { summary: 'answered and shipped' });
-      expect(manager.continueRun(run.id, { text: answer }).ok).toBe(true);
-      commits.stop();
-      commits.expectEveryCommit(run.id, row => !row.lastWaits?.some(entry => entry.id === wait!.id && entry.phase === 'delivered') ||
-        (row.automaticWakes === 0 && row.waitDeliveryFailures === undefined), 'an answered wait and its reset wake budget');
-      // The wait is never delivered in a row that lost the answer it was delivered with: until the
-      // Continue's step starts, a row with the wait delivered holds the answer.
-      commits.expectEveryCommit(run.id, row => !row.lastWaits?.some(entry => entry.id === wait!.id && entry.phase === 'delivered') ||
-        row.continuationMessage?.text === answer.trim() || row.steps.some(step => step.id === 'continue-1' && step.status !== 'pending'), 'an answered wait and its answer');
-      expect(commits.rows(run.id).some(row => row?.lastWaits?.some(entry => entry.id === wait!.id && entry.phase === 'delivered') && row.continuationMessage?.text === answer.trim())).toBe(true);
+      expect(answerQuestion(run.id, card!, answer)).toMatchObject({ ok: true, askSeq: askSeqOf(card!) });
       // File creation precedes write completion in the mock child. Read its response only
       // after the native turn has finished, when the child has completed the write.
       await until(() => terminal.includes(store.getRun(run.id)?.status ?? '') && !manager.isActive(run.id));
+      commits.stop();
+      // The barrier is never delivered in a row that lost the wake that carries the answer: a row
+      // with it delivered holds that wake delivered, or owed as the continuation's opening input.
+      const wakeOwed = (row: RunRecord) => !!row.agentInputs?.find(input => input.id === barrier.id)?.deliveredAt || row.continuationMessage?.agentInputId === barrier.id;
+      commits.expectEveryCommit(run.id, row => !row.lastWaits?.some(entry => entry.id === barrier.id && entry.phase === 'delivered') || wakeOwed(row), 'an answered question card and its wake');
       expect(JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0])).toMatchObject({ ok: true, finishes: 'at_turn_end' });
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed'))
         .toEqual([expect.objectContaining({ via: 'squawk_done' })]);
-      expect(settled(run.id, wait!.id)?.phase).toBe('delivered');
+      expect(settled(run.id, barrier.id)?.phase).toBe('delivered');
+      expect(questionCards(run.id).find(entry => entry.id === card!.id)).toMatchObject({ phase: 'submitted' });
+      expect(answered(run.id, askSeqOf(card!))).toBe(true);
+      expect(humanOpen(run.id)).toEqual([]);
     });
 
     // hearsay-tools/cezarion#1234 phase 2b: one turn-end rule. Nothing reads the turn's prose.

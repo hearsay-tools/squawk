@@ -9,14 +9,13 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../core/created-runners.testkit.ts';
 import type { ProcessWaitResult } from '@open-mercato/cezar-contract';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
 import { CredentialRegistry } from '../core/session-credentials.ts';
 import { ProcessWaitSupervisor } from '../process-wait/supervisor.ts';
-import { hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { waitTaskActorRuns } from '../server/task-actor-runs.ts';
 import { InputDelivery } from './run/input-delivery.ts';
 import { MAX_AUTO_CONTINUES } from './run.ts';
@@ -24,7 +23,6 @@ import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { ciNativeMessages, thenSay, toolCall } from './waits-parity.testkit.ts';
 import {
   answered,
-  asks,
   fireTimer,
   github,
   label,
@@ -89,7 +87,11 @@ function sendPeerProgress(targetRunId: string, senderRunId: string, text: string
 
 describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { timeout: 45_000 }, () => {
   useWaitsWakeFixture();
+  // The baseline answers its no-wait reminder in plain text, so the run waits on Squawk's own wait
+  // and not on a question card, whose barrier is an open wait of its own (hearsay-tools/squawk#5226).
+  beforeEach(() => { vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'plain'); });
   afterEach(() => {
+    vi.unstubAllEnvs();
     delete process.env.CEZ_MOCK_RELEASE_FILE;
     for (const proc of children.splice(0)) if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
   });
@@ -158,9 +160,7 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
   );
 
   it('delivers a peer message directly on Turn 1 when waking an idle-closed session and charges one automatic wake', async () => {
-    nativeWire('claude');
-    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
-    await until(() => store.getRun(run.id)?.status === 'waiting');
+    const { run } = await parkedOnSingleTimer('peer-message-host');
     const runSession = session();
     const peer = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(peer.id)?.status === 'waiting');
@@ -186,7 +186,9 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     expect(store.getRun(run.id)?.automaticWakes).toBeGreaterThanOrEqual(wakesBefore + 1);
   });
 
-  it('keeps an open human ask pending and answerable after a sessionless wake delivers on Turn 1 beside it', async () => {
+  // hearsay-tools/squawk#5226: an open question card holds no delivery. The CI result reopens the
+  // closed session on Turn 1 beside it, and the card stays open and answerable.
+  it('keeps an open question card pending and answerable after a sessionless wake delivers on Turn 1 beside it', async () => {
     const gh = github();
     const { run, ci, askSeq } = await questionBesideCi('claude');
 
@@ -196,18 +198,16 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     const submit = vi.spyOn(InputDelivery.prototype, 'submitAgentInput');
 
     gh.settle();
-    await until(() => settled(run.id, ci.id)?.phase === 'delivered' && store.getRun(run.id)?.status === 'waiting');
+    await until(() => settled(run.id, ci.id)?.phase === WAIT_PHASE.delivered && store.getRun(run.id)?.status === RUN_STATUS.waiting);
 
     const reopenedPrompts = ciNativeMessages('claude', root).slice(promptsBefore);
     expect(reopenedPrompts[0]).toContain(`CI wait observation ${ci.id}`);
     expect(prompted('claude', 'Resume to receive')).toEqual([]);
     expect(submit.mock.calls.filter(([, , , inputs]) => (inputs?.length ?? 0) > 0)).toEqual([]);
-    expect(hasPendingAsk(store, run.id)).toBe(true);
     expect(label(run.id)).toBe('needs you');
-    expect(asks(run.id)[0]!.seq).toBe(askSeq);
     expect(answered(run.id, askSeq)).toBe(false);
 
-    expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Choice: Parser' }])).toBe(true);
+    expect(manager.answerPendingQuestion(run.id, { text: 'Choice: Parser', source: 'user', askSeq })).toMatchObject({ ok: true });
     await until(() => answered(run.id, askSeq));
   });
 
@@ -215,18 +215,24 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     nativeWire('claude');
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting');
-    const turns = turnEnds(run.id);
-    expect(manager.sendMessage(run.id, [{
+    return { run, timer: await parkOnTimer(run.id, note) };
+  }
+
+  /** The live session's agent registers a 60 s timer, which replaces Squawk's own wait: the run
+   *  stays `waiting` once its session closes. */
+  async function parkOnTimer(runId: string, note: string) {
+    const turns = turnEnds(runId);
+    expect(manager.sendMessage(runId, [{
       type: 'text',
       text: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note }),
     }])).toBe(true);
-    let timer = store.getRun(run.id)?.waits?.find(wait => wait.kind === WAIT_KIND.timer);
+    let timer = store.getRun(runId)?.waits?.find(wait => wait.kind === WAIT_KIND.timer);
     await until(() => {
-      if (turnEnds(run.id) <= turns || store.getRun(run.id)?.status !== 'waiting') return false;
-      timer = store.getRun(run.id)?.waits?.find(wait => wait.kind === WAIT_KIND.timer);
+      if (turnEnds(runId) <= turns || store.getRun(runId)?.status !== 'waiting') return false;
+      timer = store.getRun(runId)?.waits?.find(wait => wait.kind === WAIT_KIND.timer);
       return timer !== undefined;
     });
-    return { run, timer: timer! };
+    return timer!;
   }
 
   it('accepts squawk_done on Turn 1 of a sessionless wake in one turn without input_pending refusal', async () => {
@@ -326,6 +332,7 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     const { p, w } = await delegatingParent({ task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude', permissions: ['spawn', 'wait'] })
       .then(async f => ({ p: f.p, w: await worker(f.p.id, undefined, 'claude') }));
     await until(() => store.getRun(p.id)?.status === RUN_STATUS.waiting);
+    await parkOnTimer(p.id, 'drain-host');
     session().end();
     await until(() => !manager.isActive(p.id));
     const queued = Array.from({ length: 32 }, (_, i) => agentInputSchema.parse({
@@ -358,9 +365,7 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
   // hearsay-tools/squawk#5012: a peer wait registered during Turn 1 of a sessionless wake must not
   // re-match the peer message that opened the turn, whether registered via POST /runs/wait or directly.
   it('keeps a peer wait open on Turn 1 of a sessionless wake instead of re-matching the opening message', async () => {
-    nativeWire('claude');
-    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
-    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    const { run } = await parkedOnSingleTimer('peer-wait-host');
     const peer = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(peer.id)?.status === RUN_STATUS.waiting);
 

@@ -17,7 +17,7 @@ import {
 } from '@open-mercato/cezar-contract/runs';
 import type { TaskWorkspaceKind } from '@open-mercato/cezar-contract/task-workspace';
 import { changesPayloadSchema } from '@open-mercato/cezar-contract/repo';
-import { pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
+import { openQuestionCardAsk, pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
 import { asksQuestion } from '@open-mercato/cezar-contract/waiting-on';
 import { runHistoryContextSchema } from '@open-mercato/cezar-contract/events';
 import { projectsResponseSchema } from '@open-mercato/cezar-contract/projects';
@@ -412,7 +412,7 @@ export async function getTaskStatus(cockpit: Cockpit, input: GetTaskStatusInput)
   if (input.full) {
     return handoffFields ? { ...run, ...handoffFields } : { ...run };
   }
-  const question = asksQuestion(run) ? await pendingQuestion(cockpit, input.id, input.signal) : undefined;
+  const question = openQuestionCardAsk(run) ?? (asksQuestion(run) ? await pendingQuestion(cockpit, input.id, input.signal) : undefined);
   return {
     ...projectStatus(run, threadUrl(cockpit, input.id), question),
     handoffUrl: handoffUrl(cockpit, input.id),

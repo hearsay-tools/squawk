@@ -28,7 +28,8 @@ const registered: WaitRegistration = { answer: { ok: true, wait_id: wait.id, kin
 const cancelled: SquawkCancelWaitAnswer = { cancelled: true, wait_id: wait.id, open_waits: [] };
 const accepted: SquawkDoneAnswer = { ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [openWait] };
 const humanId = '22222222-2222-4222-8222-222222222222';
-const asked: SquawkAskAnswer = { ok: true, wait_id: humanId, open_waits: [openWait, { wait_id: humanId, kind: WAIT_KIND.human, summary: 'human: Which area?' }] };
+const cardId = '33333333-3333-4333-8333-333333333333';
+const asked: SquawkAskAnswer = { ok: true, wait_id: humanId, card_id: cardId, open_waits: [openWait, { wait_id: humanId, kind: WAIT_KIND.card, summary: 'blocking card barrier (1 open)' }] };
 function handlers(overrides: Partial<SquawkToolHandlers> = {}): SquawkToolHandlers {
   return { registerWait: async () => registered, ask: async () => asked, cancelWait: async () => cancelled, finishTurn: async () => accepted, ...overrides };
 }

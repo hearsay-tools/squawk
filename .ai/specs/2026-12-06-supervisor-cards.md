@@ -16,7 +16,7 @@ Supervisor Cards solve both with one controller and a pluggable kind registry:
 
 - **Standing PR Watch and Pending Finish** (task `59b01ac8`): watches external forge lifecycles passively in **Waiting outside**; tracked in its own spec. Supervisor Cards compose with it when a PR hits a human-only gate.
 - **Custom sandboxed iframe UIs (MCP Apps runtime):** deferred to a later slice after the declarative field schema ships. Any future custom UI may only populate and submit values for a registered card kind; it never runs actions directly (`VISION.md` Out of scope: never external React in the SPA bundle).
-- **Rewriting `squawk_ask` internals in Slice 1:** `squawk_ask` stays on its tested `HumanWaitEntry` and `ask.requested` path in Slice 1 and converges onto the shared card registry in Slice 4.
+- **Rewriting `squawk_ask` internals in Slice 1:** `squawk_ask` stayed on its `HumanWaitEntry` and `ask.requested` path in Slice 1. Since hearsay-tools/squawk#5226 it opens an ordinary `question` card (`.ai/specs/2026-12-10-questions-as-cards.md`).
 - **GitHub issue closure polling:** auto-clear in Slice 3 reuses only the existing batched merged-PR lookup (`mergedPullRequestsByHost` in `archive-on-merge.ts`), never a new issue poller.
 - **New webhook trigger settings:** v1 routes card notifications through the existing `needs-you` webhook trigger.
 
@@ -55,7 +55,7 @@ Every Supervisor Card is a durable record attached to a run (`RunRecord.cards`) 
 | --- | --- | --- | --- |
 | `kind` | `'question' \| 'manual' \| 'start_task' \| 'merge_pr' \| <plugin>` | Kind registry | Declares field schema, UI shape, authority, allowed policies, and submit handler. |
 | `authority` | `'supervisor' \| 'operator'` | Kind definition (enforced by controller) | `'supervisor'` allows the human (on roots) or direct parent task (on workers). `'operator'` allows only `OPERATOR_ACTOR` in the cockpit — never a task actor. |
-| `blocking` | `boolean` | Controller (bounded by kind) | `true`: joins the run's blocking barrier (`kind: 'card'` wait), refuses `squawk_done` (`blocking_card_pending`), holds background wait deliveries until all open blocking cards close, ranks at the top of **Needs you**. `false`: surfaces immediately, does not block `squawk_done`, survives `done`. |
+| `blocking` | `boolean` | Controller (bounded by kind) | `true`: joins the run's blocking barrier (`kind: 'card'` wait), refuses `squawk_done` (`blocking_card_pending`), ranks at the top of **Needs you**. It holds no delivery: worker and peer messages, routed parent answers and resolved wait results are delivered beside it, and it stays open (§2). `false`: surfaces immediately, does not block `squawk_done`, survives `done`. |
 | `notify` | `'never' \| 'while-open' \| 'always'` | Controller (bounded by kind) | What happens to the task after submit. `'never'`: clear silently. `'while-open'`: send `source: 'lifecycle'` notice only if `running` or `waiting`; leave settled tasks closed. `'always'`: notify if open, or trigger explicit `Continue` if `done`. |
 
 #### Validity of all 6 `(blocking, notify)` combinations
@@ -76,11 +76,12 @@ A run may hold **multiple open `blocking: true` cards at once** (up to `CARD_OPE
 - All open `blocking: true` cards on a run share **one dedicated built-in wait (`kind: 'card'`, carrying `cardIds: string[]`)** registered in `packages/contract/src/waits.ts` (`waitSchema`), `packages/contract/src/waiting-on.ts` (`WaitingOn`), and `packages/cezar/src/workflows/run/wait-kinds.ts` (`WAIT_KINDS`), rather than reusing `HumanWaitEntry` without `questions` (which avoids colliding with `PROSE_HUMAN_GATE`, `askSeq`, and `task.question` webhooks). When the turn ends on an open `card` wait, the run parks with `parkReason: 'turn'` (`contract/src/runs.ts:346`).
 - **Barrier wake rule:** Submitting a blocking card commits its `outcomeSummary` and `outcomeData`. If other `blocking: true` cards remain `open` or `submitting`, the run stays parked in `waiting:card`. When the **last** open blocking card closes, the `card` barrier wait resolves and wakes the agent **once** with every resolved card's outcome bundled in submission order.
 - **Clearing a blocking card (`squawk_action clear`):** Removes that card from the barrier wait; if it was the last open blocking card, cancels the `card` wait cleanly.
-- **Beside `squawk_ask` (before Slice 4):** `squawk_ask` (`pendingQuestion(run)` in `human-waits.ts:22` / `pendingAsk` transcript fold) keeps its own `human` wait while blocking cards share the `card` barrier wait. If both are open, the run stays parked until both resolve (no `card_blocking_busy` refusal). In Slice 4, `question` joins the `card` barrier automatically.
+- **`squawk_ask` on the barrier (hearsay-tools/squawk#5226):** each `squawk_ask` opens a `question` card on the `card` barrier wait; it has no `human` wait. A native runner's ask keeps its own `human` wait until hearsay-tools/squawk#5233; if both are open, the run stays parked until both resolve.
 - `squawk_done` refuses while any `blocking: true` card is open with code `blocking_card_pending` via a registered `CompletionObligationDefinition` (`packages/cezar/src/core/completion-obligation-registry.ts:29`).
-- Operator `Continue` refuses while any `blocking: true` card is open (`pending blocking card`).
-- Operator **Finish** refuses while any `blocking: true` card is open (matching `waiting.finish` for open questions).
-- Operator **Stop** cancels the `card` wait, moves the run to `cancelled`, and marks every open blocking card `phase: 'cleared', resolvedBy: 'stop'` (an intentional difference from `waiting.stop` at `run-states.ts:181`, which leaves a `squawk_ask` question pending). Non-blocking cards survive `cancelled` until dismissed or archived.
+- **Deliveries beside open cards (owner decision 2026-12-10, hearsay-tools/squawk#5226):** open blocking cards hold no delivery. A worker message, a peer message, a routed parent answer and a resolved wait result (timer, PR, worker, process, peer, request, subagent) are delivered beside them: the agent runs a turn, every card stays open and answerable, and the run parks on the `card` barrier again. Only a live native ask takes nothing but its answer.
+- A bare operator `Continue`, which carries no message, refuses while any `blocking: true` card is open (`pending blocking card`). A `Continue` with a message is delivered beside the cards.
+- Operator **Finish** refuses while any `blocking: true` card is open, except `question` cards: Finish closes them unanswered (`closeOnFinish`), as it closed an open question before.
+- Operator **Stop** cancels the `card` wait, moves the run to `cancelled`, and marks every open blocking card `phase: 'cleared', resolvedBy: 'stop'`, `question` cards included (hearsay-tools/squawk#5226). Non-blocking cards survive `cancelled` until dismissed or archived.
 
 ### 3. Card record shape, storage, and limits
 
@@ -213,7 +214,7 @@ export type CardField =
 
 ### 7. Agent tools, HTTP routes, and authorization
 
-- **Keep `squawk_ask` unchanged** for agents (dedicated blocking question wrapper).
+- **Keep `squawk_ask`** for agents (dedicated blocking question wrapper); since hearsay-tools/squawk#5226 it opens a `question` card.
 - **Add `squawk_action`** (`packages/cezar/src/built-in-tool-definitions.ts`, available to root and worker tasks):
   - `action: 'set'` (`kind`, `title`, optional `key`, `context`, `payload`, `blocking`, `notify`) — creates or updates (by `key`) a card on the calling run.
   - `action: 'clear'` (`cardId` or `key`) — clears an open card on the calling run (and cancels its `card` wait if `blocking: true`).
@@ -278,7 +279,7 @@ Ship incrementally in five standalone slices, keeping `main` green and usable af
 | --- | --- | --- |
 | `queued` | Deterministic `source: 'lifecycle'` notice queued in parent inbox; read when parent starts. | Impossible / refused (`409 incompatible_state`, parent session not active). |
 | `running` | Lifecycle notice delivered to parent at next model step (no wake-budget charge). | Allowed for `authority: 'supervisor'` on direct worker (`403 denied_scope` for `operator`). |
-| `waiting` | Lifecycle notice wakes parked parent without closing open waits (held behind pending `squawk_ask` or blocking card). | Refused while parked (no active session turn). |
+| `waiting` | Lifecycle notice wakes parked parent without closing open waits; open question and blocking cards stay open beside it (a live native ask holds it until its answer). | Refused while parked (no active session turn). |
 | `Finish pending` | Notice skipped / marked undelivered (matching `question-routing.ts:27-32`); card stays visible in `task_status`/`task_result`. | Refused (`root_finish_pending`). |
 | `stopping` | Notice skipped / marked undelivered (matching `question-routing.ts:27-32`). | Refused (`409 incompatible_state`). |
 | `review` | Notice skipped (never auto-resumes settled parent); card remains readable in `task_result`. | Refused (parent session not active). |
@@ -302,12 +303,13 @@ Ship incrementally in five standalone slices, keeping `main` green and usable af
 | `waiting:card` | Supervisor or operator submits a blocking card while other blocking cards remain open | human / parent | Handler executes and stores outcome on the card; barrier wait stays open and run remains in `waiting:card` (`exit: null`, `to: 'same'`). |
 | `waiting:card` | Supervisor or operator submits the **last** open blocking card (live session) | human / parent | Handler executes, `card` barrier wait resolves, all bundled barrier outcomes delivered, run resumes (`exit: 'resume'`, `to: ['running']`). |
 | `waiting:card` | Supervisor or operator submits the **last** open blocking card (session closed after idle) (`waiting.wake-no-session` — add `waiting:card` to state list) | human / parent | Handler executes, `card` barrier wait resolves, all bundled barrier outcomes queued as continuation (`exit: 'continue-line'`, `to: ['queued']`, then `running`). |
-| `waiting:card` | Human message beside open blocking cards (`waiting.message`, `run-states.ts:178`) | human | Delivered and resumes the run (`exit: 'resume'`, `to: ['running']`); the blocking `card` barrier wait stays open until all blocking cards close (same rule as `waiting:human`; ask precedence at `human-waits.ts:64-65` holds worker input and wait results, not the human's own message). |
-| `waiting:card` | Worker message or routed reply beside open blocking cards (`waiting.worker-wake`) | worker | Held in inbox behind the blocking barrier (same ask-precedence rule as `waiting:human`); delivered once all blocking cards close. |
+| `waiting:card` | Human message beside open blocking cards (`waiting.message`, `run-states.ts:178`) | human | Delivered and resumes the run (`exit: 'resume'`, `to: ['running']`); the blocking `card` barrier wait stays open until all blocking cards close. |
+| `waiting:card` | Worker or peer message, or routed parent answer, beside open blocking cards (`waiting.worker-wake`, `card.beside`) | worker | Delivered beside the cards and resumes the run (`exit: 'resume'`, `to: ['running']`); the cards stay open and answerable, and the run parks on the barrier again at the turn end. |
+| `waiting:card` | Another wait beside the open blocking cards resolves: timer, PR, worker, process, peer, request or subagent (`card.beside`) | watcher | Delivered beside the cards, as a worker message: running for its turn, then parked on the barrier again; the cards stay open. |
 | `waiting:card` | Unsolicited runner background activity (`waiting.runner-activity`) | runner | Cancels open timer waits, keeps `card` barrier wait open, moves to `running` (`exit: 'resume'`), re-parks in `waiting:card` at turn end. |
-| `waiting:card` | Operator Stop (`waiting.stop`) | human | Cancels `card` barrier wait, marks every open blocking card `cleared` (`resolvedBy: 'stop'` — intentional difference from `waiting.stop` keeping a `squawk_ask` question pending), moves to `cancelled` (`exit: 'cancel'`). Non-blocking cards survive. |
+| `waiting:card` | Operator Stop (`waiting.stop`) | human | Cancels `card` barrier wait, marks every open blocking card `cleared` (`resolvedBy: 'stop'`, `question` cards included), moves to `cancelled` (`exit: 'cancel'`). Non-blocking cards survive. |
 | `waiting:card` | Operator Stop during pending root Finish (`waiting.stop-root-finish`) | human | Cancels `card` barrier wait, closes every open blocking card (`resolvedBy: 'stop'`), retires pending Finish, moves to `cancelled` (`exit: 'cancel-root'`). |
-| `waiting:card` | Operator Finish (`waiting.finish`, `waiting.finish-root`, `waiting.finish-root-review`) | human | Refused while any blocking card is open (same rule as open question in `waiting.finish`). |
+| `waiting:card` | Operator Finish (`waiting.finish`, `waiting.finish-root`, `waiting.finish-root-review`) | human | Refused while any blocking card other than a `question` card is open; `question` cards close unanswered. |
 | `waiting:card` | 15 minutes idle without a slot (`waiting.idle` — add `waiting:card` to state list) | timer | Session closes; run stays `waiting:card` with `parkReason: 'turn'` (blocking cards stay open; submitting the last one reopens via continuation). |
 | `waiting:card` | Process restart (`waiting.restart` — included via `parksBut(...)`) | recovery | Re-parks in `waiting:card` (`exit: 'park'`) with `card` barrier wait re-armed. |
 | `done` / `review` / `failed` | Human submits a `notify: 'always'` card on a root task | human | Card commits `submitted`, then invokes operator `Continue` with formatted outcome `text`: moves to `running` (`exit: 'continue-now'`) or `queued` (`exit: 'continue-line'`), or stays settled if `no_session`. |

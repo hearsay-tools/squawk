@@ -1,6 +1,6 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { runnerDefinition } from '../core/runner-registry.ts';
-import { waitPartDescribers, inputsFor, retryClock, nativeWire, askPrompt, pendingQuestion, asks, answered, expectAdmissionRetryCleared, settled, prompted, fireTimer, flushMicrotasks, humanOpen, answerOf, retryAtOnce, observeAdmissionRetries, timerWaits, sessionOf, agentWaits, turnEnds, parkedOn, waitOfKind, blockedDone, liveRefusal, expectPoolCapacity, github, pr } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, inputsFor, retryClock, nativeWire, askPrompt, asks, answered, expectAdmissionRetryCleared, settled, prompted, fireTimer, flushMicrotasks, answerOf, retryAtOnce, parkedOnQuestion, openQuestionCards, askSeqOf, answerQuestion, observeAdmissionRetries, timerWaits, sessionOf, agentWaits, turnEnds, parkedOn, waitOfKind, blockedDone, liveRefusal, expectPoolCapacity, github, pr } from './waits-parity-fixture.testkit.ts';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE, MAX_AUTO_CONTINUES, WAKE_SESSION_CLOSED_ERROR, WAITS_DISCARDED_NOTE, COMPLETION_NUDGE_NOTE } from './run.ts';
 import { join } from 'node:path';
 import { expect, onTestFinished, it as registerTest } from 'vitest';
@@ -13,7 +13,7 @@ import { HARNESS_ADAPTERS, exemptionFor } from '../core/harness-parity-core.test
 import { store, manager, until, toolGenerationOf, semaphore, terminal, root, parent, worker, waitOf } from './worker-wait-core.testkit.ts';
 import { timed } from './waits.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { hasPendingAsk, muteLockedDatabaseLogs, blockRunWrites } from '../runs/run-store.testkit.ts';
+import { muteLockedDatabaseLogs, blockRunWrites } from '../runs/run-store.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
 import { withDelayedAck, withHeldAck, withRejectedInput, withTurnOpenAfterAck } from '../core/owned-input-delivery.testkit.ts';
 import { persistentWakeFailure, toolCall, gatedProviderFailure } from './waits-parity.testkit.ts';
@@ -40,26 +40,31 @@ function expectHeldAtTheBound(id: string, waitId: string, { error = /^continue f
   expect(retryClock.pending).toBe(0);
 }
 
-/** A squawk_ask question parked, then a timer whose note carries a native mock's ACK marker. */
+/** A squawk_ask question parked on its card (hearsay-tools/squawk#5226), then a timer whose note carries a native mock's ACK marker. */
 async function timerBesideQuestion(runner: string, note: string) {
   nativeWire(runner);
   const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner });
   await until(() => store.getRun(run.id)?.status === 'waiting');
   expect(manager.sendMessage(run.id, [{ type: 'text', text: askPrompt() }])).toBe(true);
-  await until(() => pendingQuestion(run.id) && asks(run.id).length === 1);
+  await until(() => parkedOnQuestion(run.id) && asks(run.id).length === 1);
   const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
   const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note }, 'squawk_wait', new AbortController().signal);
   if (!('wait' in registered)) throw Error('registration refused');
   return { run, timer: registered.wait, askSeq: asks(run.id)[0]!.seq };
 }
 
-/** The question is still the one the human answers: its card stays, and the answer keeps its askSeq. */
-async function answerQuestion(id: string, askSeq: number) {
-  await until(() => pendingQuestion(id));
+/** The question card of `askSeq` is still open. */
+const questionOpen = (id: string, askSeq: number) => openQuestionCards(id).some(card => askSeqOf(card) === askSeq);
+
+/** The question is still the one the human answers: its card stays open, and the answer keeps its askSeq. */
+async function answerOpenQuestion(id: string, askSeq: number) {
+  await until(() => parkedOnQuestion(id));
   expect(deriveAttention(store.getRun(id)!).label).toBe('needs you');
-  expect(asks(id)[0]!.seq).toBe(askSeq);
-  expect(manager.sendMessage(id, [{ type: 'text', text: 'Parser' }])).toBe(true);
-  await until(() => answered(id, asks(id).at(-1)!.seq));
+  const [card, ...more] = openQuestionCards(id);
+  expect(more).toEqual([]);
+  expect(askSeqOf(card!)).toBe(askSeq);
+  expect(answerQuestion(id, card!, 'Parser')).toMatchObject({ ok: true, askSeq });
+  await until(() => answered(id, askSeq));
 }
 
 /** Every status the store publishes for run `id` from now on. */
@@ -109,11 +114,11 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         // On the wire, acknowledgement withheld: the result is not delivered yet.
         expect(store.getRun(run.id)?.waits?.find(wait => wait.id === timer.id)?.phase).toBe('resolved');
         expect(inputsFor(run.id, timer.id).map(input => input.deliveredAt)).toEqual([undefined]);
-        expect(hasPendingAsk(store, run.id)).toBe(true);
+        expect(questionOpen(run.id, askSeq)).toBe(true);
         release();
         await until(() => settled(run.id, timer.id)?.phase === 'delivered');
-        // An acknowledgement after the wake turn ended still leaves the run in the question's park.
-        await answerQuestion(run.id, askSeq);
+        // An acknowledgement after the wake turn ended still leaves the run parked on the question card.
+        await answerOpenQuestion(run.id, askSeq);
       };
       await withDelayedAck(runner, exercise);
     });
@@ -135,8 +140,8 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
           await until(() => settled(run.id, timer.id)?.phase === 'delivered');
           expect(turnEnds(run.id)).toBe(ends);
           release();
-          await until(() => turnEnds(run.id) > ends && pendingQuestion(run.id));
-          await answerQuestion(run.id, askSeq);
+          await until(() => turnEnds(run.id) > ends && parkedOnQuestion(run.id));
+          await answerOpenQuestion(run.id, askSeq);
           return;
         }
         await until(() => prompted(runner, `Timer ${timer.id} fired`).length > 0 && turnEnds(run.id) > ends);
@@ -144,11 +149,11 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         expect(store.getRun(run.id)?.status).toBe('waiting');
         const statuses = publishedStatuses(run.id);
         release();
-        await until(() => settled(run.id, timer.id)?.phase === 'delivered' && pendingQuestion(run.id));
+        await until(() => settled(run.id, timer.id)?.phase === 'delivered' && parkedOnQuestion(run.id));
         await flushMicrotasks();
         expect(statuses).not.toContain('running');
         expect(statuses.at(-1)).toBe('waiting');
-        await answerQuestion(run.id, askSeq);
+        await answerOpenQuestion(run.id, askSeq);
       });
     });
 
@@ -170,7 +175,7 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         release();
         await until(() => turnEnds(run.id) > ends);
         expect(statuses).toContain('running');
-        await answerQuestion(run.id, askSeq);
+        await answerOpenQuestion(run.id, askSeq);
       }, 'hold-wake-response');
     });
 
@@ -185,14 +190,14 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         fireTimer(timer.id);
         await until(() => prompted(runner, `Timer ${timer.id} fired`).length > 0);
         expect(settled(run.id, timer.id)).toBeUndefined();
-        const human = humanOpen(run.id)[0]!;
+        const [card] = openQuestionCards(run.id);
         store.updateRun(run.id, { waitDeliveryFailures: 2 });
         const commits = recordCommits(join(root, '.ai/cezar'));
-        expect(manager.sendMessage(run.id, [{ type: 'text', text: answerOf(run.id) }])).toBe(true);
+        expect(answerQuestion(run.id, card!, answerOf(run.id))).toMatchObject({ ok: true, askSeq });
         commits.stop();
         expect(store.getRun(run.id)?.automaticWakes).toBe(0);
         expect(store.getRun(run.id)?.waitDeliveryFailures).toBeUndefined();
-        commits.expectEveryCommit(run.id, row => !row.lastWaits?.some(wait => wait.id === human.id && wait.phase === 'delivered') ||
+        commits.expectEveryCommit(run.id, row => !row.lastWaits?.some(wait => wait.kind === WAIT_KIND.card && wait.phase === 'delivered') ||
           (row.automaticWakes === 0 && row.waitDeliveryFailures === undefined), 'an answer beside an in-flight timer and its reset wake budget');
         release();
         await until(() => settled(run.id, timer.id)?.phase === 'delivered' && answered(run.id, askSeq));
@@ -222,7 +227,7 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         expect(prompted(runner, `Timer ${timer.id} fired`).length).toBeGreaterThanOrEqual(2);
         expect(inputsFor(run.id, timer.id)).toHaveLength(1);
         expect(store.getRun(run.id)?.status).not.toBe('failed');
-        await answerQuestion(run.id, askSeq);
+        await answerOpenQuestion(run.id, askSeq);
       });
     });
 
@@ -240,14 +245,15 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         // One rejected submission per attempt, each in its own session, then nothing.
         expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
         expectHeldAtTheBound(run.id, timer.id);
-        expect(hasPendingAsk(store, run.id)).toBe(true);
+        expect(questionOpen(run.id, askSeq)).toBe(true);
         expect(asks(run.id).map(ask => ask.seq)).toEqual([askSeq]);
         lift();
-        // The answer opens the turn that also delivers the result.
-        expect(manager.continueRun(run.id, { text: 'Parser' })).toEqual({ ok: true });
-        await until(() => settled(run.id, timer.id)?.phase === 'delivered' && answered(run.id, askSeq));
+        // The Continue opens the turn that delivers the result once, beside the question card.
+        expect(manager.continueRun(run.id, { text: 'go on' })).toEqual({ ok: true });
+        await until(() => settled(run.id, timer.id)?.phase === 'delivered');
         expect(inputsFor(run.id, timer.id)).toHaveLength(1);
         expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS + 1);
+        await answerOpenQuestion(run.id, askSeq);
       }, { persistent: true });
     });
 

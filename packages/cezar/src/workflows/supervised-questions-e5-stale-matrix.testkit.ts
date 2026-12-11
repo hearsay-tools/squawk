@@ -5,7 +5,7 @@ import { questionAnswerInputId, questionNoticeId } from './run/worker-questions.
 import { askClosedEvent, type AskCloseEvent } from './run/pending-question-answer.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { eventCheckpoint, manager, restart, semaphore, store, until } from './worker-wait-claude.testkit.ts';
-import { askedPair, eventsOf, queueLegacyReply, said } from './worker-questions.testkit.ts';
+import { eventsOf, queueLegacyReply, routedAskPair, said } from './worker-questions.testkit.ts';
 
 /** Every way a pending ask closes while an answer to it waits in a queue (hearsay-tools/squawk#4779). */
 export const STALE_ANSWER_CLOSE_PATHS = ['operator-answer', 'supervisor-answer', 'finish', 'supersession', 'stop', 'deletion', 'restart-recovery'] as const;
@@ -18,11 +18,14 @@ export const saidCount = (runId: string, text: string) =>
 
 /** The stale queued-answer matrix end to end through `RunManager`: each of `closePaths` against
  *  every queued-answer kind. Each queued answer must be retired with one `stale_question` outcome
- *  and never delivered. Two test files each run part of the close paths. Call inside a `useWorkerQuestionsFixture` suite. */
+ *  and never delivered. Two test files each run part of the close paths. Call inside a `useWorkerQuestionsFixture` suite.
+ *  A `squawk_ask` question is a card, and an answer submits it at once (hearsay-tools/squawk#5226):
+ *  no answer to it queues. Answers still queue for a transcript-fold ask, so the pair asks one: a
+ *  pre-E5 routed ask (`routedAskPair`). */
 export function describeStaleAnswerMatrix(closePaths: readonly ClosePath[]): void {
   describe(`stale queued question-answer delivery guard matrix (${closePaths.join(', ')} x every queued-answer kind)`, { timeout: 60_000 }, () => {
     const STALE_TEXT = 'mock:agent-echo Stale Conflicting Answer';
-    type Pair = Awaited<ReturnType<typeof askedPair>>;
+    type Pair = Awaited<ReturnType<typeof routedAskPair>>;
 
     const retiredFor = (runId: string, inputId: string) =>
       eventsOf(runId, 'question-answer-retired').filter(event => event.inputId === inputId);
@@ -126,7 +129,7 @@ export function describeStaleAnswerMatrix(closePaths: readonly ClosePath[]): voi
       : [{ closePath, answerKinds: [...inputKinds] }, { closePath, answerKinds: ['operator-queued'] }]);
 
     it.each(cells)('retires $answerKinds without delivering on $closePath', async ({ closePath, answerKinds: kinds }: Cell) => {
-      const f = await askedPair();
+      const f = await routedAskPair();
       try {
         await until(() => store.getRun(f.p.id)?.status === 'waiting');
         if (closePath === 'deletion') {

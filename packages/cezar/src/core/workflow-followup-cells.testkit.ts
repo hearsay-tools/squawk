@@ -2,7 +2,8 @@
  * Mid-turn human follow-up parity — hearsay-tools/cezarion#486.
  *
  * A follow-up sent while a turn is running must survive that turn's squawk_done
- * (H1), must be dropped when the same turn parks on squawk_ask (H2), and must not
+ * (H1), must reach the agent beside the question card when the same turn parks on squawk_ask
+ * (H2: a plain message is delivered and closes no card, hearsay-tools/squawk#5226), and must not
  * park or nudge between a done-less hold-style turn and the follow-up (H3), including
  * when the follow-up's native turn starts late (H4, hearsay-tools/cezarion#1112).
  * Each BUILT_IN_RUNNER_IDS backend is driven through its own HARNESS_ADAPTERS native mock.
@@ -17,12 +18,13 @@ import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
 import { workflowFollowup } from './workflow-followup-rows.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
+import { questionCardOfAsk } from '../workflows/run/question-cards.ts';
 
 const KEEP = 'followup-486-keep';
 // hearsay-tools/cezarion#1112: scripts/mock-deferred-turn-start.mjs (kept in step with it).
 const DEFERRED_TURN_START_TOKEN = 'mock:deferred-turn-start';
 const DEFERRED_TURN_START_MS = 800;
-const DROP = 'followup-486-drop';
+const FOLLOW_UP = 'followup-486-beside-question';
 const COALESCE_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../scripts/mock-codex-coalesce-steer.mjs');
 const REVERSE_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../scripts/mock-codex-reverse-steer.mjs');
 
@@ -432,13 +434,13 @@ export const describeWorkflowFollowup = workflowFollowup({
       await driveRun(backend, row.scenario, run =>
         run?.status === 'waiting' || ['done', 'review', 'failed'].includes(run?.status ?? ''), 30_000,
         async ({ store, runId }) => {
-          expect(mockLog(files)).toContain(DROP);
+          expect(mockLog(files)).toContain(FOLLOW_UP);
           if (row.id === 'H2') expect(store.getRun(runId)?.status).toBe('waiting');
         }, {
           env: { CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
-            expect(manager.sendMessage(runId, [{ type: 'text', text: DROP }])).toBe(true);
+            expect(manager.sendMessage(runId, [{ type: 'text', text: FOLLOW_UP }])).toBe(true);
             release();
           },
         });
@@ -543,16 +545,19 @@ export const describeWorkflowFollowup = workflowFollowup({
       await driveRun(backend, 'hold-cezar-ask', run =>
         run?.status === 'waiting' || ['done', 'review', 'failed'].includes(run?.status ?? ''), 30_000,
         async ({ store, runId }) => {
+          // A wire that holds mid-turn human input writes it once the turn ends: the follow-up
+          // reaches the agent beside the open question card and answers nothing.
+          await waitFor(() => mockLog(files).includes(FOLLOW_UP) && store.getRun(runId)?.status === 'waiting');
           const events = store.eventLog.readEvents(runId);
-          expect(store.getRun(runId)?.status).toBe('waiting');
-          expect(events.some(e => e.type === 'ask.requested')).toBe(true);
-          expect(mockLog(files)).not.toContain(DROP);
+          const asked = events.find(e => e.type === 'ask.requested')!;
+          expect(questionCardOfAsk(store.getRun(runId), asked.seq)?.phase).toBe('open');
+          expect(events.filter(e => e.type === 'human-input-delivered')).toEqual([]);
           expect(events.some(e => e.type === 'lifecycle' && String(e.message).includes('goal achieved — session closed'))).toBe(false);
         }, {
           env,
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
-            expect(manager.sendMessage(runId, [{ type: 'text', text: DROP }])).toBe(true);
+            expect(manager.sendMessage(runId, [{ type: 'text', text: FOLLOW_UP }])).toBe(true);
             release();
           },
         });

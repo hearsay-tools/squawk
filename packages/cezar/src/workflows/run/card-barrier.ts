@@ -14,7 +14,8 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
-import { isAskLinkedQuestionCard } from '../../core/question-card.ts';
+import { isNativeQuestionCard } from '../../core/question-card.ts';
+import { cardKind } from '../../core/card-kind-registry.ts';
 import { prWatchActiveCompletionObligation } from './pr-watch-obligation.ts';
 
 export { formatCardBarrierResultText };
@@ -67,6 +68,15 @@ function appendBarrierOutcome(
   return list;
 }
 
+/** True when the card barrier of `run` can take `cardId`: the open barrier has room for one more
+ *  outcome, or a new barrier wait fits the wait list. `freesWaitSlot`: the caller cancels one of the
+ *  run's open waits before it opens the barrier. */
+export function barrierCanTake(run: RunRecord, waitEngine: WaitEngine, cardId: string | undefined, freesWaitSlot = false): boolean {
+  const existing = openCardBarrierWait(run);
+  if (!existing) return freesWaitSlot || waitEngine.hasRoom(run);
+  return (cardId !== undefined && existing.cardIds.includes(cardId)) || existing.cardIds.length + (existing.outcomes?.length ?? 0) < CARD_BARRIER_OUTCOMES_MAX;
+}
+
 /** Attach a blocking card to the run's single open `kind: 'card'` barrier wait (creating one if absent). */
 export function attachBlockingCardToBarrier(
   store: RunStore,
@@ -80,7 +90,7 @@ export function attachBlockingCardToBarrier(
   const existing = openCardBarrierWait(run);
   if (existing) {
     if (existing.cardIds.includes(cardId)) return { ok: true, waitId: existing.id };
-    if (existing.cardIds.length + (existing.outcomes?.length ?? 0) >= CARD_BARRIER_OUTCOMES_MAX) {
+    if (!barrierCanTake(run, waitEngine, cardId)) {
       return {
         ok: false,
         code: 'unavailable',
@@ -94,13 +104,8 @@ export function attachBlockingCardToBarrier(
   if (!waitEngine.hasRoom(run)) {
     return { ok: false, code: 'unavailable', message: 'Wait list is full; cancel an unused wait before opening a blocking card.' };
   }
-  // Any open ask-linked question card joins the new blocking barrier automatically (Slice 4).
-  const openAskIds = (run.cards ?? [])
-    .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && isAskLinkedQuestionCard(card))
-    .map((card) => card.id);
-  const initialIds = [...openAskIds, cardId];
-  const wait = WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', initialIds);
-  const opened = waitEngine.open(runId, state, wait, {
+  const barrier = newCardBarrier(run, state, cardId);
+  const opened = waitEngine.open(runId, state, barrier.wait, {
     withdraw: true,
     onCommitFailure: { log: '[hsq] card barrier wait checkpoint failed' },
     park: false,
@@ -108,15 +113,26 @@ export function attachBlockingCardToBarrier(
   if (opened.status !== 'opened') {
     return { ok: false, code: 'unavailable', message: 'Could not open blocking card barrier wait.' };
   }
-  if (openAskIds.length > 0) {
-    const latest = store.getRun(runId);
-    if (latest?.cards?.length) {
-      const joinedSet = new Set(openAskIds);
-      const patched = latest.cards.map((card) => (joinedSet.has(card.id) ? { ...card, waitId: opened.wait.id } : card));
-      store.updateRun(runId, { cards: patched });
-    }
-  }
+  markJoinedCards(store, runId, barrier.joinedIds, opened.wait.id);
   return { ok: true, waitId: opened.wait.id };
+}
+
+/** A new barrier wait for `cardId`, not yet committed. An open native question card joins it
+ *  automatically (Slice 4): `joinedIds`, which `markJoinedCards` points at the barrier once it is open. */
+export function newCardBarrier(run: RunRecord, state: ActiveRun | undefined, cardId: string): { wait: CardWaitEntry; joinedIds: string[] } {
+  const joinedIds = (run.cards ?? [])
+    .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && isNativeQuestionCard(card))
+    .map((card) => card.id);
+  return { wait: WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', [...joinedIds, cardId]), joinedIds };
+}
+
+/** Point the cards a new barrier wait took in (`newCardBarrier`) at that wait. */
+export function markJoinedCards(store: RunStore, runId: string, joinedIds: readonly string[], waitId: string): void {
+  if (joinedIds.length === 0) return;
+  const latest = store.getRun(runId);
+  if (!latest?.cards?.length) return;
+  const joined = new Set(joinedIds);
+  store.updateRun(runId, { cards: latest.cards.map((card) => (joined.has(card.id) ? { ...card, waitId } : card)) });
 }
 
 /** Remove a cleared/downgraded blocking card from the barrier wait; resolve if other outcomes were
@@ -273,16 +289,24 @@ export function clearBlockingCardsOnStop(store: RunStore, runId: string): void {
   }
 }
 
+/** Whether operator Finish closes `card` instead of refusing on it: its kind declares
+ *  `closeOnFinish` (`question`, hearsay-tools/squawk#5226). */
+export function closesOnFinish(card: Pick<SupervisorCard, 'kind'>): boolean {
+  return cardKind(card.kind)?.closeOnFinish === true;
+}
+
 /** Core completion obligation refusing both `squawk_done` (`blocking_card_pending`) and Operator
- *  Finish (`bypassOnHumanFinish: false`) while any non-ask blocking card is open (§2). Ask-linked
- *  `question` cards defer to `squawk_ask`'s own `human_question_pending` and Finish gates. */
+ *  Finish (`bypassOnHumanFinish: false`) while any blocking card is open (§2). Finish closes the
+ *  cards of a `closeOnFinish` kind instead. A native ask's card defers to its human wait's own
+ *  `human_question_pending` gate until hearsay-tools/squawk#5233. */
 export const blockingCardsCompletionObligation: CompletionObligationDefinition = {
   id: 'core:blocking-cards',
   bypassOnHumanFinish: false,
-  evaluate({ run }) {
+  evaluate({ run, humanFinish }) {
     if (!hasBlockingOpenCard(run)) return undefined;
     const blocking = (run.cards ?? []).filter(
-      (card) => card.blocking && isOpenCardPhase(card.phase) && !isAskLinkedQuestionCard(card),
+      (card) => card.blocking && isOpenCardPhase(card.phase) && !isNativeQuestionCard(card)
+        && !(humanFinish && closesOnFinish(card)),
     );
     const count = blocking.length;
     if (count === 0) return undefined;

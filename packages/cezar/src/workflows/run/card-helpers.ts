@@ -1,12 +1,10 @@
 import { z } from 'zod';
 import {
-  isOpenCardPhase,
   pruneClosedCards,
   supervisorCardSchema,
   type CardDeliveryPending,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
-import { isAskLinkedQuestionCard } from '../../core/question-card.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunWrites } from '../../runs/ports.ts';
 import {
@@ -131,10 +129,6 @@ export function permanentUnavailableContinueRefusal(error: string | undefined, r
     return true;
   }
   return Boolean(error && /not found|record is invalid|being destroyed|history deletion is pending/i.test(error));
-}
-
-export function hasNonAskBlockingOpenCard(run: Pick<RunRecord, 'cards'> | undefined): boolean {
-  return (run?.cards ?? []).some((card) => isOpenCardPhase(card.phase) && card.blocking && !isAskLinkedQuestionCard(card));
 }
 
 const AUTO_CLEAR_LIVE_STATUSES = new Set<RunRecord['status']>(['running', 'waiting']);

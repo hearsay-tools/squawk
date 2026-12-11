@@ -1,6 +1,7 @@
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import { askOf } from '@open-mercato/cezar-contract/pending-ask';
 import { uuidFrom } from '../../core/uuid-from.ts';
+import { questionCardAskSeq } from '../../core/question-card.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { PastedContent } from '../pasted-content.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
@@ -11,6 +12,8 @@ import { pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { historyDeletionPending } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
 import type { QuestionAnswerSource, WorkerQuestions } from './worker-questions.ts';
+import type { QuestionCardTarget } from './question-cards.ts';
+import type { QuestionAnswerActor, QuestionCardAnswer, QuestionCardMessageDelivery } from './question-card-actions.ts';
 
 /** Deterministic ID of the supervisor's answer input queued on the asking task. */
 export function questionAnswerInputId(taskId: string, askSeq: number): string {
@@ -234,6 +237,8 @@ export interface AnswerPendingQuestionOptions {
   askSeq?: number | undefined;
   answerInputId?: string | undefined;
   images?: PastedContent[] | undefined;
+  /** An operator Continue's runner, model or effort pick: the answer is delivered by that Continue. */
+  continueWith?: Pick<ContinueRunOptions, 'runner' | 'originalRunner' | 'model' | 'effort'> | undefined;
 }
 export type AnswerPendingQuestionResult =
   | { ok: true; askSeq: number; state: 'delivered' | 'queued' }
@@ -292,7 +297,7 @@ function validatePendingAnswerTarget(
   return { ok: true, run, pendingSeq };
 }
 
-function acceptsPendingAnswer(context: RunModuleContext, host: PendingQuestionAnswerHost, taskId: string, run: RunRecord): boolean {
+function acceptsPendingAnswer(context: RunModuleContext, host: Pick<PendingQuestionAnswerHost, 'workerExecutionStopped'>, taskId: string, run: RunRecord): boolean {
   const destroyed = run.delegation?.role === 'worker' && Boolean(run.delegation.destroy);
   return !context.disposed() &&
     !historyDeletionPending(context.store, taskId) &&
@@ -300,6 +305,69 @@ function acceptsPendingAnswer(context: RunModuleContext, host: PendingQuestionAn
     !run.stopping &&
     !destroyed &&
     !host.workerExecutionStopped(taskId);
+}
+
+/** Why a runner, model or effort pick cannot go with an answer while the session is live: only a
+ *  Continue carries a pick, and a Continue needs the session closed. Stop is no way there: it
+ *  cancels the task and clears its question cards. The idle close ends the session and keeps them. */
+export const LIVE_SESSION_PICK_REFUSAL = 'The session is live: answer without a runner, model or effort pick. Change them with Continue after the session idle-closes.';
+
+/** An answer to a question card (spec R3): it closes that card and joins the barrier's bundled
+ *  wake. An answer with images, or one a Continue carries with a runner, model or effort pick, is
+ *  the person's message: it reaches the agent as itself, then its card closes and leaves the
+ *  barrier. A pick on a live session is refused, and the card stays as it is. A native ask's
+ *  answer keeps the answer seam (`executeAnswerPendingQuestion`). */
+export function answerQuestionCardTarget(
+  context: RunModuleContext,
+  host: Pick<PendingQuestionAnswerHost, 'workerExecutionStopped' | 'sendMessage' | 'continueRun'> & {
+    answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer;
+    isActive(id: string): boolean;
+  },
+  taskId: string,
+  target: QuestionCardTarget,
+  opts: AnswerPendingQuestionOptions,
+): AnswerPendingQuestionResult {
+  const run = context.store.getRun(taskId);
+  if (!run) return { ok: false, code: 'not_found', error: 'Task not found' };
+  if (!acceptsPendingAnswer(context, host, taskId, run)) return { ok: false, code: 'incompatible_state', error: 'Task is no longer accepting answers' };
+  const replay = answerIdReplay(context, taskId, target, opts);
+  if (replay) return replay;
+  if ('stale' in target) return { ok: false, code: 'stale_question', error: `Question ${opts.askSeq} is no longer open` };
+  if ('several' in target) return { ok: false, code: 'incompatible_state', error: 'Several questions are open: answer each by its askSeq' };
+  if (opts.continueWith !== undefined && host.isActive(taskId)) return { ok: false, code: 'incompatible_state', error: LIVE_SESSION_PICK_REFUSAL };
+  const asMessage = Boolean(opts.images?.length) || opts.continueWith !== undefined;
+  const answered = host.answerQuestionCard(taskId, target.card.id, opts.text, opts.source, asMessage ? () => deliverCardAnswerMessage(host, taskId, opts) : undefined);
+  if (!answered.ok) return answered;
+  if (opts.answerInputId !== undefined && answered.askSeq !== undefined) bindAnswerInputId(context.store, taskId, opts.answerInputId, answered.askSeq);
+  return { ok: true, askSeq: answered.askSeq ?? 0, state: answered.state };
+}
+
+/** A supervisor answer id names one question for good: a retry of the answer that closed its card
+ *  succeeds again, and the same id on any other question is `stale_question`. */
+function answerIdReplay(context: RunModuleContext, taskId: string, target: QuestionCardTarget, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult | undefined {
+  if (opts.answerInputId === undefined) return undefined;
+  const boundSeq = boundAskSeqForAnswerInput(context.store.transcriptFacts.transcriptFacts(taskId).projectionIds, opts.answerInputId);
+  if (boundSeq === undefined) return undefined;
+  const askSeq = 'card' in target ? questionCardAskSeq(target.card) : opts.askSeq;
+  if (askSeq !== boundSeq) return { ok: false, code: 'stale_question', error: `Answer ID ${opts.answerInputId} is bound to question ${boundSeq}, not ${askSeq}` };
+  return 'stale' in target ? { ok: true, askSeq: boundSeq, state: 'delivered' } : undefined;
+}
+
+function bindAnswerInputId(store: RunStore, taskId: string, answerInputId: string, askSeq: number): void {
+  const projectionId = `${answerInputBindingPrefix(answerInputId)}${askSeq}`;
+  if (!store.eventLog.hasProjection(taskId, projectionId)) {
+    store.eventLog.appendEvent(taskId, { type: 'supervisor-question-answer-bound', projectionId, askSeq, answerInputId });
+  }
+}
+
+/** The message that answers a question card, delivered as itself: live, or by a Continue. A
+ *  Continue's pick goes only by that Continue, so the pick is never dropped. */
+function deliverCardAnswerMessage(host: Pick<PendingQuestionAnswerHost, 'sendMessage' | 'continueRun'>, taskId: string, opts: AnswerPendingQuestionOptions): ReturnType<QuestionCardMessageDelivery> {
+  const content: PastedContent[] = [...(opts.images ?? []), ...(opts.text.trim() ? [{ type: 'text' as const, text: opts.text }] : [])];
+  if (!opts.continueWith && host.sendMessage(taskId, content)) return { ok: true, state: 'delivered' };
+  const resumed = host.continueRun(taskId, { text: opts.text, ...(opts.images?.length ? { images: opts.images } : {}), ...opts.continueWith }, false);
+  if (!resumed.ok) return { ok: false, error: resumed.error ?? 'Answer could not be delivered' };
+  return { ok: true, state: 'queued' };
 }
 
 function deliverOperatorAnswer(

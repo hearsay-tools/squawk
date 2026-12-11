@@ -6,6 +6,7 @@ import { providerForActiveRun } from '@open-mercato/cezar-contract/active-provid
 import { artifactParamsSchema, fileLinkQuerySchema } from '@open-mercato/cezar-contract/artifacts';
 import { runRelationshipsSchema, workerDestroyRequestSchema, workerEmptyRequestSchema } from '@open-mercato/cezar-contract/delegation';
 import { runHistoryQuerySchema, runIdParamSchema } from '@open-mercato/cezar-contract/events';
+import { openQuestionCardAskSeqs } from '@open-mercato/cezar-contract/pending-ask';
 import { imageMimeType } from '@open-mercato/cezar-contract/image-path';
 import { permissionDecisionSchema } from '@open-mercato/cezar-contract/permissions';
 import { fileTextQuerySchema, worktreeFilesQuerySchema } from '@open-mercato/cezar-contract/query-requests';
@@ -127,6 +128,9 @@ import {
   skipFallbackAdoptForTask,
   taskFailure,
   UNREADABLE_RUN_ERROR,
+  questionCardMessageAnswer,
+  continueQuestionCardAnswer,
+  continuePick,
   withLiveUsage,
   withUsage,
 } from './runs-routes-helpers.ts';
@@ -384,8 +388,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           catch (error) { return taskFailure(c, error); }
         }
         const { store } = project;
-        if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
-        return c.json(await deriveRunContextEvents(store.claims.sourceDataDir(id), id));
+        const run = store.getRun(id);
+        if (!run) return c.json({ error: 'not found' }, 404);
+        return c.json(await deriveRunContextEvents(store.claims.sourceDataDir(id), id, openQuestionCardAskSeqs(run)));
       },
     )
 
@@ -457,6 +462,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const { store, manager } = project;
       const run = store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
+      const cardAnswer = questionCardMessageAnswer(manager, run, parsed.data, { resumes: false });
+      if (cardAnswer) return cardAnswer.status === 200 ? c.json(cardAnswer.body, 200) : c.json(cardAnswer.body, 409);
       if (parsed.data.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== parsed.data.askSeq) {
         return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
       }
@@ -555,19 +562,15 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           return c.json(await continueTaskActorRun(project, c.get('caller')!, id, body, home, { models: modelCatalog, providers: providerStatus }));
         } catch (error) { return taskFailure(c, error); }
       }
-      const { store, manager } = project;
-      const run = store.getRun(id);
+      const { manager } = project;
+      const run = project.store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
+      const cardAnswer = await continueQuestionCardAnswer(project, run, body, home, providerActionError);
+      if (cardAnswer?.status === 409) return c.json(cardAnswer.body, 409);
+      if (cardAnswer) return c.json({ continued: true });
       const gate = await checkOperatorContinueGates(project, run, body, home, providerActionError);
       if ('status' in gate) return c.json(gate.body, gate.status);
-      const result = manager.continueRun(id, {
-        text: body.text,
-        images: body.images?.map(toPastedContent),
-        runner: gate.untouched || body.runner !== undefined ? gate.target : undefined,
-        ...(gate.untouched ? { originalRunner: gate.original } : {}),
-        model: body.model,
-        effort: body.effort,
-      });
+      const result = manager.continueRun(id, { text: body.text, images: body.images?.map(toPastedContent), ...continuePick(gate, body) });
       if (!result.ok) return c.json({ error: result.error }, 409);
       return c.json({ continued: true });
     })

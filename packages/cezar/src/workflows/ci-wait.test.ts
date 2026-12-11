@@ -15,7 +15,8 @@ import { type Wait } from '@open-mercato/cezar-contract/waits';
 import type { CiWait, CiWaitResult } from '@open-mercato/cezar-contract';
 import { controlledWire, manager, parent, root, restart, store, until, worker, waitOf, useWorkerWaitFixture, work, toolGenerationOf, reopenRuntime } from './worker-wait-claude.testkit.ts';
 
-import { readPersistedRuns, hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { readPersistedRuns } from '../runs/run-store.testkit.ts';
+import { openQuestionCards } from './run/question-cards.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
 sealTestRunners();
@@ -95,21 +96,22 @@ describe('CI wait recovery and conversations', { timeout: 30_000 }, () => {
   });
 
   // hearsay-tools/cezarion#1233: the ask leaves CI open; its result wakes the run and never
-  // answers the question.
-  it('a human ask at turn-end keeps CI open and its result leaves the question unanswered', async () => {
+  // answers the question. hearsay-tools/squawk#5226: the question card holds no delivery.
+  it('a question card at turn-end keeps CI open and its result leaves the card open and unanswered', async () => {
     const external = github();
     const gate = join(root, 'ask-boundary'); controlledWire({ firstResultGate: gate });
     const run = await parent('mock:cezar-ask');
     const wait = await register(run.id);
     writeFileSync(gate, 'end');
-    await until(() => store.getRun(run.id)?.status === 'waiting' && hasPendingAsk(store, run.id) === true);
+    await until(() => store.getRun(run.id)?.status === 'waiting' && openQuestionCards(store.getRun(run.id)).length === 1);
+    const [question] = openQuestionCards(store.getRun(run.id));
     expect(ciWaitOf(run.id)?.phase).toBe('open');
     expect(external.aborted()).toBe(false);
     external.settle(success());
     await until(() => !!lastCiWaitOf(run.id)?.deliveredAt);
     expect(store.getRun(run.id)?.agentInputs?.filter(input => input.id === wait.id)).toHaveLength(1);
     // This wire never echoes a consumed line, so the re-park itself is U3b's, on native wires.
-    expect(hasPendingAsk(store, run.id)).toBe(true);
+    expect(openQuestionCards(store.getRun(run.id)).map(card => card.id)).toEqual([question!.id]);
     expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
   });
 

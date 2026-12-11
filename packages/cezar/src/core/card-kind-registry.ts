@@ -136,6 +136,9 @@ export interface CardKindDefinition<
   readonly allowedNotify?: readonly CardNotify[] | undefined;
   readonly defaultBlocking: boolean;
   readonly defaultNotify: CardNotify;
+  /** Operator Finish closes this kind's open cards unanswered (`cleared`, `resolvedBy: 'operator'`)
+   *  instead of refusing while one is blocking (`question`, hearsay-tools/squawk#5226). */
+  readonly closeOnFinish?: boolean | undefined;
   readonly inputSchema: z.ZodType<TInput>;
   readonly submitSchema: z.ZodType<TSubmit>;
   describeUi(input: TInput, ctx: CardUiContext): CardUiDescriptor;
@@ -187,6 +190,9 @@ function checkShape(definition: AnyCardKindDefinition): void {
   );
   if (!policyCheck.ok) {
     throw new Error(`Card kind registry: '${definition.kind}' has invalid default policy: ${policyCheck.message}`);
+  }
+  if (definition.closeOnFinish !== undefined && typeof definition.closeOnFinish !== 'boolean') {
+    throw new Error(`Card kind registry: '${definition.kind}' closeOnFinish must be a boolean.`);
   }
   if (!definition.inputSchema || typeof definition.inputSchema.safeParse !== 'function') {
     throw new Error(`Card kind registry: '${definition.kind}' needs an inputSchema.`);

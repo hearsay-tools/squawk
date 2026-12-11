@@ -13,7 +13,6 @@ import { hasRegisteredRunProcess } from '../core/process-usage.ts';
 
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { hasBlockingOpenCard } from '@open-mercato/cezar-contract/cards';
-import { hasNonAskBlockingOpenCard } from './run/card-helpers.ts';
 import { parseEffort } from '@open-mercato/cezar-contract/effort';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { savedRunnerId } from '../core/runner-registry.ts';
@@ -335,17 +334,13 @@ export class ContinuationChecks {
   }
 
   private blockingCardRefusal(run: RunRecord): ContinuationRefusal | undefined {
-    if (!hasBlockingOpenCard(run) || this.opts.waitWake) return undefined;
-    // Bare Operator Continue, automated supervisor routed answers (`answerInputId`), and
-    // worker/conversation resumes stay refused while blocking cards are open; explicit human
-    // messages or operator question answers may reopen a closed session without cancelling the
-    // open `kind: 'card'` barrier wait.
-    if (this.opts.answerInputId) {
-      return hasNonAskBlockingOpenCard(run) ? { ok: false, error: 'pending blocking card' } : undefined;
-    }
+    // Open blocking cards hold no delivery (hearsay-tools/squawk#5226): a wait wake, a worker or
+    // peer message, a routed parent answer and explicit human input reopen a closed session beside
+    // them, and the open `kind: 'card'` barrier wait stays. Only a bare Operator Continue, which
+    // carries nothing to deliver, stays refused.
+    if (!hasBlockingOpenCard(run) || this.opts.waitWake || this.conversation || this.opts.answerInputId) return undefined;
     const answers = this.defer ? [run.continuationMessage, ...(run.queuedMessages ?? [])] : [this.opts];
-    const hasHumanInput = !this.conversation
-      && (!this.defer || run.continuationMessage?.origin === 'human')
+    const hasHumanInput = (!this.defer || run.continuationMessage?.origin === 'human')
       && answers.some(answer => answer?.text?.trim() || answer?.images?.length);
     if (!hasHumanInput) return { ok: false, error: 'pending blocking card' };
   }

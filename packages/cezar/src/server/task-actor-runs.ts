@@ -18,6 +18,7 @@ import {
   ownsDirectory,
   type WorkerDestroyResult,
 } from '@open-mercato/cezar-contract/delegation';
+import { openQuestionCardAskSeqs } from '@open-mercato/cezar-contract/pending-ask';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import {
   TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
@@ -171,7 +172,7 @@ export async function getTaskActorHistoryContext(project: ProjectContext, caller
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
-  return deriveRunContextEvents(project.store.claims.sourceDataDir(id), id);
+  return deriveRunContextEvents(project.store.claims.sourceDataDir(id), id, openQuestionCardAskSeqs(target!));
 }
 
 export async function getTaskActorResult(

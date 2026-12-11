@@ -66,10 +66,16 @@ export interface FoldState {
   turnSeq: number
   /** The seq of the event being folded. */
   eventSeq: number
-  /** The latest unresolved AskUser card (#473). The next `user-message` resolves
-   *  it client-side (only one ask is ever pending — the agent asks once, then
-   *  parks `waiting` until the user answers). */
+  /** The latest unresolved ask that no question card holds (#473). The next `user-message`
+   *  resolves it client-side (the agent asks once, then parks `waiting` until the user answers). */
   pendingAsk?: ThreadAsk | undefined
+  /** Every unresolved ask by its `askSeq`: an event that names an ask settles that one, not the
+   *  latest. A `squawk_ask` question card's ask (hearsay-tools/squawk#5226) is never `pendingAsk`:
+   *  several can be open, and only an event that names it answers it. */
+  openAsks: Map<number, ThreadAsk>
+  /** The `askSeq` of each ask a `squawk_ask` question card holds, or a saved ask that recovery
+   *  converted into one (`human-ask-closed` with `reason: 'converted'`). */
+  cardAskSeqs: Set<number>
   permissions: Map<string, ThreadPermission>
   conversationEntries: Map<string, ThreadConversationMessage>
   outcomesByRequest: Map<string, RequestOutcome>
@@ -87,6 +93,8 @@ export function createFoldState(): FoldState {
     turnSeq: 0,
     eventSeq: 0,
     permissions: new Map(),
+    openAsks: new Map(),
+    cardAskSeqs: new Set(),
     conversationEntries: new Map(),
     outcomesByRequest: new Map(),
     seenInputs: new Set(),

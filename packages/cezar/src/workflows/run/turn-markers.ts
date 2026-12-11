@@ -65,19 +65,23 @@ export type TurnEndRead = { ask: AskRequest | null; done: boolean; monitoring: b
 export function classifyTurnEnd(options: {
   sessionOpen: boolean; pendingHumanAsk: boolean;
   scheduledWake: boolean; liveWorkers: boolean;
+  /** A `squawk_ask` question card is open: like a surfaced ask, it keeps precedence over a
+   *  `ScheduleWakeup` or live-workers timer (hearsay-tools/squawk#5226). */
+  questionCardOpen?: boolean | undefined;
   humanWait?: Pick<HumanWaitEntry, 'questions' | 'context'> | undefined; doneRequested?: boolean | undefined;
 }): TurnEndRead {
   const done = options.sessionOpen && !!options.doneRequested;
   const surfaced = options.sessionOpen && !done ? options.humanWait : undefined;
   const ask = humanWaitCard(surfaced) ?? null;
   const humanGate = !!surfaced && !ask;
-  const monitoring = options.sessionOpen && !done && !ask && !options.pendingHumanAsk && !humanGate &&
+  const monitoring = options.sessionOpen && !done && !ask && !options.pendingHumanAsk && !humanGate && !options.questionCardOpen &&
     (options.scheduledWake || options.liveWorkers);
   return { ask, done, monitoring, humanGate };
 }
-/** A surfaced question — a `squawk_ask` card or the human gate — means the user must answer. Drop
- *  follow-ups queued mid-turn so they cannot start a new turn the moment idle fires (OpenCode
- *  serializes `sendMessage` that way). */
+/** A surfaced human wait — a native ask's question or the human gate — means the user must answer.
+ *  Drop follow-ups queued mid-turn so they cannot start a new turn the moment idle fires (OpenCode
+ *  serializes `sendMessage` that way). A `squawk_ask` question card is not one: a plain message
+ *  beside it is delivered and closes no card (hearsay-tools/squawk#5226, spec R4). */
 export function discardQueuedMessagesOnAsk(session: AgentSession | undefined, outcome: Pick<TurnEndRead, 'ask' | 'humanGate'>): void {
   if (outcome.ask || outcome.humanGate) session?.discardQueuedMessages();
 }

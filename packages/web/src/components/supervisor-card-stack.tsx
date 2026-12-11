@@ -228,7 +228,11 @@ export function SupervisorCardStack({
         data-surface={surface}
         data-open-tab={panelTab?.id ?? undefined}
         aria-label="Action items"
-        className={cn('flex min-w-0 flex-col gap-1.5', surface === 'thread' && 'min-h-0 flex-initial')}
+        className={cn(
+          'flex min-w-0 flex-col gap-1.5',
+          surface === 'thread' && 'min-h-0 flex-initial',
+          surface === 'drawer' && panelTab !== undefined && panelScrollsItself(panelTab) && 'min-h-0 flex-1',
+        )}
       >
         <CardResumeNotices
           notices={notices}
@@ -405,10 +409,11 @@ function CardDockPanel({
   onAllResolved: (() => void) | undefined
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
 }) {
-  const selfScrolling = tab.kind === 'standalone-ask' || (tab.kind === 'card' && tab.view.frame === 'own')
+  const selfScrolling = panelScrollsItself(tab)
   const panelClass = cn(
     'flex min-w-0 flex-col',
     surface === 'thread' && !selfScrolling && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
+    surface === 'drawer' && selfScrolling && 'min-h-0 flex-1',
   )
 
   return (
@@ -442,6 +447,12 @@ function CardDockPanel({
       ) : null}
     </div>
   )
+}
+
+/** The tab's view owns its scroll (`frame: 'own'`, or a standalone ask). In the drawer such a panel
+ *  fills the drawer's height, so the Question view pins its card under a scrolling context. */
+function panelScrollsItself(tab: DockTab): boolean {
+  return tab.kind === 'standalone-ask' || (tab.kind === 'card' && tab.view.frame === 'own')
 }
 
 function SingleCardPanel({
@@ -704,7 +715,7 @@ function SupervisorCardItem({
   const rendered = view.frame === 'own' ? (
     <article
       {...cardArticleAttrs(card, view.id, busy)}
-      className="min-w-0"
+      className={cn('min-w-0', surface === 'drawer' && 'flex min-h-0 flex-1 flex-col')}
     >
       <ViewOpen {...baseViewProps} viewProps={viewProps} />
     </article>

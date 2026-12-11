@@ -4,7 +4,6 @@ import { transitionTurnBoundary } from './turn-boundary.ts';
 import { nudgeAwaitsAcknowledgement, nudgeRefusedAt, retireNudge } from './turn-nudges.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
-import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { InputDelivery as InputDeliveryPolicy } from '../../core/agent-runner.ts';
 import { ReadonlySetView } from './readonly-collections.ts';
 import type { ContentBlock } from '../../core/agent-runner.ts';
@@ -15,7 +14,7 @@ import type { ActiveRun } from '../active-run.ts';
 import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
 import { contentBlocksOf, pastedAttachmentsNote } from '../pasted-content.ts';
 import { startCompletionCycle } from '../completion-policy.ts';
-import { hasPrWait, openWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
+import { hasPrWait, runOpenWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
 import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { enqueueAgentInput, agentInputBatch } from '../../core/agent-input-queue.ts';
@@ -37,7 +36,9 @@ import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
-import { executeAnswerPendingQuestion, isOpenQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
+import { questionCardTarget } from './question-cards.ts';
+import type { QuestionCardAnswer, QuestionCardMessageDelivery, QuestionAnswerActor } from './question-card-actions.ts';
+import { answerQuestionCardTarget, executeAnswerPendingQuestion, isOpenQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
 export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './pending-question-answer.ts';
 import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
 import { spendDoneFreeTurn } from './turn-settler.ts';
@@ -293,6 +294,7 @@ interface InputDeliveryHost {
   isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch): unknown;
   workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   hasUnansweredHumanAsk(id: string): boolean; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
+  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer;
   recoveringRun(id: string): boolean; continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
   canProceedWithRun(id: string, run: RunRecord | undefined): boolean;
   parkForUser(id: string, state: ActiveRun, step: string | undefined): void;
@@ -403,13 +405,18 @@ export class InputDelivery {
 
   /** Shared core answer operation (hearsay-tools/squawk#4779): delegates to `pending-question-answer.ts`. */
   answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
-    return executeAnswerPendingQuestion(this.context, {
+    const host = {
       workerQuestions: this.host.workerQuestions,
-      workerExecutionStopped: id => this.host.workerExecutionStopped(id),
-      sendMessage: (id, content) => this.sendMessage(id, content),
-      continueRun: (id, continueOpts, defer) => this.host.continueRun(id, continueOpts, defer),
-      answerRoutedQuestion: id => this.answerRoutedQuestion(id),
-    }, taskId, opts);
+      workerExecutionStopped: (id: string) => this.host.workerExecutionStopped(id),
+      sendMessage: (id: string, content: PastedContent[]) => this.sendMessage(id, content),
+      continueRun: (id: string, continueOpts: ContinueRunOptions, defer: boolean) => this.host.continueRun(id, continueOpts, defer),
+      answerRoutedQuestion: (id: string) => this.answerRoutedQuestion(id),
+      answerQuestionCard: (...args: Parameters<InputDeliveryHost['answerQuestionCard']>) => this.host.answerQuestionCard(...args),
+      isActive: (id: string) => this.host.isActive(id),
+    };
+    const target = questionCardTarget(this.context.store.getRun(taskId), opts.askSeq);
+    if (target) return answerQuestionCardTarget(this.context, host, taskId, target, opts);
+    return executeAnswerPendingQuestion(this.context, host, taskId, opts);
   }
 
   /** The parent's reply answers the routed question like a human answer would: through the
@@ -458,7 +465,7 @@ export class InputDelivery {
     const run = this.context.store.getRun(runId);
     return !!run && ['queued', 'running', 'waiting'].includes(run.status) &&
       !(run.delegation?.role === 'worker' && run.delegation.destroy) &&
-      ((!hasOpenCardWait(run) && !!run.agentInputs?.some(input => !input.deliveredAt && !except.includes(input.id))) || harnessOwesInput(this.host.active.get(runId)));
+      (!!run.agentInputs?.some(input => !input.deliveredAt && !except.includes(input.id)) || harnessOwesInput(this.host.active.get(runId)));
   }
 
   /** An idle, open boundary with nothing left to deliver: DONE closes, otherwise the
@@ -672,7 +679,7 @@ export class InputDelivery {
   /** Every delivered turn ends with the waits still open, then the accepted done's note
    *  (`noteAcceptedDone`, hearsay-tools/squawk#2587). */
   private withTurnNotes(runId: string, content: ContentBlock[], delivery: ReturnType<typeof acceptedDoneDelivery>): ContentBlock[] {
-    const footer = openWaitsFooter(this.context.store.getRun(runId)?.waits ?? []);
+    const footer = runOpenWaitsFooter(this.context.store.getRun(runId));
     const done = delivery === undefined ? undefined : delivery === 'withdrawn' ? DONE_RECONSIDERED_NOTE : DONE_KEPT_NOTE;
     return [...content, ...[footer, done].flatMap(note => note ? [{ type: 'text' as const, text: `\n\n${note}` }] : [])];
   }
@@ -803,9 +810,6 @@ export class InputDelivery {
       (run.delegation?.role === 'worker' && run.delegation.destroy)) return false;
     run = this.retireStaleAnswers(runId) ?? run;
     run = this.supersedeFallbackBeforeFlush(runId, state, run, beforeHumanReset);
-    // Blocking supervisor cards hold worker messages and background wait results behind the barrier
-    // (human messages still deliver via deliverMessage).
-    if (hasOpenCardWait(run)) return false;
     // A question pending at a turn boundary still takes an admitted wake of resolved-wait results
     // and messages; one pending mid-turn (a native ask) takes nothing until its turn ends.
     const askPending = this.questionPending(runId, state, run);
@@ -957,7 +961,7 @@ export class InputDelivery {
     const bundle = answeringAskSeq !== undefined && state.boundary.atTurnBoundary === state.liveSession.session
       ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), undefined, input => isOpenQuestionAnswer(this.context.store, runId, input)) : undefined;
     // Human input answers all human waits. Agent input gets its footer in submitAgentInput.
-    const footer = openWaitsFooter((this.context.store.getRun(runId)?.waits ?? []).filter(wait => !waitPolicyForWait(wait).userAnswers));
+    const footer = runOpenWaitsFooter(this.context.store.getRun(runId), wait => !waitPolicyForWait(wait).userAnswers);
     const deliverable = [...attached, ...(bundle ? [{ type: 'text' as const, text: bundle.text }] : []),
       ...(footer ? [{ type: 'text' as const, text: `\n\n${footer}` }] : [])];
     return { blocks, expanded, deliverable, answeringAskSeq, bundle };

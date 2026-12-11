@@ -223,7 +223,7 @@ export const NO_PROGRESS_CRITERIA = [
 /** #486: workflow-followup-cells.testkit.ts, real native wires on both turn-end paths. */
 export const FOLLOWUP_CRITERIA = [
   { id: 'H1', scenario: 'hold-cezar-done', name: 'keeps a mid-turn human follow-up across a squawk_done turn' },
-  { id: 'H2', scenario: 'hold-cezar-ask', name: 'drops a mid-turn human follow-up when the turn parks on squawk_ask' },
+  { id: 'H2', scenario: 'hold-cezar-ask', name: 'delivers a mid-turn human follow-up held to the turn end beside the squawk_ask question card' },
   { id: 'H3', scenario: 'hold-gated', name: 'does not park or nudge between a done-less turn and a mid-turn follow-up' },
   { id: 'H4', scenario: 'hold-gated', name: 'does not park before a held follow-up whose native turn starts late' },
   { id: 'H5', scenario: 'hold-gated', name: 'does not park before a late-acknowledged steer that runs after the turn' },
@@ -292,7 +292,7 @@ export const WORKTREE_SETUP_CRITERIA = [
 export const ANSWER_DELIVERY_CRITERIA = [
   { id: 'I3', scenario: 'steer-tool', name: 'steers a conversation message into a running human answer and reports it read before that turn ends' },
   { id: 'I4', scenario: 'hold-gated', name: 'delivers a conversation message to a running human answer as its input delivery declares' },
-  { id: 'I5', scenario: 'cezar-ask', name: 'holds conversation input behind a native question and delivers it beside a squawk_ask one, never as its answer' },
+  { id: 'I5', scenario: 'cezar-ask', name: 'delivers conversation input beside an open question card, which stays open, never as its answer' },
 ] as const;
 
 /** Native approvals, exercised through the manager and HTTP route (P1), and a backend's own
@@ -537,7 +537,7 @@ const FACT_EXEMPTION_RULES: readonly FactExemptionRule[] = [
   {
     criterion: 'H2', kind: 'capability-absent',
     matches: facts => facts.inputDelivery.humanInputAtTurnEnd !== 'always-held',
-    reason: () => 'This wire writes or steers a mid-turn human follow-up immediately; discardQueuedMessages cannot unwrite it. A runner that holds every mid-turn human message until the turn ends queues and drops it (H2 live rows).',
+    reason: () => 'This wire writes or steers a mid-turn human follow-up immediately, before the turn parks on its question. A runner that holds every mid-turn human message until the turn ends delivers it then, beside the open question card (H2 live rows).',
   },
   {
     criterion: 'F7', kind: 'scenario-unconstructible',
@@ -550,11 +550,12 @@ const FACT_EXEMPTION_RULES: readonly FactExemptionRule[] = [
     reason: () => 'This wire has no native turn-start frame that reaches v2 after the nudge is sent; turn.started is synthetic at nudge write or dispatch, before any late wire frame.',
   },
   // S11 (hearsay-tools/cezarion#2397): these wires have no answerable native ask; the `ask`
-  // scenario calls squawk_ask, whose human wait the workflow holds input behind (R6), not the runner.
+  // scenario calls squawk_ask, the workflow's question card (hearsay-tools/squawk#5226), so the
+  // runner admits non-human input and the run tier delivers it beside the card, never as its answer (R6).
   {
     criterion: 'S11', kind: 'capability-absent',
     matches: facts => facts.nativeAsk !== 'answerable',
-    reason: () => 'this wire has no native ask; squawk_ask is the workflow\'s human wait, so the runner admits non-human input and the run tier holds it (R6)',
+    reason: () => 'this wire has no native ask; squawk_ask is the workflow\'s question card, so the runner admits non-human input and the run tier delivers it beside the card, never as its answer (R6)',
   },
   // R4: a malformed question is a native ask's failure. squawk_ask validates its arguments and
   // answers the agent with invalid_request, so no malformed question reaches the run.
@@ -571,7 +572,8 @@ const FACT_EXEMPTION_RULES: readonly FactExemptionRule[] = [
     reason: () => 'this wire has no native timer tool',
   },
   // U7h (hearsay-tools/cezarion#1234): the ask scenario on these wires calls squawk_ask, so its
-  // human wait opens through squawk_ask rather than a native ask; the cell asserts that instead.
+  // question opens as a question card (hearsay-tools/squawk#5226) rather than a native ask's human
+  // wait; the cell asserts that instead.
   {
     criterion: 'U7h', kind: 'capability-absent',
     matches: facts => facts.nativeAsk !== 'answerable',

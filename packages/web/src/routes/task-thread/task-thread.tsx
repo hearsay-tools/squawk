@@ -176,7 +176,7 @@ export function ThreadView({
    *  loaded renders so clicks during loading open the popover and survive into the loaded thread. */
   portalActivity?: boolean
 }) {
-  const { pendingAsk, transcriptAsk, pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread)
+  const { pendingAsk, transcriptAsk, pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread, run)
   const attention = deriveAttention(run)
   const footer = threadFooter(run.status, run.error, thread)
   const sessionOpen = hasLiveSession(run)

@@ -8,7 +8,7 @@ import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { TaskSessionClient as DelegationService } from '../server/task-session-client.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { eventCheckpoint, manager, restart, root, semaphore, store, until, waitOf } from './worker-wait-claude.testkit.ts';
-import { eventsOf, closedAs, noHumanCard, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, closedAs, noHumanCard, askedPair, answered, questionCardOf, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -31,18 +31,22 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
   });
 
 // A reply waiting for capacity does not outlive its cancelled parent (hearsay-tools/cezarion#2410).
-  it('closes the question when the parent is cancelled while its accepted reply waits for admission', async () => {
+  // hearsay-tools/squawk#5226: the reply submits the worker's question card at once; its outcome is
+  // the barrier's wake, which waits for admission and dies with the worker.
+  it('drops the answered question card\'s wake when the parent is cancelled while it waits for admission', async () => {
     const f = await askedPair();
     try {
       const blocker = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:slow', runner: 'claude' });
       await until(() => store.getRun(blocker.id)?.status === 'running' && semaphore.busy() === 1);
       await f.reply('mock:agent-echo Use the parser');
+      // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+      expect(questionCardOf(f.w.id, f.askSeq)).toMatchObject({ phase: 'submitted', resolvedBy: 'parent' });
+      expect(answered(f.w.id)).toEqual([expect.objectContaining({ askSeq: f.askSeq })]);
       manager.cancel(f.p.id);
-      await until(() => closedAs(f.w.id).length === 1 && store.getRun(f.w.id)?.status === 'cancelled');
-      expect(closedAs(f.w.id)).toEqual(['parent-stopped']);
+      await until(() => store.getRun(f.w.id)?.status === 'cancelled');
       manager.cancel(blocker.id);
       await until(() => !manager.isActive(f.w.id) && !manager.isActive(blocker.id));
-      expect(answered(f.w.id)).toEqual([]);
+      expect(said(f.w.id, 'Use the parser')).toBe(false);
       noHumanCard(f.w.id);
     } finally { f.close(); }
   });
@@ -88,27 +92,28 @@ it('refuses an answer the stopping worker can no longer receive', async () => {
     } finally { f.close(); }
   });
 
-it('closes the question when the worker stops before an accepted reply lands', async () => {
+// hearsay-tools/squawk#5226: the reply submits the worker's question card at once. A stop before
+  // its wake is admitted drops the wake: no later turn reads the answer, and a plain Continue goes ahead.
+  it('drops the answered question card\'s wake when the worker stops before it lands', async () => {
     const f = await askedPair();
     try {
       const blocker = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:slow', runner: 'claude' });
       await until(() => store.getRun(blocker.id)?.status === 'running' && semaphore.busy() === 1);
       await f.reply('mock:agent-echo Use the parser');
+      // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
+      expect(questionCardOf(f.w.id, f.askSeq)).toMatchObject({ phase: 'submitted', resolvedBy: 'parent' });
       manager.cancel(f.w.id);
-      await until(() => closedAs(f.w.id).length === 1);
-      expect(closedAs(f.w.id)).toEqual(['worker-stopped']);
-      // The accepted answer closes with its question: no later turn reads it as a message.
-      expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === f.answerInputId) ?? false).toBe(false);
+      await until(() => store.getRun(f.w.id)?.status === 'cancelled');
       manager.cancel(blocker.id);
       await until(() => !manager.isActive(f.w.id) && !manager.isActive(blocker.id));
-      expect(answered(f.w.id)).toEqual([]);
+      expect(answered(f.w.id)).toHaveLength(1);
       noHumanCard(f.w.id);
       expect(manager.continueRun(f.w.id, { text: 'mock:agent-echo plain continue' })).toEqual({ ok: true });
       await until(() => said(f.w.id, 'plain continue') && store.getRun(f.w.id)?.status === 'waiting');
-      expect(eventsOf(f.w.id, 'human-input-delivered')).toEqual([]);
       expect(said(f.w.id, 'Use the parser')).toBe(false);
-      // A restart replays only unread input, and the answer is gone from the worker's queue.
-      expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === f.answerInputId) ?? false).toBe(false);
+      // The barrier's wake that carried the answer was never delivered.
+      const wake = questionCardOf(f.w.id, f.askSeq)!.waitId!;
+      expect(store.getRun(f.w.id)?.agentInputs?.find(input => input.id === wake)?.deliveredAt).toBeUndefined();
     } finally { f.close(); }
   });
 });
