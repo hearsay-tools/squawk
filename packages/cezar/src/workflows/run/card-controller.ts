@@ -71,6 +71,7 @@ import {
   stripSubmitScratch,
   supervisorCardNoticeId,
 } from './card-helpers.ts';
+import { demoteRecoveredNativeCards } from './saved-ask-conversion.ts';
 import { restoreUnsavedAskCards } from './unsaved-ask-cards.ts';
 
 export { CardActionError, cardOutcomeNoticeId, supervisorCardNoticeId };
@@ -527,6 +528,7 @@ export class CardController {
         return await this.recoverFailedExecution(runId, cardId, submitToken, submittingCard, kindDef, actor, error, opts);
       }
 
+      this.ensureBlockingBarrier(runId, cardId, submitToken, submittingCard, result);
       const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, result);
       const askSeq = questionCardAskSeq(submittedCard);
       if (askSeq !== undefined) this.host.retireQuestionNotice?.(runId, askSeq);
@@ -536,6 +538,20 @@ export class CardController {
     } finally {
       this.removeActiveSubmit(runId, cardId);
     }
+  }
+
+  private ensureBlockingBarrier(
+    runId: string,
+    cardId: string,
+    submitToken: string,
+    card: SupervisorCard,
+    result: CardExecutionResult,
+  ): void {
+    if (result.immediateDelivery || !card.blocking || !this.host.waitEngine || openCardBarrierWait(this.context.store.getRun(runId))) return;
+    const attached = attachBlockingCardToBarrier(this.context.store, this.host.waitEngine, runId, undefined, cardId);
+    if (attached.ok) return;
+    this.revertSubmitting(runId, cardId, submitToken);
+    throw new CardActionError(409, 'incompatible_state', 'Wait list is full; free a wait slot before answering this question.');
   }
 
   private async recoverFailedExecution(
@@ -745,6 +761,9 @@ export class CardController {
       await this.reconcileOneSubmittingCard(runId, card);
     }
     if (this.host.waitEngine) {
+      if (!this.host.isLiveNativeSession?.(runId)) {
+        demoteRecoveredNativeCards(this.context.store, this.host.waitEngine, runId);
+      }
       restoreUnsavedAskCards(this.context.store, runId);
       reconcileCardBarrier(this.context.store, this.host.waitEngine, runId);
     }

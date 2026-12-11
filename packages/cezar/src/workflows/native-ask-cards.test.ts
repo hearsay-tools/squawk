@@ -7,8 +7,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CARD_OPEN_LIMIT, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_KIND, WAIT_PHASE, makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 import type { CardWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { INBOX_LIMIT } from '../core/uuid-from.ts';
 import type { AgentSession, SessionOptions } from '../core/agent-runner.ts';
 import * as runners from '../core/runner-registry.ts';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
@@ -20,7 +22,7 @@ import { connectedProviderAuth } from '../server/provider-auth.testkit.ts';
 import { createApp } from '../server/server.ts';
 import { stateOf } from './run-states.ts';
 import { isNativeQuestionCard, NATIVE_ASK_SUPERSEDED_NOTE, openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
-import { controlledWire, manager, parent, restart, root, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
+import { controlledWire, manager, parent, restart, root, store, toolGenerationOf, until, useWorkerWaitFixture, worker as spawnWorker } from './worker-wait-core.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -260,5 +262,74 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     expect(submitted).toMatchObject({ submitted: true });
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.id === barrierId && w.phase === WAIT_PHASE.delivered)));
     expect(respondSpies.get(run.id)).not.toHaveBeenCalled();
+  });
+
+  it('preserves attachments when answering a live native ask via /messages', async () => {
+    const { run, release } = await heldParent();
+    const app = createApp({ home: testHome(), repoRoot: root, store, manager, version: '0.0.0-test', providerAuth: connectedProviderAuth() });
+    emitNativeAsk(run.id, 'native-attach');
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
+
+    const res = await apiRequest(app, `/api/v1/runs/${run.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        text: 'Mode: Fast',
+        images: [{ data: Buffer.from('fake-png').toString('base64'), mediaType: 'image/png' }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(respondSpies.get(run.id)).toHaveBeenCalledWith('native-attach', expect.stringContaining('Mode: Fast'));
+    expect(respondSpies.get(run.id)).toHaveBeenCalledWith('native-attach', expect.stringContaining('saved on disk at:'));
+    const userMessage = store.eventLog.readEvents(run.id).filter((e) => e.type === 'user-message').at(-1);
+    expect(userMessage).toMatchObject({ imageCount: 1 });
+    release();
+  });
+
+  it('routes automatic undelivered answers for a worker native ask through respondQuestion when supervisor inbox is full', async () => {
+    const supervisor = await parent();
+    await until(() => store.getRun(supervisor.id)?.status === RUN_STATUS.waiting);
+    const fullInbox = Array.from({ length: INBOX_LIMIT }, (_, i) => ({
+      id: randomUUID(), parentRunId: supervisor.id, source: 'lifecycle' as const,
+      text: `fill ${i}`, createdAt: supervisor.createdAt,
+    }));
+    store.updateRun(supervisor.id, { agentInputs: fullInbox });
+    const workerGate = join(root, `worker-${randomUUID()}`);
+    controlledWire({ firstResultGate: workerGate, replay: true });
+    const worker = await spawnWorker(supervisor.id, 'worker task');
+    manager.enqueueOwnedRun(worker.id);
+    await until(() => callbacks.has(worker.id));
+
+    emitNativeAsk(worker.id, 'worker-native-undelivered');
+    await until(() => respondSpies.get(worker.id)?.mock.calls.length === 1);
+    expect(respondSpies.get(worker.id)).toHaveBeenCalledWith('worker-native-undelivered', expect.stringContaining('Not delivered to your parent task'));
+    expect(questionCards(worker.id)).toMatchObject([{ phase: 'submitted', resolvedBy: 'auto-clear' }]);
+    expect(questionCards(worker.id)[0]?.waitId).toBeUndefined();
+    writeFileSync(workerGate, 'release');
+  });
+
+  it('keeps an unattached native card recoverable when the wait list is full until a wait slot frees', async () => {
+    const { run, release } = await heldParent();
+    const timers = Array.from({ length: WAIT_LIMIT }, (_, i) => makeTimerWait({ note: `t-${i}`, seconds: 7200 }));
+    for (const timer of timers) store.commitWait(run.id, timer);
+    emitNativeAsk(run.id, 'native-full-waits');
+    await until(() => openQuestionCards(store.getRun(run.id)).some(isNativeQuestionCard));
+    const card = openQuestionCards(store.getRun(run.id)).find(isNativeQuestionCard)!;
+    expect(card.waitId).toBeUndefined();
+
+    // Closing the session while wait list is full keeps payload.native intact and refuses dropping the answer.
+    sessions.get(run.id)!.end();
+    await until(() => !manager.isActive(run.id));
+    expect(isNativeQuestionCard(openQuestionCards(store.getRun(run.id)).find((c) => c.id === card.id)!)).toBe(true);
+    await expect(manager.submitCard(run.id, card.id, { q_0: 'Fast' }, OPERATOR_ACTOR))
+      .rejects.toMatchObject({ status: 409, code: 'incompatible_state' });
+    expect(openQuestionCards(store.getRun(run.id)).find((c) => c.id === card.id)?.phase).toBe(CARD_OPEN);
+
+    // Once one wait slot frees, submitting attaches the barrier and delivers the answer cleanly.
+    store.commitOutcome(run.id, { kind: 'cancelled', waitIds: [timers[0]!.id] });
+    release();
+    const submitted = await manager.submitCard(run.id, card.id, { q_0: 'Fast' }, OPERATOR_ACTOR);
+    expect(submitted).toMatchObject({ submitted: true, resumed: true });
+    await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.delivered)));
   });
 });

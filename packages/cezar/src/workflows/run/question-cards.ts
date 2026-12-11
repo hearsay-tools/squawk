@@ -139,6 +139,10 @@ export interface QuestionCardClose {
   /** `false` when detaching while a Continue is starting so prior barrier outcomes resolve durably
    *  without queuing a wake before the opening turn runs. */
   readonly queueWake?: boolean | undefined;
+  /** Override whether `recordQuestionAnswer` appends a `user-message` event (default: `barrier === 'outcome'`). */
+  readonly recordUserMessage?: boolean | undefined;
+  /** Persisted attachment URLs to include on the recorded `user-message` event. */
+  readonly images?: readonly string[] | undefined;
 }
 
 function answerOutcome(card: SupervisorCard, answer: string): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> {
@@ -161,7 +165,13 @@ const RECEIPT_SOURCE: Partial<Record<NonNullable<SupervisorCard['resolvedBy']>, 
  *  was: it names the ask it answers (`askSeq`), since several questions can be open. `asMessage`
  *  false: the answer is a message delivered as itself, which records its own. The `pendingAsk`
  *  fold does not read either, since the card's ask is not in the fold. */
-export function recordQuestionAnswer(store: RunStore, runId: string, card: SupervisorCard, asMessage = true): void {
+export function recordQuestionAnswer(
+  store: RunStore,
+  runId: string,
+  card: SupervisorCard,
+  asMessage = true,
+  images?: readonly string[],
+): void {
   const askSeq = questionCardAskSeq(card);
   if (card.kind !== 'question' || card.phase !== 'submitted' || askSeq === undefined) return;
   const formatted = card.outcomeData?.formattedAnswer;
@@ -169,7 +179,8 @@ export function recordQuestionAnswer(store: RunStore, runId: string, card: Super
   const source = card.resolvedBy === undefined ? undefined : RECEIPT_SOURCE[card.resolvedBy];
   if (source === 'human' && asMessage) {
     const stepId = store.getRun(runId)?.currentStepId;
-    store.eventLog.appendEvent(runId, { type: 'user-message', ...(stepId ? { stepId } : {}), text: answer ?? '', askSeq, imageCount: 0, images: [] });
+    const savedImages = images ? [...images] : [];
+    store.eventLog.appendEvent(runId, { type: 'user-message', ...(stepId ? { stepId } : {}), text: answer ?? '', askSeq, imageCount: savedImages.length, images: savedImages });
   }
   store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, ...(source ? { source } : {}), ...(answer ? { answer } : {}) });
 }
@@ -213,7 +224,7 @@ export function closeQuestionCard(
   store.eventLog.appendEvent(runId, close.phase === 'submitted'
     ? { type: 'card.submitted', cardId, kind: closed.kind, resolvedBy: close.resolvedBy, outcomeSummary: closed.outcomeSummary }
     : { type: 'card.cleared', cardId, kind: closed.kind, resolvedBy: close.resolvedBy, ...(closed.outcomeSummary !== undefined ? { outcomeSummary: closed.outcomeSummary } : {}) });
-  recordQuestionAnswer(store, runId, closed, close.barrier === 'outcome');
+  recordQuestionAnswer(store, runId, closed, close.recordUserMessage ?? close.barrier === 'outcome', close.images);
   const askSeq = questionCardAskSeq(closed);
   if (close.askClosed !== undefined && askSeq !== undefined) store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: close.askClosed });
   const inBarrier = openCardBarrierWait(store.getRun(runId))?.cardIds.includes(cardId) === true;

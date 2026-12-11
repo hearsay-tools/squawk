@@ -30,6 +30,7 @@ import {
   closeQuestionCard,
   isAgentQuestionCard,
   openQuestionCards,
+  type QuestionCardClose,
 } from './question-cards.ts';
 import { claimRunFamily } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
@@ -47,6 +48,22 @@ export class AskCardRefusal extends Error {
  *  question could not reach a live parent (`cezar`). */
 export type QuestionAnswerActor = 'user' | 'parent' | 'cezar';
 const RESOLVED_BY: Record<QuestionAnswerActor, NonNullable<SupervisorCard['resolvedBy']>> = { user: 'operator', parent: 'parent', cezar: 'auto-clear' };
+
+function answerCloseOptions(
+  actor: QuestionAnswerActor,
+  answer: string,
+  delivered: { ok: true; state: 'delivered' | 'queued' } | undefined,
+): QuestionCardClose {
+  if (!delivered) return { phase: 'submitted', resolvedBy: RESOLVED_BY[actor], answer, barrier: 'outcome' };
+  return {
+    phase: 'submitted',
+    resolvedBy: RESOLVED_BY[actor],
+    answer,
+    barrier: 'detach',
+    from: 'submitting',
+    ...(delivered.state === 'queued' ? { queueWake: false } : {}),
+  };
+}
 
 /** `delivered`: the answer reached the agent, or its barrier's bundled wake was admitted.
  *  `queued`: it waits for that wake, or for the Continue that carries it. */
@@ -238,27 +255,36 @@ export class QuestionCards {
    * message delivered as itself: it is delivered first and its card then leaves the barrier, so a
    * refused delivery leaves the question open.
    */
-  answerQuestionCard(runId: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer {
+  answerQuestionCard(
+    runId: string,
+    cardId: string,
+    text: string,
+    actor: QuestionAnswerActor,
+    message?: QuestionCardMessageDelivery,
+    images?: readonly string[],
+  ): QuestionCardAnswer {
     const run = this.context.store.getRun(runId);
     if (!run || !this.claimFamily(run)) return { ok: false, code: 'incompatible_state', error: RUN_IN_USE_ELSEWHERE };
     const card = run.cards?.find((entry) => entry.id === cardId);
     if (card?.phase !== 'open') return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
-    const nativeAnswer = this.tryAnswerLiveNativeCard(run, card, text, actor);
+    const nativeAnswer = this.tryAnswerLiveNativeCard(run, card, text, actor, images);
     if (nativeAnswer) return nativeAnswer;
     const delivered = message ? this.deliverAnswerMessage(runId, cardId, message) : undefined;
     if (delivered && !delivered.ok) return { ok: false, code: 'incompatible_state', error: delivered.error };
-    const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, cardId, {
-      phase: 'submitted',
-      resolvedBy: RESOLVED_BY[actor],
-      answer: text,
-      ...(delivered
-        ? { barrier: 'detach', from: 'submitting', ...(delivered.state === 'queued' ? { queueWake: false } : {}) }
-        : { barrier: 'outcome' }),
-    });
+    const barrierRefusal = !delivered ? this.ensureAnswerBarrier(runId, card) : undefined;
+    if (barrierRefusal) return barrierRefusal;
+    const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, cardId, answerCloseOptions(actor, text, delivered));
     if (!closed && !delivered) return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
     this.retireNotice(runId, card);
     if (actor === 'user') this.host.resetBudgetForHumanAnswer(runId);
     return { ok: true, askSeq: questionCardAskSeq(card), state: delivered?.state ?? (closed?.barrierResolved ? 'delivered' : 'queued') };
+  }
+
+  private ensureAnswerBarrier(runId: string, card: SupervisorCard): QuestionCardAnswer | undefined {
+    if (!card.blocking || !this.host.waitEngine || openCardBarrierWait(this.context.store.getRun(runId))) return undefined;
+    const attached = attachBlockingCardToBarrier(this.context.store, this.host.waitEngine, runId, undefined, card.id);
+    if (attached.ok) return undefined;
+    return { ok: false, code: 'incompatible_state', error: 'Wait list is full; free a wait slot before answering this question.' };
   }
 
   private tryAnswerLiveNativeCard(
@@ -266,6 +292,7 @@ export class QuestionCards {
     card: SupervisorCard,
     text: string,
     actor: QuestionAnswerActor,
+    images?: readonly string[],
   ): QuestionCardAnswer | undefined {
     const requestId = card.payload.askRequestId;
     if (!isNativeQuestionCard(card) || typeof requestId !== 'string' || !this.host.answerNativeQuestion) return undefined;
@@ -284,6 +311,8 @@ export class QuestionCards {
       resolvedBy: RESOLVED_BY[actor],
       answer: text,
       barrier: 'detach',
+      recordUserMessage: true,
+      ...(images?.length ? { images } : {}),
     });
     this.retireNotice(run.id, card);
     if (actor === 'user') this.host.resetBudgetForHumanAnswer(run.id);

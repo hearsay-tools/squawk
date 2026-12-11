@@ -273,6 +273,14 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     reviveQueuedRun: (run, reason) => host.reviveQueuedRun(run, reason), pump: () => modules.line.pump(),
     busySlots: () => modules.line.busySlots(),
   });
+  const questionCallbacks = {
+    routeWorkerQuestion: (id: string) => modules.workerQuestions.routeWorkerQuestion(id),
+    retireQuestionNotice: (id: string, askSeq: number) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
+    resetBudgetForHumanAnswer: (id: string) => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
+    answerNativeQuestion: (runId: string, requestId: string, answer: string) => modules.inputDelivery.answerNativeQuestion(runId, requestId, answer),
+    afterNativeQuestionAnswered: (runId: string) => modules.inputDelivery.afterNativeQuestionAnswered(runId),
+    isLiveNativeSession: (runId: string) => modules.inputDelivery.isLiveNativeSession(runId),
+  };
   modules.workerQuestions = new WorkerQuestions(context, {
     get waitEngine() { return modules.waitEngine; },
     active: id => host.active.get(id), deliverConversationInput: id => host.deliverConversationInput(id),
@@ -286,6 +294,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     retireUnreadParentQuestion: (id, request) => modules.workerQuestions.retireUnreadParentQuestion(id, request),
     deleteUnreadInput: (id, input) => { host.active.get(id)?.inputState.forgetUnreadInput(input); },
     updatePendingHumanAsk: (id, value) => { const state = host.active.get(id); if (state) transitionTurnBoundary(state, { kind: 'human-wait-opened', phase: 'refresh-question', session: state.liveSession.session, pending: value }); },
+    answerNativeQuestion: questionCallbacks.answerNativeQuestion,
+    afterNativeQuestionAnswered: questionCallbacks.afterNativeQuestionAnswered,
   }, MAX_AUTO_CONTINUES, modules.memory);
   modules.familyReconciler = new FamilyReconciler(context, {
     get waitEngine() { return modules.waitEngine; },
@@ -344,14 +354,6 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     },
     withdrawQuestion: (id, waitOrCardId) => modules.questionCards.withdrawQuestion(id, waitOrCardId),
   }, MAX_AUTO_CONTINUES);
-  const questionCallbacks = {
-    routeWorkerQuestion: (id: string) => modules.workerQuestions.routeWorkerQuestion(id),
-    retireQuestionNotice: (id: string, askSeq: number) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
-    resetBudgetForHumanAnswer: (id: string) => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
-    answerNativeQuestion: (runId: string, requestId: string, answer: string) => modules.inputDelivery.answerNativeQuestion(runId, requestId, answer),
-    afterNativeQuestionAnswered: (runId: string) => modules.inputDelivery.afterNativeQuestionAnswered(runId),
-    isLiveNativeSession: (runId: string) => modules.inputDelivery.isLiveNativeSession(runId),
-  };
   modules.questionCards = new QuestionCards(context, {
     get waitEngine() { return modules.waitEngine; },
     ...questionCallbacks,

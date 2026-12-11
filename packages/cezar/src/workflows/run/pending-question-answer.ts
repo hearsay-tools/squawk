@@ -1,9 +1,9 @@
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import { askOf } from '@open-mercato/cezar-contract/pending-ask';
 import { uuidFrom } from '../../core/uuid-from.ts';
-import { questionCardAskSeq } from '../../core/question-card.ts';
+import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { PastedContent } from '../pasted-content.ts';
+import { pastedAttachmentsText, type PastedContent, type PersistedAttachment } from '../pasted-content.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { supervisorIdOf } from '../../runs/task-rights.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
@@ -320,8 +320,9 @@ export const LIVE_SESSION_PICK_REFUSAL = 'The session is live: answer without a 
 export function answerQuestionCardTarget(
   context: RunModuleContext,
   host: Pick<PendingQuestionAnswerHost, 'workerExecutionStopped' | 'sendMessage' | 'continueRun'> & {
-    answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer;
+    answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery, images?: readonly string[]): QuestionCardAnswer;
     isActive(id: string): boolean;
+    persistAttachments?(id: string, content: PastedContent[]): PersistedAttachment[];
   },
   taskId: string,
   target: QuestionCardTarget,
@@ -335,11 +336,34 @@ export function answerQuestionCardTarget(
   if ('stale' in target) return { ok: false, code: 'stale_question', error: `Question ${opts.askSeq} is no longer open` };
   if ('several' in target) return { ok: false, code: 'incompatible_state', error: 'Several questions are open: answer each by its askSeq' };
   if (opts.continueWith !== undefined && host.isActive(taskId)) return { ok: false, code: 'incompatible_state', error: LIVE_SESSION_PICK_REFUSAL };
+  const nativeAttachments = prepareNativeAnswerAttachments(host, taskId, target.card, opts);
   const asMessage = Boolean(opts.images?.length) || opts.continueWith !== undefined;
-  const answered = host.answerQuestionCard(taskId, target.card.id, opts.text, opts.source, asMessage ? () => deliverCardAnswerMessage(host, taskId, opts) : undefined);
+  const answered = host.answerQuestionCard(
+    taskId,
+    target.card.id,
+    nativeAttachments?.text ?? opts.text,
+    opts.source,
+    asMessage ? () => deliverCardAnswerMessage(host, taskId, opts) : undefined,
+    nativeAttachments?.images,
+  );
   if (!answered.ok) return answered;
   if (opts.answerInputId !== undefined && answered.askSeq !== undefined) bindAnswerInputId(context.store, taskId, opts.answerInputId, answered.askSeq);
   return { ok: true, askSeq: answered.askSeq ?? 0, state: answered.state };
+}
+
+function prepareNativeAnswerAttachments(
+  host: { isActive(id: string): boolean; persistAttachments?(id: string, content: PastedContent[]): PersistedAttachment[] },
+  taskId: string,
+  card: Pick<import('@open-mercato/cezar-contract/cards').SupervisorCard, 'kind' | 'payload'>,
+  opts: AnswerPendingQuestionOptions,
+): { text: string; images: string[] } | undefined {
+  if (!opts.images?.length || !isNativeQuestionCard(card) || !host.isActive(taskId)) return undefined;
+  const saved = host.persistAttachments?.(taskId, opts.images) ?? [];
+  const note = saved.length
+    ? pastedAttachmentsText(saved)
+    : 'The user attached a document, but it could not be saved. Ask them to attach it again before discussing its contents.';
+  const trimmed = opts.text.trim();
+  return { text: trimmed ? `${trimmed}\n\n${note}` : note, images: saved.map((entry) => entry.url) };
 }
 
 /** A supervisor answer id names one question for good: a retry of the answer that closed its card

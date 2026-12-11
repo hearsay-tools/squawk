@@ -1402,7 +1402,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
   });
 
   it('correlates overlapping question captures with their request IDs when a second part arrives mid-lookup', async () => {
-    await withSession({ holdQuestionGets: true }, async ({ uiEvents, mock, session }) => {
+    await withSession({ holdQuestionGets: true }, async ({ events, uiEvents, mock, session }) => {
       await waitFor(() => mock.promptPosts.length === 1);
       mock.pendingQuestions.push({ id: 'q_first', sessionID: 'ses_test' });
       sendQuestion(mock, {
@@ -1414,6 +1414,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       sendQuestion(mock, {
         questions: [{ header: 'Second', question: 'Second question?', options: [{ label: 'X' }, { label: 'Y' }] }],
       }, 'part_overlap_2');
+      await waitFor(() => events.filter((event) => event.type === 'tool-call').length === 2);
       mock.releaseQuestionGets();
       await waitFor(() => mock.questionGets.length === 2);
       mock.releaseQuestionGets();

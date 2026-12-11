@@ -301,7 +301,7 @@ interface InputDeliveryHost {
   isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch): unknown;
   workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   hasUnansweredHumanAsk(id: string): boolean; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
-  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery): QuestionCardAnswer;
+  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery, images?: readonly string[]): QuestionCardAnswer;
   recoveringRun(id: string): boolean; continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
   canProceedWithRun(id: string, run: RunRecord | undefined): boolean;
   parkForUser(id: string, state: ActiveRun, step: string | undefined): void;
@@ -459,6 +459,7 @@ export class InputDelivery {
       answerRoutedQuestion: (id: string) => this.answerRoutedQuestion(id),
       answerQuestionCard: (...args: Parameters<InputDeliveryHost['answerQuestionCard']>) => this.host.answerQuestionCard(...args),
       isActive: (id: string) => this.host.isActive(id),
+      persistAttachments: (id: string, content: PastedContent[]) => this.host.attachments.persistPastedAttachments(id, content),
     };
     const target = questionCardTarget(this.context.store.getRun(taskId), opts.askSeq);
     if (target) return answerQuestionCardTarget(this.context, host, taskId, target, opts);

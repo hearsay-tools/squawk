@@ -59,7 +59,9 @@ function captureSessionCallbacks() {
     const start = runner.startSession.bind(runner);
     vi.spyOn(runner, 'startSession').mockImplementation((spec, event, options) => {
       callbacks.set(spec.env!.CEZ_TASK_ID!, options ?? {});
-      return start(spec, event, options);
+      const session = start(spec, event, options);
+      session.respondQuestion = vi.fn(() => true);
+      return session;
     });
     return runner;
   });
@@ -94,7 +96,7 @@ async function setupBarrierNativeAsk(
       && store.getRun(run.id)?.cards?.some((c) => c.kind === 'question' && c.phase === 'open') === true
       && (options?.closeOnIdle === false || idleClock.pending > 0));
     const qCard = store.getRun(run.id)!.cards!.find((c) => c.kind === 'question')!;
-    const askSeq = store.transcriptFacts.transcriptFacts(run.id).pendingAsk?.seq;
+    const askSeq = questionCardAskSeq(qCard);
     expect(askSeq).toBeDefined();
     const barrier = store.getRun(run.id)!.waits!.find(
       (w): w is CardWaitEntry => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open,
@@ -252,18 +254,22 @@ describe('Supervisor Cards S4 question convergence', () => {
     const release = join(root, `answer-${randomUUID()}`);
     const { run, wire, manualCard, qCard, askSeq, barrierId } = await setupBarrierNativeAsk(release);
 
-    expect(manager.continueRun(run.id, { text: 'human answer mock:hold' }).ok).toBe(true);
+    expect(manager.answerPendingQuestion(run.id, {
+      text: 'human answer mock:hold',
+      source: 'user',
+      askSeq,
+      continueWith: { runner: 'claude' },
+    })).toEqual({ ok: true, askSeq, state: 'queued' });
     await until(() => wire.received() === 1);
     try {
       expectSettledDetached(run.id, qCard.id, 'human answer mock:hold');
-      expect(store.transcriptFacts.transcriptFacts(run.id).pendingAsk?.seq).toBe(askSeq);
       expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [manualCard.id] });
       expect(cardBarrier(run.id, barrierId)?.outcomes ?? []).toHaveLength(0);
     } finally {
       writeFileSync(release, 'release');
     }
 
-    await until(() => store.transcriptFacts.transcriptFacts(run.id).pendingAsk === undefined && stateOf(store.getRun(run.id)!) === 'waiting:card');
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
     expect(store.eventLog.readEvents(run.id).filter((event) => event.type === 'card.submitted' && event.cardId === qCard.id)).toHaveLength(1);
     expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [manualCard.id] });
     expect(cardBarrier(run.id, barrierId)?.outcomes ?? []).toHaveLength(0);
@@ -288,12 +294,17 @@ describe('Supervisor Cards S4 question convergence', () => {
   // and the prior card outcome is delivered after the opening turn without duplicating the answer.
   it('resolves a barrier with prior outcomes without waking while Continue starts when the question card was last open', async () => {
     const release = join(root, `answer-${randomUUID()}`);
-    const { run, wire, manualCard, qCard, barrierId } = await setupBarrierNativeAsk(release);
+    const { run, wire, manualCard, qCard, askSeq, barrierId } = await setupBarrierNativeAsk(release);
 
     expect(await manager.submitCard(run.id, manualCard.id, { note: 'Approved earlier' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
     expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [qCard.id] });
 
-    expect(manager.continueRun(run.id, { text: 'human answer mock:hold' }).ok).toBe(true);
+    expect(manager.answerPendingQuestion(run.id, {
+      text: 'human answer mock:hold',
+      source: 'user',
+      askSeq,
+      continueWith: { runner: 'claude' },
+    })).toEqual({ ok: true, askSeq, state: 'queued' });
     await until(() => wire.received() === 1);
     try {
       expectSettledDetached(run.id, qCard.id, 'human answer mock:hold');
@@ -315,9 +326,14 @@ describe('Supervisor Cards S4 question convergence', () => {
   // cleanly without queuing a wake.
   it('cancels an empty barrier without waking when the question card was its only remaining open card', async () => {
     const release = join(root, `answer-${randomUUID()}`);
-    const { run, wire, qCard, barrierId } = await setupBarrierNativeAsk(release, { clearManualBeforeIdleClose: true });
+    const { run, wire, qCard, askSeq, barrierId } = await setupBarrierNativeAsk(release, { clearManualBeforeIdleClose: true });
 
-    expect(manager.continueRun(run.id, { text: 'human answer mock:hold' }).ok).toBe(true);
+    expect(manager.answerPendingQuestion(run.id, {
+      text: 'human answer mock:hold',
+      source: 'user',
+      askSeq,
+      continueWith: { runner: 'claude' },
+    })).toEqual({ ok: true, askSeq, state: 'queued' });
     await until(() => wire.received() === 1);
     try {
       expectSettledDetached(run.id, qCard.id, 'human answer mock:hold');
@@ -326,7 +342,7 @@ describe('Supervisor Cards S4 question convergence', () => {
       writeFileSync(release, 'release');
     }
 
-    await until(() => store.transcriptFacts.transcriptFacts(run.id).pendingAsk === undefined);
+    await until(() => stateOf(store.getRun(run.id)!) !== 'running');
     expect(store.eventLog.readEvents(run.id).filter((event) => event.type === 'card.submitted' && event.cardId === qCard.id)).toHaveLength(1);
     expect(store.getRun(run.id)?.agentInputs?.some((i) => i.id === barrierId) ?? false).toBe(false);
     expect(wire.received()).toBe(1);

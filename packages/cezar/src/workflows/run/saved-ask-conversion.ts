@@ -187,10 +187,12 @@ export function demoteRecoveredNativeCards(store: RunStore, waitEngine: WaitEngi
     const attached = card.waitId !== undefined
       ? { ok: true as const, waitId: card.waitId }
       : attachBlockingCardToBarrier(store, waitEngine, runId, undefined, card.id);
-    const waitId = attached.ok ? attached.waitId : card.waitId;
+    // Keep `payload.native` intact when the wait list is full so reconciliation retries once a wait
+    // slot frees instead of leaving an unattached ordinary card whose answer would drop silently.
+    if (!attached.ok) continue;
     const latest = store.getRun(runId);
     if (!latest?.cards) continue;
-    const nextCards = latest.cards.map((entry) => (entry.id === card.id ? supervisorCardSchema.parse(convertedNativeCard(entry, waitId)) : entry));
+    const nextCards = latest.cards.map((entry) => (entry.id === card.id ? supervisorCardSchema.parse(convertedNativeCard(entry, attached.waitId)) : entry));
     store.updateRun(runId, { cards: nextCards });
     changed = true;
   }
