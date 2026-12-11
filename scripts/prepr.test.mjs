@@ -903,15 +903,18 @@ test('no browser note without a changed web component, a hook, or a spec that us
 });
 
 // Review of hearsay-tools/squawk#5279: a bare word is not a use; a value counts only in a hook attribute or as a whole string.
-test('a hook value counts only in a data attribute or as a whole string, never as a bare word', () => {
+test('a hook value counts in a data attribute, or as a whole string when it has a hyphen, never as a bare word', () => {
   const io = webIo({
     head: { 'packages/web/src/x.tsx': '<a data-slot="path" /><b data-slot="import" />' },
     specs: {
       'packages/web/e2e/code.e2e.ts': `import fs from 'node:fs'\nconst path = join(a, b) // the path is long`,
       'packages/web/e2e/attr.e2e.ts': `find('[data-slot=path]')`,
-      'packages/web/e2e/literal.e2e.ts': `slot('import')`,
+      'packages/web/e2e/literal.e2e.ts': `slot('run-actions')`,
+      // A one-word value as a string is a tag, role, event or branch name, not a hook use.
+      'packages/web/e2e/word.e2e.ts': `createElement('input'); git('init', '-b', 'main'); q('[role="button"]')`,
     },
   });
+  io.readFile = (orig => p => (p === 'packages/web/src/x.tsx' ? '<a data-slot="path" /><b data-slot="import" /><c data-action="run-actions" /><i data-slot="input" /><m data-slot="main" /><n data-slot="button" />' : orig(p)))(io.readFile);
   const [line] = browserSpecLines(['packages/web/src/x.tsx'], 'origin/main', io);
   assert.match(line.text, /^- note: 2 browser specs/);
   assert.match(line.text, /attr\.e2e\.ts \(1\), literal\.e2e\.ts \(1\)\./);

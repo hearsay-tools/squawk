@@ -457,9 +457,10 @@ export const BROWSER_COMMAND_SPECS = 10;
 const WEB_COMPONENT = /^packages\/web\/src\/(?!.*\.(?:test|testkit)\.tsx$).*\.tsx$/;
 const HOOK = /data-(?:slot|action|testid)=\{?["'`]([\w-]+)["'`]/g;
 const hooksOf = text => [...text.matchAll(HOOK)].map(m => m[1]);
-// A use of a value: in a hook attribute (`[data-slot="x"]`, `[data-slot=x]`) or as a whole quoted string (`slot('x')`).
-// A bare word is not one, nor a word in backticks: `const path =`, `import`, prose and doc comments would name specs that never look for the hook.
-const usesHook = (text, hook) => new RegExp(`data-(?:slot|action|testid)=["'\`]?${hook}(?![\\w-])|(["'])${hook}\\1`).test(text);
+// A use of a value: in a hook attribute (`[data-slot="x"]`, `[data-slot=x]`), or as a whole quoted string
+// (`slot('run-actions')`) when it has a hyphen. A one-word string is often a tag, role, event or branch
+// name (`'input'`, `'button'`, `'main'`), and a bare word or a word in backticks is code or prose.
+const usesHook = (text, hook) => new RegExp(`data-(?:slot|action|testid)=["'\`]?${hook}(?![\\w-])${hook.includes('-') ? `|(["'])${hook}\\1` : ''}`).test(text);
 const SPEC_DIR = 'packages/web/e2e';
 const HELPER_IMPORT = /from ['"]\.\/([\w.-]+?)(?:\.ts)?['"]/g;
 
@@ -483,7 +484,7 @@ function specsUsing(hooks, io) {
  * web component has on the head or the base, most values first. Each spec's closure is the whole served
  * app, so Squeal selects every spec for any web change and cannot narrow them (hearsay-tools/squawk#5275).
  */
-export function browserSpecLines(files, base, io) {
+export function browserSpecLines(files, base, io = realIo) {
   const changed = files.filter(f => WEB_COMPONENT.test(f));
   if (!changed.length) return [];
   const mergeBase = mergeBaseOf(base, io);
