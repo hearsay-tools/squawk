@@ -48,6 +48,12 @@ export interface ChecksEval extends CheckClears {
   summary: PrWatchChecksSummary;
   pending: boolean;
   fired?: FiredCheck;
+  /** Failed or cancelled checks in the watch scope, as `check_failed` counts them; empty when none. */
+  failing?: ForgeCheck[];
+  /** Attempt fingerprint of `failing`, so a rerun that fails again reads as a new failure. */
+  failingFp?: string;
+  /** A check in scope is running, or a required check has not appeared yet. False while no check exists at all. */
+  running?: boolean;
 }
 
 interface CheckFlags {
@@ -307,6 +313,13 @@ async function evaluateWorkflowRunsStep(
   return { eval: { rows, summary, pending: !canSettle, ...(fired ? { fired } : {}), ...computeSettledClears(checksMode, scoped, flags) } };
 }
 
+/** Failed and cancelled rows in scope, counted the way `evaluateFailOrCancel` counts them. */
+function failingInScope(checksMode: 'required' | 'all', scoped: ForgeCheck[]): Pick<ChecksEval, 'failing' | 'failingFp'> {
+  const failRows = (checksMode === 'all' ? scoped : deciding(scoped)).filter(c => c.bucket === 'fail');
+  const failing = [...failRows, ...deciding(scoped).filter(c => c.bucket === 'cancel')];
+  return failing.length > 0 ? { failing, failingFp: failedChecksFingerprint(failing.map(checkAttemptKey)) } : {};
+}
+
 export async function evaluateChecksTick(input: {
   identity: CiPrIdentity;
   checksMode: 'required' | 'all';
@@ -338,6 +351,24 @@ export async function evaluateChecksTick(input: {
   const scoped = narrowed ? rows.filter(c => c.required) : rows;
   queued.observe(scoped);
 
+  const failing = failingInScope(checksMode, scoped);
+  const evaluated = await evaluateScopedChecks({ identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, discoveryDeadlineMs, nowMs, signal }, rows, scoped, summary, narrowed);
+  const running = scoped.some(c => c.bucket === 'pending') || required.holds();
+  return { ...evaluated, ...failing, running };
+}
+
+async function evaluateScopedChecks(
+  input: {
+    identity: CiPrIdentity; checksMode: 'required' | 'all'; wakeOn: readonly PrWatchTrigger[]; inMergeQueue: boolean;
+    cursor: PrWatchCursor | undefined; port: PrWaitPort; queued: QueuedCheckClock; required: RequiredChecks;
+    discoveryDeadlineMs: number; nowMs: number; signal: AbortSignal;
+  },
+  rows: ForgeCheck[],
+  scoped: ForgeCheck[],
+  summary: PrWatchChecksSummary,
+  narrowed: boolean,
+): Promise<ChecksEval> {
+  const { identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, discoveryDeadlineMs, nowMs, signal } = input;
   const flags = buildCheckFlags(wakeOn, inMergeQueue, cursor, identity.headSha);
   const hasPending = scoped.some(c => c.bucket === 'pending');
   const hasUnfinished = hasPending || required.holds();

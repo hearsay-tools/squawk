@@ -148,10 +148,56 @@ function evaluateMergeEventBlocker(
   };
 }
 
+/** Check state the `BLOCKED` rule reads; absent when the watch read no checks on this tick. */
+export interface MergeBlockedChecks {
+  /** A check in scope is still running, or a required check has not appeared yet. */
+  pending: boolean;
+  /** Failed or cancelled checks in scope on the current head. */
+  failing: readonly ForgeCheck[];
+  failingFp?: string | undefined;
+  /** `check_failed` is armed and wakes for `failing` itself. */
+  checkFailedArmed: boolean;
+}
+
+const QUIET: BlockerEvaluation = { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
+const MAX_NAMED_CHECKS = 10;
+
+function failedChecksDiagnostic(failing: readonly ForgeCheck[]): string {
+  const names = [...new Set(failing.map(c => c.name))];
+  const shown = names.slice(0, MAX_NAMED_CHECKS).join(', ');
+  const more = names.length > MAX_NAMED_CHECKS ? ` and ${names.length - MAX_NAMED_CHECKS} more` : '';
+  return `The pull request cannot merge because these checks failed or were cancelled: ${shown}${more}.`;
+}
+
+/**
+ * A `BLOCKED` read that checks explain: a failed check fires `checks_failed` (unless `check_failed`
+ * owns it), and a running check is no blocker yet. `undefined` leaves the read to the debounce rule.
+ */
+function evaluateChecksBlocker(
+  req: ForgeMergeRequest,
+  headSha: string,
+  checks: MergeBlockedChecks | undefined,
+  previousFingerprint: string | undefined,
+): BlockerEvaluation | undefined {
+  if (!checks || req.isInMergeQueue) return undefined;
+  if (checks.failing.length > 0) {
+    if (checks.checkFailedArmed) return QUIET;
+    const fingerprint = `checks_failed:${headSha}:${checks.failingFp ?? ''}`;
+    if (fingerprint === previousFingerprint) return QUIET;
+    return {
+      fired: { fingerprint, mergeBlock: { ...req, reason: 'checks_failed' }, diagnostic: failedChecksDiagnostic(checks.failing) },
+      ...QUIET,
+    };
+  }
+  return checks.pending ? QUIET : undefined;
+}
+
 /**
  * Evaluate `merge_blocked` trigger (spec §2, Decision D5):
  * - Immediate on: conflict, converted_to_draft, non-merge `RemovedFromMergeQueueEvent`, `AutoMergeDisabledEvent`.
- * - Debounced on: any persistent `mergeStateStatus === 'BLOCKED'` across 2 consecutive reads >= 30 s apart.
+ * - Immediate on: `BLOCKED` with a failed or cancelled check in scope (`checks_failed`), unless `check_failed` is armed.
+ * - Held while: `BLOCKED` with a check in scope still running; GitHub reports running required checks as `BLOCKED`.
+ * - Debounced on: any other persistent `mergeStateStatus === 'BLOCKED'` across 2 consecutive reads >= 30 s apart.
  * - Edge-triggered by `blockerFingerprint`: clears when PR leaves the blocked state.
  */
 export function evaluateMergeBlocked(input: {
@@ -164,6 +210,7 @@ export function evaluateMergeBlocked(input: {
   blockerFirstSeenAt?: string | undefined;
   watchStartedAtMs?: number | undefined;
   observedPendingMerge?: boolean | undefined;
+  checks?: MergeBlockedChecks | undefined;
   nowMs: number;
 }): BlockerEvaluation {
   const { lifecycle, headSha, unresolvedThreads, outdatedThreads, previousFingerprint, lastDeliveredMergeEvent, blockerFirstSeenAt, watchStartedAtMs, observedPendingMerge, nowMs } = input;
@@ -198,6 +245,8 @@ export function evaluateMergeBlocked(input: {
 
   // 4. Persistent mergeStateStatus === BLOCKED across 2 consecutive reads >= 30 s apart (D5).
   if (lifecycle.mergeStateStatus === 'BLOCKED') {
+    const explained = evaluateChecksBlocker(req, headSha, input.checks, previousFingerprint);
+    if (explained) return explained;
     const fingerprint = `blocked:${headSha}:${lifecycle.reviewDecision}:${unresolvedThreads}:${outdatedThreads}:${req.isInMergeQueue ? 1 : 0}:${req.autoMergeEnabled ? 1 : 0}`;
     if (fingerprint === previousFingerprint) return { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
     const firstMs = blockerFirstSeenAt ? Date.parse(blockerFirstSeenAt) : Number.NaN;
