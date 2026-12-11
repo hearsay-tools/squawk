@@ -354,12 +354,21 @@ export class WaitEngine {
   }
 
   /** Commit an open wait as resolved together with its lifecycle input (id = wait id, or an
-   *  upgraded worker wait's `wakeInputId`), then queue the run's wake. When `successor` is given
-   *  (Standing PR Watch chain), resolves `waitId` and inserts the successor `open` entry in one
-   *  atomic `commitOutcome` write, then arms the successor. When a Pending Finish run's watched PR
-   *  merges, commits `pending-finish-merged` (`succeed-merged`) without waking an agent turn.
-   *  Throws when the checkpoint fails; a wait no longer open is ignored. */
-  resolveWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry, successor?: Wait): void {
+   *  upgraded worker wait's `wakeInputId`), then queue the run's wake unless `opts.queueWake` is
+   *  `false` (when an accepted Continue is already starting and its turn end will deliver owed
+   *  waits). When `successor` is given (Standing PR Watch chain), resolves `waitId` and inserts
+   *  the successor `open` entry in one atomic `commitOutcome` write, then arms the successor. When
+   *  a Pending Finish run's watched PR merges, commits `pending-finish-merged` (`succeed-merged`)
+   *  without waking an agent turn. Throws when the checkpoint fails; a wait no longer open is
+   *  ignored. */
+  resolveWait(
+    runId: string,
+    waitId: string,
+    result?: WaitResult,
+    observed?: TaskWaitEntry | RequestWaitEntry,
+    successor?: Wait,
+    opts?: { readonly queueWake?: boolean },
+  ): void {
     const run = this.context.store.getRun(runId);
     const latest = run?.waits?.find(wait => wait.id === waitId);
     if (!run || !latest || latest.phase !== 'open') return;
@@ -387,6 +396,7 @@ export class WaitEngine {
       this.context.store.commitWait(runId, settled, input);
       if (this.armedWatches.has(waitId)) this.disarmWait(waitId, 'resolved');
     }
+    if (opts?.queueWake === false) return;
     try { this.host.queueWaitWake(runId); }
     catch { this.host.retryWaitAdmission(runId); }
   }

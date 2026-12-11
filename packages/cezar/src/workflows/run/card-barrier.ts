@@ -135,13 +135,16 @@ export function markJoinedCards(store: RunStore, runId: string, joinedIds: reado
   store.updateRun(runId, { cards: latest.cards.map((card) => (joined.has(card.id) ? { ...card, waitId } : card)) });
 }
 
-/** Remove a cleared/downgraded blocking card from the barrier wait; resolve if other outcomes were
- *  already submitted, or cancel cleanly when no blocking cards or outcomes remain. */
+/** Remove a cleared/downgraded/directly-delivered blocking card from the barrier wait; resolve if
+ *  other outcomes were already submitted, or cancel cleanly when no blocking cards or outcomes
+ *  remain. Pass `queueWake: false` when a Continue is already starting so the barrier resolves
+ *  durably without queuing a second wake before the opening turn runs. */
 export function detachBlockingCardFromBarrier(
   store: RunStore,
   waitEngine: WaitEngine,
   runId: string,
   cardId: string,
+  options?: { readonly queueWake?: boolean },
 ): void {
   const run = store.getRun(runId);
   const barrier = openCardBarrierWait(run);
@@ -152,7 +155,7 @@ export function detachBlockingCardFromBarrier(
     return;
   }
   if (barrier.outcomes && barrier.outcomes.length > 0) {
-    waitEngine.resolveWait(runId, barrier.id, { cardIds: [], outcomes: barrier.outcomes } satisfies CardBarrierResolvePayload);
+    waitEngine.resolveWait(runId, barrier.id, { cardIds: [], outcomes: barrier.outcomes } satisfies CardBarrierResolvePayload, undefined, undefined, options);
     return;
   }
   waitEngine.cancel(runId, [barrier.id], { onCommitFailure: 'skip', log: '[hsq] card barrier wait cancel failed' });

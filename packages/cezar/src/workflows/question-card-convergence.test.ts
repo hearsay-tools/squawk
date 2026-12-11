@@ -1,12 +1,16 @@
 import '../server/start-task-card.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../core/created-runners.testkit.ts';
+import { observationClock } from '../core/observation-clock.testkit.ts';
+import * as runners from '../core/runner-registry.ts';
+import type { SessionOptions } from '../core/agent-runner.ts';
+import type { UiEvent } from '../core/ui-events.ts';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { CARD_BARRIER_OUTCOMES_MAX } from '@open-mercato/cezar-contract/waits';
+import { CARD_BARRIER_OUTCOMES_MAX, type CardWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { blockingCardsCompletionObligation } from './run/card-barrier.ts';
@@ -14,6 +18,7 @@ import { questionCardAskSeq } from './run/question-cards.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { createMonitoringWebhookProbe } from '../features/webhooks/fetch.testkit.ts';
 import { withUsage } from '../server/runs-routes-helpers.ts';
+import { IDLE_TIMEOUT_MS } from './run.ts';
 import { stateOf } from './run-states.ts';
 import {
   controlledWire,
@@ -44,6 +49,83 @@ async function heldParent() {
   const run = await parent();
   await until(wire.initialReceived);
   return { run, release: () => writeFileSync(gate, 'release') };
+}
+
+function captureSessionCallbacks() {
+  const callbacks = new Map<string, SessionOptions>();
+  const create = runners.createRunner;
+  vi.spyOn(runners, 'createRunner').mockImplementation(async (...args) => {
+    const runner = await create(...args);
+    const start = runner.startSession.bind(runner);
+    vi.spyOn(runner, 'startSession').mockImplementation((spec, event, options) => {
+      callbacks.set(spec.env!.CEZ_TASK_ID!, options ?? {});
+      return start(spec, event, options);
+    });
+    return runner;
+  });
+  return callbacks;
+}
+
+async function setupBarrierNativeAsk(
+  humanAnswerGate?: string,
+  options?: { clearManualBeforeIdleClose?: boolean; closeOnIdle?: boolean },
+) {
+  const callbacks = captureSessionCallbacks();
+  const idleClock = observationClock((delay) => delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? ''));
+  try {
+    const firstGate = join(root, `release-${randomUUID()}`);
+    const wire = controlledWire({ firstResultGate: firstGate, ...(humanAnswerGate ? { humanAnswerGate } : {}), replay: true });
+    const run = await parent();
+    await until(wire.initialReceived);
+    const manualRes = await manager.handleCardAction(
+      run.id,
+      { action: 'set', kind: 'manual', title: 'Approve deploy', blocking: true, notify: 'while-open' },
+      toolGenerationOf(run.id),
+    );
+    if (!manualRes.ok) throw new Error(manualRes.message);
+    const onUiEvent = callbacks.get(run.id)?.onUiEvent;
+    if (!onUiEvent) throw new Error(`No runner callback for ${run.id}`);
+    onUiEvent({
+      type: 'ask.requested',
+      requestId: `native-ask-${randomUUID()}`,
+      questions: [{ header: 'Choice', question: 'Which environment?', options: [{ label: 'Staging' }, { label: 'Prod' }] }],
+    } satisfies UiEvent);
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting
+      && store.getRun(run.id)?.cards?.some((c) => c.kind === 'question' && c.phase === 'open') === true
+      && (options?.closeOnIdle === false || idleClock.pending > 0));
+    const qCard = store.getRun(run.id)!.cards!.find((c) => c.kind === 'question')!;
+    const askSeq = store.transcriptFacts.transcriptFacts(run.id).pendingAsk?.seq;
+    expect(askSeq).toBeDefined();
+    const barrier = store.getRun(run.id)!.waits!.find(
+      (w): w is CardWaitEntry => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open,
+    );
+    expect(barrier?.cardIds).toEqual([manualRes.card.id, qCard.id]);
+    expect(qCard.waitId).toBe(barrier!.id);
+    if (options?.clearManualBeforeIdleClose) {
+      const cleared = await manager.handleCardAction(run.id, { action: 'clear', cardId: manualRes.card.id }, toolGenerationOf(run.id));
+      expect(cleared).toMatchObject({ ok: true });
+      expect(store.getRun(run.id)?.waits?.find((w): w is CardWaitEntry => w.kind === WAIT_KIND.card && w.id === barrier!.id)?.cardIds).toEqual([qCard.id]);
+    }
+    if (options?.closeOnIdle !== false) {
+      // Close the live session on idle without restarting the service: the native ask, its card, and
+      // the card barrier stay open for the Continue that answers the ask.
+      idleClock.fire(0);
+      await until(() => !manager.isActive(run.id));
+      // Release firstResultGate after idle close so the Continue's new wire process gates only on humanAnswerGate.
+      writeFileSync(firstGate, 'release');
+    }
+    return {
+      run,
+      wire,
+      manualCard: manualRes.card,
+      qCard,
+      askSeq: askSeq!,
+      barrierId: barrier!.id,
+      releaseFirst: () => writeFileSync(firstGate, 'release'),
+    };
+  } finally {
+    idleClock.restore();
+  }
 }
 
 describe('Supervisor Cards S4 question convergence', () => {
@@ -151,6 +233,123 @@ describe('Supervisor Cards S4 question convergence', () => {
     await until(() => store.getRun(run.id)?.status !== RUN_STATUS.running);
     expect(store.eventLog.readEvents(run.id).filter((event) => event.type === 'card.submitted')).toHaveLength(1);
     expect(wire.received()).toBe(1);
+  });
+
+  const cardBarrier = (runId: string, barrierId: string) =>
+    store.getRun(runId)?.waits?.find((w): w is CardWaitEntry => w.kind === WAIT_KIND.card && w.id === barrierId);
+  const deliveredBarrier = (runId: string, barrierId: string) =>
+    store.getRun(runId)?.lastWaits?.find((w): w is CardWaitEntry => w.kind === WAIT_KIND.card && w.id === barrierId && w.phase === WAIT_PHASE.delivered);
+  const expectSettledDetached = (runId: string, cardId: string, outcomeSummary: string) => {
+    const card = store.getRun(runId)?.cards?.find((c) => c.id === cardId);
+    expect(card).toMatchObject({ phase: 'submitted', resolvedBy: 'operator', outcomeSummary });
+    expect(card?.waitId).toBeUndefined();
+  };
+
+  // hearsay-tools/squawk#5222: a barrier-joined ask-linked question card settles at Continue
+  // acceptance (before the opening turn ends), leaves the barrier open on the other blocking card
+  // with no duplicate outcome, and delivers the answer once.
+  it('settles a barrier-joined question card when a Continue accepts its answer and keeps the barrier on the other blocking card', async () => {
+    const release = join(root, `answer-${randomUUID()}`);
+    const { run, wire, manualCard, qCard, askSeq, barrierId } = await setupBarrierNativeAsk(release);
+
+    expect(manager.continueRun(run.id, { text: 'human answer mock:hold' }).ok).toBe(true);
+    await until(() => wire.received() === 1);
+    try {
+      expectSettledDetached(run.id, qCard.id, 'human answer mock:hold');
+      expect(store.transcriptFacts.transcriptFacts(run.id).pendingAsk?.seq).toBe(askSeq);
+      expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [manualCard.id] });
+      expect(cardBarrier(run.id, barrierId)?.outcomes ?? []).toHaveLength(0);
+    } finally {
+      writeFileSync(release, 'release');
+    }
+
+    await until(() => store.transcriptFacts.transcriptFacts(run.id).pendingAsk === undefined && stateOf(store.getRun(run.id)!) === 'waiting:card');
+    expect(store.eventLog.readEvents(run.id).filter((event) => event.type === 'card.submitted' && event.cardId === qCard.id)).toHaveLength(1);
+    expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [manualCard.id] });
+    expect(cardBarrier(run.id, barrierId)?.outcomes ?? []).toHaveLength(0);
+
+    // A restart before the other card closes must not re-attach the detached question card to the barrier.
+    await restart();
+    expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [manualCard.id] });
+    expect(cardBarrier(run.id, barrierId)?.outcomes ?? []).toHaveLength(0);
+
+    // Closing the other blocking card resolves the barrier once, with only its own outcome.
+    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Deploy approved' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
+    await until(() => Boolean(deliveredBarrier(run.id, barrierId)));
+    expect(deliveredBarrier(run.id, barrierId)?.outcomes?.map((o) => o.cardId)).toEqual([manualCard.id]);
+    const barrierInput = store.getRun(run.id)?.agentInputs?.find((i) => i.id === barrierId);
+    expect(barrierInput?.text).toContain('Approve deploy');
+    expect(barrierInput?.text).not.toContain('human answer mock:hold');
+    expect(wire.received()).toBe(1);
+  });
+
+  // hearsay-tools/squawk#5222: when the other blocking card was already submitted before Continue,
+  // detaching the question card resolves the barrier durably without waking while Continue starts,
+  // and the prior card outcome is delivered after the opening turn without duplicating the answer.
+  it('resolves a barrier with prior outcomes without waking while Continue starts when the question card was last open', async () => {
+    const release = join(root, `answer-${randomUUID()}`);
+    const { run, wire, manualCard, qCard, barrierId } = await setupBarrierNativeAsk(release);
+
+    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Approved earlier' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
+    expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [qCard.id] });
+
+    expect(manager.continueRun(run.id, { text: 'human answer mock:hold' }).ok).toBe(true);
+    await until(() => wire.received() === 1);
+    try {
+      expectSettledDetached(run.id, qCard.id, 'human answer mock:hold');
+      expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.resolved, cardIds: [] });
+      expect(cardBarrier(run.id, barrierId)?.outcomes?.map((o) => o.cardId)).toEqual([manualCard.id]);
+      expect(wire.received()).toBe(1);
+    } finally {
+      writeFileSync(release, 'release');
+    }
+
+    await until(() => Boolean(deliveredBarrier(run.id, barrierId)));
+    expect(deliveredBarrier(run.id, barrierId)?.outcomes?.map((o) => o.cardId)).toEqual([manualCard.id]);
+    expect(store.getRun(run.id)?.agentInputs?.find((i) => i.id === barrierId)?.text).not.toContain('human answer mock:hold');
+    expect(wire.received()).toBe(1);
+  });
+
+  // hearsay-tools/squawk#5222: when another blocking card was cleared earlier so the question card
+  // is the barrier's sole open card with no outcomes, Continue acceptance cancels the empty barrier
+  // cleanly without queuing a wake.
+  it('cancels an empty barrier without waking when the question card was its only remaining open card', async () => {
+    const release = join(root, `answer-${randomUUID()}`);
+    const { run, wire, qCard, barrierId } = await setupBarrierNativeAsk(release, { clearManualBeforeIdleClose: true });
+
+    expect(manager.continueRun(run.id, { text: 'human answer mock:hold' }).ok).toBe(true);
+    await until(() => wire.received() === 1);
+    try {
+      expectSettledDetached(run.id, qCard.id, 'human answer mock:hold');
+      expect(cardBarrier(run.id, barrierId)).toBeUndefined();
+    } finally {
+      writeFileSync(release, 'release');
+    }
+
+    await until(() => store.transcriptFacts.transcriptFacts(run.id).pendingAsk === undefined);
+    expect(store.eventLog.readEvents(run.id).filter((event) => event.type === 'card.submitted' && event.cardId === qCard.id)).toHaveLength(1);
+    expect(store.getRun(run.id)?.agentInputs?.some((i) => i.id === barrierId) ?? false).toBe(false);
+    expect(wire.received()).toBe(1);
+  });
+
+  // hearsay-tools/squawk#5222: submitting a live native ask card beside another blocking card
+  // delivers the answer directly via answerPendingQuestion and detaches the card from the barrier
+  // (stripping waitId) so the barrier never repeats the answer when the other card closes.
+  it('submitting a live native ask question card beside another blocking card detaches it without duplicating the barrier outcome', async () => {
+    const { run, manualCard, qCard, barrierId, releaseFirst } = await setupBarrierNativeAsk(undefined, { closeOnIdle: false });
+
+    const submitted = await manager.submitCard(run.id, qCard.id, { q_0: 'Staging' }, OPERATOR_ACTOR);
+    expect(submitted).toMatchObject({ submitted: true, resumed: true, card: { phase: 'submitted' } });
+    expect(submitted.card.waitId).toBeUndefined();
+    expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [manualCard.id] });
+    expect(cardBarrier(run.id, barrierId)?.outcomes ?? []).toHaveLength(0);
+
+    releaseFirst();
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
+    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Deploy approved' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
+    await until(() => Boolean(deliveredBarrier(run.id, barrierId)));
+    expect(deliveredBarrier(run.id, barrierId)?.outcomes?.map((o) => o.cardId)).toEqual([manualCard.id]);
+    expect(store.getRun(run.id)?.agentInputs?.find((i) => i.id === barrierId)?.text).not.toContain('Choice: Staging');
   });
 
   it('joins squawk_ask and another blocking card in one shared barrier wait and resumes once on final submit', async () => {

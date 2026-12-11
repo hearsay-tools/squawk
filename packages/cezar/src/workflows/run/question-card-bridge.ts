@@ -150,13 +150,16 @@ export function syncNativeQuestionCard(
 }
 
 /** Settle the matching open `question` card whenever its linked ask is answered or closed via
- *  legacy/CLI paths (`POST /messages`, `Continue`, `task_send (askSeq)`, `worker answer`, Finish, Stop). */
+ *  legacy/CLI paths (`POST /messages`, `Continue`, `task_send (askSeq)`, `worker answer`, Finish, Stop).
+ *  Because those paths deliver the answer directly rather than through the card barrier, any open
+ *  barrier detaches the card without recording a duplicate barrier outcome. */
 export function settleQuestionCardOnAskClose(
   store: RunStore,
   waitEngine: WaitEngine | undefined,
   runId: string,
   close: AskCloseEvent,
   answerText?: string,
+  options?: { readonly queueWake?: boolean },
 ): void {
   const run = store.getRun(runId);
   if (!run?.cards?.length || store.claims.writeRefusal(runId)) return;
@@ -170,8 +173,11 @@ export function settleQuestionCardOnAskClose(
   if (close.type === 'human-input-delivered') {
     const resolvedBy = close.source === 'parent' ? 'parent' : 'operator';
     const summary = (answerText?.trim() || 'Answered').slice(0, CARD_OUTCOME_SUMMARY_MAX);
+    // Strip `waitId` when detaching so `reconcileCardBarrier` never re-attaches this card as a
+    // barrier outcome after a restart (hearsay-tools/squawk#5222).
+    const { waitId: _waitId, ...detachedBase } = stripSubmitScratch(target);
     const submitted: SupervisorCard = supervisorCardSchema.parse({
-      ...stripSubmitScratch(target),
+      ...detachedBase,
       phase: 'submitted',
       resolvedAt: now,
       resolvedBy,
@@ -192,7 +198,7 @@ export function settleQuestionCardOnAskClose(
       outcomeSummary: submitted.outcomeSummary,
     });
     if (waitEngine && openCardBarrierWait(store.getRun(runId))?.cardIds.includes(submitted.id)) {
-      settleSubmittedBlockingCard(store, waitEngine, runId, submitted);
+      detachBlockingCardFromBarrier(store, waitEngine, runId, submitted.id, options);
     }
     return;
   }
@@ -225,23 +231,24 @@ export function settleQuestionCardOnAskClose(
   }
 }
 
-/** An accepted Continue answers the linked ask: settle its open `question` card now. The ask
- *  closes at the end of the opening turn, so a restart can replay the answer, and that close
- *  finds no open card (hearsay-tools/squawk#5218). A card in an open barrier wait still settles
- *  with the ask, so its barrier resolves in one place. */
+/** An accepted Continue answers the linked ask: settle its open `question` card now and detach it
+ *  from any open card barrier without adding a duplicate outcome or queuing a wake while the
+ *  Continue starts (hearsay-tools/squawk#5218, hearsay-tools/squawk#5222). The ask closes at the
+ *  end of the opening turn, so a restart can replay the answer, and that close finds no open card. */
 export function settleQuestionCardOnAcceptedAnswer(
   store: RunStore,
+  waitEngine: WaitEngine | undefined,
   runId: string,
   close: Extract<AskCloseEvent, { type: 'human-input-delivered' }>,
   answerText: string | undefined,
 ): void {
   const run = store.getRun(runId);
   const card = run?.cards?.find((entry) => entry.phase === 'open' && questionCardAskSeq(entry) === close.askSeq);
-  if (!card || openCardBarrierWait(run)?.cardIds.includes(card.id)) return;
+  if (!card) return;
   // The Continue is already committed: a failed card write must not refuse it. The ask's close at
   // turn end settles the card then.
   try {
-    settleQuestionCardOnAskClose(store, undefined, runId, close, answerText);
+    settleQuestionCardOnAskClose(store, waitEngine, runId, close, answerText, { queueWake: false });
   } catch (error) {
     console.warn(`[hsq] question card settle on accepted answer failed: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -308,8 +315,8 @@ function commitDirectAskCard(
   askSeq: number,
   answerText: string,
   actor: TaskActor,
-  settleBarrierAfter: boolean,
-  commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
+  detachBarrierAfter: boolean,
+  commitSubmitted: (options?: { readonly detachFromBarrier?: boolean }) => { card: SupervisorCard; runStatus: RunRecord['status'] },
   revertSubmitting: () => void,
 ): SubmitCardResponse {
   // Deliver or persist answer-delivery intent while the card is still `submitting`, so a crash
@@ -323,9 +330,15 @@ function commitDirectAskCard(
     revertSubmitting();
     throw new CardActionError(409, 'incompatible_state', delivery.error);
   }
-  const { card: submittedCard } = commitSubmitted();
-  if (settleBarrierAfter && deps.waitEngine) {
-    settleSubmittedBlockingCard(deps.store, deps.waitEngine, runId, submittedCard);
+  const { card: submittedCard } = commitSubmitted({ detachFromBarrier: true });
+  if (detachBarrierAfter && deps.waitEngine) {
+    detachBlockingCardFromBarrier(
+      deps.store,
+      deps.waitEngine,
+      runId,
+      submittedCard.id,
+      delivery?.ok && delivery.state === 'queued' ? { queueWake: false } : undefined,
+    );
   }
   const latest = deps.store.getRun(runId)?.cards?.find((entry) => entry.id === submittedCard.id) ?? submittedCard;
   if (!delivery) return { submitted: true, card: latest, resumed: false };
@@ -348,7 +361,7 @@ export function commitAndFinishAskQuestionCard(
   submittingCard: SupervisorCard,
   result: CardExecutionResult,
   actor: TaskActor,
-  commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
+  commitSubmitted: (options?: { readonly detachFromBarrier?: boolean }) => { card: SupervisorCard; runStatus: RunRecord['status'] },
   revertSubmitting: () => void,
 ): SubmitCardResponse {
   const askSeq = questionCardAskSeq(submittingCard)!;
@@ -365,11 +378,8 @@ export function commitAndFinishAskQuestionCard(
   if (inMultiBarrier && !liveNative) {
     return commitBarrierAskCard(deps, runId, askSeq, answerText, actor, commitSubmitted);
   }
-  if (!inMultiBarrier && barrier && deps.waitEngine && barrier.cardIds.includes(submittingCard.id)) {
-    detachBlockingCardFromBarrier(deps.store, deps.waitEngine, runId, submittingCard.id);
-  }
-  const settleBarrierAfter = Boolean(liveNative && barrier?.cardIds.includes(submittingCard.id));
-  return commitDirectAskCard(deps, runId, askSeq, answerText, actor, settleBarrierAfter, commitSubmitted, revertSubmitting);
+  const detachBarrierAfter = Boolean(barrier?.cardIds.includes(submittingCard.id));
+  return commitDirectAskCard(deps, runId, askSeq, answerText, actor, detachBarrierAfter, commitSubmitted, revertSubmitting);
 }
 
 function recoveredQuestionOutcome(
