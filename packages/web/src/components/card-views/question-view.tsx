@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { cardFieldSchema, emptyCardViewPropsSchema, isOpenCardPhase, type CardField, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
-import { formatApiError } from '@/api/client'
 import { useSubmitRunCard } from '@/api/queries'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toaster'
+import { describeCardActionError, describeResumeRefusal } from '@/lib/supervisor-cards'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 import { AskCard, type AskOptionsAnswers, type AskOptionsDelivery } from '@/routes/task-thread/ask-card'
 import { QuestionViewLayout } from '@/routes/task-thread/question-view'
@@ -357,13 +358,16 @@ export function useQuestionCardOptionsDelivery(
   const optionsDelivery: AskOptionsDelivery = async (answers) => {
     setError(undefined)
     try {
-      await submitMutation.mutateAsync({
+      const response = await submitMutation.mutateAsync({
         cardId: card.id,
         values: answersToQuestionCardValues(ask.questions, fields, answers),
       })
+      if (!response.resumed && response.resumeRefusal) {
+        toast(describeResumeRefusal(response.resumeRefusal, card.title))
+      }
       return undefined
     } catch (err) {
-      const message = formatApiError(err)
+      const message = describeCardActionError(err, 'submit')
       setError(message)
       return message
     }
