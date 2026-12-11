@@ -458,6 +458,7 @@ export function settleLinkedAskForBarrier(
       type: 'user-message',
       ...(stepId ? { stepId } : {}),
       text: answerText,
+      askSeq,
       imageCount: 0,
       images: [],
     });

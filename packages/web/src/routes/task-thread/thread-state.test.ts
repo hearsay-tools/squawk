@@ -23,6 +23,7 @@ import {
   reduceThread,
   threadFilePaths,
   threadFooter,
+  type ThreadAsk,
   type ThreadEntry,
 } from './thread-state'
 
@@ -1119,6 +1120,47 @@ describe('reduceThread — AskUser cards (#473)', () => {
     const answered = allItems([line(2, 'ask.requested', ASK), line(3, 'human-input-delivered', { askSeq: 2, source: humanInputDeliveredEventSchema.shape.source.unwrap().enum.cezar })]).find((i) => i.kind === 'ask')
     expect(answered).toMatchObject({ resolved: true, closed: 'undeliverable' })
     expect((answered as { answeredBy?: string }).answeredBy).toBeUndefined()
+  })
+
+  // `squawk_ask` question cards (hearsay-tools/squawk#5226): several asks can be open at once, and
+  // each answer names its ask. Answering the older one leaves the newer one open.
+  describe('question cards answered oldest first', () => {
+    const cardAsk = (seq: number, id: string) => line(seq, 'ask.requested', { ...ASK, requestId: id, cardId: `card-${id}` })
+    const asks = (events: RunEvent[]) => allItems(events).filter((i): i is ThreadAsk => i.kind === 'ask')
+
+    it('a text answer bound to the older ask resolves it and leaves the newer one open', () => {
+      const thread = reduceThread([
+        cardAsk(2, 'ask_a'),
+        cardAsk(3, 'ask_b'),
+        line(4, 'user-message', { text: 'Library: Luxon', askSeq: 2, imageCount: 0, images: [] }),
+        line(5, 'human-input-delivered', { askSeq: 2, source: 'human', answer: 'Library: Luxon' }),
+      ])
+      const [a, b] = thread.turns.flatMap((turn) => turn.items).filter((i): i is ThreadAsk => i.kind === 'ask')
+      expect(a).toMatchObject({ id: 'ask_a', resolved: true, answeredBy: 'human', answer: 'Library: Luxon' })
+      expect(b).toMatchObject({ id: 'ask_b', resolved: false })
+      expect(thread.turns.at(-1)?.userMessage?.ask).toBe(a)
+    })
+
+    it('a message delivered as itself answers the ask its delivery names, not the newest', () => {
+      const [a, b] = asks([
+        cardAsk(2, 'ask_a'),
+        cardAsk(3, 'ask_b'),
+        line(4, 'user-message', { text: 'See the screenshot', imageCount: 1, images: ['/x.png'] }),
+        line(5, 'human-input-delivered', { askSeq: 2, source: 'human', answer: 'See the screenshot' }),
+      ])
+      expect(a).toMatchObject({ id: 'ask_a', resolved: true, answeredBy: 'human', answer: 'See the screenshot' })
+      expect(b).toMatchObject({ id: 'ask_b', resolved: false })
+    })
+
+    it('a plain message answers no question card', () => {
+      expect(asks([cardAsk(2, 'ask_a'), cardAsk(3, 'ask_b'), line(4, 'user-message', { text: 'Status?' })]).map((ask) => ask.resolved)).toEqual([false, false])
+    })
+
+    it('a close that names the older ask closes it and leaves the newer one open', () => {
+      const [a, b] = asks([cardAsk(2, 'ask_a'), cardAsk(3, 'ask_b'), line(4, 'human-ask-closed', { askSeq: 2, reason: 'finish' })])
+      expect(a).toMatchObject({ resolved: true, closed: 'finish' })
+      expect(b).toMatchObject({ resolved: false })
+    })
   })
 
   it('leaves the card open for an unknown close reason', () => {

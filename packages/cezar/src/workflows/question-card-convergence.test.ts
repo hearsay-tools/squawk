@@ -122,6 +122,8 @@ describe('Supervisor Cards S4 question convergence', () => {
     expect(res).toMatchObject({ ok: true, askSeq });
     const settledCard = store.getRun(run.id)?.cards?.find((c) => c.id === qCard!.id);
     expect(settledCard).toMatchObject({ phase: 'submitted', resolvedBy: 'operator', outcomeSummary: 'Branch: release' });
+    // The answer is the person's message, and it names the question it answers.
+    expect(store.eventLog.readEvents(run.id).filter((event) => event.type === 'user-message').at(-1)).toMatchObject({ text: 'Branch: release', askSeq });
   });
 
   // hearsay-tools/squawk#5218, hearsay-tools/squawk#5226: the question card and its barrier survive a

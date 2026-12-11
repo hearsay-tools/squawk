@@ -139,9 +139,9 @@ const RECEIPT_SOURCE: Partial<Record<NonNullable<SupervisorCard['resolvedBy']>, 
 /** The transcript keeps who answered a submitted question card, and what, as it kept a routed
  *  answer (`human-input-delivered`, hearsay-tools/squawk#4779): the thread shows the answer under
  *  its question. A person's answer is also their message (`user-message`), as an answered ask's
- *  was: the cockpit thread shows a human answer from it. `asMessage` false: the answer is a
- *  message delivered as itself, which records its own. The `pendingAsk` fold does not read either,
- *  since the card's ask is not in the fold. */
+ *  was: it names the ask it answers (`askSeq`), since several questions can be open. `asMessage`
+ *  false: the answer is a message delivered as itself, which records its own. The `pendingAsk`
+ *  fold does not read either, since the card's ask is not in the fold. */
 export function recordQuestionAnswer(store: RunStore, runId: string, card: SupervisorCard, asMessage = true): void {
   const askSeq = questionCardAskSeq(card);
   if (card.kind !== 'question' || card.phase !== 'submitted' || askSeq === undefined) return;
@@ -150,7 +150,7 @@ export function recordQuestionAnswer(store: RunStore, runId: string, card: Super
   const source = card.resolvedBy === undefined ? undefined : RECEIPT_SOURCE[card.resolvedBy];
   if (source === 'human' && asMessage) {
     const stepId = store.getRun(runId)?.currentStepId;
-    store.eventLog.appendEvent(runId, { type: 'user-message', ...(stepId ? { stepId } : {}), text: answer ?? '', imageCount: 0, images: [] });
+    store.eventLog.appendEvent(runId, { type: 'user-message', ...(stepId ? { stepId } : {}), text: answer ?? '', askSeq, imageCount: 0, images: [] });
   }
   store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, ...(source ? { source } : {}), ...(answer ? { answer } : {}) });
 }
