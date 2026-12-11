@@ -206,6 +206,14 @@ describe('computeWaitingOn', () => {
     expect(computeWaitingOn({ waits: [ci, openHuman({ askSeq: 4 })] })).toEqual({ kind: WAIT_KIND.human, shown: true });
   });
 
+  it('picks the PR wait that ends first, reading a standing watch by its 7-day expiry', () => {
+    const base = Date.parse(openCi().deadline);
+    const at = (hours: number) => new Date(base + hours * 3_600_000).toISOString();
+    const watch = openCi({ id: 'w-watch', deadline: at(0), watchId: '00000000-0000-4000-8000-000000000001', watchExpiresAt: at(6 * 24) });
+    const oneShot = openCi({ id: 'w-once', deadline: at(2) });
+    expect(computeWaitingOn({ waits: [watch, oneShot] })).toMatchObject({ waitId: 'w-once', deadline: at(2) });
+  });
+
   it('reads only open waits', () => {
     for (const phase of ['resolved', 'delivered', 'cancelled'] as const) {
       expect(computeWaitingOn({ waits: [openCi({ phase }), openTimer({ phase })] })).toBeUndefined();

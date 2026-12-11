@@ -365,7 +365,7 @@ async function checkRemoteHead(input: HeadBaseStepInput): Promise<HeadBaseStepRe
   // The successor watches the new head, so the wake happens once per head.
   state.blockerFingerprint = undefined;
   state.blockerFirstSeenAt = undefined;
-  const diagnostic = `Pull request head changed from ${state.headSha.slice(0, 7)} to ${remoteHead.slice(0, 7)}, which is not a commit of this task's worktree. The watch now follows ${remoteHead.slice(0, 7)}.`;
+  const diagnostic = `Pull request head changed from ${state.headSha.slice(0, 7)} to ${remoteHead.slice(0, 7)}. The watch could not adopt it silently: the PR is from a fork, or the head was not proven an ancestor of this task's worktree HEAD. The watch now follows ${remoteHead.slice(0, 7)}.`;
   return { awaitingHead: false, outcome: fireHeadChanged(input, diagnostic, remoteHead) };
 }
 
