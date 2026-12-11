@@ -284,6 +284,27 @@ it('sends a supervised task\'s row into Activity and keeps a sub-worker\'s and a
   expect(onOpenTask).toHaveBeenCalledTimes(1)
 })
 
+// hearsay-tools/squawk#5223: the rows render from the run's receipts before the answer arrives. A
+// supervised task's link must point into Activity from the first render, or a click while the
+// answer loads leaves for the task's own page.
+it('points a supervised task\'s row into Activity while the relationships answer loads', async () => {
+  const subWorkerId = '10000000-0000-4000-8000-000000000005'
+  const receipts = [
+    { requestId: workerId, workerId, requestHash: 'b'.repeat(64) },
+    { requestId: subWorkerId, workerId: subWorkerId, requestHash: 'b'.repeat(64), supervisorRunId: workerId },
+  ]
+  let finish!: (r: Response) => void
+  setup({ ...root, delegation: { role: 'root', permissions: [], receipts } }, () => new Promise(resolve => { finish = resolve }))
+  const link = (id: string) => screen.getByRole('link', { name: `Worker task ${id}` })
+  expect(screen.getByText(/Loading relationships/)).toBeTruthy()
+  expect(link(workerId).getAttribute('href')).toBe(inActivity(workerId))
+  expect(link(subWorkerId).getAttribute('href')).toBe(`/p/sample/tasks/${subWorkerId}`)
+  await act(async () => finish(json({ error: 'offline' }, 503)))
+  expect(await screen.findByText(/Could not load relationships/)).toBeTruthy()
+  // A failed answer names no task inside Activity, so the row keeps its own page.
+  expect(link(workerId).getAttribute('href')).toBe(`/p/sample/tasks/${workerId}`)
+})
+
 // #816: capacity is reclaimable, so history beyond the old 32 is listed in full.
 const workerAt = (n: number): WorkerInspection => {
   const id = `20000000-0000-4000-8000-${String(n).padStart(12, '0')}`
