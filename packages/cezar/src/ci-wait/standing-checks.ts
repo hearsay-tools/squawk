@@ -52,8 +52,10 @@ export interface ChecksEval extends CheckClears {
   failing?: ForgeCheck[];
   /** Attempt fingerprint of `failing`, so a rerun that fails again reads as a new failure. */
   failingFp?: string;
-  /** A check in scope is running, or a required check has not appeared yet. False while no check exists at all. */
+  /** `merge_blocked` only: a check in scope runs, or a required check has not appeared while CI can still report it. */
   running?: boolean;
+  /** `merge_blocked` only: a workflow run ended in `startup_failure`, so its required checks never appear. */
+  startupFailure?: { diagnostic: string; fp: string };
 }
 
 interface CheckFlags {
@@ -353,8 +355,30 @@ export async function evaluateChecksTick(input: {
 
   const failing = failingInScope(checksMode, scoped);
   const evaluated = await evaluateScopedChecks({ identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, discoveryDeadlineMs, nowMs, signal }, rows, scoped, summary, narrowed);
-  const running = scoped.some(c => c.bucket === 'pending') || required.holds();
-  return { ...evaluated, ...failing, running };
+  return { ...evaluated, ...failing, ...await mergeBlockerChecks(input, scoped, required) };
+}
+
+/**
+ * Check state for the `merge_blocked` rule. A missing required check counts as running only while a
+ * workflow run is active on the head or within the discovery window; workflow runs are read only then.
+ */
+async function mergeBlockerChecks(
+  input: { identity: CiPrIdentity; wakeOn: readonly PrWatchTrigger[]; port: PrWaitPort; discoveryDeadlineMs: number; nowMs: number; signal: AbortSignal },
+  scoped: ForgeCheck[],
+  required: RequiredChecks,
+): Promise<Pick<ChecksEval, 'running' | 'startupFailure'>> {
+  if (!input.wakeOn.includes('merge_blocked')) return {};
+  if (scoped.some(c => c.bucket === 'pending')) return { running: true };
+  if (!required.holds()) return { running: false };
+  const discovering = input.nowMs < input.discoveryDeadlineMs;
+  if (!input.port.workflowRuns) return { running: discovering };
+  const runs = await input.port.workflowRuns(input.identity, input.signal);
+  input.signal.throwIfAborted();
+  const forced = runsFailure(runs);
+  if (forced?.outcome === 'startup_failure') {
+    return { running: false, startupFailure: { diagnostic: forced.diagnostic, fp: workflowFailureFp(forced.outcome, forced.failure.workflow, forced.failure.id) } };
+  }
+  return { running: runs.active || discovering };
 }
 
 async function evaluateScopedChecks(

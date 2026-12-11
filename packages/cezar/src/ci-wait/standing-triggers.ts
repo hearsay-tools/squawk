@@ -155,18 +155,30 @@ export interface MergeBlockedChecks {
   /** Failed or cancelled checks in scope on the current head. */
   failing: readonly ForgeCheck[];
   failingFp?: string | undefined;
+  /** A workflow run ended in `startup_failure`, so its required checks never appear. */
+  startupFailure?: { diagnostic: string; fp: string } | undefined;
   /** `check_failed` is armed and wakes for `failing` itself. */
   checkFailedArmed: boolean;
 }
 
 const QUIET: BlockerEvaluation = { nextBlockerFirstSeenAt: undefined, clearedFingerprint: false, debouncing: false };
-const MAX_NAMED_CHECKS = 10;
+/** UTF-8 byte budget for the named checks; the result schema caps the diagnostic at 4096 bytes. */
+const NAMED_CHECKS_MAX_BYTES = 2048;
+const NAMED_CHECK_MAX_CHARS = 200;
 
-function failedChecksDiagnostic(failing: readonly ForgeCheck[]): string {
+export function failedChecksDiagnostic(failing: readonly ForgeCheck[]): string {
   const names = [...new Set(failing.map(c => c.name))];
-  const shown = names.slice(0, MAX_NAMED_CHECKS).join(', ');
-  const more = names.length > MAX_NAMED_CHECKS ? ` and ${names.length - MAX_NAMED_CHECKS} more` : '';
-  return `The pull request cannot merge because these checks failed or were cancelled: ${shown}${more}.`;
+  const shown: string[] = [];
+  let bytes = 0;
+  for (const name of names) {
+    const part = [...name].slice(0, NAMED_CHECK_MAX_CHARS).join('');
+    const partBytes = Buffer.byteLength(part) + 2;
+    if (shown.length > 0 && bytes + partBytes > NAMED_CHECKS_MAX_BYTES) break;
+    shown.push(part);
+    bytes += partBytes;
+  }
+  const more = names.length > shown.length ? ` and ${names.length - shown.length} more` : '';
+  return `The pull request cannot merge because these checks failed or were cancelled: ${shown.join(', ')}${more}.`;
 }
 
 /**
@@ -180,14 +192,13 @@ function evaluateChecksBlocker(
   previousFingerprint: string | undefined,
 ): BlockerEvaluation | undefined {
   if (!checks || req.isInMergeQueue) return undefined;
-  if (checks.failing.length > 0) {
+  const failingRows = checks.failing.length > 0;
+  if (failingRows || checks.startupFailure) {
     if (checks.checkFailedArmed) return QUIET;
-    const fingerprint = `checks_failed:${headSha}:${checks.failingFp ?? ''}`;
+    const fingerprint = `checks_failed:${headSha}:${(failingRows ? checks.failingFp : checks.startupFailure?.fp) ?? ''}`;
     if (fingerprint === previousFingerprint) return QUIET;
-    return {
-      fired: { fingerprint, mergeBlock: { ...req, reason: 'checks_failed' }, diagnostic: failedChecksDiagnostic(checks.failing) },
-      ...QUIET,
-    };
+    const diagnostic = failingRows ? failedChecksDiagnostic(checks.failing) : checks.startupFailure!.diagnostic;
+    return { fired: { fingerprint, mergeBlock: { ...req, reason: 'checks_failed' }, diagnostic }, ...QUIET };
   }
   return checks.pending ? QUIET : undefined;
 }

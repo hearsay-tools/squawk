@@ -20,6 +20,7 @@ import {
   BLOCKED_DEBOUNCE_MS,
   buildStandingSuccessor,
   evaluateMergeBlocked,
+  failedChecksDiagnostic,
   FEEDBACK_COALESCE_MAX_MS,
   FEEDBACK_COALESCE_QUIET_MS,
   STANDING_POLL_FAST_MS,
@@ -464,6 +465,34 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     });
     expect(out?.result.diagnostic).toContain('ci');
     expect(out?.result.diagnostic).not.toContain('lint');
+  });
+
+  it('counts a missing required check as running only while CI can report it, and wakes merge_blocked on startup_failure', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const blocked = () => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED', mergeRequest: { isInMergeQueue: false, autoMergeEnabled: true } }));
+    const startWatch = (runs: ForgeWorkflowRuns) => {
+      const fake = makeFakePort();
+      fake.setFeedback(blocked);
+      fake.port.requiredContexts = async () => ['ci'];
+      fake.setWorkflowRuns(() => runs);
+      return track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['merge_blocked']), signal());
+    };
+    // An active workflow run: the missing required check is still coming, so the watch stays silent.
+    expect(await settleWithin(startWatch({ active: true, failures: [] }), 5 * BLOCKED_DEBOUNCE_MS)).toBeUndefined();
+    // startup_failure: the check never appears, so merge_blocked wakes with the workflow diagnostic.
+    const startup = await settleWithin(startWatch({ active: false, failures: [{ id: 99, workflow: 'CI', conclusion: 'startup_failure', url: 'https://github.com/org/repo/actions/runs/99' }] }));
+    expect(startup?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'checks_failed' } });
+    expect(startup?.result.diagnostic).toContain('startup_failure');
+    // No run and no check after the discovery window: the BLOCKED debounce applies as before.
+    const idle = await settleWithin(startWatch({ active: false, failures: [] }));
+    expect(idle?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
+  });
+
+  it('keeps the failed-check diagnostic within the 4096-byte result limit for long multibyte names', () => {
+    const failing: ForgeCheck[] = Array.from({ length: 30 }, (_, i) => ({ name: `${i}${'検'.repeat(300)}`, state: 'FAILURE', bucket: 'fail', link: '', required: true }));
+    const diagnostic = failedChecksDiagnostic(failing);
+    expect(Buffer.byteLength(diagnostic)).toBeLessThanOrEqual(4096);
+    expect(diagnostic).toMatch(/and \d+ more\.$/);
   });
 
   it('leaves a failed check to check_failed and keeps the debounce for BLOCKED reads that checks do not explain', () => {

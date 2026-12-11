@@ -460,6 +460,7 @@ function mergeBlockedChecks(ctx: WatchCtx, checksEval: ChecksEval | undefined): 
     pending: checksEval.running ?? false,
     failing: checksEval.failing ?? [],
     failingFp: checksEval.failingFp,
+    startupFailure: checksEval.startupFailure,
     checkFailedArmed: ctx.wakeOn.includes('check_failed'),
   };
 }
