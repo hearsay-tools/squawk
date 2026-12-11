@@ -1629,6 +1629,138 @@ jobs:
           echo "::warning::$msg"
           printf '> [!WARNING]\n> %s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
 
+  # Squeal's pull request selection in shadow (hearsay-tools/squeal spec 018 D37, D43 item 2). It
+  # plans what `squeal ci select` would run against main's refs/squeal export and compares that with
+  # the files scripts/test-changed.mjs selects for the Vitest shards and with every file the runners
+  # discover. It decides nothing: no job needs it, it is no required check, every step but the
+  # setup retries continues on error, and the shards keep their selection. See docs/sdlc/ci.md
+  # § Squeal selection in shadow.
+  squeal-select-shadow:
+    name: Squeal selection in shadow
+    needs: [ pr-test-input ]
+    if: github.event_name == 'pull_request' && needs.pr-test-input.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      # The commit the Vitest shards test. Full history without blobs: `ci select` walks back
+      # from the merge-base to the nearest main commit with a refs/squeal export.
+      - name: Check out the PR test commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pr-test-input.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Set up pnpm
+        id: setup-pnpm
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '12.11.2'
+
+      - name: Retry pnpm setup
+        if: steps['setup-pnpm'].outcome != 'success'
+        timeout-minutes: 2
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '12.11.2'
+
+      # The test commit may predate the node-dist action: then the previous setup below.
+      - name: Install Node.js from nodejs.org
+        continue-on-error: true
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        uses: ./.github/actions/node-dist
+        with:
+          node-version-file: .node-version
+
+      - name: Set up Node.js
+        id: node-dist-setup
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          token: ''
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Retry Node.js setup
+        if: hashFiles('.github/actions/node-dist/action.yml') != '' && steps['node-dist-setup'].outcome != 'success'
+        timeout-minutes: 3
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          token: ''
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Set up Node.js without node-dist
+        continue-on-error: true
+        if: hashFiles('.github/actions/node-dist/action.yml') == ''
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # test-changed and Vitest's file list need the dependencies; `squeal ci select` does not.
+      - name: Install pnpm dependencies
+        continue-on-error: true
+        timeout-minutes: 10
+        run: *pnpm-install
+
+      - name: Set up Squeal
+        continue-on-error: true
+        uses: hearsay-tools/squeal/ci@8d40ff38aefa162e4ebe99937306b713f4eb209d # v0.1.788
+
+      # One plan for every runner and project, with the shards' Node, system and architecture, so
+      # an export recorded elsewhere keeps nothing. When Squeal cannot run, the plan is full.
+      - name: Plan with squeal ci select
+        continue-on-error: true
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/squeal-select-shadow"
+          squeal ci select --base "$PR_BASE" --target-node "$(cat .node-version)" --target-platform linux --target-arch x64 \
+            --out "$RUNNER_TEMP/squeal-select-shadow/plan.json"
+
+      - name: Select with test-changed
+        continue-on-error: true
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/test-changed.mjs --ci --plan --base="$PR_BASE" > "$RUNNER_TEMP/squeal-select-shadow/test-changed.json"
+
+      - name: List every Vitest test file
+        continue-on-error: true
+        run: |
+          pnpm exec vitest list --filesOnly --project server --project contract --project api-client --project web --project e2e \
+            --json="$RUNNER_TEMP/squeal-select-shadow/vitest-list.json"
+
+      - name: Compare the plan with test-changed
+        if: "!cancelled()"
+        continue-on-error: true
+        run: |
+          dir="$RUNNER_TEMP/squeal-select-shadow"
+          node .github/scripts/squeal-select-shadow.cjs "$dir/plan.json" "$dir/test-changed.json" "$dir/vitest-list.json" "$dir/comparison.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the plan and the comparison
+        if: "!cancelled()"
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: squeal-select-shadow
+          path: ${{ runner.temp }}/squeal-select-shadow/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+
   # Merges the eight shard reports into one repo-relative Istanbul `coverage-final.json` and
   # uploads it as `vitest-coverage-<head SHA>`. See docs/sdlc/ci.md § Vitest coverage artifact.
   vitest-coverage-merge:

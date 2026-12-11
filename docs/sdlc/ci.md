@@ -1054,6 +1054,43 @@ Dependabot's weekly actions pull request moves the Squeal pin to a newer `v<vers
 (§ Pinned actions). To move it by hand, change the commit and the `# v<version>` comment on
 every `Set up Squeal` step in `ci.yml` together; the workflow test requires one pin.
 
+### Squeal selection in shadow
+
+On `pull_request`, the `Squeal selection in shadow` job (`squeal-select-shadow`) plans what
+`squeal ci select` (hearsay-tools/squeal spec 018 D37) would run and compares it with what runs
+today. It decides nothing: the Vitest shards keep the selection of § Selected PR tests, the
+browser and node:test jobs keep running every file, no job needs this one, it is no required
+check and no merge-queue roster entry, and every step but the checkout and the setup retries
+continues on error.
+
+- It checks out the commit `pr-test-input` resolves, the one the shards test, with full history
+  and no blobs, installs dependencies and sets up Squeal's pinned action.
+- `squeal ci select --base <PR base SHA>` plans every runner and project in one manifest with the
+  shards' environment (`--target-node` from `.node-version`, `--target-platform linux`,
+  `--target-arch x64`). It walks at most 50 first-parent commits back from the merge-base to the
+  nearest main commit with a `refs/squeal/<sha>` export and keeps a test file only when that export
+  holds a pass for it and none of its recorded inputs changed. A lockfile or toolchain change, no
+  export, or a Squeal that cannot run makes the plan full.
+- `node scripts/test-changed.mjs --ci --plan` makes the shards' selection for the same base, and
+  `vitest list --filesOnly` lists every file of the five Vitest projects; the node:test files come
+  from the `nodeTest` entries of `squeal.config.json`.
+- `.github/scripts/squeal-select-shadow.cjs` writes the step summary: the plan's export, each
+  project's selected, kept and discovered files, the unit files only test-changed or only the plan
+  would run, and every discovered file or project the plan neither selects nor keeps. The plan,
+  test-changed's selection, the file list and `comparison.json` upload as `squeal-select-shadow`,
+  kept 14 days.
+- A file test-changed selects and the plan does not, when test-changed did not run the full
+  suite, and a discovered file the plan neither selects nor keeps are possible false skips:
+  examine each.
+- An export recorded by Squeal before 0.1.786 carries no test-file patterns, so a plan over it
+  goes full when the pull request adds a test file (`missing-test-patterns`) and does not see a
+  file that export left out. Merge groups record patterns from the first one after the pin moved
+  to v0.1.788.
+
+`.github/scripts/ci-squeal-results.workflow.test.cjs` pins the event, the checkout, the planning
+flags and which steps continue on error; `.github/scripts/squeal-select-shadow.test.cjs`
+pins the comparison.
+
 ### LXC canary decision
 
 The manual LXC admission canary remains a trial. Its decision date is **2026-11-21**.
