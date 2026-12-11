@@ -32,13 +32,17 @@ export const POLICY_GUARDS = ['.github/scripts/auto-merge-gates.test.cjs', 'scri
 
 /**
  * Judge one `squeal status --wait <ms> <paths> --json` result (exit code and parsed stdout). A
- * file with no result is missing when `isDirect` holds for it, and pending otherwise.
+ * file with no result is missing when `isDirect` holds for it, and pending otherwise. An unmatched
+ * path that `isDeleted` names (deleted, or the old side of a rename) is `deleted`, not unmatched:
+ * no test can read a file that is gone (hearsay-tools/squawk#5276).
  */
-export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpected = false, isDirect = () => true) {
+export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpected = false, isDirect = () => true, isDeleted = () => false) {
   const selection = status?.selection ?? {};
   // Browser specs are CI's: Squeal runs them only on request.
   const files = (selection.testFiles ?? []).filter(f => !f.path.endsWith('.e2e.ts'));
-  const unmatched = (selection.unmatched ?? []).map(u => u?.path ?? String(u)).filter(p => !ignorePath(p));
+  const noTest = (selection.unmatched ?? []).map(u => u?.path ?? String(u)).filter(p => !ignorePath(p));
+  const deleted = noTest.filter(isDeleted);
+  const unmatched = noTest.filter(p => !deleted.includes(p));
   // A known failure names its file in any state: a stale file's stored failure still fails the selection.
   const failed = files.filter(f => f.verdict === 'fail' || (f.state === 'current' && !['pass', 'skip'].includes(f.verdict))).map(f => f.path);
   const failures = selection.verdict?.failures ?? {};
@@ -48,11 +52,11 @@ export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpe
   const lint = lintOf(status, lintExpected);
   // A failure keeps the files with no result and the unmatched paths, so the report names them too.
   if (exitCode === 1 || failed.length || failures.tests || failures.testFiles || failures.setups || lint.failing) {
-    return { state: 'fail', failed, missing, pending, unmatched, lint };
+    return { state: 'fail', failed, missing, pending, unmatched, deleted, lint };
   }
   // Lint that has not finished is not judged here: prepr runs `npm run lint` for it.
   const state = missing.length || unmatched.length ? 'incomplete' : 'pass';
-  return { state, failed: [], missing, pending, unmatched, lint, count: files.length - pending.length };
+  return { state, failed: [], missing, pending, unmatched, deleted, lint, count: files.length - pending.length };
 }
 
 /** Test discovery with no result yet: before Squeal lists the revision's test files, current cached files are not the whole selection. */
@@ -209,8 +213,10 @@ async function loadRetries(failed, changed, direct, io) {
 /**
  * Squeal's verdict on the changed paths within `waitMs`. It first waits on the edited test files and
  * the test files that read a changed file directly, then on the whole selection with the time left.
+ * `deleted` names the changed paths git reports as deleted: they go to Squeal too, so the tests that
+ * read them stay selected, but they are never unmatched.
  */
-export async function squealChecks(paths, waitMs, io = realIo) {
+export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
   const lintExpected = paths.some(p => LINTED.test(p));
   const ignore = p => p.endsWith('.e2e.ts') || isDocsPath(p);
   const deadline = io.now() + waitMs;
@@ -230,7 +236,8 @@ export async function squealChecks(paths, waitMs, io = realIo) {
   if (last.unanswered) return unreadable(io, { cause: last.unanswered });
   // The first snapshot may come before discovery lists every test file: the final selection decides what is direct.
   const { direct } = directOf(last.status);
-  const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p));
+  const gone = new Set(deleted);
+  const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p));
   const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io) : [];
   return { daemon: true, load: io.load(), ...verdict, retry };
 }
@@ -267,7 +274,7 @@ function unreadableWhy(squeal) {
 export function squealLines(squeal, waitMs) {
   if (squeal.state === 'pass') {
     const lint = lintUnfinished(squeal.lint) ? '' : '; lint clean';
-    return [entry(true, `Squeal: ${squeal.count} affected test file(s) current and passing${lint}`), ...pendingLines(squeal)];
+    return [entry(true, `Squeal: ${squeal.count} affected test file(s) current and passing${lint}`), ...noteLines(squeal)];
   }
   if (squeal.state === 'unreadable') {
     const next = squeal.signal ? `Inspect the same paths: \`squeal status --json ${squeal.paths.map(shellWord).join(' ')}\`, then run prepr again.`
@@ -291,12 +298,15 @@ export function squealLines(squeal, waitMs) {
     lines.push(entry(false, `these changed paths select no test file: ${names(squeal.unmatched)}. `
       + 'Waiting does not change that: add a test that reads each path, or declare its reader in `squeal.config.json` `inputs`.'));
   }
-  return [...lines, ...pendingLines(squeal)];
+  return [...lines, ...noteLines(squeal)];
 }
 
 const loadText = ({ load, cpus } = {}) => `load ${Number.isFinite(load) ? load.toFixed(1) : 'unknown'} on ${cpus ?? 'unknown'} cores`;
 
-const pendingLines = squeal => (squeal.pending?.length ? [{ ok: true, text: pendingLine(squeal.pending, squeal.load) }] : []);
+const noteLines = squeal => [
+  ...(squeal.pending?.length ? [{ ok: true, text: pendingLine(squeal.pending, squeal.load) }] : []),
+  ...(squeal.deleted?.length ? [{ ok: true, text: `- note: ${squeal.deleted.length} deleted path(s) select no test file and are not judged: ${names(squeal.deleted)}` }] : []),
+];
 
 const CPU_WAIT = /^queued, waiting for CPU/;
 
@@ -508,15 +518,23 @@ export function browserSpecLines(files, base, io = realIo) {
   return [{ ok: true, text: `- note: ${matched.length} ${one ? 'browser spec uses' : 'browser specs use'} data-slot, data-action or data-testid values of the changed web files; prepr does not run ${one ? 'it' : 'them'}, CI does. Most values first: ${listed}. ${run}: \`squeal run browser ${first.join(' ')} --wait 60000\`` }];
 }
 
-function changedFiles(base, io) {
+const nulList = text => text.split('\0').filter(Boolean);
+
+/**
+ * The changed paths against the merge base, and the ones among them git reports as deleted (the old
+ * side of a rename included). Git's own status, not the file system: it holds on a case-insensitive
+ * file system too. An untracked file at a deleted path is a changed file, not a deleted one.
+ */
+export function changedFiles(base, io) {
   const mergeBase = mergeBaseOf(base, io);
-  const tracked = io.git('diff', '--name-only', '--no-renames', '-z', mergeBase);
-  const untracked = io.git('ls-files', '--others', '--exclude-standard', '-z');
-  return [...new Set(`${tracked}\0${untracked}`.split('\0').filter(Boolean))];
+  const tracked = nulList(io.git('diff', '--name-only', '--no-renames', '-z', mergeBase));
+  const untracked = nulList(io.git('ls-files', '--others', '--exclude-standard', '-z'));
+  const gone = nulList(io.git('diff', '--name-only', '--no-renames', '--diff-filter=D', '-z', mergeBase));
+  return { files: [...new Set([...tracked, ...untracked])], deleted: gone.filter(p => !untracked.includes(p)) };
 }
 
 export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, io = realIo } = {}) {
-  const files = changedFiles(base, io);
+  const { files, deleted } = changedFiles(base, io);
   const docsOnly = files.every(isDocsPath);
   const direct = [
     ['repository lint', 'node', ['packages/cezar/src/lint/run.ts', '--repository-only']],
@@ -528,7 +546,7 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, io 
     ['policy guards (auto-merge never-list, squeal.config.json inputs, readers.mjs anchors)', 'node', ['--import', './scripts/test-home-env.mjs', '--test', ...POLICY_GUARDS]],
   ];
   const directRuns = [...direct.map(([name, cmd, args]) => io.run(cmd, args).then(r => ({ ...r, name }))), complexityRun(base, io)];
-  const squeal = files.length ? await squealChecks(files, waitMs, io) : NO_SQUEAL;
+  const squeal = files.length ? await squealChecks(files, waitMs, io, deleted) : NO_SQUEAL;
   const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io);
   if (squeal.daemon && lintUnfinished(squeal.lint)) entries.push(lintFallbackLine(squeal.lint, await io.run('npm', ['run', '--silent', 'lint'])));
   entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io), ...browserSpecLines(files, base, io));

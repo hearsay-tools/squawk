@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BROWSER_COMMAND_SPECS, browserSpecLines, complexityRun, daemonAlive, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
+import { BROWSER_COMMAND_SPECS, browserSpecLines, changedFiles, complexityRun, daemonAlive, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
 
 const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../.github/scripts/missing-patches.cjs');
 
@@ -96,7 +96,7 @@ const ok = out => ({ code: 0, out, err: '' });
 const live = (testFiles, lint) => JSON.stringify({ available: true, daemon: { state: 'alive' }, selection: { testFiles }, lint });
 const doneLint = { failing: 0, pending: 0, stale: 0, unknown: 0 };
 
-function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tscripts/x.mjs\0', nameStatus = 'M\0scripts/x.mjs\0', patch = 'diff --git a/scripts/x.mjs b/scripts/x.mjs\n+small\n', noBase = false, nodeTests = { argv: [], files: [] }, direct = files => files, readFiles = {} } = {}) {
+function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tscripts/x.mjs\0', nameStatus = 'M\0scripts/x.mjs\0', patch = 'diff --git a/scripts/x.mjs b/scripts/x.mjs\n+small\n', noBase = false, nodeTests = { argv: [], files: [] }, direct = files => files, readFiles = {}, deleted = '', untracked = '' } = {}) {
   const calls = [];
   const bounds = [];
   return {
@@ -114,7 +114,7 @@ function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tsc
     },
     nodeTests: () => nodeTests,
     readFile: p => readFiles[p] ?? '',
-    git: (...a) => (a[0] === 'ls-files' && a.includes('packages/web/e2e/*.e2e.ts') ? Object.keys(readFiles).filter(f => f.endsWith('.e2e.ts')).map(f => `${f}\0`).join('') : a[0] === 'merge-base' ? (noBase ? '' : 'base123\n') : a[0] === 'diff' ? files : a[0] === 'status' ? '' : a[0] === 'rev-parse' ? 'abc1234\n' : ''),
+    git: (...a) => (a[0] === 'ls-files' && a.includes('packages/web/e2e/*.e2e.ts') ? Object.keys(readFiles).filter(f => f.endsWith('.e2e.ts')).map(f => `${f}\0`).join('') : a[0] === 'ls-files' ? untracked : a[0] === 'merge-base' ? (noBase ? '' : 'base123\n') : a[0] === 'diff' ? (a.includes('--diff-filter=D') ? deleted : files) : a[0] === 'status' ? '' : a[0] === 'rev-parse' ? 'abc1234\n' : ''),
     gitBytes: (...a) => Buffer.from(a.includes('--numstat') ? numstat : a.includes('--name-status') ? nameStatus : patch),
   };
 }
@@ -446,6 +446,25 @@ function fixtureRepo(t, write, seed = () => {}) {
   io.git('commit', '-m', 'head');
   return io;
 }
+
+// hearsay-tools/squawk#5276: git's own status names the deleted paths, renames included, and an untracked file keeps its path judged.
+test('changedFiles names committed, staged and unstaged deletions and the old side of a rename as deleted', t => {
+  const names = ['committed.ts', 'staged.ts', 'unstaged.ts', 'Old.ts', 'kept.ts', 'edited.ts'];
+  const io = fixtureRepo(t, (cwd, git) => {
+    git.git('rm', '-q', 'committed.ts');
+    git.git('mv', 'Old.ts', 'New.ts');
+  }, cwd => { for (const n of names) fs.writeFileSync(path.join(cwd, n), `${n}\n`); });
+  const cwd = io.git('rev-parse', '--show-toplevel').trim();
+  io.git('rm', '-q', 'staged.ts');
+  fs.rmSync(path.join(cwd, 'unstaged.ts'));
+  io.git('rm', '-q', '--cached', 'kept.ts');
+  fs.appendFileSync(path.join(cwd, 'edited.ts'), 'more\n');
+  const { files, deleted } = changedFiles('main', io);
+  assert.deepEqual([files.toSorted(), deleted.toSorted()], [
+    ['New.ts', 'Old.ts', 'committed.ts', 'edited.ts', 'kept.ts', 'staged.ts', 'unstaged.ts'],
+    ['Old.ts', 'committed.ts', 'staged.ts', 'unstaged.ts'],
+  ]);
+});
 
 const LINE = 'x'.repeat(99) + '\n';
 
@@ -804,6 +823,53 @@ test('prepr keeps the whole complexity report, so the function headline survives
   const io = fakeIo({ responses: { squeal: ok(live([], doneLint)), [`node ${GATE} --base`]: { code: 1, out: report, err: '' } } });
   const r = await prepr({ io, waitMs: 1000 });
   assert.match(r.report, /- FAIL: complexity\n1 changed function[^]*scripts\/x\.mjs:3 grow: complexity 23[^]*line 29: if/);
+});
+
+// hearsay-tools/squawk#5276: a deleted or renamed-away path selects no test, and no test can be added for it.
+const nul = list => list.map(f => `${f}\0`).join('');
+const unmatchedIo = (files, unmatched, deleted = [], untracked = []) => fakeIo({
+  files: nul(files),
+  deleted: nul(deleted),
+  untracked: nul(untracked),
+  responses: { squeal: ok(JSON.stringify({ available: true, daemon: { state: 'alive' }, selection: { testFiles: [file('a.test.ts', 'current', 'pass')], unmatched }, lint: doneLint })) },
+});
+
+test('a pure deletion passes prepr, still goes to Squeal and is named in a note', async () => {
+  const io = unmatchedIo(['.github/old.json'], ['.github/old.json'], ['.github/old.json']);
+  const r = await prepr({ io, waitMs: 1000 });
+  assert.equal(r.failed, false, r.report);
+  assert.ok(io.calls.some(c => c[0] === 'squeal' && c.includes('.github/old.json')), 'the deleted path is passed to Squeal');
+  assert.match(r.report, /- note: 1 deleted path\(s\) select no test file and are not judged: \.github\/old\.json/);
+  assert.doesNotMatch(r.report, /select no test file: /);
+});
+
+test('a rename exempts only the absent old path; the new path is judged', async () => {
+  const renamed = ['src/old.ts', 'src/new.ts'];
+  const r = await prepr({ io: unmatchedIo(renamed, renamed, ['src/old.ts']), waitMs: 1000 });
+  assert.equal(r.failed, true);
+  assert.match(r.report, /- FAIL: these changed paths select no test file: src\/new\.ts\./);
+  assert.match(r.report, /- note: 1 deleted path\(s\) select no test file and are not judged: src\/old\.ts/);
+  const fine = await prepr({ io: unmatchedIo(renamed, ['src/old.ts'], ['src/old.ts']), waitMs: 1000 });
+  assert.equal(fine.failed, false, fine.report);
+});
+
+test('an untracked file at a deleted path is judged as a changed file', async () => {
+  const r = await prepr({ io: unmatchedIo(['src/x.ts'], ['src/x.ts'], ['src/x.ts'], ['src/x.ts']), waitMs: 1000 });
+  assert.match(r.report, /- FAIL: these changed paths select no test file: src\/x\.ts\./);
+});
+
+test('an existing path that selects no test still fails prepr', async () => {
+  const r = await prepr({ io: unmatchedIo(['src/x.ts'], ['src/x.ts'], []), waitMs: 1000 });
+  assert.equal(r.failed, true);
+  assert.match(r.report, /- FAIL: these changed paths select no test file: src\/x\.ts\./);
+  assert.doesNotMatch(r.report, /deleted path/);
+});
+
+test('a failing result leaves deleted paths out of the unmatched list', () => {
+  const st = status([file('a.test.ts', 'current', 'fail')]);
+  st.selection.unmatched = ['src/gone.ts', 'src/x.ts'];
+  const r = judgeSqueal(1, st, () => false, false, () => true, p => p === 'src/gone.ts');
+  assert.deepEqual([r.state, r.unmatched, r.deleted], ['fail', ['src/x.ts'], ['src/gone.ts']]);
 });
 
 test('a failing Squeal result still names the files with no result and the unmatched paths', () => {
