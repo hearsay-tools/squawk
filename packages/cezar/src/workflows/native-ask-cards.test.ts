@@ -205,7 +205,7 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     release();
   });
 
-  it('opens a live native ask card even when CARD_OPEN_LIMIT non-native cards are already open', async () => {
+  it('opens a live native ask card even when CARD_OPEN_LIMIT non-native cards are already open, and after session-end demotion', async () => {
     const { run, release } = await heldParent();
     for (let i = 0; i < CARD_OPEN_LIMIT; i += 1) {
       const opened = await tools(run.id).ask(askReq(`Q${i}`, `Question ${i}?`), signal());
@@ -215,6 +215,25 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
     expect(openQuestionCards(store.getRun(run.id))).toHaveLength(CARD_OPEN_LIMIT + 1);
     expect(openQuestionCards(store.getRun(run.id)).filter(isNativeQuestionCard)).toHaveLength(1);
+
+    // Session closes: all 6 cards survive on the barrier (native card demoted). Reopening the
+    // session and emitting another native ask must not fail on the 6-ID barrier cap.
+    sessions.get(run.id)!.end();
+    await until(() => !manager.isActive(run.id));
+    expect(barrier(run.id)?.cardIds).toHaveLength(CARD_OPEN_LIMIT + 1);
+    expect(openQuestionCards(store.getRun(run.id)).filter(isNativeQuestionCard)).toHaveLength(0);
+
+    const nextGate = join(root, `reopen-${randomUUID()}`);
+    controlledWire({ firstResultGate: nextGate, replay: true });
+    expect(manager.continueRun(run.id, { text: 'continue beside 6 cards' }).ok).toBe(true);
+    await until(() => manager.isActive(run.id) && sessions.get(run.id)?.open === true);
+    emitNativeAsk(run.id, 'native-seventh');
+    await until(() => openQuestionCards(store.getRun(run.id)).some(isNativeQuestionCard));
+    const seventh = openQuestionCards(store.getRun(run.id)).find(isNativeQuestionCard)!;
+    expect(seventh.waitId).toBeUndefined();
+    expect(await manager.submitCard(run.id, seventh.id, { q_0: 'Fast' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
+    expect(respondSpies.get(run.id)).toHaveBeenCalledWith('native-seventh', 'Mode: Fast');
+    writeFileSync(nextGate, 'release');
     release();
   });
 

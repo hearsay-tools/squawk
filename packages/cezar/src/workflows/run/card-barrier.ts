@@ -1,4 +1,5 @@
 import {
+  CARD_OPEN_LIMIT,
   hasBlockingOpenCard,
   isOpenCardPhase,
   pruneClosedCards,
@@ -67,13 +68,17 @@ function appendBarrierOutcome(
   return list;
 }
 
+const CARD_BARRIER_IDS_MAX = CARD_OPEN_LIMIT + 1;
+
 /** True when the card barrier of `run` can take `cardId`: the open barrier has room for one more
- *  outcome, or a new barrier wait fits the wait list. `freesWaitSlot`: the caller cancels one of the
- *  run's open waits before it opens the barrier. */
+ *  card ID and outcome, or a new barrier wait fits the wait list. `freesWaitSlot`: the caller
+ *  cancels one of the run's open waits before it opens the barrier. */
 export function barrierCanTake(run: RunRecord, waitEngine: WaitEngine, cardId: string | undefined, freesWaitSlot = false): boolean {
   const existing = openCardBarrierWait(run);
   if (!existing) return freesWaitSlot || waitEngine.hasRoom(run);
-  return (cardId !== undefined && existing.cardIds.includes(cardId)) || existing.cardIds.length + (existing.outcomes?.length ?? 0) < CARD_BARRIER_OUTCOMES_MAX;
+  return (cardId !== undefined && existing.cardIds.includes(cardId))
+    || (existing.cardIds.length < CARD_BARRIER_IDS_MAX
+      && existing.cardIds.length + (existing.outcomes?.length ?? 0) < CARD_BARRIER_OUTCOMES_MAX);
 }
 
 /** Attach a blocking card to the run's single open `kind: 'card'` barrier wait (creating one if absent). */
@@ -120,7 +125,8 @@ export function attachBlockingCardToBarrier(
 export function newCardBarrier(run: RunRecord, state: ActiveRun | undefined, cardId: string): { wait: CardWaitEntry; joinedIds: string[] } {
   const joinedIds = (run.cards ?? [])
     .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && card.waitId === undefined)
-    .map((card) => card.id);
+    .map((card) => card.id)
+    .slice(0, CARD_BARRIER_IDS_MAX - 1);
   return { wait: WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', [...joinedIds, cardId]), joinedIds };
 }
 
@@ -218,9 +224,10 @@ function collectOpenBlockingIds(
       .filter((card) => card.blocking && isOpenCardPhase(card.phase) && card.id !== excludeId)
       .map((card) => card.id),
   );
-  const ordered = existingIds.filter((id) => openSet.has(id));
+  const ordered = existingIds.filter((id) => openSet.has(id)).slice(0, CARD_BARRIER_IDS_MAX);
   const seen = new Set(ordered);
   for (const id of openSet) {
+    if (ordered.length >= CARD_BARRIER_IDS_MAX) break;
     if (!seen.has(id)) {
       ordered.push(id);
       seen.add(id);

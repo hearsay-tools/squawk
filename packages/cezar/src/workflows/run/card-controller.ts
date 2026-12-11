@@ -547,11 +547,12 @@ export class CardController {
     card: SupervisorCard,
     result: CardExecutionResult,
   ): void {
-    if (result.immediateDelivery || !card.blocking || !this.host.waitEngine || openCardBarrierWait(this.context.store.getRun(runId))) return;
+    if (result.immediateDelivery || !card.blocking || !this.host.waitEngine) return;
+    if (openCardBarrierWait(this.context.store.getRun(runId))?.cardIds.includes(cardId)) return;
     const attached = attachBlockingCardToBarrier(this.context.store, this.host.waitEngine, runId, undefined, cardId);
     if (attached.ok) return;
     this.revertSubmitting(runId, cardId, submitToken);
-    throw new CardActionError(409, 'incompatible_state', 'Wait list is full; free a wait slot before answering this question.');
+    throw new CardActionError(409, 'incompatible_state', attached.message);
   }
 
   private async recoverFailedExecution(

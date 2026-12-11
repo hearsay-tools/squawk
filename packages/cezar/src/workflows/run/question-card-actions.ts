@@ -281,10 +281,11 @@ export class QuestionCards {
   }
 
   private ensureAnswerBarrier(runId: string, card: SupervisorCard): QuestionCardAnswer | undefined {
-    if (!card.blocking || !this.host.waitEngine || openCardBarrierWait(this.context.store.getRun(runId))) return undefined;
+    if (!card.blocking || !this.host.waitEngine) return undefined;
+    if (openCardBarrierWait(this.context.store.getRun(runId))?.cardIds.includes(card.id)) return undefined;
     const attached = attachBlockingCardToBarrier(this.context.store, this.host.waitEngine, runId, undefined, card.id);
     if (attached.ok) return undefined;
-    return { ok: false, code: 'incompatible_state', error: 'Wait list is full; free a wait slot before answering this question.' };
+    return { ok: false, code: 'incompatible_state', error: attached.message };
   }
 
   private tryAnswerLiveNativeCard(
