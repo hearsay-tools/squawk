@@ -10,20 +10,49 @@ const sessionId = `e2e-page-headings-${process.pid}`
 const PHONE = { width: 360, height: 640 }
 const DESKTOP = { width: 1440, height: 900 }
 
+type GithubViewPreference = 'issues' | 'prs'
+
 let browser: AgentBrowser
 let baseUrl: string
 let bootProject: string
+let previousGithubView: GithubViewPreference | undefined
+let restoreGithubView = false
 
 const scoped = (path: string) => `/p/${bootProject}${path}`
+
+async function readGithubView(): Promise<GithubViewPreference | undefined> {
+  const response = await fetch(`${baseUrl}/api/v1/ui-state`)
+  if (!response.ok) throw new Error(`cezar e2e: GET /api/v1/ui-state answered ${response.status}`)
+  const state = (await response.json()) as { githubView?: GithubViewPreference }
+  return state.githubView
+}
+
+async function writeGithubView(githubView: GithubViewPreference): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/v1/ui-state`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ githubView }),
+  })
+  if (!response.ok) throw new Error(`cezar e2e: PUT /api/v1/ui-state answered ${response.status}`)
+}
 
 beforeAll(async () => {
   baseUrl = readTestEnv().baseUrl
   bootProject = await bootProjectId(baseUrl)
+  previousGithubView = await readGithubView()
+  // Bare /github on desktop restores ui-state.json's githubView. Pin Issues so this
+  // heading check does not inherit a Pull requests selection from another spec or session.
+  await writeGithubView('issues')
+  restoreGithubView = true
   browser = AgentBrowser.open(sessionId)
 })
 
-afterAll(() => {
-  browser?.close()
+afterAll(async () => {
+  try {
+    browser?.close()
+  } finally {
+    if (restoreGithubView) await writeGithubView(previousGithubView ?? 'issues')
+  }
 })
 
 describe('Git page headings at the review viewports', () => {

@@ -39,8 +39,14 @@ beforeEach(async () => {
   browser.goto('about:blank')
 })
 
-afterAll(() => {
-  browser?.close()
+afterAll(async () => {
+  try {
+    browser?.close()
+  } finally {
+    // Tests in this file click the Pull requests tab, which persists githubView: 'prs' on the
+    // shared server; reset it so later specs in a shuffled shard do not inherit it.
+    await rememberGithubView?.('issues')
+  }
 })
 
 describe('the GitHub tab against the live dry-run server', () => {
