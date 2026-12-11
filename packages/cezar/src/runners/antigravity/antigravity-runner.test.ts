@@ -241,6 +241,7 @@ it('keeps a completed ask_question pending until answered and uses a redaction-s
   expect(redactSecrets(realId, [])).toBe(realId);
 
   const cwd = await workspace(); const events: AgentEvent[] = []; const asks: UiEvent[] = []; const wire = join(cwd, 'wire');
+  let answered = false;
   const session = new AntigravityRunner({ bin }).startSession(
     { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:ask-native', env: { CEZ_MOCK_STDIN_FILE: wire } },
     event => events.push(event),
@@ -249,7 +250,8 @@ it('keeps a completed ask_question pending until answered and uses a redaction-s
       onUiEvent: event => {
         if (event.type === 'ask.requested') asks.push(event);
         // Wait until after the ask turn ends (and any tool_call_update completed frame settled) before answering.
-        if (event.type === 'turn.completed' && asks.length === 1) {
+        if (!answered && event.type === 'turn.completed' && asks.length === 1) {
+          answered = true;
           const ask = asks[0] as Extract<UiEvent, { type: 'ask.requested' }>;
           expect(session.respondQuestion?.(ask.requestId, 'Question: Node test')).toBe(true);
         }
