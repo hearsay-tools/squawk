@@ -356,7 +356,9 @@ export async function evaluateChecksTick(input: {
 
   const failing = failingInScope(scoped);
   const evaluated = await evaluateScopedChecks({ identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, discoveryDeadlineMs, nowMs, signal }, rows, scoped, summary, narrowed);
-  return { ...evaluated, ...failing, ...await mergeBlockerChecks(input, scoped, required) };
+  // A fired check trigger is delivered as it is: no extra read may delay or fail it.
+  if (evaluated.fired) return { ...evaluated, ...failing };
+  return { ...evaluated, ...failing, ...await mergeBlockerChecks(input, scoped, required, queued) };
 }
 
 /**
@@ -368,9 +370,11 @@ async function mergeBlockerChecks(
   input: { identity: CiPrIdentity; wakeOn: readonly PrWatchTrigger[]; port: PrWaitPort; discoveryDeadlineMs: number; nowMs: number; signal: AbortSignal },
   scoped: ForgeCheck[],
   required: RequiredChecks,
+  queued: QueuedCheckClock,
 ): Promise<Pick<ChecksEval, 'running' | 'startupFailure'>> {
   if (!input.wakeOn.includes('merge_blocked')) return {};
-  const decidingPending = deciding(scoped).some(c => c.bucket === 'pending');
+  // A check queued past the stuck bound holds nothing: the BLOCKED debounce applies again.
+  const decidingPending = !queued.diagnostic() && deciding(scoped).some(c => c.bucket === 'pending');
   if (!required.holds()) return { running: decidingPending };
   const discovering = input.nowMs < input.discoveryDeadlineMs;
   if (!input.port.workflowRuns) return { running: decidingPending || discovering };

@@ -64,7 +64,7 @@ Supported `watch.wake_on` triggers (`merged`, `closed`, `deadline`, and `error` 
   auto-merge is armed). The watch reads the checks in its `checks` scope for this trigger. Outside
   the merge queue, only deciding checks count: the required checks when the head has any,
   otherwise every check in scope. A `BLOCKED` read with a deciding check still running is no
-  blocker: the debounce does not start. A required check that has not appeared counts as running
+  blocker: the debounce does not start, until a check stays queued for 15 observed minutes. A required check that has not appeared counts as running
   only while a workflow run is active on the head or within 60 seconds of the head appearing. A
   `BLOCKED` read with a failed or cancelled deciding check, or with a workflow run that ended in
   `startup_failure`, fires at once with `mergeBlock.reason: "checks_failed"`, a diagnostic that

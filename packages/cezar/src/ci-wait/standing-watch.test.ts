@@ -513,6 +513,29 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(startup?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'checks_failed' } });
   });
 
+  it('releases the merge_blocked hold once a required check stays queued past the stuck bound', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED', mergeRequest: { isInMergeQueue: false, autoMergeEnabled: true } })));
+    fake.setChecks(() => [{ name: 'ci', state: 'QUEUED', bucket: 'pending', link: 'https://github.com/org/repo/runs/3', required: true }]);
+    const promise = track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['merge_blocked', 'feedback', 'conflict']), signal());
+    expect(await settleWithin(promise, 14 * 60_000)).toBeUndefined();
+    const out = await settleWithin(promise, 3 * 60_000);
+    expect(out?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
+  });
+
+  it('delivers a fired check_failed without reading workflow runs for merge_blocked', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED' })));
+    fake.setChecks(() => [{ name: 'ci', state: 'FAILURE', bucket: 'fail', link: 'https://github.com/org/repo/runs/4', required: true }]);
+    fake.port.requiredContexts = async () => ['ci', 'build'];
+    fake.setWorkflowRuns(() => { throw new PrWaitRefusal('command_failed', 'HTTP 403: Resource not accessible by integration'); });
+    const promise = track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['check_failed', 'merge_blocked']), signal());
+    const out = await settleWithin(promise, 1);
+    expect(out?.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+  });
+
   it('keeps the failed-check diagnostic within the 4096-byte result limit for long multibyte names', () => {
     const failing: ForgeCheck[] = Array.from({ length: 30 }, (_, i) => ({ name: `${i}${'検'.repeat(300)}`, state: 'FAILURE', bucket: 'fail', link: '', required: true }));
     const diagnostic = failedChecksDiagnostic(failing);
