@@ -44,33 +44,46 @@ confirm the rules the script cannot see:
 **Done when** the script prints `QUALIFIES` and every rule above holds: read
 [`.ai/skills/auto-merge/references/open.md`](references/open.md) and open the PR
 as it says. A rule you are unsure of does not hold. On any other outcome, open the
-PR the usual way, without the label, and attach the card below; this skill is
-then finished.
+PR the usual way, without the label, and follow
+[The owner merges](#the-owner-merges-attach-a-card); this skill is then finished.
 
 ## The owner merges: attach a card
 
 The task status shows what you wait for, such as CI. It does not show that the
-merge is the owner's. A sentence in your message does not reach the task list.
-When the owner must merge the PR, call `squawk_action` once the PR is open:
+merge is the owner's, and a sentence in your message does not reach the task
+list. A `merge_pr` card does. A card is a request to act now, so attach it only
+when the owner can merge:
+
+- Every required check passes on the head.
+- The reviewer round on that head has no blocking finding.
+- `node .github/scripts/review-apps.cjs --pr <n>` prints `SETTLED <head>`.
+- The PR is not a draft and has no conflict.
+
+Until then the status alone is correct: keep your PR watch with
+`checks_settled`, and attach no card. When all hold, call `squawk_action`:
 
 - `action`: `set`, `kind`: `merge_pr`, `key`: `merge-pr-<n>`
 - `title`: `Merge PR #<n>`
-- `payload`: `{ "prNumber": <n> }`
-- `context`: the rule that failed, and what is still open (CI, review round)
+- `payload`: `{ "prNumber": <n>, "expectedHeadSha": "<full head SHA>" }`
+- `context`: why the owner merges (the rule that failed) and the evidence that
+  the head is ready
 
 Attach it from the task that reports to the owner. A worker tells its parent
 instead: only the owner can submit the card, and a worker's card reaches its
 parent, not the owner.
 
-Keep your PR wait open: the card does not block. When CI or the review round
-settles, call `set` again with the same `key` to update the context. Squawk
-clears the card when the PR merges. Clear it yourself (`action`: `clear`, the
-same `key`) when the PR closes without a merge, or when a later head qualifies
-and you arm auto-merge.
+The card does not block. While it is open, keep a Standing PR Watch with
+`wake_on: ["check_failed", "feedback", "conflict", "merge_blocked"]`. When the
+PR stops being ready (a failed check, a new thread, a conflict, a removal from
+the merge queue, a push), clear the card (`action`: `clear`, the same `key`),
+fix the cause, and attach it again for the new head. Squawk clears the card
+when the PR merges. Clear it yourself when the PR closes without a merge, or
+when a later head qualifies and you arm auto-merge.
 
 The same card applies wherever this skill or
-[`references/follow.md`](references/follow.md) hands a PR to the owner: a PR
-without the label, a PR that left auto-merge, and a draft the owner must promote.
+[`references/follow.md`](references/follow.md) hands a ready PR to the owner: a
+PR without the label and a PR that left auto-merge. A draft that the owner must
+promote gets a `manual` card instead: the owner cannot merge it yet.
 
 ## Arm it only after the review
 
