@@ -44,7 +44,23 @@ confirm the rules the script cannot see:
 **Done when** the script prints `QUALIFIES` and every rule above holds: read
 [`.ai/skills/auto-merge/references/open.md`](references/open.md) and open the PR
 as it says. A rule you are unsure of does not hold. On any other outcome, open the
-PR the usual way, without the label; this skill is then finished.
+PR the usual way, without the label, and attach the card below; this skill is
+then finished.
+
+## The owner merges: attach a card
+
+The task status shows what you wait for, such as CI. It does not show that the
+merge is the owner's. A sentence in your message does not reach the task list.
+When the owner must merge the PR, call `squawk_action` once the PR is open:
+
+- `action`: `set`, `kind`: `merge_pr`, `key`: `merge-pr-<n>`
+- `title`: `Merge PR #<n>`
+- `payload`: `{ "prNumber": <n> }`
+- `context`: the rule that failed, and what is still open (CI, review round)
+
+Keep your PR wait open: the card does not block. Squawk clears the card when the
+PR merges. Clear it yourself (`action`: `clear`, the same `key`) when a later
+head qualifies and you arm auto-merge.
 
 ## Arm it only after the review
 

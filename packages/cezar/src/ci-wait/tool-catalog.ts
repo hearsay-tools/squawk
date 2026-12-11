@@ -83,7 +83,7 @@ export const doneToolDefinition = {
 /** Flat object schema for Anthropic API compatibility; server validates the discriminated union. */
 export const actionToolDefinition = {
   name: 'squawk_action',
-  description: `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. "manual", "start_task", "merge_pr"), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached.`,
+  description: `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. "manual", "start_task", "merge_pr"), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached. Attach a card whenever the user must do something themselves outside this session; text in your message does not reach the task list. For a pull request the user must merge, use kind "merge_pr" with payload { "prNumber": <number> } or { "prUrl": "<url>" } and the reason as context: the card gives the user a Merge button and Squawk clears it when the pull request merges. For any other step use kind "manual", with an optional payload { "url", "linkLabel" }, and clear it when the step is no longer needed.`,
   inputSchema: {
     type: 'object' as const,
     properties: {
