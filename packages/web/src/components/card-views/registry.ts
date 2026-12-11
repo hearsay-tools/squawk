@@ -1,4 +1,3 @@
-import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { isOpenCardPhase, type CardField, type CardUiDescriptor, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { cardFieldsOf } from '@/lib/supervisor-cards'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
@@ -68,19 +67,6 @@ export function hasCardCoveringHostAsk(
     if (!isOpenCardPhase(card.phase)) return false
     return Object.values(CARD_VIEWS).some((view) => view.coversHostAsk?.(card, ask) === true)
   })
-}
-
-/** True when the surface draws `AskCard` (via the `question` view or standalone fallback) for `host.ask`. */
-export function hostAskUsesAskCard(
-  run: Pick<ApiRun, 'cards' | 'cardUis'>,
-  host: CardViewHost | undefined,
-): boolean {
-  const ask = host?.ask
-  if (!ask) return false
-  if (!hasCardCoveringHostAsk(run.cards, ask)) return true
-  return (run.cards ?? []).some(
-    (card) => isOpenCardPhase(card.phase) && cardViewFor(card, run.cardUis?.[card.id], host).view.id === questionView.id,
-  )
 }
 
 /** Registered view ids in the cockpit bundle. */

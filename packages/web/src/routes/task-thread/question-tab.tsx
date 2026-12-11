@@ -2,7 +2,10 @@ import { useCallback } from 'react'
 import { useParams } from 'react-router'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
+import { matchesQuestionCardAsk, threadAskFromQuestionCard } from '@/components/card-views'
 import { ReadingPage } from '@/components/page-shell'
+import { activeDockTabId } from '@/lib/card-dock-state'
 import { useKeyboardInsetVar } from '@/lib/keyboard-inset'
 import { useNavigate } from '@/lib/project-router'
 
@@ -15,25 +18,54 @@ import { runActionFlags } from './run-actions'
 import { pinnedThreadAsk } from './session-transcript'
 import { useRequestSessionReveal } from './session-header'
 import { useStopAction } from './stop-action'
-import type { ThreadAsk } from './thread-state'
+import type { ThreadAsk, ThreadState } from './thread-state'
 import { useFinishRun } from './use-finish-run'
+
+function resolveQuestionPageTarget(
+  run: ApiRun,
+  currentThread: ThreadState,
+  fallbackAsk: ThreadAsk | undefined,
+): { ask: ThreadAsk; draftKey: string; remainingCount: number } | undefined {
+  const openCards = (run.cards ?? [])
+    .filter((card) => isOpenCardPhase(card.phase))
+    .flatMap((card) => {
+      const fromCard = threadAskFromQuestionCard(card, run)
+      return fromCard ? [{ card, fromCard }] : []
+    })
+  if (openCards.length > 0) {
+    const rememberedId = activeDockTabId(run.id, 'thread')
+    const selected = (rememberedId ? openCards.find((entry) => entry.card.id === rememberedId) : undefined) ?? openCards[0]!
+    const live = currentThread.turns
+      .flatMap((turn) => turn.items)
+      .find((entry): entry is ThreadAsk => entry.kind === 'ask' && !entry.resolved && matchesQuestionCardAsk(selected.card, entry))
+    return { ask: live ?? selected.fromCard, draftKey: selected.card.id, remainingCount: openCards.length }
+  }
+  return fallbackAsk ? { ask: fallbackAsk, draftKey: fallbackAsk.id, remainingCount: 1 } : undefined
+}
 
 /**
  * The Question tab on the whole page (hearsay-tools/squawk#4711): the side pane is off, the
  * viewport is below 1280 px, or a phone. Session is not mounted, so the view reads the task's
- * history itself and answers through its own delivery. Beside Session, Session renders the same
- * view into the side pane (`QuestionPanePortal`). The layout sends a route with no pending question
- * to `/tasks/:id`.
+ * open question cards (preferring the active dock tab) and answers through its own delivery.
+ * Beside Session, Session renders the same view into the side pane (`QuestionPanePortal`).
+ * The layout sends a route with no pending question to `/tasks/:id`.
  */
 export function TaskQuestionRoute() {
   useKeyboardInsetVar()
   const { id } = useParams<{ id: string }>()
   const { run, history, currentThread } = useTaskThreads(id)
-  const ask = history.isPending ? undefined : pinnedThreadAsk(history, currentThread, run.data)
+  const fallbackAsk = history.isPending ? undefined : pinnedThreadAsk(history, currentThread, run.data)
+  const target = run.data ? resolveQuestionPageTarget(run.data, currentThread, fallbackAsk) : undefined
   return (
     <ReadingPage route="task-question" density="full" fillHeight flushPadding className="overflow-clip">
-      {run.data && ask ? (
-        <QuestionPage key={ask.id} run={run.data} ask={ask} />
+      {run.data && target ? (
+        <QuestionPage
+          key={target.draftKey}
+          run={run.data}
+          ask={target.ask}
+          draftKey={target.draftKey}
+          leaveOnAnswer={target.remainingCount <= 1}
+        />
       ) : (
         <p role="status" className="p-6 text-sm text-muted-foreground">{run.isError ? 'Could not load this task.' : 'Loading the question…'}</p>
       )}
@@ -41,7 +73,17 @@ export function TaskQuestionRoute() {
   )
 }
 
-function QuestionPage({ run, ask }: { run: ApiRun; ask: ThreadAsk }) {
+function QuestionPage({
+  run,
+  ask,
+  draftKey,
+  leaveOnAnswer,
+}: {
+  run: ApiRun
+  ask: ThreadAsk
+  draftKey: string
+  leaveOnAnswer: boolean
+}) {
   const stopAction = useStopAction(run)
   const finishAction = useFinishRun(run.id)
   const canStop = runActionFlags(run, useWorkersLive(run)).cancel
@@ -51,8 +93,9 @@ function QuestionPage({ run, ask }: { run: ApiRun; ask: ThreadAsk }) {
     <QuestionView
       run={run}
       ask={ask}
+      draftKey={draftKey}
       onShowOrigin={showOrigin}
-      onAnswered={leave}
+      onAnswered={leaveOnAnswer ? leave : undefined}
       {...askCardActions(run, canStop, stopAction, finishAction)}
     />
   )

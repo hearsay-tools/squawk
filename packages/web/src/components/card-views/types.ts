@@ -5,15 +5,15 @@ import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 
 /** Surface-owned data passed through the dock to views that need context beyond the card record. */
 export interface CardViewHost {
+  /** Legacy standalone pending ask with no card, or transcript-enriched ask matching a card. */
   ask?: ThreadAsk | undefined
   replyDelivery?: AskAnswerDelivery | undefined
-  onShowOrigin?: (() => void) | undefined
+  onShowOrigin?: ((ask?: ThreadAsk) => void) | undefined
   stop?: { onStop: () => void | Promise<unknown>; stopping: boolean } | undefined
   finish?: { onFinish: () => void | Promise<unknown>; finishing: boolean } | undefined
   /** True while the side pane shows the Question view beside Session: the Question link focuses it instead of opening in the dock. */
   besideQuestion?: boolean | undefined
   onFocusQuestionView?: (() => void) | undefined
-  joinReplyComposer?: boolean | undefined
   onAnswered?: (() => void) | undefined
 }
 
@@ -28,6 +28,8 @@ export interface CardViewProps<P = unknown> {
   submit(values?: Record<string, unknown>): Promise<string | undefined> | void
   submitLabel: string
   dismiss(): void
+  /** Notify the dock that this card settled via a view-owned delivery seam (e.g. `Write a reply`). */
+  onSettled?: (() => void) | undefined
   busy: boolean
   error: string | undefined
   surface: 'thread' | 'drawer'

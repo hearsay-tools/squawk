@@ -5,6 +5,7 @@ import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
 import {
   cardViewFor,
   hasCardCoveringHostAsk,
+  matchesQuestionCardAsk,
   questionView,
   type CardViewDefinition,
   type CardViewHost,
@@ -60,7 +61,7 @@ export interface DockStandaloneAskTab {
   kind: 'standalone-ask'
   id: string
   ask: ThreadAsk
-  label: 'Question'
+  label: string
   blocking: true
   isQuestion: true
   askIdentity: string
@@ -190,11 +191,20 @@ function disambiguateTabLabels(tabs: readonly (DockCardTab | DockStandaloneAskTa
   for (const tab of tabs) {
     counts.set(tab.label, (counts.get(tab.label) ?? 0) + 1)
   }
-  return tabs.map((tab) => {
+  const titled = tabs.map((tab) => {
     if (tab.kind !== 'card' || (counts.get(tab.label) ?? 0) <= 1) return tab
     const shortTitle = truncateDockLabel(tab.card.title, DISAMBIGUATED_TITLE_MAX_CHARS)
     if (!shortTitle || shortTitle.toLowerCase() === tab.label.toLowerCase()) return tab
     return { ...tab, label: `${tab.label} · ${shortTitle}` }
+  })
+  const finalCounts = new Map<string, number>()
+  for (const tab of titled) finalCounts.set(tab.label, (finalCounts.get(tab.label) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  return titled.map((tab) => {
+    if ((finalCounts.get(tab.label) ?? 0) <= 1) return tab
+    const index = (seen.get(tab.label) ?? 0) + 1
+    seen.set(tab.label, index)
+    return { ...tab, label: `${tab.label} ${index}` }
   })
 }
 
@@ -418,17 +428,29 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return true
 }
 
+/** Read the active dock tab id recorded for `(runId, surface)` in page-life memory, if any. */
+export function activeDockTabId(runId: string, surface: DockSurface = 'thread'): string | null | undefined {
+  return dockMemory.get(memoryKeyOf(runId, surface))?.activeTabId
+}
+
 /**
- * Synchronously open the question tab in the thread dock for `runId` (used by `Jump to latest`
- * and `Go to the question` so focus lands on the answer controls immediately).
+ * Synchronously open a question tab in the thread dock for `runId` (used by `Jump to latest`
+ * and `Go to the question` so focus lands on the target question's answer controls immediately).
  */
 export function openDockQuestion(
   runId: string,
   run: Pick<ApiRun, 'cards' | 'cardUis'>,
   host?: CardViewHost | undefined,
+  targetAsk?: ThreadAsk | undefined,
 ): void {
   const model = buildDockModel(run, host)
-  const questionTab = model.tabs.find((tab) => tab.isQuestion)
+  const matched = targetAsk
+    ? model.tabs.find((tab) =>
+        (tab.kind === 'card' && matchesQuestionCardAsk(tab.card, targetAsk))
+        || (tab.kind === 'standalone-ask' && (tab.ask.id === targetAsk.id || (targetAsk.askSeq !== undefined && tab.ask.askSeq === targetAsk.askSeq))),
+      )
+    : undefined
+  const questionTab = matched ?? model.tabs.find((tab) => tab.isQuestion)
   if (!questionTab) return
   const key = memoryKeyOf(runId, 'thread')
   flushSync(() => {

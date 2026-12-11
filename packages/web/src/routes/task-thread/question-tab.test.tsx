@@ -219,25 +219,25 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     expect(within(view()).getByRole('button', { name: /Keep the newest/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('Reply text typed in Session\'s composer in Write a reply mode; then Show context: the Question view\'s reply field shows the text', async () => {
+  it('Reply text typed in Session\'s question card in Write a reply mode; then Show context: the Question view\'s reply field shows the text', async () => {
     const run = taskRun()
     serve(run, oneQuestion)
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
     fireEvent.click(await screen.findByRole('button', { name: 'Write a reply' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to the agent' }), { target: { value: 'Keep both rows' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to this question' }), { target: { value: 'Keep both rows' } })
     fireEvent.click(screen.getByRole('link', { name: /Show context/ }))
     await waitFor(() => expect(view()).not.toBeNull())
     expect(view().querySelector('[data-slot="ask-card"]')?.getAttribute('data-ask-mode')).toBe('reply')
     expect(view().querySelector('textarea')).toHaveProperty('value', 'Keep both rows')
   })
 
-  // Show context on the whole page unmounts Session; the old sheet left its composer mounted.
+  // Show context on the whole page unmounts Session; the card's own AnswerDraft preserves text and attachments.
   it('An attachment staged in Session\'s reply survives Show context and back; the view\'s reply shows it, sends it with the text, and clears it on success', async () => {
     const run = taskRun()
     serve(run, oneQuestion)
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
     fireEvent.click(await screen.findByRole('button', { name: 'Write a reply' }))
-    const field = screen.getByRole('textbox', { name: 'Reply to the agent' })
+    const field = screen.getByRole('textbox', { name: 'Reply to this question' })
     fireEvent.change(field, { target: { value: 'Keep both rows' } })
     const file = new File([new Uint8Array([9, 9])], 'rows.png', { type: 'image/png' })
     fireEvent.paste(field, { clipboardData: { items: [{ kind: 'file', type: file.type, getAsFile: () => file }] } })
@@ -248,7 +248,7 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     fireEvent.click(within(view()).getByRole('button', { name: 'Show where it was asked' }))
     expect(where()).toBe('/tasks/r1')
     await screen.findByLabelText('Remove rows.png')
-    expect(screen.getByRole('textbox', { name: 'Reply to the agent' })).toHaveProperty('value', 'Keep both rows')
+    expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', 'Keep both rows')
     fireEvent.click(screen.getByRole('link', { name: /Show context/ }))
     await waitFor(() => expect(view()).not.toBeNull())
     expect(within(view()).getByLabelText('Remove rows.png')).toBeTruthy()
@@ -259,8 +259,7 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     const body = JSON.parse(String(sentMessages()[0]![1]!.body)) as { text: string; images?: { mediaType: string; data: string }[] }
     expect(body.text).toContain('Keep both rows')
     expect(body.images).toEqual([{ mediaType: 'image/png', data: btoa(String.fromCharCode(9, 9)) }])
-    // Sent: the view leaves for Session, whose composer (in the dock, hidden in Options mode) no
-    // longer holds the file or the text.
+    // Sent: the view leaves for Session, whose reply draft no longer holds the file or the text.
     await waitFor(() => expect(where()).toBe('/tasks/r1'))
     await waitFor(() => expect(dock().querySelector('textarea')).not.toBeNull())
     expect(dock().querySelector('textarea')).toHaveProperty('value', '')

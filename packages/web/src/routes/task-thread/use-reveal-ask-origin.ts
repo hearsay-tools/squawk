@@ -18,45 +18,57 @@ function focusMarker(row: HTMLElement): HTMLElement | null {
  * the pending question changes. Retention drops the newest pages, so it can reach any depth;
  * "Jump to latest" brings the tail back.
  */
+export interface RevealAskTarget {
+  id: string
+  askSeq?: number | undefined
+}
+
 export function useRevealAskOrigin({ pendingAskId, askSeq, rows, history, jumpToRow }: {
   pendingAskId: string | undefined
-  /** The pending `ask.requested` event's seq; undefined without progressive history. */
+  /** The default pending `ask.requested` event's seq; undefined without progressive history. */
   askSeq: number | undefined
   rows: readonly TranscriptRowModel[]
   history: RunHistoryState | undefined
   jumpToRow: ThreadScrollControls['jumpToRow']
-}): { reveal: () => void; seeking: boolean } {
-  const [seekingFor, setSeekingFor] = useState<string | undefined>(undefined)
-  const reveal = useCallback(() => setSeekingFor(pendingAskId), [pendingAskId])
+}): { reveal: (target?: RevealAskTarget) => void; seeking: boolean } {
+  const [seekingTarget, setSeekingTarget] = useState<(RevealAskTarget & { defaultBound?: boolean }) | undefined>(undefined)
+  const reveal = useCallback((target?: RevealAskTarget) => {
+    if (target) setSeekingTarget(target)
+    else if (pendingAskId !== undefined) setSeekingTarget({ id: pendingAskId, askSeq, defaultBound: true })
+  }, [pendingAskId, askSeq])
 
-  // Whether the ask's own event is loaded, not the oldest loaded seq: a page can also carry
+  // Whether the target ask's own event is loaded, not the oldest loaded seq: a page can also carry
   // events older than its window (the session start), which would end the walk too early.
   const visibleEvents = history?.visibleEvents
-  const askLoaded = askSeq !== undefined && (visibleEvents?.some(({ seq }) => seq === askSeq) ?? false)
+  const targetSeq = seekingTarget?.askSeq
+  const askLoaded = targetSeq !== undefined && (visibleEvents?.some(({ seq }) => seq === targetSeq) ?? false)
   const hasOlder = history?.hasOlder ?? false
   const isFetchingOlder = history?.isFetchingOlder ?? false
   const olderError = history?.olderError
   const loadOlder = history?.loadOlder
   useEffect(() => {
-    if (seekingFor === undefined) return
-    if (seekingFor !== pendingAskId) {
-      setSeekingFor(undefined)
+    if (seekingTarget === undefined) return
+    if (seekingTarget.defaultBound && seekingTarget.id !== pendingAskId) {
+      setSeekingTarget(undefined)
       return
     }
-    const origin = askRow(rows, seekingFor, 'origin')
+    const origin = askRow(rows, seekingTarget.id, 'origin')
     if (origin) {
-      setSeekingFor(undefined)
+      setSeekingTarget(undefined)
       jumpToRow(origin.key, origin.index, focusMarker)
       return
     }
-    const older = loadOlder !== undefined && hasOlder && olderError === undefined && askSeq !== undefined && !askLoaded
+    const older = loadOlder !== undefined && hasOlder && olderError === undefined && targetSeq !== undefined && !askLoaded
     if (!older) {
-      setSeekingFor(undefined)
+      setSeekingTarget(undefined)
       return
     }
     // One page at a time: the next pass runs when the page lands (`visibleEvents` changes).
     if (!isFetchingOlder) void loadOlder().catch(() => {})
-  }, [seekingFor, pendingAskId, rows, visibleEvents, askLoaded, hasOlder, isFetchingOlder, olderError, loadOlder, askSeq, jumpToRow])
+  }, [seekingTarget, pendingAskId, rows, visibleEvents, askLoaded, hasOlder, isFetchingOlder, olderError, loadOlder, targetSeq, jumpToRow])
 
-  return { reveal, seeking: seekingFor !== undefined && seekingFor === pendingAskId }
+  return {
+    reveal,
+    seeking: seekingTarget !== undefined && (!seekingTarget.defaultBound || seekingTarget.id === pendingAskId),
+  }
 }

@@ -502,4 +502,76 @@ describe('ActivityTriageDrawer inline resolution', () => {
     expect(drawer.querySelector('[data-slot="question-view"]')).toBeNull()
     expect(within(drawer).getByText('Confirm rollback')).toBeTruthy()
   })
+
+  it('lists every open question card in the Activity drawer with independent drafts and answers each on its own (hearsay-tools/squawk#5232)', async () => {
+    const [q1Id, q2Id, openPhase] = ['00000000-0000-4000-8000-000000000091', '00000000-0000-4000-8000-000000000092', 'open' as const]
+    const q1Questions = [
+      { id: 'db', header: 'Storage', question: 'Which storage backend?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] },
+      { id: 'region', header: 'Region', question: 'Which region?', options: [{ label: 'EU' }, { label: 'US' }] },
+    ]
+    const q2Questions = [
+      { id: 'rollout', header: 'Rollout', question: 'Which rollout window?', options: [{ label: 'Canary' }, { label: 'Immediate' }] },
+    ]
+    const q1Card = { id: q1Id, kind: 'question', authority: 'supervisor' as const, blocking: true, notify: 'while-open' as const, phase: openPhase, title: 'Storage', context: 'Pick storage and region.', payload: { questions: q1Questions, askSeq: 7, askRequestId: 'ask-q1' }, createdAt: iso(-20_000), updatedAt: iso(-20_000), createdByRunId: CARD_RUN_ID }
+    const q2Card = { id: q2Id, kind: 'question', authority: 'supervisor' as const, blocking: true, notify: 'while-open' as const, phase: openPhase, title: 'Rollout', context: 'Pick rollout window.', payload: { questions: q2Questions, askSeq: 9, askRequestId: 'ask-q2' }, createdAt: iso(-18_000), updatedAt: iso(-18_000), createdByRunId: CARD_RUN_ID }
+    const cardUis = {
+      [q1Id]: {
+        view: { id: 'question' }, tabLabel: 'Question', submitLabel: 'Answer',
+        fields: [
+          { id: 'q_0', type: 'single_select' as const, label: 'Which storage backend?', header: 'Storage', options: [{ value: 'SQLite', label: 'SQLite' }, { value: 'Postgres', label: 'Postgres' }], allowFreeText: true, required: true },
+          { id: 'q_1', type: 'single_select' as const, label: 'Which region?', header: 'Region', options: [{ value: 'EU', label: 'EU' }, { value: 'US', label: 'US' }], allowFreeText: true, required: true },
+        ],
+      },
+      [q2Id]: {
+        view: { id: 'question' }, tabLabel: 'Question', submitLabel: 'Answer',
+        fields: [{ id: 'q_0', type: 'single_select' as const, label: 'Which rollout window?', header: 'Rollout', options: [{ value: 'Canary', label: 'Canary' }, { value: 'Immediate', label: 'Immediate' }], allowFreeText: true, required: true }],
+      },
+    }
+    let q2Submitted = false
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}`) {
+        return jsonResponse({
+          id: CARD_RUN_ID, title: 'Two open decisions', task: 'Ship', workflow: 'quick-task', runner: 'claude',
+          status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [], sessionActive: true, finishBlocked: null,
+          waits: [],
+          cards: q2Submitted ? [q1Card, { ...q2Card, phase: 'submitted' }] : [q1Card, q2Card],
+          cardUis,
+        })
+      }
+      if (init?.method === 'POST' && path === `/api/v1/p/acme/runs/${CARD_RUN_ID}/cards/${q2Id}/submit`) {
+        q2Submitted = true
+        return jsonResponse({ submitted: true, card: { ...q2Card, phase: 'submitted' }, resumed: false })
+      }
+      return jsonResponse({ error: `unexpected ${path}` }, 404)
+    })
+    renderView([run({
+      runId: CARD_RUN_ID, title: 'Two open decisions', status: RUN_STATUS.waiting, rung: 'needs-you',
+      wait: { kind: ACTIVITY_WAIT_KIND.card, since: iso(-20_000), detail: { count: 2 } },
+      openCards: [
+        { id: q1Id, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Storage' },
+        { id: q2Id, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Rollout' },
+      ],
+    })])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Answer' }).at(-1)!)
+    const drawer = await screen.findByRole('dialog')
+    const tabs = await within(drawer).findAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Question · Storage (required)',
+      'Question · Rollout (required)',
+    ])
+    // Rendered directly from run.cards without fetching history-context.
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/history-context'))).toBe(false)
+
+    // Pick a draft on Q1, switch to Q2, answer Q2 -> drawer stays open on Q1 with Q1's draft intact.
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Postgres' }))
+    fireEvent.click(tabs[1]!)
+    expect(within(drawer).getByText('Pick rollout window.')).toBeTruthy()
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Canary' }))
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url, init]) => init?.method === 'POST' && String(url).includes(`/cards/${q2Id}/submit`))).toBe(true),
+    )
+    await waitFor(() => expect(within(drawer).getByText('Pick storage and region.')).toBeTruthy())
+    expect(within(drawer).getByRole('button', { name: 'Postgres' }).getAttribute('aria-pressed')).toBe('true')
+  })
 })

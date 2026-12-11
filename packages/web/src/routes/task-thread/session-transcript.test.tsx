@@ -22,6 +22,7 @@ import {
   askRow,
   buildTranscriptRows,
   mainTranscriptSections,
+  openQuestionCountOf,
   pinnedThreadAsk,
   type TranscriptSection,
 } from './session-transcript'
@@ -1085,4 +1086,67 @@ it.each(['opening', 'human', 'agent'] as const)('keeps an identified %s skill it
   const thread = reduceThread(asRunEvents(identifiedOmpSkill(source)))
   render(<MemoryRouter><SessionTranscript runId="r1" viewId="main" mode="document" sections={mainTranscriptSections(run({ task: '' }), thread)} /></MemoryRouter>)
   expect(screen.getAllByText('/skill:probe-project fixture arguments')).toHaveLength(1)
+})
+
+it('keeps both open question cards at origin and counts every open question card (hearsay-tools/squawk#5232)', () => {
+  const events = asRunEvents([
+    { type: 'turn.started', turnId: 't1' },
+    {
+      type: 'ask.requested',
+      requestId: 'ask-one',
+      questions: [{ header: 'Target', question: 'Which environment?', options: [{ label: 'Staging' }, { label: 'Prod' }] }],
+    },
+    {
+      type: 'ask.requested',
+      requestId: 'ask-two',
+      questions: [{ header: 'Suites', question: 'Which suites?', options: [{ label: 'Unit' }, { label: 'E2E' }] }],
+    },
+  ])
+  const thread = reduceThread(events)
+  const [firstSeq, secondSeq] = events.filter((e) => e.type === 'ask.requested').map((e) => e.seq)
+  const ts = run().createdAt
+  const twoCardRun = run({
+    status: RUN_STATUS.waiting,
+    cards: [
+      {
+        id: '00000000-0000-4000-8000-000000000501',
+        kind: 'question',
+        authority: 'supervisor',
+        blocking: true,
+        notify: 'while-open',
+        phase: cardPhaseSchema.enum.open,
+        title: 'Target',
+        payload: { askRequestId: 'ask-one', askSeq: firstSeq, questions: [{ header: 'Target', question: 'Which environment?' }] },
+        createdAt: ts,
+        updatedAt: ts,
+        createdByRunId: 'r1',
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000502',
+        kind: 'question',
+        authority: 'supervisor',
+        blocking: true,
+        notify: 'while-open',
+        phase: cardPhaseSchema.enum.open,
+        title: 'Suites',
+        payload: { askRequestId: 'ask-two', askSeq: secondSeq, questions: [{ header: 'Suites', question: 'Which suites?' }] },
+        createdAt: ts,
+        updatedAt: ts,
+        createdByRunId: 'r1',
+      },
+    ],
+  })
+
+  expect(openQuestionCountOf(twoCardRun, pinnedThreadAsk(undefined, thread, twoCardRun))).toBe(2)
+  const dockedSections = mainTranscriptSections(twoCardRun, thread, thread, null, { pinPendingAskInTranscript: false })
+  const originAsks = dockedSections
+    .flatMap((section) => section.entries)
+    .filter((entry): entry is ThreadAsk => entry.kind === 'ask')
+  expect(originAsks.map((entry) => entry.id)).toEqual(['ask-one', 'ask-two'])
+  expect(originAsks.every((entry) => entry.placement === 'origin')).toBe(true)
+  expect(dockedSections.some((section) => section.id === PENDING_ASK_SECTION_ID)).toBe(false)
+
+  const readOnlySections = mainTranscriptSections(twoCardRun, thread, thread, null)
+  const pinnedSection = readOnlySections.find((section) => section.id === PENDING_ASK_SECTION_ID)
+  expect(pinnedSection?.entries.filter((entry): entry is ThreadAsk => entry.kind === 'ask').map((entry) => entry.id)).toEqual(['ask-one', 'ask-two'])
 })

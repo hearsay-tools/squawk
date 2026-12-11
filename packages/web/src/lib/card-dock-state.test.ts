@@ -129,6 +129,29 @@ describe('buildDockModel and label rules', () => {
     ])
   })
 
+  it('appends numeric suffixes when duplicate cards share the same title and opens the targeted question via openDockQuestion (hearsay-tools/squawk#5232)', () => {
+    const q1 = mkCard('c-q1', {
+      kind: 'question',
+      blocking: true,
+      title: 'Confirm',
+      payload: { askSeq: 2, askRequestId: 'ask-1', questions: ask.questions },
+    })
+    const q2 = mkCard('c-q2', {
+      kind: 'question',
+      blocking: true,
+      title: 'Confirm',
+      payload: { askSeq: 5, askRequestId: 'ask-2', questions: ask.questions },
+    })
+    const run = mkRun('run-dup-q', [q1, q2], { 'c-q1': questionUi, 'c-q2': questionUi })
+    const model = buildDockModel(run)
+    expect(model.tabs.map((t) => t.label)).toEqual(['Question · Confirm 1', 'Question · Confirm 2'])
+
+    const hook = renderHook(() => useCardDockState(run, 'thread', true))
+    expect(hook.result.current.panelTab).toBeUndefined()
+    act(() => openDockQuestion('run-dup-q', run, undefined, { ...ask, id: 'ask-2', askSeq: 5 }))
+    expect(hook.result.current.panelTab?.id).toBe('c-q2')
+  })
+
   it('adds a standalone Question tab for an uncovered pending ask', () => {
     const run = mkRun('run-standalone', [])
     const model = buildDockModel(run, { ask })

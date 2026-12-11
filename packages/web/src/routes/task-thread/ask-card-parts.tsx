@@ -450,15 +450,19 @@ export function AskFreeTextBody({
   value,
   onValueChange,
   attachments = [],
+  onPasteFiles,
   onRemoveAttachment,
+  onSubmit,
   disabled,
   renderFreeTextReply,
 }: {
   value: string
   onValueChange: (next: string) => void
-  /** The task composer's staged attachments: the reply sends them with the text. */
+  /** Staged attachments for this question card's reply. */
   attachments?: readonly PendingAttachment[] | undefined
+  onPasteFiles?: ((files: readonly File[]) => void) | undefined
   onRemoveAttachment?: ((index: number) => void) | undefined
+  onSubmit?: (() => void) | undefined
   disabled: boolean
   renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
 }) {
@@ -473,15 +477,33 @@ export function AskFreeTextBody({
   return (
     <div data-slot="ask-free-text" className="flex flex-col gap-2">
       <label htmlFor={inputId} className="text-xs font-medium text-foreground">
-        Reply to the agent
+        Reply to this question
       </label>
       <Textarea
         id={inputId}
         rows={2}
         value={value}
         disabled={disabled}
-        placeholder="Write a free-text reply…"
+        placeholder="Write a reply to this question…"
         onChange={(event) => onValueChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (onSubmit && (event.metaKey || event.ctrlKey) && event.key === 'Enter' && !disabled) {
+            event.preventDefault()
+            onSubmit()
+          }
+        }}
+        onPaste={(event) => {
+          if (!onPasteFiles || disabled) return
+          const files: File[] = []
+          for (const item of event.clipboardData?.items ?? []) {
+            if (item.kind !== 'file') continue
+            const file = item.getAsFile()
+            if (file) files.push(file)
+          }
+          if (files.length === 0) return
+          event.preventDefault()
+          onPasteFiles(files)
+        }}
         className="bg-card text-base md:text-[13px]"
       />
       {attachments.length > 0 ? (

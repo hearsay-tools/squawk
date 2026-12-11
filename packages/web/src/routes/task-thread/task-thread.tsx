@@ -56,6 +56,7 @@ import {
   buildTranscriptRows,
   findPendingThreadAsk,
   mainTranscriptSections,
+  openQuestionCountOf,
   pendingThreadAsk,
   type TranscriptMessageActions,
 } from './session-transcript'
@@ -203,7 +204,7 @@ export function ThreadView({
     () => findPendingThreadAsk(currentThread, sectionsAskId),
     [currentThread, sectionsAskId],
   )
-  const pendingQuestions = pinnedAsk?.questions.length ?? 0
+  const pendingQuestions = openQuestionCountOf(run, pinnedAsk)
   const phone = !useIsDesktop()
   const sections = useMemo(
     () => mainTranscriptSections(run, thread, currentThread, sectionsAskId, { pinPendingAskInTranscript: false }),
@@ -237,8 +238,8 @@ export function ThreadView({
   // The Question view on the whole page asked for the question's place before Session mounted.
   useSessionRevealRequests(run.id, () => navigationRef.current.reveal())
 
-  const focusPinnedQuestion = useCallback(() => {
-    openDockQuestion(run.id, run, pinnedAsk ? { ask: pinnedAsk } : undefined)
+  const focusPinnedQuestion = useCallback((targetAsk?: ThreadAsk) => {
+    openDockQuestion(run.id, run, pinnedAsk ? { ask: pinnedAsk } : undefined, targetAsk)
     if (paneKind === 'question') {
       questionViewControl()?.focus({ preventScroll: true })
       return
@@ -253,11 +254,11 @@ export function ThreadView({
       return (
         <div className="flex flex-col gap-3">
           {ask.context ? <AskContext text={ask.context} ts={ask.ts} /> : null}
-          {!ask.resolved ? <AskOriginMarker onGoToQuestion={focusPinnedQuestion} /> : null}
+          {!ask.resolved ? <AskOriginMarker onGoToQuestion={() => focusPinnedQuestion(ask)} /> : null}
         </div>
       )
     }
-    return <AskCard ask={ask} run={run} compact={phone} onShowOrigin={() => navigationRef.current.reveal()} />
+    return <AskCard ask={ask} run={run} compact={phone} onShowOrigin={() => navigationRef.current.reveal({ id: ask.id, askSeq: ask.askSeq })} />
   }, [run, focusPinnedQuestion, phone])
 
   useKeyboardInsetVar(scroll.restickIfStuck)
@@ -324,7 +325,9 @@ export function ThreadView({
               const askId = pendingQuestions > 0 ? pinnedAsk?.id : undefined
               scroll.jumpToLatest(askId === undefined ? undefined : pinnedAskFocus(askId, () => settledAskIdRef.current === askId))
             }}
-            onShowOrigin={() => navigationRef.current.reveal()}
+            onShowOrigin={(targetAsk) =>
+              navigationRef.current.reveal(targetAsk ? { id: targetAsk.id, askSeq: targetAsk.askSeq } : undefined)
+            }
             sessionOpen={sessionOpen}
             attention={attention}
             queued={queued}

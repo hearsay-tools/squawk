@@ -136,7 +136,7 @@ Rules:
 - **After a submit or dismiss (general tab-level rule, D3):** card-type-agnostic across every ungrouped card and grouped view: (1) if the active tab still exists and still holds a blocking card, keep it open; (2) else if any tab holds a blocking card, open the first blocking tab in strip order; (3) else if the active tab still exists (a grouped tab with remaining items), keep it open; (4) else fold to the strip. With no open card left the dock is not drawn, except while a resume-refusal notice is pending: the notice stays until the user dismisses it, as today (`supervisor-card-stack.tsx`).
 - **Memory:** the dock keeps the open card per run for the page's life, as `askFolds` does today (see State restore cases).
 - **Beside the Question view:** while the side pane shows the Question view, the **Question** link moves focus to that view instead of opening the card (today's `BESIDE_QUESTION_FOLD`).
-- **Composer:** the thread composer below the dock behaves as before. It is hidden while a question is open in **Options** mode and joins the card in **Write a reply** mode.
+- **Composer:** the thread composer below the dock stays visible as a plain composer (sending no `askSeq`, spec R4 of `.ai/specs/2026-12-10-questions-as-cards.md`) regardless of which card kind is open or folded; **Write a reply** lives inside the `question` card with its own per-card draft and submits only that card (full card uniformity, `hearsay-tools/squawk#5232`).
 - **Height:** the 60dvh / 64dvh cap of the thread stack stays as the cap of the open card.
 
 ## Plan

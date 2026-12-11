@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { hasUnsentInput } from '@/lib/version-reload'
 import { openHumanWait, openQuestionWait } from '@/test/run-summary-fixture'
-import { useAnswerDraft } from './answer-draft'
+import { useAnswerDraft, useDropAnswerDraft, useDropAnsweredDraft } from './answer-draft'
 import { dropDraftsWhenAnswered, rowQuestionWaits } from './answered-draft-drop'
 
 const LIST = ['default', 'runs', 'list'] as const
@@ -123,6 +123,67 @@ describe('the answer draft while no view of its run is mounted (hearsay-tools/sq
     view.unmount()
     // Release the hold for the next test.
     act(() => { client.setQueryData(LIST, [row('r1', false)]) })
+    expect(hasUnsentInput()).toBe(false)
+  })
+})
+
+describe('multi-question answer drafts (hearsay-tools/squawk#5232)', () => {
+  function TwoQuestionDrafts({
+    openIds,
+    answeredA = false,
+  }: {
+    openIds: ReadonlySet<string>
+    answeredA?: boolean
+  }) {
+    const a = useAnswerDraft('r1', 'card_a')
+    const b = useAnswerDraft('r1', 'card_b')
+    useDropAnswerDraft('r1', 'card_a', answeredA)
+    useDropAnsweredDraft('r1', openIds)
+    return (
+      <div>
+        <button type="button" onClick={() => a.update((d) => ({ ...d, selections: { 0: ['Staging'] }, replyText: 'Reply A' }))}>
+          edit-a
+        </button>
+        <button type="button" onClick={() => b.update((d) => ({ ...d, selections: { 0: ['Prod'] }, replyText: 'Reply B' }))}>
+          edit-b
+        </button>
+        <output data-testid="a">{`${a.draft.selections[0]?.join(',') ?? ''}|${a.draft.replyText}`}</output>
+        <output data-testid="b">{`${b.draft.selections[0]?.join(',') ?? ''}|${b.draft.replyText}`}</output>
+      </div>
+    )
+  }
+
+  it('keeps independent drafts and reload holds per question card, dropping only the answered card', () => {
+    const client = createQueryClient()
+    const both = new Set(['card_a', 'card_b'])
+    const view = render(
+      <QueryClientProvider client={client}>
+        <TwoQuestionDrafts openIds={both} />
+      </QueryClientProvider>,
+    )
+    act(() => { view.getByText('edit-a').click() })
+    act(() => { view.getByText('edit-b').click() })
+    expect(view.getByTestId('a').textContent).toBe('Staging|Reply A')
+    expect(view.getByTestId('b').textContent).toBe('Prod|Reply B')
+    expect(hasUnsentInput()).toBe(true)
+
+    // Answering card_a drops only card_a; card_b keeps its draft and its unsent-input hold.
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <TwoQuestionDrafts openIds={new Set(['card_b'])} answeredA />
+      </QueryClientProvider>,
+    )
+    expect(view.getByTestId('a').textContent).toBe('|')
+    expect(view.getByTestId('b').textContent).toBe('Prod|Reply B')
+    expect(hasUnsentInput()).toBe(true)
+
+    // Closing the last open question drops card_b and releases the reload guard.
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <TwoQuestionDrafts openIds={new Set()} answeredA />
+      </QueryClientProvider>,
+    )
+    expect(view.getByTestId('b').textContent).toBe('|')
     expect(hasUnsentInput()).toBe(false)
   })
 })

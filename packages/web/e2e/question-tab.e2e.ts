@@ -367,12 +367,12 @@ describe('the Question tab', () => {
     expect(browser.count(SIDE_QUESTION)).toBe(0)
   })
 
-  it('keeps the text typed in Session\'s composer as the view\'s reply', () => {
+  it('keeps the reply text typed in Session\'s question card as the view\'s reply', () => {
     open(WAITING, 1440, 900, 'off')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     browser.click(`${PINNED} [data-slot="ask-mode-reply"]`)
-    browser.waitForFunction(`document.querySelector('[data-slot="thread-composer-slot"]:not([hidden]) textarea') !== null`)
-    browser.fill('[data-slot="thread-composer-slot"]:not([hidden]) textarea', 'A reply typed in Session')
+    browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-free-text"] textarea') !== null`)
+    browser.fill(`${PINNED} [data-slot="ask-free-text"] textarea`, 'A reply typed in Session')
     browser.click(questionTab(WAITING))
     pathname(path(WAITING, 'question'))
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-mode-reply"]') !== null`)

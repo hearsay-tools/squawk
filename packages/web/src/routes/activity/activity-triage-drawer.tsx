@@ -116,9 +116,13 @@ function toThreadAsk(run: ApiRun, events: readonly RunEvent[]): ThreadAsk | unde
   }
 }
 
-function runRequestsQuestionView(run: ApiRun): boolean {
+function openHumanWaitCoveredByCard(
+  run: ApiRun,
+  wait: Extract<NonNullable<ApiRun['waits']>[number], { kind: 'human' }>,
+): boolean {
+  if (wait.askSeq === undefined) return false
   return (run.cards ?? []).some(
-    (card) => isOpenCardPhase(card.phase) && run.cardUis?.[card.id]?.view?.id === 'question',
+    (card) => isOpenCardPhase(card.phase) && card.kind === 'question' && card.payload.askSeq === wait.askSeq,
   )
 }
 
@@ -236,11 +240,25 @@ function AskDrawerBody({
   onResolved: () => void
 }) {
   const openHumanWait = openHumanWaitOf(run)
-  const needsAsk = openHumanWait !== undefined || runRequestsQuestionView(run) || run.waits === undefined
-  const { isPending, ask } = useTriageAskContext(record, run, needsAsk)
+  const cardsOpen = hasOpenCard(run)
+  const uncoveredHumanWait = openHumanWait !== undefined && !openHumanWaitCoveredByCard(run, openHumanWait)
+  const needsLegacyAsk = uncoveredHumanWait || (run.waits === undefined && !cardsOpen)
+  const { isPending, ask } = useTriageAskContext(record, run, needsLegacyAsk)
 
   if (isPending) {
     return <DrawerScroller><p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading question…</p></DrawerScroller>
+  }
+  if (cardsOpen && !uncoveredHumanWait) {
+    return (
+      <DrawerScroller>
+        <SupervisorCardStack
+          run={run}
+          projectId={record.projectId}
+          surface="drawer"
+          onAllResolved={onResolved}
+        />
+      </DrawerScroller>
+    )
   }
   if (ask && hasCardCoveringHostAsk(run.cards, ask)) {
     return (
@@ -269,7 +287,7 @@ function AskDrawerBody({
       </div>
     )
   }
-  if (hasOpenCard(run) && openHumanWait === undefined) {
+  if (cardsOpen && openHumanWait === undefined) {
     return (
       <DrawerScroller>
         <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" onAllResolved={onResolved} />
@@ -300,17 +318,12 @@ function CardDrawerBody({
   run: ApiRun
   onResolved: () => void
 }) {
-  const { isPending, ask } = useTriageAskContext(record, run, runRequestsQuestionView(run))
-  if (isPending) {
-    return <DrawerScroller><p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading question…</p></DrawerScroller>
-  }
   return (
     <DrawerScroller>
       <SupervisorCardStack
         run={run}
         projectId={record.projectId}
         surface="drawer"
-        host={ask ? { ask } : undefined}
         onAllResolved={onResolved}
       />
     </DrawerScroller>

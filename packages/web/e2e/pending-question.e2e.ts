@@ -162,14 +162,14 @@ describe.each([
     })()`)
     expect(whileScrolled).toEqual({ dockAtBottom: true, askVisible: true })
 
-    // Embedded free-text reply mode lives inside the same decision surface with one send path.
+    // Embedded free-text reply mode lives inside the question card with its own draft while keeping the plain composer visible.
     browser.click('[data-slot="ask-mode-reply"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="thread-composer-slot"]:not([hidden]) textarea') !== null`)
-    browser.fill('[data-slot="thread-composer-slot"]:not([hidden]) textarea', 'Keep this reply draft')
+    browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-free-text"] textarea') !== null`)
+    browser.fill(`${PINNED} [data-slot="ask-free-text"] textarea`, 'Keep this reply draft')
     browser.click('[data-slot="ask-mode-options"]')
     browser.waitForFunction(`document.querySelector('${FIRST_CHIP}') !== null`)
     browser.click('[data-slot="ask-mode-reply"]')
-    expect(browser.waitForValue(`document.querySelector('[data-slot="thread-composer-slot"]:not([hidden]) textarea')?.value ?? null`, (v): v is string => v === 'Keep this reply draft')).toBe('Keep this reply draft')
+    expect(browser.waitForValue(`document.querySelector('${PINNED} [data-slot="ask-free-text"] textarea')?.value ?? null`, (v): v is string => v === 'Keep this reply draft')).toBe('Keep this reply draft')
     browser.click('[data-slot="ask-mode-options"]')
   })
 

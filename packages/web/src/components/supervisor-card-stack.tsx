@@ -212,6 +212,10 @@ export function SupervisorCardStack({
         onFieldChange={(fieldId, value) => setFieldValue(card, fieldId, value)}
         onSubmit={(nextFields, explicitValues) => handleSubmit(card, nextFields, explicitValues)}
         onDismiss={() => void handleDismiss(card)}
+        onSettled={() => {
+          dock.settleCard(card.id)
+          if (totalItemCount <= 1) onAllResolved?.()
+        }}
       />
     )
   }
@@ -517,6 +521,7 @@ interface SupervisorCardItemProps {
   onFieldChange: (fieldId: string, value: unknown) => void
   onSubmit: (fields: readonly CardField[], explicitValues?: Record<string, unknown>) => Promise<string | undefined>
   onDismiss: () => void
+  onSettled: () => void
 }
 
 function CardVariantBadge({ variant, blocking }: { variant: CardShellVariant; blocking: boolean }) {
@@ -671,6 +676,7 @@ function SupervisorCardItem({
   onFieldChange,
   onSubmit,
   onDismiss,
+  onSettled,
 }: SupervisorCardItemProps) {
   const link = cardLinkPill(card)
   const fields = link
@@ -690,6 +696,7 @@ function SupervisorCardItem({
     submit: (explicitValues) => onSubmit(fields, explicitValues),
     submitLabel,
     dismiss: onDismiss,
+    onSettled,
     busy,
     error,
     surface,
