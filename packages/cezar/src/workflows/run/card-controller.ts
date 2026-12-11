@@ -903,6 +903,7 @@ export class CardController {
     expectedToken: string | undefined,
     actor: TaskActor,
     result: CardExecutionResult,
+    options?: { readonly detachFromBarrier?: boolean },
   ): { card: SupervisorCard; runStatus: RunRecord['status'] } {
     const run = this.requireClaimedRun(runId);
     const card = this.requireCard(run, cardId);
@@ -914,9 +915,9 @@ export class CardController {
     const deliveryPending = card.blocking ? undefined : deliveryIntentFor(card, run.status);
     const committedPr = cardPullRequestFromRecord(card.effectiveTarget) ?? card.pr;
     const base = stripSubmitScratch(card);
-    if (result.immediateDelivery) delete base.waitId;
+    const { waitId: _waitId, ...detachedBase } = base;
     const submitted: SupervisorCard = {
-      ...base,
+      ...(result.immediateDelivery || options?.detachFromBarrier ? detachedBase : base),
       ...(committedPr ? { pr: committedPr } : {}),
       phase: 'submitted',
       resolvedAt: now,

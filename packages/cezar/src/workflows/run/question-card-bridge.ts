@@ -44,13 +44,16 @@ export function questionCardIdForAsk(runId: string, askSeq: number): string {
 }
 
 /** Settle a matching open `question` card whenever a legacy/fallback ask is answered or closed via
- *  the transcript-fold close path. */
+ *  the transcript-fold close path. Because those paths deliver the answer directly rather than
+ *  through the card barrier, any open barrier detaches the card without recording a duplicate
+ *  barrier outcome. */
 export function settleQuestionCardOnAskClose(
   store: RunStore,
   waitEngine: WaitEngine | undefined,
   runId: string,
   close: AskCloseEvent,
   answerText?: string,
+  options?: { readonly queueWake?: boolean },
 ): void {
   const run = store.getRun(runId);
   if (!run?.cards?.length || store.claims.writeRefusal(runId)) return;
@@ -64,8 +67,11 @@ export function settleQuestionCardOnAskClose(
   if (close.type === 'human-input-delivered') {
     const resolvedBy = close.source === 'parent' ? 'parent' : 'operator';
     const summary = (answerText?.trim() || 'Answered').slice(0, CARD_OUTCOME_SUMMARY_MAX);
+    // Strip `waitId` when detaching so `reconcileCardBarrier` never re-attaches this card as a
+    // barrier outcome after a restart (hearsay-tools/squawk#5222).
+    const { waitId: _waitId, ...detachedBase } = stripSubmitScratch(target);
     const submitted: SupervisorCard = supervisorCardSchema.parse({
-      ...stripSubmitScratch(target),
+      ...detachedBase,
       phase: 'submitted',
       resolvedAt: now,
       resolvedBy,
@@ -86,7 +92,7 @@ export function settleQuestionCardOnAskClose(
       outcomeSummary: submitted.outcomeSummary,
     });
     if (waitEngine && openCardBarrierWait(store.getRun(runId))?.cardIds.includes(submitted.id)) {
-      settleSubmittedBlockingCard(store, waitEngine, runId, submitted);
+      detachBlockingCardFromBarrier(store, waitEngine, runId, submitted.id, options);
     }
     return;
   }
@@ -119,18 +125,21 @@ export function settleQuestionCardOnAskClose(
   }
 }
 
-/** An accepted Continue answers a linked legacy ask: settle its open `question` card now. */
+/** An accepted Continue answers a linked legacy ask: settle its open `question` card now and detach
+ *  it from any open card barrier without adding a duplicate outcome or queuing a wake while the
+ *  Continue starts (hearsay-tools/squawk#5218, hearsay-tools/squawk#5222). */
 export function settleQuestionCardOnAcceptedAnswer(
   store: RunStore,
+  waitEngine: WaitEngine | undefined,
   runId: string,
   close: Extract<AskCloseEvent, { type: 'human-input-delivered' }>,
   answerText: string | undefined,
 ): void {
   const run = store.getRun(runId);
   const card = run?.cards?.find((entry) => entry.phase === 'open' && questionCardAskSeq(entry) === close.askSeq);
-  if (!card || openCardBarrierWait(run)?.cardIds.includes(card.id)) return;
+  if (!card) return;
   try {
-    settleQuestionCardOnAskClose(store, undefined, runId, close, answerText);
+    settleQuestionCardOnAskClose(store, waitEngine, runId, close, answerText, { queueWake: false });
   } catch (error) {
     console.warn(`[hsq] question card settle on accepted answer failed: ${error instanceof Error ? error.message : String(error)}`);
   }

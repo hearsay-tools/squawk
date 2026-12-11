@@ -136,6 +136,9 @@ export interface QuestionCardClose {
   /** The phase the card closes from: `open`, or `submitting` while the message that answers it
    *  is delivered. */
   readonly from?: 'submitting' | undefined;
+  /** `false` when detaching while a Continue is starting so prior barrier outcomes resolve durably
+   *  without queuing a wake before the opening turn runs. */
+  readonly queueWake?: boolean | undefined;
 }
 
 function answerOutcome(card: SupervisorCard, answer: string): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> {
@@ -171,6 +174,16 @@ export function recordQuestionAnswer(store: RunStore, runId: string, card: Super
   store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, ...(source ? { source } : {}), ...(answer ? { answer } : {}) });
 }
 
+function closedCardOutcome(
+  target: SupervisorCard,
+  close: QuestionCardClose,
+): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> | Record<string, never> {
+  if (close.phase === 'submitted') return answerOutcome(target, close.answer ?? '');
+  return close.outcomeSummary !== undefined
+    ? { outcomeSummary: close.outcomeSummary.slice(0, CARD_OUTCOME_SUMMARY_MAX) }
+    : {};
+}
+
 /** Close one open `question` card with a text answer or unanswered, and record it on the barrier.
  *  Returns undefined when the card is not in the phase it closes from (`close.from`). */
 export function closeQuestionCard(
@@ -185,17 +198,13 @@ export function closeQuestionCard(
   if (!run || !target || target.phase !== (close.from ?? 'open')) return undefined;
   const now = new Date().toISOString();
   const base = stripSubmitScratch(target);
-  if (close.barrier === 'detach') delete base.waitId;
+  const { waitId: _waitId, ...detachedBase } = base;
   const closed: SupervisorCard = supervisorCardSchema.parse({
-    ...base,
+    ...(close.barrier === 'detach' ? detachedBase : base),
     phase: close.phase,
     resolvedAt: now,
     resolvedBy: close.resolvedBy,
-    ...(close.phase === 'submitted'
-      ? answerOutcome(target, close.answer ?? '')
-      : close.outcomeSummary !== undefined
-        ? { outcomeSummary: close.outcomeSummary.slice(0, CARD_OUTCOME_SUMMARY_MAX) }
-        : {}),
+    ...closedCardOutcome(target, close),
     updatedAt: now,
   });
   store.updateRun(runId, {
@@ -212,7 +221,7 @@ export function closeQuestionCard(
   if (close.phase === 'submitted' && close.barrier === 'outcome') {
     return { card: closed, barrierResolved: settleSubmittedBlockingCard(store, waitEngine, runId, closed).barrierResolved };
   }
-  detachBlockingCardFromBarrier(store, waitEngine, runId, cardId);
+  detachBlockingCardFromBarrier(store, waitEngine, runId, cardId, close.queueWake === false ? { queueWake: false } : undefined);
   return { card: closed, barrierResolved: false };
 }
 
