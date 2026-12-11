@@ -54,7 +54,8 @@ merge is the owner's, and a sentence in your message does not reach the task
 list. A `merge_pr` card does. A card is a request to act now, so attach it only
 when the owner can merge:
 
-- Every required check passes on the head.
+- No check on the head is pending or failing, optional checks included: the
+  card's Merge is refused while one is.
 - The reviewer round on that head has no blocking finding.
 - `node .github/scripts/review-apps.cjs --pr <n>` prints `SETTLED <head>`.
 - The PR is not a draft and has no conflict.
@@ -64,7 +65,9 @@ Until then the status alone is correct: keep your PR watch with
 
 - `action`: `set`, `kind`: `merge_pr`, `key`: `merge-pr-<n>`
 - `title`: `Merge PR #<n>`
-- `payload`: `{ "prNumber": <n>, "expectedHeadSha": "<full head SHA>" }`
+- `payload`: `{ "prNumber": <n>, "branch": "<PR head branch>", "expectedHeadSha": "<full head SHA>" }`.
+  Always name the branch: without it the card expects your task's own branch
+  and refuses a PR on any other.
 - `context`: why the owner merges (the rule that failed) and the evidence that
   the head is ready
 
