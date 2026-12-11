@@ -1401,6 +1401,37 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
     });
   });
 
+  it('correlates overlapping question captures with their request IDs when a second part arrives mid-lookup', async () => {
+    await withSession({ holdQuestionGets: true }, async ({ uiEvents, mock, session }) => {
+      await waitFor(() => mock.promptPosts.length === 1);
+      mock.pendingQuestions.push({ id: 'q_first', sessionID: 'ses_test' });
+      sendQuestion(mock, {
+        questions: [{ header: 'First', question: 'First question?', options: [{ label: 'A' }, { label: 'B' }] }],
+      }, 'part_overlap_1');
+      await waitFor(() => mock.questionGets.length === 1);
+
+      mock.pendingQuestions.push({ id: 'q_second', sessionID: 'ses_test' });
+      sendQuestion(mock, {
+        questions: [{ header: 'Second', question: 'Second question?', options: [{ label: 'X' }, { label: 'Y' }] }],
+      }, 'part_overlap_2');
+      mock.releaseQuestionGets();
+      await waitFor(() => mock.questionGets.length === 2);
+      mock.releaseQuestionGets();
+
+      await waitFor(() => uiEvents.some((event) => event.type === 'ask.requested'));
+      expect(uiEvents.filter((event) => event.type === 'ask.requested')).toEqual([
+        expect.objectContaining({
+          requestId: 'q_second',
+          questions: [expect.objectContaining({ header: 'Second' })],
+        }),
+      ]);
+      expect(mock.questionRejects).toEqual([{ path: '/question/q_first/reject', body: {} }]);
+      expect(session.respondQuestion!('q_second', 'Second: Y')).toBe(true);
+      await waitFor(() => mock.questionReplies.length === 1);
+      expect(mock.questionReplies[0]).toEqual({ path: '/question/q_second/reply', body: { answers: [['Y']] } });
+    });
+  });
+
   it('waits for a valid later snapshot of the same pending question part', async () => {
     await withSession({}, async ({ httpStarts, events, uiEvents, mock, session }) => {
       await waitFor(() => mock.promptPosts.length === 1);

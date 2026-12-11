@@ -133,8 +133,9 @@ export function markJoinedCards(store: RunStore, runId: string, joinedIds: reado
   store.updateRun(runId, { cards: latest.cards.map((card) => (joined.has(card.id) ? { ...card, waitId } : card)) });
 }
 
-/** Remove a cleared/downgraded blocking card from the barrier wait; resolve if other outcomes were
- *  already submitted, or cancel cleanly when no blocking cards or outcomes remain. */
+/** Remove a cleared/downgraded/immediately-delivered blocking card from the barrier wait and clear
+ *  its `waitId` association so later reconciliation never folds it back into the barrier outcomes.
+ *  Resolves if other outcomes were already submitted, or cancels when none remain. */
 export function detachBlockingCardFromBarrier(
   store: RunStore,
   waitEngine: WaitEngine,
@@ -143,7 +144,16 @@ export function detachBlockingCardFromBarrier(
 ): void {
   const run = store.getRun(runId);
   const barrier = openCardBarrierWait(run);
-  if (!barrier || !barrier.cardIds.includes(cardId)) return;
+  if (!barrier) return;
+  if (run?.cards?.some((card) => card.id === cardId && card.waitId === barrier.id)) {
+    const nextCards = run.cards.map((card): SupervisorCard => {
+      if (card.id !== cardId || card.waitId !== barrier.id) return card;
+      const { waitId: _removed, ...rest } = card;
+      return rest;
+    });
+    store.updateRun(runId, { cards: nextCards });
+  }
+  if (!barrier.cardIds.includes(cardId)) return;
   const remaining = barrier.cardIds.filter((id) => id !== cardId);
   if (remaining.length > 0) {
     store.commitWait(runId, { ...barrier, cardIds: remaining });

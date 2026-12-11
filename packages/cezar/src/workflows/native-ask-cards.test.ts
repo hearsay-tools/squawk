@@ -43,10 +43,12 @@ const askReq = (header: string, question: string) => ({
 describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () => {
   useWorkerWaitFixture({});
   const callbacks = new Map<string, SessionOptions>();
+  const sessions = new Map<string, AgentSession>();
   const respondSpies = new Map<string, ReturnType<typeof vi.fn<NonNullable<AgentSession['respondQuestion']>>>>();
 
   beforeEach(() => {
     callbacks.clear();
+    sessions.clear();
     respondSpies.clear();
     const create = runners.createRunner;
     vi.spyOn(runners, 'createRunner').mockImplementation(async (...args) => {
@@ -58,6 +60,7 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
         const session = start(spec, onEvent, options);
         const respond = vi.fn<NonNullable<AgentSession['respondQuestion']>>(() => true);
         session.respondQuestion = respond;
+        sessions.set(taskId, session);
         respondSpies.set(taskId, respond);
         return session;
       });
@@ -106,14 +109,17 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     expect(submitted).toMatchObject({ submitted: true, resumed: true });
     expect(respondSpies.get(run.id)).toHaveBeenCalledWith('native-1', 'Mode: Fast');
     expect(questionCards(run.id).find((c) => c.id === nativeCard.id)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
+    expect(questionCards(run.id).find((c) => c.id === nativeCard.id)?.waitId).toBeUndefined();
     expect(questionCards(run.id).find((c) => c.id === portableCard.id)).toMatchObject({ phase: CARD_OPEN });
     expect(barrier(run.id)?.cardIds).toEqual([portableCard.id]);
 
-    // Answering the remaining squawk_ask card resolves the barrier.
+    // Answering the remaining squawk_ask card reconciles cards and resolves the barrier with only the portable outcome.
     release();
     const portableSubmit = await manager.submitCard(run.id, portableCard.id, { q_0: 'Yes' }, OPERATOR_ACTOR);
     expect(portableSubmit).toMatchObject({ submitted: true });
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.id === portable.wait_id && w.phase === WAIT_PHASE.delivered)));
+    const delivered = store.getRun(run.id)?.lastWaits?.find((w): w is CardWaitEntry => w.id === portable.wait_id && w.kind === WAIT_KIND.card);
+    expect(delivered?.outcomes?.map((outcome) => outcome.cardId)).toEqual([portableCard.id]);
   });
 
   it('holds an answered squawk_ask barrier outcome while a live native ask is open, then resolves when native is answered', async () => {
@@ -232,5 +238,27 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     expect(manager.finish(run.id)).toBe(true);
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.done || store.getRun(run.id)?.status === RUN_STATUS.review);
     expect(questionCards(run.id).find((c) => c.id === card.id)).toMatchObject({ phase: 'cleared' });
+  });
+
+  it('demotes a live native ask card when its owning session ends so answering uses barrier delivery', async () => {
+    const { run, release } = await heldParent();
+    emitNativeAsk(run.id, 'native-session-end');
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
+    const card = openQuestionCards(store.getRun(run.id)).find(isNativeQuestionCard)!;
+    const barrierId = barrier(run.id)!.id;
+
+    // Close the owning session (as idle close does) without restarting the manager.
+    sessions.get(run.id)!.end();
+    await until(() => !manager.isActive(run.id));
+    const demoted = openQuestionCards(store.getRun(run.id)).find((c) => c.id === card.id)!;
+    expect(isNativeQuestionCard(demoted)).toBe(false);
+    expect(barrier(run.id)?.cardIds).toEqual([card.id]);
+
+    // Submitting the demoted card resolves the barrier instead of calling respondQuestion.
+    release();
+    const submitted = await manager.submitCard(run.id, card.id, { q_0: 'Fast' }, OPERATOR_ACTOR);
+    expect(submitted).toMatchObject({ submitted: true });
+    await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.id === barrierId && w.phase === WAIT_PHASE.delivered)));
+    expect(respondSpies.get(run.id)).not.toHaveBeenCalled();
   });
 });

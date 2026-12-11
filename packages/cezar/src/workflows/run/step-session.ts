@@ -36,6 +36,7 @@ export interface StepSessionHost {
   workerStep(runId: string, stepId: string | undefined): WorkerStepIdentity | undefined;
   beginUsageInvocation(runId: string, state: ActiveRun, stepId: string): void;
   recordUsagePeaks(runId: string): void;
+  demoteNativeCards?(runId: string): void;
 }
 
 /** Owns the fresh agent step's opening, session, result and ordered release. */
@@ -319,6 +320,7 @@ export class StepSession {
     this.line.unpark(runId);
     transitionTurnBoundary(state, { kind: 'session-retired', phase: 'reset', session: state.liveSession.session });
     state.liveSession.retireSession();
+    if (!this.context.disposed()) this.host.demoteNativeCards?.(runId);
     state.liveSession.clearStep();
     state.liveSession.installInterrupt(() => undefined);
   }

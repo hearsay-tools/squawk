@@ -14,7 +14,7 @@ import { OPENCODE_SPEC_SUPPORT } from './spec-support.ts';
 import { OPENCODE_MINIMAL_PROMPT_TOOLS, OPENCODE_MINIMAL_SESSION_PERMISSION, opencodeServeLaunch, opencodeSessionBody } from './opencode-minimal.ts';
 
 import { toSquawkQuestions, questionAnswers } from './opencode-questions.ts';
-import { isRecord, numField, safeStringify, sleep, stringField, textOf } from './opencode-session-helpers.ts';
+import { isRecord, numField, safeStringify, selectPendingQuestion, sleep, stringField, textOf } from './opencode-session-helpers.ts';
 import {
   isOpencodeDefaultAsk,
   opencodePermissionAskSchema,
@@ -239,6 +239,7 @@ class OpencodeSession implements AgentSession {
   /** Question tool parts are snapshots. Once capture starts for an identity,
    * every later state snapshot for that same part/call is already handled. */
   private readonly handledQuestionParts = new Set<string>();
+  private readonly rejectedQuestionIds = new Set<string>();
   private pendingQuestion: PendingOpencodeQuestion | undefined;
   private questionCapture: Promise<void> | undefined;
   private questionCaptureSerial = 0;
@@ -1253,8 +1254,9 @@ class OpencodeSession implements AgentSession {
     const questionReady = name === 'question' && (toSquawkQuestions(questionInput) !== null || status !== 'pending');
     if (!questionReady || !this.turnActive || this.questionReply !== undefined || (questionPartId !== undefined && this.handledQuestionParts.has(questionPartId))) return;
     if (questionPartId) this.handledQuestionParts.add(questionPartId);
+    const previous = this.questionCapture;
     const captureSerial = ++this.questionCaptureSerial;
-    const capture = this.captureQuestion(questionInput, captureSerial);
+    const capture = this.captureQuestion(questionInput, captureSerial, previous, stringField(part, 'callID'));
     this.questionCapture = capture;
     const clearCapture = () => { if (this.questionCapture === capture) this.questionCapture = undefined; };
     void capture.then(clearCapture, clearCapture);
@@ -1289,90 +1291,79 @@ class OpencodeSession implements AgentSession {
     }
   }
 
-  private async captureQuestion(input: unknown, captureSerial: number): Promise<void> {
+  private async captureQuestion(input: unknown, captureSerial: number, previous: Promise<void> | undefined, callId: string | undefined): Promise<void> {
     const questions = toSquawkQuestions(input);
     const turnSerial = this.turnSerial;
+    if (previous) await previous.catch(() => undefined);
     const prior = this.pendingQuestion;
     if (prior) {
       this.pendingQuestion = undefined;
-      if (prior.requestId) {
-        await this.http('POST', `/question/${encodeURIComponent(prior.requestId)}/reject`, undefined).catch(() => undefined);
-      }
+      if (prior.requestId) await this.rejectQuestionId(prior.requestId);
     }
     let requestId: string | undefined;
     for (let attempt = 0; attempt < 8; attempt += 1) {
-      if (!this.turnActive || this.turnSerial !== turnSerial || this.questionCaptureSerial !== captureSerial) return;
-      requestId = await this.pendingQuestionId(prior?.requestId).catch(() => undefined);
-      if (requestId) break;
+      if (!this.turnActive || this.turnSerial !== turnSerial) return;
+      const superseded = this.questionCaptureSerial !== captureSerial;
+      const found = await this.pendingQuestionSelection(callId, previous !== undefined && !superseded).catch(() => undefined);
+      if (found) {
+        for (const staleId of found.staleIds) await this.rejectQuestionId(staleId);
+        requestId = found.id;
+        break;
+      }
+      if (superseded) return;
       if (attempt < 7) await sleep(150);
     }
-    if (!this.turnActive || this.turnSerial !== turnSerial || this.questionCaptureSerial !== captureSerial) return;
-    if (!questions) {
-      if (!requestId) {
-        this.emit({
-          type: 'error',
-          message:
-            'opencode: unsupported native question could not be rejected: no pending question id',
-        });
-        this.finishTurn();
-        this.end();
-        return;
-      }
-      try {
-        await this.http(
-          'POST',
-          `/question/${encodeURIComponent(requestId)}/reject`,
-          undefined,
-        );
-        this.emit({ type: 'note', message: 'opencode: unsupported native question rejected' });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        this.emit({
-          type: 'error',
-          message: `opencode: unsupported native question rejection failed: ${message}`,
-        });
-        this.finishTurn();
-        this.end();
-      }
+    if (!this.turnActive || this.turnSerial !== turnSerial) return;
+    if (this.questionCaptureSerial !== captureSerial) {
+      if (requestId) await this.rejectQuestionId(requestId);
       return;
     }
+    if (!questions) { await this.rejectUnsupportedQuestion(requestId); return; }
     const pending: PendingOpencodeQuestion = {
       requestId,
-      askRequestId:
-        requestId ?? `opencode-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      askRequestId: requestId ?? `opencode-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       questions,
     };
     this.pendingQuestion = pending;
     this.emitQuestion(pending);
   }
 
+  private async rejectUnsupportedQuestion(requestId: string | undefined): Promise<void> {
+    if (!requestId) {
+      this.emit({ type: 'error', message: 'opencode: unsupported native question could not be rejected: no pending question id' });
+      this.finishTurn(); this.end(); return;
+    }
+    try {
+      this.rejectedQuestionIds.add(requestId);
+      await this.http('POST', `/question/${encodeURIComponent(requestId)}/reject`, undefined);
+      this.emit({ type: 'note', message: 'opencode: unsupported native question rejected' });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.emit({ type: 'error', message: `opencode: unsupported native question rejection failed: ${message}` });
+      this.finishTurn(); this.end();
+    }
+  }
+
   private emitQuestion(pending: PendingOpencodeQuestion): void {
     this.emitUi((state) => ({
       state,
-      events: [
-        {
-          type: 'ask.requested',
-          requestId: pending.askRequestId,
-          questions: uiAskQuestions(pending.questions),
-        },
-      ],
+      events: [{ type: 'ask.requested', requestId: pending.askRequestId, questions: uiAskQuestions(pending.questions) }],
     }));
   }
 
-  private async pendingQuestionId(excludeId?: string): Promise<string | undefined> {
+  private async rejectQuestionId(requestId: string): Promise<void> {
+    this.rejectedQuestionIds.add(requestId);
+    await this.http('POST', `/question/${encodeURIComponent(requestId)}/reject`, undefined).catch(() => undefined);
+  }
+
+  private async pendingQuestionSelection(callId?: string, preferLatest = false) {
     const value: unknown = await this.http('GET', '/question', undefined);
-    if (!Array.isArray(value)) return undefined;
-    for (const entry of value) {
-      if (!isRecord(entry) || stringField(entry, 'sessionID') !== this.sessionId) continue;
-      const id = stringField(entry, 'id');
-      if (id && id !== excludeId) return id;
-    }
-    return undefined;
+    return selectPendingQuestion(value, this.sessionId, this.rejectedQuestionIds, callId, preferLatest);
   }
 
   private async replyQuestion(pending: PendingOpencodeQuestion, text: string): Promise<void> {
     try {
-      const requestId = pending.requestId ?? (await this.pendingQuestionId());
+      const requestId = pending.requestId ?? (await this.pendingQuestionSelection())?.id;
       if (!requestId) throw new Error('no pending question id');
       pending.requestId = requestId;
       await this.http('POST', `/question/${encodeURIComponent(requestId)}/reply`, {

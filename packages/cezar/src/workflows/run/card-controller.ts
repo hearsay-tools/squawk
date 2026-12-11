@@ -913,8 +913,10 @@ export class CardController {
     const resolvedBy = isTaskActor(actor) ? 'parent' : 'operator';
     const deliveryPending = card.blocking ? undefined : deliveryIntentFor(card, run.status);
     const committedPr = cardPullRequestFromRecord(card.effectiveTarget) ?? card.pr;
+    const base = stripSubmitScratch(card);
+    if (result.immediateDelivery) delete base.waitId;
     const submitted: SupervisorCard = {
-      ...stripSubmitScratch(card),
+      ...base,
       ...(committedPr ? { pr: committedPr } : {}),
       phase: 'submitted',
       resolvedAt: now,

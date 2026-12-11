@@ -68,7 +68,7 @@ export function hasLiveNativeQuestionCard(
 ): boolean {
   if (!run || !openQuestionCards(run).some(isNativeQuestionCard)) return false;
   const state = active?.get(run.id);
-  return !!state?.liveSession.session?.open && !state.liveSession.cancelled;
+  return !!state?.liveSession.session?.open && !state.liveSession.cancelled && !state.boundary.idleClosed;
 }
 
 /** The card of the agent's question `askSeq`, in any phase. */
@@ -184,8 +184,10 @@ export function closeQuestionCard(
   const target = run?.cards?.find((card) => card.id === cardId);
   if (!run || !target || target.phase !== (close.from ?? 'open')) return undefined;
   const now = new Date().toISOString();
+  const base = stripSubmitScratch(target);
+  if (close.barrier === 'detach') delete base.waitId;
   const closed: SupervisorCard = supervisorCardSchema.parse({
-    ...stripSubmitScratch(target),
+    ...base,
     phase: close.phase,
     resolvedAt: now,
     resolvedBy: close.resolvedBy,

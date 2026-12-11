@@ -58,6 +58,8 @@ interface RunSettlementHost {
   forgetExecutionMemory(id: string): void;
   /** Release the run's `RunMemory` slot when the run has ended (`runMemoryReleases`). */
   releaseRunMemory(id: string): void;
+  /** Demote open `payload.native` question cards when their owning session ends (hearsay-tools/squawk#5233). */
+  demoteNativeCards?(id: string): void;
 }
 export class RunSettlement {
   constructor(private readonly context: RunModuleContext, private readonly humanWaits: HumanWaits,
@@ -545,6 +547,9 @@ export class RunSettlement {
 
   /** What a closed session leaves to do on the run, also for a disposed manager's run. */
   private afterSessionClosed(runId: string): void {
+    // A native ask lives only on the session that opened it (hearsay-tools/squawk#5233): demote
+    // surviving native cards before a wake opens a replacement session.
+    if (!this.context.disposed()) this.host.demoteNativeCards?.(runId);
     // Open waits keep their watch or timer: their result reopens the run when it resolves. A
     // refusal queued for the closing session reopens it now (hearsay-tools/cezarion#1301).
     // A queued wake can pump before the usage-limit schedule. This is safe because

@@ -38,6 +38,7 @@ import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from
 import { AttachmentWriter } from './attachment-writer.ts';
 import { CardController } from './card-controller.ts';
 import { QuestionCards } from './question-card-actions.ts';
+import { demoteRecoveredNativeCards } from './saved-ask-conversion.ts';
 import { QueuedInput } from './queued-input.ts';
 import { RepoRootLease } from './repo-root-lease.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
@@ -464,6 +465,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     workerStep: (...args) => launchContext.workerStep(context, ...args),
     beginUsageInvocation: (...args) => beginUsageInvocation(context.store, ...args),
     recordUsagePeaks: id => recordUsagePeaks(context.store, { isDisposedDelegatedRun: id => isDisposedDelegatedRun(context.store, () => context.disposed(), id) }, id),
+    demoteNativeCards: id => { demoteRecoveredNativeCards(context.store, modules.waitEngine, id); },
   }, sessionEventHost(), launchPreambleHost(), modules.sessionHelperHost, modules.line,
   modules.runSkills, modules.humanWaits, modules.inputReceiptHost, modules.inputReceiptSteps);
   modules.autoResumeScheduler = new AutoResumeScheduler(context,
@@ -537,6 +539,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       autosaveCleanupBlocker: id => host.autosaveCleanupBlocker(id),
       claimWorktreeReclaim: id => host.claimWorktreeReclaim(id), preview: host.preview,
       forgetExecutionMemory: id => modules.memory.forgetExecution(id), releaseRunMemory,
+      demoteNativeCards: id => { demoteRecoveredNativeCards(context.store, modules.waitEngine, id); },
     }, WAKE_SESSION_CLOSED_ERROR, WAKE_DELIVERY_CAP_NOTE);
   modules.continuationSession = new ContinuationSession(context, {
     move: (...args) => host.move(...args), dropActive: id => host.dropActive(id),
