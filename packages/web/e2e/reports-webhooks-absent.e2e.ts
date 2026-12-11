@@ -101,7 +101,9 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   browser.waitForFunction(
     `document.querySelector('[data-slot="sidebar"]') !== null`
     + ` && document.querySelector('[data-slot="version-chip"]') !== null`
-    + ` && document.querySelector('[data-run-id="${seededRunId}"]') !== null`,
+    + ` && document.querySelector('[data-run-id="${seededRunId}"]') !== null`
+    // The view rows wait for health and the project list; the version chip shows health only.
+    + ` && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"]') !== null`,
   )
   expect(browser.count('[data-slot="sidebar"] a[href$="/reports"]')).toBe(0)
   expect(browser.count('[data-slot="view-tabs"] a[href$="/reports"]')).toBe(0)

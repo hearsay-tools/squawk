@@ -89,9 +89,11 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
+/** Open the Tasks list and wait for the tab bar too: the bar waits for health and the project
+ *  list (`navPending`), so the list can paint before it. */
 function openList(): void {
   browser.goto(`${base}${scoped('/')}`)
-  browser.waitForFunction(`document.querySelector('[data-route="tasks"] [data-slot="task-card"]') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-route="tasks"] [data-slot="task-card"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/"][aria-current="page"]') !== null`)
 }
 
 /** Open the More sheet and wait until it has slid in and stopped. */
@@ -288,8 +290,9 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
   for (const variant of mobileVariants) {
     // Rule: Accessibility rules (contrast; styles/accessibility.css).
     it(`passes text contrast on the tab bar, the More sheet and the New task button, ${variant.theme}`, () => {
-      browser.goto(`${base}${scoped('/')}`)
-      browser.waitForFunction(`document.querySelector('${NEW_TASK}') !== null`)
+      // Open the list at the variant's viewport, not at the size the previous test left.
+      browser.setViewport(variant.viewport.width, variant.viewport.height)
+      openList()
       applyContrastQaVariant(browser, variant)
       const check = (selector: string, label: string, min = 4.5) => {
         const sample = browser.evaluate(contrastSampleExpression(selector)) as ContrastSample
