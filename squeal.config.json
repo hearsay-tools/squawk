@@ -323,6 +323,7 @@
       ".ai/scripts/e2e-lanes.mjs",
       ".ai/browsers/agent-browser.md",
       "packages/web/e2e/**/*.{ts,mts,mjs}",
+      "!packages/web/e2e/*.e2e.ts",
       "packages/web/e2e/fixtures/**"
     ],
     ".github/scripts/*.test.cjs": [

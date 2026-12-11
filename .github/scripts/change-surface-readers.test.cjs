@@ -119,6 +119,13 @@ function globToRegExp(glob) {
   return new RegExp(`^${convert(glob)}$`);
 }
 
+// Squeal's ordered `inputs` rule (hearsay-tools/squeal spec 018 D35): a path is an input when the
+// last glob of the list that names it is positive; a `!` glob removes what an earlier glob added.
+function inputMatcher(globs) {
+  const rules = globs.map((glob) => ({ negated: glob.startsWith('!'), pattern: globToRegExp(glob.replace(/^!/, '')) }));
+  return (file) => rules.reduce((input, rule) => (rule.pattern.test(file) ? !rule.negated : input), false);
+}
+
 test('package code reads no docs-only file', () => {
   const listed = new Set(mentionedOnly.map(({ file, markdown }) => `${file} -> ${markdown}`));
   const hits = pathsReadByPackageCode(new Set(trackedFiles().filter(isDocsPath)));
@@ -179,13 +186,24 @@ test('local globToRegExp helper matches the Squeal glob forms it supports', () =
   }
 });
 
-test('Squeal browser-spec inputs cover exactly the non-docs files under packages/web/e2e/', () => {
+test('the local inputMatcher applies a later ! glob in order', () => {
+  const input = inputMatcher(['packages/web/e2e/**/*.ts', '!packages/web/e2e/*.e2e.ts', 'packages/web/e2e/keep.e2e.ts']);
+  assert.ok(input('packages/web/e2e/agent-browser.ts'));
+  assert.ok(input('packages/web/e2e/lib/a.e2e.ts'), 'the negation names the top folder only');
+  assert.ok(!input('packages/web/e2e/activity.e2e.ts'));
+  assert.ok(input('packages/web/e2e/keep.e2e.ts'), 'a later positive glob adds it back');
+});
+
+// A spec is no input of the other specs (D35 negation), but its own file is in its own closure.
+test('Squeal browser-spec inputs and the specs themselves cover exactly the non-docs files under packages/web/e2e/', () => {
   const config = JSON.parse(fs.readFileSync(path.join(repoRoot, 'squeal.config.json'), 'utf8'));
-  const inputs = config.inputs['packages/web/e2e/*.e2e.ts'].map(globToRegExp);
+  const input = inputMatcher(config.inputs['packages/web/e2e/*.e2e.ts']);
+  const spec = globToRegExp('packages/web/e2e/*.e2e.ts');
   const files = trackedFiles('packages/web/e2e');
   assert.ok(files.some(isDocsPath) && files.some((file) => !isDocsPath(file)), 'expected docs and non-docs files');
+  assert.ok(files.some((file) => spec.test(file) && !input(file)), 'the specs are no input of each other');
   const disagreements = files
-    .filter((file) => inputs.some((input) => input.test(file)) === isDocsPath(file))
+    .filter((file) => (input(file) || spec.test(file)) === isDocsPath(file))
     .map((file) => `${file}: ${isDocsPath(file) ? 'docs-only, yet a browser-spec input' : 'not docs, yet no browser-spec input'}`);
   assert.deepEqual(disagreements, [], [
     'squeal.config.json inputs["packages/web/e2e/*.e2e.ts"] and isDocsPath disagree:',

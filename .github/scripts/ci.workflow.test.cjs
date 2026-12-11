@@ -661,7 +661,7 @@ test('pnpm setup, cached Node setup and pnpm install are bounded and retried onc
   const { runInNewContext } = require('node:vm');
   const jobs = Object.entries(workflow().jobs);
   const installs = jobs.flatMap(([id, job]) => (job.steps || []).filter(s => s.name === 'Install pnpm dependencies').map(s => [id, s]));
-  assert.equal(installs.length, 8);
+  assert.equal(installs.length, 9);
   const [[, first]] = installs;
   for (const [id, step] of installs) {
     assert.equal(step.run, first.run, `${id}: one install body`);
@@ -702,7 +702,7 @@ test('pnpm setup, cached Node setup and pnpm install are bounded and retried onc
       if (step.if) assert.equal(runs('skipped', false), false, `${id}: no retry when the first attempt's condition is false`);
     });
   }
-  assert.equal(checked, 21, 'eleven pnpm setups and ten cached Node setups');
+  assert.equal(checked, 23, 'twelve pnpm setups and eleven cached Node setups');
 });
 
 test('the shared pnpm install body retries a failed or hung attempt once', () => {

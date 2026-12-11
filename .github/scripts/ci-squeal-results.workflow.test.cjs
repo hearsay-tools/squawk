@@ -19,8 +19,8 @@ const step = (job, id) => job.steps.find((s) => s.id === id || s.name === id);
 // Squeal's GitHub Action (hearsay-tools/squeal spec 018 D20) puts `squeal` on the PATH and never
 // fails the job. Like every action here it is pinned to a full commit SHA; the comment names its
 // release tag.
-const SQUEAL_ACTION = 'hearsay-tools/squeal/ci@70080c10cac79f2b8b35855b97240712be6216bd';
-const SQUEAL_PIN = `uses: ${SQUEAL_ACTION} # v0.1.784`;
+const SQUEAL_ACTION = 'hearsay-tools/squeal/ci@f2ff4f02be07296bee63442a1b2bbfa643ace5a0';
+const SQUEAL_PIN = `uses: ${SQUEAL_ACTION} # v0.1.793`;
 
 function expression(raw, context) {
   const code = String(raw).replace(/^\$\{\{\s*|\s*\}\}$/g, '').replace(/needs\.([\w]+-[\w-]+)/g, "needs['$1']");
@@ -54,8 +54,8 @@ test('the Vitest shards and the Squeal jobs read one exact Node version from .no
   const { jobs } = ci();
   const readers = Object.entries(jobs).filter(([, job]) => (job.steps ?? []).some((s) => s.with?.['node-version-file']))
     .map(([id]) => id);
-  assert.deepEqual(readers.sort(), ['cockpit-browser', 'crap-report', 'prepare-pr-snapshot', 'publish-snapshot', 'squeal-export', 'squeal-node-test', 'vitest',
-    'vitest-coverage-merge'], 'the minimum-Node jobs keep engines.node');
+  assert.deepEqual(readers.sort(), ['cockpit-browser', 'crap-report', 'prepare-pr-snapshot', 'publish-snapshot', 'squeal-export', 'squeal-node-test',
+    'squeal-select-shadow', 'vitest', 'vitest-coverage-merge'], 'the minimum-Node jobs keep engines.node');
   for (const id of readers) {
     const setup = jobs[id].steps.find((s) => s.uses?.startsWith('actions/setup-node@'));
     assert.equal(setup.with['node-version-file'], '.node-version', id);
@@ -173,7 +173,7 @@ test('only merge groups run cockpit browser shards under squeal ci record after 
   }
 });
 
-const SQUEAL_JOBS = ['squeal-export', 'squeal-node-test'];
+const SQUEAL_JOBS = ['squeal-export', 'squeal-node-test', 'squeal-select-shadow'];
 
 test('squeal-export runs after passing merge-group shards and alone writes contents', () => {
   const { jobs, permissions } = ci();
@@ -302,7 +302,7 @@ test('every job that runs squeal sets up Squeal\'s pinned action once, after its
   for (const pin of pins) assert.equal(pin.trim(), SQUEAL_PIN);
   const users = Object.entries(jobs).filter(([, job]) => (job.steps ?? []).some((s) => /(^|\s)squeal (ci|code)\b/m.test(s.run ?? '')))
     .map(([id]) => id);
-  assert.deepEqual(users.sort(), ['cockpit-browser', 'squeal-export', 'squeal-node-test', 'vitest']);
+  assert.deepEqual(users.sort(), ['cockpit-browser', 'squeal-export', 'squeal-node-test', 'squeal-select-shadow', 'vitest']);
   for (const [id, job] of Object.entries(jobs)) {
     const { steps = [] } = job;
     const action = steps.filter((s) => s.uses?.startsWith('hearsay-tools/squeal/'));
@@ -470,4 +470,31 @@ test('the export adds node:test and complete browser shard parts, and falls back
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test('squeal-select-shadow plans pull requests beside test-changed and decides nothing', () => {
+  const { jobs } = ci();
+  const job = jobs['squeal-select-shadow'];
+  const input = (event, result) => ({ ...context(event), needs: { 'pr-test-input': { result } } });
+  for (const event of EVENTS) assert.equal(expression(job.if, input(event, 'success')), event === 'pull_request', event);
+  assert.equal(expression(job.if, input('pull_request', 'failure')), false, 'no test commit, no plan');
+  assert.deepEqual(job.needs, ['pr-test-input']);
+  assert.deepEqual(job.permissions, { contents: 'read' });
+  const checkout = job.steps.find((s) => s.uses?.startsWith('actions/checkout@'));
+  // The commit the shards test, with the history `ci select` walks to the nearest export.
+  assert.equal(checkout.with.ref, '${{ needs.pr-test-input.outputs.sha }}');
+  assert.match(step(jobs.vitest, 'Check out repository').with.ref, /^\$\{\{ needs\.pr-test-input\.outputs\.sha \|\| /);
+  assert.equal(checkout.with['fetch-depth'], 0);
+  assert.equal(checkout.with['persist-credentials'], false);
+  // One plan of every runner, with the shards' environment, and the shards keep test-changed's selection.
+  const plan = step(job, 'Plan with squeal ci select').run;
+  assert.match(plan, /squeal ci select --base "\$PR_BASE" --target-node "\$\(cat \.node-version\)" --target-platform linux --target-arch x64/);
+  assert.doesNotMatch(plan, /--runner|--project|--shard|--github-output|--export/);
+  assert.equal(jobs.vitest['runs-on'], 'ubuntu-24.04');
+  assert.match(step(job, 'Select with test-changed').run, /^node scripts\/test-changed\.mjs --ci --plan --base="\$PR_BASE"/);
+  assert.match(step(jobs.vitest, 'collect_pr').run, /^node scripts\/test-changed\.mjs --ci --base="\$PR_BASE"/);
+  // A Squeal, test-changed or Vitest failure is a line in the summary, never a failed check; only a
+  // second failed setup attempt fails the job, as everywhere in ci.yml.
+  for (const s of job.steps.filter((s) => s !== checkout && !s.name.startsWith('Retry '))) assert.equal(s['continue-on-error'], true, s.name);
+  assert.equal(step(job, 'Upload the plan and the comparison').with.name, 'squeal-select-shadow');
 });
