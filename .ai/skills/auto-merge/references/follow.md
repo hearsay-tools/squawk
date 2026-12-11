@@ -122,5 +122,6 @@ gh pr edit <n> --remove-label auto-merge
 
 When the PR sits in the merge queue, dequeue it as this file says above.
 
-Then say in a PR comment which rule or event took the PR back, and follow it as an
+Then say in a PR comment which rule or event took the PR back, attach the
+[owner merge card](../SKILL.md#the-owner-merges-attach-a-card), and follow it as an
 ordinary PR.

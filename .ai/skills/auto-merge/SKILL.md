@@ -58,9 +58,19 @@ When the owner must merge the PR, call `squawk_action` once the PR is open:
 - `payload`: `{ "prNumber": <n> }`
 - `context`: the rule that failed, and what is still open (CI, review round)
 
-Keep your PR wait open: the card does not block. Squawk clears the card when the
-PR merges. Clear it yourself (`action`: `clear`, the same `key`) when a later
-head qualifies and you arm auto-merge.
+Attach it from the task that reports to the owner. A worker tells its parent
+instead: only the owner can submit the card, and a worker's card reaches its
+parent, not the owner.
+
+Keep your PR wait open: the card does not block. When CI or the review round
+settles, call `set` again with the same `key` to update the context. Squawk
+clears the card when the PR merges. Clear it yourself (`action`: `clear`, the
+same `key`) when the PR closes without a merge, or when a later head qualifies
+and you arm auto-merge.
+
+The same card applies wherever this skill or
+[`references/follow.md`](references/follow.md) hands a PR to the owner: a PR
+without the label, a PR that left auto-merge, and a draft the owner must promote.
 
 ## Arm it only after the review
 
