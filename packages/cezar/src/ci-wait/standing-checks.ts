@@ -48,7 +48,7 @@ export interface ChecksEval extends CheckClears {
   summary: PrWatchChecksSummary;
   pending: boolean;
   fired?: FiredCheck;
-  /** Failed or cancelled checks in the watch scope, as `check_failed` counts them; empty when none. */
+  /** Failed or cancelled deciding checks (the required ones when the head has any); absent when none. */
   failing?: ForgeCheck[];
   /** Attempt fingerprint of `failing`, so a rerun that fails again reads as a new failure. */
   failingFp?: string;

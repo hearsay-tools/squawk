@@ -150,7 +150,7 @@ function evaluateMergeEventBlocker(
 
 /** Check state the `BLOCKED` rule reads; absent when the watch read no checks on this tick. */
 export interface MergeBlockedChecks {
-  /** A check in scope is still running, or a required check has not appeared yet. */
+  /** A deciding check runs, or a required check is missing while a workflow run is active or within the discovery window. */
   pending: boolean;
   /** Failed or cancelled deciding checks (required ones when the head has any) on the current head. */
   failing: readonly ForgeCheck[];
