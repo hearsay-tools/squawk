@@ -289,9 +289,11 @@ it('sends a supervised task\'s row into Activity and keeps a sub-worker\'s and a
 // answer loads leaves for the task's own page.
 it('points a supervised task\'s row into Activity while the relationships answer loads', async () => {
   const subWorkerId = '10000000-0000-4000-8000-000000000005'
+  const deletedId = '10000000-0000-4000-8000-000000000007'
   const receipts = [
     { requestId: workerId, workerId, requestHash: 'b'.repeat(64) },
     { requestId: subWorkerId, workerId: subWorkerId, requestHash: 'b'.repeat(64), supervisorRunId: workerId },
+    { requestId: deletedId, workerId: deletedId, requestHash: 'b'.repeat(64), deletion: { phase: 'complete' as const, revision: 1, resourceId: deletedId, generation: deletedId } },
   ]
   let finish!: (r: Response) => void
   setup({ ...root, delegation: { role: 'root', permissions: [], receipts } }, () => new Promise(resolve => { finish = resolve }))
@@ -299,6 +301,8 @@ it('points a supervised task\'s row into Activity while the relationships answer
   expect(screen.getByText(/Loading relationships/)).toBeTruthy()
   expect(link(workerId).getAttribute('href')).toBe(inActivity(workerId))
   expect(link(subWorkerId).getAttribute('href')).toBe(`/p/sample/tasks/${subWorkerId}`)
+  // A deleted task's history is not in the answer, so its row keeps its own page.
+  expect(link(deletedId).getAttribute('href')).toBe(`/p/sample/tasks/${deletedId}`)
   await act(async () => finish(json({ error: 'offline' }, 503)))
   expect(await screen.findByText(/Could not load relationships/)).toBeTruthy()
   // A failed answer names no task inside Activity, so the row keeps its own page.

@@ -20,7 +20,7 @@ import { activityTaskPath } from './activity-route'
 import { ActivityRow } from './run-activity-row'
 import type { SectionDisclosure } from './run-activity-dock'
 import {
-  CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, supervisedBy, useRelatedRunTitle,
+  CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, opensInActivity, useRelatedRunTitle,
   useShownWorkerStatus, workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone, type ShownWorkerStatus,
 } from './run-relationships'
 import { waitRows } from './run-waits'
@@ -133,8 +133,8 @@ export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; 
             </div>
           </div>
         ) : null}
-        <RosterGroup label="In progress" entries={inProgress} total={inProgress.length} run={run} titles={query.data} lookedUp={query.isSuccess} />
-        <RosterGroup label="Finished" entries={visibleFinished} total={finished.length} run={run} titles={query.data} lookedUp={query.isSuccess} />
+        <RosterGroup label="In progress" entries={inProgress} total={inProgress.length} run={run} titles={query.data} lookedUp={query.isSuccess} loading={query.isPending} />
+        <RosterGroup label="Finished" entries={visibleFinished} total={finished.length} run={run} titles={query.data} lookedUp={query.isSuccess} loading={query.isPending} />
         {finished.length > visibleFinished.length ? (
           <div>
             <Button variant="ghost" size="sm" data-slot="worker-show-all" className="text-link-foreground" onClick={() => setShowAll(true)}>
@@ -196,13 +196,14 @@ function FilterPill({ tone, shape, pressed, onPress, children }: {
   )
 }
 
-function RosterGroup({ label, entries, total, run, titles, lookedUp }: {
+function RosterGroup({ label, entries, total, run, titles, lookedUp, loading }: {
   label: string
   entries: RosterEntry[]
   total: number
   run: ApiRun
   titles: Parameters<typeof useRelatedRunTitle>[0]
   lookedUp: boolean
+  loading: boolean
 }) {
   const titleOfRun = useRelatedRunTitle(titles)
   if (entries.length === 0) return null
@@ -210,7 +211,7 @@ function RosterGroup({ label, entries, total, run, titles, lookedUp }: {
     <div data-slot="worker-group" className="min-w-0">
       <h4 className="flex items-center gap-1.5 pb-0.5 text-xs font-semibold text-muted-foreground">{label} <Count value={total} variant="badge" /></h4>
       <ul className="-mx-1.5 grid min-w-0 gap-px">
-        {entries.map(entry => <RosterRow key={entry.id} entry={entry} run={run} titleOfRun={titleOfRun} lookedUp={lookedUp} />)}
+        {entries.map(entry => <RosterRow key={entry.id} entry={entry} run={run} titleOfRun={titleOfRun} lookedUp={lookedUp} loading={loading} />)}
       </ul>
     </div>
   )
@@ -218,13 +219,14 @@ function RosterGroup({ label, entries, total, run, titles, lookedUp }: {
 
 /** One worker: a link to its task (inside Activity when this task supervises it), its status in
  *  words, and the clean up offer at the row's end. */
-function RosterRow({ entry: { id, worker, shown }, run, titleOfRun, lookedUp }: {
+function RosterRow({ entry: { id, worker, shown }, run, titleOfRun, lookedUp, loading }: {
   entry: RosterEntry
   run: ApiRun
   titleOfRun: (id: string) => string | undefined
   lookedUp: boolean
+  loading: boolean
 }) {
-  const inPlace = worker !== undefined && supervisedBy(worker, run.id)
+  const inPlace = opensInActivity({ run, id, worker, loading })
   const detail = worker ? workerDetail(worker, run.id, titleOfRun) : undefined
   return (
     <li data-slot="worker-item" data-status={worker?.status} className="flex min-w-0 flex-wrap items-center gap-x-1">

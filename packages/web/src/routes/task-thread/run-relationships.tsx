@@ -50,11 +50,12 @@ export function supervisedBy(worker: WorkerInspection, runId: string): boolean {
  *  task does; a sub-worker, and a receipt the answer does not list, keep their link to their own
  *  page. While the answer loads, the run's own receipt names the supervisor, so the link does not
  *  change under the pointer when the answer arrives (hearsay-tools/squawk#5223). */
-function opensInActivity({ run, id, worker, loading }: { run: ApiRun; id: string; worker: WorkerInspection | undefined; loading: boolean }): boolean {
+export function opensInActivity({ run, id, worker, loading }: { run: ApiRun; id: string; worker: WorkerInspection | undefined; loading: boolean }): boolean {
   if (worker) return supervisedBy(worker, run.id)
   if (!loading || run.delegation?.role !== 'root') return false
   const receipt = run.delegation.receipts.find(candidate => candidate.workerId === id)
-  return receipt !== undefined && (receipt.supervisorRunId ?? run.id) === run.id
+  // A receipt whose history was deleted is not listed in the answer, so it keeps its own page.
+  return receipt !== undefined && receipt.deletion === undefined && (receipt.supervisorRunId ?? run.id) === run.id
 }
 
 /** A supervised task of `runId` that the relationships answer lists (hearsay-tools/squawk#4713). */

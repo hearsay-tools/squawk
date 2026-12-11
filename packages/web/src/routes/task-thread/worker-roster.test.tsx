@@ -85,6 +85,31 @@ const items = () => [...document.querySelectorAll('[data-slot="worker-item"]')]
 const groupLabels = () => [...document.querySelectorAll('[data-slot="worker-group"] h4')].map(head => head.textContent)
 const filters = () => within(screen.getByRole('group', { name: 'Filter workers by status' }))
 
+// hearsay-tools/squawk#5223: the roster lists the receipts before the answer arrives. A supervised
+// task's link points into Activity from the first render; a sub-worker keeps its own page.
+it('points a supervised task\'s row into Activity while the relationships answer loads', () => {
+  const supervised = idOf(0)
+  const sub = idOf(1)
+  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/relationships') ? new Promise<Response>(() => {}) : json([])))
+  const client = createQueryClient(); client.setDefaultOptions({ queries: { retry: false } })
+  const run = { ...rootOf([]), delegation: { role: 'root', permissions: [], receipts: [
+    { requestId: supervised, workerId: supervised, requestHash: 'b'.repeat(64) },
+    { requestId: sub, workerId: sub, requestHash: 'b'.repeat(64), supervisorRunId: supervised },
+  ] } } as ApiRun
+  render(
+    <QueryClientProvider client={client}>
+      <ProjectScopeProvider projectId="sample">
+        <MemoryRouter initialEntries={[`/p/sample/tasks/${parentId}/overview`]}>
+          <Roster run={run} />
+        </MemoryRouter>
+      </ProjectScopeProvider>
+    </QueryClientProvider>,
+  )
+  expect(screen.getByText(/Loading relationships/)).toBeTruthy()
+  const hrefs = items().map(item => item.querySelector('a')?.getAttribute('href'))
+  expect(hrefs).toEqual([`/p/sample/tasks/${sub}`, `/p/sample/tasks/${parentId}/overview/task/${supervised}`])
+})
+
 it('leaves the worker wait to the Overview status card that lists it, instead of saying it twice (hearsay-tools/squawk#5130)', async () => {
   const waiting = worker(0, STATUS.running)
   setup([waiting], undefined, [], { status: RUN_STATUS.waiting, waits: [makeWorkerWait({ ids: [waiting.workerId] })] })
