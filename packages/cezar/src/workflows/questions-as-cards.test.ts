@@ -246,6 +246,84 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     await until(() => starts() > before);
   });
 
+  async function setupManualAndAsk(humanAnswerGate?: string) {
+    const firstGate = join(root, `release-${randomUUID()}`);
+    const wire = controlledWire({ firstResultGate: firstGate, ...(humanAnswerGate ? { humanAnswerGate } : {}), replay: true });
+    const run = await parent();
+    await until(wire.initialReceived);
+    const manualRes = await manager.handleCardAction(
+      run.id,
+      { action: 'set', kind: 'manual', title: 'Approve schema', blocking: true, notify: 'while-open' },
+      toolGenerationOf(run.id),
+    );
+    if (!manualRes.ok) throw new Error(manualRes.message);
+    const first = await opened(run.id, ask('Env', 'Ship to staging?'));
+    writeFileSync(firstGate, 'release');
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
+    await restart();
+    const askSeq = questionCards(run.id).find((card) => card.id === first.cardId)!.payload.askSeq as number;
+    return { run, wire, manualCard: manualRes.card, first, askSeq };
+  }
+
+  // hearsay-tools/squawk#5222: a directly-delivered squawk_ask answer (e.g. continueWith) detaches
+  // from a multi-card barrier without keeping waitId (so a later restart never re-attaches it as a
+  // duplicate outcome), and resolves prior outcomes without waking while the Continue starts.
+  it('R4: a continueWith answer detaches a squawk_ask card from a multi-card barrier without re-attaching on restart', async () => {
+    const { run, manualCard, first, askSeq } = await setupManualAndAsk();
+    expect(manager.answerPendingQuestion(run.id, { text: 'Env: Yes', source: 'user', askSeq, continueWith: { runner: 'claude' } }))
+      .toEqual({ ok: true, askSeq, state: 'queued' });
+    const submitted = questionCards(run.id).find((card) => card.id === first.cardId);
+    expect(submitted).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
+    expect(submitted?.waitId).toBeUndefined();
+    expect(barrier(run.id)).toMatchObject({ id: first.waitId, cardIds: [manualCard.id] });
+    expect(barrier(run.id)?.outcomes ?? []).toHaveLength(0);
+
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card' && manager.isActive(run.id));
+    await restart();
+    expect(barrier(run.id)).toMatchObject({ id: first.waitId, cardIds: [manualCard.id] });
+    expect(barrier(run.id)?.outcomes ?? []).toHaveLength(0);
+
+    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Approved' }, OPERATOR_ACTOR))
+      .toMatchObject({ submitted: true, resumed: true });
+    await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((wait) => wait.id === first.waitId && wait.phase === WAIT_PHASE.delivered)));
+    const delivered = store.getRun(run.id)!.lastWaits!.find(
+      (wait): wait is CardWaitEntry => wait.kind === WAIT_KIND.card && wait.id === first.waitId && wait.phase === WAIT_PHASE.delivered,
+    );
+    expect(delivered?.outcomes?.map((o) => o.cardId)).toEqual([manualCard.id]);
+  });
+
+  it('R4: a continueWith answer on the last open squawk_ask card resolves prior barrier outcomes without waking while Continue starts', async () => {
+    const answerGate = join(root, `answer-${randomUUID()}`);
+    const { run, wire, manualCard, first, askSeq } = await setupManualAndAsk(answerGate);
+
+    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Approved first' }, OPERATOR_ACTOR))
+      .toMatchObject({ submitted: true, resumed: false });
+    expect(manager.answerPendingQuestion(run.id, {
+      text: 'human answer mock:hold',
+      source: 'user',
+      askSeq,
+      continueWith: { runner: 'claude' },
+    })).toEqual({ ok: true, askSeq, state: 'queued' });
+    await until(() => wire.received() === 1);
+    try {
+      const midTurn = store.getRun(run.id)!;
+      expect(midTurn.cards?.find((c) => c.id === first.cardId)?.waitId).toBeUndefined();
+      const resolvedBarrier = midTurn.waits?.find((w): w is CardWaitEntry => w.kind === WAIT_KIND.card && w.id === first.waitId);
+      expect(resolvedBarrier).toMatchObject({ phase: WAIT_PHASE.resolved, cardIds: [] });
+      expect(resolvedBarrier?.outcomes?.map((o) => o.cardId)).toEqual([manualCard.id]);
+      expect(wire.received()).toBe(1);
+    } finally {
+      writeFileSync(answerGate, 'release');
+    }
+
+    await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((wait) => wait.id === first.waitId && wait.phase === WAIT_PHASE.delivered)));
+    const delivered = store.getRun(run.id)!.lastWaits!.find(
+      (wait): wait is CardWaitEntry => wait.kind === WAIT_KIND.card && wait.id === first.waitId && wait.phase === WAIT_PHASE.delivered,
+    );
+    expect(delivered?.outcomes?.map((o) => o.cardId)).toEqual([manualCard.id]);
+    expect(wire.received()).toBe(1);
+  });
+
   // Only a Continue carries a pick, and a Continue needs the session closed: a pick on a live
   // session is refused with that reason before the card changes.
   it('R4: an answer with a runner, model or effort pick on a live session is refused and leaves its card open', async () => {

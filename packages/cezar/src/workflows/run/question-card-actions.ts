@@ -150,7 +150,12 @@ export class QuestionCards {
     const delivered = message ? this.deliverAnswerMessage(runId, cardId, message) : undefined;
     if (delivered && !delivered.ok) return { ok: false, code: 'incompatible_state', error: delivered.error };
     const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, cardId, {
-      phase: 'submitted', resolvedBy: RESOLVED_BY[actor], answer: text, ...(delivered ? { barrier: 'detach', from: 'submitting' } : { barrier: 'outcome' }),
+      phase: 'submitted',
+      resolvedBy: RESOLVED_BY[actor],
+      answer: text,
+      ...(delivered
+        ? { barrier: 'detach', from: 'submitting', ...(delivered.state === 'queued' ? { queueWake: false } : {}) }
+        : { barrier: 'outcome' }),
     });
     if (!closed && !delivered) return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
     this.retireNotice(runId, card);

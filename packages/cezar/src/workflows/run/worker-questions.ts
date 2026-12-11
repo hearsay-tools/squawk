@@ -744,7 +744,7 @@ export class WorkerQuestions {
   /** Settle the `question` card of the ask an accepted Continue answers. The ask itself closes
    *  at the end of the opening turn (`closeAsk`). */
   settleAnsweredQuestionCard(taskId: string, close: Extract<AskCloseEvent, { type: 'human-input-delivered' }>): void {
-    settleQuestionCardOnAcceptedAnswer(this.context.store, taskId, close, this.resolveClosedAskAnswerText(taskId, close));
+    settleQuestionCardOnAcceptedAnswer(this.context.store, this.host.waitEngine, taskId, close, this.resolveClosedAskAnswerText(taskId, close));
   }
 
   private resolveClosedAskAnswerText(taskId: string, close: AskCloseEvent): string | undefined {
