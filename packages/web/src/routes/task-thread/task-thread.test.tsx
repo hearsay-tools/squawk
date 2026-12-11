@@ -505,11 +505,12 @@ describe('ThreadView', () => {
       }),
     ])
     rerender(viewTree(<ThreadView run={run('waiting', { waits: [openHumanWait(10)] } as unknown as Partial<ApiRun>)} thread={askThread} />, queryClient))
-    // Switch to Write a reply: the running draft and pasted attachment survived untouched.
+    // Switch to Write a reply: the card opens its own reply field while the plain composer draft and attachment stay untouched below.
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', '')
     expect(screen.getByRole('textbox', { name: 'Reply to the agent' })).toHaveProperty('value', 'Draft before ask arrived')
     expect(screen.getByLabelText('Remove notes.png')).toBeTruthy()
-    // Toggling back to Options and returning to Write a reply also retains the attachment.
+    // Toggling back to Options and returning to Write a reply retains both drafts.
     fireEvent.click(screen.getByRole('button', { name: 'Options' }))
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     expect(screen.getByRole('textbox', { name: 'Reply to the agent' })).toHaveProperty('value', 'Draft before ask arrived')
@@ -551,20 +552,22 @@ describe('ThreadView', () => {
     fireEvent.click(alpha)
     await waitFor(() => expect(messagePosts).toBe(1))
 
-    // Switching to Write a reply while the option answer is pending keeps the composer disabled.
+    // Switching to Write a reply while the option answer is pending keeps the card's reply box disabled.
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
-    const textarea = screen.getByRole('textbox', { name: 'Reply to the agent' }) as HTMLTextAreaElement
+    const textarea = screen.getByRole('textbox', { name: 'Reply to this question' }) as HTMLTextAreaElement
     expect(textarea.disabled).toBe(true)
 
-    // Settling the option request unlocks the shared delivery state without a second POST.
+    // Settling the option request resets mode and unlocks delivery without a second POST.
     await act(async () => {
       resolveMessage?.(new Response(JSON.stringify({ delivered: true }), { status: 200, headers: { 'content-type': 'application/json' } }))
     })
-    await waitFor(() => expect(textarea.disabled).toBe(false))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Alpha' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    expect((screen.getByRole('textbox', { name: 'Reply to this question' }) as HTMLTextAreaElement).disabled).toBe(false)
     expect(messagePosts).toBe(1)
   })
 
-  it('disables Alt+C quick-reply shortcuts while Composer is hidden in Options mode and reports Stop failures inline', async () => {
+  it('keeps Finish and Stop reachable in the composer alongside a pending ask and focuses the card reply field from Go to the question', async () => {
     const askThread = reduceThread([
       ...EVENTS,
       line(10, 'ask.requested', {
@@ -573,32 +576,14 @@ describe('ThreadView', () => {
       }),
     ])
     renderView(<ThreadView run={run('waiting', { waits: [openHumanWait(10)], finishBlocked: null } as unknown as Partial<ApiRun>)} thread={askThread} />)
-    const baseFetch = vi.mocked(fetch).getMockImplementation()!
-    let messagePosts = 0
-    vi.mocked(fetch).mockImplementation((input, init) => {
-      const path = String(input)
-      if (path.endsWith('/messages') && init?.method === 'POST') {
-        messagePosts += 1
-        return Promise.resolve(new Response(JSON.stringify({ delivered: true }), { status: 200, headers: { 'content-type': 'application/json' } }))
-      }
-      if (path.endsWith('/cancel') && init?.method === 'POST') {
-        return Promise.resolve(new Response(JSON.stringify({ error: 'Cancel refused by server' }), { status: 500, headers: { 'content-type': 'application/json' } }))
-      }
-      return baseFetch(input, init)
-    })
 
-    // Options mode exposes Finish when offersComposerFinish allows it and suppresses hidden Composer quick replies.
+    // Finish and Stop stay reachable once in the persistent composer below the card dock.
     expect(screen.getByRole('button', { name: 'Finish' })).toBeTruthy()
-    fireEvent.keyDown(window, { altKey: true, code: 'KeyC' })
-    expect(messagePosts).toBe(0)
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
 
-    // Clicking Stop on a failing cancel request surfaces the server error inline in the ask card.
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Cancel refused by server')
-
-    // In Write a reply mode, Go to the question focuses the visible reply textarea.
+    // In Write a reply mode, Go to the question focuses the card's own reply textarea.
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
-    const replyTextarea = screen.getByRole('textbox', { name: 'Reply to the agent' }) as HTMLTextAreaElement
+    const replyTextarea = screen.getByRole('textbox', { name: 'Reply to this question' }) as HTMLTextAreaElement
     await waitFor(() => expect(replyTextarea.disabled).toBe(false))
     const goToButton = document.querySelector<HTMLButtonElement>('[data-slot="ask-go-to-question"]')
     if (goToButton) {

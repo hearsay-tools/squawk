@@ -671,17 +671,17 @@ describe('Supervisor Cards S1b', () => {
     expect(threadView.hasStepPills).toBe(true)
     expect(threadView.hasShowContext).toBe(true)
     expect(threadView.hasWriteReply).toBe(true)
-    expect(threadView.composerHidden).toBe(true)
+    expect(threadView.composerHidden).toBe(false)
     expect(threadView.barrier).toBe('2 required before the task resumes')
 
     snap('card-dock-desktop-dark', '[data-slot="thread-dock"]', 'dark')
     snap('card-dock-desktop-light', '[data-slot="thread-dock"]', 'light')
 
-    // Write a reply mode shows and joins the composer cleanly; switching back hides it again.
+    // Write a reply renders inline inside the question card while the plain thread composer stays visible.
     browser.click(`[data-card-id="${shown.card.askQ}"] [data-slot="ask-mode-reply"]`)
-    browser.waitForFunction(`!document.querySelector('[data-slot="thread-composer-slot"]')?.hasAttribute('hidden')`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.askQ}"] [data-slot="ask-free-text"] textarea') !== null && !document.querySelector('[data-slot="thread-composer-slot"]')?.hasAttribute('hidden')`)
     browser.click(`[data-card-id="${shown.card.askQ}"] [data-slot="ask-mode-options"]`)
-    browser.waitForFunction(`document.querySelector('[data-slot="thread-composer-slot"]')?.hasAttribute('hidden') === true`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.askQ}"] [data-slot="ask-free-text"]') === null`)
 
     // 360×640 phone: fresh arrival shows strip only (no open card); tapping Question opens the mobile card.
     browser.setViewport(360, 640)

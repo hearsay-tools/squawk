@@ -1,9 +1,14 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 
-import type { ApiRun } from '@open-mercato/cezar-api-client'
+import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { hasOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
-import { hostAskUsesAskCard, type CardViewHost } from '@/components/card-views'
+import {
+  matchesQuestionCardAsk,
+  threadAskFromQuestionCard,
+  useQuestionCardOptionsDelivery,
+  type CardViewHost,
+} from '@/components/card-views'
 import { Composer } from '@/components/composer/composer'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
@@ -11,7 +16,7 @@ import { ReferenceList } from '@/components/reference-overflow'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
-import { openDockQuestion, useCardDockState } from '@/lib/card-dock-state'
+import { openDockQuestion, useCardDockState, type DockTab } from '@/lib/card-dock-state'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
@@ -19,8 +24,8 @@ import { taskPrUrl } from '@/lib/tasks-table'
 import { Link } from '@/lib/project-router'
 import { cn, isHttpUrl } from '@/lib/utils'
 
-import type { useAskAnswer } from './ask-answer'
-import { useAnswerDraft, useDropAnsweredDraft, type AskMode } from './answer-draft'
+import { useAskAnswer } from './ask-answer'
+import { useDropAnsweredDraft } from './answer-draft'
 import { AutoResumeHint } from './auto-resume-hint'
 import { useComposerDraft } from './composer-draft'
 import type { useContinueAction } from './follow-up-engine'
@@ -48,7 +53,7 @@ export interface ThreadDecisionZoneProps {
   pendingQuestions: number
   scroll: ThreadScrollControls
   onJump: () => void
-  onShowOrigin: () => void
+  onShowOrigin: (ask?: ThreadAsk) => void
   sessionOpen: boolean
   attention: ReturnType<typeof deriveAttention>
   queued: boolean
@@ -78,71 +83,102 @@ export function questionViewControl(): HTMLElement | null {
 
 function buildThreadCardHost(
   pinnedAsk: ThreadAsk | undefined,
-  reply: ReturnType<typeof useAskAnswer>,
-  onShowOrigin: () => void,
-  cardActions: ReturnType<typeof askCardActions>,
+  cardReply: ReturnType<typeof useAskAnswer>,
+  onShowOrigin: (ask?: ThreadAsk) => void,
   besideQuestion: boolean,
 ): CardViewHost {
   return {
     ask: pinnedAsk,
-    replyDelivery: reply,
+    replyDelivery: cardReply,
     onShowOrigin,
-    stop: cardActions.onStop ? { onStop: cardActions.onStop, stopping: cardActions.stopping } : undefined,
-    finish: cardActions.onFinish ? { onFinish: cardActions.onFinish, finishing: cardActions.finishing } : undefined,
     besideQuestion,
     onFocusQuestionView: () => questionViewControl()?.focus(),
   }
 }
 
-function resolveDecisionZoneView({
-  pinnedAskId,
-  run,
-  askMode,
-  replyPending,
-  composerPending,
-  folded,
-}: {
-  pinnedAskId: string | undefined
-  run: Pick<ApiRun, 'status' | 'waits'>
-  askMode: AskMode
-  replyPending: boolean
-  composerPending: boolean
-  folded: boolean
-}) {
-  const hasPendingAsk = pinnedAskId !== undefined
-  const isReviewGate = showsReviewGate(run, hasPendingAsk)
-  const unifiedReplyActive = hasPendingAsk && askMode === 'reply' && !folded
-  // A folded card hides the reply field too; it stays mounted, so its draft is kept.
-  const composerHidden = isReviewGate || (hasPendingAsk && (askMode === 'options' || folded))
-  const optionDeliveryPending = hasPendingAsk && replyPending && !composerPending
-  const decisionMode = hasPendingAsk ? 'ask' : isReviewGate ? 'review' : 'composer'
-  return {
-    hasPendingAsk,
-    isReviewGate,
-    decisionMode,
-    unifiedReplyActive,
-    composerHidden,
-    optionDeliveryPending,
+/** Resolve the question shown in the side pane's Question view: follows the active question dock tab. */
+function sidePaneQuestionOf(
+  tabs: readonly DockTab[],
+  activeTab: DockTab | undefined,
+  run: ApiRun,
+  pinnedAsk: ThreadAsk | undefined,
+): { ask: ThreadAsk; draftKey: string; card?: SupervisorCard | undefined } | undefined {
+  const chosen = activeTab?.isQuestion ? activeTab : tabs.find((tab) => tab.isQuestion)
+  if (chosen?.kind === 'standalone-ask') return { ask: chosen.ask, draftKey: chosen.ask.id }
+  if (chosen?.kind === 'card') {
+    const ask = (pinnedAsk && matchesQuestionCardAsk(chosen.card, pinnedAsk))
+      ? pinnedAsk
+      : threadAskFromQuestionCard(chosen.card, run)
+    if (ask) return { ask, draftKey: chosen.card.id, card: chosen.card }
   }
+  return pinnedAsk ? { ask: pinnedAsk, draftKey: pinnedAsk.id } : undefined
+}
+
+function openQuestionDraftKeys(
+  tabs: readonly DockTab[],
+  pinnedAsk: ThreadAsk | undefined,
+  waiting: boolean,
+): ReadonlySet<string> | boolean {
+  const keys = new Set<string>()
+  for (const tab of tabs) {
+    if (!tab.isQuestion) continue
+    if (tab.kind === 'card') {
+      keys.add(tab.card.id)
+      if (typeof tab.card.payload.askRequestId === 'string') keys.add(tab.card.payload.askRequestId)
+    } else if (tab.kind === 'standalone-ask') {
+      keys.add(tab.ask.id)
+    }
+  }
+  if (pinnedAsk) keys.add(pinnedAsk.id)
+  if (keys.size > 0) return keys
+  return waiting
+}
+
+function SidePaneQuestionPortal({
+  run,
+  question,
+  cardReply,
+  onShowOrigin,
+  onAnswered,
+}: {
+  run: ApiRun
+  question: { ask: ThreadAsk; draftKey: string; card?: SupervisorCard | undefined }
+  cardReply: ReturnType<typeof useAskAnswer>
+  onShowOrigin: (ask?: ThreadAsk) => void
+  onAnswered: (() => void) | undefined
+}) {
+  const cardOptions = useQuestionCardOptionsDelivery(run, question.card, question.ask)
+  const delivery = question.card
+    ? {
+        ...cardReply,
+        isPending: cardReply.isPending || cardOptions.isPending,
+        error: cardOptions.error ?? cardReply.error,
+      }
+    : cardReply
+  return (
+    <QuestionPanePortal>
+      <QuestionView
+        key={question.draftKey}
+        run={run}
+        ask={question.ask}
+        draftKey={question.draftKey}
+        delivery={delivery}
+        optionsDelivery={cardOptions.optionsDelivery}
+        allowReply={question.card === undefined || question.ask.askSeq !== undefined}
+        onShowOrigin={() => onShowOrigin(question.ask)}
+        onAnswered={onAnswered}
+      />
+    </QuestionPanePortal>
+  )
 }
 
 /**
- * Region 2 of the task thread (hearsay-tools/squawk#4374): fixed bottom decision zone
- * rendering the single active human action for the current task state — pending ask (with
- * unified free-text mode), running composer with one-line status, or terminal follow-up. At the
- * review gate it hides the composer and shows nothing more: the task layout's review strip
- * (review-strip.tsx) holds the gate's actions on every tab (hearsay-tools/squawk#4375). Keeps one persistent `ThreadComposer` mounted across decision-mode
- * transitions so drafts and pasted attachments survive arriving asks, reply-mode toggles,
- * and review gates, while keeping the composer's Send/Stop toolbar pinned at the bottom.
+ * Region 2 of the task thread (hearsay-tools/squawk#4374, unified with Supervisor Cards in
+ * hearsay-tools/squawk#5232): fixed bottom decision zone rendering the card dock and the
+ * persistent plain `ThreadComposer` below it. Every card kind (including `question`) owns its
+ * own form and drafts inside the dock; the composer below is hidden only at the review gate
+ * and sends plain messages with no `askSeq` (spec R4).
  */
-function questionDockFlags(panelTab: ReturnType<typeof useCardDockState>['panelTab']) {
-  const questionOpenInDock = panelTab?.isQuestion === true
-  const questionCanJoinComposer =
-    questionOpenInDock
-    && (panelTab.kind === 'standalone-ask' || panelTab.card.blocking)
-  return { questionOpenInDock, questionCanJoinComposer }
-}
-
 export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const {
     run, thread, pinnedAsk, besideQuestion, pendingQuestions, scroll, onJump, onShowOrigin,
@@ -155,38 +191,29 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
   const workersLive = useWorkersLive(run)
   const canStop = runActionFlags(run, workersLive).cancel
-
-  // The pinned question's answer draft holds its mode, so the composer below follows the card.
-  const askMode = useAnswerDraft(run.id, pinnedAsk?.id).draft.mode
-  // The draft stays while its card is pinned, or while the record's wait carries the card: the
-  // Question tab's rule, so a draft outlives a return from that tab.
-  useDropAnsweredDraft(run.id, pinnedAsk !== undefined || questionWaits(run))
-  const [composerPending, setComposerPending] = useState(false)
-  const cardActions = askCardActions(run, canStop, stopAction, finishAction)
   const leaveQuestion = useLeaveQuestionTab(run.id)
-  const baseHost = buildThreadCardHost(pinnedAsk, reply, onShowOrigin, cardActions, besideQuestion)
-  const dock = useCardDockState(run, 'thread', compact, baseHost)
-  const { questionOpenInDock, questionCanJoinComposer } = questionDockFlags(dock.panelTab)
+  // Card replies (`Write a reply` on a question card) own their own delivery state so errors and
+  // in-flight locks never cross-talk with plain messages sent from the thread composer below.
+  const cardReply = useAskAnswer(run)
+  const cardHost = buildThreadCardHost(pinnedAsk, cardReply, onShowOrigin, besideQuestion)
+  const dock = useCardDockState(run, 'thread', compact, cardHost)
 
-  const {
-    hasPendingAsk,
-    isReviewGate,
-    decisionMode,
-    unifiedReplyActive,
-    composerHidden,
-    optionDeliveryPending,
-  } = resolveDecisionZoneView({
-    pinnedAskId: hostAskUsesAskCard(run, baseHost) ? pinnedAsk?.id : undefined,
-    run,
-    askMode,
-    replyPending: reply.isPending,
-    composerPending,
-    folded: !questionOpenInDock,
-  })
+  const questionTabs = dock.model.tabs.filter((tab) => tab.isQuestion)
+  const hasOpenQuestion = questionTabs.length > 0 || pinnedAsk !== undefined
+  const isReviewGate = showsReviewGate(run, hasOpenQuestion)
+  const composerHidden = isReviewGate
+  const decisionMode = isReviewGate ? 'review' : hasOpenQuestion ? 'ask' : 'composer'
 
+  const draftKeySignature = questionTabs.map((tab) => tab.id).join(',') + `|${pinnedAsk?.id ?? ''}|${questionWaits(run)}`
+  const openDraftKeys = useMemo(
+    () => openQuestionDraftKeys(questionTabs, pinnedAsk, questionWaits(run)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by stable open tab/ask ids
+    [draftKeySignature],
+  )
+  useDropAnsweredDraft(run.id, openDraftKeys)
+
+  const sidePaneQuestion = besideQuestion ? sidePaneQuestionOf(dock.model.tabs, dock.activeTab, run, pinnedAsk) : undefined
   const hasOpenCards = hasOpenCard(run)
-  const joinReplyToCard = unifiedReplyActive && questionCanJoinComposer
-  const cardHost: CardViewHost = { ...baseHost, joinReplyComposer: joinReplyToCard }
 
   return (
     <div
@@ -206,7 +233,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           <JumpToLatestPill
             pendingQuestions={pendingQuestions}
             onJump={() => {
-              if (pendingQuestions > 0) openDockQuestion(run.id, run, baseHost)
+              if (pendingQuestions > 0) openDockQuestion(run.id, run, cardHost)
               onJump()
             }}
           />
@@ -215,10 +242,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
       <div
         data-slot="thread-footer-content"
-        className={cn(
-          'mx-auto flex w-full min-w-0 max-w-[var(--measure)] flex-col px-[14px] md:px-16',
-          joinReplyToCard ? 'gap-0' : 'gap-1.5 md:gap-2',
-        )}
+        className="mx-auto flex w-full min-w-0 max-w-[var(--measure)] flex-col gap-1.5 px-[14px] md:gap-2 md:px-16"
       >
         {!isReviewGate ? (
           <>
@@ -240,11 +264,14 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
         <SupervisorCardStack run={run} surface="thread" host={cardHost} />
 
-        {besideQuestion && pinnedAsk !== undefined ? (
-          // The side pane's Question view shares Session's reply delivery: one in-flight guard.
-          <QuestionPanePortal>
-            <QuestionView key={pinnedAsk.id} run={run} ask={pinnedAsk} delivery={reply} onShowOrigin={onShowOrigin} onAnswered={leaveQuestion} {...cardActions} />
-          </QuestionPanePortal>
+        {sidePaneQuestion !== undefined ? (
+          <SidePaneQuestionPortal
+            run={run}
+            question={sidePaneQuestion}
+            cardReply={cardReply}
+            onShowOrigin={onShowOrigin}
+            onAnswered={questionTabs.length <= 1 ? leaveQuestion : undefined}
+          />
         ) : null}
 
         <div
@@ -253,21 +280,14 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           className={cn(
             'min-w-0 w-full shrink-0',
             composerHidden && 'hidden',
-            unifiedReplyActive && (
-              joinReplyToCard
-                ? 'rounded-b-xl border border-t-0 border-accent-strong/30 bg-accent-strong/[0.04] p-2.5 [html:not(.light)_&]:bg-card'
-                : 'rounded-xl border border-accent-strong/30 bg-accent-strong/[0.04] p-2.5 [html:not(.light)_&]:bg-card'
-            ),
           )}
         >
           <ThreadComposer
             run={run}
             thread={thread}
             canStop={canStop}
-            hasPendingAsk={hasPendingAsk}
+            hasOpenQuestion={hasOpenQuestion}
             composerHidden={composerHidden}
-            optionDeliveryPending={optionDeliveryPending}
-            onComposerPendingChange={setComposerPending}
             stopAction={stopAction}
             finishAction={finishAction}
             attention={attention}
@@ -438,39 +458,25 @@ type ThreadComposerProps = Pick<
   | 'sessionOpen'
 > & {
   canStop: boolean
-  hasPendingAsk: boolean
+  hasOpenQuestion: boolean
   composerHidden: boolean
-  optionDeliveryPending: boolean
-  onComposerPendingChange: (pending: boolean) => void
 }
 
 function resolveComposerDelivery(props: ThreadComposerProps, phone: boolean) {
-  const { run, hasPendingAsk, optionDeliveryPending, continuable, continueAction, queued, sendMessage, reply, providerBlocked, providerReason, sessionOpen } = props
-  const sendViaAskReply = async (text: string, images: Parameters<typeof reply.send>[1]) => {
-    // Share the ask card's idle-close recovery. The composer clears its draft
-    // only on success, so convert the hook's returned failure to a rejection.
+  const { run, continuable, continueAction, queued, sendMessage, reply, providerBlocked, providerReason, sessionOpen } = props
+  const sendPlainMessage = async (text: string, images: Parameters<typeof reply.send>[1]) => {
+    // Plain composer message (spec R4): never carries an `askSeq`. The server submits a sole open
+    // blocking question card or delivers it as a plain message without closing any card when
+    // several cards are open.
     const error = await reply.send(text, images)
     if (error !== undefined) throw new Error(error)
-  }
-  if (hasPendingAsk) {
-    return {
-      onSubmit: sendViaAskReply,
-      pendingLabel: reply.mode === 'resume' ? 'Continuing…' : 'Sending…',
-      disabled: providerBlocked || reply.blockedBy !== undefined || optionDeliveryPending,
-      disabledReason: providerBlocked
-        ? providerReason
-        : optionDeliveryPending
-          ? 'Sending your answer…'
-          : reply.reason,
-      placeholder: phone ? 'Reply' : 'Reply — / for skills, @ for files…',
-    }
   }
   return {
     onSubmit: continuable
       ? (text: string, images: Parameters<typeof reply.send>[1]) => continueAction.continueWith(text, images ?? [])
       : queued
         ? (text: string, images: Parameters<typeof reply.send>[1]) => sendMessage.mutateAsync({ text, images })
-        : sendViaAskReply,
+        : sendPlainMessage,
     pendingLabel: continuable ? 'Continuing…' : 'Sending…',
     disabled: providerBlocked || (!sessionOpen && !queued && !continuable),
     disabledReason: providerBlocked ? providerReason : 'Session closed — no session to resume.',
@@ -480,14 +486,12 @@ function resolveComposerDelivery(props: ThreadComposerProps, phone: boolean) {
 
 function ThreadComposer(props: ThreadComposerProps) {
   const {
-    run, thread, canStop, hasPendingAsk, composerHidden, onComposerPendingChange, stopAction, finishAction, attention,
+    run, thread, canStop, hasOpenQuestion, composerHidden, stopAction, finishAction, attention,
     needsAnswer, continuable, continueAction, providerBlocked,
   } = props
   const phone = !useIsDesktop()
   const delivery = resolveComposerDelivery(props, phone)
-  const allowEmpty = !hasPendingAsk && continuable && !needsAnswer
-  // The task's composer text and attachments outlive Session, so the Question view's reply field
-  // shows the text, and Session shows both again when it mounts.
+  const allowEmpty = !hasOpenQuestion && continuable && !needsAnswer
   const draft = useComposerDraft(run.id)
 
   return (
@@ -498,7 +502,6 @@ function ThreadComposer(props: ThreadComposerProps) {
       attachments={draft.attachments}
       onAttachmentsValueChange={draft.setAttachments}
       draftPersisted
-      onPendingChange={onComposerPendingChange}
       onStop={canStop ? stopAction.stop : undefined}
       onFinish={
         offersComposerFinish(run)
@@ -506,13 +509,13 @@ function ThreadComposer(props: ThreadComposerProps) {
           : undefined
       }
       finishing={finishAction.isPending}
-      stopOnEmpty={!hasPendingAsk && composerStopsOnEmpty(run, attention, needsAnswer)}
+      stopOnEmpty={!hasOpenQuestion && composerStopsOnEmpty(run, attention, needsAnswer)}
       stopping={stopAction.stopping}
       retainDraftUntilSuccess
       compactFeedback
       pendingLabel={delivery.pendingLabel}
       failureHint="Your draft is kept. Check the task status and connection, then retry."
-      sessionControls={!hasPendingAsk && continuable ? continueAction.pills : undefined}
+      sessionControls={!hasOpenQuestion && continuable ? continueAction.pills : undefined}
       onSubmit={async (text, images) => {
         await delivery.onSubmit(text, images)
         draft.clearSent(text)

@@ -1,12 +1,18 @@
 export { checklistView } from './checklist-view'
 export { CardViewErrorBoundary } from './error-boundary'
 export { CardDockReadyContext, CardFieldsGrid, fieldsView } from './fields-view'
-export { answersToQuestionCardValues, questionView, StandaloneAskView } from './question-view'
+export {
+  answersToQuestionCardValues,
+  matchesQuestionCardAsk,
+  questionView,
+  StandaloneAskView,
+  threadAskFromQuestionCard,
+  useQuestionCardOptionsDelivery,
+} from './question-view'
 export {
   CARD_VIEWS,
   cardViewFor,
   hasCardCoveringHostAsk,
-  hostAskUsesAskCard,
   registeredCardViewIds,
   resolveCardFields,
   type ResolvedCardView,

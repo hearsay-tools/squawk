@@ -7,6 +7,8 @@ import { PermissionCard } from './permission-card'
 import { AskAnswers } from './ask-answers'
 
 import type { AgentInput, ApiRun } from '@open-mercato/cezar-api-client'
+import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
+import { matchesQuestionCardAsk, threadAskFromQuestionCard } from '@/components/card-views'
 
 import { groupThreadItems, type ThreadBlock } from './thread-groups'
 import {
@@ -127,14 +129,75 @@ function overlayAgentInputNotes(run: ApiRun, entries: readonly ThreadEntry[]): r
 // Moved to `pending-ask-navigation`; kept importable from here.
 export { PENDING_ASK_SECTION_ID }
 
-/** The pending question (hearsay-tools/cezarion#1495): its answerable copy goes after the newest
- *  entry, from the compact context, so it exists even when its turn is not loaded. Its original
- *  entry becomes a marker. Only one ask is pending, so any other unresolved ask on screen was
- *  answered in a page the view no longer holds, and renders as answered. */
-function placeAsk(entry: ThreadEntry, pendingAskId: string | null, pinnedAsk: ThreadAsk | undefined): ThreadEntry {
+/** Every open question card's `ask` and any standalone pending ask keeps its original place as a
+ *  marker (`placement: 'origin'`), while its answerable copy lives in the card dock (or pinned in
+ *  read-only supervised task transcripts). Any other unresolved ask on screen was answered in a
+ *  page the view no longer holds, and renders as answered (hearsay-tools/squawk#5232). */
+function isOpenCardAsk(run: Pick<ApiRun, 'cards'>, entry: ThreadAsk): boolean {
+  return (run.cards ?? []).some((card) => isOpenCardPhase(card.phase) && matchesQuestionCardAsk(card, entry))
+}
+
+function placeAsk(
+  entry: ThreadEntry,
+  run: Pick<ApiRun, 'cards'>,
+  pendingAskId: string | null,
+  pinnedAsk: ThreadAsk | undefined,
+): ThreadEntry {
   if (entry.kind !== 'ask') return entry
+  if (isOpenCardAsk(run, entry)) return { ...entry, placement: 'origin' }
   if (entry.id === pendingAskId) return pinnedAsk !== undefined ? { ...entry, placement: 'origin' } : entry
   return entry.resolved ? entry : { ...entry, resolved: true }
+}
+
+/** Collect every open `ThreadAsk` to pin in a read-only transcript: all open `question` cards in
+ *  `run.cards` (skipping any whose matching ask in `currentThread` is already resolved, and
+ *  preferring the live transcript entry when loaded) plus any uncovered standalone ask. */
+function openAsksForPinning(
+  run: Pick<ApiRun, 'cards' | 'delegation'>,
+  currentThread: ThreadState,
+  pinnedAsk: ThreadAsk | undefined,
+): ThreadAsk[] {
+  const transcriptAsks = currentThread.turns
+    .flatMap(turn => turn.items)
+    .filter((entry): entry is ThreadAsk => entry.kind === 'ask')
+  const pinned: ThreadAsk[] = []
+  for (const card of run.cards ?? []) {
+    if (!isOpenCardPhase(card.phase)) continue
+    const fromCard = threadAskFromQuestionCard(card, run)
+    if (!fromCard) continue
+    const live = transcriptAsks.find((entry) => matchesQuestionCardAsk(card, entry))
+    if (live?.resolved) continue
+    pinned.push(live ?? fromCard)
+  }
+  if (pinnedAsk && !pinned.some((entry) => entry.id === pinnedAsk.id || (entry.askSeq !== undefined && entry.askSeq === pinnedAsk.askSeq))) {
+    pinned.push(pinnedAsk)
+  }
+  return pinned
+}
+
+/** Total open questions across all open `question` cards (excluding cards whose ask is already
+ *  resolved in `currentThread`) and any uncovered standalone pending ask. */
+export function openQuestionCountOf(
+  run: Pick<ApiRun, 'cards' | 'delegation'>,
+  standaloneAsk: ThreadAsk | undefined,
+  currentThread?: ThreadState | undefined,
+): number {
+  const transcriptAsks = currentThread
+    ? currentThread.turns.flatMap(turn => turn.items).filter((entry): entry is ThreadAsk => entry.kind === 'ask')
+    : []
+  let count = 0
+  let coveredStandalone = false
+  for (const card of run.cards ?? []) {
+    if (!isOpenCardPhase(card.phase)) continue
+    const ask = threadAskFromQuestionCard(card, run)
+    if (!ask) continue
+    const matched = transcriptAsks.find((entry) => matchesQuestionCardAsk(card, entry))
+    if (matched?.resolved) continue
+    count += ask.questions.length
+    if (standaloneAsk && matchesQuestionCardAsk(card, standaloneAsk)) coveredStandalone = true
+  }
+  if (standaloneAsk && !coveredStandalone) count += standaloneAsk.questions.length
+  return count
 }
 
 const presentedEntries = new WeakMap<readonly ThreadEntry[], readonly ThreadEntry[]>()
@@ -245,7 +308,7 @@ export function mainTranscriptSections(
       ...(turn.completed?.ts !== undefined ? { completedAt: turn.completed.ts } : {}),
       entries: stablePresentedEntries(turn.items, overlayAgentInputNotes(run, items.filter(entry => !run.task || !isSkillInputEcho(entry, 'opening')).map(entry => {
         if (entry.kind === 'ask' && answeredAsks.has(entry.id)) return { ...entry, placement: 'origin' as const }
-        if (pendingAskId !== undefined && entry.kind === 'ask') return placeAsk(entry, pendingAskId, pinnedAsk)
+        if (pendingAskId !== undefined && entry.kind === 'ask') return placeAsk(entry, run, pendingAskId, pinnedAsk)
         if (entry.kind !== 'permission') return entry
         visiblePermissions.add(entry.requestId)
         return currentPermissions.get(entry.requestId) ?? (entry.status === 'pending' ? { ...entry, status: 'expired' as const } : entry)
@@ -256,10 +319,28 @@ export function mainTranscriptSections(
   // the live edge until loading older history supplies their original transcript position.
   const missing = [...currentPermissions.values()].filter(entry => entry.status === 'pending' && !visiblePermissions.has(entry.requestId))
   if (missing.length > 0) sections.push({ id: 'pending-permissions', entries: missing, inDaySequence: false })
-  if (pinnedAsk !== undefined && pinInTranscript) {
-    sections.push({ id: PENDING_ASK_SECTION_ID, entries: [{ ...pinnedAsk, placement: 'pinned' }], inDaySequence: false })
+  if (pinInTranscript) {
+    const section = pinnedAskSection(run, currentThread, pendingAskId, pinnedAsk)
+    if (section) sections.push(section)
   }
   return sections
+}
+
+function pinnedAskSection(
+  run: ApiRun,
+  currentThread: ThreadState,
+  pendingAskId: string | null | undefined,
+  pinnedAsk: ThreadAsk | undefined,
+): TranscriptSection | undefined {
+  const pinnedAsks = pendingAskId === undefined
+    ? (pinnedAsk ? [pinnedAsk] : [])
+    : openAsksForPinning(run, currentThread, pinnedAsk)
+  if (pinnedAsks.length === 0) return undefined
+  return {
+    id: PENDING_ASK_SECTION_ID,
+    entries: pinnedAsks.map((entry) => ({ ...entry, placement: 'pinned' as const })),
+    inDaySequence: false,
+  }
 }
 
 /** The settlement's lifecycle line for a run that rests at review (`run-settlement.ts`). */
@@ -277,10 +358,12 @@ export function askRow(
   rows: readonly TranscriptRowModel[],
   askId: string,
   placement: 'origin' | 'pinned',
+  askSeq?: number | undefined,
 ): { key: string; index: number } | undefined {
   const index = rows.findIndex(({ content }) =>
     content.kind === 'block' && content.block.kind === 'entry' && content.block.entry.kind === 'ask' &&
-    content.block.entry.id === askId && content.block.entry.placement === placement)
+    content.block.entry.placement === placement &&
+    (content.block.entry.id === askId || (askSeq !== undefined && content.block.entry.askSeq === askSeq)))
   return index < 0 ? undefined : { key: rows[index]!.key, index }
 }
 

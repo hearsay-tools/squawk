@@ -6,7 +6,6 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 
 import { AskCard, AskContext, type AskCardFold } from './ask-card'
-import { useComposerDraft } from './composer-draft'
 import { TaskFileScope } from './task-file-scope'
 import type { ThreadAsk } from './thread-state'
 
@@ -132,13 +131,13 @@ type AskCardProps = ComponentProps<typeof AskCard>
 
 export type QuestionViewProps = Pick<
   AskCardProps,
-  'run' | 'projectId' | 'onShowOrigin' | 'renderFreeTextReply' | 'onStop' | 'stopping' | 'onFinish' | 'finishing' | 'delivery' | 'onAnswered'
+  'run' | 'draftKey' | 'projectId' | 'onShowOrigin' | 'renderFreeTextReply' | 'onStop' | 'stopping' | 'onFinish' | 'finishing' | 'delivery' | 'optionsDelivery' | 'onAnswered'
 > & {
   /** The pending question the view answers. */
   ask: ThreadAsk
   /**
-   * Offer `Write a reply`. Its field is the task's composer draft (`useComposerDraft`). Turn it
-   * off where the page holds no composer for the task (the Activity pages' triage drawer).
+   * Offer `Write a reply`. Uses this card's own `AnswerDraft` (shared with Session's dock card
+   * for the same question). Turn it off in the Activity pages' triage drawer.
    */
   allowReply?: boolean | undefined
   /** Replace the default card in the pinned slot. */
@@ -166,6 +165,7 @@ export function QuestionView({ run, ask, card, ...cardProps }: QuestionViewProps
 function QuestionViewCard({
   run,
   ask,
+  draftKey,
   cardRef,
   projectId,
   onShowOrigin,
@@ -176,26 +176,19 @@ function QuestionViewCard({
   onFinish,
   finishing,
   delivery,
+  optionsDelivery,
   onAnswered,
 }: Omit<QuestionViewProps, 'card'> & { cardRef: RefObject<HTMLDivElement | null> }) {
-  const composerDraft = useComposerDraft(run.id)
   const phone = !useIsDesktop()
-  const fold = useQuestionFold(ask.id, Boolean(ask.context), cardRef)
+  const fold = useQuestionFold(draftKey ?? ask.id, Boolean(ask.context), cardRef)
   return (
     <AskCard
       ask={ask}
+      draftKey={draftKey}
       run={run}
       projectId={projectId}
       surface="question"
       replyMode={allowReply}
-      replyDraft={allowReply ? {
-        value: composerDraft.text,
-        onValueChange: composerDraft.setText,
-        clearSent: composerDraft.clearSent,
-        attachments: composerDraft.attachments,
-        onAttachmentsChange: composerDraft.setAttachments,
-        clearSentAttachments: composerDraft.clearSentAttachments,
-      } : undefined}
       renderFreeTextReply={allowReply ? renderFreeTextReply : undefined}
       onShowOrigin={onShowOrigin}
       onStop={onStop}
@@ -203,6 +196,7 @@ function QuestionViewCard({
       onFinish={onFinish}
       finishing={finishing}
       delivery={delivery}
+      optionsDelivery={optionsDelivery}
       onAnswered={onAnswered}
       fold={fold}
       compact={phone}

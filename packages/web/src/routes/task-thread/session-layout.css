@@ -136,6 +136,7 @@
   flex: 0 1 auto;
   min-block-size: 0;
   min-inline-size: 0;
+  overflow: hidden;
 }
 [data-route='task-thread'] [data-slot='card-dock-panel']:has([data-slot='ask-card']),
 [data-route='task-thread'] [data-slot='card-dock-panel'] > [data-slot='supervisor-card']:has([data-slot='ask-card']),
@@ -146,6 +147,7 @@
   min-block-size: 0;
   min-inline-size: 0;
   max-block-size: 100%;
+  overflow: hidden;
 }
 
 [data-route='task-thread'] [data-slot='thread-footer-content'] [data-slot='thread-composer-slot'] {
@@ -156,10 +158,10 @@
   min-inline-size: 0;
   inline-size: 100%;
 }
-/* While a non-question dock panel is open above the composer, keep the composer row reachable
+/* While any dock panel is open above the composer, keep the composer row reachable
  * and cap tall drafts to 40 % of --thread-footer-limit so the open card panel always retains
  * scrollable room even in short viewports. */
-[data-route='task-thread'] [data-slot='thread-footer-content']:has(> [data-slot='supervisor-card-stack'][data-open-tab]:not(:has([data-slot='ask-card']))) > [data-slot='thread-composer-slot'] {
+[data-route='task-thread'] [data-slot='thread-footer-content']:has(> [data-slot='supervisor-card-stack'][data-open-tab]) > [data-slot='thread-composer-slot'] {
   flex-shrink: 0;
   max-block-size: max(56px, calc(var(--thread-footer-limit) * 0.4));
 }
@@ -222,22 +224,23 @@
     --thread-footer-limit: min(50dvh, calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 180px));
   }
   /* A pending question (hearsay-tools/squawk#4584) may take 70 % of the screen while the transcript
-   * keeps 96px; include the 52px phone dock strip + gap above it when room allows so 4 options fit whole. */
+   * keeps 96px; include the 52px phone dock strip and resting composer (~68px) when room allows so
+   * 4 options fit whole while the card itself stays capped at 70dvh. */
   [data-route='task-thread'] [data-slot='thread-footer-content']:has([data-slot='ask-card']) {
-    --thread-footer-limit: min(calc(70dvh + 52px), calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 96px - 13px));
+    --thread-footer-limit: min(calc(70dvh + 120px), calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 96px - 13px));
   }
-  /* Phone dock strip has 44px touch pills + 6px gap (52px reserve). */
+  /* Phone dock strip has 44px touch pills + 6px gap (52px reserve); cap card itself at 70dvh. */
   [data-route='task-thread'] [data-slot='thread-dock'] [data-slot='ask-card'] {
-    max-block-size: calc(var(--thread-footer-limit) - 52px);
+    max-block-size: min(70dvh, calc(var(--thread-footer-limit) - 52px));
   }
   /* When the mobile soft keyboard (--kb) shrinks main below 420px, release the transcript reserve,
-   * dock strip (while typing in an open card), and secondary labels so answer textareas and submit
-   * buttons remain visible without clipping. In a short landscape viewport with no keyboard open,
-   * keep the dock strip visible so the user can still switch tabs or fold the open panel. */
+   * dock strip (while typing in an open card), the plain composer (when focus is inside an open card),
+   * and secondary labels so answer textareas and submit buttons remain visible without clipping. */
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='paused-hint'],
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-header'] > :first-child > span:first-of-type,
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-hint'],
-  [data-route='task-thread'][data-compact-viewport='true'][data-keyboard-open='true'] [data-slot='supervisor-card-stack'][data-open-tab] > [data-slot='card-dock-strip'] {
+  [data-route='task-thread'][data-compact-viewport='true'][data-keyboard-open='true'] [data-slot='supervisor-card-stack'][data-open-tab] > [data-slot='card-dock-strip'],
+  [data-route='task-thread'][data-compact-viewport='true'][data-keyboard-open='true'] [data-slot='thread-footer-content']:has(> [data-slot='supervisor-card-stack'][data-open-tab]:focus-within) > [data-slot='thread-composer-slot'] {
     display: none;
   }
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-header'],

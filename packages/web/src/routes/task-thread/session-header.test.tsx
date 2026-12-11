@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 
+import type { RevealAskTarget } from './use-reveal-ask-origin'
 import { SessionHeaderContext, useRequestSessionReveal, useSessionHeaderSlots, useSessionRevealRequests } from './session-header'
 
 /** The layout outlives a task switch (hearsay-tools/squawk#4726): the Question view on the whole
@@ -12,28 +13,28 @@ describe('reveal requests from outside Session', () => {
     const slots = useSessionHeaderSlots()
     return <SessionHeaderContext.Provider value={slots.value}>{children}</SessionHeaderContext.Provider>
   }
-  let request: () => void = () => {}
+  let request: (target?: RevealAskTarget) => void = () => {}
   function QuestionView({ runId }: { runId: string }) {
     request = useRequestSessionReveal(runId)
     return null
   }
-  function Session({ runId, revealed }: { runId: string; revealed: string[] }) {
-    useSessionRevealRequests(runId, () => revealed.push(runId))
+  function Session({ runId, revealed }: { runId: string; revealed: Array<{ runId: string; target?: RevealAskTarget }> }) {
+    useSessionRevealRequests(runId, (target) => revealed.push({ runId, ...(target ? { target } : {}) }))
     return null
   }
 
-  it("reveals in the same task's Session when it mounts", () => {
-    const revealed: string[] = []
+  it("reveals in the same task's Session when it mounts, preserving the targeted question", () => {
+    const revealed: Array<{ runId: string; target?: RevealAskTarget }> = []
     const view = render(<Layout><QuestionView runId="a" /></Layout>)
-    act(() => request())
+    act(() => request({ id: 'ask-second', askSeq: 9 }))
     view.rerender(<Layout><QuestionView runId="a" /><Session runId="a" revealed={revealed} /></Layout>)
-    expect(revealed).toEqual(['a'])
+    expect(revealed).toEqual([{ runId: 'a', target: { id: 'ask-second', askSeq: 9 } }])
   })
 
   it("another task's Session ignores the request and ends it", () => {
-    const revealed: string[] = []
+    const revealed: Array<{ runId: string; target?: RevealAskTarget }> = []
     const view = render(<Layout><QuestionView runId="a" /></Layout>)
-    act(() => request())
+    act(() => request({ id: 'ask-second', askSeq: 9 }))
     view.rerender(<Layout><Session key="b" runId="b" revealed={revealed} /></Layout>)
     expect(revealed).toEqual([])
     view.rerender(<Layout><Session key="a" runId="a" revealed={revealed} /></Layout>)
@@ -41,9 +42,9 @@ describe('reveal requests from outside Session', () => {
   })
 
   it('reveals at once while Session is mounted', () => {
-    const revealed: string[] = []
+    const revealed: Array<{ runId: string; target?: RevealAskTarget }> = []
     render(<Layout><QuestionView runId="a" /><Session runId="a" revealed={revealed} /></Layout>)
-    act(() => request())
-    expect(revealed).toEqual(['a'])
+    act(() => request({ id: 'ask-second', askSeq: 9 }))
+    expect(revealed).toEqual([{ runId: 'a', target: { id: 'ask-second', askSeq: 9 } }])
   })
 })

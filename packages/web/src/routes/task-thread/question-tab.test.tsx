@@ -1,6 +1,6 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
-import type { ApiRun, RunEvent } from '@open-mercato/cezar-api-client'
+import type { ApiRun, RunEvent, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import type { RunHistoryState } from '@/api/run-history'
+import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
 import { openQuestionWait } from '@/test/run-summary-fixture'
 import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
@@ -149,6 +150,7 @@ afterEach(() => {
   resetCardDockMemoryForTests()
   vi.unstubAllGlobals()
   resetActivityDisclosureForTests()
+  resetToasts()
 })
 
 /** Rows of the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
@@ -219,25 +221,25 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     expect(within(view()).getByRole('button', { name: /Keep the newest/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('Reply text typed in Session\'s composer in Write a reply mode; then Show context: the Question view\'s reply field shows the text', async () => {
+  it('Reply text typed in Session\'s question card in Write a reply mode; then Show context: the Question view\'s reply field shows the text', async () => {
     const run = taskRun()
     serve(run, oneQuestion)
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
     fireEvent.click(await screen.findByRole('button', { name: 'Write a reply' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to the agent' }), { target: { value: 'Keep both rows' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to this question' }), { target: { value: 'Keep both rows' } })
     fireEvent.click(screen.getByRole('link', { name: /Show context/ }))
     await waitFor(() => expect(view()).not.toBeNull())
     expect(view().querySelector('[data-slot="ask-card"]')?.getAttribute('data-ask-mode')).toBe('reply')
     expect(view().querySelector('textarea')).toHaveProperty('value', 'Keep both rows')
   })
 
-  // Show context on the whole page unmounts Session; the old sheet left its composer mounted.
+  // Show context on the whole page unmounts Session; the card's own AnswerDraft preserves text and attachments.
   it('An attachment staged in Session\'s reply survives Show context and back; the view\'s reply shows it, sends it with the text, and clears it on success', async () => {
     const run = taskRun()
     serve(run, oneQuestion)
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
     fireEvent.click(await screen.findByRole('button', { name: 'Write a reply' }))
-    const field = screen.getByRole('textbox', { name: 'Reply to the agent' })
+    const field = screen.getByRole('textbox', { name: 'Reply to this question' })
     fireEvent.change(field, { target: { value: 'Keep both rows' } })
     const file = new File([new Uint8Array([9, 9])], 'rows.png', { type: 'image/png' })
     fireEvent.paste(field, { clipboardData: { items: [{ kind: 'file', type: file.type, getAsFile: () => file }] } })
@@ -248,7 +250,7 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     fireEvent.click(within(view()).getByRole('button', { name: 'Show where it was asked' }))
     expect(where()).toBe('/tasks/r1')
     await screen.findByLabelText('Remove rows.png')
-    expect(screen.getByRole('textbox', { name: 'Reply to the agent' })).toHaveProperty('value', 'Keep both rows')
+    expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', 'Keep both rows')
     fireEvent.click(screen.getByRole('link', { name: /Show context/ }))
     await waitFor(() => expect(view()).not.toBeNull())
     expect(within(view()).getByLabelText('Remove rows.png')).toBeTruthy()
@@ -259,8 +261,7 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     const body = JSON.parse(String(sentMessages()[0]![1]!.body)) as { text: string; images?: { mediaType: string; data: string }[] }
     expect(body.text).toContain('Keep both rows')
     expect(body.images).toEqual([{ mediaType: 'image/png', data: btoa(String.fromCharCode(9, 9)) }])
-    // Sent: the view leaves for Session, whose composer (in the dock, hidden in Options mode) no
-    // longer holds the file or the text.
+    // Sent: the view leaves for Session, whose reply draft no longer holds the file or the text.
     await waitFor(() => expect(where()).toBe('/tasks/r1'))
     await waitFor(() => expect(dock().querySelector('textarea')).not.toBeNull())
     expect(dock().querySelector('textarea')).toHaveProperty('value', '')
@@ -387,5 +388,54 @@ describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
     await screen.findByRole('button', { name: /Keep the newest/ })
     expect(screen.queryByRole('link', { name: /Show context/ })).toBeNull()
+  })
+
+  it('submits card-backed Question tab options via card submit even without askSeq, hides Write a reply, and surfaces resume refusals', async () => {
+    const cardSubmitCalls: Array<{ path: string; body: unknown }> = []
+    const cardId = '00000000-0000-4000-8000-000000000099'
+    const openCard: SupervisorCard = {
+      id: cardId,
+      kind: 'question',
+      authority: 'supervisor',
+      title: 'Duplicate rows',
+      context: CONTEXT,
+      payload: { questions: [rows] },
+      blocking: true,
+      notify: 'while-open',
+      phase: WAIT_PHASE.open,
+      createdAt: '2026-12-03T12:00:00.000Z',
+      updatedAt: '2026-12-03T12:00:00.000Z',
+      createdByRunId: 'r1',
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.includes('/cards/') && path.endsWith('/submit') && init?.method === 'POST') {
+        cardSubmitCalls.push({ path, body: JSON.parse(String(init.body ?? '{}')) })
+        return Promise.resolve(json({
+          submitted: true,
+          card: { ...openCard, phase: 'submitted' },
+          resumed: false,
+          resumeRefusal: 'cancelled',
+        }))
+      }
+      if (path === '/api/v1/providers/status') return Promise.resolve(json({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] }))
+      if (path === RUNNERS_PATH) return Promise.resolve(json(RUNNERS_RESPONSE))
+      return Promise.resolve(json([]))
+    }))
+    const cardRun = taskRun({
+      waits: [],
+      cards: [openCard],
+    })
+    serve(cardRun, started)
+    render(page(<><WholePage run={cardRun} events={started} /><Toaster /></>, '/tasks/r1/question'))
+    await waitFor(() => expect(view()).not.toBeNull())
+    expect(within(view()).queryByRole('button', { name: 'Write a reply' })).toBeNull()
+    fireEvent.click(within(view()).getByRole('button', { name: /Keep the newest/ }))
+    await waitFor(() => expect(cardSubmitCalls).toHaveLength(1))
+    expect(cardSubmitCalls[0]!.path).toContain(`/api/v1/runs/r1/cards/${cardId}/submit`)
+    expect(sentMessages()).toHaveLength(0)
+    await waitFor(() =>
+      expect(screen.getByText(/Duplicate rows.*Cancelled tasks are not resumed automatically/i)).toBeTruthy(),
+    )
   })
 })

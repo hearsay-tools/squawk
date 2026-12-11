@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { seedRunners } from '@/test/runners.testkit'
 import { AskCard } from './ask-card'
+import { useDropAnsweredDraft } from './answer-draft'
 import type { ThreadAsk } from './thread-state'
 
 /** Live tokens the answer draft holder took from the reload guard. */
@@ -73,7 +74,7 @@ function page(client: QueryClient, ui: ReactNode) {
   return <QueryClientProvider client={client}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>
 }
 
-const pinned = (ask: ThreadAsk) => <AskCard ask={ask} run={run} surface="decision-zone" hideReplyBody />
+const pinned = (ask: ThreadAsk) => <AskCard ask={ask} run={run} surface="decision-zone" />
 const viewCard = (ask: ThreadAsk) => <AskCard ask={ask} run={run} surface="question" replyMode />
 
 function cards() {
@@ -132,23 +133,32 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
 
   it('a card for another question starts with an empty draft', () => {
     const client = seedRunners(createQueryClient())
-    render(page(client, <>{pinned(askA)}<AskCard ask={askB} run={{ ...run, id: 'r2' }} surface="decision-zone" hideReplyBody /></>))
+    render(page(client, <>{pinned(askA)}<AskCard ask={askB} run={{ ...run, id: 'r2' }} surface="decision-zone" /></>))
     const [first, second] = cards() as [HTMLElement, HTMLElement]
     fireEvent.click(within(first).getByRole('button', { name: /date-fns/ }))
     expect(pressed(second, /date-fns/)).toBe('false')
     expect(second.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('1 of 2')
   })
 
-  it('A draft exists for question A; question A is answered elsewhere and question B arrives: B opens empty and A\'s draft is dropped', () => {
+  it('keeps question A\'s draft while switching to question B, and drops A once A leaves the open set', () => {
     holds.active = 0
     const client = seedRunners(createQueryClient())
-    const view = render(page(client, pinned(askA)))
+    function Harness({ ask, openIds }: { ask: ThreadAsk; openIds: ReadonlySet<string> }) {
+      useDropAnsweredDraft(run.id, openIds)
+      return pinned(ask)
+    }
+    const view = render(page(client, <Harness ask={askA} openIds={new Set([askA.id, askB.id])} />))
     fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
     expect(holds.active).toBe(1)
-    view.rerender(page(client, pinned(askB)))
+    view.rerender(page(client, <Harness ask={askB} openIds={new Set([askA.id, askB.id])} />))
     expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('false')
+    expect(holds.active).toBe(1)
+    view.rerender(page(client, <Harness ask={askA} openIds={new Set([askA.id, askB.id])} />))
+    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+    // Once A is answered elsewhere and leaves openIds, A's draft and hold are dropped.
+    view.rerender(page(client, <Harness ask={askB} openIds={new Set([askB.id])} />))
     expect(holds.active).toBe(0)
-    view.rerender(page(client, pinned(askA)))
+    view.rerender(page(client, <Harness ask={askA} openIds={new Set([askB.id])} />))
     expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('false')
   })
 

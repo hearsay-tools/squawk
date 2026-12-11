@@ -140,14 +140,17 @@ describe('cardViewFor registry and fallbacks', () => {
     payload: { askRequestId: singleAsk.id, askSeq: singleAsk.askSeq, questions: singleAsk.questions },
   })
 
-  it('falls back to fields for absent view, unknown id, prototype keys, invalid props, and missing/mismatched ask', () => {
+  it('falls back to fields for absent view, unknown id, prototype keys, invalid props, and empty question payload', () => {
     expect(cardViewFor(qCard, undefined).view).toBe(fieldsView)
     expect(cardViewFor(qCard, { fields: [] }).view).toBe(fieldsView)
     expect(cardViewFor(qCard, { fields: [], view: { id: 'nonexistent-view' } }, { ask: singleAsk }).view).toBe(fieldsView)
     expect(cardViewFor(qCard, { fields: [], view: { id: 'toString' } }, { ask: singleAsk }).view).toBe(fieldsView)
     expect(cardViewFor(qCard, { fields: [], view: { id: 'question', props: { extra: 1 } } }, { ask: singleAsk }).view).toBe(fieldsView)
-    expect(cardViewFor(qCard, singleQuestionUi, undefined).view).toBe(fieldsView)
-    expect(cardViewFor(qCard, singleQuestionUi, { ask: { ...singleAsk, id: 'other-ask', askSeq: singleAsk.askSeq! + 1 } }).view).toBe(fieldsView)
+    const emptyQuestionsCard = { ...qCard, payload: { askRequestId: 'other-ask', askSeq: 99, questions: [] } }
+    expect(cardViewFor(emptyQuestionsCard, singleQuestionUi, undefined).view).toBe(fieldsView)
+    expect(cardViewFor(emptyQuestionsCard, singleQuestionUi, { ask: singleAsk }).view).toBe(fieldsView)
+    // A valid question card renders questionView directly from its own payload with no host.ask.
+    expect(cardViewFor(qCard, singleQuestionUi, undefined).view).toBe(questionView)
     expect(cardViewFor(qCard, singleQuestionUi, { ask: singleAsk }).view).toBe(questionView)
   })
 
@@ -331,7 +334,12 @@ describe('SupervisorCardStack card views and question view', () => {
 
     const unknownCard = makeQ(unknownId, 'Unknown view card', { askRequestId: singleAsk.id })
     const badPropsCard = makeQ(badPropsId, 'Bad props card', { askRequestId: singleAsk.id })
-    const noAskCard = makeQ(noAskId, 'No ask card')
+    const noAskCard = makeCard(noAskId, {
+      kind: 'question',
+      blocking: true,
+      title: 'No ask card',
+      payload: { questions: [] },
+    })
 
     fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...noAskCard, phase: CARD_SUBMITTED }, resumed: true }))
 
@@ -449,25 +457,34 @@ describe('SupervisorCardStack card views and question view', () => {
     expect(fullRun.container.querySelectorAll('[data-slot="supervisor-card"]')).toHaveLength(CARD_OPEN_LIMIT)
   })
 
-  it('supports Write a reply in ThreadDecisionZone just like before hearsay-tools/squawk#5114', async () => {
-    const qId = '00000000-0000-4000-8000-000000000401'
-    const qCard = makeCard(qId, {
+  it('keeps the plain thread composer visible alongside question cards, submits Write a reply per card, and sends plain messages with no askSeq (hearsay-tools/squawk#5232)', async () => {
+    const q1Id = '00000000-0000-4000-8000-000000000401'
+    const q2Id = '00000000-0000-4000-8000-000000000402'
+    const q1Card = makeCard(q1Id, {
       kind: 'question',
       blocking: true,
       title: 'Target',
-      payload: { askRequestId: singleAsk.id, askSeq: singleAsk.askSeq, questions: singleAsk.questions },
+      context: 'Staging is green.',
+      payload: { askRequestId: singleAsk.id, askSeq: 5, questions: singleAsk.questions },
+    })
+    const q2Card = makeCard(q2Id, {
+      kind: 'question',
+      blocking: true,
+      title: 'Suites',
+      context: 'Pick verification suites.',
+      payload: { askRequestId: 'ask-second-2', askSeq: 9, questions: steppedAsk.questions },
     })
     const run = makeRun({
-      id: 'run-reply-thread',
-      cards: [qCard],
-      cardUis: { [qId]: singleQuestionUi },
+      id: 'run-multi-question',
+      cards: [q1Card, q2Card],
+      cardUis: { [q1Id]: singleQuestionUi, [q2Id]: steppedQuestionUi },
     })
     const reply = makeDelivery()
     const emptyThread: ThreadState = { turns: [], streaming: null, activeTools: [], pendingPermissions: [], activity: [] } as unknown as ThreadState
-    fetchMock.mockResolvedValue(jsonResponse({}))
+    fetchMock.mockImplementation(async () => jsonResponse({ delivered: true }))
 
     const zoneProps = {
-      thread: emptyThread, pinnedAsk: singleAsk, besideQuestion: false, pendingQuestions: 1,
+      thread: emptyThread, pinnedAsk: undefined, besideQuestion: false, pendingQuestions: 3,
       scroll: { pillVisible: false } as never, onJump: vi.fn(), onShowOrigin: vi.fn(), sessionOpen: true,
       attention: { bucket: 'waiting', tone: 'pending', shape: 'solid', pulse: false } as never, queued: false,
       continuable: false, continueAction: { startsNewConversation: false, providerPending: false, continueWith: vi.fn(), pills: null } as never,
@@ -477,30 +494,73 @@ describe('SupervisorCardStack card views and question view', () => {
     }
     const { container } = renderWithApp(<ThreadDecisionZone {...zoneProps} run={run} />)
 
+    // Two distinct dock tabs appear for the two open question cards.
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Question · Target (required)',
+      'Question · Suites (required)',
+    ])
+
+    // Full card uniformity: the plain thread composer stays visible even while a question card is in Options mode.
     const composerSlot = container.querySelector('[data-slot="thread-composer-slot"]') as HTMLElement
-    // Hidden while question is in Options mode.
-    expect(composerSlot.hidden).toBe(true)
-
-    // Switch to Write a reply: composer joins the card and sends via reply (ask seam).
-    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     expect(composerSlot.hidden).toBe(false)
-    expect(composerSlot.className).toContain('rounded-b-xl')
 
-    const textarea = composerSlot.querySelector('textarea') as HTMLTextAreaElement
-    fireEvent.change(textarea, { target: { value: 'Let us wait until tomorrow morning.' } })
-    fireEvent.keyDown(textarea, { key: 'Enter' })
+    // Switch Q1 to Write a reply and type a draft; switch to Q2, pick an option and type a separate reply draft.
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to this question' }), { target: { value: 'Wait until morning.' } })
 
-    await waitFor(() => expect(reply.send).toHaveBeenCalledWith('Let us wait until tomorrow morning.', []))
+    fireEvent.click(tabs[1]!)
+    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', '')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to this question' }), { target: { value: 'Run unit only.' } })
 
-    // With another open card following the question card, neither card nor composer drops its border.
-    const barrierRun = makeRun({ id: 'run-reply-barrier', cards: [qCard, makeCard('00000000-0000-4000-8000-000000000402', { blocking: true })], cardUis: { [qId]: singleQuestionUi } })
-    const barrier = renderWithApp(<ThreadDecisionZone {...zoneProps} run={barrierRun} />)
-    expect(barrier.container.querySelector('[data-slot="question-card-detached"]')).toBeTruthy()
+    // Switching back to Q1 restores Q1's own reply draft.
+    fireEvent.click(tabs[0]!)
+    expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', 'Wait until morning.')
 
-    // When a covering question card falls back to the generic fields grid (e.g. no askRequestId), the composer stays visible.
-    const fallbackCard = makeCard('00000000-0000-4000-8000-000000000403', { kind: 'question', blocking: true, title: 'Target', payload: { askSeq: singleAsk.askSeq, questions: singleAsk.questions } })
-    const fallbackZone = renderWithApp(<ThreadDecisionZone {...zoneProps} run={makeRun({ id: 'run-reply-fallback', cards: [fallbackCard] })} />)
-    expect((fallbackZone.container.querySelector('[data-slot="thread-composer-slot"]') as HTMLElement).hidden).toBe(false)
+    // Sending a plain composer message sends with NO askSeq (spec R4) and leaves both card drafts intact.
+    const composerTextarea = composerSlot.querySelector('textarea') as HTMLTextAreaElement
+    fireEvent.change(composerTextarea, { target: { value: 'Check main status first' } })
+    fireEvent.keyDown(composerTextarea, { key: 'Enter' })
+    await waitFor(() => expect(reply.send).toHaveBeenCalledWith('Check main status first', []))
+    expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', 'Wait until morning.')
+
+    // Submitting Write a reply on Q1 posts ONLY Q1's askSeq (5) and advances to Q2 with Q2's draft intact.
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url, init]) => {
+        if (init?.method !== 'POST' || !String(url).includes('/messages')) return false
+        const body = JSON.parse(String(init.body)) as { text?: string; askSeq?: number }
+        return body.text === 'Wait until morning.' && body.askSeq === 5
+      })).toBe(true),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', 'Run unit only.'),
+    )
+  })
+
+  it('hides Write a reply on a question card without askSeq so it cannot send an unbound message', () => {
+    const noSeqCard = makeCard('00000000-0000-4000-8000-000000000499', {
+      kind: 'question',
+      blocking: false,
+      title: 'Notes',
+      payload: { askRequestId: 'ask-no-seq', questions: singleAsk.questions },
+    })
+    const run = makeRun({
+      id: 'run-no-seq-question',
+      cards: [noSeqCard],
+      cardUis: { [noSeqCard.id]: singleQuestionUi },
+    })
+    renderWithApp(
+      <SupervisorCardStack
+        run={run}
+        surface="thread"
+        host={{ replyDelivery: makeDelivery() }}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
+    expect(screen.getByRole('button', { name: /Staging/ })).toBeTruthy()
   })
 
   it('resets CardViewErrorBoundary when resetKey changes', () => {

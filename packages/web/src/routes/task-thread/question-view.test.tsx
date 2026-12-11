@@ -160,42 +160,44 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     expect(slot('ask-card')?.getAttribute('data-ask-mode')).toBe('options')
   })
 
-  it('Write a reply shows the task\'s composer draft, and text typed there is in the composer afterwards', () => {
+  it('Write a reply keeps its own per-question draft separate from the task\'s plain composer draft', () => {
     const client = seedRunners(createQueryClient())
-    const view = render(page(client, <SessionComposerText runId={run.id} />))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Session composer' }), { target: { value: 'Keep both rows' } })
-    // Show context: Session unmounts, the Question view mounts.
-    view.rerender(page(client, <QuestionView run={run} ask={ask} />))
+    const view = render(page(client, <><QuestionView run={run} ask={ask} /><SessionComposerText runId={run.id} /></>))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Session composer' }), { target: { value: 'Plain composer note' } })
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
-    const reply = screen.getByRole('textbox', { name: 'Reply to the agent' })
-    expect(reply).toHaveProperty('value', 'Keep both rows')
+    const reply = screen.getByRole('textbox', { name: 'Reply to this question' })
+    expect(reply).toHaveProperty('value', '')
     fireEvent.change(reply, { target: { value: 'Keep both rows and log them' } })
+    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', 'Plain composer note')
+    // Remounting QuestionView for the same question preserves its own reply draft.
     view.rerender(page(client, <SessionComposerText runId={run.id} />))
-    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', 'Keep both rows and log them')
+    view.rerender(page(client, <><QuestionView run={run} ask={ask} /><SessionComposerText runId={run.id} /></>))
+    expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', 'Keep both rows and log them')
+    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', 'Plain composer note')
   })
 
-  it('Send reply delivers the composer text and clears it', async () => {
+  it('Send reply delivers the question reply text and clears only that question draft', async () => {
     const client = seedRunners(createQueryClient())
     render(page(client, <><QuestionView run={run} ask={ask} /><SessionComposerText runId={run.id} /></>))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Session composer' }), { target: { value: 'Keep plain note' } })
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to the agent' }), { target: { value: 'Ask per file' } })
-    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', 'Ask per file')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to this question' }), { target: { value: 'Ask per file' } })
     // The mocked send resolves at once; act settles the delivery before the checks.
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send reply' })) })
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Ask per file' })
-    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', '')
+    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', 'Keep plain note')
   })
 
-  it('keeps newer composer text when a reply sent from the view succeeds after the view unmounted', async () => {
+  it('keeps the plain composer text untouched when a reply sent from the view settles after unmount', async () => {
     let deliver = () => {}
     mutateAsync.mockImplementationOnce(() => new Promise((resolve) => { deliver = () => resolve({}) }))
     const client = seedRunners(createQueryClient())
     const view = render(page(client, <QuestionView run={run} ask={ask} />))
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to the agent' }), { target: { value: 'Ask per file' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to this question' }), { target: { value: 'Ask per file' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Ask per file' })
-    // Back to Session while the reply is in flight; the user types a new message there.
+    // Back to Session while the reply is in flight; the user types a plain message there.
     view.rerender(page(client, <SessionComposerText runId={run.id} />))
     fireEvent.change(screen.getByRole('textbox', { name: 'Session composer' }), { target: { value: 'One more thing' } })
     await act(async () => { deliver() })

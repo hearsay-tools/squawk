@@ -253,11 +253,20 @@ function activeSlot(): string | null {
 }
 
 describe('the phone pending question', () => {
-  it('shows four described options whole at 390 × 844 within 70 % of the screen, in one-row header and footer', async () => {
+  it('fits four described options within 70 % of 390 × 844 above the persistent composer, in one-row header and footer', async () => {
     for (const theme of ['dark', 'light'] as const) {
       const open = await openUnfolded(FOUR_ID, 390, 844, theme)
-      expect(open.bodyScrolls).toBe(false)
+      browser.recordLayout(`phone-four-options-${theme}`, {
+        card: PINNED,
+        composer: '[data-slot="thread-composer-slot"]',
+        transcript: '[data-slot="thread-transcript"]',
+      })
       expectRoomForTranscript(open)
+      expect(browser.evaluate(`(() => {
+        const card = document.querySelector('${PINNED}')?.getBoundingClientRect();
+        const composer = document.querySelector('[data-slot="thread-composer-slot"]:not([hidden])')?.getBoundingClientRect();
+        return Boolean(card && composer && card.bottom <= composer.top + 1 && composer.bottom <= innerHeight + 1);
+      })()`)).toBe(true)
       expect(open.headerRows).toBe(1)
       expect(open.footerRows).toBe(1)
       expectTouchSized(open.controls)
@@ -400,13 +409,14 @@ describe('the phone pending question', () => {
     }
   })
 
-  it('keeps one-row header and footer with Finish and Stop at 320 px, and touch-sized controls', async () => {
+  it('keeps one-row header and footer at 320 px, Finish and Stop in the composer, and touch-sized controls', async () => {
     for (const width of [390, 320]) {
       const open = await openUnfolded(live, width, 640)
       expect(open.headerRows, `header at ${width}px`).toBe(1)
       expect(open.footerRows, `footer at ${width}px`).toBe(1)
       expect(open.rowsFit, `rows fit at ${width}px`).toBe(true)
-      expect(browser.evaluate(`[...document.querySelectorAll('${PINNED} [data-slot="ask-footer"] button')].map(el => el.textContent.trim())`)).toEqual(['+ Add comment', 'Finish', 'Stop'])
+      expect(browser.evaluate(`[...document.querySelectorAll('${PINNED} [data-slot="ask-footer"] button')].map(el => el.textContent.trim())`)).toEqual(['+ Add comment'])
+      expect(browser.evaluate(`document.querySelector('[data-slot="thread-composer-slot"]:not([hidden]) button[aria-label="Stop"]') !== null`)).toBe(true)
       expectTouchSized(open.controls)
       expectRoomForTranscript(open)
       browser.screenshot(join(artifacts, `open-${width}-live.png`), { viewport: true })
@@ -431,14 +441,14 @@ describe('the phone pending question', () => {
   ])('keeps the reply field and its Send button visible with a 280px soft keyboard at 390 × $height', async ({ height, compact }) => {
     await openUnfolded(live, 390, height)
     browser.click('[data-slot="ask-mode-reply"]')
-    browser.fill('[data-slot="thread-composer-slot"]:not([hidden]) textarea', 'A reply with the keyboard open')
+    browser.fill(`${PINNED} [data-slot="ask-free-text"] textarea`, 'A reply with the keyboard open')
     browser.evaluate(`document.documentElement.style.setProperty('--kb', '280px')`)
     try {
       browser.waitForFunction(`document.querySelector('[data-route="task-thread"]')?.dataset.keyboardOpen === 'true'`)
       const state = waitForSettledSample<{ compact: boolean; field: boolean; send: boolean }>(browser, `(() => {
-        const slot = document.querySelector('[data-slot="thread-composer-slot"]:not([hidden])');
-        const field = slot?.querySelector('textarea');
-        const send = slot?.querySelector('[data-slot="composer-submit-row"] button:last-child');
+        const card = document.querySelector('${PINNED}');
+        const field = card?.querySelector('[data-slot="ask-free-text"] textarea');
+        const send = [...(card?.querySelectorAll('[data-slot="ask-footer"] button') ?? [])].find((b) => b.textContent?.includes('Send reply'));
         if (!field || !send) return null;
         const visible = (el) => { const box = el.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
           return box.top >= 0 && box.bottom <= ${height} - 280 + 1 && !!hit && (hit === el || el.contains(hit)) };

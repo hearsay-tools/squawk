@@ -1,6 +1,10 @@
-import { cardFieldSchema, emptyCardViewPropsSchema, type CardField, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import { useState } from 'react'
+import { cardFieldSchema, emptyCardViewPropsSchema, isOpenCardPhase, type CardField, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
+import { useSubmitRunCard } from '@/api/queries'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toaster'
+import { describeCardActionError, describeResumeRefusal } from '@/lib/supervisor-cards'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 import { AskCard, type AskOptionsAnswers, type AskOptionsDelivery } from '@/routes/task-thread/ask-card'
 import { QuestionViewLayout } from '@/routes/task-thread/question-view'
@@ -8,21 +12,96 @@ import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 import type { CardViewDefinition, CardViewHost, CardViewProps } from './types'
 
 /**
- * The built-in `question` card view (`.ai/specs/2026-12-09-supervisor-card-views.md` §2).
- * Draws ask-linked `question` cards with `AskCard` while routing Options answers through
- * the Supervisor Card submit endpoint and keeping Write a reply on the ask seam.
+ * The built-in `question` card view (`.ai/specs/2026-12-09-supervisor-card-views.md` §2,
+ * `.ai/specs/2026-12-10-questions-as-cards.md` Slice 2).
+ * Builds `AskCard` directly from each open `question` card in `run.cards` (no parallel
+ * `pendingAsks` state), routes Options through the Supervisor Card submit endpoint, and submits
+ * inline `Write a reply` directly for that card (`askSeq`).
  */
 
 /** The card records its ask by `askRequestId` and by `askSeq`. The store redacts a payload string
  *  that looks like a secret, so an `askRequestId` can differ from the transcript's; `askSeq`, the
  *  `seq` of the ask's `ask.requested` event, cannot. */
-function matchesQuestionCardAsk(card: SupervisorCard, ask: ThreadAsk): boolean {
+export function matchesQuestionCardAsk(card: SupervisorCard, ask: ThreadAsk): boolean {
   if (card.kind !== 'question') return false
   if (typeof card.payload.askRequestId === 'string' && card.payload.askRequestId === ask.id) return true
   return typeof card.payload.askSeq === 'number' && ask.askSeq !== undefined && card.payload.askSeq === ask.askSeq
 }
 
 const coversQuestionCardAsk = matchesQuestionCardAsk
+
+function extractQuestionOptions(raw: unknown): Array<{ label: string; description?: string }> | undefined {
+  if (!Array.isArray(raw)) return undefined
+  return raw
+    .filter((opt): opt is { label: string; description?: string } =>
+      Boolean(opt && typeof opt === 'object' && typeof (opt as { label?: unknown }).label === 'string'))
+    .map((opt) => ({
+      label: opt.label,
+      ...(typeof opt.description === 'string' ? { description: opt.description } : {}),
+    }))
+}
+
+function toUiAskQuestion(entry: unknown): UiAskQuestion | undefined {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return undefined
+  const q = entry as {
+    id?: unknown
+    header?: unknown
+    question?: unknown
+    options?: unknown
+    multiSelect?: unknown
+    allowFreeText?: unknown
+  }
+  if (typeof q.header !== 'string' || typeof q.question !== 'string') return undefined
+  if (q.options !== undefined && !Array.isArray(q.options)) return undefined
+  const options = extractQuestionOptions(q.options)
+  return {
+    ...(typeof q.id === 'string' ? { id: q.id } : {}),
+    header: q.header,
+    question: q.question,
+    ...(options !== undefined ? { options } : {}),
+    ...(q.multiSelect === true ? { multiSelect: true } : {}),
+    ...(typeof q.allowFreeText === 'boolean' ? { allowFreeText: q.allowFreeText } : {}),
+  }
+}
+
+/** Build a `ThreadAsk` directly from a `question` card's own record (`run.cards`). */
+export function threadAskFromQuestionCard(
+  card: SupervisorCard,
+  run?: Pick<ApiRun, 'delegation'> | undefined,
+): ThreadAsk | undefined {
+  if (card.kind !== 'question') return undefined
+  if (!Array.isArray(card.payload.questions)) return undefined
+  const questions = card.payload.questions
+    .map(toUiAskQuestion)
+    .filter((item): item is UiAskQuestion => item !== undefined)
+  if (questions.length === 0) return undefined
+  const askSeq = typeof card.payload.askSeq === 'number' && Number.isInteger(card.payload.askSeq) && card.payload.askSeq > 0
+    ? card.payload.askSeq
+    : undefined
+  const askRequestId = typeof card.payload.askRequestId === 'string' && card.payload.askRequestId !== ''
+    ? card.payload.askRequestId
+    : undefined
+  const context = typeof card.context === 'string' && card.context !== '' ? card.context : undefined
+  return {
+    kind: 'ask',
+    id: askRequestId ?? card.id,
+    questions,
+    ...(context !== undefined ? { context } : {}),
+    ...(askSeq !== undefined ? { askSeq } : {}),
+    ...(card.createdAt ? { ts: card.createdAt } : {}),
+    resolved: !isOpenCardPhase(card.phase),
+    ...(run?.delegation?.role === 'worker' ? { parentRunId: run.delegation.parentRunId } : {}),
+  }
+}
+
+function resolveQuestionCardAsk(
+  card: SupervisorCard,
+  run: Pick<ApiRun, 'delegation'> | undefined,
+  host: CardViewHost | undefined,
+): ThreadAsk | undefined {
+  if (host?.ask && matchesQuestionCardAsk(card, host.ask)) return host.ask
+  return threadAskFromQuestionCard(card, run)
+}
 
 function questionPayloadFields(payload: Record<string, unknown>): CardField[] {
   if (!Array.isArray(payload.questions)) return []
@@ -38,16 +117,11 @@ function questionPayloadFields(payload: Record<string, unknown>): CardField[] {
     }
     if (typeof q.header !== 'string' || typeof q.question !== 'string') return
     const id = `q_${index}`
-    const rawOptions = Array.isArray(q.options)
-      ? q.options
-        .filter((opt): opt is { label: string; description?: string } =>
-          Boolean(opt && typeof opt === 'object' && typeof (opt as { label?: unknown }).label === 'string'))
-        .map((opt) => ({
-          value: opt.label,
-          label: opt.label,
-          ...(typeof opt.description === 'string' ? { description: opt.description } : {}),
-        }))
-      : undefined
+    const rawOptions = extractQuestionOptions(q.options)?.map((opt) => ({
+      value: opt.label,
+      label: opt.label,
+      ...(opt.description !== undefined ? { description: opt.description } : {}),
+    }))
     const candidate = !rawOptions || rawOptions.length === 0
       ? { id, type: 'text', label: q.question, header: q.header, placeholder: 'Write your answer…', multiline: true, required: true }
       : {
@@ -91,6 +165,25 @@ export function answersToQuestionCardValues(
   return values
 }
 
+function renderAskDismissRow(card: SupervisorCard | undefined, dismiss: (() => void) | undefined, busy: boolean | undefined) {
+  if (!card || card.blocking || !dismiss) return null
+  return (
+    <div className="flex justify-end px-1 pt-1.5">
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        data-action="card-dismiss"
+        disabled={busy}
+        aria-label={`Dismiss: ${card.title}`}
+        onClick={dismiss}
+      >
+        Dismiss
+      </Button>
+    </div>
+  )
+}
+
 function renderAskSurface({
   run,
   projectId,
@@ -122,21 +215,8 @@ function renderAskSurface({
   dismiss?: (() => void) | undefined
   busy?: boolean | undefined
 }) {
-  const dismissRow = card && !card.blocking && dismiss ? (
-    <div className="flex justify-end px-1 pt-1.5">
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        data-action="card-dismiss"
-        disabled={busy}
-        aria-label={`Dismiss: ${card.title}`}
-        onClick={dismiss}
-      >
-        Dismiss
-      </Button>
-    </div>
-  ) : null
+  const dismissRow = renderAskDismissRow(card, dismiss, busy)
+  const draftKey = card?.id ?? ask.id
 
   if (surface === 'drawer') {
     // The drawer shows the Question view (spec 2026-12-09-supervisor-card-views §2): the context
@@ -150,8 +230,9 @@ function renderAskSurface({
           card={
             <>
               <AskCard
-                key={ask.id}
+                key={draftKey}
                 ask={ask}
+                draftKey={draftKey}
                 run={run}
                 projectId={projectId}
                 surface="question"
@@ -170,19 +251,21 @@ function renderAskSurface({
     )
   }
 
+  const onShowOrigin = host?.onShowOrigin
   const askCard = (
     <AskCard
-      key={ask.id}
+      key={draftKey}
       ask={{ ...ask, placement: 'pinned' }}
+      draftKey={draftKey}
       run={run}
       projectId={projectId}
       surface="decision-zone"
-      replyMode={host?.replyDelivery !== undefined}
-      hideReplyBody
+      replyMode={host?.replyDelivery !== undefined && (card === undefined || ask.askSeq !== undefined)}
       delivery={delivery}
       optionsDelivery={optionsDelivery}
       sendLabel={sendLabel}
-      onShowOrigin={host?.onShowOrigin}
+      onShowOrigin={onShowOrigin ? () => onShowOrigin(ask) : undefined}
+      onAnswered={onAnswered}
       onStop={host?.stop?.onStop}
       stopping={host?.stop?.stopping}
       onFinish={host?.finish?.onFinish}
@@ -190,8 +273,6 @@ function renderAskSurface({
       compact={compact}
     />
   )
-
-  if (host?.joinReplyComposer === true && dismissRow === null) return askCard
 
   return (
     <div
@@ -212,13 +293,14 @@ function QuestionCardView({
   submit,
   submitLabel,
   dismiss,
+  onSettled,
   busy,
   error,
   surface,
   compact,
   host,
 }: CardViewProps<Record<string, never>>) {
-  const ask = host?.ask
+  const ask = resolveQuestionCardAsk(card, run, host)
   if (!ask) return null
 
   const effectiveDelivery: AskAnswerDelivery = host?.replyDelivery
@@ -226,6 +308,13 @@ function QuestionCardView({
         ...host.replyDelivery,
         isPending: busy || host.replyDelivery.isPending,
         error: error ?? host.replyDelivery.error,
+        send: async (text, images, askSeq) => {
+          const boundSeq = askSeq ?? ask.askSeq
+          if (boundSeq === undefined) return 'Reply delivery requires a question sequence.'
+          const result = await host.replyDelivery!.send(text, images, boundSeq)
+          if (result === undefined) onSettled?.()
+          return result
+        },
       }
     : {
         mode: 'live',
@@ -252,6 +341,42 @@ function QuestionCardView({
     dismiss,
     busy,
   })
+}
+
+/** Card-bound Options submission for `QuestionView` surfaces outside `SupervisorCardStack` (side pane, whole-page Question tab). */
+export function useQuestionCardOptionsDelivery(
+  run: ApiRun,
+  card: SupervisorCard | undefined,
+  ask: ThreadAsk | undefined,
+  projectId?: string | undefined,
+): { optionsDelivery: AskOptionsDelivery | undefined; isPending: boolean; error: string | undefined } {
+  const submitMutation = useSubmitRunCard(run.id, projectId)
+  const [error, setError] = useState<string | undefined>(undefined)
+  if (!card || !ask) return { optionsDelivery: undefined, isPending: false, error: undefined }
+  const uiFields = run.cardUis?.[card.id]?.fields
+  const fields = uiFields && uiFields.length > 0 ? uiFields : questionPayloadFields(card.payload)
+  const optionsDelivery: AskOptionsDelivery = async (answers) => {
+    setError(undefined)
+    try {
+      const response = await submitMutation.mutateAsync({
+        cardId: card.id,
+        values: answersToQuestionCardValues(ask.questions, fields, answers),
+      })
+      if (!response.resumed && response.resumeRefusal) {
+        toast(describeResumeRefusal(response.resumeRefusal, card.title))
+      }
+      return undefined
+    } catch (err) {
+      const message = describeCardActionError(err, 'submit')
+      setError(message)
+      return message
+    }
+  }
+  return {
+    optionsDelivery,
+    isPending: submitMutation.isPending || card.phase === 'submitting',
+    error,
+  }
 }
 
 /** Pending ask without a matching `question` card (pre-cards run or card-limit run): uses the ask seam for both modes. */
@@ -289,7 +414,7 @@ export const questionView: CardViewDefinition<Record<string, never>> = {
   id: 'question',
   propsSchema: emptyCardViewPropsSchema,
   frame: 'own',
-  canRender: (card, host) => Boolean(host?.ask && matchesQuestionCardAsk(card, host.ask)),
+  canRender: (card, host) => Boolean(resolveQuestionCardAsk(card, undefined, host)),
   coversHostAsk: coversQuestionCardAsk,
   fallbackFields: (card) => (card.kind === 'question' ? questionPayloadFields(card.payload) : undefined),
   Open: QuestionCardView,
