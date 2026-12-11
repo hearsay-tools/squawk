@@ -170,6 +170,11 @@ or an open PR over +400 net test lines whose body has no `## Test budget` sectio
   its result; any other selected test file is a `pending` line that gives the count, the host
   load and Squeal's causes, does not fail the gate, and leaves the file to CI
   (hearsay-tools/squawk#3940).
+- A changed path that selects no test file fails the gate, unless git reports it as deleted
+  against the merge base (a deletion, or the old side of a rename): no test can read it. An
+  untracked file at that path (for example after `git rm --cached`) is judged as a changed file. Such a path still
+  goes to Squeal, so the tests that read it stay selected, and the report names it in a `note`
+  line (hearsay-tools/squawk#5276).
 - Every `squeal status` call in the gate stops at the time left in that wait plus 10 s; the
   first call, which does not wait, may use the whole wait. A call with no readable result fails
   the gate. The report names the command and its exit code. When a signal ended the call, it
