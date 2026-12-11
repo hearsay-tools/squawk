@@ -182,7 +182,7 @@ describe('questionCardKind', () => {
       askRequestId: 'native-req-1',
       native: true,
     });
-    const runExecute = (answerNativeQuestion: NonNullable<Parameters<typeof questionCardKind.execute>[0]['services']>['answerNativeQuestion']) =>
+    const runExecute = (answerNativeQuestion: NonNullable<NonNullable<Parameters<typeof questionCardKind.execute>[0]['services']>['answerNativeQuestion']>) =>
       questionCardKind.execute({
         runId: 'run-1',
         card: baseCard({ payload: input }),
