@@ -117,7 +117,13 @@ const baseRun = (id: string, title: string, extra: Partial<RunRecord>): Partial<
 let root: string, binDir: string, server: ChildProcess, base: string, project: string, browser: AgentBrowser
 
 function snap(name: string, selector: string, theme: 'dark' | 'light') {
-  browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+  // Scroll the target into view before settleVisual so off-screen `content-visibility: auto`
+  // items (for example when --sequence.shuffle runs withdraw first and adds a Needs you card
+  // above Working on 360x640 mobile) are painted before checkVisibility runs.
+  browser.evaluate(`(() => {
+    document.documentElement.classList.toggle('light', ${theme === 'light'});
+    document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  })()`)
   settleVisual(browser, selector, { theme, idle: true })
   browser.screenshot(join(artifacts, `${name}.png`))
 }
@@ -272,7 +278,12 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
 
     for (const theme of ['dark', 'light'] as const) { snap(`tasks-desktop-${theme}`, `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow(`tasks-desktop-${theme}`, { row: `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]` }) }
     browser.setViewport(360, 640)
-    for (const theme of ['dark', 'light'] as const) { snap(`tasks-mobile-${theme}`, `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow(`tasks-mobile-${theme}`, { row: `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]` }) }
+    const mobilePendingFinishRow = `[data-task-table="true"][data-density="card"] [data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`
+    browser.waitForFunction(`Boolean(document.querySelector(${JSON.stringify(mobilePendingFinishRow)}))`)
+    for (const theme of ['dark', 'light'] as const) {
+      snap(`tasks-mobile-${theme}`, mobilePendingFinishRow, theme)
+      assertNoOverflow(`tasks-mobile-${theme}`, { row: mobilePendingFinishRow })
+    }
   })
 
   it('renders Pending Finish banner, Watching PR pill, AA contrast, and >= 44px mobile Withdraw target in task-thread headers', () => {
