@@ -943,11 +943,12 @@ test('the hooks of every changed web component count, and a prefix or suffix sel
     specs: {
       'packages/web/e2e/suffix.e2e.ts': `q('[data-slot$="pill"]')`,
       'packages/web/e2e/prefix.e2e.ts': `q('[data-slot^="attention-"]')`,
+      'packages/web/e2e/template.e2e.ts': 'q(`[data-slot="model-${kind}"]`)',
       'packages/web/e2e/other.e2e.ts': `q('[data-slot$="dot-x"]'); q('[data-slot^="pill"]')`,
     },
   });
   const [line] = browserSpecLines(['packages/web/src/a.tsx', 'packages/web/src/b.tsx'], 'origin/main', io);
-  assert.match(line.text, /^- note: 2 browser specs use .*prefix\.e2e\.ts \(1\), suffix\.e2e\.ts \(1\)\./);
+  assert.match(line.text, /^- note: 3 browser specs use .*prefix\.e2e\.ts \(1\), suffix\.e2e\.ts \(1\), template\.e2e\.ts \(1\)\./);
 });
 
 test('prepr adds the browser note to its report and the note does not fail the gate', async () => {

@@ -460,14 +460,15 @@ const hooksOf = text => [...text.matchAll(HOOK)].map(m => m[1]);
 // A use of a value: in a hook attribute (`[data-slot="x"]`, `[data-slot=x]`), through a prefix or suffix
 // selector, or as a whole quoted string (`slot('run-actions')`) when it has a hyphen. A one-word string is
 // often a tag, role, event or branch name (`'input'`, `'main'`); a bare word or a word in backticks is code or prose.
-const SELECTOR = /data-(?:slot|action|testid)([$^]?)=["'`]?([\w-]+)/g;
+const SELECTOR = /data-(?:slot|action|testid)([$^]?)=["'`]?([\w-]+)(\$\{)?/g;
 const HYPHENATED = /(["'])([\w-]*-[\w-]*)\1/g;
 
 /** A test for whether a spec's text uses a hook, parsed once: `^=` and `$=` select every hook that starts or ends with the value. */
 function hookUses(text) {
   const exact = new Set([...text.matchAll(HYPHENATED)].map(m => m[2]));
   const affixes = [];
-  for (const [, op, value] of text.matchAll(SELECTOR)) op ? affixes.push([op, value]) : exact.add(value);
+  // A value cut at `${` in a template (`[data-slot="run-activity-${row}"]`) selects the hooks that start with it.
+  for (const [, op, value, cut] of text.matchAll(SELECTOR)) (op || cut) ? affixes.push([op || '^', value]) : exact.add(value);
   return hook => exact.has(hook) || affixes.some(([op, value]) => (op === '^' ? hook.startsWith(value) : hook.endsWith(value)));
 }
 const SPEC_DIR = 'packages/web/e2e';
