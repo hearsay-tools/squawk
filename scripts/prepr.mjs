@@ -7,6 +7,7 @@
 // Edited test files and the test files that read a changed file directly need a current verdict;
 // the rest of the selection with no result is reported as pending, and CI decides it.
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -162,6 +163,7 @@ export const realIo = {
   ...gitIo(),
   nodeTests: paths => nodeTestReaders(paths, process.cwd()),
   directImporters: (testFiles, changed) => directImporters(process.cwd(), testFiles, changed),
+  readFile: p => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } },
   load: () => ({ load: os.loadavg()[0], cpus: os.availableParallelism() }),
   now: () => Date.now(),
 };
@@ -449,6 +451,63 @@ export async function testBudgetLines(base, io = realIo) {
   return [entry(true, `${counted} ${PR_REPO}#${pr.number}'s body has the section.`)];
 }
 
+/** How many matched browser specs the printed `squeal run browser` command holds. */
+export const BROWSER_COMMAND_SPECS = 10;
+// A web component file, not its tests: the hooks browser specs find elements by.
+const WEB_COMPONENT = /^packages\/web\/src\/(?!.*\.(?:test|testkit)\.tsx$).*\.tsx$/;
+const HOOK = /data-(?:slot|action|testid)=\{?["'`]([\w-]+)["'`]/g;
+const hooksOf = text => [...text.matchAll(HOOK)].map(m => m[1]);
+// A use of a value: in a hook attribute (`[data-slot="x"]`, `[data-slot=x]`), through a prefix or suffix
+// selector, or as a whole quoted string (`slot('run-actions')`) when it has a hyphen. A one-word string is
+// often a tag, role, event or branch name (`'input'`, `'main'`); a bare word or a word in backticks is code or prose.
+const SELECTOR = /data-(?:slot|action|testid)([$^]?)=["'`]?([\w-]+)(\$\{)?/g;
+const HYPHENATED = /(["'])([\w-]*-[\w-]*)\1/g;
+
+/** A test for whether a spec's text uses a hook, parsed once: `^=` and `$=` select every hook that starts or ends with the value. */
+function hookUses(text) {
+  const exact = new Set([...text.matchAll(HYPHENATED)].map(m => m[2]));
+  const affixes = [];
+  // A value cut at `${` in a template (`[data-slot="run-activity-${row}"]`) selects the hooks that start with it.
+  for (const [, op, value, cut] of text.matchAll(SELECTOR)) (op || cut) ? affixes.push([op || '^', value]) : exact.add(value);
+  return hook => exact.has(hook) || affixes.some(([op, value]) => (op === '^' ? hook.startsWith(value) : hook.endsWith(value)));
+}
+const SPEC_DIR = 'packages/web/e2e';
+const HELPER_IMPORT = /from ['"]\.\/([\w.-]+?)(?:\.ts)?['"]/g;
+
+/** A spec's text with the e2e helpers it imports, which find elements for it. */
+function specText(path, io) {
+  const text = io.readFile(path);
+  return [text, ...[...text.matchAll(HELPER_IMPORT)].map(m => io.readFile(`${SPEC_DIR}/${m[1]}.ts`))].join('\n');
+}
+
+/** The specs that use any of the hooks, with how many each uses, most first. */
+function specsUsing(hooks, io) {
+  const specs = io.git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', `${SPEC_DIR}/*.e2e.ts`).split('\0').filter(Boolean);
+  return specs.map(path => {
+    const uses = hookUses(specText(path, io));
+    return { path, count: hooks.filter(uses).length };
+  }).filter(s => s.count).sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
+}
+
+/**
+ * A note naming the browser specs that use a `data-slot`, `data-action` or `data-testid` value a changed
+ * web component has on the head or the base, most values first. Each spec's closure is the whole served
+ * app, so Squeal selects every spec for any web change and cannot narrow them (hearsay-tools/squawk#5275).
+ */
+export function browserSpecLines(files, base, io = realIo) {
+  const changed = files.filter(f => WEB_COMPONENT.test(f));
+  if (!changed.length) return [];
+  const mergeBase = mergeBaseOf(base, io);
+  const hooks = [...new Set(changed.flatMap(f => [...hooksOf(io.readFile(f)), ...hooksOf(io.git('show', `${mergeBase}:${f}`))]))];
+  const matched = hooks.length ? specsUsing(hooks, io) : [];
+  if (!matched.length) return [];
+  const one = matched.length === 1;
+  const listed = matched.map(s => `${s.path.slice(s.path.lastIndexOf('/') + 1)} (${s.count})`).join(', ');
+  const first = matched.slice(0, BROWSER_COMMAND_SPECS).map(s => s.path);
+  const run = one ? 'Run it' : matched.length > first.length ? `Run the first ${first.length}` : 'Run them';
+  return [{ ok: true, text: `- note: ${matched.length} ${one ? 'browser spec uses' : 'browser specs use'} data-slot, data-action or data-testid values of the changed web files; prepr does not run ${one ? 'it' : 'them'}, CI does. Most values first: ${listed}. ${run}: \`squeal run browser ${first.join(' ')} --wait 60000\`` }];
+}
+
 function changedFiles(base, io) {
   const mergeBase = mergeBaseOf(base, io);
   const tracked = io.git('diff', '--name-only', '--no-renames', '-z', mergeBase);
@@ -472,7 +531,7 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, io 
   const squeal = files.length ? await squealChecks(files, waitMs, io) : NO_SQUEAL;
   const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io);
   if (squeal.daemon && lintUnfinished(squeal.lint)) entries.push(lintFallbackLine(squeal.lint, await io.run('npm', ['run', '--silent', 'lint'])));
-  entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io));
+  entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io), ...browserSpecLines(files, base, io));
   for (const r of await Promise.all(directRuns)) entries.push(entry(r.code === 0, `${r.name}${detail(r)}${loweredNotes(r.out)}`));
   if (docsOnly) entries.push({ ok: true, text: '- skipped: typecheck (docs-only change)' });
   const failed = entries.some(e => !e.ok);
