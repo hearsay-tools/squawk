@@ -1,43 +1,71 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
+import { isOpenCardPhase, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
-type ListRow = Pick<RunSummary, 'id' | 'waitingOn' | 'openCards'> & { waits?: unknown }
+type ListRow = Pick<RunSummary, 'id' | 'waitingOn' | 'openCards'> & {
+  waits?: unknown
+  cards?: readonly SupervisorCard[] | undefined
+}
 
 const isRunList = (key: readonly unknown[]) =>
   key.length === 3 && typeof key[0] === 'string' && key[1] === 'runs' && key[2] === 'list'
 
-/**
- * `questionWaits` read from a run-list row. A summary carries no `waits`, so it reads the
- * summary's projection: an open blocking `question` card, or `waitingOn` is `human` and `shown`
- * (an open human wait with its `askSeq`). That does not check that the wait carries a question;
- * such a row keeps the draft.
- */
-export function rowQuestionWaits(row: ListRow): boolean {
+function openQuestionCardIds(row: ListRow): string[] {
+  if (Array.isArray(row.cards)) {
+    return row.cards
+      .filter((card) => isOpenCardPhase(card.phase) && card.kind === 'question')
+      .map((card) => card.id)
+  }
+  return (row.openCards ?? [])
+    .filter((card) => card.kind === 'question')
+    .map((card) => card.id)
+}
+
+function hasStandaloneHumanWait(row: ListRow): boolean {
   if (Array.isArray(row.waits)) return questionWaits(row as Parameters<typeof questionWaits>[0])
-  if (row.openCards?.some((card) => card.kind === 'question' && card.blocking)) return true
   return row.waitingOn?.kind === 'human' && row.waitingOn.shown === true
 }
 
 /**
- * Call `drop` for a run whose question is answered or closed, read from the run lists in the
- * cache: the lists the global stream patches and reconciliation refetches. So it works while no
- * view of the run is mounted. A run drops only when a list that showed its question waiting no
- * longer does. A run absent from a list keeps its draft: it can be another project's list that
- * is not loaded, so absence does not say the question was answered. Returns the unsubscribe.
+ * Whether a run-list row has any open question whose draft must stay alive: any open `question`
+ * card (blocking or nonblocking), or an open human question wait (`waitingOn.kind === 'human'`).
  */
-export function dropDraftsWhenAnswered(client: QueryClient, drop: (runId: string) => void): () => void {
+export function rowQuestionWaits(row: ListRow): boolean {
+  if (openQuestionCardIds(row).length > 0) return true
+  return hasStandaloneHumanWait(row)
+}
+
+/**
+ * Call `drop` for a run whose questions all closed, and `dropClosed` for specific `question` cards
+ * that closed while other open questions remain, read from the run lists in the cache. Works while
+ * no view of the run is mounted (including Activity drawer drafts). A run absent from a list keeps
+ * its draft. Returns the unsubscribe.
+ */
+export function dropDraftsWhenAnswered(
+  client: QueryClient,
+  drop: (runId: string) => void,
+  dropClosed?: (runId: string, closedIds: readonly string[]) => void,
+): () => void {
   const cache = client.getQueryCache()
-  const seen = new Map<string, ReadonlyMap<string, boolean>>()
+  const seen = new Map<string, ReadonlyMap<string, { waits: boolean; cardIds: readonly string[] }>>()
   const observe = (hash: string, data: unknown, live: boolean) => {
     if (!Array.isArray(data)) return
     const before = seen.get(hash)
-    const now = new Map<string, boolean>()
+    const now = new Map<string, { waits: boolean; cardIds: readonly string[] }>()
     for (const row of data as ListRow[]) {
       if (typeof row?.id !== 'string') continue
-      const waits = rowQuestionWaits(row)
-      now.set(row.id, waits)
-      if (live && !waits && before?.get(row.id) === true) drop(row.id)
+      const cardIds = openQuestionCardIds(row)
+      const waits = cardIds.length > 0 || hasStandaloneHumanWait(row)
+      now.set(row.id, { waits, cardIds })
+      const prev = before?.get(row.id)
+      if (!live || !prev) continue
+      if (!waits && prev.waits) {
+        drop(row.id)
+      } else if (dropClosed && prev.cardIds.length > 0) {
+        const closedIds = prev.cardIds.filter((id) => !cardIds.includes(id))
+        if (closedIds.length > 0) dropClosed(row.id, closedIds)
+      }
     }
     seen.set(hash, now)
   }

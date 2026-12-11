@@ -1,15 +1,22 @@
 import { useCallback } from 'react'
 import { useParams } from 'react-router'
 
-import type { ApiRun } from '@open-mercato/cezar-api-client'
+import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
-import { matchesQuestionCardAsk, threadAskFromQuestionCard } from '@/components/card-views'
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
+import {
+  matchesQuestionCardAsk,
+  threadAskFromQuestionCard,
+  useQuestionCardOptionsDelivery,
+} from '@/components/card-views'
 import { ReadingPage } from '@/components/page-shell'
 import { activeDockTabId } from '@/lib/card-dock-state'
 import { useKeyboardInsetVar } from '@/lib/keyboard-inset'
 import { useNavigate } from '@/lib/project-router'
 
 import { useTaskThreads } from './activity-tab'
+import { useAskAnswer } from './ask-answer'
+import { useDropAnsweredDraft } from './answer-draft'
 import { askCardActions } from './decision-zone'
 import { useLeaveQuestionTab } from './question-pane'
 import { QuestionView } from './question-view'
@@ -26,22 +33,28 @@ function resolveQuestionPageTarget(
   run: ApiRun,
   currentThread: ThreadState,
   fallbackAsk: ThreadAsk | undefined,
-): { ask: ThreadAsk; draftKey: string; remainingCount: number } | undefined {
+): { ask: ThreadAsk; draftKey: string; card?: SupervisorCard | undefined; remainingCount: number; openDraftKeys: ReadonlySet<string> } | undefined {
   const openCards = (run.cards ?? [])
     .filter((card) => isOpenCardPhase(card.phase))
     .flatMap((card) => {
       const fromCard = threadAskFromQuestionCard(card, run)
       return fromCard ? [{ card, fromCard }] : []
     })
+  const openDraftKeys = new Set<string>()
+  for (const entry of openCards) {
+    openDraftKeys.add(entry.card.id)
+    if (typeof entry.card.payload.askRequestId === 'string') openDraftKeys.add(entry.card.payload.askRequestId)
+  }
+  if (fallbackAsk) openDraftKeys.add(fallbackAsk.id)
   if (openCards.length > 0) {
     const rememberedId = activeDockTabId(run.id, 'thread')
     const selected = (rememberedId ? openCards.find((entry) => entry.card.id === rememberedId) : undefined) ?? openCards[0]!
     const live = currentThread.turns
       .flatMap((turn) => turn.items)
       .find((entry): entry is ThreadAsk => entry.kind === 'ask' && !entry.resolved && matchesQuestionCardAsk(selected.card, entry))
-    return { ask: live ?? selected.fromCard, draftKey: selected.card.id, remainingCount: openCards.length }
+    return { ask: live ?? selected.fromCard, draftKey: selected.card.id, card: selected.card, remainingCount: openCards.length, openDraftKeys }
   }
-  return fallbackAsk ? { ask: fallbackAsk, draftKey: fallbackAsk.id, remainingCount: 1 } : undefined
+  return fallbackAsk ? { ask: fallbackAsk, draftKey: fallbackAsk.id, remainingCount: 1, openDraftKeys } : undefined
 }
 
 /**
@@ -57,6 +70,8 @@ export function TaskQuestionRoute() {
   const { run, history, currentThread } = useTaskThreads(id)
   const fallbackAsk = history.isPending ? undefined : pinnedThreadAsk(history, currentThread, run.data)
   const target = run.data ? resolveQuestionPageTarget(run.data, currentThread, fallbackAsk) : undefined
+  const openOrPending = target ? target.openDraftKeys : (run.data ? questionWaits(run.data) : true)
+  useDropAnsweredDraft(run.data?.id ?? id ?? '', openOrPending)
   return (
     <ReadingPage route="task-question" density="full" fillHeight flushPadding className="overflow-clip">
       {run.data && target ? (
@@ -65,6 +80,7 @@ export function TaskQuestionRoute() {
           run={run.data}
           ask={target.ask}
           draftKey={target.draftKey}
+          card={target.card}
           leaveOnAnswer={target.remainingCount <= 1}
         />
       ) : (
@@ -78,11 +94,13 @@ function QuestionPage({
   run,
   ask,
   draftKey,
+  card,
   leaveOnAnswer,
 }: {
   run: ApiRun
   ask: ThreadAsk
   draftKey: string
+  card?: SupervisorCard | undefined
   leaveOnAnswer: boolean
 }) {
   const stopAction = useStopAction(run)
@@ -90,11 +108,23 @@ function QuestionPage({
   const canStop = runActionFlags(run, useWorkersLive(run)).cancel
   const showOrigin = useShowOriginInSession(run.id, { id: ask.id, askSeq: ask.askSeq })
   const leave = useLeaveQuestionTab(run.id)
+  const askDelivery = useAskAnswer(run)
+  const cardOptions = useQuestionCardOptionsDelivery(run, card, ask)
+  const delivery = card
+    ? {
+        ...askDelivery,
+        isPending: askDelivery.isPending || cardOptions.isPending,
+        error: cardOptions.error ?? askDelivery.error,
+      }
+    : askDelivery
   return (
     <QuestionView
       run={run}
       ask={ask}
       draftKey={draftKey}
+      delivery={delivery}
+      optionsDelivery={cardOptions.optionsDelivery}
+      allowReply={card === undefined || ask.askSeq !== undefined}
       onShowOrigin={showOrigin}
       onAnswered={leaveOnAnswer ? leave : undefined}
       {...askCardActions(run, canStop, stopAction, finishAction)}

@@ -131,7 +131,7 @@ type AskCardProps = ComponentProps<typeof AskCard>
 
 export type QuestionViewProps = Pick<
   AskCardProps,
-  'run' | 'draftKey' | 'projectId' | 'onShowOrigin' | 'renderFreeTextReply' | 'onStop' | 'stopping' | 'onFinish' | 'finishing' | 'delivery' | 'onAnswered'
+  'run' | 'draftKey' | 'projectId' | 'onShowOrigin' | 'renderFreeTextReply' | 'onStop' | 'stopping' | 'onFinish' | 'finishing' | 'delivery' | 'optionsDelivery' | 'onAnswered'
 > & {
   /** The pending question the view answers. */
   ask: ThreadAsk
@@ -176,6 +176,7 @@ function QuestionViewCard({
   onFinish,
   finishing,
   delivery,
+  optionsDelivery,
   onAnswered,
 }: Omit<QuestionViewProps, 'card'> & { cardRef: RefObject<HTMLDivElement | null> }) {
   const phone = !useIsDesktop()
@@ -195,6 +196,7 @@ function QuestionViewCard({
       onFinish={onFinish}
       finishing={finishing}
       delivery={delivery}
+      optionsDelivery={optionsDelivery}
       onAnswered={onAnswered}
       fold={fold}
       compact={phone}

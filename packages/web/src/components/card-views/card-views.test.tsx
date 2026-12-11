@@ -540,6 +540,29 @@ describe('SupervisorCardStack card views and question view', () => {
     )
   })
 
+  it('hides Write a reply on a question card without askSeq so it cannot send an unbound message', () => {
+    const noSeqCard = makeCard('00000000-0000-4000-8000-000000000499', {
+      kind: 'question',
+      blocking: false,
+      title: 'Notes',
+      payload: { askRequestId: 'ask-no-seq', questions: singleAsk.questions },
+    })
+    const run = makeRun({
+      id: 'run-no-seq-question',
+      cards: [noSeqCard],
+      cardUis: { [noSeqCard.id]: singleQuestionUi },
+    })
+    renderWithApp(
+      <SupervisorCardStack
+        run={run}
+        surface="thread"
+        host={{ replyDelivery: makeDelivery() }}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
+    expect(screen.getByRole('button', { name: /Staging/ })).toBeTruthy()
+  })
+
   it('resets CardViewErrorBoundary when resetKey changes', () => {
     const spyError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const Explode = ({ boom }: { boom: boolean }) => {

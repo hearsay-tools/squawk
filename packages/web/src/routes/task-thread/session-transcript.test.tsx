@@ -1149,4 +1149,30 @@ it('keeps both open question cards at origin and counts every open question card
   const readOnlySections = mainTranscriptSections(twoCardRun, thread, thread, null)
   const pinnedSection = readOnlySections.find((section) => section.id === PENDING_ASK_SECTION_ID)
   expect(pinnedSection?.entries.filter((entry): entry is ThreadAsk => entry.kind === 'ask').map((entry) => entry.id)).toEqual(['ask-one', 'ask-two'])
+
+  // Once history records an answer before run.cards refreshes, resolved asks drop from both the count and read-only pinning.
+  const answeredThread = reduceThread(asRunEvents([
+    { type: 'turn.started', turnId: 't1' },
+    {
+      type: 'ask.requested',
+      requestId: 'ask-one',
+      questions: [{ header: 'Target', question: 'Which environment?', options: [{ label: 'Staging' }, { label: 'Prod' }] }],
+    },
+    { type: 'human-input-delivered', askSeq: firstSeq },
+    { type: 'user-message', text: 'Target: Staging' },
+    {
+      type: 'ask.requested',
+      requestId: 'ask-two',
+      questions: [{ header: 'Suites', question: 'Which suites?', options: [{ label: 'Unit' }, { label: 'E2E' }] }],
+    },
+  ]))
+  expect(openQuestionCountOf(twoCardRun, undefined, answeredThread)).toBe(1)
+  const answeredPinned = mainTranscriptSections(twoCardRun, answeredThread, answeredThread, null).find(
+    (section) => section.id === PENDING_ASK_SECTION_ID,
+  )
+  expect(answeredPinned?.entries.filter((entry): entry is ThreadAsk => entry.kind === 'ask').map((entry) => entry.id)).toEqual(['ask-two'])
+
+  // askRow matches by askSeq when a card's askRequestId was redacted.
+  const rows = buildTranscriptRows(dockedSections, 'r1')
+  expect(askRow(rows, 'a[REDACTED]', 'origin', firstSeq)).toBeDefined()
 })

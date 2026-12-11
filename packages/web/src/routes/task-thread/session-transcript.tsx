@@ -150,7 +150,8 @@ function placeAsk(
 }
 
 /** Collect every open `ThreadAsk` to pin in a read-only transcript: all open `question` cards in
- *  `run.cards` (preferring the live transcript entry when loaded) plus any uncovered standalone ask. */
+ *  `run.cards` (skipping any whose matching ask in `currentThread` is already resolved, and
+ *  preferring the live transcript entry when loaded) plus any uncovered standalone ask. */
 function openAsksForPinning(
   run: Pick<ApiRun, 'cards' | 'delegation'>,
   currentThread: ThreadState,
@@ -158,13 +159,14 @@ function openAsksForPinning(
 ): ThreadAsk[] {
   const transcriptAsks = currentThread.turns
     .flatMap(turn => turn.items)
-    .filter((entry): entry is ThreadAsk => entry.kind === 'ask' && !entry.resolved)
+    .filter((entry): entry is ThreadAsk => entry.kind === 'ask')
   const pinned: ThreadAsk[] = []
   for (const card of run.cards ?? []) {
     if (!isOpenCardPhase(card.phase)) continue
     const fromCard = threadAskFromQuestionCard(card, run)
     if (!fromCard) continue
     const live = transcriptAsks.find((entry) => matchesQuestionCardAsk(card, entry))
+    if (live?.resolved) continue
     pinned.push(live ?? fromCard)
   }
   if (pinnedAsk && !pinned.some((entry) => entry.id === pinnedAsk.id || (entry.askSeq !== undefined && entry.askSeq === pinnedAsk.askSeq))) {
@@ -173,17 +175,24 @@ function openAsksForPinning(
   return pinned
 }
 
-/** Total open questions across all open `question` cards and any uncovered standalone pending ask. */
+/** Total open questions across all open `question` cards (excluding cards whose ask is already
+ *  resolved in `currentThread`) and any uncovered standalone pending ask. */
 export function openQuestionCountOf(
   run: Pick<ApiRun, 'cards' | 'delegation'>,
   standaloneAsk: ThreadAsk | undefined,
+  currentThread?: ThreadState | undefined,
 ): number {
+  const transcriptAsks = currentThread
+    ? currentThread.turns.flatMap(turn => turn.items).filter((entry): entry is ThreadAsk => entry.kind === 'ask')
+    : []
   let count = 0
   let coveredStandalone = false
   for (const card of run.cards ?? []) {
     if (!isOpenCardPhase(card.phase)) continue
     const ask = threadAskFromQuestionCard(card, run)
     if (!ask) continue
+    const matched = transcriptAsks.find((entry) => matchesQuestionCardAsk(card, entry))
+    if (matched?.resolved) continue
     count += ask.questions.length
     if (standaloneAsk && matchesQuestionCardAsk(card, standaloneAsk)) coveredStandalone = true
   }
@@ -349,10 +358,12 @@ export function askRow(
   rows: readonly TranscriptRowModel[],
   askId: string,
   placement: 'origin' | 'pinned',
+  askSeq?: number | undefined,
 ): { key: string; index: number } | undefined {
   const index = rows.findIndex(({ content }) =>
     content.kind === 'block' && content.block.kind === 'entry' && content.block.entry.kind === 'ask' &&
-    content.block.entry.id === askId && content.block.entry.placement === placement)
+    content.block.entry.placement === placement &&
+    (content.block.entry.id === askId || (askSeq !== undefined && content.block.entry.askSeq === askSeq)))
   return index < 0 ? undefined : { key: rows[index]!.key, index }
 }
 

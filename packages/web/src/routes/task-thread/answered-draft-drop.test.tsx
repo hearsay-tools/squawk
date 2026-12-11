@@ -1,5 +1,5 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, render } from '@testing-library/react'
@@ -184,6 +184,48 @@ describe('multi-question answer drafts (hearsay-tools/squawk#5232)', () => {
       </QueryClientProvider>,
     )
     expect(view.getByTestId('b').textContent).toBe('|')
+    expect(hasUnsentInput()).toBe(false)
+  })
+
+  it('prunes only the closed blocking card when a nonblocking question card remains open in the run list', () => {
+    const client = createQueryClient()
+    const blockingCard = { id: 'card_block', kind: 'question', title: 'Block', blocking: true }
+    const nonblockingCard = { id: 'card_nonblock', kind: 'question', title: 'Optional', blocking: false }
+    const bothCardsRow = { ...row('r1', true), openCards: [blockingCard, nonblockingCard] } as unknown as RunSummary
+    const onlyNonblockingRow = { ...row('r1', false), openCards: [nonblockingCard] } as unknown as RunSummary
+    const noCardsRow = { ...row('r1', false), openCards: [] } as unknown as RunSummary
+
+    expect(rowQuestionWaits(onlyNonblockingRow)).toBe(true)
+    const openPhase = WAIT_PHASE.open
+    expect(rowQuestionWaits({
+      ...row('r1', false),
+      cards: [{ ...nonblockingCard, phase: openPhase }],
+    } as unknown as RunSummary)).toBe(true)
+    client.setQueryData(LIST, [bothCardsRow])
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <PickOption askId="card_block" />
+        <PickOption askId="card_nonblock" />
+      </QueryClientProvider>,
+    )
+    view.unmount()
+    expect(hasUnsentInput()).toBe(true)
+
+    // Blocking card closes, nonblocking card stays open: prune drops only card_block.
+    act(() => { client.setQueryData(LIST, [onlyNonblockingRow]) })
+    expect(hasUnsentInput()).toBe(true)
+    const afterPrune = render(
+      <QueryClientProvider client={client}>
+        <ShowDraft askId="card_block" />
+        <ShowDraft askId="card_nonblock" />
+      </QueryClientProvider>,
+    )
+    expect(afterPrune.container.textContent).toBe('emptydate-fns')
+    afterPrune.unmount()
+
+    // Closing the last open nonblocking card drops its draft and releases the reload guard.
+    act(() => { client.setQueryData(LIST, [noCardsRow]) })
     expect(hasUnsentInput()).toBe(false)
   })
 })

@@ -204,7 +204,7 @@ export function ThreadView({
     () => findPendingThreadAsk(currentThread, sectionsAskId),
     [currentThread, sectionsAskId],
   )
-  const pendingQuestions = openQuestionCountOf(run, pinnedAsk)
+  const pendingQuestions = openQuestionCountOf(run, pinnedAsk, currentThread)
   const phone = !useIsDesktop()
   const sections = useMemo(
     () => mainTranscriptSections(run, thread, currentThread, sectionsAskId, { pinPendingAskInTranscript: false }),

@@ -265,10 +265,13 @@ function usePendingAskState(
   const stepped = questions.length > 1
   const commentStepIndex = questions.length
   const { draft, update, clear } = useAnswerDraft(runId, draftKey)
-  // Invalidate in-flight paste encodings whenever the draft is cleared or the card target changes.
+  // Invalidate in-flight paste encodings whenever the draft is cleared, the card target changes, or the card unmounts.
   const pasteEpochRef = useRef(0)
   useEffect(() => {
     pasteEpochRef.current += 1
+    return () => {
+      pasteEpochRef.current += 1
+    }
   }, [runId, draftKey])
   const clearDraft = () => {
     pasteEpochRef.current += 1
@@ -299,8 +302,19 @@ function usePendingAskState(
     for (const message of rejected) toast(message, { tone: 'danger' })
     if (accepted.length === 0) return
     const epoch = pasteEpochRef.current
-    void Promise.all(accepted.map(fileToPendingAttachment)).then((encoded) => {
+    void Promise.allSettled(accepted.map(fileToPendingAttachment)).then((results) => {
       if (pasteEpochRef.current !== epoch) return
+      const encoded: AnswerDraft['replyAttachments'][number][] = []
+      for (let index = 0; index < results.length; index += 1) {
+        const result = results[index]!
+        if (result.status === 'fulfilled') {
+          encoded.push(result.value)
+        } else {
+          const label = accepted[index]?.name || 'Attachment'
+          toast(`${label} could not be read`, { tone: 'danger' })
+        }
+      }
+      if (encoded.length === 0) return
       let dropped = 0
       update((previous) => {
         const room = Math.max(0, MAX_ATTACHMENTS - previous.replyAttachments.length)

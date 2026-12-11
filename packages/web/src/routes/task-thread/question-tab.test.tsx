@@ -387,4 +387,43 @@ describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
     await screen.findByRole('button', { name: /Keep the newest/ })
     expect(screen.queryByRole('link', { name: /Show context/ })).toBeNull()
   })
+
+  it('submits card-backed Question tab options via card submit even without askSeq and hides Write a reply', async () => {
+    const cardSubmitCalls: Array<{ path: string; body: unknown }> = []
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.includes('/cards/') && path.endsWith('/submit') && init?.method === 'POST') {
+        cardSubmitCalls.push({ path, body: JSON.parse(String(init.body ?? '{}')) })
+        return Promise.resolve(json({ card: { id: 'card_no_seq', status: 'submitted' } }))
+      }
+      if (path === '/api/v1/providers/status') return Promise.resolve(json({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] }))
+      if (path === RUNNERS_PATH) return Promise.resolve(json(RUNNERS_RESPONSE))
+      return Promise.resolve(json([]))
+    }))
+    const cardRun = taskRun({
+      waits: [],
+      cards: [{
+        id: 'card_no_seq',
+        kind: 'question',
+        authority: 'supervisor',
+        title: 'Duplicate rows',
+        context: CONTEXT,
+        payload: { questions: [rows] },
+        blocking: true,
+        notify: 'while-open',
+        phase: WAIT_PHASE.open,
+        createdAt: '2026-12-03T12:00:00.000Z',
+        updatedAt: '2026-12-03T12:00:00.000Z',
+        createdByRunId: 'r1',
+      }],
+    })
+    serve(cardRun, started)
+    render(page(<WholePage run={cardRun} events={started} />, '/tasks/r1/question'))
+    await waitFor(() => expect(view()).not.toBeNull())
+    expect(within(view()).queryByRole('button', { name: 'Write a reply' })).toBeNull()
+    fireEvent.click(within(view()).getByRole('button', { name: /Keep the newest/ }))
+    await waitFor(() => expect(cardSubmitCalls).toHaveLength(1))
+    expect(cardSubmitCalls[0]!.path).toContain('/api/v1/runs/r1/cards/card_no_seq/submit')
+    expect(sentMessages()).toHaveLength(0)
+  })
 })

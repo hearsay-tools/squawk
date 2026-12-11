@@ -256,6 +256,11 @@ describe('the phone pending question', () => {
   it('fits four described options within 70 % of 390 × 844 above the persistent composer, in one-row header and footer', async () => {
     for (const theme of ['dark', 'light'] as const) {
       const open = await openUnfolded(FOUR_ID, 390, 844, theme)
+      browser.recordLayout(`phone-four-options-${theme}`, {
+        card: PINNED,
+        composer: '[data-slot="thread-composer-slot"]',
+        transcript: '[data-slot="thread-transcript"]',
+      })
       expectRoomForTranscript(open)
       expect(browser.evaluate(`(() => {
         const card = document.querySelector('${PINNED}')?.getBoundingClientRect();

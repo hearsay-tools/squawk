@@ -1138,4 +1138,48 @@ describe('AskCard optionsDelivery and sendLabel (hearsay-tools/squawk#5207)', ()
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove late.png' })).toBeNull())
   })
+
+  it('keeps valid pasted files when a sibling fails to read and discards pastes that resolve after unmount', async () => {
+    const view = render(withRunners(
+      <MemoryRouter>
+        <AskCard ask={{ ...singleAsk, id: 'ask-paste-partial', askSeq: 13 }} run={activeRun} replyMode />
+      </MemoryRouter>,
+    ))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    const replyBox = screen.getByRole('textbox', { name: 'Reply to this question' })
+    const good = new File(['ok'], 'good.png', { type: 'image/png' })
+    const bad = new File(['bad'], 'bad.png', { type: 'image/png' })
+    Object.defineProperty(bad, 'arrayBuffer', { value: () => Promise.reject(new Error('unreadable')) })
+    fireEvent.paste(replyBox, {
+      clipboardData: {
+        items: [good, bad].map((file) => ({ kind: 'file', getAsFile: () => file })),
+        files: [good, bad],
+      },
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove good.png' })).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Remove bad.png' })).toBeNull()
+
+    // Start a deferred paste and unmount before it resolves: remount must not see the stale attachment.
+    let resolveDeferred!: (buf: ArrayBuffer) => void
+    const deferred = new File(['slow'], 'after-unmount.png', { type: 'image/png' })
+    Object.defineProperty(deferred, 'arrayBuffer', {
+      value: () => new Promise<ArrayBuffer>((resolve) => { resolveDeferred = resolve }),
+    })
+    fireEvent.paste(replyBox, {
+      clipboardData: {
+        items: [{ kind: 'file', getAsFile: () => deferred }],
+        files: [deferred],
+      },
+    })
+    view.unmount()
+    resolveDeferred(new TextEncoder().encode('slow').buffer)
+    await new Promise((r) => setTimeout(r, 0))
+
+    render(withRunners(
+      <MemoryRouter>
+        <AskCard ask={{ ...singleAsk, id: 'ask-paste-partial', askSeq: 13 }} run={activeRun} replyMode />
+      </MemoryRouter>,
+    ))
+    expect(screen.queryByRole('button', { name: 'Remove after-unmount.png' })).toBeNull()
+  })
 })

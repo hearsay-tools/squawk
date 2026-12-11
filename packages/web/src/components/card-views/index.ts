@@ -7,6 +7,7 @@ export {
   questionView,
   StandaloneAskView,
   threadAskFromQuestionCard,
+  useQuestionCardOptionsDelivery,
 } from './question-view'
 export {
   CARD_VIEWS,

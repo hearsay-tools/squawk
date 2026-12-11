@@ -58,7 +58,13 @@ export function answerDraftUnsent(draft: AnswerDraft): boolean {
  */
 const useAnswerDraftStore = pageDraftStore((client) => {
   const store = createRunDraftStore(EMPTY_ANSWER_DRAFT, answerDraftUnsent)
-  dropDraftsWhenAnswered(client, (runId) => store.dropAll(runId))
+  dropDraftsWhenAnswered(
+    client,
+    (runId) => store.dropAll(runId),
+    (runId, closedIds) => {
+      for (const id of closedIds) store.drop(runId, id)
+    },
+  )
   return store
 })
 

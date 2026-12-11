@@ -221,6 +221,12 @@ describe('Multi-question cards (hearsay-tools/squawk#5232)', () => {
       composerVisible: boolean
       overflow: boolean
     }
+    browser.recordLayout('two-questions-desktop', {
+      dock: '[data-slot="thread-dock"]',
+      strip: '[data-slot="card-dock-strip"]',
+      card: `[data-card-id="${shown.q1Id}"][data-card-view="question"]`,
+      composer: '[data-slot="thread-composer-slot"]',
+    })
     expect(desktop.heading).toBe('Needs you · 2')
     expect(desktop.tabs).toEqual([
       { id: shown.q1Id, label: 'Question · Target (required)', selected: 'true' },
@@ -243,6 +249,11 @@ describe('Multi-question cards (hearsay-tools/squawk#5232)', () => {
         tabCount: strip.querySelectorAll('[data-slot="card-dock-tab"]').length,
       };
     })()`) as { overflow: boolean; panelOpen: boolean; tabCount: number }
+    browser.recordLayout('two-questions-mobile-strip', {
+      dock: '[data-slot="thread-dock"]',
+      strip: '[data-slot="card-dock-strip"]',
+      composer: '[data-slot="thread-composer-slot"]',
+    })
     expect(mobileStrip).toEqual({ overflow: false, panelOpen: false, tabCount: 2 })
     snap('two-questions-mobile-strip-dark', '[data-slot="thread-dock"]', 'dark')
     snap('two-questions-mobile-strip-light', '[data-slot="thread-dock"]', 'light')
@@ -260,6 +271,12 @@ describe('Multi-question cards (hearsay-tools/squawk#5232)', () => {
         noOverlap: cardBox.bottom <= compBox.top + 1,
       };
     })()`) as { overflow: boolean; composerVisible: boolean; noOverlap: boolean }
+    browser.recordLayout('two-questions-mobile-open', {
+      dock: '[data-slot="thread-dock"]',
+      strip: '[data-slot="card-dock-strip"]',
+      card: `[data-card-id="${shown.q1Id}"][data-card-view="question"]`,
+      composer: '[data-slot="thread-composer-slot"]',
+    })
     expect(mobileOpen).toEqual({ overflow: false, composerVisible: true, noOverlap: true })
     snap('two-questions-mobile-open-dark', '[data-slot="thread-dock"]', 'dark')
     snap('two-questions-mobile-open-light', '[data-slot="thread-dock"]', 'light')

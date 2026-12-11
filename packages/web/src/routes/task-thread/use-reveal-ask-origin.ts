@@ -52,7 +52,7 @@ export function useRevealAskOrigin({ pendingAskId, askSeq, rows, history, jumpTo
       setSeekingTarget(undefined)
       return
     }
-    const origin = askRow(rows, seekingTarget.id, 'origin')
+    const origin = askRow(rows, seekingTarget.id, 'origin', seekingTarget.askSeq)
     if (origin) {
       setSeekingTarget(undefined)
       jumpToRow(origin.key, origin.index, focusMarker)

@@ -1,9 +1,14 @@
 import { useMemo, useRef } from 'react'
 
-import type { ApiRun } from '@open-mercato/cezar-api-client'
+import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { hasOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
-import { matchesQuestionCardAsk, threadAskFromQuestionCard, type CardViewHost } from '@/components/card-views'
+import {
+  matchesQuestionCardAsk,
+  threadAskFromQuestionCard,
+  useQuestionCardOptionsDelivery,
+  type CardViewHost,
+} from '@/components/card-views'
 import { Composer } from '@/components/composer/composer'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
@@ -97,14 +102,14 @@ function sidePaneQuestionOf(
   activeTab: DockTab | undefined,
   run: ApiRun,
   pinnedAsk: ThreadAsk | undefined,
-): { ask: ThreadAsk; draftKey: string } | undefined {
+): { ask: ThreadAsk; draftKey: string; card?: SupervisorCard | undefined } | undefined {
   const chosen = activeTab?.isQuestion ? activeTab : tabs.find((tab) => tab.isQuestion)
   if (chosen?.kind === 'standalone-ask') return { ask: chosen.ask, draftKey: chosen.ask.id }
   if (chosen?.kind === 'card') {
     const ask = (pinnedAsk && matchesQuestionCardAsk(chosen.card, pinnedAsk))
       ? pinnedAsk
       : threadAskFromQuestionCard(chosen.card, run)
-    if (ask) return { ask, draftKey: chosen.card.id }
+    if (ask) return { ask, draftKey: chosen.card.id, card: chosen.card }
   }
   return pinnedAsk ? { ask: pinnedAsk, draftKey: pinnedAsk.id } : undefined
 }
@@ -127,6 +132,44 @@ function openQuestionDraftKeys(
   if (pinnedAsk) keys.add(pinnedAsk.id)
   if (keys.size > 0) return keys
   return waiting
+}
+
+function SidePaneQuestionPortal({
+  run,
+  question,
+  cardReply,
+  onShowOrigin,
+  onAnswered,
+}: {
+  run: ApiRun
+  question: { ask: ThreadAsk; draftKey: string; card?: SupervisorCard | undefined }
+  cardReply: ReturnType<typeof useAskAnswer>
+  onShowOrigin: (ask?: ThreadAsk) => void
+  onAnswered: (() => void) | undefined
+}) {
+  const cardOptions = useQuestionCardOptionsDelivery(run, question.card, question.ask)
+  const delivery = question.card
+    ? {
+        ...cardReply,
+        isPending: cardReply.isPending || cardOptions.isPending,
+        error: cardOptions.error ?? cardReply.error,
+      }
+    : cardReply
+  return (
+    <QuestionPanePortal>
+      <QuestionView
+        key={question.draftKey}
+        run={run}
+        ask={question.ask}
+        draftKey={question.draftKey}
+        delivery={delivery}
+        optionsDelivery={cardOptions.optionsDelivery}
+        allowReply={question.card === undefined || question.ask.askSeq !== undefined}
+        onShowOrigin={() => onShowOrigin(question.ask)}
+        onAnswered={onAnswered}
+      />
+    </QuestionPanePortal>
+  )
 }
 
 /**
@@ -222,18 +265,13 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
         <SupervisorCardStack run={run} surface="thread" host={cardHost} />
 
         {sidePaneQuestion !== undefined ? (
-          // The side pane's Question view shares the card reply delivery: one in-flight guard.
-          <QuestionPanePortal>
-            <QuestionView
-              key={sidePaneQuestion.draftKey}
-              run={run}
-              ask={sidePaneQuestion.ask}
-              draftKey={sidePaneQuestion.draftKey}
-              delivery={cardReply}
-              onShowOrigin={() => onShowOrigin(sidePaneQuestion.ask)}
-              onAnswered={questionTabs.length <= 1 ? leaveQuestion : undefined}
-            />
-          </QuestionPanePortal>
+          <SidePaneQuestionPortal
+            run={run}
+            question={sidePaneQuestion}
+            cardReply={cardReply}
+            onShowOrigin={onShowOrigin}
+            onAnswered={questionTabs.length <= 1 ? leaveQuestion : undefined}
+          />
         ) : null}
 
         <div

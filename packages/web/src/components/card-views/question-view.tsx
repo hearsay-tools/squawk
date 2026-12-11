@@ -1,5 +1,8 @@
+import { useState } from 'react'
 import { cardFieldSchema, emptyCardViewPropsSchema, isOpenCardPhase, type CardField, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
+import { formatApiError } from '@/api/client'
+import { useSubmitRunCard } from '@/api/queries'
 import { Button } from '@/components/ui/button'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 import { AskCard, type AskOptionsAnswers, type AskOptionsDelivery } from '@/routes/task-thread/ask-card'
@@ -256,7 +259,7 @@ function renderAskSurface({
       run={run}
       projectId={projectId}
       surface="decision-zone"
-      replyMode={host?.replyDelivery !== undefined}
+      replyMode={host?.replyDelivery !== undefined && (card === undefined || ask.askSeq !== undefined)}
       delivery={delivery}
       optionsDelivery={optionsDelivery}
       sendLabel={sendLabel}
@@ -305,7 +308,9 @@ function QuestionCardView({
         isPending: busy || host.replyDelivery.isPending,
         error: error ?? host.replyDelivery.error,
         send: async (text, images, askSeq) => {
-          const result = await host.replyDelivery!.send(text, images, askSeq)
+          const boundSeq = askSeq ?? ask.askSeq
+          if (boundSeq === undefined) return 'Reply delivery requires a question sequence.'
+          const result = await host.replyDelivery!.send(text, images, boundSeq)
           if (result === undefined) onSettled?.()
           return result
         },
@@ -335,6 +340,39 @@ function QuestionCardView({
     dismiss,
     busy,
   })
+}
+
+/** Card-bound Options submission for `QuestionView` surfaces outside `SupervisorCardStack` (side pane, whole-page Question tab). */
+export function useQuestionCardOptionsDelivery(
+  run: ApiRun,
+  card: SupervisorCard | undefined,
+  ask: ThreadAsk | undefined,
+  projectId?: string | undefined,
+): { optionsDelivery: AskOptionsDelivery | undefined; isPending: boolean; error: string | undefined } {
+  const submitMutation = useSubmitRunCard(run.id, projectId)
+  const [error, setError] = useState<string | undefined>(undefined)
+  if (!card || !ask) return { optionsDelivery: undefined, isPending: false, error: undefined }
+  const uiFields = run.cardUis?.[card.id]?.fields
+  const fields = uiFields && uiFields.length > 0 ? uiFields : questionPayloadFields(card.payload)
+  const optionsDelivery: AskOptionsDelivery = async (answers) => {
+    setError(undefined)
+    try {
+      await submitMutation.mutateAsync({
+        cardId: card.id,
+        values: answersToQuestionCardValues(ask.questions, fields, answers),
+      })
+      return undefined
+    } catch (err) {
+      const message = formatApiError(err)
+      setError(message)
+      return message
+    }
+  }
+  return {
+    optionsDelivery,
+    isPending: submitMutation.isPending || card.phase === 'submitting',
+    error,
+  }
 }
 
 /** Pending ask without a matching `question` card (pre-cards run or card-limit run): uses the ask seam for both modes. */
