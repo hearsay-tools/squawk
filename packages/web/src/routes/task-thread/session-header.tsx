@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import type { RevealAskTarget } from './use-reveal-ask-origin'
 
 /**
  * Where task views meet the run header (hearsay-tools/squawk#4695). The task layout renders the
@@ -14,9 +15,9 @@ export interface SessionHeaderSlots {
   mobile: HTMLElement | null
   /** Session's handler for "Mark unread", set while Session is mounted. */
   markedUnread: { current: (() => void) | null }
-  /** The Question view's `Show where it was asked` (hearsay-tools/squawk#4711): Session reveals
-   *  the pending question's place in its transcript. */
-  revealAsk: SessionRequest<true>
+  /** The Question view's `Show where it was asked` (hearsay-tools/squawk#4711,
+   *  hearsay-tools/squawk#5232): Session reveals the selected question's place in its transcript. */
+  revealAsk: SessionRequest<RevealAskTarget | undefined>
 }
 
 /** A request to Session from outside it: Session's handler while it is mounted, else the task
@@ -91,15 +92,15 @@ function useSessionRequests<T>(request: SessionRequest<T>, runId: string, handle
   }, [request, runId])
 }
 
-/** Ask Session to reveal the pending question's place in its transcript: the Question view on
- *  the whole page goes to `/tasks/:id` and Session reveals it once it mounts. */
-export function useRequestSessionReveal(runId: string | undefined): () => void {
+/** Ask Session to reveal a question's place in its transcript: the Question view on the whole
+ *  page goes to `/tasks/:id` and Session reveals that question once it mounts. */
+export function useRequestSessionReveal(runId: string | undefined): (target?: RevealAskTarget) => void {
   const request = useRequestSession(useContext(SessionHeaderContext).revealAsk, runId)
-  return useCallback(() => request(true), [request])
+  return useCallback((target?: RevealAskTarget) => request(target), [request])
 }
 
-/** Session's reveal of the pending question's place, for a request from outside it. */
-export function useSessionRevealRequests(runId: string, reveal: () => void): void {
+/** Session's reveal of a question's place, for a request from outside it. */
+export function useSessionRevealRequests(runId: string, reveal: (target?: RevealAskTarget) => void): void {
   useSessionRequests(useContext(SessionHeaderContext).revealAsk, runId, reveal)
 }
 

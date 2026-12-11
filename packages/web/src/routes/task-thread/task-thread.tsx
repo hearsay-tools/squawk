@@ -236,7 +236,7 @@ export function ThreadView({
   const navigationRef = useRef({ reveal: revealOrigin.reveal })
   navigationRef.current = { reveal: revealOrigin.reveal }
   // The Question view on the whole page asked for the question's place before Session mounted.
-  useSessionRevealRequests(run.id, () => navigationRef.current.reveal())
+  useSessionRevealRequests(run.id, (target) => navigationRef.current.reveal(target))
 
   const focusPinnedQuestion = useCallback((targetAsk?: ThreadAsk) => {
     openDockQuestion(run.id, run, pinnedAsk ? { ask: pinnedAsk } : undefined, targetAsk)

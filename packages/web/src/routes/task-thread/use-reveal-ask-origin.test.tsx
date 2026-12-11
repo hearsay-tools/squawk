@@ -117,4 +117,20 @@ describe('useRevealAskOrigin (#1495)', () => {
     act(() => hook.result.current.reveal())
     expect(jumpToRow).toHaveBeenCalledOnce()
   })
+
+  it('reveals an explicit non-oldest question target even when pendingAskId is another ask (hearsay-tools/squawk#5232)', () => {
+    const jumpToRow = vi.fn()
+    const h = history()
+    const hook = setup({
+      pendingAskId: 'q1',
+      askSeq: 10,
+      rows: [originRow('q1'), originRow('q2'), noteRow],
+      history: h,
+      jumpToRow,
+    })
+    act(() => hook.result.current.reveal({ id: 'q2', askSeq: 20 }))
+    expect(jumpToRow).toHaveBeenCalledOnce()
+    expect(jumpToRow.mock.calls[0]!.slice(0, 2)).toEqual(['t1:q2', 1])
+    expect(h.loadOlder).not.toHaveBeenCalled()
+  })
 })

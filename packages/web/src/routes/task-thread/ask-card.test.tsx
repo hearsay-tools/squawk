@@ -1102,4 +1102,40 @@ describe('AskCard optionsDelivery and sendLabel (hearsay-tools/squawk#5207)', ()
     expect(mutateAsync).not.toHaveBeenCalled()
     expect(continueAsync).not.toHaveBeenCalled()
   })
+
+  it('rechecks MAX_ATTACHMENTS across overlapping paste batches and ignores stale completions after send', async () => {
+    render(withRunners(
+      <MemoryRouter>
+        <AskCard ask={{ ...singleAsk, id: 'ask-paste-cap', askSeq: 12 }} run={activeRun} replyMode />
+      </MemoryRouter>,
+    ))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    const replyBox = screen.getByRole('textbox', { name: 'Reply to this question' })
+    const png = (name: string) => new File(['png-bytes'], name, { type: 'image/png' })
+    const paste = (files: File[]) => {
+      fireEvent.paste(replyBox, {
+        clipboardData: {
+          items: files.map((file) => ({ kind: 'file', getAsFile: () => file })),
+          files,
+        },
+      })
+    }
+
+    // Two overlapping paste batches of 3 files each (6 total) must cap at 4 staged attachments.
+    paste([png('a.png'), png('b.png'), png('c.png')])
+    paste([png('d.png'), png('e.png'), png('f.png')])
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(4))
+
+    // Remove all 4, then start a paste and send before encoding finishes — cleared draft must stay clean.
+    while (screen.queryAllByRole('button', { name: /^Remove / }).length > 0) {
+      fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0]!)
+    }
+    fireEvent.change(replyBox, { target: { value: 'Ship it' } })
+    paste([png('late.png')])
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ text: 'Ship it', askSeq: 12 }))
+    // Re-open Write a reply and confirm late.png did not resurrect the cleared draft.
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove late.png' })).toBeNull())
+  })
 })

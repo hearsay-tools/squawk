@@ -16,6 +16,7 @@ import { QuestionView } from './question-view'
 import { useWorkersLive } from './run-relationships'
 import { runActionFlags } from './run-actions'
 import { pinnedThreadAsk } from './session-transcript'
+import type { RevealAskTarget } from './use-reveal-ask-origin'
 import { useRequestSessionReveal } from './session-header'
 import { useStopAction } from './stop-action'
 import type { ThreadAsk, ThreadState } from './thread-state'
@@ -87,7 +88,7 @@ function QuestionPage({
   const stopAction = useStopAction(run)
   const finishAction = useFinishRun(run.id)
   const canStop = runActionFlags(run, useWorkersLive(run)).cancel
-  const showOrigin = useShowOriginInSession(run.id)
+  const showOrigin = useShowOriginInSession(run.id, { id: ask.id, askSeq: ask.askSeq })
   const leave = useLeaveQuestionTab(run.id)
   return (
     <QuestionView
@@ -101,13 +102,13 @@ function QuestionPage({
   )
 }
 
-/** `Show where it was asked`: go to Session at `/tasks/:id`, which reveals the question's place
+/** `Show where it was asked`: go to Session at `/tasks/:id`, which reveals this question's place
  *  once it mounts. */
-function useShowOriginInSession(runId: string): () => void {
+function useShowOriginInSession(runId: string, target: RevealAskTarget): () => void {
   const requestReveal = useRequestSessionReveal(runId)
   const navigate = useNavigate()
   return useCallback(() => {
-    requestReveal()
+    requestReveal(target)
     void navigate(`/tasks/${runId}`)
-  }, [requestReveal, navigate, runId])
+  }, [requestReveal, navigate, runId, target.id, target.askSeq])
 }

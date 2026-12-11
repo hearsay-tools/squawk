@@ -504,7 +504,9 @@ export function useCardDockState(
 
   const clickTab = useCallback((tab: DockTab) => {
     if (host?.besideQuestion === true && tab.isQuestion) {
-      writeDockMemory(key, buildMemoryEntry(model.tabs, tab.id))
+      flushSync(() => {
+        writeDockMemory(key, buildMemoryEntry(model.tabs, tab.id))
+      })
       host.onFocusQuestionView?.()
       return
     }

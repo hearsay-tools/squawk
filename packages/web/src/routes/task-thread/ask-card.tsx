@@ -4,9 +4,9 @@ import { flushSync } from 'react-dom'
 import type { ApiRun, AttachmentInput, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import {
+  MAX_ATTACHMENTS,
   fileToPendingAttachment,
   screenFiles,
-  type PendingAttachment,
 } from '@/components/composer/composer-attachments'
 import { useOnHostRecover } from '@/api/host-connection'
 import { Button } from '@/components/ui/button'
@@ -41,23 +41,6 @@ export type { FreeTextReplyRenderProps }
 /** Where a card shows: the transcript (context inline), Session's pinned card (`Show context` goes
  *  to the Question tab), or the Question view (the view shows the context above the card). */
 export type AskCardSurface = 'transcript' | 'decision-zone' | 'question'
-
-/** The reply a host keeps for the task (its composer draft), bound into `Write a reply`. */
-export interface AskReplyDraft {
-  value: string
-  onValueChange: (next: string) => void
-  /** After a send succeeds: clear the sent text unless it changed meanwhile. The card may have
-   *  unmounted by then, and the host's composer may hold newer text. */
-  clearSent: (sent: string) => void
-  /** The attachments staged in the task's composer: the card's own reply field shows them and
-   *  sends them with the text (hearsay-tools/squawk#4711). */
-  attachments?: readonly PendingAttachment[] | undefined
-  onAttachmentsChange?: ((next: PendingAttachment[]) => void) | undefined
-  /** After a send succeeds: clear the attachments it carried unless they changed meanwhile. */
-  clearSentAttachments?: ((sent: readonly AttachmentInput[]) => void) | undefined
-}
-
-const NO_ATTACHMENTS: readonly PendingAttachment[] = []
 
 /** Structured answers submitted from `AskCard` in Options mode (including one-tap selections). */
 export interface AskOptionsAnswers {
@@ -134,7 +117,6 @@ export function AskCard({
   onFinish,
   finishing = false,
   replyMode,
-  replyDraft,
   delivery,
   optionsDelivery,
   sendLabel,
@@ -163,8 +145,6 @@ export function AskCard({
   finishing?: boolean | undefined
   /** Offer `Write a reply` beside the options. Default: on the pinned card, or with `renderFreeTextReply`. */
   replyMode?: boolean | undefined
-  /** Optional external reply draft binding; default uses the card's own per-card `AnswerDraft`. */
-  replyDraft?: AskReplyDraft | undefined
   /** Optional shared delivery hook so option clicks and the reply composer share one in-flight guard. */
   delivery?: AskAnswerDelivery | undefined
   /** Optional structured delivery for Options mode (replaces `delivery.send` for option answers and one-tap clicks). */
@@ -227,7 +207,6 @@ export function AskCard({
       onFinish={onFinish}
       finishing={finishing}
       replyMode={replyMode}
-      replyDraft={replyDraft}
       delivery={delivery}
       optionsDelivery={optionsDelivery}
       sendLabel={sendLabel}
@@ -280,13 +259,21 @@ function usePendingAskState(
   delivery: AskAnswerDelivery,
   optionsDelivery: AskOptionsDelivery | undefined,
   showModeSwitch: boolean,
-  replyDraft: AskReplyDraft | undefined,
   onAnswered?: () => void,
 ) {
   const questions = ask.questions
   const stepped = questions.length > 1
   const commentStepIndex = questions.length
   const { draft, update, clear } = useAnswerDraft(runId, draftKey)
+  // Invalidate in-flight paste encodings whenever the draft is cleared or the card target changes.
+  const pasteEpochRef = useRef(0)
+  useEffect(() => {
+    pasteEpochRef.current += 1
+  }, [runId, draftKey])
+  const clearDraft = () => {
+    pasteEpochRef.current += 1
+    clear()
+  }
   const patch = (next: Partial<AnswerDraft>) => update((previous) => ({ ...previous, ...next }))
   // A card that offers no `Write a reply` shows the options, whatever mode another card chose.
   const mode: AskMode = showModeSwitch ? draft.mode : 'options'
@@ -302,23 +289,31 @@ function usePendingAskState(
   const singleCommentOpen = draft.commentOpen
   const setSingleCommentOpen = (next: (open: boolean) => boolean) =>
     update((previous) => ({ ...previous, commentOpen: next(previous.commentOpen) }))
-  const freeTextDraft = replyDraft?.value ?? draft.replyText
-  const setFreeTextDraft = replyDraft?.onValueChange ?? ((text: string) => patch({ replyText: text }))
-  const replyAttachments = replyDraft ? (replyDraft.attachments ?? NO_ATTACHMENTS) : draft.replyAttachments
-  const setReplyAttachments = replyDraft
-    ? (next: PendingAttachment[]) => replyDraft.onAttachmentsChange?.(next)
-    : (next: readonly PendingAttachment[]) => patch({ replyAttachments: next })
+  const freeTextDraft = draft.replyText
+  const setFreeTextDraft = (text: string) => patch({ replyText: text })
+  const replyAttachments = draft.replyAttachments
   const removeReplyAttachment = (index: number) =>
-    setReplyAttachments(replyAttachments.filter((_, item) => item !== index))
+    update((previous) => ({ ...previous, replyAttachments: previous.replyAttachments.filter((_, item) => item !== index) }))
   const pasteReplyFiles = (files: readonly File[]) => {
     const { accepted, rejected } = screenFiles(files, replyAttachments.length)
     for (const message of rejected) toast(message, { tone: 'danger' })
     if (accepted.length === 0) return
+    const epoch = pasteEpochRef.current
     void Promise.all(accepted.map(fileToPendingAttachment)).then((encoded) => {
-      if (replyDraft) {
-        replyDraft.onAttachmentsChange?.([...replyAttachments, ...encoded])
-      } else {
-        update((previous) => ({ ...previous, replyAttachments: [...previous.replyAttachments, ...encoded] }))
+      if (pasteEpochRef.current !== epoch) return
+      let dropped = 0
+      update((previous) => {
+        const room = Math.max(0, MAX_ATTACHMENTS - previous.replyAttachments.length)
+        if (room === 0) {
+          dropped = encoded.length
+          return previous
+        }
+        const kept = encoded.slice(0, room)
+        dropped = encoded.length - kept.length
+        return { ...previous, replyAttachments: [...previous.replyAttachments, ...kept] }
+      })
+      if (dropped > 0) {
+        toast(`Skipped ${dropped} attachment${dropped === 1 ? '' : 's'} — max ${MAX_ATTACHMENTS} attachments per message`, { tone: 'danger' })
       }
     })
   }
@@ -353,7 +348,7 @@ function usePendingAskState(
   const deliver = async (text: string, images?: AttachmentInput[]) => {
     const error = await delivery.send(text, images, ask.askSeq)
     if (error === undefined) {
-      clear()
+      clearDraft()
       onAnswered?.()
     }
     return error
@@ -362,7 +357,7 @@ function usePendingAskState(
     if (optionsDelivery !== undefined) {
       const error = await optionsDelivery(answers)
       if (error === undefined) {
-        clear()
+        clearDraft()
         onAnswered?.()
       }
       return error
@@ -375,11 +370,7 @@ function usePendingAskState(
     const trimmed = freeTextDraft.trim()
     if (!trimmed) return
     const images = replyAttachments.map(({ mediaType, data }) => ({ mediaType, data }))
-    void deliver(trimmed, images.length > 0 ? images : undefined).then((err) => {
-      if (err !== undefined) return
-      replyDraft?.clearSent(trimmed)
-      if (images.length > 0) replyDraft?.clearSentAttachments?.(images)
-    })
+    void deliver(trimmed, images.length > 0 ? images : undefined)
   }
 
   return {
@@ -499,7 +490,6 @@ interface PendingAskProps {
   onFinish: (() => void | Promise<unknown>) | undefined
   finishing: boolean
   replyMode: boolean | undefined
-  replyDraft: AskReplyDraft | undefined
   delivery: AskAnswerDelivery | undefined
   optionsDelivery: AskOptionsDelivery | undefined
   sendLabel: string | undefined
@@ -545,7 +535,6 @@ function PendingAskContent({
   onFinish,
   finishing,
   replyMode,
-  replyDraft,
   delivery,
   optionsDelivery,
   sendLabel,
@@ -555,7 +544,7 @@ function PendingAskContent({
 }: Omit<PendingAskProps, 'delivery'> & { delivery: AskAnswerDelivery }) {
   const showModeSwitch = replyMode ?? (surface === 'decision-zone' || renderFreeTextReply !== undefined)
   const cardRef = useRef<HTMLDivElement>(null)
-  const draftState = usePendingAskState(ask, draftKey, run.id, delivery, optionsDelivery, showModeSwitch, replyDraft, onAnswered)
+  const draftState = usePendingAskState(ask, draftKey, run.id, delivery, optionsDelivery, showModeSwitch, onAnswered)
   // Every step change is a tap on Next, Back, a step pill or a summary row: show the new step.
   const state = {
     ...draftState,

@@ -287,13 +287,6 @@ function AskDrawerBody({
       </div>
     )
   }
-  if (cardsOpen && openHumanWait === undefined) {
-    return (
-      <DrawerScroller>
-        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" onAllResolved={onResolved} />
-      </DrawerScroller>
-    )
-  }
   return (
     <DrawerScroller>
       <div className="flex flex-col gap-4">
