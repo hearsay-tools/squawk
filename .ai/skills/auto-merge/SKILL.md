@@ -61,7 +61,8 @@ when the owner can merge:
 - The PR is not a draft and has no conflict.
 
 Until then the status alone is correct: keep your PR watch with
-`checks_settled`, and attach no card. When all hold, call `squawk_action`:
+`checks_settled` and `checks: "all"`, and attach no card. The default
+`checks: "required"` neither waits for an optional check nor reports its failure. When all hold, call `squawk_action`:
 
 - `action`: `set`, `kind`: `merge_pr`, `key`: `merge-pr-<n>`
 - `title`: `Merge PR #<n>`
@@ -75,8 +76,11 @@ Attach it from the task that reports to the owner. A worker tells its parent
 instead: only the owner can submit the card, and a worker's card reaches its
 parent, not the owner.
 
-The card does not block. While it is open, keep a Standing PR Watch with
-`wake_on: ["check_failed", "feedback", "conflict", "merge_blocked"]`. When the
+The card does not block. While it is open, stay parked on a Standing PR Watch
+with `checks: "all"` and
+`wake_on: ["check_failed", "feedback", "conflict", "merge_blocked"]`, and do not
+finish the task: a finished task has no watch, and nobody clears its card. A
+wake is a reason to check the list above again, not a reason to clear. When the
 PR stops being ready (a failed check, a new thread, a conflict, a removal from
 the merge queue, a push), clear the card (`action`: `clear`, the same `key`),
 fix the cause, and attach it again for the new head. Squawk clears the card
