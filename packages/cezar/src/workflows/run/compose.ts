@@ -343,14 +343,17 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     },
     withdrawQuestion: (id, waitOrCardId) => modules.questionCards.withdrawQuestion(id, waitOrCardId),
   }, MAX_AUTO_CONTINUES);
+  const questionCallbacks = {
+    routeWorkerQuestion: (id: string) => modules.workerQuestions.routeWorkerQuestion(id),
+    retireQuestionNotice: (id: string, askSeq: number) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
+    resetBudgetForHumanAnswer: (id: string) => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
+    answerNativeQuestion: (runId: string, requestId: string, answer: string) => modules.inputDelivery.answerNativeQuestion(runId, requestId, answer),
+    afterNativeQuestionAnswered: (runId: string) => modules.inputDelivery.afterNativeQuestionAnswered(runId),
+    isLiveNativeSession: (runId: string) => modules.inputDelivery.isLiveNativeSession(runId),
+  };
   modules.questionCards = new QuestionCards(context, {
     get waitEngine() { return modules.waitEngine; },
-    routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
-    retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
-    resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
-    answerNativeQuestion: (runId, requestId, answer) => modules.inputDelivery.answerNativeQuestion(runId, requestId, answer),
-    afterNativeQuestionAnswered: runId => modules.inputDelivery.afterNativeQuestionAnswered(runId),
-    isLiveNativeSession: runId => modules.inputDelivery.isLiveNativeSession(runId),
+    ...questionCallbacks,
   });
   modules.subagentWaits = new SubagentWaits(context, {
     waitEngine: modules.waitEngine,
@@ -641,12 +644,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     createTask: (input, opts) => modules.runStart.createTaskFromCard(input, opts),
     deliverConversationInput: id => host.deliverConversationInput(id),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
-    routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
-    retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
-    resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
-    answerNativeQuestion: (runId, requestId, answer) => modules.inputDelivery.answerNativeQuestion(runId, requestId, answer),
-    afterNativeQuestionAnswered: runId => modules.inputDelivery.afterNativeQuestionAnswered(runId),
-    isLiveNativeSession: runId => modules.inputDelivery.isLiveNativeSession(runId),
+    ...questionCallbacks,
   });
   modules.squawkToolsHost = { store: context.store,
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),

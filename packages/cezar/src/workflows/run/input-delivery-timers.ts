@@ -59,7 +59,7 @@ export function armUnreadInputTimer(
   state.inputState.retainUnreadTimer(timer);
 }
 
-/** #486: a turn-end deferred close/park only because the harness still held a human follow-up. */
+/** hearsay-tools/squawk#486: a turn-end deferred close/park only because the harness still held a human follow-up. */
 export function armHeldHumanInputTimer(
   context: RunModuleContext,
   host: InputLivenessTimerHost,

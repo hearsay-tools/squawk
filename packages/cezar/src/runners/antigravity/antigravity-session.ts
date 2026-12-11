@@ -215,7 +215,7 @@ export class AntigravitySession implements AgentSession {
     // Real `agy` emits `tool_call_update` with `status: 'completed'` as soon as `ask_question`
     // renders the question and before the human replies in the next prompt; only a failed or
     // declined `ask_question` clears `pendingAsk` without a human answer.
-    if (event.item.id === this.pendingAsk?.toolCallId && event.item.status !== 'completed') {
+    if (event.item.kind === 'tool' && event.item.id === this.pendingAsk?.toolCallId && event.item.status !== 'completed') {
       this.pendingAsk = undefined;
       this.flushDeferredSteers();
     }

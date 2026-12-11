@@ -50,8 +50,8 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       };
       replay(); replay();
       const question = () => questionCardOfAsk(store.getRun(runId), ask.seq);
-      // Both native asks and squawk_ask open a question card (hearsay-tools/squawk#5226, #5233);
-      // a live native question card holds agent inputs until answered.
+      // Both native asks and squawk_ask open a question card (hearsay-tools/squawk#5226,
+      // hearsay-tools/squawk#5233); a live native question card holds agent inputs until answered.
       const nativeAsk = () => {
         const card = question();
         return card?.phase === 'open' && isNativeQuestionCard(card);

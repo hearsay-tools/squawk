@@ -53,7 +53,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested') && store.getRun(runId)?.status === 'waiting');
       const askSeq = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!.seq;
       // A live native ask takes nothing but its answer; a squawk_ask question is a non-native
-      // question card, which holds no delivery (hearsay-tools/squawk#5226, #5233).
+      // question card, which holds no delivery (hearsay-tools/squawk#5226, hearsay-tools/squawk#5233).
       const native = openQuestionCards(store.getRun(runId)).some(isNativeQuestionCard);
       const session = [...fixtureWork(manager).liveSessions].find(live => live.open)!;
       const offered = vi.spyOn(session, 'sendAgentMessage');
@@ -98,7 +98,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       // The parent's reply answers it through the answer seam; no human message is shown.
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
       // A squawk_ask answer reaches the agent via the card barrier wake input; a live native ask
-      // delivers directly to `respondQuestion` without adding a barrier wake input (#5233).
+      // delivers directly to `respondQuestion` without adding a barrier wake input (hearsay-tools/squawk#5233).
       expect(store.getRun(runId)?.agentInputs?.map(input => input.id)).toEqual(reply.native ? [first.id, second.id] : [first.id, second.id, reply.inputId]);
       if (reply.card) expect(questionCardOfAsk(store.getRun(runId), askSeq)?.phase).toBe(CARD_SUBMITTED);
       // The answer retired this ask; the answered turn's end may raise Squawk's fallback question

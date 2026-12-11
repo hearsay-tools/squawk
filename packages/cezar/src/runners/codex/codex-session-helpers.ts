@@ -27,11 +27,11 @@ export const NON_TOOL_ITEMS = new Set(['agentMessage', 'userMessage', 'reasoning
 export const TURN_LIFECYCLE_METHODS = new Set(['turn/started', 'turn/completed', 'turn/failed']);
 
 export function textOf(content: ContentBlock[]): string {
-  return content
-    .filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text')
-    .map((b) => b.text)
-    .join('\n')
-    .trim();
+  const parts: string[] = [];
+  for (const block of content) {
+    if (block.type === 'text') parts.push(block.text);
+  }
+  return parts.join('\n').trim();
 }
 
 /** Drop undefined values so we never send `"model": null` to the server. */
