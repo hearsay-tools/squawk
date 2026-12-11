@@ -365,7 +365,7 @@ type QuestionCardMessage = { text: string; images: Parameters<typeof toPastedCon
 /** Refusal message when an unbound plain message cannot enter a live session blocked on a native ask
  *  alongside another blocking card (spec R4/R5, hearsay-tools/squawk#5233). */
 export function liveNativeQuestionMessageRefusal(manager: Pick<ProjectContext['manager'], 'isActive'>, run: RunRecord | undefined): string | undefined {
-  if (!run || !manager.isActive(run.id)) return undefined;
+  if (!run || !manager.isActive?.(run.id)) return undefined;
   return openQuestionCards(run).some(isNativeQuestionCard)
     ? 'A native question is waiting for an answer; submit its question card.'
     : undefined;

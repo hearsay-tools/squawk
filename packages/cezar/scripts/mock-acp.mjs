@@ -326,8 +326,8 @@ async function runPrompt(text, turn) {
   if (process.env.CEZ_MOCK_PERMISSION_PROBE === '1') await policyProbe();
   if (text.includes('mock:acp-extended-updates')) extendedUpdates();
   if (/mock:(?:ask-native|ask-bad)/.test(text)) return askQuestion(text);
-  // A resumed process holds no open question: the answer arrives as the opening prompt.
-  if (context.session.resumeAfterAsk && /^Question:\s*(?:Vitest|Node test)\s*$/m.test(text)) {
+  // A resumed process holds no open question: the answer arrives as the opening prompt (or card barrier wake).
+  if (context.session.resumeAfterAsk && /(?:^|:\s+)Question:\s*(?:Vitest|Node test)\s*$/m.test(text)) {
     content('agent_message_chunk', `Answer received: ${text.trim()}${await context.lifecycle(['squawk_done', {}])}`); return;
   }
   if (/mock:(?:acp-permission|acp-ask|approval|permission-default)/.test(text)) return permissionPrompt(text, turn);

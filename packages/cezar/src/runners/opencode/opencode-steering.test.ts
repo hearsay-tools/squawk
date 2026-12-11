@@ -104,7 +104,9 @@ describe('opencode agent input steering (#505)', () => {
     let hints = 0;
     const { session, events, ui } = start('mock:ask', { onAgentInputReady: () => { hints += 1; } }, { CEZ_MOCK_OPENCODE_REPLY_HOLD_MS: '1500' });
     await waitUntil(() => ui.some(e => e.type === 'ask.requested'));
-    expect(session.sendMessage([{ type: 'text', text: 'Library: Vitest' }])).toBe(true);
+    const ask = ui.find((e): e is Extract<typeof e, { type: 'ask.requested' }> => e.type === 'ask.requested')!;
+    expect(session.sendMessage([{ type: 'text', text: 'Library: Vitest' }])).toBe(false);
+    expect(session.respondQuestion!(ask.requestId, 'Library: Vitest')).toBe(true);
     expect(session.sendAgentMessage([{ type: 'text', text: 'held' }], ['held-1'])).toBe(false); // reply ACK pending
     await waitUntil(() => hints > 0);
     expect(events.some(e => e.type === 'turn-end')).toBe(false); // the answered turn is still running

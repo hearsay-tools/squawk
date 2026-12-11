@@ -285,10 +285,16 @@ const RUN_CELLS: RunCells = {
       if (firstCard) expect(firstCard.phase).toBe(CARD_SUBMITTED);
       expect(store.getRun(fixture.runId)?.waits?.filter(wait => wait.id === firstWait && wait.phase === WAIT_PHASE.open)).toEqual([]);
       // Its answer settles it, and the answered question's wait with it at the latest.
-      await answerWorkerQuestion(store, manager, fixture.runId, 'Library: Vitest');
+      // For a live native ask card (hearsay-tools/squawk#5233), the answer delivers directly via
+      // respondQuestion and detaches/cancels the empty card barrier instead of queuing a barrier wake.
+      const secondReply = await answerWorkerQuestion(store, manager, fixture.runId, 'Library: Vitest');
       const settled = (id: string) => store.getRun(fixture.runId)?.lastWaits?.find(wait => wait.id === id);
       await waitFor(() => !!settled(firstWait) && !!settled(nextWait));
-      expect([settled(firstWait)?.phase, settled(nextWait)?.phase]).toEqual([WAIT_PHASE.delivered, WAIT_PHASE.delivered]);
+      expect(questionCardOfAsk(store.getRun(fixture.runId), second.seq)?.phase).toBe(CARD_SUBMITTED);
+      expect([settled(firstWait)?.phase, settled(nextWait)?.phase]).toEqual([
+        WAIT_PHASE.delivered,
+        secondReply.native ? WAIT_PHASE.cancelled : WAIT_PHASE.delivered,
+      ]);
     });
   },
   R36: backend => monitoringContractCell(backend, false),

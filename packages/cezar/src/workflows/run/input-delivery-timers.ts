@@ -19,6 +19,18 @@ export interface InputLivenessTimerHost {
   settleIdleBoundary(runId: string, state: ActiveRun, session: AgentSession): void;
 }
 
+export function createInputLivenessTimerHost(
+  host: Pick<InputLivenessTimerHost, 'active' | 'inputReceiptHost' | 'unreadInputGraceMs'>,
+  settleIdleBoundary: InputLivenessTimerHost['settleIdleBoundary'],
+): InputLivenessTimerHost {
+  return {
+    get active() { return host.active; },
+    get inputReceiptHost() { return host.inputReceiptHost; },
+    unreadInputGraceMs: () => host.unreadInputGraceMs(),
+    settleIdleBoundary,
+  };
+}
+
 /** #505 liveness bound: a harness that accepted input and then neither read it nor ran
  * another turn must not hold the run and its slot forever. After a quiet grace window the
  * input is resubmitted once; after a second it is left delivered but unconfirmed. */

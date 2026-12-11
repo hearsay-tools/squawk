@@ -728,7 +728,7 @@ export function acceptedDoneHolds(run: RunRecord, events: readonly RunEvent[], t
   if (!done) return { holds: false, reason: 'no done on record', byInput: false };
   const input = humanMessageAfter(events, done.seq) ?? instructionAfter(run, done) ?? failedResultAfter(run, done);
   if (input) return { holds: false, reason: input, byInput: true };
-  const agent = registeredAfter(run, done) ?? (turn.nativeAsk ? 'the agent asked the user' : undefined)
+  const agent = (turn.nativeAsk ? 'the agent asked the user' : undefined) ?? registeredAfter(run, done)
     ?? (turn.scheduledWake && laterTurn(events, done.seq) ? 'the agent scheduled a wake-up' : undefined);
   return agent === undefined ? { holds: true } : { holds: false, reason: agent, byInput: false };
 }

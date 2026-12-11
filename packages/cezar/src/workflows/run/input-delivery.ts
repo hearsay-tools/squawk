@@ -27,6 +27,7 @@ import {
   HELD_HUMAN_INPUT_RECHECK_MS,
   armHeldHumanInputTimer as armHeldHumanInputTimerHelper,
   armUnreadInputTimer as armUnreadInputTimerHelper,
+  createInputLivenessTimerHost,
 } from './input-delivery-timers.ts';
 export { HELD_HUMAN_INPUT_RECHECK_MS };
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
@@ -546,12 +547,7 @@ export class InputDelivery {
   }
 
   private timerHost() {
-    return {
-      active: this.host.active,
-      inputReceiptHost: this.host.inputReceiptHost,
-      unreadInputGraceMs: () => this.host.unreadInputGraceMs(),
-      settleIdleBoundary: (id: string, state: ActiveRun, session: AgentSession) => this.settleIdleBoundary(id, state, session),
-    };
+    return createInputLivenessTimerHost(this.host, (id, state, session) => this.settleIdleBoundary(id, state, session));
   }
 
   /** #505 liveness bound: a harness that accepted input and then neither read it nor ran

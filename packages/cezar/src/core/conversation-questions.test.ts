@@ -2,6 +2,7 @@ import '../features/conversations/boot.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import { expect, it } from 'vitest';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { isNativeQuestionCard } from '../workflows/run/question-cards.ts';
 import { questionAnswerInputId, questionNoticeId } from '../workflows/run/worker-questions.ts';
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
@@ -31,11 +32,14 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
 
       await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'human-input-delivered'));
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq: ask.seq, source: 'parent' })]);
-      // A squawk_ask question is a card (hearsay-tools/squawk#5226): the answer submits it and its
-      // barrier wakes the worker. A native ask keeps its queued answer input.
+      // Both squawk_ask (hearsay-tools/squawk#5226) and native asks (hearsay-tools/squawk#5233) are
+      // question cards: squawk_ask wakes via its card barrier (`delivered`), while a live native ask
+      // delivers immediately via `respondQuestion` and detaches/cancels its barrier.
       if (typeof ask.cardId === 'string') {
-        expect(store.getRun(runId)?.cards?.find(card => card.id === ask.cardId)).toMatchObject({ resolvedBy: 'parent', outcomeSummary: 'Vitest' });
-        await waitFor(() => !!store.getRun(runId)?.lastWaits?.some(wait => wait.kind === WAIT_KIND.card && wait.phase === WAIT_PHASE.delivered));
+        const card = store.getRun(runId)?.cards?.find(entry => entry.id === ask.cardId);
+        expect(card).toMatchObject({ resolvedBy: 'parent', outcomeSummary: 'Vitest' });
+        const expectedBarrierPhase = card && isNativeQuestionCard(card) ? WAIT_PHASE.cancelled : WAIT_PHASE.delivered;
+        await waitFor(() => !!store.getRun(runId)?.lastWaits?.some(wait => wait.kind === WAIT_KIND.card && wait.phase === expectedBarrierPhase));
       } else {
         await waitFor(() => !!store.getRun(runId)?.agentInputs?.find(entry => entry.id === answerId)?.deliveredAt);
       }
