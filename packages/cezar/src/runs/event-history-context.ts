@@ -37,15 +37,25 @@ class AskContextTracker implements ContextTracker {
   }
 }
 
+const ASK_SETTLE_TYPES: ReadonlySet<string> = new Set(['human-ask-closed', 'human-input-delivered']);
+
 /** The `ask.requested` events of the run's open `question` cards (`squawk_ask` questions live in
- *  their cards, hearsay-tools/squawk#5226): the cockpit pins one even far above the newest page. */
+ *  their cards, hearsay-tools/squawk#5226): the cockpit pins one even far above the newest page.
+ *  Each retained ask keeps its settle events too (a recovery `converted` close moves a saved ask
+ *  onto its card), so the cockpit folds the ask as it does over the full transcript. */
 class QuestionCardAskContextTracker implements ContextTracker {
   private readonly retained: RunHistoryEvent[] = [];
+  private readonly retainedAskSeqs = new Set<number>();
 
   constructor(private readonly askSeqs: ReadonlySet<number>) {}
 
   observe(event: RunHistoryEvent): void {
-    if (this.askSeqs.has(event.seq) && askPayloadOf(event)) this.retained.push(event);
+    if (this.askSeqs.has(event.seq) && askPayloadOf(event)) {
+      this.retained.push(event);
+      this.retainedAskSeqs.add(event.seq);
+    } else if (ASK_SETTLE_TYPES.has(event.type) && typeof event.askSeq === 'number' && this.retainedAskSeqs.has(event.askSeq)) {
+      this.retained.push(event);
+    }
   }
 
   events(): RunHistoryEvent[] {
