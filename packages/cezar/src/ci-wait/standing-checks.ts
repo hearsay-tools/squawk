@@ -5,7 +5,7 @@ import type {
   PrWatchCursor,
   PrWatchTrigger,
 } from '@open-mercato/cezar-contract';
-import type { ForgeCheck } from '../core/forge-pr-wait.ts';
+import type { ForgeCheck, ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
 import type { PrWaitPort } from './pr-wait-port.ts';
 import type { CiProgressRegistry } from './progress.ts';
 import type { QueuedCheckClock } from './queued-checks.ts';
@@ -362,9 +362,10 @@ export async function evaluateChecksTick(input: {
 }
 
 /**
- * Check state for the `merge_blocked` rule. Only deciding checks hold it. A missing required check counts
- * as running only while a workflow run is active on the head or within the discovery window; workflow
- * runs are read only then.
+ * Check state for the `merge_blocked` rule. Only deciding checks hold it, and a deciding check queued
+ * past the stuck bound holds nothing. A missing required check counts as running only while a workflow
+ * run is active on the head or within the discovery window. Workflow runs are read only for a missing
+ * required check with no deciding failure, and a failed read never ends the watch.
  */
 async function mergeBlockerChecks(
   input: { identity: CiPrIdentity; wakeOn: readonly PrWatchTrigger[]; port: PrWaitPort; discoveryDeadlineMs: number; nowMs: number; signal: AbortSignal },
@@ -373,19 +374,31 @@ async function mergeBlockerChecks(
   queued: QueuedCheckClock,
 ): Promise<Pick<ChecksEval, 'running' | 'startupFailure'>> {
   if (!input.wakeOn.includes('merge_blocked')) return {};
-  // A check queued past the stuck bound holds nothing: the BLOCKED debounce applies again.
-  const decidingPending = !queued.diagnostic() && deciding(scoped).some(c => c.bucket === 'pending');
+  const decidingRows = deciding(scoped);
+  // A deciding failure already explains the BLOCKED read: nothing more to read.
+  if (decidingRows.some(c => c.bucket === 'fail' || c.bucket === 'cancel')) return { running: false };
+  const decidingPending = decidingRows.some(c => c.bucket === 'pending' && !queued.isStuck(c));
   if (!required.holds()) return { running: decidingPending };
   const discovering = input.nowMs < input.discoveryDeadlineMs;
-  if (!input.port.workflowRuns) return { running: decidingPending || discovering };
+  const runs = await readRunsForBlocker(input);
+  if (!runs) return { running: decidingPending || discovering };
   // Read the runs before the pending hold: a startup_failure blocks the merge while sibling checks still run.
-  const runs = await input.port.workflowRuns(input.identity, input.signal);
-  input.signal.throwIfAborted();
   const forced = runsFailure(runs);
   if (forced?.outcome === 'startup_failure') {
     return { running: false, startupFailure: { diagnostic: forced.diagnostic, fp: workflowFailureFp(forced.outcome, forced.failure.workflow, forced.failure.id) } };
   }
   return { running: decidingPending || runs.active || discovering };
+}
+
+/** Workflow runs for the `merge_blocked` rule, or undefined when the forge has none or the read fails. */
+async function readRunsForBlocker(input: { identity: CiPrIdentity; port: PrWaitPort; signal: AbortSignal }): Promise<ForgeWorkflowRuns | undefined> {
+  if (!input.port.workflowRuns) return undefined;
+  try {
+    return await input.port.workflowRuns(input.identity, input.signal);
+  } catch (error) {
+    if (input.signal.aborted) throw error;
+    return undefined;
+  }
 }
 
 async function evaluateScopedChecks(

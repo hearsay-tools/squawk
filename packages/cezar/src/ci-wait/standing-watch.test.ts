@@ -524,6 +524,29 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(out?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
   });
 
+  it('holds merge_blocked for a running required check next to a stuck optional one, and fails over a refused runs read', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const watchWith = (checks: ForgeCheck[], requiredNames: string[] = []) => {
+      const fake = makeFakePort();
+      fake.setFeedback(() => makeFeedback(makeLifecycle({ mergeStateStatus: 'BLOCKED' })));
+      fake.setChecks(() => checks);
+      fake.port.requiredContexts = async () => requiredNames;
+      fake.setWorkflowRuns(() => { throw new PrWaitRefusal('command_failed', 'HTTP 403: Resource not accessible by integration'); });
+      return track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['merge_blocked'], { checks: 'all' }), signal());
+    };
+    const mixed = watchWith([
+      { name: 'ci', state: 'IN_PROGRESS', bucket: 'pending', link: 'https://github.com/org/repo/runs/5', required: true },
+      { name: 'docs', state: 'QUEUED', bucket: 'pending', link: 'https://github.com/org/repo/runs/6', required: false },
+    ]);
+    expect(await settleWithin(mixed, 20 * 60_000)).toBeUndefined();
+    // A failed required check and a missing one: checks_failed, with no runs read to refuse it.
+    const failed = await settleWithin(watchWith([{ name: 'ci', state: 'FAILURE', bucket: 'fail', link: '', required: true }], ['ci', 'build']), 1);
+    expect(failed?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'checks_failed' } });
+    // Only a missing required check, and the runs read is refused: the debounce applies after discovery.
+    const missing = await settleWithin(watchWith([], ['build']));
+    expect(missing?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
+  });
+
   it('delivers a fired check_failed without reading workflow runs for merge_blocked', async () => {
     vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
     const fake = makeFakePort();

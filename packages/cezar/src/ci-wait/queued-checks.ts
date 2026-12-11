@@ -22,6 +22,11 @@ export class QueuedCheckClock {
   queuedKeys(): string[] {
     return Array.from(this.checks.keys());
   }
+  /** True when `row` is a queued check at or past `CI_QUEUED_BOUND_MS` on this clock. */
+  isStuck(row: Check): boolean {
+    const check = this.checks.get(JSON.stringify([row.name,row.link]));
+    return check !== undefined && Date.now() - check.since >= CI_QUEUED_BOUND_MS;
+  }
   /** Sorted keys of checks currently at or past `CI_QUEUED_BOUND_MS` on this clock. */
   stuckKeys(): string[] {
     const now = Date.now();
