@@ -839,7 +839,7 @@ test('prepr runs the policy and anchor guards on every change and fails when one
 });
 
 // hearsay-tools/squawk#5275: Squeal selects every browser spec for any web source change, so prepr names the specs that use the changed files' hooks.
-function webIo({ head = {}, base = {}, specs = {} } = {}) {
+function webIo({ head = {}, base = {}, specs = {}, helpers = {} } = {}) {
   const calls = [];
   return {
     calls,
@@ -850,7 +850,7 @@ function webIo({ head = {}, base = {}, specs = {} } = {}) {
       if (a[0] === 'show') return base[a[1].slice('base123:'.length)] ?? '';
       return '';
     },
-    readFile: p => head[p] ?? specs[p] ?? '',
+    readFile: p => head[p] ?? specs[p] ?? helpers[p] ?? '',
   };
 }
 
@@ -905,7 +905,7 @@ test('no browser note without a changed web component, a hook, or a spec that us
 // Review of hearsay-tools/squawk#5279: a bare word is not a use; a value counts only in a hook attribute or as a whole string.
 test('a hook value counts in a data attribute, or as a whole string when it has a hyphen, never as a bare word', () => {
   const io = webIo({
-    head: { 'packages/web/src/x.tsx': '<a data-slot="path" /><b data-slot="import" />' },
+    head: { 'packages/web/src/x.tsx': '<a data-slot="path" /><b data-slot="import" /><c data-action="run-actions" /><i data-slot="input" /><m data-slot="main" /><n data-slot="button" />' },
     specs: {
       'packages/web/e2e/code.e2e.ts': `import fs from 'node:fs'\nconst path = join(a, b) // the path is long`,
       'packages/web/e2e/attr.e2e.ts': `find('[data-slot=path]')`,
@@ -914,7 +914,6 @@ test('a hook value counts in a data attribute, or as a whole string when it has 
       'packages/web/e2e/word.e2e.ts': `createElement('input'); git('init', '-b', 'main'); q('[role="button"]')`,
     },
   });
-  io.readFile = (orig => p => (p === 'packages/web/src/x.tsx' ? '<a data-slot="path" /><b data-slot="import" /><c data-action="run-actions" /><i data-slot="input" /><m data-slot="main" /><n data-slot="button" />' : orig(p)))(io.readFile);
   const [line] = browserSpecLines(['packages/web/src/x.tsx'], 'origin/main', io);
   assert.match(line.text, /^- note: 2 browser specs/);
   assert.match(line.text, /attr\.e2e\.ts \(1\), literal\.e2e\.ts \(1\)\./);
@@ -924,13 +923,31 @@ test('a spec uses the hooks of the e2e helpers it imports', () => {
   const io = webIo({
     head: { 'packages/web/src/diff-totals.tsx': '<span data-slot="diff-totals" />' },
     specs: {
-      'packages/web/e2e/repo-git.e2e.ts': `import { coverage } from './repo-diff-coverage'\nimport { x } from './multi-host.testkit.ts'`,
+      'packages/web/e2e/repo-git.e2e.ts': `import { coverage } from './repo-diff-coverage'`,
+      'packages/web/e2e/hosts.e2e.ts': `import { x } from './multi-host.testkit.ts'`,
       'packages/web/e2e/other.e2e.ts': `import { y } from './poll'`,
     },
+    helpers: {
+      'packages/web/e2e/repo-diff-coverage.ts': `q('[data-slot="diff-totals"]')`,
+      'packages/web/e2e/multi-host.testkit.ts': `q('[data-slot="diff-totals"]')`,
+      'packages/web/e2e/poll.ts': `poll()`,
+    },
   });
-  io.readFile = (orig => p => (p === 'packages/web/e2e/repo-diff-coverage.ts' ? `q('[data-slot="diff-totals"]')` : orig(p)))(io.readFile);
   const [line] = browserSpecLines(['packages/web/src/diff-totals.tsx'], 'origin/main', io);
-  assert.match(line.text, /^- note: 1 browser spec uses .*repo-git\.e2e\.ts \(1\)\. Run it: `squeal run browser packages\/web\/e2e\/repo-git\.e2e\.ts --wait 60000`$/);
+  assert.match(line.text, /^- note: 2 browser specs use .*hosts\.e2e\.ts \(1\), repo-git\.e2e\.ts \(1\)\. Run them: /);
+});
+
+test('the hooks of every changed web component count, and a prefix or suffix selector uses the hooks it matches', () => {
+  const io = webIo({
+    head: { 'packages/web/src/a.tsx': '<i data-slot="model-pill" />', 'packages/web/src/b.tsx': '<i data-slot="attention-dot" />' },
+    specs: {
+      'packages/web/e2e/suffix.e2e.ts': `q('[data-slot$="pill"]')`,
+      'packages/web/e2e/prefix.e2e.ts': `q('[data-slot^="attention-"]')`,
+      'packages/web/e2e/other.e2e.ts': `q('[data-slot$="dot-x"]'); q('[data-slot^="pill"]')`,
+    },
+  });
+  const [line] = browserSpecLines(['packages/web/src/a.tsx', 'packages/web/src/b.tsx'], 'origin/main', io);
+  assert.match(line.text, /^- note: 2 browser specs use .*prefix\.e2e\.ts \(1\), suffix\.e2e\.ts \(1\)\./);
 });
 
 test('prepr adds the browser note to its report and the note does not fail the gate', async () => {

@@ -457,10 +457,14 @@ export const BROWSER_COMMAND_SPECS = 10;
 const WEB_COMPONENT = /^packages\/web\/src\/(?!.*\.(?:test|testkit)\.tsx$).*\.tsx$/;
 const HOOK = /data-(?:slot|action|testid)=\{?["'`]([\w-]+)["'`]/g;
 const hooksOf = text => [...text.matchAll(HOOK)].map(m => m[1]);
-// A use of a value: in a hook attribute (`[data-slot="x"]`, `[data-slot=x]`), or as a whole quoted string
-// (`slot('run-actions')`) when it has a hyphen. A one-word string is often a tag, role, event or branch
-// name (`'input'`, `'button'`, `'main'`), and a bare word or a word in backticks is code or prose.
-const usesHook = (text, hook) => new RegExp(`data-(?:slot|action|testid)=["'\`]?${hook}(?![\\w-])${hook.includes('-') ? `|(["'])${hook}\\1` : ''}`).test(text);
+// A use of a value: in a hook attribute (`[data-slot="x"]`, `[data-slot=x]`), through a prefix or suffix
+// selector, or as a whole quoted string (`slot('run-actions')`) when it has a hyphen. A one-word string is
+// often a tag, role, event or branch name (`'input'`, `'main'`); a bare word or a word in backticks is code or prose.
+const exactUse = (text, hook) => new RegExp(`data-(?:slot|action|testid)=["'\`]?${hook}(?![\\w-])${hook.includes('-') ? `|(["'])${hook}\\1` : ''}`).test(text);
+// `[data-slot^="attention-"]` and `[data-slot$="pill"]` select every hook that starts or ends with the value.
+const AFFIX = /data-(?:slot|action|testid)([$^])=["'`]([\w-]+)["'`]/g;
+const affixUse = (text, hook) => [...text.matchAll(AFFIX)].some(([, op, v]) => (op === '^' ? hook.startsWith(v) : hook.endsWith(v)));
+const usesHook = (text, hook) => exactUse(text, hook) || affixUse(text, hook);
 const SPEC_DIR = 'packages/web/e2e';
 const HELPER_IMPORT = /from ['"]\.\/([\w.-]+?)(?:\.ts)?['"]/g;
 
