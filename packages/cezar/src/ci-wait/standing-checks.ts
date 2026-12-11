@@ -289,6 +289,8 @@ async function evaluateWorkflowRunsStep(
   flags: CheckFlags,
   signal: AbortSignal,
 ): Promise<{ eval?: ChecksEval; clearWorkflowFailure?: boolean }> {
+  // Only the check triggers use the workflow runs here; `merge_blocked` reads them itself when it needs them.
+  if (!flags.wantsFailed && !flags.wantsSettled) return {};
   const runs = port.workflowRuns ? await port.workflowRuns(identity, signal) : { active: false, failures: [] };
   signal.throwIfAborted();
   const forced = runsFailure(runs);
@@ -315,10 +317,9 @@ async function evaluateWorkflowRunsStep(
   return { eval: { rows, summary, pending: !canSettle, ...(fired ? { fired } : {}), ...computeSettledClears(checksMode, scoped, flags) } };
 }
 
-/** Failed and cancelled rows in scope, counted the way `evaluateFailOrCancel` counts them. */
-function failingInScope(checksMode: 'required' | 'all', scoped: ForgeCheck[]): Pick<ChecksEval, 'failing' | 'failingFp'> {
-  const failRows = (checksMode === 'all' ? scoped : deciding(scoped)).filter(c => c.bucket === 'fail');
-  const failing = [...failRows, ...deciding(scoped).filter(c => c.bucket === 'cancel')];
+/** Failed and cancelled deciding rows: the checks that can block the merge. */
+function failingInScope(scoped: ForgeCheck[]): Pick<ChecksEval, 'failing' | 'failingFp'> {
+  const failing = deciding(scoped).filter(c => c.bucket === 'fail' || c.bucket === 'cancel');
   return failing.length > 0 ? { failing, failingFp: failedChecksFingerprint(failing.map(checkAttemptKey)) } : {};
 }
 
@@ -353,7 +354,7 @@ export async function evaluateChecksTick(input: {
   const scoped = narrowed ? rows.filter(c => c.required) : rows;
   queued.observe(scoped);
 
-  const failing = failingInScope(checksMode, scoped);
+  const failing = failingInScope(scoped);
   const evaluated = await evaluateScopedChecks({ identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, discoveryDeadlineMs, nowMs, signal }, rows, scoped, summary, narrowed);
   return { ...evaluated, ...failing, ...await mergeBlockerChecks(input, scoped, required) };
 }

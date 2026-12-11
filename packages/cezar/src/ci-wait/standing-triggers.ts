@@ -152,7 +152,7 @@ function evaluateMergeEventBlocker(
 export interface MergeBlockedChecks {
   /** A check in scope is still running, or a required check has not appeared yet. */
   pending: boolean;
-  /** Failed or cancelled checks in scope on the current head. */
+  /** Failed or cancelled deciding checks (required ones when the head has any) on the current head. */
   failing: readonly ForgeCheck[];
   failingFp?: string | undefined;
   /** A workflow run ended in `startup_failure`, so its required checks never appear. */
