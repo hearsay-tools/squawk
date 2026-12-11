@@ -216,8 +216,11 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     const trigger = '[data-slot="run-activity-trigger"]'
     browser.waitForFunction(`document.querySelector('${trigger}') !== null`)
     clickOnScreen(trigger)
-    browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"] ${row(taskId)}') !== null`)
-    clickOnScreen(`[data-slot="run-activity-popover"] ${row(taskId)}`)
+    const popoverRow = `[data-slot="run-activity-popover"] ${row(taskId)}`
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(popoverRow)}) !== null`)
+    // The row points into Activity from its first render (hearsay-tools/squawk#5223).
+    expect(browser.evaluate(`document.querySelector(${JSON.stringify(popoverRow)}).getAttribute('href')`)).toBe(route(parentId, `/overview/task/${taskId}`))
+    clickOnScreen(popoverRow)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(VIEW)}) !== null && document.querySelector('[data-slot="run-activity-popover"]') === null`)
     expectTaskView(viewFacts())
   }, 120_000)

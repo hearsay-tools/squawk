@@ -46,6 +46,18 @@ export function supervisedBy(worker: WorkerInspection, runId: string): boolean {
   return (worker.supervisorRunId ?? worker.parentRunId) === runId
 }
 
+/** Whether a Workers row opens its task inside Activity (hearsay-tools/squawk#4713): a supervised
+ *  task does; a sub-worker, and a receipt the answer does not list, keep their link to their own
+ *  page. While the answer loads, the run's own receipt names the supervisor, so the link does not
+ *  change under the pointer when the answer arrives (hearsay-tools/squawk#5223). */
+export function opensInActivity({ run, id, worker, loading }: { run: ApiRun; id: string; worker: WorkerInspection | undefined; loading: boolean }): boolean {
+  if (worker) return supervisedBy(worker, run.id)
+  if (!loading || run.delegation?.role !== 'root') return false
+  const receipt = run.delegation.receipts.find(candidate => candidate.workerId === id)
+  // A receipt whose history was deleted is not listed in the answer, so it keeps its own page.
+  return receipt !== undefined && receipt.deletion === undefined && (receipt.supervisorRunId ?? run.id) === run.id
+}
+
 /** A supervised task of `runId` that the relationships answer lists (hearsay-tools/squawk#4713). */
 export function findSupervisedTask(data: RunRelationships, runId: string, taskId: string): WorkerInspection | undefined {
   return data.workers.find(worker => worker.workerId === taskId && supervisedBy(worker, runId))
@@ -158,9 +170,7 @@ export function WorkerActivitySection({ run, open, onToggle, onOpenTask }: {
               const worker = workers.get(id)
               const shown = worker ? shownStatus(worker) : undefined
               const status = shown ? workerStatusLabel(shown) : query.isSuccess ? 'Record unavailable or deleted' : 'Status unavailable'
-              // A supervised task opens inside Activity; a sub-worker, and a receipt the answer does
-              // not list, keep their link to their own page (hearsay-tools/squawk#4713).
-              const inPlace = worker !== undefined && supervisedBy(worker, run.id)
+              const inPlace = opensInActivity({ run, id, worker, loading: query.isPending })
               return (
                 <li key={id} data-slot="worker-item" data-status={worker?.status} className="min-w-0">
                   <Link
