@@ -433,6 +433,8 @@ describe('the phone Git view (hearsay-tools/squawk#5169)', () => {
     expect(browser.count(`${PHONE_TOP} [data-slot="git-uncommitted"]`)).toBe(1)
     expect(browser.count('[data-slot="git-worktree-row"]')).toBe(0)
     expect(browser.count('[data-slot="git-back"]')).toBe(0)
+    // The tab bar waits for health and the project list; the sections can paint before it.
+    browser.waitForFunction(has('[data-slot="mobile-tab-bar"]'))
     expect(browser.count('[data-slot="mobile-tab-bar"]')).toBe(1)
     expect(browser.text(`${HEADER} h1`)).toBe('Recently on main')
     // Content first: the newest commit sits above the tab bar on the first screen, and the pills

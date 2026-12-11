@@ -56,7 +56,9 @@ it('hides Automations nav link, renders cockpit Not Found on direct /automations
   browser.goto(`${base}/p/${project}/`)
   browser.waitForFunction(
     `document.querySelector('[data-slot="sidebar"]') !== null`
-    + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
+    + ` && document.querySelector('[data-slot="version-chip"]') !== null`
+    // The view rows wait for health and the project list; the version chip shows health only.
+    + ` && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"]') !== null`,
   )
   expect(browser.count('[data-slot="sidebar"] a[href$="/automations"]')).toBe(0)
   // Without forge, automations or reports, the six remaining views are each a labeled row.
