@@ -194,7 +194,8 @@ or an open PR over +400 net test lines whose body has no `## Test budget` sectio
 - Each browser spec's closure is the whole served app, so Squeal selects every spec for any web
   change. When a changed `packages/web/src/**/*.tsx` file (not a test) has a `data-slot`,
   `data-action` or `data-testid` value on the head or the base that a browser spec uses, the
-  report adds a `note` line. The line names those specs, most values first, and gives a
+  report adds a `note` line. A use is the value in such an attribute or as a whole quoted
+  string, in the spec or in an e2e helper the spec imports. The line names those specs, most values first, and gives a
   `squeal run browser` command for the first 10. The line does not fail the gate
   (hearsay-tools/squawk#5275).
 - The changed-function check ([`check-code-quality`](../../.ai/skills/check-code-quality/SKILL.md))

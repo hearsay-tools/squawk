@@ -457,8 +457,26 @@ export const BROWSER_COMMAND_SPECS = 10;
 const WEB_COMPONENT = /^packages\/web\/src\/(?!.*\.(?:test|testkit)\.tsx$).*\.tsx$/;
 const HOOK = /data-(?:slot|action|testid)=\{?["'`]([\w-]+)["'`]/g;
 const hooksOf = text => [...text.matchAll(HOOK)].map(m => m[1]);
-// A value as a whole token in a spec: inside quotes, after `=`, or set off by spaces or `]`.
-const usesHook = (spec, hook) => new RegExp(`(?<=["'=\`\\s])${hook}(?=["'\\]\`\\s])`).test(spec);
+// A use of a value: in a hook attribute (`[data-slot="x"]`, `[data-slot=x]`) or as a whole quoted string (`slot('x')`).
+// A bare word is not one, nor a word in backticks: `const path =`, `import`, prose and doc comments would name specs that never look for the hook.
+const usesHook = (text, hook) => new RegExp(`data-(?:slot|action|testid)=["'\`]?${hook}(?![\\w-])|(["'])${hook}\\1`).test(text);
+const SPEC_DIR = 'packages/web/e2e';
+const HELPER_IMPORT = /from ['"]\.\/([\w.-]+?)(?:\.ts)?['"]/g;
+
+/** A spec's text with the e2e helpers it imports, which find elements for it. */
+function specText(path, io) {
+  const text = io.readFile(path);
+  return [text, ...[...text.matchAll(HELPER_IMPORT)].map(m => io.readFile(`${SPEC_DIR}/${m[1]}.ts`))].join('\n');
+}
+
+/** The specs that use any of the hooks, with how many each uses, most first. */
+function specsUsing(hooks, io) {
+  const specs = io.git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', `${SPEC_DIR}/*.e2e.ts`).split('\0').filter(Boolean);
+  return specs.map(path => {
+    const text = specText(path, io);
+    return { path, count: hooks.filter(hook => usesHook(text, hook)).length };
+  }).filter(s => s.count).sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
+}
 
 /**
  * A note naming the browser specs that use a `data-slot`, `data-action` or `data-testid` value a changed
@@ -469,18 +487,14 @@ export function browserSpecLines(files, base, io) {
   const changed = files.filter(f => WEB_COMPONENT.test(f));
   if (!changed.length) return [];
   const mergeBase = mergeBaseOf(base, io);
-  const hooks = new Set(changed.flatMap(f => [...hooksOf(io.readFile(f)), ...hooksOf(io.git('show', `${mergeBase}:${f}`))]));
-  if (!hooks.size) return [];
-  const specs = io.git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'packages/web/e2e/*.e2e.ts').split('\0').filter(Boolean);
-  const matched = specs.map(path => {
-    const text = io.readFile(path);
-    return { path, count: [...hooks].filter(hook => usesHook(text, hook)).length };
-  }).filter(s => s.count).sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
+  const hooks = [...new Set(changed.flatMap(f => [...hooksOf(io.readFile(f)), ...hooksOf(io.git('show', `${mergeBase}:${f}`))]))];
+  const matched = hooks.length ? specsUsing(hooks, io) : [];
   if (!matched.length) return [];
+  const one = matched.length === 1;
   const listed = matched.map(s => `${s.path.slice(s.path.lastIndexOf('/') + 1)} (${s.count})`).join(', ');
   const first = matched.slice(0, BROWSER_COMMAND_SPECS).map(s => s.path);
-  const run = matched.length > first.length ? `Run the first ${first.length}` : 'Run them';
-  return [{ ok: true, text: `- note: ${matched.length} ${matched.length === 1 ? 'browser spec uses' : 'browser specs use'} data-slot, data-action or data-testid values of the changed web files; prepr does not run them, CI does. Most values first: ${listed}. ${run}: \`squeal run browser ${first.join(' ')} --wait 60000\`` }];
+  const run = one ? 'Run it' : matched.length > first.length ? `Run the first ${first.length}` : 'Run them';
+  return [{ ok: true, text: `- note: ${matched.length} ${one ? 'browser spec uses' : 'browser specs use'} data-slot, data-action or data-testid values of the changed web files; prepr does not run ${one ? 'it' : 'them'}, CI does. Most values first: ${listed}. ${run}: \`squeal run browser ${first.join(' ')} --wait 60000\`` }];
 }
 
 function changedFiles(base, io) {
