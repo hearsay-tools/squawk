@@ -528,10 +528,10 @@
     }
   ],
   "daemon": {
-    "idleExitMinutes": 60
+    "idleExitMinutes": 30
   },
   "store": {
-    "retentionDays": 7,
+    "retentionDays": 3,
     "maxSizeMb": null
   },
   "remote": {
