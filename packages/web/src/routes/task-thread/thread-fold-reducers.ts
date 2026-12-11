@@ -593,7 +593,17 @@ const ASK_CLOSED_REASONS: ReadonlySet<unknown> = new Set<AskClosedReason>(['fini
 
 function reduceHumanAskClosed(fold: FoldState, event: RunEvent): void {
   const ask = openAskFor(fold, event)
-  if (ask && ASK_CLOSED_REASONS.has(event.reason)) closeAsk(fold, ask, event.reason as AskClosedReason)
+  if (!ask) return
+  if (event.reason === 'converted') holdAskOnCard(fold, ask)
+  else if (ASK_CLOSED_REASONS.has(event.reason)) closeAsk(fold, ask, event.reason as AskClosedReason)
+}
+
+/** Recovery converted a saved ask into a question card (`reason: 'converted'`): the ask stays
+ *  open, and from here on only an event that names it settles it, as for any card's ask. */
+function holdAskOnCard(fold: FoldState, ask: ThreadAsk): void {
+  if (ask.askSeq === undefined) return
+  fold.cardAskSeqs.add(ask.askSeq)
+  if (fold.pendingAsk === ask) fold.pendingAsk = undefined
 }
 
 function closeAsk(fold: FoldState, ask: ThreadAsk, reason: AskClosedReason): void {

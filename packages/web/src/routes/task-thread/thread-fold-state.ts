@@ -73,7 +73,8 @@ export interface FoldState {
    *  latest. A `squawk_ask` question card's ask (hearsay-tools/squawk#5226) is never `pendingAsk`:
    *  several can be open, and only an event that names it answers it. */
   openAsks: Map<number, ThreadAsk>
-  /** The `askSeq` of each ask a `squawk_ask` question card holds. */
+  /** The `askSeq` of each ask a `squawk_ask` question card holds, or a saved ask that recovery
+   *  converted into one (`human-ask-closed` with `reason: 'converted'`). */
   cardAskSeqs: Set<number>
   permissions: Map<string, ThreadPermission>
   conversationEntries: Map<string, ThreadConversationMessage>

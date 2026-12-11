@@ -1161,6 +1161,30 @@ describe('reduceThread — AskUser cards (#473)', () => {
       expect(a).toMatchObject({ resolved: true, closed: 'finish' })
       expect(b).toMatchObject({ resolved: false })
     })
+
+    // Recovery converts a saved ask (no `cardId`) into a question card and closes it with
+    // `reason: 'converted'`: from then on it is a card's ask, and a plain message does not answer it.
+    it('a converted saved ask stays open past a plain message and resolves on the answer that names it', () => {
+      const saved = [line(2, 'ask.requested', ASK), line(3, 'human-ask-closed', { askSeq: 2, reason: 'converted' })]
+      expect(asks([...saved, line(4, 'user-message', { text: 'Status?' })])).toEqual([expect.objectContaining({ id: 'ask_1', resolved: false })])
+      const [answered] = asks([
+        ...saved,
+        line(4, 'user-message', { text: 'Status?' }),
+        line(5, 'user-message', { text: 'Library: Luxon', askSeq: 2, imageCount: 0, images: [] }),
+      ])
+      expect(answered).toMatchObject({ resolved: true, answeredBy: 'human', answer: 'Library: Luxon' })
+      expect(answered).not.toHaveProperty('closed')
+    })
+
+    it('a converted saved ask resolves on the delivery of a message answered as itself', () => {
+      const [answered] = asks([
+        line(2, 'ask.requested', ASK),
+        line(3, 'human-ask-closed', { askSeq: 2, reason: 'converted' }),
+        line(4, 'user-message', { text: 'See the screenshot', imageCount: 1, images: ['/x.png'] }),
+        line(5, 'human-input-delivered', { askSeq: 2, source: 'human', answer: 'See the screenshot' }),
+      ])
+      expect(answered).toMatchObject({ resolved: true, answeredBy: 'human', answer: 'See the screenshot' })
+    })
   })
 
   it('leaves the card open for an unknown close reason', () => {

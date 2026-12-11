@@ -20,9 +20,12 @@ import {
   askRow,
   buildTranscriptRows,
   mainTranscriptSections,
+  pinnedThreadAsk,
   type TranscriptSection,
 } from './session-transcript'
 import { createQueryClient } from '@/api/query-client'
+import type { RunHistoryState } from '@/api/run-history'
+import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
 import { clearThreadScrollCaches } from './thread-scroll'
 import { clearOpenCardCache } from './thread-open-cards'
@@ -293,6 +296,35 @@ describe('pending ask placement (#1495)', () => {
     const thread = visible(ask('q1', { resolved: true }))
     const sections = mainTranscriptSections(run({ task: '' }), thread, thread, 'q1')
     expect(sections.map(section => section.id)).toEqual(['t1'])
+  })
+})
+
+// Recovery converts a saved ask into a question card. With another blocking card open, a plain
+// message answers no question, so the converted question stays pinned until an answer names it.
+describe('a converted saved ask with another blocking card open', () => {
+  const questions = [{ header: 'Library', question: 'Which?', options: [{ label: 'date-fns' }, { label: 'Luxon' }] }]
+  const phase = cardPhaseSchema.enum.open
+  const cards = [
+    { id: 'c-question', kind: 'question', blocking: true, phase, payload: { askSeq: 1, askRequestId: 'ask_1', questions } },
+    { id: 'c-other', kind: 'approval', blocking: true, phase, payload: {} },
+  ] as unknown as ApiRun['cards']
+  const converted = [
+    { type: 'ask.requested', requestId: 'ask_1', questions },
+    { type: 'human-ask-closed', askSeq: 1, reason: 'converted' },
+    { type: 'user-message', text: 'Status?' },
+  ]
+  const pinned = (events: object[]) => {
+    const currentEvents = asRunEvents(events)
+    const history = { currentEvents, isPending: false, contextPending: false } as RunHistoryState
+    return pinnedThreadAsk(history, reduceThread(currentEvents), run({ cards }))
+  }
+
+  it('keeps the question pinned after a plain message', () => {
+    expect(pinned(converted)).toMatchObject({ id: 'ask_1', askSeq: 1, resolved: false })
+  })
+
+  it('unpins it once an answer names its ask', () => {
+    expect(pinned([...converted, { type: 'user-message', text: 'Library: Luxon', askSeq: 1 }])).toBeUndefined()
   })
 })
 
