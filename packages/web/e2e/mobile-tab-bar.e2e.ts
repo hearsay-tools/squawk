@@ -290,7 +290,7 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
   for (const variant of mobileVariants) {
     // Rule: Accessibility rules (contrast; styles/accessibility.css).
     it(`passes text contrast on the tab bar, the More sheet and the New task button, ${variant.theme}`, () => {
-      // The tab bar renders only on a phone viewport; set it before waiting for the bar.
+      // Open the list at the variant's viewport, not at the size the previous test left.
       browser.setViewport(variant.viewport.width, variant.viewport.height)
       openList()
       applyContrastQaVariant(browser, variant)
