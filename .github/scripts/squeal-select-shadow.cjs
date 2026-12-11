@@ -141,7 +141,8 @@ function renderSummary(result) {
     : `### test-changed runs, the plan does not select (${unit.onlyTestChanged.length}): examine each`, list(unit.onlyTestChanged));
   if (unit.onlyPlan.length) lines.push('', `### The plan runs, test-changed skips (${unit.onlyPlan.length})`, list(unit.onlyPlan));
   if (discovery.newProjects.length) lines.push('', `### Projects the plan does not know (${discovery.newProjects.length})`, list(discovery.newProjects));
-  // A plan over an export without test patterns (Squeal before 0.1.786) does not see files the export left out.
+  // A project plans full (missing-test-patterns, Squeal 0.1.792+) when no export carries test patterns, so only a
+  // narrowed project can leave a discovered file out here.
   if (discovery.unknown.length) lines.push('', `### Discovered files the plan neither selects nor keeps (${discovery.unknown.length}): examine each`, list(discovery.unknown));
   if (discovery.vanished.length) lines.push('', `### Plan files no runner discovered (${discovery.vanished.length})`, list(discovery.vanished));
   return `${lines.join('\n')}\n`;

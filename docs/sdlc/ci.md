@@ -1085,10 +1085,10 @@ continues on error.
 - A file test-changed selects and the plan does not, when test-changed did not run the full
   suite, and a discovered file the plan neither selects nor keeps are possible false skips:
   examine each.
-- An export recorded by Squeal before 0.1.786 carries no test-file patterns, so a plan over it
-  goes full when the pull request adds a test file (`missing-test-patterns`) and does not see a
-  file that export left out. Merge groups record patterns from the first one after the pin moved
-  to v0.1.788.
+- An export recorded by Squeal before 0.1.786 carries no test-file patterns, and its file list
+  leaves out files that failed. From Squeal 0.1.792 a plan over such exports runs that project in
+  full (`missing-test-patterns`) instead of narrowing from that list. Merge groups record patterns
+  from the first one after the pin moved to v0.1.793; until then the shadow's plans are full.
 
 `.github/scripts/ci-squeal-results.workflow.test.cjs` pins the event, the checkout, the planning
 flags and which steps continue on error; `.github/scripts/squeal-select-shadow.test.cjs`
