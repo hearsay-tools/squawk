@@ -634,13 +634,19 @@ function finalizeFiredChecks(
   }, feedbackDiff?.hasUnseen ? feedbackDiff.newFeedback : undefined);
 }
 
+/** GitHub reports running required checks as BLOCKED: `merge_blocked` reads checks only to explain such a read. */
+function mergeBlockedNeedsChecks(ctx: WatchCtx, lifecycle: ForgePrLifecycle): boolean {
+  return ctx.wantsMergeBlocked && lifecycle.mergeStateStatus === 'BLOCKED' && !lifecycle.mergeRequest.isInMergeQueue
+    && lifecycle.mergeable !== 'CONFLICTING' && !lifecycle.isDraft;
+}
+
 async function runChecksStep(
   ctx: WatchCtx,
   identity: CiPrIdentity,
   lifecycle: ForgePrLifecycle,
   tickNow: number,
 ): Promise<ChecksEval | undefined> {
-  if (!ctx.wantsChecks || !ctx.state.headSeen) return undefined;
+  if (!(ctx.wantsChecks || mergeBlockedNeedsChecks(ctx, lifecycle)) || !ctx.state.headSeen) return undefined;
   const checksEval = await evaluateChecksTick({
     identity: { ...identity, headSha: ctx.state.headSha }, checksMode: ctx.checksMode, wakeOn: ctx.wakeOn,
     inMergeQueue: lifecycle.mergeRequest.isInMergeQueue, cursor: ctx.state.cursor, port: ctx.options.port,
@@ -761,8 +767,7 @@ function initContext(options: StandingWatchOptions, expirySignal: AbortSignal): 
     watchExpiresMs,
     wantsFeedback: wakeOn.includes('feedback'),
     wantsMergeBlocked: wakeOn.includes('merge_blocked'),
-    // `merge_blocked` reads checks too: GitHub reports running required checks as BLOCKED.
-    wantsChecks: wakeOn.includes('checks_settled') || wakeOn.includes('check_failed') || wakeOn.includes('merge_blocked'),
+    wantsChecks: wakeOn.includes('checks_settled') || wakeOn.includes('check_failed'),
     wantsConflict: wakeOn.includes('conflict'),
     wantsHeadChanged: wakeOn.includes('head_changed'),
     state: {
