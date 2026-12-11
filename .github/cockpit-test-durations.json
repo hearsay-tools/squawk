@@ -5,57 +5,58 @@
     "root": "packages/web/e2e",
     "runs": [
       {
-        "id": 48629345079,
-        "headSha": "05f8485b0c30675f0089651631679148c9423724",
+        "id": 48828143979,
+        "headSha": "ecd2ff81b7fab6415389550b06655e0b469e22cc",
         "jobs": [
-          149448942517,
-          149448942598,
-          149448942620,
-          149448942638,
-          149448942685,
-          149448942686,
-          149448942762,
-          149448942795
+          150135059774,
+          150135059829,
+          150135059833,
+          150135059880,
+          150135059932,
+          150135059941,
+          150135059958,
+          150135059992
         ]
       },
       {
-        "id": 48626796282,
-        "headSha": "05f8485b0c30675f0089651631679148c9423724",
+        "id": 48821864595,
+        "headSha": "debeadb4cb2a8630a6b8a193c1a7d036e925fc7a",
         "jobs": [
-          149439770845,
-          149439770883,
-          149439770904,
-          149439770909,
-          149439770949,
-          149439771001,
-          149439771006,
-          149439771146
+          150112809387,
+          150112809462,
+          150112809526,
+          150112809531,
+          150112809542,
+          150112809643,
+          150112809662,
+          150112809702
         ]
       },
       {
-        "id": 48626624778,
-        "headSha": "04ebea75b0529c09445d0f4f21824d831a7f7607",
+        "id": 48821861980,
+        "headSha": "6f66cee032457828de42589c4a98d7e158020ce7",
         "jobs": [
-          149439188607,
-          149439188609,
-          149439188630,
-          149439188643,
-          149439188722,
-          149439188737,
-          149439188763,
-          149439188800
+          150112822280,
+          150112822311,
+          150112822312,
+          150112822320,
+          150112822336,
+          150112822371,
+          150112822429,
+          150112822455
         ]
       }
     ],
     "estimatedFiles": [],
-    "baselineCommit": "05f8485b0c30675f0089651631679148c9423724",
+    "baselineCommit": "ecd2ff81b7fab6415389550b06655e0b469e22cc",
     "updatedFiles": [
+      "multi-question-cards.e2e.ts",
+      "standing-pr-watch.e2e.ts",
+      "home-recovery.e2e.ts",
       "live-preview.e2e.ts",
       "preview-density.e2e.ts",
-      "preview-leak-detection.e2e.ts",
       "supervised-task-activity.e2e.ts",
-      "supervisor-cards.e2e.ts",
-      "task-status-groups.e2e.ts"
+      "workers-conversations-absent.e2e.ts"
     ],
     "remainingChanges": 0
   },
@@ -87,13 +88,13 @@
     "github-sidebar.e2e.ts": 84550,
     "github-states.e2e.ts": 15406,
     "good-css.e2e.ts": 27641,
-    "home-recovery.e2e.ts": 8363,
+    "home-recovery.e2e.ts": 13816,
     "html-report-cards.e2e.ts": 24556,
     "html-report-reader.e2e.ts": 31872,
     "index-workload.e2e.ts": 24319,
     "ios-sweep.e2e.ts": 14275,
     "issue-linked-tasks.e2e.ts": 6296,
-    "live-preview.e2e.ts": 22459,
+    "live-preview.e2e.ts": 30825,
     "markdown-preview.e2e.ts": 8727,
     "mobile-projects.e2e.ts": 14052,
     "mobile-tab-bar.e2e.ts": 26652,
@@ -170,7 +171,7 @@
     "phone-ask-card.e2e.ts": 44696,
     "phone-composer.e2e.ts": 26388,
     "preview-agent-cdp.e2e.ts": 13788,
-    "preview-density.e2e.ts": 12397,
+    "preview-density.e2e.ts": 18576,
     "preview-graphics.e2e.ts": 20163,
     "preview-leak-detection.e2e.ts": 1114,
     "reports-webhooks-absent.e2e.ts": 10370,
@@ -178,14 +179,16 @@
     "stored-diff.e2e.ts": 18286,
     "files-publication-link.e2e.ts": 16917,
     "question-tab.e2e.ts": 39715,
-    "supervised-task-activity.e2e.ts": 19850,
+    "supervised-task-activity.e2e.ts": 26910,
     "task-side-pane.e2e.ts": 103143,
     "task-tab-row-fold.e2e.ts": 27617,
     "phone-sheet-swipe.e2e.ts": 19482,
     "phone-shell-gestures.e2e.ts": 16461,
     "phone-task-list-swipe.e2e.ts": 16786,
-    "workers-conversations-absent.e2e.ts": 16005,
+    "workers-conversations-absent.e2e.ts": 22525,
     "supervisor-cards.e2e.ts": 33574,
-    "visible-transitions.e2e.ts": 1377
+    "visible-transitions.e2e.ts": 1377,
+    "multi-question-cards.e2e.ts": 16222,
+    "standing-pr-watch.e2e.ts": 23037
   }
 }
