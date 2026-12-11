@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { complexityRun, daemonAlive, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
+import { BROWSER_COMMAND_SPECS, browserSpecLines, complexityRun, daemonAlive, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
 
 const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../.github/scripts/missing-patches.cjs');
 
@@ -835,4 +835,68 @@ test('prepr runs the policy and anchor guards on every change and fails when one
   const r = await prepr({ io: bad, waitMs: 1000 });
   assert.equal(r.failed, true);
   assert.match(r.report, /FAIL: policy guards \(auto-merge never-list, squeal\.config\.json inputs, readers\.mjs anchors\)\nnot ok 1 - every listed runner-id reader/);
+});
+
+// hearsay-tools/squawk#5275: Squeal selects every browser spec for any web source change, so prepr names the specs that use the changed files' hooks.
+function webIo({ head = {}, base = {}, specs = {} } = {}) {
+  const calls = [];
+  return {
+    calls,
+    git: (...a) => {
+      calls.push(a);
+      if (a[0] === 'merge-base') return 'base123\n';
+      if (a[0] === 'ls-files') return Object.keys(specs).map(p => `${p}\0`).join('');
+      if (a[0] === 'show') return base[a[1].slice('base123:'.length)] ?? '';
+      return '';
+    },
+    readFile: p => head[p] ?? specs[p] ?? '',
+  };
+}
+
+test('a changed web component names the browser specs that use its hooks, most first, with a squeal command', () => {
+  const io = webIo({
+    head: { 'packages/web/src/routes/new-task.tsx': '<div data-slot="mode-plan"><button data-action="run-task" data-testid={"composer-send"} /></div>' },
+    specs: {
+      'packages/web/e2e/a.e2e.ts': `browser.click('[data-slot="mode-plan"]')`,
+      'packages/web/e2e/b.e2e.ts': `click('[data-slot="mode-plan"]'); click('[data-action="run-task"]'); find("composer-send")`,
+      'packages/web/e2e/c.e2e.ts': `click('[data-slot="mode-planner"]')`,
+    },
+  });
+  const [line, ...rest] = browserSpecLines(['packages/web/src/routes/new-task.tsx', 'scripts/x.mjs'], 'origin/main', io);
+  assert.deepEqual(rest, []);
+  assert.equal(line.ok, true);
+  assert.match(line.text, /^- note: 2 browser specs use data-slot, data-action or data-testid values of the changed web files/);
+  assert.match(line.text, /b\.e2e\.ts \(3\), a\.e2e\.ts \(1\)/);
+  assert.match(line.text, /`squeal run browser packages\/web\/e2e\/b\.e2e\.ts packages\/web\/e2e\/a\.e2e\.ts --wait 60000`/);
+  assert.doesNotMatch(line.text, /c\.e2e\.ts/);
+});
+
+test('a hook the change removes still names the specs that use it', () => {
+  const io = webIo({
+    base: { 'packages/web/src/components/more-sheet.tsx': '<div data-slot="run-actions-sheet" />' },
+    head: { 'packages/web/src/components/more-sheet.tsx': '<div data-slot="bottom-sheet" />' },
+    specs: { 'packages/web/e2e/task-handoff.e2e.ts': `el.closest('[data-slot="run-actions-sheet"]')` },
+  });
+  const [line] = browserSpecLines(['packages/web/src/components/more-sheet.tsx'], 'origin/main', io);
+  assert.match(line.text, /task-handoff\.e2e\.ts \(1\)/);
+});
+
+test('the squeal command holds the first ten specs and the note still names every spec', () => {
+  const specs = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`packages/web/e2e/s${String(i).padStart(2, '0')}.e2e.ts`, `'[data-slot="x"]'`]));
+  const [line] = browserSpecLines(['packages/web/src/x.tsx'], 'origin/main', webIo({ head: { 'packages/web/src/x.tsx': '<i data-slot="x" />' }, specs }));
+  assert.equal(BROWSER_COMMAND_SPECS, 10);
+  assert.match(line.text, /^- note: 12 browser specs/);
+  assert.match(line.text, /s11\.e2e\.ts \(1\)/);
+  const command = line.text.match(/`squeal run browser ([^`]*) --wait 60000`/)[1].split(' ');
+  assert.equal(command.length, 10);
+  assert.match(line.text, /Run the first 10:/);
+});
+
+test('no browser note without a changed web component, a hook, or a spec that uses one', () => {
+  const spec = { 'packages/web/e2e/a.e2e.ts': `'[data-slot="mode-plan"]'` };
+  const notWeb = webIo({ specs: spec });
+  assert.deepEqual(browserSpecLines(['scripts/x.mjs', 'packages/web/src/lib/utils.ts', 'packages/web/src/x.test.tsx', 'packages/web/e2e/a.e2e.ts'], 'origin/main', notWeb), []);
+  assert.deepEqual(notWeb.calls, []);
+  assert.deepEqual(browserSpecLines(['packages/web/src/x.tsx'], 'origin/main', webIo({ head: { 'packages/web/src/x.tsx': '<div className="a" />' }, specs: spec })), []);
+  assert.deepEqual(browserSpecLines(['packages/web/src/x.tsx'], 'origin/main', webIo({ head: { 'packages/web/src/x.tsx': '<div data-slot="other" />' }, specs: spec })), []);
 });

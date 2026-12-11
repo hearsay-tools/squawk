@@ -7,6 +7,7 @@
 // Edited test files and the test files that read a changed file directly need a current verdict;
 // the rest of the selection with no result is reported as pending, and CI decides it.
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -162,6 +163,7 @@ export const realIo = {
   ...gitIo(),
   nodeTests: paths => nodeTestReaders(paths, process.cwd()),
   directImporters: (testFiles, changed) => directImporters(process.cwd(), testFiles, changed),
+  readFile: p => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } },
   load: () => ({ load: os.loadavg()[0], cpus: os.availableParallelism() }),
   now: () => Date.now(),
 };
@@ -449,6 +451,38 @@ export async function testBudgetLines(base, io = realIo) {
   return [entry(true, `${counted} ${PR_REPO}#${pr.number}'s body has the section.`)];
 }
 
+/** How many matched browser specs the printed `squeal run browser` command holds. */
+export const BROWSER_COMMAND_SPECS = 10;
+// A web component file, not its tests: the hooks browser specs find elements by.
+const WEB_COMPONENT = /^packages\/web\/src\/(?!.*\.(?:test|testkit)\.tsx$).*\.tsx$/;
+const HOOK = /data-(?:slot|action|testid)=\{?["'`]([\w-]+)["'`]/g;
+const hooksOf = text => [...text.matchAll(HOOK)].map(m => m[1]);
+// A value as a whole token in a spec: inside quotes, after `=`, or set off by spaces or `]`.
+const usesHook = (spec, hook) => new RegExp(`(?<=["'=\`\\s])${hook}(?=["'\\]\`\\s])`).test(spec);
+
+/**
+ * A note naming the browser specs that use a `data-slot`, `data-action` or `data-testid` value a changed
+ * web component has on the head or the base, most values first. Each spec's closure is the whole served
+ * app, so Squeal selects every spec for any web change and cannot narrow them (hearsay-tools/squawk#5275).
+ */
+export function browserSpecLines(files, base, io) {
+  const changed = files.filter(f => WEB_COMPONENT.test(f));
+  if (!changed.length) return [];
+  const mergeBase = mergeBaseOf(base, io);
+  const hooks = new Set(changed.flatMap(f => [...hooksOf(io.readFile(f)), ...hooksOf(io.git('show', `${mergeBase}:${f}`))]));
+  if (!hooks.size) return [];
+  const specs = io.git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'packages/web/e2e/*.e2e.ts').split('\0').filter(Boolean);
+  const matched = specs.map(path => {
+    const text = io.readFile(path);
+    return { path, count: [...hooks].filter(hook => usesHook(text, hook)).length };
+  }).filter(s => s.count).sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
+  if (!matched.length) return [];
+  const listed = matched.map(s => `${s.path.slice(s.path.lastIndexOf('/') + 1)} (${s.count})`).join(', ');
+  const first = matched.slice(0, BROWSER_COMMAND_SPECS).map(s => s.path);
+  const run = matched.length > first.length ? `Run the first ${first.length}` : 'Run them';
+  return [{ ok: true, text: `- note: ${matched.length} ${matched.length === 1 ? 'browser spec uses' : 'browser specs use'} data-slot, data-action or data-testid values of the changed web files; prepr does not run them, CI does. Most values first: ${listed}. ${run}: \`squeal run browser ${first.join(' ')} --wait 60000\`` }];
+}
+
 function changedFiles(base, io) {
   const mergeBase = mergeBaseOf(base, io);
   const tracked = io.git('diff', '--name-only', '--no-renames', '-z', mergeBase);
@@ -472,7 +506,7 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, io 
   const squeal = files.length ? await squealChecks(files, waitMs, io) : NO_SQUEAL;
   const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io);
   if (squeal.daemon && lintUnfinished(squeal.lint)) entries.push(lintFallbackLine(squeal.lint, await io.run('npm', ['run', '--silent', 'lint'])));
-  entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io));
+  entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io), ...browserSpecLines(files, base, io));
   for (const r of await Promise.all(directRuns)) entries.push(entry(r.code === 0, `${r.name}${detail(r)}${loweredNotes(r.out)}`));
   if (docsOnly) entries.push({ ok: true, text: '- skipped: typecheck (docs-only change)' });
   const failed = entries.some(e => !e.ok);

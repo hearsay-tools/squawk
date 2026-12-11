@@ -191,6 +191,12 @@ or an open PR over +400 net test lines whose body has no `## Test budget` sectio
 - Local parity, browser and coverage runs are not duties before a PR. CI runs them. To
   debug one, use `squeal run tests|browser <paths> --wait 60000`. With a daemon,
   `npm run test:parity` waits for the parity files' verdicts.
+- Each browser spec's closure is the whole served app, so Squeal selects every spec for any web
+  change. When a changed `packages/web/src/**/*.tsx` file (not a test) has a `data-slot`,
+  `data-action` or `data-testid` value on the head or the base that a browser spec uses, the
+  report adds a `note` line. The line names those specs, most values first, and gives a
+  `squeal run browser` command for the first 10. The line does not fail the gate
+  (hearsay-tools/squawk#5275).
 - The changed-function check ([`check-code-quality`](../../.ai/skills/check-code-quality/SKILL.md))
   is the complexity gate on the committed head, and the command runs it. It reads no
   coverage and takes seconds.
