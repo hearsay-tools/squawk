@@ -190,7 +190,11 @@ describe('questionCardKind', () => {
         submit: { q_0: 'Prod' },
         actor: OPERATOR_ACTOR,
         submitToken: '00000000-0000-4000-8000-000000000106',
-        services: { answerNativeQuestion },
+        services: {
+          createTask: () => { throw new Error('unused'); },
+          findRunByClientRequestId: () => undefined,
+          answerNativeQuestion,
+        },
       });
 
     const deliveredCalls: Array<[string, string, string]> = [];
