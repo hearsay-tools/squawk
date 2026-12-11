@@ -1,6 +1,7 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { runnerDefinition } from '../core/runner-registry.ts';
-import { waitPartDescribers, pendingQuestion, humanOpen, asks, answerOf, settled, answered, nativeWire, questions, ASK_CONTEXT, sessionOf, turnEnds, prompted, gated, parkedOn, waitOfKind, stepStatus, viaOf, questionCards, openQuestionCards, cardBarrier, askSeqOf, parkedOnQuestion, answerQuestion } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, humanOpen, asks, answerOf, settled, answered, nativeWire, questions, ASK_CONTEXT, sessionOf, turnEnds, prompted, gated, parkedOn, waitOfKind, stepStatus, viaOf, questionCards, openQuestionCards, cardBarrier, askSeqOf, parkedOnQuestion, answerQuestion } from './waits-parity-fixture.testkit.ts';
+import { isNativeQuestionCard } from './run/question-cards.ts';
 import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, MAX_AUTO_CONTINUES } from './run.ts';
 import { randomUUID } from 'node:crypto';
 import { expect, it as registerTest } from 'vitest';
@@ -8,7 +9,6 @@ import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
-import type { Wait } from '@open-mercato/cezar-contract';
 
 import { HARNESS_ADAPTERS, exemptionFor } from '../core/harness-parity-core.testkit.ts';
 import { until, store, manager, root, toolGenerationOf, terminal, semaphore } from './worker-wait-core.testkit.ts';
@@ -50,22 +50,28 @@ async function expectQuestionCardAnswered(runner: string, id: string) {
   return { card: card!, barrier };
 }
 
-/** A runner-native ask (unchanged until hearsay-tools/squawk#5233): the run waits on exactly one
- *  human wait, surfaced as its one card, and reads Needs you; the answer moves the wait to
- *  `lastWaits` as delivered, with the card's askSeq. */
-async function expectHumanWaitAnswered(id: string, via: Wait['via']) {
-  await until(() => pendingQuestion(id) && humanOpen(id)[0]?.askSeq !== undefined);
-  const [wait, ...more] = humanOpen(id);
+/** A runner-native ask (hearsay-tools/squawk#5233): the run waits on one blocking native `question`
+ *  card on the card barrier, with no human wait, and reads Needs you; its answer delivers directly
+ *  to the live runner and submits the card while detaching it from the barrier. */
+async function expectNativeQuestionCardAnswered(id: string) {
+  await until(() => parkedOnQuestion(id));
+  const [card, ...more] = openQuestionCards(id);
   expect(more).toEqual([]);
-  expect(wait).toMatchObject({ kind: WAIT_KIND.human, via, phase: WAIT_PHASE.open });
-  expect(asks(id)).toHaveLength(1);
-  expect(wait!.askSeq).toBe(asks(id)[0]!.seq);
-  expect(toRunSummary(store.getRun(id)!).waitingOn).toEqual({ kind: WAIT_KIND.human, shown: true });
-  expect(deriveAttention(store.getRun(id)!).label).toBe('needs you');
-  expect(manager.sendMessage(id, [{ type: 'text', text: answerOf(id) }])).toBe(true);
-  await until(() => settled(id, wait!.id)?.phase === 'delivered' && answered(id, wait!.askSeq!));
+  expect(isNativeQuestionCard(card!)).toBe(true);
   expect(humanOpen(id)).toEqual([]);
-  return wait!;
+  expect(asks(id)).toHaveLength(1);
+  expect(asks(id)[0]).toMatchObject({ cardId: card!.id });
+  expect(askSeqOf(card!)).toBe(asks(id)[0]!.seq);
+  const barrier = cardBarrier(id)!;
+  expect(barrier.cardIds).toEqual([card!.id]);
+  expect(toRunSummary(store.getRun(id)!).waitingOn).toEqual({ kind: WAIT_KIND.card, count: 1 });
+  expect(deriveAttention(store.getRun(id)!).label).toBe('needs you');
+  expect(manager.sendMessage(id, [{ type: 'text', text: answerOf(id) }])).toBe(false);
+  expect(answerQuestion(id, card!, answerOf(id))).toEqual({ ok: true, askSeq: askSeqOf(card!), state: 'delivered' });
+  await until(() => openQuestionCards(id).length === 0 && answered(id, askSeqOf(card!)));
+  expect(questionCards(id).find(entry => entry.id === card!.id)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
+  expect(humanOpen(id)).toEqual([]);
+  return card!;
 }
 
 export function asksCells(runners: string[], it: typeof registerTest = registerTest): void {
@@ -106,7 +112,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       expect(deriveAttention(store.getRun(run.id)!).label).toBe('needs you');
     });
 
-    it(`${runner} U7h a native ask opens a human wait in the same wait list`, async () => {
+    it(`${runner} U7h a native ask opens a blocking native question card on the card barrier`, async () => {
       nativeWire(runner);
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios[runnerDefinition(runner).mock.nativeAskScenario ?? 'ask']!, runner });
       if (exemptionFor('U7h', runner)) {
@@ -116,7 +122,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
         await expectQuestionCardAnswered(runner, run.id);
         return;
       }
-      await expectHumanWaitAnswered(run.id, 'native-ask');
+      await expectNativeQuestionCardAnswered(run.id);
     });
 
     // The answer settles the question it answers, never one its own wake turn asks. hearsay-tools/squawk#5226:

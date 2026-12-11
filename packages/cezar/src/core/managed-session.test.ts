@@ -6,7 +6,10 @@ import { UNSET_TOOL_GRANT } from './tool-grant.testkit.ts';
 import { classifyProviderError } from './provider-error.ts';
 import type { UiEvent } from './ui-events.ts';
 
-function fixture(respondPermission?: (requestId: string, optionId: string) => boolean) {
+function fixture(
+  respondPermission?: (requestId: string, optionId: string) => boolean,
+  respondQuestion?: (requestId: string, text: string) => boolean,
+) {
   vi.useFakeTimers();
   let emit!: (event: AgentEvent) => void;
   let options!: SessionOptions;
@@ -15,6 +18,7 @@ function fixture(respondPermission?: (requestId: string, optionId: string) => bo
   const live: AgentSession = {
     result, open: true, sendMessage: () => true, sendAgentMessage: () => false,
     ...(respondPermission ? { respondPermission } : {}),
+    ...(respondQuestion ? { respondQuestion } : {}),
     discardQueuedMessages() {}, holdsHumanInput() { return false; }, end: vi.fn(), interrupt: vi.fn(),
   };
   const runner: Pick<AgentRunner, 'startSession'> = {
@@ -102,6 +106,18 @@ describe('managed open-turn watchdog', () => {
     await vi.advanceTimersByTimeAsync(LIMIT * 2);
     expect(f.live.interrupt).not.toHaveBeenCalled();
     f.session.sendMessage([{ type: 'text', text: 'A' }]);
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    expect(f.live.interrupt).toHaveBeenCalledOnce();
+  });
+  it('forwards respondQuestion by requestId, stays paused on refusal or pending permission, and rearms on accept', async () => {
+    const reply = vi.fn((requestId: string, _text: string) => requestId === 'q-live');
+    const f = fixture(undefined, reply);
+    f.options.onUiEvent!({ type: 'ask.requested', requestId: 'q-live', questions: [{ header: 'Test', question: 'Choose?', options: [{ label: 'A' }, { label: 'B' }] }] });
+    expect(f.session.respondQuestion?.('q-stale', 'A')).toBe(false);
+    await vi.advanceTimersByTimeAsync(LIMIT * 2);
+    expect(f.live.interrupt).not.toHaveBeenCalled();
+    expect(f.session.respondQuestion?.('q-live', 'Test: A')).toBe(true);
+    expect(reply).toHaveBeenLastCalledWith('q-live', 'Test: A');
     await vi.advanceTimersByTimeAsync(LIMIT);
     expect(f.live.interrupt).toHaveBeenCalledOnce();
   });

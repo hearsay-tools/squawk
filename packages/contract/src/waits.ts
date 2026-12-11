@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { askContextSchema, askRequestSchema } from './ask-schema.ts';
 import { ATTENTION_BUCKETS } from './attention-constants.ts';
+import { CARD_OPEN_LIMIT } from './cards.ts';
 import { ciPrIdentitySchema, ciWaitErrorCodeSchema, ciWaitResultSchema, prWaitChecksSchema, prWaitUntilSchema, prWatchCursorSchema, prWatchSummarySchema, prWatchTriggerSchema } from './ci-wait.ts';
 import { listsWorkers, peerWaitResultSchema, refinePeerWaitResult, workerIdsSchema } from './delegation.ts';
 import { runStatusSchema } from './run-status.ts';
@@ -222,7 +223,8 @@ export const CARD_BARRIER_OUTCOMES_MAX = 32;
 export const cardWaitEntrySchema = z.object({
   ...waitBaseShape,
   kind: z.literal('card'),
-  cardIds: z.array(z.uuid()).max(5),
+  // Up to CARD_OPEN_LIMIT non-native cards plus the one live native question card (hearsay-tools/squawk#5233).
+  cardIds: z.array(z.uuid()).max(CARD_OPEN_LIMIT + 1),
   outcomes: z.array(cardBarrierOutcomeSchema).max(CARD_BARRIER_OUTCOMES_MAX).optional(),
 }).strict();
 export type CardWaitEntry = z.infer<typeof cardWaitEntrySchema>;

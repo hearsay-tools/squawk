@@ -212,7 +212,10 @@ export class AntigravitySession implements AgentSession {
         if (killedChild) void this.childTranscripts.closeChild(killedChild);
       }
     }
-    if (event.item.id === this.pendingAsk?.toolCallId) {
+    // Real `agy` emits `tool_call_update` with `status: 'completed'` as soon as `ask_question`
+    // renders the question and before the human replies in the next prompt; only a failed or
+    // declined `ask_question` clears `pendingAsk` without a human answer.
+    if (event.item.id === this.pendingAsk?.toolCallId && event.item.status !== 'completed') {
       this.pendingAsk = undefined;
       this.flushDeferredSteers();
     }
@@ -236,7 +239,9 @@ export class AntigravitySession implements AgentSession {
   private openAsk(toolCallId: string, input: unknown): void {
     const question = antigravityQuestion(input);
     if (!question) return;
-    const ask = { requestId: `antigravity-ask-${toolCallId}`, toolCallId, question };
+    // Prefix uses `question` rather than `ask` so `sk-<toolCallId>` never trips the OpenAI key
+    // redaction pattern (`sk-[A-Za-z0-9-_]{20,}`) on real 19-digit CLI tool call IDs.
+    const ask = { requestId: `antigravity-question-${toolCallId}`, toolCallId, question };
     this.pendingAsk = ask;
     this.options.onUiEvent?.({ type: 'ask.requested', requestId: ask.requestId, questions: [question] });
   }
@@ -305,10 +310,19 @@ export class AntigravitySession implements AgentSession {
       this.armQuietEnd();
     });
   }
+  respondQuestion(requestId: string, text: string): boolean {
+    if (!this.open) return false;
+    const ask = this.pendingAsk;
+    if (!ask || ask.requestId !== requestId) return false;
+    this.pendingAsk = undefined;
+    const content: ContentBlock[] = [{ type: 'text', text: antigravityAnswer(ask.question, text) }];
+    return this.enqueueHuman(content, true);
+  }
   sendMessage(content: ContentBlock[]): boolean {
-    if (!this.open || !validSkillMessage(content)) return false;
-    const answeringAsk = !!this.pendingAsk;
-    if (answeringAsk) content = this.answerAsk(content);
+    if (!this.open || this.pendingAsk || !validSkillMessage(content)) return false;
+    return this.enqueueHuman(content, false);
+  }
+  private enqueueHuman(content: ContentBlock[], answeringAsk: boolean): boolean {
     if (!this.ready) { this.queue.push(content); return true; }
     const hold = Symbol('human input');
     this.humanAcks++;
@@ -349,13 +363,6 @@ export class AntigravitySession implements AgentSession {
       entry.release();
       this.fail(error);
     });
-  }
-  /** The card's answer becomes the next prompt, in the words the CLI's own question offered. */
-  private answerAsk(content: ContentBlock[]): ContentBlock[] {
-    const ask = this.pendingAsk!;
-    this.pendingAsk = undefined;
-    const text = content.filter(block => block.type === 'text').map(block => block.text).join('\n');
-    return [{ type: 'text', text: antigravityAnswer(ask.question, text) }];
   }
   private releaseHuman(hold: symbol): void {
     this.humanAcks = Math.max(0, this.humanAcks - 1);

@@ -14,7 +14,6 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
-import { isNativeQuestionCard } from '../../core/question-card.ts';
 import { cardKind } from '../../core/card-kind-registry.ts';
 import { prWatchActiveCompletionObligation } from './pr-watch-obligation.ts';
 
@@ -117,11 +116,10 @@ export function attachBlockingCardToBarrier(
   return { ok: true, waitId: opened.wait.id };
 }
 
-/** A new barrier wait for `cardId`, not yet committed. An open native question card joins it
- *  automatically (Slice 4): `joinedIds`, which `markJoinedCards` points at the barrier once it is open. */
+/** A new barrier wait for `cardId`, not yet committed. */
 export function newCardBarrier(run: RunRecord, state: ActiveRun | undefined, cardId: string): { wait: CardWaitEntry; joinedIds: string[] } {
   const joinedIds = (run.cards ?? [])
-    .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && isNativeQuestionCard(card))
+    .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && card.waitId === undefined)
     .map((card) => card.id);
   return { wait: WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', [...joinedIds, cardId]), joinedIds };
 }
@@ -297,15 +295,14 @@ export function closesOnFinish(card: Pick<SupervisorCard, 'kind'>): boolean {
 
 /** Core completion obligation refusing both `squawk_done` (`blocking_card_pending`) and Operator
  *  Finish (`bypassOnHumanFinish: false`) while any blocking card is open (§2). Finish closes the
- *  cards of a `closeOnFinish` kind instead. A native ask's card defers to its human wait's own
- *  `human_question_pending` gate until hearsay-tools/squawk#5233. */
+ *  cards of a `closeOnFinish` kind instead. */
 export const blockingCardsCompletionObligation: CompletionObligationDefinition = {
   id: 'core:blocking-cards',
   bypassOnHumanFinish: false,
   evaluate({ run, humanFinish }) {
     if (!hasBlockingOpenCard(run)) return undefined;
     const blocking = (run.cards ?? []).filter(
-      (card) => card.blocking && isOpenCardPhase(card.phase) && !isNativeQuestionCard(card)
+      (card) => card.blocking && isOpenCardPhase(card.phase)
         && !(humanFinish && closesOnFinish(card)),
     );
     const count = blocking.length;

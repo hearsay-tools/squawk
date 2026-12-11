@@ -6,6 +6,7 @@ import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
 import type { InputDelivery as InputDeliveryPolicy } from '../../core/agent-runner.ts';
 import { ReadonlySetView } from './readonly-collections.ts';
+import type { NativeQuestionAnswerResult } from '../../core/card-kind-registry.ts';
 import type { ContentBlock } from '../../core/agent-runner.ts';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -21,7 +22,13 @@ import { enqueueAgentInput, agentInputBatch } from '../../core/agent-input-queue
 import { acknowledgedBatch } from '../outcome-batches.ts';
 import { analyseAcknowledgedInput, type AcknowledgedInput } from '../input-acknowledgement.ts';
 import { pendingConversationBatch, reservesAutomaticWake, formatAgentInput } from './input-batch.ts';
-import { clearUnreadInputTimer, clearHeldHumanInputTimer, harnessOwesInput, harnessHoldsHumanInput, clearIdleTimer } from './input-timers.ts';
+import { clearHeldHumanInputTimer, harnessOwesInput, harnessHoldsHumanInput, clearIdleTimer } from './input-timers.ts';
+import {
+  HELD_HUMAN_INPUT_RECHECK_MS,
+  armHeldHumanInputTimer as armHeldHumanInputTimerHelper,
+  armUnreadInputTimer as armUnreadInputTimerHelper,
+} from './input-delivery-timers.ts';
+export { HELD_HUMAN_INPUT_RECHECK_MS };
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { canProceedWithRun, historyDeletionPending } from './run-guards.ts';
 import { withFailuresCleared } from './wake-ledger.ts';
@@ -36,7 +43,7 @@ import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
-import { questionCardTarget } from './question-cards.ts';
+import { hasLiveNativeQuestionCard, questionCardTarget } from './question-cards.ts';
 import type { QuestionCardAnswer, QuestionCardMessageDelivery, QuestionAnswerActor } from './question-card-actions.ts';
 import { answerQuestionCardTarget, executeAnswerPendingQuestion, isOpenQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
 export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './pending-question-answer.ts';
@@ -285,7 +292,6 @@ function handToTransport<T>(state: ActiveRun, session: AgentSession, inputIds: r
   return sent;
 }
 
-export const HELD_HUMAN_INPUT_RECHECK_MS = 250;
 interface InputDeliveryHost {
   active: ReadonlyMap<string, ActiveRun>;
   line: RunLine; workerExecutions: TaskExecutions; runSkills: RunSkills; attachments: AttachmentWriter;
@@ -313,10 +319,6 @@ interface InputDeliveryHost {
   endParkHold(id: string, state: ActiveRun): void;
   /** `TurnNudges.acknowledgeNudge`: the harness acknowledged the nudge `session` was sent. */
   acknowledgeNudge(id: string, state: ActiveRun, session: AgentSession): void;
-}
-
-function unreadInputUnconfirmedNote(count: number): string {
-  return `delivered ${count} message${count === 1 ? '' : 's'}; the agent did not confirm reading ${count === 1 ? 'it' : 'them'}`;
 }
 
 export class InputDelivery {
@@ -371,6 +373,49 @@ export class InputDelivery {
     if (this.context.disposed() || !state?.liveSession.sessionLive || state.liveSession.cancelled || state.liveSession.finishRequested || !this.host.canProceedWithRun(runId, run) ||
         !state.liveSession.pendingPermissions?.has(requestId)) return false;
     return state.liveSession.session!.respondPermission?.(requestId, optionId) ?? false;
+  }
+
+  /** True when `runId` holds a live open runner session (not cancelled or closing). */
+  isLiveNativeSession(runId: string): boolean {
+    const state = this.host.active.get(runId);
+    return !!state?.liveSession.session?.open && !state.liveSession.cancelled;
+  }
+
+  /** Deliver a native question card's answer directly to its live runner tool call (spec R5). */
+  answerNativeQuestion(runId: string, requestId: string, answer: string): NativeQuestionAnswerResult {
+    const state = this.host.active.get(runId);
+    const session = state?.liveSession.session;
+    if (!state || !session?.open || state.liveSession.cancelled || !session.respondQuestion) {
+      return { status: 'no_live_session' };
+    }
+    if (state.liveSession.pendingPermissions?.size) {
+      return { status: 'refused', error: 'Resolve the pending permission request before answering this question.' };
+    }
+    const run = this.context.store.getRun(runId);
+    if (this.context.disposed() || !canProceedWithRun(run, () => this.host.workerExecutionStopped(runId), r => this.host.executionBlockedByRootFinish(r))) {
+      return { status: 'refused', error: 'Task is no longer accepting answers.' };
+    }
+    const accepted = handToTransport(state, session, [], wire => wire.respondQuestion!(requestId, answer));
+    return accepted ? { status: 'delivered' } : { status: 'stale' };
+  }
+
+  /** Post-commit lifecycle transition after a live native question card is submitted and detached. */
+  afterNativeQuestionAnswered(runId: string): void {
+    const state = this.host.active.get(runId);
+    const session = state?.liveSession.session;
+    if (!state || !session?.open || state.liveSession.cancelled) return;
+    const beforeHumanReset = { spent: this.context.store.getRun(runId)?.automaticWakes ?? 0, atTurnBoundary: state.boundary.atTurnBoundary === session };
+    transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'human-delivered', session });
+    startCompletionCycle(state);
+    transitionTurnBoundary(state, {
+      kind: 'input-submitted',
+      phase: 'refresh-question',
+      session,
+      pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)),
+    });
+    transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'monitoring-reset', session });
+    this.resumeParkedRun(runId, state, beforeHumanReset);
+    if (!state.boundary.pendingHumanAsk) this.flushAgentInputs(runId, beforeHumanReset);
   }
 
   /** Latch an agent input error, then interrupt: a transport failure the interrupt causes is secondary. */
@@ -500,77 +545,24 @@ export class InputDelivery {
     return false;
   }
 
+  private timerHost() {
+    return {
+      active: this.host.active,
+      inputReceiptHost: this.host.inputReceiptHost,
+      unreadInputGraceMs: () => this.host.unreadInputGraceMs(),
+      settleIdleBoundary: (id: string, state: ActiveRun, session: AgentSession) => this.settleIdleBoundary(id, state, session),
+    };
+  }
+
   /** #505 liveness bound: a harness that accepted input and then neither read it nor ran
-   * another turn must not hold the run and its slot forever. After a quiet grace window the
-   * input is resubmitted once; after a second it is left delivered but unconfirmed. */
+   * another turn must not hold the run and its slot forever. */
   armUnreadInputTimer(runId: string, state: ActiveRun): void {
-    clearUnreadInputTimer(state);
-    const session = state.liveSession.session;
-    if (!session?.open || state.boundary.pendingHumanAsk || !harnessOwesInput(state) || state.inputState.agentInputFlight) return;
-    const timer = this.timers.arm({ kind: 'unread-input', runId, delayMs: this.host.unreadInputGraceMs(),
-      session: { armed: session, current: () => state.liveSession.session }, forget: () => state.inputState.unreadTimerFired() }, () => {
-      if (this.context.disposed() || this.host.active.get(runId) !== state || !session.open || state.liveSession.cancelled ||
-        state.boundary.pendingHumanAsk || state.inputState.agentInputFlight || !harnessOwesInput(state)) return;
-      const ids = [...state.inputState.unreadInputIds!];
-      const retried = ids.filter(id => state.inputState.unreadRetried?.has(id));
-      const fresh = ids.filter(id => !state.inputState.unreadRetried?.has(id));
-      if (retried.length) {
-        for (const id of retried) state.inputState.forgetUnreadInput(id);
-        try { this.context.store.commitAgentInputsUnconfirmed(runId, retried); } catch { /* receipt stays awaiting; a restart replays it */ }
-        this.context.store.eventLog.appendEvent(runId, { type: 'note', message: unreadInputUnconfirmedNote(retried.length) });
-      }
-      if (fresh.length) {
-        state.inputState.prepareUnreadRetry();
-        for (const id of fresh) state.inputState.recordUnreadRetry(id);
-        inputReceipts.retireUnreadInputs(this.context, this.host.inputReceiptHost, runId, state, fresh, true);
-      }
-      // No content since the last turn ended: the harness is idle, whatever turn it announced.
-      if (!harnessOwesInput(state) && !state.inputState.agentInputFlight) {
-        transitionTurnBoundary(state, { kind: 'unread-expired', phase: 'restore-boundary', session });
-        if (state.boundary.parkAfterAck?.session !== session) transitionTurnBoundary(state, { kind: 'unread-expired', phase: 'restore-ack', session });
-        this.settleIdleBoundary(runId, state, session);
-      }
-    });
-    state.inputState.retainUnreadTimer(timer);
+    armUnreadInputTimerHelper(this.context, this.timerHost(), this.timers, runId, state);
   }
 
   /** #486: a turn-end deferred close/park only because the harness still held a human follow-up. */
   armHeldHumanInputTimer(runId: string, state: ActiveRun): void {
-    clearHeldHumanInputTimer(state, false);
-    const session = state.liveSession.session;
-    if (!session?.open || !harnessHoldsHumanInput(state)) {
-      state.inputState.clearHeldClock();
-      return;
-    }
-    state.inputState.beginHeldClock();
-    const timer = this.timers.arm({ kind: 'held-human-input', runId, delayMs: HELD_HUMAN_INPUT_RECHECK_MS,
-      session: { armed: session, current: () => state.liveSession.session }, forget: () => state.inputState.heldTimerFired() }, () => {
-      if (this.context.disposed() || this.host.active.get(runId) !== state || !session.open ||
-        state.liveSession.cancelled || state.boundary.idleClosed || state.boundary.atTurnBoundary !== session) return;
-      if (harnessHoldsHumanInput(state)) {
-        // An in-flight ACK still owns this boundary; its .then re-settles.
-        if (state.inputState.agentInputFlight) {
-          this.armHeldHumanInputTimer(runId, state);
-          return;
-        }
-        if (Date.now() - (state.inputState.heldHumanInputSince ?? 0) >= this.host.unreadInputGraceMs()) {
-          const held = session.heldHumanInputCount?.() ?? 0;
-          this.context.store.eventLog.appendEvent(runId, {
-            type: 'note',
-            message: held > 0
-              ? unreadInputUnconfirmedNote(held)
-              : 'delivered held messages; the agent did not confirm reading them',
-          });
-          transitionTurnBoundary(runId, state, { kind: 'held-input-expired', phase: 'expire', session }, { expireHeldInput: () => state.inputState.expireHeldInput() });
-          this.settleIdleBoundary(runId, state, session);
-          return;
-        }
-        this.armHeldHumanInputTimer(runId, state);
-        return;
-      }
-      this.settleIdleBoundary(runId, state, session);
-    });
-    state.inputState.retainHeldTimer(timer);
+    armHeldHumanInputTimerHelper(this.context, this.timerHost(), this.timers, runId, state);
   }
 
   private inputReadyAuthorized(runId: string, state: ActiveRun, session: AgentSession | undefined): session is AgentSession {
@@ -705,7 +697,9 @@ export class InputDelivery {
 
   private admitsAgentInput(runId: string, state: ActiveRun, session: NonNullable<ActiveRun['liveSession']['session']>, inputIds: readonly string[], beforeHumanReset?: HumanAnswerBudget): boolean {
     // A pending question admits only a wake made of resolved-wait results and messages, at a turn boundary: it stays answerable, and nothing else is delivered until it is answered (hearsay-tools/cezarion#1233, #1235).
+    // A live native ask holds a live tool call and takes nothing but its answer (spec R5, R6).
     const run = this.context.store.getRun(runId);
+    if (hasLiveNativeQuestionCard(run, this.host.active)) return false;
     if (this.questionPending(runId, state, run)) {
       const owed = new Set(run ? [...resolvedWaits(run).map(waitInputId), ...this.host.pendingConversationWakes(run, beforeHumanReset).map(input => input.id)] : []);
       if (state.boundary.atTurnBoundary !== session || !inputIds.length || !inputIds.every(id => owed.has(id))) return false;
@@ -810,8 +804,11 @@ export class InputDelivery {
       (run.delegation?.role === 'worker' && run.delegation.destroy)) return false;
     run = this.retireStaleAnswers(runId) ?? run;
     run = this.supersedeFallbackBeforeFlush(runId, state, run, beforeHumanReset);
+    // A live native ask takes nothing but its own answer (spec R5, R6), even on runners whose
+    // native ask ends the turn (Antigravity).
+    if (hasLiveNativeQuestionCard(run, this.host.active)) return false;
     // A question pending at a turn boundary still takes an admitted wake of resolved-wait results
-    // and messages; one pending mid-turn (a native ask) takes nothing until its turn ends.
+    // and messages; one pending mid-turn takes nothing until its turn ends.
     const askPending = this.questionPending(runId, state, run);
     if (askPending && state.boundary.atTurnBoundary !== state.liveSession.session) return false;
     run = this.cancelCappedTimersBeforeFlush(runId, state, run, beforeHumanReset);
@@ -823,7 +820,10 @@ export class InputDelivery {
    *  question this live session shows or the transcript records. A runner callback inside the turn
    *  end therefore finds it pending before the turn end prepares its card. */
   private questionPending(runId: string, state: ActiveRun, run: RunRecord | undefined): boolean {
-    return isQuestionPending(run, answeringAskSeq(state)) || state.boundary.pendingHumanAsk || this.host.hasUnansweredHumanAsk(runId);
+    return isQuestionPending(run, answeringAskSeq(state))
+      || hasLiveNativeQuestionCard(run, this.host.active)
+      || state.boundary.pendingHumanAsk
+      || this.host.hasUnansweredHumanAsk(runId);
   }
 
   private supersedeFallbackBeforeFlush(runId: string, state: ActiveRun, run: RunRecord, beforeHumanReset?: HumanAnswerBudget): RunRecord {
@@ -919,6 +919,7 @@ export class InputDelivery {
     const state = this.host.active.get(runId);
     if (!state?.liveSession.session?.open || state.liveSession.cancelled || state.liveSession.pendingPermissions?.size) return false;
     const run = this.context.store.getRun(runId);
+    if (hasLiveNativeQuestionCard(run, this.host.active)) return false;
     if (!canProceedWithRun(run, () => this.host.workerExecutionStopped(runId), run => this.host.executionBlockedByRootFinish(run))) return false;
 
     if (!this.authorizeHumanMessage(runId)) return false;

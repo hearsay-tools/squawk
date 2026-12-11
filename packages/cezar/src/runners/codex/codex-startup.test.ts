@@ -321,7 +321,7 @@ describe('Codex startup and Stop (#493)', () => {
     await flush();
     const write = vi.spyOn(fake.child.stdin, 'write').mockImplementation(() => { throw new Error('EPIPE'); });
     try {
-      expect(session.sendMessage([{ type: 'text', text: 'A' }])).toBe(false);
+      expect(session.respondQuestion?.('codex-ask_1', 'A')).toBe(false);
       expect(session.open).toBe(false);
       expect(fake.signals).toEqual(['SIGTERM']);
       expect(outcome).toBe('pending');
@@ -343,10 +343,10 @@ describe('Codex startup and Stop (#493)', () => {
       },
     });
     await flush();
-    expect(session.sendMessage([{
-      type: 'text',
-      text: 'Framework: React\nStyle: CSS\n\nAdditional comments:\nKeep the bundle small.',
-    }])).toBe(true);
+    expect(session.respondQuestion?.(
+      'codex-ask_comment',
+      'Framework: React\nStyle: CSS\n\nAdditional comments:\nKeep the bundle small.',
+    )).toBe(true);
     await flush();
     const reply = fake.requests.find((message) => (message as { id?: unknown }).id === 'ask_comment') as
       | { id: string; result?: { answers?: Record<string, { answers: string[] }> } }

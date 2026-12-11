@@ -38,7 +38,6 @@ import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from
 import { AttachmentWriter } from './attachment-writer.ts';
 import { CardController } from './card-controller.ts';
 import { QuestionCards } from './question-card-actions.ts';
-import { isLiveNativeAsk, settleLinkedAskForBarrier } from './question-card-bridge.ts';
 import { QueuedInput } from './queued-input.ts';
 import { RepoRootLease } from './repo-root-lease.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
@@ -349,6 +348,9 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
     retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
     resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
+    answerNativeQuestion: (runId, requestId, answer) => modules.inputDelivery.answerNativeQuestion(runId, requestId, answer),
+    afterNativeQuestionAnswered: runId => modules.inputDelivery.afterNativeQuestionAnswered(runId),
+    isLiveNativeSession: runId => modules.inputDelivery.isLiveNativeSession(runId),
   });
   modules.subagentWaits = new SubagentWaits(context, {
     waitEngine: modules.waitEngine,
@@ -372,6 +374,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     supersedeOnRunnerResume: id => modules.subagentWaits.supersedeOnRunnerResume(id),
     releaseSlot: () => modules.line.releaseSlot(),
     routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
+    openNativeAskCard: (id, state, ask) => modules.questionCards.openNativeAskCard(id, state, ask),
     holdNativeAsk: (id, state) => modules.turnSettler.holdNativeAsk(id, state),
     endParkHold: (id, state) => modules.subagentWaits.endParkHold(id, state),
   };
@@ -641,21 +644,9 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id),
     retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
     resetBudgetForHumanAnswer: id => modules.wakeAdmission.resetBudgetForHumanAnswer(id),
-    answerPendingQuestion: (taskId, opts) => modules.inputDelivery.answerPendingQuestion(taskId, opts),
-    isLiveNativeAsk: (runId, askSeq) => isLiveNativeAsk(context.store, host.active, runId, askSeq),
-    settleLinkedAskForBarrier: (runId, askSeq, answerText, actor) =>
-      settleLinkedAskForBarrier(
-        {
-          store: context.store,
-          active: host.active,
-          closeAsk: (id, close) => modules.workerQuestions.closeAsk(id, close),
-          retireQuestionNotice: (id, seq) => modules.workerQuestions.retireQuestionNotice(id, seq),
-        },
-        runId,
-        askSeq,
-        answerText,
-        actor,
-      ),
+    answerNativeQuestion: (runId, requestId, answer) => modules.inputDelivery.answerNativeQuestion(runId, requestId, answer),
+    afterNativeQuestionAnswered: runId => modules.inputDelivery.afterNativeQuestionAnswered(runId),
+    isLiveNativeSession: runId => modules.inputDelivery.isLiveNativeSession(runId),
   });
   modules.squawkToolsHost = { store: context.store,
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),

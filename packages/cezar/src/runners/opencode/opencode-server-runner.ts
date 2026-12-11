@@ -14,6 +14,7 @@ import { OPENCODE_SPEC_SUPPORT } from './spec-support.ts';
 import { OPENCODE_MINIMAL_PROMPT_TOOLS, OPENCODE_MINIMAL_SESSION_PERMISSION, opencodeServeLaunch, opencodeSessionBody } from './opencode-minimal.ts';
 
 import { toSquawkQuestions, questionAnswers } from './opencode-questions.ts';
+import { isRecord, numField, safeStringify, sleep, stringField, textOf } from './opencode-session-helpers.ts';
 import {
   isOpencodeDefaultAsk,
   opencodePermissionAskSchema,
@@ -240,6 +241,7 @@ class OpencodeSession implements AgentSession {
   private readonly handledQuestionParts = new Set<string>();
   private pendingQuestion: PendingOpencodeQuestion | undefined;
   private questionCapture: Promise<void> | undefined;
+  private questionCaptureSerial = 0;
   private questionReply: Promise<void> | undefined;
   /** User text submitted while a question reply POST is unsettled. It is not
    * another answer; deliver it as ordinary prompts only after reply success. */
@@ -426,26 +428,31 @@ class OpencodeSession implements AgentSession {
     return acknowledgement;
   }
 
+  respondQuestion(requestId: string, text: string): boolean {
+    if (!this.open || this.questionReply) return false;
+    const pending = this.pendingQuestion;
+    if (!pending || pending.askRequestId !== requestId) return false;
+    this.agentInputReady = false;
+    this.cancelAutoEnd();
+    const reply = this.replyQuestion(pending, text);
+    this.questionReply = reply;
+    const clearReply = () => {
+      if (this.questionReply === reply) this.questionReply = undefined;
+      this.notifyAgentInputReady();
+    };
+    void reply.then(clearReply, clearReply);
+    return true;
+  }
+
   sendMessage(content: ContentBlock[]): boolean {
     if (this.refusesSkill(content)) return false;
+    if (!this.open || (this.pendingQuestion && !this.questionReply)) return false;
     this.agentInputReady = false;
-    if (!this.open) return false;
     this.cancelAutoEnd();
     const text = textOf(content);
     if (!text && !skillOf(content)) return true;
     if (this.questionReply) {
       this.queuedQuestionMessages.push(text);
-      return true;
-    }
-    if (this.pendingQuestion) {
-      const pending = this.pendingQuestion;
-      const reply = this.replyQuestion(pending, text);
-      this.questionReply = reply;
-      const clearReply = () => {
-        if (this.questionReply === reply) this.questionReply = undefined;
-        this.notifyAgentInputReady();
-      };
-      void reply.then(clearReply, clearReply);
       return true;
     }
     // `prompt` already emitted the note and closed the turn before rethrowing,
@@ -951,6 +958,7 @@ class OpencodeSession implements AgentSession {
     this.settleSkillCommand();
     if (wasSkill && this.uiState.currentTurnId !== null) this.emitUi(state => mapOpencodeEvent({ type: 'session.idle', properties: { sessionID: this.sessionId } }, state));
     this.questionCapture = undefined;
+    this.questionCaptureSerial += 1;
     // SSE idle can beat the independent reply HTTP response. The active reply
     // owns pending-question cleanup; without one, the pending ask is stale.
     if (!this.questionReply) this.pendingQuestion = undefined;
@@ -1243,9 +1251,10 @@ class OpencodeSession implements AgentSession {
     const questionPartId = stringField(part, 'id') ?? stringField(part, 'callID') ?? messageID;
     const questionInput = state.input ?? state;
     const questionReady = name === 'question' && (toSquawkQuestions(questionInput) !== null || status !== 'pending');
-    if (!questionReady || !this.turnActive || this.pendingQuestion !== undefined || this.questionCapture !== undefined || this.questionReply !== undefined || (questionPartId !== undefined && this.handledQuestionParts.has(questionPartId))) return;
+    if (!questionReady || !this.turnActive || this.questionReply !== undefined || (questionPartId !== undefined && this.handledQuestionParts.has(questionPartId))) return;
     if (questionPartId) this.handledQuestionParts.add(questionPartId);
-    const capture = this.captureQuestion(questionInput);
+    const captureSerial = ++this.questionCaptureSerial;
+    const capture = this.captureQuestion(questionInput, captureSerial);
     this.questionCapture = capture;
     const clearCapture = () => { if (this.questionCapture === capture) this.questionCapture = undefined; };
     void capture.then(clearCapture, clearCapture);
@@ -1280,17 +1289,24 @@ class OpencodeSession implements AgentSession {
     }
   }
 
-  private async captureQuestion(input: unknown): Promise<void> {
+  private async captureQuestion(input: unknown, captureSerial: number): Promise<void> {
     const questions = toSquawkQuestions(input);
     const turnSerial = this.turnSerial;
+    const prior = this.pendingQuestion;
+    if (prior) {
+      this.pendingQuestion = undefined;
+      if (prior.requestId) {
+        await this.http('POST', `/question/${encodeURIComponent(prior.requestId)}/reject`, undefined).catch(() => undefined);
+      }
+    }
     let requestId: string | undefined;
     for (let attempt = 0; attempt < 8; attempt += 1) {
-      if (!this.turnActive || this.turnSerial !== turnSerial) return;
-      requestId = await this.pendingQuestionId().catch(() => undefined);
+      if (!this.turnActive || this.turnSerial !== turnSerial || this.questionCaptureSerial !== captureSerial) return;
+      requestId = await this.pendingQuestionId(prior?.requestId).catch(() => undefined);
       if (requestId) break;
       if (attempt < 7) await sleep(150);
     }
-    if (!this.turnActive || this.turnSerial !== turnSerial) return;
+    if (!this.turnActive || this.turnSerial !== turnSerial || this.questionCaptureSerial !== captureSerial) return;
     if (!questions) {
       if (!requestId) {
         this.emit({
@@ -1343,13 +1359,13 @@ class OpencodeSession implements AgentSession {
     }));
   }
 
-  private async pendingQuestionId(): Promise<string | undefined> {
+  private async pendingQuestionId(excludeId?: string): Promise<string | undefined> {
     const value: unknown = await this.http('GET', '/question', undefined);
     if (!Array.isArray(value)) return undefined;
     for (const entry of value) {
       if (!isRecord(entry) || stringField(entry, 'sessionID') !== this.sessionId) continue;
       const id = stringField(entry, 'id');
-      if (id) return id;
+      if (id && id !== excludeId) return id;
     }
     return undefined;
   }
@@ -1582,41 +1598,6 @@ class OpencodeSession implements AgentSession {
 interface OpencodeEvent {
   type?: string;
   properties?: Record<string, unknown>;
-}
-
-function textOf(content: ContentBlock[]): string {
-  return content
-    .filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text')
-    .map((b) => b.text)
-    .join('\n')
-    .trim();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function stringField(obj: Record<string, unknown>, key: string): string | undefined {
-  const v = obj[key];
-  return typeof v === 'string' ? v : undefined;
-}
-
-function numField(obj: Record<string, unknown>, key: string): number {
-  const v = obj[key];
-  return typeof v === 'number' ? v : 0;
-}
-
-function safeStringify(value: unknown): string {
-  if (typeof value === 'string') return value;
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
 }
 
 /** `code N` or `signal S` for a server process that exited. */

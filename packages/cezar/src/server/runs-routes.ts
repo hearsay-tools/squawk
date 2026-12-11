@@ -131,6 +131,7 @@ import {
   questionCardMessageAnswer,
   continueQuestionCardAnswer,
   continuePick,
+  liveNativeQuestionMessageRefusal,
   withLiveUsage,
   withUsage,
 } from './runs-routes-helpers.ts';
@@ -479,6 +480,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         ...(parsed.data.text.trim() ? [{ type: 'text', text: parsed.data.text } satisfies ContentBlock] : []),
       ];
       if (manager.sendMessage(id, content)) return c.json({ delivered: true });
+      const nativeRefusal = liveNativeQuestionMessageRefusal(manager, store.getRun(id));
+      if (nativeRefusal) return c.json({ error: nativeRefusal }, 409);
       // An answer bound to an ask is never stacked or deferred behind other input: the client
       // answers through Continue with the same askSeq (hearsay-tools/squawk#4779).
       if (parsed.data.askSeq !== undefined) return c.json({ error: 'session closed' }, 409);

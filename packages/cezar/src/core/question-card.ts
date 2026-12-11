@@ -232,7 +232,20 @@ export const questionCardKind: CardKindDefinition<QuestionCardInput, QuestionCar
     };
   },
   async execute(ctx: CardExecuteContext<QuestionCardInput, QuestionCardSubmit>) {
-    return resolveQuestionCardOutcome(ctx.input, ctx.submit);
+    const outcome = resolveQuestionCardOutcome(ctx.input, ctx.submit);
+    if (ctx.input.native !== true || ctx.input.askRequestId === undefined || !ctx.services?.answerNativeQuestion) {
+      return outcome;
+    }
+    const formatted = typeof outcome.outcomeData.formattedAnswer === 'string'
+      ? outcome.outcomeData.formattedAnswer
+      : outcome.outcomeSummary;
+    const delivery = ctx.services.answerNativeQuestion(ctx.runId, ctx.input.askRequestId, formatted);
+    if (delivery.status === 'delivered') return { ...outcome, immediateDelivery: true as const };
+    if (delivery.status === 'no_live_session') return outcome;
+    if (delivery.status === 'stale') {
+      throw new CardSubmitRefusalError('stale_question', 'Native question is no longer active on this session.', { status: 409 });
+    }
+    throw new CardSubmitRefusalError('incompatible_state', delivery.error, { status: 409 });
   },
 };
 

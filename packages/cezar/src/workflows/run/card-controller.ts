@@ -31,6 +31,7 @@ import {
   type CardStartTaskResult,
   type CardSubmitOptions,
   type CardTaskServices,
+  type NativeQuestionAnswerResult,
 } from '../../core/card-kind-registry.ts';
 import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
 import { isAgentQuestionCard, recordQuestionAnswer } from './question-cards.ts';
@@ -47,11 +48,7 @@ import { toolSessionRefusal } from './squawk-tools.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { isQuestionPending } from './human-waits.ts';
-import {
-  commitAndFinishAskQuestionCard,
-  reconcileSubmittingAskQuestionCard,
-  type AskCardBridgeCallbacks,
-} from './question-card-bridge.ts';
+import { reconcileSubmittingAskQuestionCard } from './question-card-bridge.ts';
 import {
   attachBlockingCardToBarrier,
   barrierReferencedCardIds,
@@ -78,7 +75,7 @@ import { restoreUnsavedAskCards } from './unsaved-ask-cards.ts';
 
 export { CardActionError, cardOutcomeNoticeId, supervisorCardNoticeId };
 
-export interface CardControllerHost extends AskCardBridgeCallbacks {
+export interface CardControllerHost {
   active: ReadonlyMap<string, ActiveRun>;
   waitEngine?: WaitEngine | undefined;
   forge?: CardForgeServices | undefined;
@@ -90,6 +87,12 @@ export interface CardControllerHost extends AskCardBridgeCallbacks {
   retireQuestionNotice?: ((runId: string, askSeq: number) => void) | undefined;
   /** A human answer restarts the automatic-wake budget (`WakeAdmission.resetBudgetForHumanAnswer`). */
   resetBudgetForHumanAnswer?: ((runId: string) => void) | undefined;
+  /** Deliver a live native question card's answer directly through the runner seam (spec R5). */
+  answerNativeQuestion?: ((runId: string, requestId: string, answer: string) => NativeQuestionAnswerResult) | undefined;
+  /** Post-commit lifecycle cleanup after an immediate native question answer succeeds. */
+  afterNativeQuestionAnswered?: ((runId: string) => void) | undefined;
+  /** True when `runId` holds a live open runner session. */
+  isLiveNativeSession?: ((runId: string) => boolean) | undefined;
 }
 
 function runContextOf(run: RunRecord): CardRunContext {
@@ -154,6 +157,7 @@ export class CardController {
         return found ? { id: found.id, title: found.title, workflow: found.workflow } : undefined;
       },
       ...(forge ? { forge } : {}),
+      ...(this.host.answerNativeQuestion ? { answerNativeQuestion: this.host.answerNativeQuestion } : {}),
     };
   }
 
@@ -395,6 +399,9 @@ export class CardController {
     if (target.phase === 'submitting') {
       return { ok: false, code: 'card_submitting', message: 'Cannot clear a card while it is submitting.', open_cards: openCards };
     }
+    if (isNativeQuestionCard(target) && this.host.isLiveNativeSession?.(run.id)) {
+      return { ok: false, code: 'invalid_request', message: 'A live native question cannot be cleared; answer it instead.', open_cards: openCards };
+    }
     const now = new Date().toISOString();
     const cleared: SupervisorCard = {
       ...stripSubmitScratch(target),
@@ -520,28 +527,11 @@ export class CardController {
         return await this.recoverFailedExecution(runId, cardId, submitToken, submittingCard, kindDef, actor, error, opts);
       }
 
-      if (isNativeQuestionCard(submittingCard)) {
-        return commitAndFinishAskQuestionCard(
-          {
-            store: this.context.store,
-            waitEngine: this.host.waitEngine,
-            answerPendingQuestion: this.host.answerPendingQuestion,
-            settleLinkedAskForBarrier: this.host.settleLinkedAskForBarrier,
-            isLiveNativeAsk: this.host.isLiveNativeAsk,
-          },
-          runId,
-          submittingCard,
-          result,
-          actor,
-          () => this.commitSubmitted(runId, cardId, submitToken, actor, result),
-          () => this.revertSubmitting(runId, cardId, submitToken),
-        );
-      }
-
       const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, result);
       const askSeq = questionCardAskSeq(submittedCard);
       if (askSeq !== undefined) this.host.retireQuestionNotice?.(runId, askSeq);
       recordQuestionAnswer(this.context.store, runId, submittedCard);
+      if (result.immediateDelivery) return this.finishImmediateCard(runId, cardId, submittedCard, actor);
       return this.finishSubmittedCard(runId, cardId, submittedCard, runStatus, actor);
     } finally {
       this.removeActiveSubmit(runId, cardId);
@@ -582,6 +572,21 @@ export class CardController {
     this.revertSubmitting(runId, cardId, submitToken);
     const detail = error instanceof Error ? error.message : String(error);
     throw new CardActionError(409, 'card_execution_failed', detail || 'Card submission failed.');
+  }
+
+  private finishImmediateCard(
+    runId: string,
+    cardId: string,
+    submittedCard: SupervisorCard,
+    actor: TaskActor,
+  ): SubmitCardResponse {
+    if (actor.kind === 'operator' && isAgentQuestionCard(submittedCard)) this.host.resetBudgetForHumanAnswer?.(runId);
+    if (submittedCard.blocking && this.host.waitEngine) {
+      detachBlockingCardFromBarrier(this.context.store, this.host.waitEngine, runId, cardId);
+    }
+    this.host.afterNativeQuestionAnswered?.(runId);
+    const latest = this.context.store.getRun(runId)?.cards?.find((entry) => entry.id === cardId) ?? submittedCard;
+    return { submitted: true, card: latest, resumed: true };
   }
 
   private finishSubmittedCard(

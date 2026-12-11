@@ -21,7 +21,7 @@ import type { RunRecord } from '../runs/store.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
 import type { AnswerPendingQuestionOptions } from '../workflows/run/pending-question-answer.ts';
-import { questionCardTarget, soleOpenQuestionCard } from '../workflows/run/question-cards.ts';
+import { isNativeQuestionCard, openQuestionCards, questionCardTarget, soleOpenQuestionCard } from '../workflows/run/question-cards.ts';
 import { questionCardAskSeq } from '../core/question-card.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
@@ -361,6 +361,15 @@ export function continuePick(
 }
 
 type QuestionCardMessage = { text: string; images: Parameters<typeof toPastedContent>[0][]; askSeq?: number | undefined };
+
+/** Refusal message when an unbound plain message cannot enter a live session blocked on a native ask
+ *  alongside another blocking card (spec R4/R5, hearsay-tools/squawk#5233). */
+export function liveNativeQuestionMessageRefusal(manager: Pick<ProjectContext['manager'], 'isActive'>, run: RunRecord | undefined): string | undefined {
+  if (!run || !manager.isActive(run.id)) return undefined;
+  return openQuestionCards(run).some(isNativeQuestionCard)
+    ? 'A native question is waiting for an answer; submit its question card.'
+    : undefined;
+}
 
 /** The `askSeq` of the question card a message answers (spec R3, R4): the card it is bound to, or
  *  the run's one open blocking card when the message has no `askSeq`. Undefined when it answers no

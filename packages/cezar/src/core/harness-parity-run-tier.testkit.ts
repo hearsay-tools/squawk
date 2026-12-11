@@ -10,7 +10,7 @@ import { IDLE_TIMEOUT_MS, type RunManager } from '../workflows/run.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { questionAnswerInputId } from '../workflows/run/pending-question-answer.ts';
-import { isAgentQuestionCard, openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
+import { isAgentQuestionCard, isNativeQuestionCard, openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
 import { questionNoticeProjectionId } from '../workflows/run/worker-questions.ts';
 import { waitFor, type ScenarioName } from './harness-parity-core.testkit.ts';
 import type { Cells } from './harness-parity-registrar.testkit.ts';
@@ -51,16 +51,15 @@ export function notifiedQuestionCard(store: RunStore, runId: string): Supervisor
     store.eventLog.hasProjection(runId, questionNoticeProjectionId(questionCardAskSeq(card)!)));
 }
 
-/** The answer the parent gave: the ask it answered, whether that was a question card, and the agent
- *  input that carries the answer to the agent. */
-export interface ParentAnswer { readonly askSeq: number; readonly card: boolean; readonly inputId: string }
+/** The answer the parent gave: the ask it answered, whether that was a question card (and native),
+ *  and the agent input that carries the answer to the agent (absent for immediate live native delivery). */
+export interface ParentAnswer { readonly askSeq: number; readonly card: boolean; readonly native: boolean; readonly inputId: string }
 
 /**
  * The parent answers the worker's open question once its notice arrived, as `hsq worker answer
- * --ask N` does. A `squawk_ask` question is a `question` card (hearsay-tools/squawk#5226): the answer
- * submits it, and the card barrier's wake (the input named by the barrier wait's id) carries it to the
- * agent, here the card's only barrier. A native ask keeps its fold ask, and the answer is queued as the
- * input `questionAnswerInputId` names.
+ * --ask N` does. Both `squawk_ask` (hearsay-tools/squawk#5226) and native asks (hearsay-tools/squawk#5233)
+ * are `question` cards: a `squawk_ask` answer submits the card and wakes via the card barrier; a live
+ * native ask delivers directly via `respondQuestion` without a barrier wake input.
  */
 export async function answerWorkerQuestion(store: RunStore, manager: RunManager, runId: string, text: string): Promise<ParentAnswer> {
   const foldAsk = () => {
@@ -72,7 +71,7 @@ export async function answerWorkerQuestion(store: RunStore, manager: RunManager,
   const askSeq = card ? questionCardAskSeq(card)! : foldAsk()!;
   const result = manager.answerPendingQuestion(runId, { text, source: 'parent', askSeq });
   if (!result.ok) throw Error(`answerPendingQuestion failed (${result.code}): ${result.error}`);
-  return { askSeq, card: card !== undefined, inputId: card ? card.waitId! : questionAnswerInputId(runId, askSeq) };
+  return { askSeq, card: card !== undefined, native: card !== undefined && isNativeQuestionCard(card), inputId: card ? card.waitId! : questionAnswerInputId(runId, askSeq) };
 }
 
 /** Drive the native run with owned capacity and only its idle timer frozen. */

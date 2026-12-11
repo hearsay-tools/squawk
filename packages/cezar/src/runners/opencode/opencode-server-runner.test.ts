@@ -1015,7 +1015,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         questions: [{ header: 'Library', question: 'Which test library?', options: [{ label: 'Vitest' }, { label: 'Node test' }] }],
       }, 'tool_question', 'pending');
       await waitFor(() => uiEvents.some(event => event.type === 'ask.requested'));
-      expect(session.sendMessage([{ type: 'text', text: 'Library: Vitest' }])).toBe(true);
+      expect(session.respondQuestion!('q_queued', 'Library: Vitest')).toBe(true);
       expect(session.sendMessage([{ type: 'text', text: 'queued-while-reply' }])).toBe(true);
       expect(session.sendMessage([{ type: 'text', text: 'queued-while-reply-2' }])).toBe(true);
       expect(session.heldHumanInputCount?.()).toBe(2);
@@ -1096,7 +1096,9 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         },
       ]);
 
-      session.sendMessage([{ type: 'text', text: 'Architecture: Vitest, Node test' }]);
+      expect(session.sendMessage([{ type: 'text', text: 'must not hijack native question' }])).toBe(false);
+      expect(session.respondQuestion!('wrong_id', 'Architecture: Vitest')).toBe(false);
+      expect(session.respondQuestion!('q_test', 'Architecture: Vitest, Node test')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       expect(mock.questionReplies).toEqual([
         {
@@ -1133,10 +1135,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       }, 'tool_question_comment', 'pending');
 
       await waitFor(() => uiEvents.some((event) => event.type === 'ask.requested'));
-      session.sendMessage([{
-        type: 'text',
-        text: 'Framework: React\nStyle: CSS\n\nAdditional comments:\nKeep the bundle small.',
-      }]);
+      expect(session.respondQuestion!('q_comment', 'Framework: React\nStyle: CSS\n\nAdditional comments:\nKeep the bundle small.')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       expect(mock.questionReplies).toEqual([
         {
@@ -1196,7 +1195,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         ],
       });
 
-      session.sendMessage([{ type: 'text', text: '  Use sensible defaults  ' }]);
+      expect(session.respondQuestion!('q_caps', '  Use sensible defaults  ')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       expect(mock.questionReplies[0]).toEqual({
         path: '/question/q_caps/reply',
@@ -1226,7 +1225,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       });
       await waitFor(() => uiEvents.some((event) => event.type === 'ask.requested'));
 
-      session.sendMessage([{ type: 'text', text: 'Choice: One\nChoice: Two' }]);
+      expect(session.respondQuestion!('q_repeated', 'Choice: One\nChoice: Two')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       expect(mock.questionReplies[0]).toEqual({
         path: '/question/q_repeated/reply',
@@ -1256,7 +1255,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         });
         await waitFor(() => uiEvents.some((event) => event.type === 'ask.requested'));
 
-        session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+        expect(session.respondQuestion!('q_throw', 'Choice: One')).toBe(true);
         await waitFor(() => mock.questionReplies.length === 1);
         expect(mock.questionReplies[0]).toEqual({
           path: '/question/q_throw/reply',
@@ -1282,7 +1281,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       });
       await waitFor(() => uiEvents.filter((event) => event.type === 'ask.requested').length === 1);
 
-      session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+      expect(session.respondQuestion!('q_retry', 'Choice: One')).toBe(true);
       await waitFor(() =>
         events.some(
           (event) =>
@@ -1298,7 +1297,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       expect(mock.promptPosts).toHaveLength(1);
 
       mock.setQuestionReplyStatus(200);
-      session.sendMessage([{ type: 'text', text: 'Choice: Two' }]);
+      expect(session.respondQuestion!('q_retry', 'Choice: Two')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 2);
       expect(mock.questionReplies.map((reply) => reply.body)).toEqual([
         { answers: [['One']] },
@@ -1324,7 +1323,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       sendQuestion(mock, input);
       await waitFor(() => uiEvents.filter((event) => event.type === 'ask.requested').length === 1);
 
-      session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+      expect(session.respondQuestion!('q_delayed', 'Choice: One')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       sendQuestion(mock, input);
       session.sendMessage([{ type: 'text', text: 'must not become a prompt' }]);
@@ -1355,7 +1354,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       sendQuestion(mock, input, 'part_once');
       await waitFor(() => uiEvents.filter((event) => event.type === 'ask.requested').length === 1);
 
-      session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+      expect(session.respondQuestion!('q_once', 'Choice: One')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       // bound: the reply body receipt precedes clearing the pending question.
       await waitFor(() => questionReplyReads() === 1);
@@ -1377,6 +1376,28 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       expect(uiEvents.filter((event) => event.type === 'ask.requested')[1]).toMatchObject({
         requestId: 'q_later',
       });
+    });
+  });
+
+  it('rejects a previous pending native question and emits the newer one when a second question part arrives', async () => {
+    await withSession({}, async ({ uiEvents, mock, session }) => {
+      await waitFor(() => mock.promptPosts.length === 1);
+      mock.pendingQuestions.push({ id: 'q_first', sessionID: 'ses_test' });
+      sendQuestion(mock, {
+        questions: [{ header: 'First', question: 'First question?', options: [{ label: 'A' }, { label: 'B' }] }],
+      }, 'part_first');
+      await waitFor(() => uiEvents.filter((event) => event.type === 'ask.requested').length === 1);
+
+      mock.pendingQuestions.splice(0, 1, { id: 'q_second', sessionID: 'ses_test' });
+      sendQuestion(mock, {
+        questions: [{ header: 'Second', question: 'Second question?', options: [{ label: 'X' }, { label: 'Y' }] }],
+      }, 'part_second');
+      await waitFor(() => uiEvents.filter((event) => event.type === 'ask.requested').length === 2);
+      expect(mock.questionRejects).toEqual([{ path: '/question/q_first/reject', body: {} }]);
+      expect(session.respondQuestion!('q_first', 'First: A')).toBe(false);
+      expect(session.respondQuestion!('q_second', 'Second: Y')).toBe(true);
+      await waitFor(() => mock.questionReplies.length === 1);
+      expect(mock.questionReplies[0]).toEqual({ path: '/question/q_second/reply', body: { answers: [['Y']] } });
     });
   });
 
@@ -1418,7 +1439,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         ],
       });
 
-      session.sendMessage([{ type: 'text', text: 'Choice: Two' }]);
+      expect(session.respondQuestion!('q_parsed_later', 'Choice: Two')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       expect(mock.questionReplies[0]).toEqual({
         path: '/question/q_parsed_later/reply',
@@ -1442,7 +1463,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       });
       await waitForAsk(uiEvents);
 
-      session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+      expect(session.respondQuestion!('q_queue', 'Choice: One')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       session.sendMessage([{ type: 'text', text: 'first queued prompt' }]);
       session.sendMessage([{ type: 'text', text: 'second queued prompt' }]);
@@ -1480,7 +1501,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         });
         await waitForAsk(uiEvents);
 
-        session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+        expect(session.respondQuestion!('q_queue_retry', 'Choice: One')).toBe(true);
         await waitFor(() => mock.questionReplies.length === 1);
         session.sendMessage([{ type: 'text', text: 'queued after failed answer' }]);
         mock.releaseQuestionReplies();
@@ -1493,7 +1514,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         expect(mock.questionReplies).toHaveLength(1);
 
         mock.setQuestionReplyStatus(200);
-        session.sendMessage([{ type: 'text', text: 'Choice: Two' }]);
+        expect(session.respondQuestion!('q_queue_retry', 'Choice: Two')).toBe(true);
         await waitFor(() => mock.questionReplies.length === 2);
         mock.releaseQuestionReplies();
         await waitFor(() => questionReplyReads() === 2);
@@ -1569,7 +1590,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       mock.pendingQuestions.push({ id: 'q_agent_retry', sessionID: 'ses_test' });
       sendQuestion(mock, { questions: [{ header: 'Choice', question: 'Which option?', options: [{ label: 'One' }, { label: 'Two' }] }] });
       await waitFor(() => uiEvents.some(event => event.type === 'ask.requested'));
-      session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+      expect(session.respondQuestion!('q_agent_retry', 'Choice: One')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       mock.send({ type: 'session.idle', properties: { sessionID: 'ses_test' } });
       await waitFor(() => count(events, 'turn-end') === 1);
@@ -1578,7 +1599,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       await waitFor(() => uiEvents.filter(event => event.type === 'ask.requested').length === 2);
       expect(ready).toBe(0);
       mock.setQuestionReplyStatus(200);
-      session.sendMessage([{ type: 'text', text: 'Choice: Two' }]);
+      expect(session.respondQuestion!('q_agent_retry', 'Choice: Two')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 2);
       expect(ready).toBe(0);
       mock.releaseQuestionReplies();
@@ -1605,7 +1626,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       });
       await waitForAsk(uiEvents);
 
-      session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+      expect(session.respondQuestion!('q_idle_success', 'Choice: One')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       session.sendMessage([{ type: 'text', text: 'queued A' }]);
       mock.send({ type: 'session.idle', properties: { sessionID: 'ses_test' } });
@@ -1641,7 +1662,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         });
         await waitFor(() => uiEvents.filter((event) => event.type === 'ask.requested').length === 1);
 
-        session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+        expect(session.respondQuestion!('q_idle_retry', 'Choice: One')).toBe(true);
         await waitFor(() => mock.questionReplies.length === 1);
         session.sendMessage([{ type: 'text', text: 'queued A' }]);
         mock.send({ type: 'session.idle', properties: { sessionID: 'ses_test' } });
@@ -1652,7 +1673,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         expect(mock.promptPosts).toHaveLength(1);
 
         mock.setQuestionReplyStatus(200);
-        session.sendMessage([{ type: 'text', text: 'Choice: Two' }]);
+        expect(session.respondQuestion!('q_idle_retry', 'Choice: Two')).toBe(true);
         await waitFor(() => mock.questionReplies.length === 2);
         await flushFrames(mock, events);
         expect(httpStarts('/session/ses_test/prompt_async')).toBe(1);
@@ -1690,7 +1711,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         // the runner publishes the question, including over a delayed local response.
         expect(uiEvents.find(event => event.type === 'ask.requested')).toMatchObject({ requestId: 'q_idle_auto_end' });
 
-        session.sendMessage([{ type: 'text', text: 'Choice: One' }]);
+        expect(session.respondQuestion!('q_idle_auto_end', 'Choice: One')).toBe(true);
         await waitFor(() => mock.questionReplies.length === 1);
         session.sendMessage([{ type: 'text', text: 'queued after idle' }]);
         vi.useFakeTimers();
@@ -1859,7 +1880,8 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         ],
       });
 
-      session.sendMessage([{ type: 'text', text: 'One' }]);
+      const firstAsk = uiEvents.find((event): event is Extract<UiEvent, { type: 'ask.requested' }> => event.type === 'ask.requested')!;
+      expect(session.respondQuestion!(firstAsk.requestId, 'One')).toBe(true);
       await waitFor(() => mock.questionGets.length === 9);
       await waitFor(() =>
         events.some(
@@ -1875,7 +1897,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       expect(asks[1]).toEqual(asks[0]);
 
       mock.pendingQuestions.push({ id: 'q_late', sessionID: 'ses_test' });
-      session.sendMessage([{ type: 'text', text: 'Two' }]);
+      expect(session.respondQuestion!(firstAsk.requestId, 'Two')).toBe(true);
       await waitFor(() => mock.questionReplies.length === 1);
       expect(mock.questionGets).toHaveLength(10);
       expect(mock.questionReplies[0]).toEqual({

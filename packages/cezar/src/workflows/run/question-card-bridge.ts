@@ -1,58 +1,38 @@
-import type { AskRequest } from '@open-mercato/cezar-contract/ask-schema';
 import {
-  CARD_OPEN_LIMIT,
   CARD_OUTCOME_SUMMARY_MAX,
   isOpenCardPhase,
-  openCardCountOf,
   pruneClosedCards,
   supervisorCardSchema,
-  type SubmitCardResponse,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
-import { cardKindsSealed, hasCardKind, type CardExecutionResult } from '../../core/card-kind-registry.ts';
 import {
   questionCardAskSeq,
   questionCardInputSchema,
   questionCardSubmitSchema,
   resolveQuestionCardOutcome,
 } from '../../core/question-card.ts';
-import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
-import type { RunRecord, RunStore } from '../../runs/store.ts';
-import type { ActiveRun } from '../active-run.ts';
-import { openWaits } from '../waits.ts';
-import { WAIT_KINDS } from './wait-kinds.ts';
+import type { RunStore } from '../../runs/store.ts';
 import {
-  attachBlockingCardToBarrier,
   barrierReferencedCardIds,
   detachBlockingCardFromBarrier,
   openCardBarrierWait,
   settleSubmittedBlockingCard,
 } from './card-barrier.ts';
-import {
-  CardActionError,
-  noSessionContinueRefusal,
-  stripSubmitScratch,
-} from './card-helpers.ts';
-import { buildQuestionCard, isNativeQuestionCard } from './question-cards.ts';
+import { stripSubmitScratch } from './card-helpers.ts';
 import { atContinue } from './launch-read-resolver.ts';
-import { isQuestionPending } from './human-waits.ts';
-import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import {
   boundAskSeqOfId,
   boundAskSeqOfInput,
   isAskClosed,
-  type AnswerPendingQuestionOptions,
-  type AnswerPendingQuestionResult,
   type AskCloseEvent,
 } from './pending-question-answer.ts';
-import { transitionTurnBoundary } from './turn-boundary.ts';
 import type { WaitEngine } from './wait-engine.ts';
 
 /**
- * The card of a runner-native ask (`payload.native`), which keeps its `HumanWaitEntry`,
- * `ask.requested` fold and live tool call until hearsay-tools/squawk#5233 makes native asks
- * ordinary `question` cards. `squawk_ask` questions are cards from the start (`question-cards.ts`).
+ * Legacy saved-ask card settlement and crash-recovery helpers (`.ai/specs/2026-12-10-questions-as-cards.md` §7).
+ * Both `squawk_ask` and runner-native asks are ordinary `question` cards (`question-card-actions.ts`);
+ * these helpers remain only to settle legacy/fallback asks and pre-upgrade `submitting` cards.
  */
 
 export function questionCardKeyForAsk(askSeq: number): string {
@@ -63,94 +43,8 @@ export function questionCardIdForAsk(runId: string, askSeq: number): string {
   return uuidFrom(`question-card:${runId}:${askSeq}`);
 }
 
-/** A newer native ask replaces the run's one native slot: only native cards are superseded, never
- *  a `squawk_ask` question. */
-function supersedeOlderNativeCards(
-  cards: readonly SupervisorCard[] | undefined,
-  askSeq: number,
-  now: string,
-): { cards: SupervisorCard[]; supersededIds: string[] } {
-  const supersededIds: string[] = [];
-  const next = (cards ?? []).map((entry): SupervisorCard => {
-    if (!isOpenCardPhase(entry.phase) || !isNativeQuestionCard(entry) || questionCardAskSeq(entry) === askSeq) {
-      return entry;
-    }
-    supersededIds.push(entry.id);
-    return supervisorCardSchema.parse({
-      ...stripSubmitScratch(entry),
-      phase: 'cleared',
-      resolvedAt: now,
-      resolvedBy: 'auto-clear',
-      updatedAt: now,
-    });
-  });
-  return { cards: next, supersededIds };
-}
-
-/** Create and track the `question` card of a newly surfaced native ask, joining any open
- *  `kind: 'card'` barrier wait automatically when another blocking card already exists. */
-export function syncNativeQuestionCard(
-  store: RunStore,
-  waitEngine: WaitEngine,
-  runId: string,
-  ask: AskRequest,
-  askSeq: number,
-  askRequestId?: string,
-): SupervisorCard | undefined {
-  if (!cardKindsSealed() || !hasCardKind('question')) return undefined;
-  const run = store.getRun(runId);
-  if (!run || run.archived || store.claims.writeRefusal(runId)) return undefined;
-  if (!ask.questions.length) return undefined;
-
-  const key = questionCardKeyForAsk(askSeq);
-  const existing = (run.cards ?? []).find(
-    (card) => card.key === key || questionCardAskSeq(card) === askSeq,
-  );
-  if (existing) return existing;
-  if (openCardCountOf(run) >= CARD_OPEN_LIMIT) return undefined;
-
-  const now = new Date().toISOString();
-  const id = questionCardIdForAsk(runId, askSeq);
-  let card: SupervisorCard = buildQuestionCard({
-    id, key, runId, questions: ask.questions, context: ask.context, askSeq, askRequestId, native: true, now,
-  });
-
-  // Join the shared `kind: 'card'` barrier if another blocking card is already open.
-  // If attachment is refused (e.g. barrier at CARD_BARRIER_OUTCOMES_MAX), skip creating the
-  // card so the legacy ask fallback remains intact without risking an oversized barrier wait.
-  if (openCardBarrierWait(run)) {
-    const attached = attachBlockingCardToBarrier(store, waitEngine, runId, undefined, card.id);
-    if (!attached.ok) return undefined;
-    card = { ...card, waitId: attached.waitId };
-  }
-
-  const latest = store.getRun(runId) ?? run;
-  const { cards: baseCards, supersededIds } = supersedeOlderNativeCards(latest.cards, askSeq, now);
-  const nextCards = pruneClosedCards([...baseCards, card], barrierReferencedCardIds(latest));
-  try {
-    store.updateRun(runId, { cards: nextCards });
-    for (const staleId of supersededIds) {
-      store.eventLog.appendEvent(runId, { type: 'card.cleared', cardId: staleId, kind: 'question', resolvedBy: 'auto-clear' });
-      if (openCardBarrierWait(store.getRun(runId))?.cardIds.includes(staleId)) {
-        detachBlockingCardFromBarrier(store, waitEngine, runId, staleId);
-      }
-    }
-    store.eventLog.appendEvent(runId, {
-      type: 'card.created',
-      cardId: card.id,
-      kind: card.kind,
-      title: card.title,
-      key: card.key,
-    });
-  } catch (error) {
-    console.warn(`[hsq] question card sync failed: ${error instanceof Error ? error.message : String(error)}`);
-    return undefined;
-  }
-  return card;
-}
-
-/** Settle the matching open `question` card whenever its linked ask is answered or closed via
- *  legacy/CLI paths (`POST /messages`, `Continue`, `task_send (askSeq)`, `worker answer`, Finish, Stop). */
+/** Settle a matching open `question` card whenever a legacy/fallback ask is answered or closed via
+ *  the transcript-fold close path. */
 export function settleQuestionCardOnAskClose(
   store: RunStore,
   waitEngine: WaitEngine | undefined,
@@ -225,10 +119,7 @@ export function settleQuestionCardOnAskClose(
   }
 }
 
-/** An accepted Continue answers the linked ask: settle its open `question` card now. The ask
- *  closes at the end of the opening turn, so a restart can replay the answer, and that close
- *  finds no open card (hearsay-tools/squawk#5218). A card in an open barrier wait still settles
- *  with the ask, so its barrier resolves in one place. */
+/** An accepted Continue answers a linked legacy ask: settle its open `question` card now. */
 export function settleQuestionCardOnAcceptedAnswer(
   store: RunStore,
   runId: string,
@@ -238,138 +129,11 @@ export function settleQuestionCardOnAcceptedAnswer(
   const run = store.getRun(runId);
   const card = run?.cards?.find((entry) => entry.phase === 'open' && questionCardAskSeq(entry) === close.askSeq);
   if (!card || openCardBarrierWait(run)?.cardIds.includes(card.id)) return;
-  // The Continue is already committed: a failed card write must not refuse it. The ask's close at
-  // turn end settles the card then.
   try {
     settleQuestionCardOnAskClose(store, undefined, runId, close, answerText);
   } catch (error) {
     console.warn(`[hsq] question card settle on accepted answer failed: ${error instanceof Error ? error.message : String(error)}`);
   }
-}
-
-export interface AskCardBridgeCallbacks {
-  answerPendingQuestion?: ((taskId: string, opts: AnswerPendingQuestionOptions) => AnswerPendingQuestionResult) | undefined;
-  settleLinkedAskForBarrier?: ((runId: string, askSeq: number, answerText: string, actor: TaskActor) => void) | undefined;
-  isLiveNativeAsk?: ((runId: string, askSeq: number) => boolean) | undefined;
-}
-
-export interface AskCardSubmitDeps extends AskCardBridgeCallbacks {
-  readonly store: RunStore;
-  readonly waitEngine?: WaitEngine | undefined;
-}
-
-/** True when `askSeq` is an active runner-native ask (`via: 'native-ask'`) on an open live session
- *  whose RPC must receive the answer through `sendMessage` before `sendAgentMessage` can run. */
-export function isLiveNativeAsk(
-  store: RunStore,
-  active: ReadonlyMap<string, ActiveRun>,
-  runId: string,
-  askSeq: number,
-): boolean {
-  if (!active.get(runId)?.liveSession.session?.open) return false;
-  const run = store.getRun(runId);
-  return WAIT_KINDS.human.select(openWaits(run ?? {}))
-    .some((wait) => wait.askSeq === askSeq && wait.via === 'native-ask');
-}
-
-function formattedAnswerOfResult(result: CardExecutionResult): string {
-  const full = result.outcomeData?.formattedAnswer;
-  if (typeof full === 'string' && full.trim().length > 0) return full;
-  return result.outcomeSummary?.trim() || 'Answered';
-}
-
-function commitBarrierAskCard(
-  deps: AskCardSubmitDeps,
-  runId: string,
-  askSeq: number,
-  answerText: string,
-  actor: TaskActor,
-  commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
-): SubmitCardResponse {
-  // Persist ask closure before committing the card `submitted` so a crash cannot leave
-  // `pendingAsk` open behind an already-submitted card.
-  deps.settleLinkedAskForBarrier?.(runId, askSeq, answerText, actor);
-  const { card: submittedCard } = commitSubmitted();
-  const settled = deps.waitEngine
-    ? settleSubmittedBlockingCard(deps.store, deps.waitEngine, runId, submittedCard)
-    : { barrierResolved: false };
-  const latestRun = deps.store.getRun(runId);
-  const latest = latestRun?.cards?.find((entry) => entry.id === submittedCard.id) ?? submittedCard;
-  return {
-    submitted: true,
-    card: latest,
-    resumed: settled.barrierResolved && !isQuestionPending(latestRun),
-  };
-}
-
-function commitDirectAskCard(
-  deps: AskCardSubmitDeps,
-  runId: string,
-  askSeq: number,
-  answerText: string,
-  actor: TaskActor,
-  settleBarrierAfter: boolean,
-  commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
-  revertSubmitting: () => void,
-): SubmitCardResponse {
-  // Deliver or persist answer-delivery intent while the card is still `submitting`, so a crash
-  // before delivery reverts the card to `open` instead of refusing retry with `card_already_submitted`.
-  const delivery = deps.answerPendingQuestion?.(runId, {
-    text: answerText,
-    source: isTaskActor(actor) ? 'parent' : 'user',
-    askSeq,
-  });
-  if (delivery && !delivery.ok && delivery.code !== 'stale_question' && !noSessionContinueRefusal(delivery.error)) {
-    revertSubmitting();
-    throw new CardActionError(409, 'incompatible_state', delivery.error);
-  }
-  const { card: submittedCard } = commitSubmitted();
-  if (settleBarrierAfter && deps.waitEngine) {
-    settleSubmittedBlockingCard(deps.store, deps.waitEngine, runId, submittedCard);
-  }
-  const latest = deps.store.getRun(runId)?.cards?.find((entry) => entry.id === submittedCard.id) ?? submittedCard;
-  if (!delivery) return { submitted: true, card: latest, resumed: false };
-  if (delivery.ok) return { submitted: true, card: latest, resumed: true };
-  if (delivery.code === 'stale_question') return { submitted: true, card: latest, resumed: false };
-  return {
-    submitted: true,
-    card: latest,
-    resumed: false,
-    resumeRefusal: 'no_session',
-  };
-}
-
-/** Commit and finish an ask-linked `question` card: persists/delivers the answer BEFORE closing
- *  the card, routes live native asks through the runner's native answer seam, and folds
- *  non-native multi-card asks into the shared `kind: 'card'` barrier wait. */
-export function commitAndFinishAskQuestionCard(
-  deps: AskCardSubmitDeps,
-  runId: string,
-  submittingCard: SupervisorCard,
-  result: CardExecutionResult,
-  actor: TaskActor,
-  commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
-  revertSubmitting: () => void,
-): SubmitCardResponse {
-  const askSeq = questionCardAskSeq(submittingCard)!;
-  const run = deps.store.getRun(runId);
-  const barrier = openCardBarrierWait(run);
-  const otherOpenBlocking = (run?.cards ?? []).some(
-    (card) => card.id !== submittingCard.id && card.blocking && isOpenCardPhase(card.phase),
-  );
-  const hasOtherBarrierOutcomes = Boolean(barrier?.outcomes?.some((entry) => entry.cardId !== submittingCard.id));
-  const answerText = formattedAnswerOfResult(result);
-  const liveNative = deps.isLiveNativeAsk?.(runId, askSeq) ?? false;
-  const inMultiBarrier = Boolean(barrier && (otherOpenBlocking || hasOtherBarrierOutcomes));
-
-  if (inMultiBarrier && !liveNative) {
-    return commitBarrierAskCard(deps, runId, askSeq, answerText, actor, commitSubmitted);
-  }
-  if (!inMultiBarrier && barrier && deps.waitEngine && barrier.cardIds.includes(submittingCard.id)) {
-    detachBlockingCardFromBarrier(deps.store, deps.waitEngine, runId, submittingCard.id);
-  }
-  const settleBarrierAfter = Boolean(liveNative && barrier?.cardIds.includes(submittingCard.id));
-  return commitDirectAskCard(deps, runId, askSeq, answerText, actor, settleBarrierAfter, commitSubmitted, revertSubmitting);
 }
 
 function recoveredQuestionOutcome(
@@ -435,47 +199,4 @@ export function reconcileSubmittingAskQuestionCard(
     settleSubmittedBlockingCard(store, waitEngine, runId, submitted);
   }
   return true;
-}
-
-/** Settle a linked `ask.requested` / `HumanWaitEntry` when its `question` card closes inside a
- *  multi-card `kind: 'card'` barrier so the barrier owns the single bundled wake. */
-export function settleLinkedAskForBarrier(
-  deps: {
-    store: RunStore;
-    active: ReadonlyMap<string, ActiveRun>;
-    closeAsk(taskId: string, close: AskCloseEvent): void;
-    retireQuestionNotice(taskId: string, askSeq?: number): void;
-  },
-  runId: string,
-  askSeq: number,
-  answerText: string,
-  actor: TaskActor,
-): void {
-  const state = deps.active.get(runId);
-  const stepId = state?.liveSession.currentStepId ?? deps.store.getRun(runId)?.currentStepId;
-  if (!isTaskActor(actor)) {
-    deps.store.eventLog.appendEvent(runId, {
-      type: 'user-message',
-      ...(stepId ? { stepId } : {}),
-      text: answerText,
-      askSeq,
-      imageCount: 0,
-      images: [],
-    });
-  }
-  deps.store.commitOutcome(runId, { kind: 'answered', askSeq });
-  deps.closeAsk(runId, {
-    type: 'human-input-delivered',
-    askSeq,
-    source: isTaskActor(actor) ? 'parent' : 'human',
-  });
-  deps.retireQuestionNotice(runId, askSeq);
-  if (state) {
-    transitionTurnBoundary(state, {
-      kind: 'input-submitted',
-      phase: 'refresh-question',
-      session: state.liveSession.session,
-      pending: hasPendingHumanAsk(runId, (id) => pendingHumanAskSeq(deps.store.transcriptFacts, id)),
-    });
-  }
 }

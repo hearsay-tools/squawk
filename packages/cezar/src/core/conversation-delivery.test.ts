@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import type { AgentInput, ConversationMessage } from '@open-mercato/cezar-contract';
 import { projectConversationEvents } from '../features/conversations/conversations.ts';
 import { WORKER_FALLBACK_HEADER } from '../workflows/run.ts';
-import { questionCardOfAsk } from '../workflows/run/question-cards.ts';
+import { isNativeQuestionCard, questionCardOfAsk } from '../workflows/run/question-cards.ts';
 import { conversationHeader, inputRequestDeadline } from '../runs/conversation-ledger.ts';
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
@@ -50,8 +50,12 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       };
       replay(); replay();
       const question = () => questionCardOfAsk(store.getRun(runId), ask.seq);
-      // A live native ask keeps its own human wait; a squawk_ask question is a question card.
-      const nativeAsk = () => store.getRun(runId)?.waits?.some(wait => wait.kind === 'human' && wait.phase === 'open' && wait.via === 'native-ask' && wait.askSeq === ask.seq) === true;
+      // Both native asks and squawk_ask open a question card (hearsay-tools/squawk#5226, #5233);
+      // a live native question card holds agent inputs until answered.
+      const nativeAsk = () => {
+        const card = question();
+        return card?.phase === 'open' && isNativeQuestionCard(card);
+      };
       const portable = !nativeAsk();
       if (portable) {
         await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);

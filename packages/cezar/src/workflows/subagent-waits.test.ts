@@ -46,6 +46,7 @@ function useSubagentFixture(options: Parameters<typeof useWorkerWaitFixture>[0])
       vi.spyOn(runner, 'startSession').mockImplementation((spec, event, options) => {
         callbacks.set(spec.env!.CEZ_TASK_ID!, options ?? {});
         const session = start(spec, event, options);
+        session.respondQuestion ??= () => true;
         sessions.set(spec.env!.CEZ_TASK_ID!, session);
         return session;
       });
@@ -586,7 +587,7 @@ describe('the subagent wait deadline (hearsay-tools/cezarion#2431)', () => {
       nativeAsk(run.id);
       await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
       expect(hold.pending).toBe(1);
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Library: Vitest' }])).toBe(true);
+      expect(manager.answerPendingQuestion(run.id, { text: 'Library: Vitest', source: 'user' })).toMatchObject({ ok: true, state: 'delivered' });
       await until(() => store.getRun(run.id)?.status === RUN_STATUS.running);
       emitUi(run.id, { type: 'permission.requested', requestId: 'permission-1', title: 'Run command', options: [{ id: 'deny', label: 'Decline', kind: 'reject_once' }] });
       await until(() => store.getRun(run.id)?.hasPendingPermission === true);

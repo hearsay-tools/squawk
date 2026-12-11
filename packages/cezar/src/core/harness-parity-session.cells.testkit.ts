@@ -301,8 +301,11 @@ export const SESSION_GROUPS = {
                 await waitFor(() => textEvents(v1).some(text => text.includes('agent steering')));
                 return;
               }
+              const ask = v2.find((e): e is Extract<typeof e, { type: 'ask.requested' }> => e.type === 'ask.requested')!;
               expect(session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo refused steering' }])).toBe(false);
-              expect(session.sendMessage([{ type: 'text', text: 'Vitest' }])).toBe(true);
+              expect(session.sendMessage([{ type: 'text', text: 'must not hijack native ask' }])).toBe(false);
+              expect(session.respondQuestion?.('wrong-request-id', 'Vitest')).toBe(false);
+              expect(session.respondQuestion?.(ask.requestId, 'Vitest')).toBe(true);
               await waitFor(() => v1.filter(e => e.type === 'turn-end').length > ends);
               // The human answer, not the refused steering, ended the asking turn.
               expect(v1.filter(e => e.type === 'turn-end')).toHaveLength(ends + 1);

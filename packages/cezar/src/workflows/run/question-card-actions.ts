@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { AskQuestion } from '@open-mercato/cezar-contract/ask-schema';
 import {
+  CARD_KEY_MAX,
   CARD_OPEN_LIMIT,
   isOpenCardPhase,
   openCardCountOf,
@@ -9,6 +11,7 @@ import {
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import type { SquawkAskRequest } from '@open-mercato/cezar-contract/wait-tools';
+import type { NativeQuestionAnswerResult } from '../../core/card-kind-registry.ts';
 import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../../runs/run-claims-topic.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -20,7 +23,14 @@ import {
   detachBlockingCardFromBarrier,
   openCardBarrierWait,
 } from './card-barrier.ts';
-import { askCardKey, buildQuestionCard, closeQuestionCard, isAgentQuestionCard, openQuestionCards } from './question-cards.ts';
+import {
+  NATIVE_ASK_SUPERSEDED_NOTE,
+  askCardKey,
+  buildQuestionCard,
+  closeQuestionCard,
+  isAgentQuestionCard,
+  openQuestionCards,
+} from './question-cards.ts';
 import { claimRunFamily } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
@@ -57,6 +67,18 @@ export interface QuestionCardsHost {
   retireQuestionNotice(runId: string, askSeq: number): void;
   /** A human answer restarts the automatic-wake budget (`WakeAdmission.resetBudgetForHumanAnswer`). */
   resetBudgetForHumanAnswer(runId: string): void;
+  /** Deliver a native question card's answer directly to its live runner tool call (spec R5). */
+  answerNativeQuestion?(runId: string, requestId: string, answer: string): NativeQuestionAnswerResult;
+  /** Post-commit lifecycle cleanup after a live native question answer succeeds. */
+  afterNativeQuestionAnswered?(runId: string): void;
+  /** True when the run currently holds a live open runner session. */
+  isLiveNativeSession?(runId: string): boolean;
+}
+
+export interface NativeAskInput {
+  readonly requestId: string;
+  readonly questions: readonly AskQuestion[];
+  readonly context?: string | undefined;
 }
 
 /**
@@ -109,6 +131,80 @@ export class QuestionCards {
     return { waitId: attached.waitId, cardId: id };
   }
 
+  /**
+   * Runner-native ask (spec R5, hearsay-tools/squawk#5233): open one blocking `question` card with
+   * `payload.native: true`. An exact repeat of an open native `requestId` (e.g. OpenCode reply
+   * failure re-emit) returns the existing card. Any older open native card is cleared visibly with
+   * `resolvedBy: 'agent'` and note "replaced by a newer question". Does not refuse on
+   * `CARD_OPEN_LIMIT` so a live blocked tool call is never stranded.
+   */
+  openNativeAskCard(runId: string, state: ActiveRun, ask: NativeAskInput): SupervisorCard | undefined {
+    const run = this.context.store.getRun(runId);
+    if (!run || run.archived || this.context.store.claims.writeRefusal(runId)) return undefined;
+    const repeated = openQuestionCards(run).find(
+      (card) => isNativeQuestionCard(card) && card.payload.askRequestId === ask.requestId,
+    );
+    if (repeated) return repeated;
+    const stepId = state.liveSession.currentStepId ?? run.currentStepId;
+    this.supersedeOlderNativeCards(runId, run, ask.requestId, stepId);
+    const id = randomUUID();
+    const key = `native:${ask.requestId}`.slice(0, CARD_KEY_MAX);
+    const waitId = this.attachNativeCardToBarrier(runId, state, id);
+    const requested = this.context.store.eventLog.appendEvent(runId, {
+      type: 'ask.requested',
+      requestId: ask.requestId,
+      cardId: id,
+      questions: ask.questions,
+      ...(ask.context !== undefined ? { context: ask.context } : {}),
+      ...(stepId ? { stepId } : {}),
+    });
+    const card = buildQuestionCard({
+      id,
+      key,
+      runId,
+      questions: ask.questions,
+      context: ask.context,
+      askSeq: requested.seq,
+      askRequestId: ask.requestId,
+      native: true,
+      waitId,
+      now: new Date().toISOString(),
+    });
+    const latest = this.context.store.getRun(runId) ?? run;
+    const cards = pruneClosedCards([...(latest.cards ?? []), card], barrierReferencedCardIds(latest)).map((entry) => supervisorCardSchema.parse(entry));
+    this.context.store.updateRun(runId, { cards });
+    this.context.store.eventLog.appendEvent(runId, { type: 'card.created', cardId: id, kind: 'question', title: card.title, key });
+    return card;
+  }
+
+  private supersedeOlderNativeCards(runId: string, run: RunRecord, incomingRequestId: string, stepId: string | undefined): void {
+    for (const card of openQuestionCards(run)) {
+      if (!isNativeQuestionCard(card) || card.payload.askRequestId === incomingRequestId) continue;
+      const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, card.id, {
+        phase: 'cleared',
+        resolvedBy: 'agent',
+        outcomeSummary: NATIVE_ASK_SUPERSEDED_NOTE,
+        barrier: 'detach',
+        askClosed: 'superseded',
+        ...(card.phase === 'submitting' ? { from: 'submitting' as const } : {}),
+      });
+      if (!closed) continue;
+      this.retireNotice(runId, card);
+      this.context.store.eventLog.appendEvent(runId, {
+        type: 'note',
+        ...(stepId ? { stepId } : {}),
+        message: 'Question replaced by a newer question',
+      });
+    }
+  }
+
+  private attachNativeCardToBarrier(runId: string, state: ActiveRun, cardId: string): string | undefined {
+    const waitEngine = this.host.waitEngine;
+    if (!waitEngine) return undefined;
+    const attached = attachBlockingCardToBarrier(this.context.store, waitEngine, runId, state, cardId);
+    return attached.ok ? attached.waitId : undefined;
+  }
+
   /** An exact repeat returns the open card; one outside the barrier (a cancelled wait) joins it again. */
   private repeatAskCard(run: RunRecord, repeated: SupervisorCard, waitEngine: WaitEngine, state: ActiveRun | undefined): { waitId: string; cardId: string } {
     const barrier = openCardBarrierWait(run);
@@ -147,6 +243,8 @@ export class QuestionCards {
     if (!run || !this.claimFamily(run)) return { ok: false, code: 'incompatible_state', error: RUN_IN_USE_ELSEWHERE };
     const card = run.cards?.find((entry) => entry.id === cardId);
     if (card?.phase !== 'open') return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
+    const nativeAnswer = this.tryAnswerLiveNativeCard(run, card, text, actor);
+    if (nativeAnswer) return nativeAnswer;
     const delivered = message ? this.deliverAnswerMessage(runId, cardId, message) : undefined;
     if (delivered && !delivered.ok) return { ok: false, code: 'incompatible_state', error: delivered.error };
     const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, cardId, {
@@ -156,6 +254,36 @@ export class QuestionCards {
     this.retireNotice(runId, card);
     if (actor === 'user') this.host.resetBudgetForHumanAnswer(runId);
     return { ok: true, askSeq: questionCardAskSeq(card), state: delivered?.state ?? (closed?.barrierResolved ? 'delivered' : 'queued') };
+  }
+
+  private tryAnswerLiveNativeCard(
+    run: RunRecord,
+    card: SupervisorCard,
+    text: string,
+    actor: QuestionAnswerActor,
+  ): QuestionCardAnswer | undefined {
+    const requestId = card.payload.askRequestId;
+    if (!isNativeQuestionCard(card) || typeof requestId !== 'string' || !this.host.answerNativeQuestion) return undefined;
+    if (!text.trim()) {
+      if (this.host.isLiveNativeSession?.(run.id)) {
+        return { ok: false, code: 'incompatible_state', error: 'Native questions require a text answer.' };
+      }
+      return undefined;
+    }
+    const delivery = this.host.answerNativeQuestion(run.id, requestId, text);
+    if (delivery.status === 'no_live_session') return undefined;
+    if (delivery.status === 'stale') return { ok: false, code: 'stale_question', error: 'Native question is no longer active on this session.' };
+    if (delivery.status === 'refused') return { ok: false, code: 'incompatible_state', error: delivery.error };
+    closeQuestionCard(this.context.store, this.host.waitEngine, run.id, card.id, {
+      phase: 'submitted',
+      resolvedBy: RESOLVED_BY[actor],
+      answer: text,
+      barrier: 'detach',
+    });
+    this.retireNotice(run.id, card);
+    if (actor === 'user') this.host.resetBudgetForHumanAnswer(run.id);
+    this.host.afterNativeQuestionAnswered?.(run.id);
+    return { ok: true, askSeq: questionCardAskSeq(card), state: 'delivered' };
   }
 
   /** The message that answers a card goes while that card is `submitting`, so the open-waits
@@ -186,7 +314,8 @@ export class QuestionCards {
   withdrawQuestion(runId: string, id: string): QuestionWithdrawal {
     const run = this.context.store.getRun(runId);
     const barrier = openCardBarrierWait(run);
-    const questions = openQuestionCards(run).filter((card) => !isNativeQuestionCard(card));
+    const liveNative = this.host.isLiveNativeSession?.(runId) === true;
+    const questions = openQuestionCards(run).filter((card) => !(liveNative && isNativeQuestionCard(card)));
     const target = questions.find((card) => card.id === id)
       ?? (barrier?.id === id && barrier.cardIds.length === 1 ? questions.find((card) => card.id === barrier.cardIds[0]) : undefined);
     if (!target) return barrier?.id === id ? { cleared: false, code: 'blocking_card' } : undefined;
@@ -211,7 +340,7 @@ export class QuestionCards {
     const run = this.context.store.getRun(runId);
     if (!run?.cards?.length || this.context.store.claims.writeRefusal(runId)) return;
     for (const card of run.cards) {
-      if (card.phase !== 'open' || !closes(card) || isNativeQuestionCard(card)) continue;
+      if (card.phase !== 'open' || !closes(card)) continue;
       closeQuestionCard(this.context.store, this.host.waitEngine, runId, card.id, { phase: 'cleared', resolvedBy, barrier: 'detach', askClosed: reason });
       this.retireNotice(runId, card);
     }

@@ -222,15 +222,42 @@ it('shows ask_question as a card and sends the chosen answer as the next prompt'
       if (event.type !== 'ask.requested') return;
       asks.push(event);
       expect(session.sendAgentMessage([{ type: 'text', text: 'nudge' }])).toBe(false);
-      expect(session.sendMessage([{ type: 'text', text: 'Question: Vitest' }])).toBe(true);
+      expect(session.sendMessage([{ type: 'text', text: 'Question: Vitest' }])).toBe(false);
+      expect(session.respondQuestion?.('antigravity-question-wrong', 'Question: Vitest')).toBe(false);
+      expect(session.respondQuestion?.(event.requestId, 'Question: Vitest')).toBe(true);
     },
   });
   await session.result;
-  expect(asks).toEqual([{ type: 'ask.requested', requestId: 'antigravity-ask-call_ask_question', questions: [{ header: 'Question', question: 'Which test library?',
+  expect(asks).toEqual([{ type: 'ask.requested', requestId: 'antigravity-question-call_ask_question', questions: [{ header: 'Question', question: 'Which test library?',
     options: [{ label: 'Vitest', description: 'Recommended' }, { label: 'Node test' }] }] }]);
   const prompts = (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(frame => frame.method === 'session/prompt');
   expect(prompts.at(-1).params.prompt).toEqual([{ type: 'text', text: 'Vitest' }]);
   expect(events).toContainEqual({ type: 'text', text: 'Answer received: Vitest' });
+});
+
+it('keeps a completed ask_question pending until answered and uses a redaction-safe requestId prefix', async () => {
+  const { redactSecrets } = await import('../../core/secret-redaction.ts');
+  const realId = 'antigravity-question-call_17972712994380128963';
+  expect(redactSecrets(realId, [])).toBe(realId);
+
+  const cwd = await workspace(); const events: AgentEvent[] = []; const asks: UiEvent[] = []; const wire = join(cwd, 'wire');
+  const session = new AntigravityRunner({ bin }).startSession(
+    { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:ask-native', env: { CEZ_MOCK_STDIN_FILE: wire } },
+    event => events.push(event),
+    {
+      autoEndAfterFirstTurn: true,
+      onUiEvent: event => {
+        if (event.type === 'ask.requested') asks.push(event);
+        // Wait until after the ask turn ends (and any tool_call_update completed frame settled) before answering.
+        if (event.type === 'turn.completed' && asks.length === 1) {
+          const ask = asks[0] as Extract<UiEvent, { type: 'ask.requested' }>;
+          expect(session.respondQuestion?.(ask.requestId, 'Question: Node test')).toBe(true);
+        }
+      },
+    },
+  );
+  await session.result;
+  expect(events).toContainEqual({ type: 'text', text: 'Answer received: Node test' });
 });
 
 it('shows no card for a malformed ask_question and still ends the turn', async () => {
