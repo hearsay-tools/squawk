@@ -41,6 +41,7 @@ export {
   hasResolvedWait,
   resolveWaitingOn,
   runningStandingPrWatchNumber,
+  prWaitEndsAt,
   type WaitingOnInput,
   type WorkerWaitTarget,
 } from './waiting-on.ts';

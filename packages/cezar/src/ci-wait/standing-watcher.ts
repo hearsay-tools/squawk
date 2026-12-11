@@ -84,7 +84,6 @@ export interface StandingWatchOptions {
   progress: CiProgressRegistry;
   pausedUntil?: () => number | undefined;
   worktreeDir?: string | undefined;
-  runBranch?: string | undefined;
   isAncestor?: (worktreeDir: string, sha: string, signal?: AbortSignal) => Promise<boolean>;
   onPersistProgress?: (update: StandingWatchProgressUpdate) => void;
   now?: () => number;
@@ -322,7 +321,6 @@ interface HeadBaseStepInput {
 
 interface HeadBaseStepResult {
   awaitingHead: boolean;
-  headMismatch?: boolean;
   outcome?: StandingWatchOutcome;
 }
 
@@ -354,8 +352,7 @@ async function checkRemoteHead(input: HeadBaseStepInput): Promise<HeadBaseStepRe
   if (awaitingHead) return { awaitingHead };
   const adopted = await canAdoptRemoteHead({
     repository: options.wait.repository, prNumber: options.wait.prNumber, remoteHeadSha: remoteHead,
-    prHeadRefName: lifecycle.headRefName, isCrossRepository: lifecycle.isCrossRepository,
-    runBranch: options.runBranch, worktreeDir: options.worktreeDir, now: tickNow, signal: ctx.signal,
+    isCrossRepository: lifecycle.isCrossRepository, worktreeDir: options.worktreeDir, now: tickNow, signal: ctx.signal,
     ...(options.isAncestor ? { isAncestor: options.isAncestor } : {}),
   });
   ctx.signal.throwIfAborted();
@@ -363,16 +360,13 @@ async function checkRemoteHead(input: HeadBaseStepInput): Promise<HeadBaseStepRe
     resetHeadState(ctx, remoteHead, lifecycle.baseRefName, tickNow, observedAt, makeSummary);
     return { awaitingHead: false };
   }
-  if (ctx.wantsHeadChanged) {
-    state.blockerFingerprint = undefined;
-    state.blockerFirstSeenAt = undefined;
-    return {
-      awaitingHead: false,
-      outcome: fireHeadChanged(input, `Pull request head changed from ${state.headSha.slice(0, 7)} to ${remoteHead.slice(0, 7)}.`, remoteHead),
-    };
-  }
-  // Never silently adopt an unadopted fork or foreign-branch head: keep `state.headSha` and skip head-bound checks.
-  return { awaitingHead: false, headMismatch: true };
+  // A head this watch cannot adopt always wakes the agent, armed or not: staying on the old head
+  // would skip every head-bound check, and the agent would wait on a watch that can never fire.
+  // The successor watches the new head, so the wake happens once per head.
+  state.blockerFingerprint = undefined;
+  state.blockerFirstSeenAt = undefined;
+  const diagnostic = `Pull request head changed from ${state.headSha.slice(0, 7)} to ${remoteHead.slice(0, 7)}, which is not a commit of this task's worktree. The watch now follows ${remoteHead.slice(0, 7)}.`;
+  return { awaitingHead: false, outcome: fireHeadChanged(input, diagnostic, remoteHead) };
 }
 
 function resetBaseCheckState(ctx: WatchCtx, baseRefName: string, tickNow: number): void {
@@ -396,7 +390,6 @@ async function handleHeadAndBaseChanges(input: HeadBaseStepInput): Promise<HeadB
     if (ctx.wantsHeadChanged) {
       return {
         awaitingHead: head.awaitingHead,
-        ...(head.headMismatch ? { headMismatch: true } : {}),
         outcome: fireHeadChanged(input, `Pull request base branch changed from ${prevBase} to ${lifecycle.baseRefName}.`),
       };
     }
@@ -632,9 +625,8 @@ async function runChecksStep(
   identity: CiPrIdentity,
   lifecycle: ForgePrLifecycle,
   tickNow: number,
-  headMismatch = false,
 ): Promise<ChecksEval | undefined> {
-  if (!ctx.wantsChecks || !ctx.state.headSeen || headMismatch) return undefined;
+  if (!ctx.wantsChecks || !ctx.state.headSeen) return undefined;
   const checksEval = await evaluateChecksTick({
     identity: { ...identity, headSha: ctx.state.headSha }, checksMode: ctx.checksMode, wakeOn: ctx.wakeOn,
     inMergeQueue: lifecycle.mergeRequest.isInMergeQueue, cursor: ctx.state.cursor, port: ctx.options.port,
@@ -705,7 +697,7 @@ async function runSingleTick(ctx: WatchCtx): Promise<{ outcome?: StandingWatchOu
   if (headStep.outcome) return { outcome: headStep.outcome };
 
   updateFeedbackCoalesce(ctx, lifecycle, fingerprint, feedbackDiff, readCompletedAtMs);
-  const checksEval = await runChecksStep(ctx, identity, lifecycle, readCompletedAtMs, headStep.headMismatch);
+  const checksEval = await runChecksStep(ctx, identity, lifecycle, readCompletedAtMs);
   const summary = makeSummary(checksEval?.summary);
   state.lastSummary = summary;
   ctx.options.progress.publishSummary(ctx.watchId, summary);

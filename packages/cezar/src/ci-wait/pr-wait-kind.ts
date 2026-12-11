@@ -206,13 +206,18 @@ function armStandingPrWatch(context: WaitWatchContext, wait: PrWaitEntry): void 
     const successor = parsed.success ? buildStandingSuccessor(latest, result, outcome.nextState, Date.now()) : undefined;
     context.resolve(result, undefined, successor);
   };
-  const run = context.store.getRun(context.runId);
   const onPersistProgress = (update: StandingWatchProgressUpdate) => {
     if (context.disposed() || context.signal.aborted) return;
     const current = context.store.getRun(context.runId)?.waits?.find(w => w.id === wait.id) as PrWaitEntry | undefined;
     if (!current || current.phase !== 'open') return;
     try {
       context.refresh(current, applyProgressUpdate(current, update), { restart: false });
+      if (update.headSha && update.headSha !== current.headSha) {
+        context.store.eventLog.appendEvent(context.runId, {
+          type: 'note',
+          message: `PR watch ${current.repository}#${current.prNumber} now follows head ${update.headSha.slice(0, 7)} (was ${current.headSha.slice(0, 7)}): the new head is a commit of this task's worktree`,
+        });
+      }
     } catch {
       // Progress snapshot persistence is best-effort; transient DB or ownership errors must not terminate the watch.
     }
@@ -226,7 +231,6 @@ function armStandingPrWatch(context: WaitWatchContext, wait: PrWaitEntry): void 
   }
   void supervisor.watchStanding(wait, context.signal, {
     worktreeDir: context.worktreeDir(),
-    runBranch: run?.branch,
     onPersistProgress,
   }).then(settle, () => settle({
     result: { outcome: 'error', headSha: wait.headSha, observedAt: new Date().toISOString(), checks: [], totalChecks: 0, truncated: false, diagnostic: 'Standing PR watcher unavailable; inspect the pull request and retry.' },

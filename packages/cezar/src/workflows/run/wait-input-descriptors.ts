@@ -17,7 +17,7 @@ const descriptions: Record<string, string> = {
   watch: 'kind "pr": Standing PR Watch upsert (`{ wake_on, checks?, seen? }`). Maintains one chained poll-only watch per (task, PR) across turns without holding conversation input, an agent slot past idle timeout, or a CI watcher permit. `wake_on` accepts any non-empty unique subset of "checks_settled", "check_failed", "feedback", "merge_blocked", "conflict", "head_changed" ("merged" and "closed" are always active and end the watch). Pass `seen` with the delivered snapshot `cursor` token (and/or comma-separated node IDs of replies/comments you posted) to acknowledge feedback.',
   request_ids: 'kind "request": the requests you sent, to a worker, your parent or a peer task, to wait for a reply to (1–32 unique ids).',
   mode: 'kind "request": "any" wakes you when one selected id matches (default), "all" when every one has, "one" takes exactly one id.',
-  timeout_seconds: 'The deadline in seconds. kind "pr": 1–7200, default 1800. kind "request": 1–7200, default 600 (the default shown is the pr one). kind "process": 1–7200, default 1800.',
+  timeout_seconds: 'The deadline in seconds. kind "pr": 1–7200, default 1800; a standing watch (`watch`) never wakes on it and ends only on a trigger, merge, close, error or its 7-day limit. kind "request": 1–7200, default 600 (the default shown is the pr one). kind "process": 1–7200, default 1800.',
   seconds: 'kind "timer": seconds until the wake (60–7200).',
   get pid() {
     return jobs() ? 'kind "process": the PID of the background command: the `pid` the job start command printed.'

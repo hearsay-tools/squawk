@@ -5,7 +5,7 @@ import { squawkWaitRequestSchema, type SquawkWaitRequestInput } from '@open-merc
 import type { SquawkToolHandlers, WaitRegistration } from '../../ci-wait/controller.ts';
 import { waitErrorMessage } from '../../ci-wait/errors.ts';
 import { PrWaitRefusal } from '../../core/forge-pr-wait.ts';
-import { openWaitList, waitAnswerKind } from '../waits.ts';
+import { openWaitList, reportedDeadline, waitAnswerKind } from '../waits.ts';
 import type { ToolHost } from './squawk-tools.ts';
 import { registrationIdentity, replayRegistration } from './wait-registration.ts';
 
@@ -15,7 +15,7 @@ function accepted(host: ToolHost, runId: string, wait: Wait, receipt: WaitRegist
   const current = [...run?.waits ?? [], ...run?.lastWaits ?? []].find(row => row.id === wait.id);
   return { answer: { ok: true, effect: replayed || receipt?.deduplicated ? 'unchanged' : 'applied', operation_id: operationId,
     deduplicated: receipt?.deduplicated ?? false, replayed, wait_phase: current?.phase ?? 'unavailable',
-    wait_id: wait.id, kind: waitAnswerKind(wait), ...('deadline' in wait && wait.deadline !== undefined ? { deadline: wait.deadline } : {}), open_waits: openWaitList(run?.waits ?? []) }, wait };
+    wait_id: wait.id, kind: waitAnswerKind(wait), ...(reportedDeadline(wait) !== undefined ? { deadline: reportedDeadline(wait) } : {}), open_waits: openWaitList(run?.waits ?? []) }, wait };
 }
 function refused(host: ToolHost, runId: string, request: SquawkWaitRequestInput, error: unknown): WaitRegistration {
   const fields = error && typeof error === 'object' ? error : {};

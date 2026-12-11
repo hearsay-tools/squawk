@@ -26,7 +26,6 @@ export interface WaitInputDescriptor {
 /** Optional run context passed from `pr-wait-kind` into the standing PR watcher. */
 export interface StandingWatchHostContext {
   worktreeDir?: string | undefined;
-  runBranch?: string | undefined;
   onPersistProgress?: (update: StandingWatchProgressUpdate) => void;
 }
 /** The CI watch behind `pr` waits. The core declares this port and the forge's supervisor

@@ -1,5 +1,6 @@
 import { isSquawkHumanWait, waitInputId } from '../runs/wait-helpers.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './run/wait-kinds.ts';
+import { prWaitEndsAt } from '@open-mercato/cezar-contract/waiting-on';
 import type { ProcessWaitResult, SubagentWaitResult } from '@open-mercato/cezar-contract/waits';
 import type { PeerWaitResult } from '@open-mercato/cezar-contract/delegation';
 import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
@@ -64,6 +65,12 @@ export function chargesBudgetMessage(input: Pick<AgentInput, 'conversation'>): b
   return input.conversation?.relationship === 'peer';
 }
 
+/** The deadline the agent and the cockpit see: when the wait ends if nothing fires. */
+export function reportedDeadline(wait: Wait): string | undefined {
+  if (WAIT_KINDS.pr.is(wait)) return prWaitEndsAt(wait);
+  return 'deadline' in wait ? wait.deadline : undefined;
+}
+
 /** The open waits as both tools list them back to the agent. A human wait has no deadline, and
  *  Squawk's own deadline-less worker wait is not the agent's to list (hearsay-tools/cezarion#1301). */
 export function openWaitList(waits: readonly Wait[]): OpenWait[] {
@@ -71,7 +78,7 @@ export function openWaitList(waits: readonly Wait[]): OpenWait[] {
     ? { wait_id: wait.id, kind: 'plugin', pluginKind: wait.pluginKind, summary: wait.summary, ...(wait.deadline === undefined ? {} : { deadline: wait.deadline }) }
     : waitPolicyForWait(wait).deadline === 'none'
     ? { wait_id: wait.id, kind: wait.kind as 'human' | 'card', summary: waitPolicyForWait(wait).summary(wait) }
-    : { wait_id: wait.id, kind: wait.kind as Exclude<Wait['kind'], 'human' | 'card' | 'plugin'>, deadline: ('deadline' in wait ? wait.deadline : undefined)!, summary: waitPolicyForWait(wait).summary(wait) });
+    : { wait_id: wait.id, kind: wait.kind as Exclude<Wait['kind'], 'human' | 'card' | 'plugin'>, deadline: reportedDeadline(wait)!, summary: waitPolicyForWait(wait).summary(wait) });
 }
 
 export { identicalWait, identicalTaskWait, identicalRequestWait, timerWaitEntry, processWaitEntry } from './run/wait-kinds.ts';

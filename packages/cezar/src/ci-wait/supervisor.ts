@@ -245,7 +245,6 @@ export class CiWatcherSupervisor {
       ...(this.isAncestor ? { isAncestor: this.isAncestor } : {}),
       ...(this.now ? { now: this.now } : {}),
       worktreeDir: hostContext.worktreeDir,
-      runBranch: hostContext.runBranch,
       ...(hostContext.onPersistProgress ? { onPersistProgress: hostContext.onPersistProgress } : {}),
     });
     const cleanup = (releaseSlotNow: boolean, outcome?: StandingWatchOutcome) => {

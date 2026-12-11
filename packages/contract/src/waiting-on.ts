@@ -84,6 +84,12 @@ function earliest<T extends PrWaitEntry | TimerWaitEntry | ProcessWaitEntry>(wai
   return best;
 }
 
+/** When a PR wait ends if nothing fires. A standing watch moves its stored `deadline` forward on
+ *  each poll and never wakes on it, so it ends at its 7-day `watchExpiresAt` instead. */
+export function prWaitEndsAt(pr: Pick<PrWaitEntry, 'deadline' | 'watchId' | 'watchExpiresAt'>): string {
+  return pr.watchId !== undefined && pr.watchExpiresAt !== undefined ? pr.watchExpiresAt : pr.deadline;
+}
+
 function prWaitingOn(pr: PrWaitEntry): Extract<WaitingOn, { kind: 'pr' }> {
   return {
     kind: 'pr',
@@ -92,7 +98,7 @@ function prWaitingOn(pr: PrWaitEntry): Extract<WaitingOn, { kind: 'pr' }> {
     prUrl: pr.prUrl,
     repository: pr.repository,
     prNumber: pr.prNumber,
-    deadline: pr.deadline,
+    deadline: prWaitEndsAt(pr),
     ...(pr.wakeOn?.length ? { wakeOn: [...pr.wakeOn] } : {}),
   };
 }
