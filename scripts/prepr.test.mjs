@@ -301,12 +301,14 @@ test('squealChecks waits on edited test files before direct importers, and stops
   });
   failing.now = () => now;
   const verdict = await squealChecks(['src/a.ts', 'src/edited.test.ts'], 120_000, failing);
-  assert.deepEqual([verdict.state, verdict.failed, verdict.stoppedOnFailure], ['fail', ['src/edited.test.ts'], true]);
+  assert.deepEqual([verdict.state, verdict.failed, verdict.stoppedBy], ['fail', ['src/edited.test.ts'], 'failed']);
   assert.deepEqual(failing.calls.map(c => c.slice(1).join(' ')), [
     'status --json src/a.ts src/edited.test.ts',
     'status --wait 120000 --json src/edited.test.ts',
     'status --json src/a.ts src/edited.test.ts',
   ]);
+  // hearsay-tools/squawk#4658: the post-early-stop snapshot keeps the remaining wait plus grace as its process bound.
+  assert.deepEqual(failing.bounds, [130_000, 130_000, 125_000]);
   const missingLine = squealLines(verdict, 120_000).find(l => l.text.includes('src/imp-a.test.ts'));
   assert.ok(missingLine, 'names unpromoted direct readers');
   assert.match(missingLine.text, /stopped waiting after a failing batch.*src\/imp-a\.test\.ts\. Get one file's verdict with `squeal run tests <file> --wait 60000`/);
@@ -314,6 +316,7 @@ test('squealChecks waits on edited test files before direct importers, and stops
 });
 
 test('squealChecks promotes direct importers in bounded chunks and stops once the wait bound expires or a chunk stops', async () => {
+  assert.equal(DIRECT_WAIT_CHUNK, 16);
   const importers = Array.from({ length: DIRECT_WAIT_CHUNK * 2 + 3 }, (_, i) => `src/imp-${String(i).padStart(2, '0')}.test.ts`);
   const edited = ['src/e0.test.ts', 'src/e1.test.ts'];
   const allDirect = [...importers, ...edited];
@@ -370,12 +373,17 @@ test('squealChecks promotes direct importers in bounded chunks and stops once th
       },
     });
     const r = await squealChecks(['src/a.ts', ...edited], 120_000, halted);
-    assert.equal(r.stoppedOnFailure, undefined, `${outcome} is not reported as a failed batch even with a stored failure`);
+    assert.equal(r.stoppedBy, outcome === 'on-hold' ? 'on-hold' : undefined, `${outcome} is not reported as a failed batch even with a stored failure`);
     assert.equal(halted.calls.filter(c => c.includes('--wait')).length, 2, `stops promoting after a chunk reports ${outcome}`);
     assert.deepEqual(halted.calls.at(-1).slice(1), ['status', '--json', 'src/a.ts', ...edited]);
     const line = squealLines(r, 120_000).find(l => l.text.includes(importers[0]));
-    assert.match(line.text, /had no result within 120 s.*`squeal run tests <file> --wait 60000`/);
-    assert.doesNotMatch(line.text, /stopped waiting after a failing batch/);
+    if (outcome === 'on-hold') {
+      assert.match(line.text, /Squeal validation is on hold.*Wait for the active `squeal hold` command to finish, then run prepr again\./);
+      assert.doesNotMatch(line.text, /no result within 120 s|stopped waiting after a failing batch/);
+    } else {
+      assert.match(line.text, /had no result within 120 s.*`squeal run tests <file> --wait 60000`/);
+      assert.doesNotMatch(line.text, /stopped waiting after a failing batch/);
+    }
   }
 
   now = 0;

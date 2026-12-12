@@ -225,7 +225,8 @@ function batchFailed(res, ignore) {
 
 /**
  * Promote and wait on pending edited test files first, then remaining direct importers in bounded
- * chunks, stopping on daemon stop, failure, timeout/on-hold, or deadline expiry.
+ * chunks, stopping on daemon stop, an unanswered/lapsed daemon, timeout/on-hold, failure, or
+ * deadline expiry.
  */
 async function waitDirectBatches(batches, deadline, ignore, io) {
   for (const batch of batches) {
@@ -235,8 +236,9 @@ async function waitDirectBatches(batches, deadline, ignore, io) {
     if (res.stop) return { stop: res.stop };
     if (res.unanswered) return {};
     const outcome = res.status?.selection?.outcome;
-    if (outcome === 'timeout' || outcome === 'on-hold') return { doneEarly: true };
-    if (batchFailed(res, ignore)) return { doneEarly: true, stoppedOnFailure: true };
+    if (outcome === 'on-hold') return { doneEarly: true, stoppedBy: 'on-hold' };
+    if (outcome === 'timeout') return { doneEarly: true };
+    if (batchFailed(res, ignore)) return { doneEarly: true, stoppedBy: 'failed' };
   }
   return {};
 }
@@ -266,8 +268,8 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
   const importerWaiting = pending.filter(f => !changed.has(f.path) && early.direct.has(f.path)).map(f => f.path);
   const promoted = await waitDirectBatches([...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK), ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK)], deadline, ignore, io);
   if (promoted.stop) return promoted.stop;
-  const lastWait = promoted.doneEarly ? 0 : Math.max(0, deadline - io.now());
-  const last = await squealStatus(paths, lastWait, io);
+  const remaining = Math.max(0, deadline - io.now());
+  const last = await squealStatus(paths, promoted.doneEarly ? 0 : remaining, io, remaining + KILL_GRACE_MS);
   if (last.stop) return last.stop;
   if (last.unanswered) return unreadable(io, { cause: last.unanswered });
   // The first snapshot may come before discovery lists every test file: the final selection decides what is direct.
@@ -275,7 +277,7 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
   const gone = new Set(deleted);
   const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p));
   const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io) : [];
-  return { daemon: true, load: io.load(), ...verdict, retry, ...(promoted.stoppedOnFailure ? { stoppedOnFailure: true } : {}) };
+  return { daemon: true, load: io.load(), ...verdict, retry, ...(promoted.stoppedBy ? { stoppedBy: promoted.stoppedBy } : {}) };
 }
 
 /** True when Squeal's lint result does not cover every changed file: prepr then runs `npm run lint`. */
@@ -306,6 +308,17 @@ function unreadableWhy(squeal) {
   return `${command} exited ${squeal.exit} without a readable result`;
 }
 
+function missingDirectLine(squeal, waitMs) {
+  const missing = names(squeal.missing);
+  if (squeal.stoppedBy === 'on-hold') {
+    return entry(false, `Squeal validation is on hold, so these edited test files or direct readers of a changed file have no result yet: ${missing}. Wait for the active \`squeal hold\` command to finish, then run prepr again.`);
+  }
+  const lead = squeal.stoppedBy === 'failed'
+    ? `Squeal stopped waiting after a failing batch; these edited test files or direct readers of a changed file have no result yet: ${missing}.`
+    : `Squeal had no result within ${Math.round(waitMs / 1000)} s for these edited test files or direct readers of a changed file: ${missing}.`;
+  return entry(false, `${lead} Get one file's verdict with \`squeal run tests <file> --wait 60000\`, or one test with \`squeal status --wait 60000 <file> --check '<name>'\`, then run prepr again.`);
+}
+
 /** Report lines for a Squeal result: an array of { ok, text }. */
 export function squealLines(squeal, waitMs) {
   if (squeal.state === 'pass') {
@@ -326,12 +339,7 @@ export function squealLines(squeal, waitMs) {
       lines.push({ ok: false, text: `  - ${f} is outside the change and timed out: if load caused it, \`squeal retry ${f} --reason load\`` });
     }
   }
-  if (squeal.missing?.length) {
-    const lead = squeal.stoppedOnFailure
-      ? `Squeal stopped waiting after a failing batch; these edited test files or direct readers of a changed file have no result yet: ${names(squeal.missing)}.`
-      : `Squeal had no result within ${Math.round(waitMs / 1000)} s for these edited test files or direct readers of a changed file: ${names(squeal.missing)}.`;
-    lines.push(entry(false, `${lead} Get one file's verdict with \`squeal run tests <file> --wait 60000\`, or one test with \`squeal status --wait 60000 <file> --check '<name>'\`, then run prepr again.`));
-  }
+  if (squeal.missing?.length) lines.push(missingDirectLine(squeal, waitMs));
   if (squeal.unmatched?.length) {
     lines.push(entry(false, `these changed paths select no test file: ${names(squeal.unmatched)}. `
       + 'Waiting does not change that: add a test that reads each path, or declare its reader in `squeal.config.json` `inputs`.'));
