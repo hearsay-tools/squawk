@@ -52,36 +52,54 @@ PR the usual way, without the label, and follow
 The task status shows what you wait for, such as CI. It does not show that the
 merge is the owner's, and a sentence in your message does not reach the task
 list. A `merge_pr` card does. A card is a request to act now, so attach it only
-when the owner can merge:
+when the owner can merge.
 
-- No check on the head is pending or failing, optional checks included: the
-  card's Merge is refused while one is. A cancelled run counts as failing, also
-  one that a newer run of the same workflow replaced. When the only checks that
-  do not pass are optional and you read each one and it does not matter, add
-  `"requirePassingChecks": false` to the payload and name those checks in
-  `context`: Merge then follows the checks GitHub requires.
+The card checks the PR itself. `squawk_action` refuses it with
+`pr_not_mergeable` and the reason while a check on the head is pending or
+failing (optional checks included), while the PR is a draft, or while it has a
+conflict. A cancelled run counts as failing unless a newer run of the same
+workflow replaced it. When the only checks that do not pass are optional and
+you read each one and it does not matter, add `"requirePassingChecks": false`
+to the payload and name those checks in `context`: the card then follows the
+checks GitHub requires.
+
+The card also refuses a PR that GitHub blocks on review (changes requested, a
+missing required review). It does not check the reviewer round or the review
+apps. Attach it only when both hold for the head:
+
 - The reviewer round on that head has no blocking finding.
 - `node .github/scripts/review-apps.cjs --pr <n>` prints `SETTLED <head>`.
-- The PR is not a draft and has no conflict.
 
-Until all hold, the status alone is correct: attach no card. Then call
+Until both hold, the status alone is correct: attach no card. Then call
 `squawk_action`:
 
 - `action`: `set`, `kind`: `merge_pr`, `key`: `merge-pr-<n>`
 - `title`: `Merge PR #<n>`
-- `payload`: `{ "prNumber": <n>, "branch": "<PR head branch>", "expectedHeadSha": "<full head SHA>" }`.
-  Always name the branch: without it the card expects your task's own branch
-  and refuses a PR on any other.
+- `payload`: `{ "prNumber": <n>, "expectedHeadSha": "<full head SHA>" }`.
+  Without `branch`, the card takes the branch from the PR.
 - `context`: why the owner merges (the rule that failed) and the evidence that
   the head is ready
+
+A `pr_not_mergeable` refusal names its reason; read it. The reason for checks
+does not say whether a check is pending or failing: read the states with
+`gh pr checks <n>`. A pending check means the PR is not ready yet: wait, then
+attach the card again. An `unavailable` refusal that says `Could not read PR
+#<n>` means the PR could not be read or GitHub has not confirmed its state
+(mergeability still computing, rules unreadable). When its reason names the
+checks, treat it as a pending check. Otherwise try once more after a minute;
+if it repeats, report it instead of retrying. Any other reason (merged,
+closed, queued, a moved head, a failing check, a conflict, a review block)
+needs a fix or a new head first, or no card at all.
 
 Attach it from the task that reports to the owner. A worker tells its parent
 instead: only the owner can submit the card, and a worker's card reaches its
 parent, not the owner.
 
-The card does not block. Squawk clears it when the PR merges. Clear it yourself
-(`action`: `clear`, the same `key`) when you learn that the owner can no longer
-merge that head, and attach it again when the list above holds for the new head.
+The card does not block. Squawk clears it when the PR merges. Squawk also
+clears it, with a notice to your task, when two reads in a row find that the PR
+can no longer merge. Clear it yourself (`action`: `clear`, the same `key`) as
+soon as you learn that the owner can no longer merge that head, and attach it
+again when both items above hold for the new head.
 
 The same card applies wherever this skill or
 [`references/follow.md`](references/follow.md) hands a ready PR to the owner: a
