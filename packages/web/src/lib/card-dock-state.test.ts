@@ -8,6 +8,7 @@ import {
   TODO_TAB_ID,
   arrivalTabId,
   buildDockModel,
+  nextTabAfterOwnSettle,
   nextTabAfterSettle,
   openDockQuestion,
   remainingTabsWithoutCard,
@@ -218,6 +219,94 @@ describe('arrival and general D3 after-settle rules', () => {
     // Submitting mBlk leaves To do non-blocking while Question is still blocking -> switches to Question.
     const afterMBlk = remainingTabsWithoutCard(model.tabs, 'c-mblk')
     expect(nextTabAfterSettle(afterMBlk, TODO_TAB_ID)).toBe('c-q')
+  })
+})
+
+describe('After the user settles the open card (nextTabAfterOwnSettle)', () => {
+  const s1 = mkCard('c-s1', { kind: 'start_task', authority: 'operator', title: 'Start 1' })
+  const s2 = mkCard('c-s2', { kind: 'start_task', authority: 'operator', title: 'Start 2' })
+  const s3 = mkCard('c-s3', { kind: 'start_task', authority: 'operator', title: 'Start 3' })
+  const tabs = buildDockModel(mkRun('run-own', [s1, s2, s3], { 'c-s1': startUi, 'c-s2': startUi, 'c-s3': startUi })).tabs
+
+  it('opens the next tab in strip order, and the first tab after the last one', () => {
+    expect(nextTabAfterOwnSettle(tabs, 'c-s1', 'c-s1')).toBe('c-s2')
+    expect(nextTabAfterOwnSettle(tabs, 'c-s2', 'c-s2')).toBe('c-s3')
+    expect(nextTabAfterOwnSettle(tabs, 'c-s3', 'c-s3')).toBe('c-s1')
+  })
+
+  it('folds after the last card, and opens nothing when the settled card was not the open one', () => {
+    expect(nextTabAfterOwnSettle([tabs[0]!], 'c-s1', 'c-s1')).toBeNull()
+    expect(nextTabAfterOwnSettle(tabs, 'c-s1', null)).toBeNull()
+    expect(nextTabAfterOwnSettle(tabs, 'c-s1', 'c-s2')).toBe('c-s2')
+  })
+
+  it('opens the next card through the hook on submit, and keeps a closed-elsewhere card folded', () => {
+    const run = mkRun('run-own-hook', [s1, s2, s3], { 'c-s1': startUi, 'c-s2': startUi, 'c-s3': startUi })
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-hook', cards, run.cardUis), 'thread', false), {
+      initialProps: { cards: [s1, s2, s3] },
+    })
+    expect(hook.result.current.activeTab?.id).toBe('c-s1')
+
+    // The user submits Start 1 -> Start 2 opens, before and after the run refetch drops the card.
+    act(() => hook.result.current.settleCard('c-s1'))
+    expect(hook.result.current.activeTab?.id).toBe('c-s2')
+    hook.rerender({ cards: [s2, s3] })
+    expect(hook.result.current.activeTab?.id).toBe('c-s2')
+
+    // Start 2 closes without the user (the agent cleared it) -> no card opens on its own.
+    hook.rerender({ cards: [s3] })
+    expect(hook.result.current.activeTab).toBeUndefined()
+  })
+
+  it('opens the next card when the run refresh removes the settled card before settleCard runs', () => {
+    const uis = { 'c-s1': startUi, 'c-s2': startUi, 'c-s3': startUi }
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-late', cards, uis), 'thread', false), {
+      initialProps: { cards: [s1, s2, s3] },
+    })
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[1]!))
+    expect(hook.result.current.activeTab?.id).toBe('c-s2')
+
+    // The refreshed run arrives first: the dock folds, as for a card that closed without the user.
+    hook.rerender({ cards: [s1, s3] })
+    expect(hook.result.current.activeTab).toBeUndefined()
+
+    // Another refresh while the dock is folded keeps the record of the closed tab.
+    const s4 = mkCard('c-s4', { kind: 'start_task', authority: 'operator', title: 'Start 4' })
+    hook.rerender({ cards: [s1, s3, s4] })
+    expect(hook.result.current.activeTab).toBeUndefined()
+
+    // A settle of another card changes nothing; the settle of the closed card opens the next tab.
+    act(() => hook.result.current.settleCard('c-s9'))
+    expect(hook.result.current.activeTab).toBeUndefined()
+    act(() => hook.result.current.settleCard('c-s2'))
+    expect(hook.result.current.activeTab?.id).toBe('c-s3')
+  })
+
+  it('opens the first tab after the user settles the last item of the open To do tab', () => {
+    const m1 = mkCard('c-m1', { title: 'Manual item' })
+    const todoTabs = buildDockModel(mkRun('run-own-todo', [s1, m1], { 'c-s1': startUi, 'c-m1': checklistUi })).tabs
+    expect(todoTabs.map((tab) => tab.id)).toEqual(['c-s1', TODO_TAB_ID])
+    expect(nextTabAfterOwnSettle(todoTabs, 'c-m1', TODO_TAB_ID)).toBe('c-s1')
+  })
+
+  it('opens the next card on a phone thread after the user settles the open one', () => {
+    const uis = { 'c-s1': startUi, 'c-s2': startUi }
+    const hook = renderHook(() => useCardDockState(mkRun('run-own-phone', [s1, s2], uis), 'thread', true))
+    expect(hook.result.current.activeTab).toBeUndefined()
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
+    act(() => hook.result.current.settleCard('c-s1'))
+    expect(hook.result.current.activeTab?.id).toBe('c-s2')
+  })
+
+  it('keeps the dock folded when the user folded it before a late settle', () => {
+    const uis = { 'c-s1': startUi, 'c-s2': startUi }
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-folded', cards, uis), 'thread', false), {
+      initialProps: { cards: [s1, s2] },
+    })
+    act(() => hook.result.current.clickTab(hook.result.current.activeTab!))
+    hook.rerender({ cards: [s2] })
+    act(() => hook.result.current.settleCard('c-s1'))
+    expect(hook.result.current.activeTab).toBeUndefined()
   })
 })
 
