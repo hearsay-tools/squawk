@@ -190,6 +190,7 @@ test('classifyProviderCheckRun and inspectProviderSignals classify all provider 
     [{ status: 'queued', conclusion: null }, null],
     [{ status: 'in_progress', conclusion: null }, 'accepted'],
     [{ status: 'completed', conclusion: 'success', output: { title: 'OK' } }, 'accepted'],
+    [{ status: 'completed', conclusion: 'success', output: { title: 'AI review not needed for merge commit' } }, 'rate_limited'],
     [{ status: 'completed', conclusion: 'action_required', output: { title: 'Issues' } }, 'accepted'],
     [{ status: 'completed', conclusion: 'neutral', output: { title: 'Limit' } }, 'rate_limited'],
     [{ status: 'completed', conclusion: 'skipped', output: { title: 'Skipped' } }, 'rate_limited'],
@@ -198,8 +199,11 @@ test('classifyProviderCheckRun and inspectProviderSignals classify all provider 
     assert.equal(classifyProviderCheckRun(run)?.outcome ?? null, expected);
   }
   const empty = { runSignatures: new Map(), commentSignatures: new Map(), reviewIds: new Set(), reactionIds: new Set() };
-  assert.equal(inspectProviderSignals({ provider: PROVIDERS[0], checkRuns: [], comments: [{ id: 1, user: { login: 'cubic-dev-ai[bot]' }, body: 'Review limit reached' }], reviews: [], before: empty }).outcome, 'rate_limited');
-  assert.equal(inspectProviderSignals({ provider: PROVIDERS[0], checkRuns: [], comments: [], reviews: [{ id: 2, user: { login: 'cubic-dev-ai[bot]' } }], before: empty }).outcome, 'accepted');
+  assert.equal(inspectProviderSignals({ provider: PROVIDERS[0], headSha: HEAD, checkRuns: [], comments: [{ id: 1, user: { login: 'cubic-dev-ai[bot]' }, body: 'Review limit reached' }], reviews: [], before: empty }).outcome, 'rate_limited');
+  assert.equal(inspectProviderSignals({ provider: PROVIDERS[1], headSha: HEAD, checkRuns: [], comments: [{ id: 1, user: { login: 'greptile-apps[bot]' }, body: 'You have run out of review credits' }], reviews: [], before: empty }).outcome, 'rate_limited');
+  assert.equal(inspectProviderSignals({ provider: PROVIDERS[1], headSha: HEAD, checkRuns: [], comments: [{ id: 1, user: { login: 'greptile-apps[bot]' }, body: 'Cannot review this PR right now' }], reviews: [], before: empty }), null);
+  assert.equal(inspectProviderSignals({ provider: PROVIDERS[0], headSha: HEAD, checkRuns: [], comments: [], reviews: [{ id: 2, user: { login: 'cubic-dev-ai[bot]' }, commit_id: OLD }], before: empty }), null);
+  assert.equal(inspectProviderSignals({ provider: PROVIDERS[0], headSha: HEAD, checkRuns: [], comments: [], reviews: [{ id: 2, user: { login: 'cubic-dev-ai[bot]' }, commit_id: HEAD }], before: empty }).outcome, 'accepted');
 });
 
 test('routeReview skips cleanly when REVIEW_ROUTER_TOKEN is absent', async () => {

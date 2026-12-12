@@ -16,7 +16,7 @@
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { listReviewThreads } = require('./review-threads.cjs');
-const { PROVIDERS, FALLBACK_SLUGS, parseRouterMarker } = require('./review-router.cjs');
+const { PROVIDERS, parseRouterMarker } = require('./review-router.cjs');
 
 // An app shows its first signal seconds after a push or the PR opening.
 const START_GRACE_MS = 2 * 60 * 1000;
@@ -109,23 +109,38 @@ const CODEX = {
 
 // Covers the router's 3-minute per-provider start timeout plus polling margin.
 const ROUTER_STEP_WINDOW_MS = 4 * 60 * 1000;
+// Covers GitHub Actions queue delay between CodeRabbit's neutral completion and the first router comment.
+const ROUTER_START_GRACE_MS = 5 * 60 * 1000;
 const ACCEPTED_SUITE_CONCLUSIONS = new Set(['success', 'action_required']);
 const TRUSTED_ROUTER_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
-const KNOWN_PROVIDER_IDS = new Set(PROVIDERS.map((provider) => provider.id));
-function fallbackFinishedHead({ pull, suites, comments }) {
-  const suiteDone = [...FALLBACK_SLUGS].some((slug) => {
-    const suite = latest(suites.filter((item) => item?.app?.slug === slug), 'created_at');
-    return suite && suite.status === 'completed' && ACCEPTED_SUITE_CONCLUSIONS.has(suite.conclusion);
-  });
-  if (suiteDone) return true;
+const PROVIDER_BY_ID = new Map(PROVIDERS.map((provider) => [provider.id, provider]));
+function notBefore(doneIso, requestedAt) {
+  const doneAt = Date.parse(doneIso ?? '');
+  return !Number.isFinite(requestedAt) || !Number.isFinite(doneAt) || doneAt >= requestedAt;
+}
+function suiteFinishedAfter(suites, slug, requestedAt) {
+  const suite = latest(suites.filter((item) => item?.app?.slug === slug), 'created_at');
+  return Boolean(suite && suite.status === 'completed' && ACCEPTED_SUITE_CONCLUSIONS.has(suite.conclusion)
+    && notBefore(suite.updated_at ?? suite.created_at, requestedAt));
+}
+function codexFinishedAfter(comments, head, requestedAt) {
   const codex = latest(comments.filter((item) => item?.user?.login === CODEX_LOGIN && CODEX_STATE.test(item.body ?? '')), 'updated_at');
   if (!codex) return false;
   try {
     const state = codexState(codex);
-    return state.code_review?.commit_sha === pull.head && state.code_review?.status === 'completed';
+    return state.code_review?.commit_sha === head && state.code_review?.status === 'completed'
+      && notBefore(codex.updated_at, requestedAt);
   } catch {
     return false;
   }
+}
+function requestedProviderFinished({ pull, suites, comments, last }) {
+  const provider = PROVIDER_BY_ID.get(last.provider);
+  if (!provider) return false;
+  const requestedAt = Date.parse(last.created_at ?? '');
+  return provider.appSlug
+    ? suiteFinishedAfter(suites, provider.appSlug, requestedAt)
+    : codexFinishedAfter(comments, pull.head, requestedAt);
 }
 const REVIEW_ROUTER = {
   name: 'Review router',
@@ -133,19 +148,19 @@ const REVIEW_ROUTER = {
     const routed = comments
       .filter((comment) => TRUSTED_ROUTER_ASSOCIATIONS.has(comment?.author_association))
       .map((comment) => ({ comment, marker: parseRouterMarker(comment) }))
-      .filter(({ marker }) => marker?.head === pull.head && KNOWN_PROVIDER_IDS.has(marker.provider))
+      .filter(({ marker }) => marker?.head === pull.head && PROVIDER_BY_ID.has(marker.provider))
       .map(({ comment, marker }) => ({ ...comment, provider: marker.provider }));
     const last = latest(routed, 'created_at');
-    if (fallbackFinishedHead({ pull, suites, comments })) {
-      return settled(last ? 'fallback reviewer finished this head' : 'did not route this head');
-    }
     if (!last) {
       const crSuite = latest(suites.filter((item) => item?.app?.slug === 'coderabbitai'), 'created_at');
       const crDoneAt = crSuite?.updated_at ?? crSuite?.created_at;
-      if (crSuite?.status === 'completed' && crSuite.conclusion === 'neutral' && crDoneAt && ageMs(now, crDoneAt) < START_GRACE_MS) {
+      if (crSuite?.status === 'completed' && crSuite.conclusion === 'neutral' && crDoneAt && ageMs(now, crDoneAt) < ROUTER_START_GRACE_MS) {
         return reviewing('may start fallback routing after CodeRabbit rate limit');
       }
       return settled('did not route this head');
+    }
+    if (requestedProviderFinished({ pull, suites, comments, last })) {
+      return settled('fallback reviewer finished this head');
     }
     if (ageMs(now, last.created_at) < ROUTER_STEP_WINDOW_MS) {
       return reviewing(`is waiting on fallback ${last.provider} or advancing to the next provider`);
@@ -250,4 +265,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { REVIEW_APPS, START_GRACE_MS, STALL_MS, ROUTER_STEP_WINDOW_MS, readReviewApps, decideReviews, ghReader, splitRepo, graphqlClient };
+module.exports = { REVIEW_APPS, START_GRACE_MS, STALL_MS, ROUTER_STEP_WINDOW_MS, ROUTER_START_GRACE_MS, readReviewApps, decideReviews, ghReader, splitRepo, graphqlClient };

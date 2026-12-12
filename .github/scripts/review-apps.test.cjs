@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { readReviewApps, decideReviews, START_GRACE_MS, STALL_MS, ROUTER_STEP_WINDOW_MS } = require('./review-apps.cjs');
+const { readReviewApps, decideReviews, START_GRACE_MS, STALL_MS, ROUTER_STEP_WINDOW_MS, ROUTER_START_GRACE_MS } = require('./review-apps.cjs');
 const { formatTriggerComment } = require('./review-router.cjs');
 
 const HEAD = 'a'.repeat(40);
@@ -190,7 +190,7 @@ test('Review router holds settlement pending after CodeRabbit rate limit and bet
     body: formatTriggerComment({ id, mention: `@${id}` }, HEAD),
   });
   assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: 30_000 })] })).reviewing, true);
-  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: START_GRACE_MS + 1 })] })).reviewing, false);
+  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: ROUTER_START_GRACE_MS + 1 })] })).reviewing, false);
   assert.equal((await appState('Review router', { comments: [routed('cubic', { assoc: 'NONE' })] })).reviewing, false);
   assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: 600_000 })], comments: [routed('cubic')] })).reviewing, true);
   assert.equal((await appState('Review router', {
@@ -198,7 +198,10 @@ test('Review router holds settlement pending after CodeRabbit rate limit and bet
     comments: [routed('cubic', { age: 120_000 }), routed('greptile', { age: 30_000 })],
   })).reviewing, true);
   assert.equal((await appState('Review router', {
-    suites: [suite('completed', 'success', { slug: 'cubic-dev-ai' })], comments: [routed('cubic')],
+    comments: [codexComment(HEAD, 'completed', { age: 120_000 }), routed('cubic', { age: 30_000 })],
+  })).reviewing, true);
+  assert.equal((await appState('Review router', {
+    suites: [suite('completed', 'success', { slug: 'cubic-dev-ai', age: 30_000 })], comments: [routed('cubic', { age: 60_000 })],
   })).reviewing, false);
   assert.equal((await appState('Review router', { comments: [routed('codex', { age: ROUTER_STEP_WINDOW_MS + 1 })] })).reviewing, false);
 });

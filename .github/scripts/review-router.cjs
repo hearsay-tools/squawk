@@ -11,7 +11,8 @@ const DEFAULT_START_TIMEOUT_MS = 3 * 60 * 1000;
 const DEFAULT_IN_PROGRESS_CONFIRM_MS = 30_000;
 const DEFAULT_FALLBACK_ORDER = ['cubic', 'greptile', 'codex'];
 
-const RATE_LIMIT_TEXT = /rate\s*limit|review\s+limit\s+reached|line\s+limit\s+reached|usage\s+limit|quota\s+exceeded/i;
+const RATE_LIMIT_TEXT = /rate\s*limit|review\s+limit\s+reached|line\s+limit\s+reached|usage\s+limit|quota\s+exceeded|out\s+of\s+(?:review\s+)?credits|credit\s+limit|upgrade\s+your\s+plan/i;
+const SKIPPED_SUCCESS_TITLE = /review\s+not\s+needed/i;
 const ROUTER_MARKER = /<!--\s*review-router:v1\s+(\{.*?\})\s*-->/;
 
 const PROVIDERS = [
@@ -22,6 +23,7 @@ const PROVIDERS = [
     botLogin: 'cubic-dev-ai[bot]',
     mention: '@cubic-dev-ai review this PR',
     watchesReactions: false,
+    acceptCommentPattern: null,
   },
   {
     id: 'greptile',
@@ -30,6 +32,7 @@ const PROVIDERS = [
     botLogin: 'greptile-apps[bot]',
     mention: '@greptileai review',
     watchesReactions: false,
+    acceptCommentPattern: null,
   },
   {
     id: 'codex',
@@ -38,6 +41,7 @@ const PROVIDERS = [
     botLogin: 'chatgpt-codex-connector[bot]',
     mention: '@codex review',
     watchesReactions: true,
+    acceptCommentPattern: /codex-review-state:v1/,
   },
 ];
 
@@ -119,7 +123,10 @@ function findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force,
   const activeRun = checkRuns.find(
     (run) =>
       FALLBACK_SLUGS.has(run?.app?.slug) &&
-      (run.status === 'in_progress' || (run.status === 'completed' && run.conclusion === 'success')),
+      (run.status === 'in_progress' ||
+        (run.status === 'completed' &&
+          run.conclusion === 'success' &&
+          !SKIPPED_SUCCESS_TITLE.test(run.output?.title ?? ''))),
   );
   if (activeRun) {
     return `fallback reviewer ${activeRun.app.slug} already ran on head ${headSha.slice(0, 9)}`;
@@ -138,6 +145,9 @@ function classifyProviderCheckRun(run, { observedInProgressMs = Infinity, inProg
   if (run.conclusion === 'neutral' || run.conclusion === 'skipped') {
     return { outcome: 'rate_limited', detail: label };
   }
+  if (run.conclusion === 'success' && SKIPPED_SUCCESS_TITLE.test(run.output?.title ?? '')) {
+    return { outcome: 'rate_limited', detail: label };
+  }
   if (run.conclusion === 'success' || run.conclusion === 'action_required') {
     return { outcome: 'accepted', detail: label };
   }
@@ -154,6 +164,7 @@ function commentSignature(comment) {
 
 function inspectProviderSignals({
   provider,
+  headSha,
   checkRuns,
   comments,
   reviews,
@@ -198,11 +209,16 @@ function inspectProviderSignals({
     if (RATE_LIMIT_TEXT.test(freshComment.body ?? '')) {
       return { outcome: 'rate_limited', detail: 'provider posted a rate-limit comment' };
     }
-    return { outcome: 'accepted', detail: 'provider posted or updated a comment' };
+    if (provider.acceptCommentPattern?.test(freshComment.body ?? '')) {
+      return { outcome: 'accepted', detail: 'provider updated review state comment' };
+    }
   }
 
   const freshReview = reviews.find(
-    (review) => review?.user?.login === provider.botLogin && !before.reviewIds.has(review.id),
+    (review) =>
+      review?.user?.login === provider.botLogin &&
+      !before.reviewIds.has(review.id) &&
+      (!headSha || review.commit_id === headSha),
   );
   if (freshReview) {
     return { outcome: 'accepted', detail: 'provider submitted a review' };
@@ -328,7 +344,7 @@ async function pollProviderOnce({
 }) {
   const checkRuns = provider.appSlug ? await listCheckRuns(readGithub, owner, repo, headSha) : [];
   const runVerdict = inspectProviderSignals({
-    provider, checkRuns, comments: [], reviews: [], reactions: [], before, inProgressSince, nowMs, inProgressConfirmMs,
+    provider, headSha, checkRuns, comments: [], reviews: [], reactions: [], before, inProgressSince, nowMs, inProgressConfirmMs,
   });
   if (runVerdict) return runVerdict;
 
@@ -338,7 +354,7 @@ async function pollProviderOnce({
     provider.watchesReactions ? listReactions(readGithub, owner, repo, pullNumber) : [],
   ]);
   return inspectProviderSignals({
-    provider, checkRuns: [], comments, reviews, reactions, before, inProgressSince, nowMs, inProgressConfirmMs,
+    provider, headSha, checkRuns: [], comments, reviews, reactions, before, inProgressSince, nowMs, inProgressConfirmMs,
   });
 }
 
@@ -403,16 +419,13 @@ async function runFallbackChain({
   log,
 }) {
   const attempts = [];
-  for (let i = 0; i < order.length; i += 1) {
-    if (i > 0) {
-      const { data: livePull } = await readGithub.rest.pulls.get({ owner, repo, pull_number: pullNumber });
-      const staleReason = validatePullRequest(livePull, { owner, repo, expectedHeadSha: headSha });
-      if (staleReason) {
-        log(`Stopping fallback chain: ${staleReason}`);
-        return { status: 'stale', pullNumber, headSha, reason: staleReason, attempts };
-      }
+  for (const provider of order) {
+    const { data: livePull } = await readGithub.rest.pulls.get({ owner, repo, pull_number: pullNumber });
+    const staleReason = validatePullRequest(livePull, { owner, repo, expectedHeadSha: headSha });
+    if (staleReason) {
+      log(`Stopping fallback chain: ${staleReason}`);
+      return { status: 'stale', pullNumber, headSha, reason: staleReason, attempts };
     }
-    const provider = order[i];
     const attempt = await tryProvider({
       readGithub, commentGithub, owner, repo, pullNumber, headSha, provider, pollIntervalMs, startTimeoutMs, inProgressConfirmMs, sleep, now, log,
     });
