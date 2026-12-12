@@ -20,5 +20,5 @@
   .engine-row { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 767px) {
-  .engine-row { grid-template-columns: minmax(0, 1fr); }
+  .engine-row, .engine-row:not(:has([data-slot='runner-pill'])) { grid-template-columns: minmax(0, 1fr); }
 }

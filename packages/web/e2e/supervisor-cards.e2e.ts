@@ -408,6 +408,11 @@ describe('Supervisor Cards S1b', () => {
         workflow: box(card.querySelector('[data-field-id="workflow"]')),
       };
     })()`) as { tab: string | null; heading: string | null; rows: Box[]; title: Box; workflow: Box }
+    browser.recordLayout('start-task-settings-wide', {
+      toggles: `[data-card-id="${shown.card.opOnly}"] [data-slot="card-toggles"] label`,
+      title: `[data-card-id="${shown.card.opOnly}"] [data-field-id="title"]`,
+      workflow: `[data-card-id="${shown.card.opOnly}"] [data-field-id="workflow"]`,
+    })
     expect(sample.tab).toBe('Staging queue worker')
     expect(sample.heading).toBe('Staging queue worker')
     expect(sample.rows).toHaveLength(2)
@@ -460,6 +465,13 @@ describe('Supervisor Cards S1b', () => {
       attach: boolean
       preview: string | null
     }
+    browser.recordLayout('start-task-phone', {
+      card: `[data-card-id="${shown.card.opOnly}"]`,
+      toggles: `[data-card-id="${shown.card.opOnly}"] [data-slot="card-toggles"] label`,
+      runner: `[data-card-id="${shown.card.opOnly}"] [data-slot="runner-pill"]`,
+      model: `[data-card-id="${shown.card.opOnly}"] [data-slot="model-pill"]`,
+      effort: `[data-card-id="${shown.card.opOnly}"] [data-slot="effort-pill"]`,
+    })
     expect(sample.rows).toHaveLength(2)
     expect(sample.switches).toHaveLength(2)
     expect(sample.switchRowRoles).toEqual([null, null])

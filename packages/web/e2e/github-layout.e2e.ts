@@ -332,9 +332,10 @@ const pillFloor = (f: EngineRowFacts) => f.innerWidth < 768 ? 44 : 36
 const isWideRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
   f !== null && f.boxWidth >= 550 && f.domOrder.join() === WIDE_ORDER.join() && f.oneRow && f.leftToRight && f.modelWidest
   && !f.panelOverflow && !f.pageOverflow && f.minHeight >= pillFloor(f)
-const isCompactRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
-  f !== null && f.boxWidth < 550 && f.domOrder.join() === WIDE_ORDER.join() && f.onePerLine && f.fullWidth && f.labelsShown
+const isStackedRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
+  f !== null && f.boxWidth < 550 && f.domOrder.join() === WIDE_ORDER.join() && f.onePerLine && f.fullWidth
   && !f.panelOverflow && !f.pageOverflow && f.minHeight >= pillFloor(f)
+const isCompactRow = (f: EngineRowFacts | null): f is EngineRowFacts => isStackedRow(f) && f.labelsShown
 
 async function openHandoffAt(viewport: { width: number; height: number }, theme: 'light' | 'dark') {
   const gh = await api<GithubPayload>('/api/v1/github')
@@ -349,6 +350,13 @@ async function openHandoffAt(viewport: { width: number; height: number }, theme:
 // Keep every #724 expectation, asserting it on the accepted sample.
 const settledEngineRow = (expected: (f: EngineRowFacts | null) => f is EngineRowFacts): EngineRowFacts => {
   const facts = waitForSettledSample<EngineRowFacts>(browser, ENGINE_ROW_FACTS)
+  browser.recordLayout('engine-row', {
+    hand: '[data-slot="gh-hand"]',
+    box: '[data-slot="engine-row-box"]',
+    runner: '[data-slot="runner-pill"]',
+    model: '[data-slot="model-pill"]',
+    effort: '[data-slot="effort-pill"]',
+  })
   expect(expected(facts)).toBe(true)
   return facts
 }
@@ -372,7 +380,7 @@ it.each(['light', 'dark'] as const)('puts Runner, Model and Effort on one labell
 // the row stays in its box and Effort keeps its value. The fixture's labels are short, so the
 // runner label is lengthened in place; both FieldLabel spans carry the width the grid reads.
 const LONG_RUNNER_LABEL = `(() => {
-  const label = 'Runner · Claude Code · claude-apptension-with-a-long-account-name';
+  const label = 'Claude Code · claude-apptension-with-a-long-account-name';
   const spans = document.querySelectorAll('[data-slot="runner-pill"] [aria-hidden="true"] > span');
   spans.forEach((span) => { span.textContent = label; });
   return spans.length;
@@ -395,7 +403,8 @@ it.each(['light', 'dark'] as const)('keeps the row in its box and the Effort val
   expect(browser.evaluate(LONG_RUNNER_LABEL)).toBe(2)
   const facts = waitForSettledSample<{ insideBox: boolean; valueShown: boolean } | null>(browser, EFFORT_FACTS)
   expect(facts).toEqual({ insideBox: true, valueShown: true })
-  expect(settledEngineRow(isCompactRow).panelOverflow).toBe(false)
+  // The label text is the test's own from here on, so only the geometry is read.
+  expect(settledEngineRow(isStackedRow).panelOverflow).toBe(false)
   browser.screenshot(`${artifactsDir}/github-engine-row-long-runner-${theme}.png`, { viewport: true })
 }, 60_000)
 

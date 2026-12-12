@@ -148,6 +148,12 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
       expect(browser.text('[data-slot="runner-pill"]')).toContain(RUNNER_NAME)
       expect(browser.text('[data-slot="effort-pill"]')).toContain('medium')
       const boxes = layout()
+      browser.recordLayout(`new-task-pickers-${width}-${sidebar}-${theme}`, {
+        group: '[data-slot="agent-options"]',
+        runner: '[data-slot="runner-pill"]',
+        model: '[data-slot="model-pill"]',
+        effort: '[data-slot="effort-pill"]',
+      })
       if (theme === 'light' && ((width === 375 && sidebar === 0) || (width === 1440 && sidebar === 420))) {
         mkdirSync(join(import.meta.dirname, '../../../.ai/qa/artifacts_issue-522'), { recursive: true })
         browser.screenshot(join(import.meta.dirname, `../../../.ai/qa/artifacts_issue-522/522-new-task-long-${width}.png`), { viewport: true })
