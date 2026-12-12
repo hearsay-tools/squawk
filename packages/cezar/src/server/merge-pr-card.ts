@@ -299,9 +299,9 @@ async function resolveExpectedHeadSha(
 ): Promise<string | undefined> {
   const submitted = optionalSha(submit.expectedHeadSha);
   if (submitted) return submitted;
-  if (targetChanged) return undefined;
-  const explicit = optionalSha(input.expectedHeadSha);
+  const explicit = targetChanged ? undefined : optionalSha(input.expectedHeadSha);
   if (explicit) return explicit;
+  // A PR on the task's own branch, the card's or one the operator switched to, pins the local head.
   const branch = ctx?.run.branch;
   if (!branch || expectedHeadRef !== branch || !ctx?.services?.forge?.getBranchHead) return undefined;
   const localHead = await ctx.services.forge.getBranchHead(branch).catch(() => undefined);
@@ -814,7 +814,9 @@ async function readMergeReadiness(
   if (!blocker) return { state: 'ready' };
   // GitHub has not confirmed the state (mergeability still computing after a push, or branch
   // rules unreadable): the PR may well be mergeable, so this is no blocker yet.
-  if (state.eligibility === 'unknown') return { state: 'unknown', reason: blocker };
+  if (state.mergeable === 'unknown' || state.blockers.some((entry) => entry.code === 'rules-unknown')) {
+    return { state: 'unknown', reason: blocker };
+  }
   return { state: 'blocked', reason: blocker };
 }
 

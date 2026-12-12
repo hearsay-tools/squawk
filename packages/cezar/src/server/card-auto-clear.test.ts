@@ -339,19 +339,46 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
       available: true,
       mergeState: mergeState(number, { checks: [{ name: 'ci', state: 'failing', required: true }] }),
     }));
-    let storeCalls = 0;
+    let storeEntries = 0;
     const coordinator = new CardAutoClearCoordinator({
       projects: async () => [{ id: 'p1', root: rootDir, status: 'ok' }],
-      // Calls per tick: collect, read targets, then the clear. The first clear (call 5) is refused.
-      withStore: async (_project, work) => work(store, () => ++storeCalls !== 5),
+      // Store entries per tick: collect, read targets, then the clear. The first clear (entry 5) is refused.
+      withStore: async (_project, work) => {
+        const refused = ++storeEntries === 5;
+        return work(store, () => !refused);
+      },
       lookup: vi.fn(async (): Promise<MergedPullRequest[]> => []),
       forge: () => forge.services,
     });
     await coordinator.tick();
     await coordinator.tick();
+    expect(forge.calls).toEqual([801, 801]);
     expect(store.getRun(run.id)?.cards?.[0]?.phase).toBe('open');
     await coordinator.tick();
+    expect(forge.calls).toEqual([801, 801, 801]);
     expect(store.getRun(run.id)?.cards?.[0]).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+  });
+
+  it('goes on with the round after a failed read, so a card that always fails does not stop others', async () => {
+    const run = store.createRun({ title: 'failing-first', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    // 851 is read first in every round (oldest last read on ties keeps store order) and always fails.
+    store.updateRun(run.id, { cards: [makeCard(851), makeCard(852)] });
+    const forge = scriptedForge((number) => {
+      if (number === 851) throw new Error('GitHub 502');
+      return { available: true, mergeState: mergeState(number, { checks: [{ name: 'ci', state: 'failing', required: true }] }) };
+    });
+    const coordinator = new CardAutoClearCoordinator({
+      projects: async () => [{ id: 'p1', root: rootDir, status: 'ok' }],
+      withStore: async (_project, work) => work(store, () => true),
+      lookup: vi.fn(async (): Promise<MergedPullRequest[]> => []),
+      forge: () => forge.services,
+    });
+    await coordinator.tick();
+    await coordinator.tick();
+    expect(forge.calls.slice(0, 2)).toEqual([851, 852]);
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(852))).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(851))?.phase).toBe('open');
   });
 
   it('does not clear a card that left open or changed after its read', () => {

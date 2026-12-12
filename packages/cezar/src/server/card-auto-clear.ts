@@ -272,7 +272,8 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
       if (observed.length > 0) await this.clearMerged(project, collected.runIds, observed, current);
       await this.recheckOpenCards(project, collected.runIds, current);
     } catch (error) {
-      // A failed or rate-limited merged-PR lookup signals a GitHub outage: no count spans it.
+      // A failed or rate-limited merged-PR lookup (a GitHub outage), or a store error in this
+      // round: no count spans it.
       this.breakStreaks(project.id);
       if (error instanceof ForgeRateLimitedError) return;
       this.recordFailure(project.id);
@@ -300,11 +301,16 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     });
   }
 
-  /** Streak-holding cards first, then the least recently read; at most `MAX_OPEN_CHECKS_PER_TICK`. */
+  /**
+   * Cards one blocked read from a clear first, then the least recently read; at most
+   * `MAX_OPEN_CHECKS_PER_TICK`. A card whose clear write was refused (count already at the
+   * threshold) gets no priority, so such cards cannot take every slot.
+   */
   private pickTargets(targets: readonly OpenCheckTarget[]): OpenCheckTarget[] {
     const rank = (target: OpenCheckTarget): [number, number] => {
       const key = streakKey(target);
-      return [this.streaks.has(key) ? 0 : 1, this.lastReads.get(key)?.at ?? 0];
+      const count = this.streaks.get(key)?.count ?? 0;
+      return [count > 0 && count < BLOCKED_READS_TO_CLEAR ? 0 : 1, this.lastReads.get(key)?.at ?? 0];
     };
     return [...targets]
       .sort((a, b) => {
@@ -327,10 +333,11 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     this.forgetMissing(project.id, runIds, targets);
     for (const target of this.pickTargets(targets)) {
       if (!current()) return;
+      // Recorded before the read, so a read that outlasts the tick still rotates the card back.
+      this.lastReads.set(streakKey(target), { projectId: project.id, at: Date.now() });
       const check = await cardKind(target.card.kind)!.checkOpen!(target.card, { forge })
         .catch((): CardOpenCheck => ({ state: 'unknown' }));
       if (!current()) return;
-      this.lastReads.set(streakKey(target), { projectId: project.id, at: Date.now() });
       if (check.state !== 'blocked') {
         this.streaks.delete(streakKey(target));
         continue;

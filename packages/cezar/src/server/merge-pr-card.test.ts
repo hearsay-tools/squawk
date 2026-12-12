@@ -269,6 +269,15 @@ describe('merge_pr operator card kind', () => {
     });
     await expect(controller.submitCard(run.id, own.card.id, {}, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'merge_unavailable' });
     expect(ownMerge).not.toHaveBeenCalled();
+
+    // The operator switches the card to PR 44 on the task's own branch: Merge pins the local head.
+    const switchedMerge = vi.fn(async (number: number, input: { method: 'squash' | 'merge' | 'rebase' }) => ({
+      merged: true as const, number, url: PR_URL(number), method: input.method,
+    }));
+    currentForge = makeForge({ mergePR: switchedMerge });
+    const switched = await controller.submitCard(run.id, own.card.id, { prNumber: 44 }, OPERATOR_ACTOR);
+    expect(switched.card.phase).toBe('submitted');
+    expect(switchedMerge).toHaveBeenCalledWith(44, expect.objectContaining({ expectedHeadRef: 'cez/abc12345', expectedHeadSha: SHA_A }));
   });
 
   it('reads a state GitHub has not confirmed as unknown, not as a blocker', async () => {
@@ -276,6 +285,8 @@ describe('merge_pr operator card kind', () => {
       { canMerge: false, eligibility: 'unknown', blockers: [{ code: 'rules-unknown', message: 'GitHub could not confirm review and branch-protection requirements.' }] },
       { mergeable: 'unknown', canMerge: false, eligibility: 'unknown', blockers: [{ code: 'unknown', message: 'GitHub is still computing mergeability.' }] },
     ];
+    // A BLOCKED status GitHub reports with no modeled blocker is a real blocker, not an unconfirmed state.
+    const blockedByRules: Partial<ForgePrMergeState> = { canMerge: false, eligibility: 'unknown', blockers: [{ code: 'unknown', message: 'GitHub could not confirm every merge requirement.' }] };
     let current = unconfirmed[0]!;
     const forge: CardForgeServices = {
       resolveProjectForge: async () => makeForge({
@@ -293,6 +304,9 @@ describe('merge_pr operator card kind', () => {
       current = state;
       expect(await mergePrCardKind.checkOpen!(card, { forge })).toEqual({ state: 'unknown' });
     }
+    current = blockedByRules;
+    expect(await mergePrCardKind.checkOpen!(card, { forge })).toEqual({ state: 'blocked', reason: 'GitHub could not confirm every merge requirement.' });
+    current = unconfirmed[1]!;
     // At create the agent is told to try again, not that the PR cannot merge.
     const run = store.createRun({ title: 'unconfirmed', workflow: 'quick-task', task: 't', steps: [] });
     const gen = activateRun(run);

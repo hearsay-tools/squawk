@@ -46,7 +46,7 @@ new one).
 | `ready` | Every check below passes. |
 | `blocked` + reason | Foreign repository; the PR's branch or head differs from the payload's `branch`/`expectedHeadRef`/`expectedHeadSha`; closed; already in the merge queue or auto-merge armed; `selectMergeStrategy` fails; `mergeBlocker` returns a blocker (draft, missing/pending/failing checks under `requirePassingChecks`, conflict, review or rule blocker, no permitted method). |
 | `merged` | The PR is merged. |
-| `unknown` + reason | The read threw or returned `available: false`, or GitHub has not confirmed the state: a blocker with `eligibility: 'unknown'` (mergeability still computing after a push, or branch rules unreadable). |
+| `unknown` + reason | The read threw or returned `available: false`, or GitHub has not confirmed the state: `mergeable: 'unknown'` (still computing after a push) or a `rules-unknown` blocker (branch rules unreadable). GitHub's own `BLOCKED` status with no modeled blocker stays `blocked`. |
 
 Draft is a blocker at create even when `markReady` is true: the owner cannot
 merge it now.
@@ -77,7 +77,8 @@ them on submit.
 When neither the payload nor the submitted form names a branch, Merge expects
 the PR's current head branch (read at submit), not the task's branch. A card for
 a PR on another branch therefore opens and merges. When that head branch is the
-task's own branch, Merge still pins the local branch head as before. When that
+task's own branch, Merge still pins the local branch head as before, also when
+the operator switched the card to that PR. When that
 read fails, Merge refuses with `merge_unavailable` instead of merging without
 the pin. The form's
 `Expected branch` field defaults to the payload's branch, else empty (placeholder
@@ -93,8 +94,10 @@ a merged PR with its own notice).
 `CardAutoClearCoordinator`, after its merged-PR pass on a tick, calls
 `checkOpen` on open cards of the collected runs whose kind defines it, except
 cards whose PR is the run's Pending Finish PR. Each read is a refreshed merge
-state (several GitHub calls), so a tick reads at most 8 cards: cards that hold
-a streak first, then the least recently read. It keeps an in-memory streak per
+state (several GitHub calls), so a tick reads at most 8 cards: cards one blocked
+read from a clear first, then the least recently read. The read time is recorded
+before the read, so a read that outlasts the tick still rotates the card back. A
+card whose clear write was refused gets no priority. It keeps an in-memory streak per
 card (run id, card id, card `updatedAt`):
 
 | Read or round | Streak |
@@ -140,7 +143,7 @@ A delayed redelivery reads the reason from `outcomeSummary`.
 | Open card, blocked, then a round whose merged lookup fails, then blocked | Stays open (streak 1). |
 | Two cards at streak 1; the first reaches 2, the second's read fails | The first is cleared; the second resets to 0. |
 | More than 8 open merge cards in a project | 8 reads per tick; streak holders and the least recently read first. |
-| PR with unreadable branch rules or mergeability still computing (`eligibility: 'unknown'`) | Create: `unavailable`. Sweep: `unknown`, resets that card. |
+| PR with unreadable branch rules (`rules-unknown`) or mergeability still computing (`mergeable: 'unknown'`) | Create: `unavailable`. Sweep: `unknown`, resets that card. |
 | One card's read fails every round | That card never counts; the other cards still clear. |
 | Submit without a branch; the branch read fails | `merge_unavailable`; no merge. |
 | Open card in `submitting` | Not read, not counted, never cleared by the sweep. |
