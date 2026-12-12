@@ -91,6 +91,7 @@ describe('card-views structural guards (hearsay-tools/squawk#5207)', () => {
 
     expect(returnedViewIds).toContain('question')
     expect(returnedViewIds).toContain('checklist')
+    expect(returnedViewIds).toContain('task-launch')
     for (const id of returnedViewIds) {
       expect(registered.has(id)).toBe(true)
     }

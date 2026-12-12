@@ -150,6 +150,16 @@ export interface ComposerProps {
    * itself `data-rest` and the host's phone CSS folds it to one row. Off: the full composer.
    */
   phoneRest?: boolean
+  /**
+   * Off: the composer refuses attachments (a host whose submit takes only text). No Attach
+   * button; paste and drop stage no file. Default on.
+   */
+  allowAttachments?: boolean
+  /**
+   * Off: the composer draws no Send button and no "Insert and send" in the dictation bar (a host
+   * with its own submit button). The submit shortcut still calls `onSubmit`. Default on.
+   */
+  showSend?: boolean
   /** Rendered in the footer bar after the paperclip — the /new picker pill row. */
   footerStart?: ReactNode
   /** Rendered between Dictation and the send button — the /new mode segment + kbd hint. */
@@ -221,6 +231,8 @@ const COMPOSER_DEFAULTS = {
   ariaLabel: 'Reply to the agent',
   autocompleteSkills: true,
   quickReplies: false,
+  allowAttachments: true,
+  showSend: true,
 }
 
 // Optionally controlled: `value` (when given) shadows the internal state, and every write is
@@ -235,7 +247,7 @@ export function composerHoldsUnsentInput(text: string, attachments: number, dict
 }
 
 function composerInput(props: ComposerProps): Required<Pick<ComposerProps,
-  'retainDraftUntilSuccess' | 'finishing' | 'stopOnEmpty' | 'stopping' | 'compactFeedback' | 'pendingLabel' | 'failureHint' | 'clearOnSuccess' | 'autoFocus' | 'phoneRest' | 'sendAriaLabel' | 'disabled' | 'disabledReason' | 'allowEmptySubmit' | 'placeholder' | 'ariaLabel' | 'autocompleteSkills' | 'quickReplies'
+  'retainDraftUntilSuccess' | 'finishing' | 'stopOnEmpty' | 'stopping' | 'compactFeedback' | 'pendingLabel' | 'failureHint' | 'clearOnSuccess' | 'autoFocus' | 'phoneRest' | 'sendAriaLabel' | 'disabled' | 'disabledReason' | 'allowEmptySubmit' | 'placeholder' | 'ariaLabel' | 'autocompleteSkills' | 'quickReplies' | 'allowAttachments' | 'showSend'
 >> & ComposerProps {
   return {
     ...props,
@@ -257,6 +269,8 @@ function composerInput(props: ComposerProps): Required<Pick<ComposerProps,
     ariaLabel: defined(props.ariaLabel, COMPOSER_DEFAULTS.ariaLabel),
     autocompleteSkills: defined(props.autocompleteSkills, COMPOSER_DEFAULTS.autocompleteSkills),
     quickReplies: defined(props.quickReplies, COMPOSER_DEFAULTS.quickReplies),
+    allowAttachments: defined(props.allowAttachments, COMPOSER_DEFAULTS.allowAttachments),
+    showSend: defined(props.showSend, COMPOSER_DEFAULTS.showSend),
   }
 }
 
@@ -380,7 +394,7 @@ export function Composer(props: ComposerProps) {
     footerStart, footerEnd, sessionControls, executionOptions, agentOptions,
     sendAriaLabel, disabled, disabledReason, allowEmptySubmit, placeholder, ariaLabel,
     autocompleteSkills, skillRunner, skillAccount, quickReplies, getMentionCandidates, ref,
-    draftPersisted, attachments, onAttachmentsValueChange,
+    draftPersisted, attachments, onAttachmentsValueChange, allowAttachments, showSend,
   } = composerInput(props)
   const { text, textRef, setText } = useComposerText(value, onValueChange)
   const { images, imagesRef, setImages } = useComposerImages(attachments, onAttachmentsValueChange)
@@ -539,7 +553,7 @@ export function Composer(props: ComposerProps) {
     // StrictMode double-invokes updater functions in dev, so screening here would encode and
     // append each pasted file twice (#double-paste). `imagesRef` gives the current count
     // without reading through state; each async append re-checks the cap functionally.
-    if (disabled || editsBlocked()) return
+    if (!allowAttachments || disabled || editsBlocked()) return
     const epoch = attachmentEpoch.current
     const intake = screenFiles(files, imagesRef.current.length)
     for (const reason of intake.rejected) toast(reason, { tone: 'danger' })
@@ -556,7 +570,7 @@ export function Composer(props: ComposerProps) {
         () => toast(composerAttachmentReadError(file.name), { tone: 'danger' }),
       )
     }
-  }, [disabled, retainDraftUntilSuccess])
+  }, [allowAttachments, disabled, retainDraftUntilSuccess])
 
   const onDrop = (event: DragEvent) => {
     const files = composerDropFiles(event.dataTransfer?.files)
@@ -778,7 +792,7 @@ export function Composer(props: ComposerProps) {
       idleFeedback={idleFeedback}
     />
   )
-  const submissionControls = (
+  const submissionControls = showSend ? (
     <ComposerSubmitRow
       mode={mode}
       emptySubmitLabel={emptySubmitLabel}
@@ -790,7 +804,7 @@ export function Composer(props: ComposerProps) {
       finishControl={finishControl}
       onSubmit={submitDraft}
     />
-  )
+  ) : null
 
   return (
     <ComposerRestContext value={atRest}>
@@ -840,11 +854,12 @@ export function Composer(props: ComposerProps) {
           recording={recording}
           onCancelDictation={dictation.cancel}
           onInsertTranscript={() => insertTranscript(false)}
-          onInsertAndSend={() => insertTranscript(true)}
+          onInsertAndSend={showSend ? () => insertTranscript(true) : undefined}
           stopControl={stopControl}
           footerStart={footerStart}
           attachInputRef={attachInputRef}
           addFiles={addFiles}
+          allowAttachments={allowAttachments}
           dictationButton={dictationButton}
           submissionControls={submissionControls}
           feedback={feedback}

@@ -108,7 +108,6 @@ function buildStartTaskFields(input: StartTaskCardInput): CardField[] {
       defaultValue: input.task,
       placeholder: 'Describe the task to launch',
       multiline: true,
-      detail: true,
       required: true,
     },
     {
@@ -117,7 +116,6 @@ function buildStartTaskFields(input: StartTaskCardInput): CardField[] {
       label: 'Title',
       defaultValue: input.title ?? '',
       placeholder: 'Auto-generated from task',
-      detail: true,
     },
     {
       id: 'workflow',
@@ -125,7 +123,6 @@ function buildStartTaskFields(input: StartTaskCardInput): CardField[] {
       label: 'Workflow',
       defaultValue: input.workflow ?? 'quick-task',
       placeholder: 'quick-task',
-      detail: true,
     },
     {
       id: 'engine',
@@ -165,8 +162,9 @@ export const startTaskCardKind: CardKindDefinition<StartTaskCardInput, StartTask
   describeUi(input: StartTaskCardInput): CardUiDescriptor {
     return {
       fields: buildStartTaskFields(input),
+      view: { id: 'task-launch' },
       tabLabel: 'Start task',
-      submitLabel: 'Start',
+      submitLabel: 'Start task',
       dismissLabel: 'Dismiss',
     };
   },
