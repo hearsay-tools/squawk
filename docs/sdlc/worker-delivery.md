@@ -67,14 +67,24 @@ A worker reviews its own committed change before it pushes: it starts one worker
    hsq worker wait <worker-id> --mode one --timeout-seconds <1-7200>
    ```
 
-   One round has a total time limit of one hour, counted from the spawn. The limit is a rule of this procedure, not a Squawk timeout: a wait never stops its worker. Give each wait a `--timeout-seconds` of at most the time left in the hour, and register the wait again after a wake on a message or a deadline. When the hour has passed and the worker has not settled, stop it, collect the settled result, destroy it and count a failed round:
+   One round has a total time limit of one hour, counted from the spawn. The limit is a rule of this procedure, not a Squawk timeout: a wait never stops its worker. Give each wait a `--timeout-seconds` of at most the time left in the hour, and register the wait again after a wake on a message or a deadline. If the hour expires before the reviewer settles, count the round as failed.
+
+   Stop the reviewer, then wait for cancellation to finish. A stop request alone does not prove that the reviewer has stopped.
 
    ```sh
    hsq worker stop <worker-id>
-   # Wait for settlement before collecting.
+   hsq worker wait <worker-id> --mode one --timeout-seconds 60
+   ```
+
+   If `parked: true`, end the turn. On a deadline, wait again. Only after settlement,
+   collect the result and check `settled: true` and `partial: false` before cleanup:
+
+   ```sh
    hsq worker collect <worker-id>
    hsq worker destroy <worker-id>
    ```
+
+   Do not use this failed round as review evidence. Follow the retry rule below.
 
 3. Collect the result.
 
