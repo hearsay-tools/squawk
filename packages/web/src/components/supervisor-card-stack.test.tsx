@@ -319,9 +319,9 @@ describe('SupervisorCardStack', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    const link = await screen.findByRole('link', { name: 'Release coordinator' })
+    const link = await screen.findByRole('link', { name: 'Proposed by task Release coordinator, approved by operator' })
     expect(link.getAttribute('href')).toBe(`/tasks/${proposerId}`)
-    expect(screen.getByText(/approved by operator/)).toBeTruthy()
+    expect(link.textContent).toContain('Release coordinator')
   })
 
   it('renders question card with single-select, multi-select, and open text beside a blocking action card', async () => {

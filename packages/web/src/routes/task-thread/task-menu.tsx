@@ -35,6 +35,8 @@ export interface TaskMenuItem {
   meta?: string | undefined
   /** The tooltip of `meta`. */
   metaTitle?: string | undefined
+  /** The row's accessible name, when it must say more than the label and `meta`. */
+  ariaLabel?: string | undefined
   /** Red is for an action that deletes. */
   destructive?: boolean
   disabled?: boolean
@@ -116,11 +118,11 @@ function visibleGroups(groups: readonly TaskMenuGroup[]): TaskMenuGroup[] {
 }
 
 /** A row's name is its label; a row with a note at its end names both, with a comma between
- *  them, since the two spans have no space for a screen reader to read. */
+ *  them, since the two spans have no space for a screen reader to read. `ariaLabel` overrides. */
 const itemAttributes = (item: TaskMenuItem, label = item.label) => ({
   'data-action': item.key,
   'data-variant': item.destructive ? 'destructive' : 'default',
-  'aria-label': item.meta ? `${label}, ${item.meta}` : undefined,
+  'aria-label': item.ariaLabel ?? (item.meta ? `${label}, ${item.meta}` : undefined),
 })
 
 function ItemMeta({ item }: { item: TaskMenuItem }) {

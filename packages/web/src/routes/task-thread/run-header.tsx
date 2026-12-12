@@ -63,7 +63,7 @@ import { TaskMenu, taskSettingsItem, type TaskMenuGroup, type TaskMenuItem } fro
 import { Markdown } from './markdown'
 import { TaskFileScope } from './task-file-scope'
 import { resumeHint, runActionFlags } from './run-actions'
-import { CompactParentTaskLink, ParentTaskLink, ProposedByLink } from './parent-task-link'
+import { CompactParentTaskLink, ParentTaskLink, ProposedByLink, useProposedByMenuItems } from './parent-task-link'
 import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 import { itemKey, sameItemTab, useItemTabFit, visibleItemTabs } from './item-tab-fold'
 
@@ -180,6 +180,11 @@ function WorkerParentLink({ run, compact = false }: { run: ApiRun; compact?: boo
   if (run.delegation?.role !== 'worker') return null
   const id = run.delegation.supervisorRunId ?? run.delegation.parentRunId
   return compact ? <CompactParentTaskLink id={id} /> : <ParentTaskLink id={id} />
+}
+
+/** Provenance row under the title; the phone top bar moves it into the "⋯" menu instead. */
+function HeaderProposedBy({ run, phoneBar }: { run: ApiRun; phoneBar: boolean }) {
+  return run.proposedByRunId && !phoneBar ? <ProposedByLink id={run.proposedByRunId} /> : null
 }
 
 /** #281: Archive out of the kebab row, into one fixed header slot on all four tabs, so switching
@@ -565,6 +570,7 @@ export function RunHeader({
       triggerRef={kebabRef}
       onRename={phoneBar ? titleEditor.editor.begin : undefined}
       onOpenChooser={() => setOpenChooser(true)}
+      proposedByInMenu={phoneBar}
       onToggleNotes={() => setNotesOpen((open) => !open)}
     />
   )
@@ -590,7 +596,7 @@ export function RunHeader({
       <CompletionStatus run={run} />
       <div className="w-full">
         <WorkerParentLink run={run} />
-        {run.proposedByRunId ? <ProposedByLink id={run.proposedByRunId} /> : null}
+        <HeaderProposedBy run={run} phoneBar={phoneBar} />
         {/* Pushed phone screen (#621): the shell's top bar carries back, the title with the
             status line under it and the run actions. The header below is the tab row
             alone (hearsay-tools/squawk#4581). The full status line, with its next check, stays
@@ -799,8 +805,9 @@ function MobileRunTitle({ run, title: { title, editor }, returnFocus, status }: 
   )
 }
 
-/** The task menu's items in their fixed groups (hearsay-tools/squawk#4962): this task, continue
- *  elsewhere, webhook, Task settings, remove. The shared run action policy decides each item. */
+/** The task menu's items in their fixed groups (hearsay-tools/squawk#4962): this task, proposer
+ *  (phone top bar only), continue elsewhere, webhook, Task settings, remove. The shared run action
+ *  policy decides the task's own items. */
 function ActionsKebab({
   run,
   actions,
@@ -808,9 +815,12 @@ function ActionsKebab({
   onRename,
   onToggleNotes,
   onOpenChooser,
+  proposedByInMenu,
 }: {
   run: ApiRun
   actions: RunActions
+  /** Phone top bar: provenance moves from the header into this menu. */
+  proposedByInMenu: boolean
   triggerRef: RefObject<HTMLButtonElement | null>
   /** Phone only (hearsay-tools/squawk#4581): "Rename" in the menu starts the top bar's editor. */
   onRename?: (() => void) | undefined
@@ -827,6 +837,7 @@ function ActionsKebab({
   // The hand-off lives in this menu at every width (hearsay-tools/squawk#4694). Its dialog renders
   // beside the menu, so it stays open after the menu closes.
   const handoff = useHandoff(run)
+  const proposedBy = useProposedByMenuItems(run.proposedByRunId, proposedByInMenu)
   const item = (shown: unknown, entry: TaskMenuItem): TaskMenuItem[] => (shown ? [entry] : [])
   const groups: TaskMenuGroup[] = [
     [
@@ -841,6 +852,7 @@ function ActionsKebab({
       }),
       ...item(flags.markUnread, { key: 'mark-unread', label: 'Mark unread', icon: MailIcon, disabled: actions.markUnread.isPending, onSelect: () => actions.markUnread.mutate() }),
     ],
+    proposedBy,
     [
       ...item(opensElsewhere, { key: 'open-in', label: 'Open in…', icon: ExternalLinkIcon, onSelect: onOpenChooser }),
       ...item(command && !opensElsewhere, {
