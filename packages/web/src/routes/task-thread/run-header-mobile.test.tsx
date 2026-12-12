@@ -132,6 +132,25 @@ describe('pushed task screen top bar', () => {
     return await screen.findByRole('textbox', { name: 'Task title' })
   }
 
+  it('moves "Proposed by" from the header into the run actions menu, which opens the proposer', async () => {
+    const proposer = { ...record, id: 'p1', title: 'Release coordinator', titleSummary: undefined }
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const body = String(input).includes('/runs/p1') ? proposer : {}
+      return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+    }))
+    renderScreen('/tasks/r1', { ...record, proposedByRunId: 'p1' })
+    expect(document.querySelector('[data-slot="proposed-by-provenance"]')).toBeNull()
+    const row = await openMenu().findByRole('menuitem', { name: /^Proposed by/ })
+    await waitFor(() => expect(row.textContent).toContain('Release coordinator'))
+    fireEvent.click(row)
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tasks/p1'))
+  })
+
+  it('has no "Proposed by" row for a task no card proposed', () => {
+    renderScreen()
+    expect(openMenu().queryByRole('menuitem', { name: /^Proposed by/ })).toBeNull()
+  })
+
   it('renames from the run actions menu; the bar keeps no pencil', async () => {
     renderScreen()
     const bar = topBar()

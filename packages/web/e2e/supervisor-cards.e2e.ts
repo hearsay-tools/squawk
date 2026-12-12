@@ -547,19 +547,19 @@ describe('Supervisor Cards S1b', () => {
     expect(launchedId).toMatch(/^[0-9a-f-]{36}$/)
 
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${launchedId}`)
-    const provenance = waitForSettledSample<{ text: string; href: string }>(
+    const provenance = waitForSettledSample<{ text: string; name: string; href: string }>(
       browser,
       `(() => {
       const el = document.querySelector('[data-slot="proposed-by-provenance"]');
       const link = document.querySelector('[data-slot="proposed-by-link"]');
       if (!el || !link) return null;
-      return { text: el.textContent?.trim() ?? '', href: link.getAttribute('href') ?? '' };
+      return { text: el.textContent?.trim() ?? '', name: link.getAttribute('aria-label') ?? '', href: link.getAttribute('href') ?? '' };
     })()`,
       (sample) => sample.text.includes('Provision staging queue'),
     )
-    expect(provenance.text).toContain('Proposed by task')
+    expect(provenance.text).toContain('Proposed by')
     expect(provenance.text).toContain('Provision staging queue')
-    expect(provenance.text).toContain('approved by operator')
+    expect(provenance.name).toBe('Proposed by task Provision staging queue, approved by operator')
     expect(provenance.href).toContain(`/tasks/${live.run.opOnly}`)
 
     snap('provenance-desktop-dark', '[data-slot="run-header"]', 'dark')

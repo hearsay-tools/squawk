@@ -1,8 +1,9 @@
 import { useRun } from '@/api/queries'
 import { ArrowUpIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
-import { Link } from '@/lib/project-router'
+import { Link, useNavigate } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
+import type { TaskMenuItem } from './task-menu'
 
 /** The fixed phone bar needs only the known ID, so navigation never waits on a lookup. */
 export function CompactParentTaskLink({ id }: { id: string }) {
@@ -45,25 +46,47 @@ export function ParentTaskLink({ id }: { id: string }) {
   )
 }
 
-/** Provenance line when a top-level task was launched via an operator-approved `start_task` card. */
+/** Provenance line when a top-level task was launched via an operator-approved `start_task` card.
+ *  Same one-line shape as `ParentTaskLink`: a sentence with the title in the middle wrapped to
+ *  three tall lines on phones. "approved by operator" is always true here, so it stays in the
+ *  accessible name and tooltip only. */
 export function ProposedByLink({ id }: { id: string }) {
-  const proposer = useRun(id)
-  const label = proposer.data ? runTitle(proposer.data) : id.slice(0, 8)
+  const label = useProposerLabel(id)
+  const name = `Proposed by task ${label}, approved by operator`
   return (
-    <p
-      data-slot="proposed-by-provenance"
-      className="min-w-0 text-xs leading-relaxed text-muted-foreground"
-    >
-      Proposed by task{' '}
+    <div data-slot="proposed-by-provenance" className="flex min-w-0 items-center text-[13px] text-muted-foreground">
       <Link
         to={`/tasks/${id}`}
+        aria-label={name}
+        title={name}
         data-slot="proposed-by-link"
-        title={`Proposed by task ${label}`}
-        className="inline-flex max-w-full min-w-0 items-center rounded-sm align-baseline font-medium text-link-foreground underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-hover:underline touch:min-h-tap"
+        className="flex min-h-tap min-w-0 max-w-full items-center gap-2 rounded-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:text-foreground"
       >
-        <span className="truncate">{label}</span>
+        <ArrowUpIcon aria-hidden className="h-[1.2cap] w-auto shrink-0" />
+        <span className="shrink-0">Proposed by</span>
+        <span aria-hidden>·</span>
+        <span className="min-w-0 overflow-clip text-ellipsis whitespace-nowrap">{label}</span>
       </Link>
-      , approved by operator
-    </p>
+    </div>
   )
+}
+
+function useProposerLabel(id: string | undefined): string {
+  const proposer = useRun(id)
+  return proposer.data ? runTitle(proposer.data) : (id ?? '').slice(0, 8)
+}
+
+/** Phones keep provenance in the "⋯" menu: it never changes, so it does not earn a header row. */
+export function useProposedByMenuItems(id: string | undefined, shown: boolean): TaskMenuItem[] {
+  const navigate = useNavigate()
+  const label = useProposerLabel(shown ? id : undefined)
+  if (!shown || !id) return []
+  return [{
+    key: 'proposed-by',
+    label: 'Proposed by',
+    icon: ArrowUpIcon,
+    meta: label,
+    metaTitle: `${label}, approved by operator`,
+    onSelect: () => void navigate(`/tasks/${id}`),
+  }]
 }
