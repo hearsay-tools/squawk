@@ -8,7 +8,7 @@
       "nonNegativeInt"
     ]
   },
-  "packages/cezar/src/preview/host.ts": {
+  "packages/cezar/src/features/preview/host.ts": {
     "tier": "logic",
     "guards": [
       "PreviewHost.stopPreview",
@@ -91,7 +91,7 @@
       "pollWindow"
     ]
   },
-  "packages/cezar/src/preview/session.ts": {
+  "packages/cezar/src/features/preview/session.ts": {
     "tier": "logic",
     "guards": []
   },
@@ -145,7 +145,7 @@
       "parentFileRefusal"
     ]
   },
-  "packages/cezar/src/preview/browser-launch.ts": {
+  "packages/cezar/src/features/preview/browser-launch.ts": {
     "tier": "logic",
     "guards": []
   },

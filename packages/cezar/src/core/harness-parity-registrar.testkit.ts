@@ -39,7 +39,21 @@ export type Cells<Rows extends readonly { readonly id: string }[], Criterion> =
   Readonly<Record<Rows[number]['id'], Omit<Criterion, 'id' | 'name' | 'scenario'>>>;
 
 /** One part of the kit for one runner, named by its definition. */
-export type HarnessPartScope = { runner: RunnerDefinition; part: HarnessParityPart };
+/**
+ * A bundled Preview feature for the session cells, injected by the runner's test file so the shared
+ * cells import no feature: its tool names, and one session's CDP address from its launch part.
+ */
+export interface HarnessPreview {
+  readonly toolNames: readonly string[];
+  cdpSession(session: { env: Record<string, string>; revoke(): void }, run: { runId: string; cockpitOrigin: string }): Promise<{
+    env: Record<string, string>;
+    revoke(): void;
+    granted(token: string): boolean;
+    close(): Promise<void>;
+  }>;
+}
+
+export type HarnessPartScope = { runner: RunnerDefinition; part: HarnessParityPart; preview?: HarnessPreview | undefined };
 export type HarnessParityScope = HarnessPartScope | 'once';
 
 // The once file keeps matrix guards and single-runner checks. Runner parts own disjoint groups.

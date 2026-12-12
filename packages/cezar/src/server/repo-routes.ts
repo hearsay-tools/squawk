@@ -7,7 +7,6 @@ import { reclaimBodySchema, reclaimRunParamsSchema, reclaimWorktreeBodySchema, r
 import { openProjectInSchema } from '@open-mercato/cezar-contract/workspace';
 import { loadConfig, resolveWorktreeRetention } from '../config.ts';
 import type { Home } from '../home/home.ts';
-import type { PreviewHost } from '../preview/host.ts';
 import { isReclaimable, reclaimWorktree, reclaimWorktrees, selectReclaimableWorktrees } from '../runs/retention.ts';
 import { COMMIT_FORMATS, negotiate } from './accept-negotiation.ts';
 import { memoizeRead } from './bounded-read-cache.ts';
@@ -65,7 +64,6 @@ export function createOpenTargetsRoutes(deps: OpenTargetsRouteDeps) {
 
 export interface WorktreesRouteDeps {
   home: Home;
-  previewHost?: PreviewHost | undefined;
 }
 
 export function createWorktreesRoutes(deps: WorktreesRouteDeps) {
@@ -110,7 +108,6 @@ export function createWorktreesRoutes(deps: WorktreesRouteDeps) {
       const body = c.req.valid('json');
       const reclaimed = await reclaimWorktrees(repoRoot, store, await resolveWorktreeRetention(repoRoot, deps.home), {
         claim: (run) => manager.claimWorktreeReclaim(run.id),
-        previewHost: deps.previewHost,
         home: deps.home,
         ...(body.discardWork ? { discardWork: true, runIds: body.runIds } : {}),
       });
@@ -137,7 +134,6 @@ export function createWorktreesRoutes(deps: WorktreesRouteDeps) {
         if ('status' in checkout) return c.json(checkout.body, checkout.status);
         const { run, release } = checkout;
         const worktreeReclaimedAt = await reclaimWorktree(repoRoot, store, run, {
-          previewHost: deps.previewHost,
           home: deps.home,
           discardWork,
         }).finally(release);

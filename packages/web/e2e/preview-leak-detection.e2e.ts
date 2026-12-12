@@ -6,8 +6,8 @@ import type { ChildProcess } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { Home } from '../../cezar/src/home/home.ts'
-import type { Cdp } from '../../cezar/src/preview/cdp.ts'
-import { launchChromium, resolveChromium, stopChromium } from '../../cezar/src/preview/chromium.ts'
+import type { Cdp } from '../../cezar/src/features/preview/cdp.ts'
+import { launchChromium, resolveChromium, stopChromium } from '../../cezar/src/features/preview/chromium.ts'
 
 /**
  * The preview turns Chromium's password leak detection off in the profile before launch

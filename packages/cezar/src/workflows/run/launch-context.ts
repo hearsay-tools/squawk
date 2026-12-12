@@ -114,6 +114,7 @@ export async function launchParts(
     dataDir,
     repoRoot,
     home,
+    store,
     cockpit: address,
     env,
     ...(runner === undefined ? {} : { runner }),

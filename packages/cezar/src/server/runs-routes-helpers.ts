@@ -16,7 +16,6 @@ import type { CoreSessionController } from '../core/session-controller.ts';
 import { shellQuote, withEnvPrefix } from '../core/shell-env.ts';
 import { isTaskActor } from '../core/task-actor-policy.ts';
 import type { Home } from '../home/home.ts';
-import type { PreviewHost } from '../preview/host.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
@@ -258,7 +257,6 @@ export function removeOperatorWorkspace(
   project: ProjectApiEnv['Variables']['project'],
   id: string,
   home: Home,
-  previewHost: PreviewHost | undefined,
   opts: { captureResult: boolean; recordSurvives: boolean; skipRecordUpdate?: boolean; discardWork?: boolean },
 ) {
   return removeTaskWorkspace(project.root, project.store, id, {
@@ -269,7 +267,6 @@ export function removeOperatorWorkspace(
     discardWork: opts.discardWork ?? true,
     allowHeadOffTaskBranch: true,
     removeBranch: true,
-    previewHost,
     ...opts,
   });
 }
@@ -279,14 +276,13 @@ export async function deleteOperatorRun(
   id: string,
   discardWork: boolean,
   home: Home,
-  previewHost: PreviewHost | undefined,
   cleanup?: TaskCleanupPort | undefined,
 ): Promise<{ status: 200; body: TaskRemoveResult } | { status: 404 | 409; body: { error: string } }> {
   const fallbackError = project.store.retention.fallbackDeleteError(id, 'record');
   if (fallbackError) return { status: 409, body: { error: fallbackError } };
   const family = await deleteWorkerFamily(project, id, discardWork, cleanup,
     async workerId => {
-      const deleted = await deleteOperatorRun(project, workerId, discardWork, home, previewHost);
+      const deleted = await deleteOperatorRun(project, workerId, discardWork, home);
       return deleted.status === 200 ? undefined : deleted.body.error;
     });
   if ('refusal' in family) return { status: 409, body: { error: family.refusal } };
@@ -299,7 +295,7 @@ export async function deleteOperatorRun(
     let teardownWarning: string | undefined;
     let removedWorktree = false;
     if (run.delegation?.role !== 'worker') {
-      const outcome = await removeOperatorWorkspace(project, id, home, previewHost, {
+      const outcome = await removeOperatorWorkspace(project, id, home, {
         captureResult: false, recordSurvives: false, skipRecordUpdate: true, discardWork,
       });
       if (outcome.state !== 'complete') {

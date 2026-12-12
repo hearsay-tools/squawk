@@ -130,7 +130,6 @@ export interface TaskRemovalOptions {
   captureResult?: boolean | undefined;
   landedContent?: boolean | undefined;
   recordSurvives?: boolean | undefined;
-  previewHost?: { release(runId: string): Promise<void> } | undefined;
   waitMs?: number | (() => number) | undefined;
   terminationTimeoutMs?: number | undefined;
   now?: (() => string) | undefined;
@@ -380,7 +379,6 @@ async function executeGitRemoval(
   if (target.kind === 'receipted-owned') {
     const waitMs = typeof options.waitMs === 'function' ? options.waitMs() : options.waitMs;
     const removed = await releaseThenRemoveOwnedWorkspace(
-      { previewHost: options.previewHost },
       repoRoot,
       target.owned,
       assertCurrent,

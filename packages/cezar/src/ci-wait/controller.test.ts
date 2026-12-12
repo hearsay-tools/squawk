@@ -1,6 +1,7 @@
 import '../features/pull-requests/boot.testkit.ts';
 import '../features/automations/agent-tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
+import '../features/preview/agent-tools.testkit.ts';
 import './tools.testkit.ts';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -148,6 +149,8 @@ describe('private CI controller', () => {
 
   it('bundled MCP negotiates, lists the wait tools without registering, and invokes real IPC', async () => {
     const register = vi.fn(async () => registered); const cancel = vi.fn(async () => cancelled);
+    // The closed core and automations schemas; the Preview tools' open schemas are listed in mcp.test.ts.
+    vi.stubEnv('HSQ_PREVIEW', '0');
     const session = (await controller()).provision(handlers({ registerWait: register, cancelWait: cancel }));
     const client = new Client({ name: 'ci-test', version: '1' });
     const transport = new StdioClientTransport({ ...session.descriptor, env: { ...session.env }, stderr: 'pipe' });

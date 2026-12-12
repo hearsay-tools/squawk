@@ -1,3 +1,4 @@
+import '../features/preview/agent-tools.testkit.ts';
 import './tools.testkit.ts';
 import type { ExtractSchema } from 'hono/types';
 import type { SquawkToolHandlers, CiToolApp } from './controller.ts';
@@ -5,8 +6,8 @@ import { request } from 'node:http';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { previewStopRequestSchema, previewStopResultSchema } from '@open-mercato/cezar-contract/preview';
 import { CiToolController } from './controller.ts';
-import { callPreviewStop } from '../preview/tool-client.ts';
-import { invokePreviewStopTool } from '../preview/tools.ts';
+import { callPreviewStop } from '../features/preview/tool-client.ts';
+import { invokePreviewStopTool } from '../features/preview/tools.ts';
 
 const stopped = { ok: true, code: 'stopped' as const, message: 'Stopped.', hint: 'Continue.' };
 const controllers: CiToolController[] = [];

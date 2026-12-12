@@ -27,6 +27,7 @@ const actions = (): PreviewStateActions => ({
   keepWaiting: vi.fn(),
   close: vi.fn(),
   useHere: vi.fn(),
+  reopen: vi.fn(),
   copy: vi.fn(),
 })
 
@@ -203,6 +204,18 @@ describe('PreviewStates (design 5.1 to 5.18)', () => {
     expect(document.body.textContent).toContain('.ai/cezar/worktrees/98d6e190')
     expect(document.querySelector('[data-slot="preview-server-card"]')?.getAttribute('data-state')).toBe('unavailable')
     expect(screen.getByRole('button', { name: 'Close preview' })).toBeTruthy()
+  })
+
+  it('a settled task says the preview stopped and reopens only on the owner\'s click', () => {
+    const a = show({ t: 'state', stage: 'settled' })
+    expect(screen.getByRole('heading', { name: 'Task settled. Preview stopped.' })).toBeTruthy()
+    expect(document.querySelector('[data-slot="preview-state"]')?.getAttribute('data-state')).toBe('settled')
+    expect(primary().map(button => button.textContent)).toEqual(['Reopen preview'])
+    expect(a.reopen).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen preview' }))
+    expect(a.reopen).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Close preview' }))
+    expect(a.close).toHaveBeenCalledOnce()
   })
 
   it('port held by another task names that task by title and offers only Close preview', () => {

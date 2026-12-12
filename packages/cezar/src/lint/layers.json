@@ -95,7 +95,7 @@
     "feature:open-url": ["open-url.ts"],
     "feature:pack-check": ["pack-check.ts"],
     "feature:planner": ["planner.ts"],
-    "feature:preview": ["preview/"],
+    "feature:preview": ["features/preview/"],
     "feature:pull-requests": ["features/pull-requests/"],
     "feature:release": ["release/"],
     "feature:remote-settings": ["remote-settings.ts", "remote-settings-cli.ts"],

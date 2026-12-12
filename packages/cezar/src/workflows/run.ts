@@ -46,7 +46,6 @@ import * as workflowPosition from './run/workflow-position.ts';
 import { type RunExitId, type RunPatch, type ExitCall } from '../runs/run-exits.ts';
 import { deriveAccountHolds } from './run-scheduling.ts';
 export { runAccountKey } from './run-scheduling.ts';
-import { type PreviewHostLike } from '../preview/registration.ts';
 import type { CiResources } from '../ci-wait/resource-pool.ts';
 import type { CiProgressRegistry } from '../ci-wait/progress.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';
@@ -132,16 +131,8 @@ export class RunManager {
   readonly #ciResources: CiResources;
   /** The check progress of the workspace's CI waits, for the activity view. */
   get ciProgress(): CiProgressRegistry { return this.#ciResources.progress; }
-  /** #781: the workspace-wide preview host. Absent (`cez run`, tests) means every registration is `headless`. */
-  readonly #preview: PreviewHostLike | undefined;
-  /** The same host, for a removal outside this manager that must release a run's preview first. */
-  get previewHost(): PreviewHostLike | undefined {
-    return this.#preview;
-  }
   /** The runner factory this manager was built with, for the planner beside it. */
   get createRunner(): RunnerFactory { return this.#context.createRunner; }
-  /** #781: Squawk's own listening port, which no dev server may register. */
-  readonly #squawkPort: (() => number | undefined) | undefined;
 
   #disposed = false;
 
@@ -204,13 +195,11 @@ export class RunManager {
   constructor(
     store: RunStore,
     repoRoot: string,
-    options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; preview?: PreviewHostLike | undefined; squawkPort?: (() => number | undefined) | undefined; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; toolActivity?: ToolActivityTracker | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined; cardForge?: CardForgeServices | undefined },
+    options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; toolActivity?: ToolActivityTracker | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined; cardForge?: CardForgeServices | undefined },
   ) {
     this.#store = store;
     this.#repoRoot = repoRoot;
     this.#dataDir = projectPaths(repoRoot).write;
-    this.#preview = options.preview;
-    this.#squawkPort = options.squawkPort;
     /** Quiet window before unread input is resubmitted or left unconfirmed (#505). */
     const unreadInputGraceMs = options.unreadInputGraceMs ?? UNREAD_INPUT_GRACE_MS;
     this.#semaphore = options.semaphore ?? new WorkspaceSemaphore({ home: options.home });
@@ -264,8 +253,6 @@ export class RunManager {
       registerWait: (...args) => this.registerWait(...args),
       cancelWait: (...args) => this.cancelWait(...args),
       acceptDone: (...args) => this.acceptDone(...args),
-      get preview() { return facade.#preview; },
-      get squawkPort() { return facade.#squawkPort; },
     }, options.memory ?? new RunMemory());
     // #774: `serve` knows its bound origin before it recovers, so recovered runs carry it too.
     if (options.cockpit) this.setCockpitAddress(options.cockpit);

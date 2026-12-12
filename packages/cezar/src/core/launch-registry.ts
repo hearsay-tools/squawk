@@ -6,6 +6,7 @@
  */
 import type { WorkerWorkspace } from '@open-mercato/cezar-contract';
 import type { Home } from '../home/home.ts';
+import type { RunAccess, RunEventLog, RunLookup, TaskExecutions, WorkerExecutions } from '../runs/ports.ts';
 import { productEnv, productEnvEntries } from './product-env.ts';
 import { createKeyedRegistry } from './registry.ts';
 
@@ -45,12 +46,23 @@ export interface LaunchRunSnapshot {
   readonly autoMergePr?: boolean | undefined;
 }
 
+/**
+ * The launching project's run store, narrowed to the reads a part needs: run lookup, its own event
+ * append, the write refusal and the execution's spawn scope. A part binds `runId` itself.
+ */
+export type LaunchRunStore = RunLookup & { readonly eventLog: Pick<RunEventLog, 'appendEvent'> } & Partial<{
+  readonly claims: Pick<RunAccess, 'writeRefusal'>;
+  readonly taskExecutions: Pick<TaskExecutions, 'spawnScope'>;
+  readonly workerExecutions: Pick<WorkerExecutions, 'spawnScope'>;
+}>;
+
 /** What a launch part reads. `env` holds the profile env and the entries of earlier parts. */
 export interface LaunchPartContext {
   readonly runId: string;
   readonly dataDir: string;
   readonly repoRoot: string;
   readonly home: Home;
+  readonly store?: LaunchRunStore | undefined;
   readonly cockpit: LaunchCockpitAddress;
   readonly env: Readonly<Record<string, string>>;
   readonly runner?: string | undefined;
@@ -65,6 +77,12 @@ export interface LaunchPartContribution {
   readonly env?: Readonly<Record<string, string>> | undefined;
   readonly prompt?: string | undefined;
   readonly revoke?: (() => void) | undefined;
+  /**
+   * Also run `revoke` when this session's tools are revoked: at session end, on the next launch
+   * and on stop. Without it `revoke` runs only on a failed or cancelled launch, project detach and
+   * shutdown, as session credentials do.
+   */
+  readonly endsWithSession?: boolean | undefined;
   readonly restrictCrossSessionMessaging?: boolean | undefined;
 }
 
@@ -113,6 +131,8 @@ export interface ResolvedLaunchParts {
   prompts: string[];
   restrictCrossSessionMessaging: boolean;
   revokeAll(): void;
+  /** Run the revokes of parts that end with the session. Idempotent per part. */
+  revokeSession(): void;
 }
 
 export interface ResolveLaunchPartsOptions {
@@ -197,6 +217,7 @@ export async function resolveLaunchParts(
   const env: Record<string, string> = {};
   const prompts: string[] = [];
   let restrictCrossSessionMessaging = false;
+  const sessionRevokes: Array<() => void> = [];
   for (const part of ordered) {
     let contribution: LaunchPartContribution | undefined;
     try {
@@ -205,12 +226,30 @@ export async function resolveLaunchParts(
       warn(`Launch part '${part.id}' failed and was skipped: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
-    if (typeof contribution?.revoke === 'function') cleanup.add(contribution.revoke);
+    if (typeof contribution?.revoke === 'function') {
+      const revoke = once(contribution.revoke);
+      cleanup.add(revoke);
+      if (contribution.endsWithSession) sessionRevokes.push(revoke);
+    }
     if (contribution?.env) mergeLaunchPartEnv(env, part.id, contribution.env, warn);
     if (typeof contribution?.prompt === 'string' && contribution.prompt.length > 0) prompts.push(contribution.prompt);
     if (contribution?.restrictCrossSessionMessaging) restrictCrossSessionMessaging = true;
   }
-  return { env, prompts, restrictCrossSessionMessaging, revokeAll: cleanup.revokeAll };
+  const revokeSession = (): void => {
+    for (const revoke of sessionRevokes) {
+      try { revoke(); } catch { /* every remaining part still revokes */ }
+    }
+  };
+  return { env, prompts, restrictCrossSessionMessaging, revokeAll: cleanup.revokeAll, revokeSession };
+}
+
+function once(revoke: () => void): () => void {
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    revoke();
+  };
 }
 
 /** Build a prompt-only launch part gated on a valid run snapshot and an active session URL. */

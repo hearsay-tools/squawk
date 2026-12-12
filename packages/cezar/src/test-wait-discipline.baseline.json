@@ -152,7 +152,7 @@
       "count": 1
     },
     {
-      "file": "preview/chromium.test.ts",
+      "file": "features/preview/chromium.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(",
       "count": 1

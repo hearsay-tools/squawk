@@ -168,6 +168,7 @@ describe('previewServerMessageSchema', () => {
     [{ t: 'state', stage: 'server-stopped', server, reason: 'idle', lastUrl: 'http://localhost:5173/' }],
     [{ t: 'state', stage: 'worktree-removed' }],
     [{ t: 'state', stage: 'worktree-removed', server }],
+    [{ t: 'state', stage: 'settled' }],
     [{ t: 'state', stage: 'loading', step: 'frame' }],
     [{ t: 'state', stage: 'streaming', adopted: true }],
     [{ t: 'url', url: 'http://localhost:5173/' }],

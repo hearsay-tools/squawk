@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
+import type { ServerUpgradeRoute } from '../core/server-hook-registry.ts';
 
 /**
  * The HTTP server's one `upgrade` listener (#781, spec 2026-10-02-live-preview-v1 "WebSocket").
@@ -8,11 +9,8 @@ import type { Duplex } from 'node:stream';
  * covered by their own endpoint tests.
  */
 
-export interface UpgradeRoute {
-  /** Path params when `pathname` is this route's, else undefined. */
-  match(pathname: string): Record<string, string> | undefined;
-  handle(req: IncomingMessage, socket: Duplex, head: Buffer, params: Record<string, string>): void;
-}
+/** A plugin's route has the same shape (`core/server-hook-registry.ts`). */
+export type UpgradeRoute = ServerUpgradeRoute;
 
 /** The server surface the router needs: the `http.Server` that `serve()` returns has it. */
 export interface UpgradeCapableServer {

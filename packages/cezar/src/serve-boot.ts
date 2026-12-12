@@ -12,7 +12,6 @@ import type { RunStore } from './runs/store.ts';
 import type { RunQueries, StoreHandle } from './runs/ports.ts';
 import type { SweepProject } from './server/repo-branch-sweep.ts';
 import type { RunManager } from './workflows/run.ts';
-import type { PreviewHost } from './preview/host.ts';
 import type { getRepoInfo } from './core/git.ts';
 
 const reconcileDefaults = { pruneOrphans, resolveWorktreeRetention, reclaimWorktrees, sweepMergedBranches, log: (line: string) => console.log(line) };
@@ -25,7 +24,6 @@ export async function reconcileServeWorktrees(
   repo: Awaited<ReturnType<typeof getRepoInfo>>,
   store: ReconcileStore,
   manager: RunManager,
-  previewHost: PreviewHost | undefined,
   steps = reconcileDefaults,
   home: Home,
 ): Promise<void> {
@@ -42,7 +40,7 @@ export async function reconcileServeWorktrees(
     // the keep-limit (directory only — `cez/<id8>` branch kept, so recoverable).
     // Best-effort; never blocks boot.
     const keep = await steps.resolveWorktreeRetention(repoRoot, home).catch(() => DEFAULT_WORKTREE_RETENTION);
-    const reclaimed = await steps.reclaimWorktrees(repoRoot, store, keep, { previewHost, home }).catch(() => [] as string[]);
+    const reclaimed = await steps.reclaimWorktrees(repoRoot, store, keep, { home }).catch(() => [] as string[]);
     if (reclaimed.length > 0) {
       steps.log(`  reclaimed ${reclaimed.length} old worktree(s), branch kept: ${reclaimed.map((id) => id.slice(0, 8)).join(', ')}`);
     }

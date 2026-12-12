@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { afterEach, expect, it, onTestFailed, vi } from 'vitest'
 
 import { Home } from '../../cezar/src/home/home.ts'
-import { previewCdpUrl } from '../../cezar/src/preview/agent-address.ts'
-import { PreviewHost, type RunContext } from '../../cezar/src/preview/host.ts'
-import type { Viewer } from '../../cezar/src/preview/session.ts'
-import { createPreviewCdpSocket } from '../../cezar/src/server/preview-cdp-socket.ts'
+import { previewCdpUrl } from '../../cezar/src/features/preview/agent-address.ts'
+import { PreviewHost, type RunContext } from '../../cezar/src/features/preview/host.ts'
+import type { Viewer } from '../../cezar/src/features/preview/session.ts'
+import { createPreviewCdpSocket } from '../../cezar/src/features/preview/preview-cdp-socket.ts'
 import { attachUpgradeRouter } from '../../cezar/src/server/upgrade-router.ts'
 
 /**

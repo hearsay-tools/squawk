@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { testHome } from './home/test-home.testkit.ts'
-import { launchBrowser } from './preview/browser-launch.ts'
-import { launchChromium } from './preview/chromium.ts'
-import { DevServer } from './preview/dev-server.ts'
-import { ChromiumMissingError, PreviewHost, type PreviewHostDeps, type RunContext } from './preview/host.ts'
-import { fakeStore, server } from './preview/host.testkit.ts'
-import { fakeViewer } from './preview/preview.testkit.ts'
+import { launchBrowser } from './features/preview/browser-launch.ts'
+import { launchChromium } from './features/preview/chromium.ts'
+import { DevServer } from './features/preview/dev-server.ts'
+import { ChromiumMissingError, PreviewHost, type PreviewHostDeps, type RunContext } from './features/preview/host.ts'
+import { fakeStore, server } from './features/preview/host.testkit.ts'
+import { fakeViewer } from './features/preview/preview.testkit.ts'
 import { launchKindOf, takeLaunchRefusals } from './test-launch-guard.testkit.ts'
 
 /**
@@ -55,12 +55,12 @@ const refusedKinds = () => takeLaunchRefusals().map(refusal => refusal.kind)
 
 describe('launchKindOf', () => {
   it('names the launch by the preview module on the stack', () => {
-    expect(launchKindOf('Error\n    at spawnDetached (/w/packages/cezar/src/detached-process.ts:41:10)\n    at launchOnce (/w/packages/cezar/src/preview/chromium.ts:477:16)')).toBe('browser')
-    expect(launchKindOf('Error\n    at DevServer.start (C:\\w\\packages\\cezar\\src\\preview\\dev-server.ts:145:9)')).toBe('dev-server')
+    expect(launchKindOf('Error\n    at spawnDetached (/w/packages/cezar/src/detached-process.ts:41:10)\n    at launchOnce (/w/packages/cezar/src/features/preview/chromium.ts:477:16)')).toBe('browser')
+    expect(launchKindOf('Error\n    at DevServer.start (C:\\w\\packages\\cezar\\src\\features\\preview\\dev-server.ts:145:9)')).toBe('dev-server')
   })
 
   it('leaves other spawns, and the tests of those modules, alone', () => {
-    expect(launchKindOf('Error\n    at spawnOwned (/w/packages/cezar/src/detached-process.ts:68:17)\n    at /w/packages/cezar/src/preview/chromium.test.ts:12:3')).toBeUndefined()
+    expect(launchKindOf('Error\n    at spawnOwned (/w/packages/cezar/src/detached-process.ts:68:17)\n    at /w/packages/cezar/src/features/preview/chromium.test.ts:12:3')).toBeUndefined()
     expect(launchKindOf('Error\n    at run (/w/packages/cezar/src/runner/claude.ts:10:3)')).toBeUndefined()
   })
 })

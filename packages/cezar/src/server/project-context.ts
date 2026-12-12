@@ -10,14 +10,10 @@ import { createProjectPluginState, type ProjectPluginState } from '../core/serve
 import type { RunnerFactory } from '../core/agent-runner.ts';
 import { DEFAULT_WORKTREE_RETENTION, resolveWorktreeRetention } from '../config.ts';
 import { pruneOrphans } from '../git-worktree.ts';
-import { sweepPreviewLeftovers } from '../preview/dev-server.ts';
-import type { PreviewHost } from '../preview/host.ts';
-import { reconcileAgentMarkers } from '../preview/agent-marker.ts';
 import { armRepoHandle } from '../runs/arm-repo-handle.ts';
 import { ensureDataGitignore } from '../data-gitignore.ts';
 import { reclaimWorktrees } from '../runs/retention.ts';
 import { SWEEP_MIN_INTERVAL_MS, sweepMergedBranches, type SweepOptions, type SweepProject } from './repo-branch-sweep.ts';
-import type { RunEventLog, RunLifecycleSource, RunLookup } from '../runs/ports.ts';
 import { RunStore } from '../runs/store.ts';
 import { RunDatabase, RUNS_DB_FILE, RUNS_IMPORT_COMPLETE_KEY } from '../runs/run-database.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
@@ -58,7 +54,7 @@ export type ProjectRunManager = Pick<RunManager,
   | 'claimForPublish' | 'claimWorkerCleanup' | 'claimWorktreeReclaim' | 'cockpitAddress' | 'continueRun'
   | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dismissCard' | 'dispose' | 'editQueuedMessage' | 'editTask'
   | 'enqueueMessage' | 'enqueueOwnedRun' | 'finish' | 'finishBlockedReason' | 'isActive' | 'pauseWorkerCleanup'
-  | 'previewHost' | 'providerOwnsInboxInput' | 'reconcileAutoClearedCards' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
+  | 'providerOwnsInboxInput' | 'reconcileAutoClearedCards' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
   | 'registerRequestWait' | 'registerTaskWait' | 'registerWorkerWait' | 'releaseInbox' | 'removeQueuedMessage' | 'requestWorkerStop'
   | 'reserveInboxInputs' | 'respondPermission' | 'retirePendingQuestionNotice' | 'runnerSkills'
   | 'selectDelegationExecutionSettings' | 'sendMessage' | 'setCockpitAddress' | 'setFamilyReconcileParticipant'
@@ -111,70 +107,12 @@ export interface ProjectContextDeps {
    *  When omitted, the map still shares one private instance across the
    *  managers it builds (workspace defaults, never refreshed). */
   semaphore?: WorkspaceSemaphore | undefined;
-  /** The ONE workspace preview host (#781, present under `CEZ_PREVIEW=1`): every project's
-   *  manager registers against it, because ports are host-global. */
-  preview?: PreviewHost | undefined;
-  /** The cockpit's listening port, for the preview tool's `cezar_port` refusal. */
-  squawkPort?: (() => number | undefined) | undefined;
   /** The ONE tool activity tracker of the process: every project's manager feeds it. */
   toolActivity?: ToolActivityTracker | undefined;
   /** Builds each manager's runners: the entry point's choice (hearsay-tools/cezarion#2939). */
   createRunner: RunnerFactory;
   /** Builds each project's manager. A caller that omits it cannot build a context (hearsay-tools/cezarion#3373). */
   createManager?: RunManagerFactory | undefined;
-}
-
-/** Data dirs this process has swept: the sweep cleans up after a crashed Squawk, never this one. */
-const sweptPreviewDirs = new Set<string>();
-
-/** One data dir's crash leftovers, once per process; whatever the live host runs is spared. A
- *  project under a migration fence is swept after the fence ends. */
-function sweepPreviewOnce(dataDir: string, host: PreviewHost | undefined): Promise<number> {
-  if (sweptPreviewDirs.has(dataDir) || projectAdmissionRefusal(dataDir)) return Promise.resolve(0);
-  sweptPreviewDirs.add(dataDir);
-  const keep = host
-    ? (runId: string, what: number | 'browser') => (what === 'browser' ? host.ownsBrowser(runId) : host.ownsServer(runId, what))
-    : undefined;
-  return withProjectAdmission(dataDir, function sweep() {
-    return sweepPreviewLeftovers(dataDir, { keep }).catch(() => 0);
-  }, () => 0);
-}
-
-/**
- * A project's preview exits that the store drives (#781, spec 2026-10-02-live-preview-v1):
- * dev servers and browsers a crashed Squawk left behind are swept once per data dir per process
- * (always, so turning the flag off after a crash still cleans up; a project removed and re-added
- * is not swept again, and what the live host runs is spared either way), and a deleted run's
- * preview is released with its profile. Returns the unsubscribe of that release.
- */
-export function armPreview(store: { readonly lifecycle: RunLifecycleSource } & RunLookup & { readonly eventLog: Pick<RunEventLog, 'appendEvent'> }, dataDir: string, host: PreviewHost | undefined): () => void {
-  // Before the sweep's first await: a crash's agent state is reconciled before any agent can connect.
-  reconcileAgentMarkers(dataDir, store, runId => host?.hasAgents(runId) ?? false);
-  void sweepPreviewOnce(dataDir, host);
-  if (!host) return () => {};
-  return store.lifecycle.subscribe({ 'run.deleted': ({ runId }) => void host.release(runId, { deleteProfile: true, dataDir }).catch(() => undefined) });
-}
-
-/**
- * Boot: the crash leftovers of every registered project, not only the boot project's, so a dev
- * server left in a project nobody opens this session does not hold its port all session. A data
- * dir another live cockpit owns holds that cockpit's servers, not a crash's: it is skipped and
- * left unswept, so this process's own context build (which takes ownership first) sweeps it if
- * that cockpit goes. Resolves with how many processes were killed.
- */
-export async function sweepRegisteredPreviewLeftovers(
-  projects: ReadonlyArray<{ root: string; status?: string }>,
-  host: PreviewHost | undefined,
-): Promise<number> {
-  let killed = 0;
-  for (const project of projects) {
-    if (project.status === 'missing') continue;
-    noticeLegacyProject(project.root);
-    const dataDir = projectPaths(project.root).write;
-    if (sweptPreviewDirs.has(dataDir) || ownedByAnotherCockpit(dataDir)) continue;
-    killed += await sweepPreviewOnce(dataDir, host);
-  }
-  return killed;
 }
 
 /** A build that finished after `disposeAll`: its context was torn down, never registered. */
@@ -465,31 +403,24 @@ export class ProjectContexts {
    * rows written, its database released, every event-bus subscriber detached. Returns false when
    * nothing was built for `projectId`.
    */
-  dispose(projectId: string, opts: { releasePreviews?: boolean } = {}): boolean {
+  dispose(projectId: string): boolean {
     // Also invalidates a build of this project still in flight (#667).
     this.epochs.set(projectId, (this.epochs.get(projectId) ?? 0) + 1);
     this.buildingManagers.get(projectId)?.dispose();
     const ctx = this.contexts.get(projectId);
     if (!ctx) return false;
     this.contexts.delete(projectId);
-    this.disposeBuilt(ctx, opts);
+    this.disposeBuilt(ctx);
     return true;
   }
 
-  private disposeBuilt(ctx: ProjectContext, opts: { releasePreviews?: boolean } = {}): void {
+  private disposeBuilt(ctx: ProjectContext): void {
     for (const listener of [...this.disposedListeners]) {
       try {
         listener(ctx);
       } catch {
         // subscriber's problem — disposal must still release every resource
       }
-    }
-    // The preview host is process-wide and outlives this context: a removed project's dev servers
-    // and browsers go with it (#781). Shutdown leaves that to `PreviewHost.close()`.
-    if (opts.releasePreviews !== false && this.deps.preview) {
-      // Every run id, not only the held ones: a finished run's dev server may still be up. A run
-      // without one is a no-op for the host.
-      for (const id of ctx.store.queries.listRunIds()) void this.deps.preview.release(id).catch(() => undefined);
     }
     this.repoHandleControllers.get(ctx.store)!.abort();
     this.sweepControllers.get(ctx.store)?.abort();
@@ -502,7 +433,7 @@ export class ProjectContexts {
   disposeAll(): Promise<void> {
     this.generation += 1;
     for (const manager of this.buildingManagers.values()) manager.dispose();
-    for (const id of this.ids()) this.dispose(id, { releasePreviews: false });
+    for (const id of this.ids()) this.dispose(id);
     return Promise.allSettled([...this.sweeps]).then(() => undefined);
   }
 
@@ -549,12 +480,12 @@ export class ProjectContexts {
     // failed open may already have created the database and the history backups.
     ensureDataGitignore(project.root);
     const store = RunStore.open(dataDir, { keepLive: true });
-    this.notifyStoreCreated(store).push(armPreview(store, dataDir, this.deps.preview));
+    this.notifyStoreCreated(store);
     this.sweepControllers.set(store, new AbortController());
     const manager: ProjectRunManager = createManager(store, project.root, {
       home: this.deps.home,
       createRunner: this.deps.createRunner,
-      semaphore: this.semaphore, preview: this.deps.preview, squawkPort: this.deps.squawkPort, toolActivity: this.deps.toolActivity,
+      semaphore: this.semaphore, toolActivity: this.deps.toolActivity,
       cardForge: createCoreCardForgeServices(project.root, this.deps.projectForge ?? resolveProjectForge),
       sweepBranches: (keep) => this.sweep(store, { root: project.root, store, manager, home: this.deps.home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
     });
@@ -572,7 +503,7 @@ export class ProjectContexts {
         const keep = await resolveWorktreeRetention(project.root, this.deps.home).catch(
           () => DEFAULT_WORKTREE_RETENTION,
         );
-        await reclaimWorktrees(project.root, store, keep, { previewHost: this.deps.preview, home: this.deps.home }).catch(() => [] as string[]);
+        await reclaimWorktrees(project.root, store, keep, { home: this.deps.home }).catch(() => [] as string[]);
         // In the background: the sweep may ask GitHub (hearsay-tools/cezarion#2268). Never over a
         // store that could not open: its runs are unknown, and every branch would look ownerless.
         // Not from a build that disposal overtook: nothing would abort or await its sweep.

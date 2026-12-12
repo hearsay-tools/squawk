@@ -60,6 +60,17 @@ export interface ReclaimPreparation {
   prepare(run: RunRecord, context: ReclaimContext): Promise<void>;
 }
 
+/**
+ * Releases what a feature runs from a checkout before git removes it: awaited, best-effort and
+ * never a veto. It runs inside a removal's checked `beforeRemove` callback, after the owner and
+ * protection checks and under the repository mutation lock, so it must not take that lock again.
+ * A removal refused before the callback releases nothing.
+ */
+export interface RemovalRelease {
+  readonly name: string;
+  beforeRemove(runId: string): Promise<void>;
+}
+
 /** Removes what a feature keeps for a run when the run's history goes. */
 export interface RemovalCleanup {
   readonly name: string;
@@ -70,12 +81,14 @@ export interface RunSlots {
   readonly gates?: readonly DeletionGate[] | undefined;
   readonly preparations?: readonly ReclaimPreparation[] | undefined;
   readonly cleanups?: readonly RemovalCleanup[] | undefined;
+  readonly releases?: readonly RemovalRelease[] | undefined;
 }
 
 const options = { name: 'The removal slots', bootHint: 'call registerBuiltInRunSlots(), then sealBuiltInRunSlots().' };
 const gates = createListRegistry<DeletionGate>(options);
 const preparations = createListRegistry<ReclaimPreparation>(options);
 const cleanups = createListRegistry<RemovalCleanup>(options);
+const releases = createListRegistry<RemovalRelease>(options);
 
 function registerSlot<T>(registry: { register(slot: T): void }, slot: T): void {
   try { registry.register(slot); } catch (error) {
@@ -89,6 +102,7 @@ export function checkRunSlotsRegistration(slots: RunSlots): void {
   for (const slot of slots.gates ?? []) gates.check(slot);
   for (const slot of slots.preparations ?? []) preparations.check(slot);
   for (const slot of slots.cleanups ?? []) cleanups.check(slot);
+  for (const slot of slots.releases ?? []) releases.check(slot);
 }
 
 /** Add slots, in call order. Registering the same slot object again does nothing. */
@@ -96,6 +110,7 @@ export function registerRunSlots(slots: RunSlots): void {
   for (const slot of slots.gates ?? []) registerSlot(gates, slot);
   for (const slot of slots.preparations ?? []) registerSlot(preparations, slot);
   for (const slot of slots.cleanups ?? []) registerSlot(cleanups, slot);
+  for (const slot of slots.releases ?? []) registerSlot(releases, slot);
 }
 
 /** Close the registry: removals may run, and no new slot may register. */
@@ -103,6 +118,7 @@ export function sealRunSlots(): void {
   gates.seal();
   preparations.seal();
   cleanups.seal();
+  releases.seal();
 }
 
 /** Whether this process sealed its removal slots. Never throws. */
@@ -152,4 +168,15 @@ export function runRemovalCleanups(runId: string, dataDir: string): void {
     try { cleanup.removed(runId, dataDir); } catch (error) { failures.push(error); }
   }
   if (failures.length) throw failures[0];
+}
+
+/**
+ * Await every release in registration order before a checkout goes. A failed release is skipped:
+ * it neither blocks the removal nor stops the releases after it.
+ */
+export async function releaseBeforeRemoval(runId: string): Promise<void> {
+  assertRunSlotsSealed();
+  for (const release of releases.values()) {
+    try { await release.beforeRemove(runId); } catch { /* best-effort: the removal goes ahead */ }
+  }
 }

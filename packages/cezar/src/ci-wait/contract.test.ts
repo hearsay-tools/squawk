@@ -1,6 +1,7 @@
 import '../features/pull-requests/boot.testkit.ts';
 import '../features/automations/agent-tools.testkit.ts';
 import '../features/conversations/boot.testkit.ts';
+import '../features/preview/agent-tools.testkit.ts';
 import './tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -169,11 +170,12 @@ describe('private preview-serve route', () => {
     expect(registerPreview).not.toHaveBeenCalled();
   });
 
-  it('answers preview_disabled when CEZ_PREVIEW is not exactly 1, without registering', async () => {
+  it('answers preview_disabled when the session\'s Preview is not unset or exactly 1, without registering', async () => {
     const registerPreview = vi.fn(async () => ({ ok: true, code: 'registered' as const, message: 'm', hint: 'h' }));
-    const { env } = await session(registerPreview);
-    for (const value of ['', '0', 'true']) {
-      vi.stubEnv('CEZ_PREVIEW', value);
+    for (const value of ['', '0', 'true', ' 1']) {
+      // The session's capability env is the process env when it is provisioned.
+      vi.stubEnv('HSQ_PREVIEW', value);
+      const { env } = await session(registerPreview);
       const response = await post(env, JSON.stringify(valid));
       expect(response.status).toBe(200);
       expect(previewServeResultSchema.parse(JSON.parse(response.body))).toMatchObject({ ok: false, code: 'preview_disabled', hint: expect.stringMatching(/Do not retry/) });
@@ -204,7 +206,7 @@ describe('private preview-serve route', () => {
 
   it('the MCP adapter returns the result as JSON plus the hint, isError when not ok', async () => {
     vi.stubEnv('CEZ_PREVIEW', '1');
-    const { invokePreviewTool } = await import('../preview/tools.ts');
+    const { invokePreviewTool } = await import('../features/preview/tools.ts');
     const { env } = await session();
     vi.stubEnv('CEZ_TOOL_SOCKET', env.CEZ_TOOL_SOCKET!); vi.stubEnv('CEZ_TOOL_TOKEN', env.CEZ_TOOL_TOKEN!);
     const result = await invokePreviewTool(valid);

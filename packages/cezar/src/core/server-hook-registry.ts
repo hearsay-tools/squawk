@@ -4,6 +4,8 @@
  * cockpit app setup, server start/stop, per-project context lifecycle, and archived-run search
  * without leaking feature imports into `server/`.
  */
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
 import type { NoBootProjectErrorCode } from '@open-mercato/cezar-contract/projects';
 import type { ProviderStatusResponse } from '@open-mercato/cezar-contract/workspace';
 import type { Home } from '../home/home.ts';
@@ -123,8 +125,50 @@ export interface ServerPluginContext {
   resolveProjectForge(root: string): Promise<ServerForgePort | null>;
 }
 
+/**
+ * Early shared startup: once per serve process, after the cockpit listener binds and before any
+ * project store opens or any run manager recovers. `onServerStart` runs after recovery, which is
+ * too late for state a recovered session reads.
+ */
+export interface ServeBootContext {
+  readonly home: Home;
+  /** The served environment, read once at boot. */
+  readonly env: NodeJS.ProcessEnv;
+  /** The port the cockpit listener holds, or undefined before it binds. */
+  readonly cockpitPort: () => number | undefined;
+}
+
+/** One WebSocket endpoint on the server's one upgrade router. */
+export interface ServerUpgradeRoute {
+  /** Path params when `pathname` is this route's, else undefined. */
+  match(pathname: string): Record<string, string> | undefined;
+  handle(req: IncomingMessage, socket: Duplex, head: Buffer, params: Record<string, string>): void;
+}
+
+/** What a hook's upgrade routes may ask the server. */
+export interface ServerUpgradeContext {
+  /** The cockpit's own WebSocket authority check: false refuses; otherwise whether the origin is trusted. */
+  verify(req: IncomingMessage): false | { trusted: boolean };
+  /** `undefined` is the boot project. An unknown, fenced or unusable project resolves to undefined. */
+  resolveProject(projectId: string | undefined): Promise<{ readonly store: RunStore; readonly dataDir: string } | undefined>;
+  /** The bound cockpit origin, or undefined before the listener binds. */
+  cockpitOrigin(): string | undefined;
+}
+
+/** A hook's WebSocket routes and the close that terminates their open sockets. */
+export interface ServerUpgradeRoutes {
+  readonly routes: readonly ServerUpgradeRoute[];
+  close(): void;
+}
+
 export interface ServerHookDefinition {
   readonly id: string;
+  /** Early shared startup, before any store opens or manager recovers. Synchronous. */
+  onServeBoot?(context: ServeBootContext): void;
+  /** The serve process is closing or restarting: release what `onServeBoot` started. Awaited. */
+  onServeClose?(): Promise<void>;
+  /** WebSocket routes for the server's one upgrade router, built once per server. Synchronous. */
+  upgradeRoutes?(context: ServerUpgradeContext): ServerUpgradeRoutes | undefined;
   onAppCreated?(context: ServerPluginContext): void;
   onServerStart?(context: ServerPluginContext, start: ServerStartContext): void | Promise<void>;
   onServerStop?(context: ServerPluginContext): void;
@@ -136,6 +180,8 @@ export interface ServerHookDefinition {
 }
 
 const SYNC_HOOK_KEYS = [
+  'onServeBoot',
+  'upgradeRoutes',
   'onAppCreated',
   'onServerStop',
   'onProjectStoreOpened',
@@ -160,8 +206,10 @@ function checkShape(hook: ServerHookDefinition): void {
       throw new Error(`Server hooks: '${hook.id}' ${key} must be synchronous.`);
     }
   }
-  if (hook.onServerStart !== undefined && typeof hook.onServerStart !== 'function') {
-    throw new Error(`Server hooks: '${hook.id}' onServerStart must be a function.`);
+  for (const key of ['onServerStart', 'onServeClose'] as const) {
+    if (hook[key] !== undefined && typeof hook[key] !== 'function') {
+      throw new Error(`Server hooks: '${hook.id}' ${key} must be a function.`);
+    }
   }
 }
 

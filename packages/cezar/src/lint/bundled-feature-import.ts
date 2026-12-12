@@ -9,7 +9,7 @@ import { IMPORT_NODE_TYPES, importSpecifier } from './layer-import.ts';
  * and works with the folder absent.
  *
  * Scope: every non-test source file, every shared testkit (`*.testkit.*`), and a feature file
- * that imports another feature's folder. Tests (`*.test.*`), specs (`*.spec.*`), `.d.ts` files
+ * that imports another feature's folder. Tests (`*.test.*`, `*.e2e.*`), specs (`*.spec.*`), `.d.ts` files
  * and `__fixtures__/` stay out: a test may exercise a feature directly, and a feature-specific
  * testkit lives inside its own `features/<id>/` folder (hearsay-tools/squawk#4501). The rule
  * reads the specifier of each `import` and `export … from` declaration (type-only ones included),
@@ -31,7 +31,7 @@ export function featureFolder(path: string): string | undefined {
   return id && rest.length > 0 ? `${FEATURES}${id}/` : undefined;
 }
 
-const TEST_FILE = /\.(?:test|spec|d)\.[cm]?[jt]sx?$/;
+const TEST_FILE = /\.(?:test|spec|e2e|d)\.[cm]?[jt]sx?$/;
 const TESTKIT_FILE = /\.testkit\.[cm]?[jt]sx?$/;
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 

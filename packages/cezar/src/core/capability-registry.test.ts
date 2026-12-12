@@ -34,4 +34,15 @@ describe('capability registry (hearsay-tools/squawk#4443)', () => {
       evaluate: (async () => true) as unknown as () => boolean,
     })).toThrow(/synchronous/i);
   });
+
+  it('reserves preview for the bundled preview feature: a host plugin or another feature is refused', async () => {
+    const reg = await freshRegistry();
+    const preview = { name: 'preview', evaluate: () => true };
+    expect(() => reg.checkCapabilityRegistration(preview)).toThrow(/reserved for the bundled preview feature/);
+    expect(() => reg.registerCapability(preview, 'automations')).toThrow(/reserved for the bundled preview feature/);
+    reg.registerCapability(preview, 'preview');
+    expect(() => reg.registerCapability({ name: 'preview', evaluate: () => false }, 'preview')).toThrow(/conflicting registration/i);
+    reg.sealCapabilities();
+    expect(reg.registeredCapabilities()).toEqual([preview]);
+  });
 });

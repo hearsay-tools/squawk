@@ -225,6 +225,9 @@ export const previewStateMessageSchema = z.discriminatedUnion('stage', [
     lastUrl: z.string(),
   }),
   z.object({ t: z.literal('state'), stage: z.literal('worktree-removed'), server: previewServerSchema.optional() }),
+  /** The task's execution settled (Review, Done, Failed, Cancelled): Squawk closed the browser and stopped the servers it
+   *  started. Registrations stay; only an explicit open starts Preview again. */
+  z.object({ t: z.literal('state'), stage: z.literal('settled') }),
   z.object({ t: z.literal('state'), stage: z.literal('loading'), step: z.enum(['browser', 'page', 'frame']) }),
   z.object({ t: z.literal('state'), stage: z.literal('streaming'), adopted: z.boolean() }),
   /** The pane asked for the agent's page, and no agent is connected to the browser now (hearsay-tools/cezarion#784). */

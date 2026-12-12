@@ -2,7 +2,10 @@ import type { Hono } from 'hono';
 import {
   registeredServerHooks,
   serverHooksSealed,
+  type ServeBootContext,
   type ServerHookDefinition,
+  type ServerUpgradeContext,
+  type ServerUpgradeRoute,
   type ServerPluginContext,
   type ServerProjectHandle,
   type ServerProjectStoreHandle,
@@ -63,6 +66,70 @@ function consumeThenable(value: unknown, hookId: string, phase: string): void {
     void Promise.resolve(value).catch(() => undefined);
     throw new Error(`Server hook '${hookId}' ${phase} must be synchronous.`);
   }
+}
+
+interface HookRunOptions {
+  serverHooks?: readonly ServerHookDefinition[] | undefined;
+  warn?: ((line: string) => void) | undefined;
+}
+
+/** Run `fn` for each hook that has it. A bundled hook's failure throws; a host hook's warns. */
+function eachHook(options: HookRunOptions, phase: string, has: (hook: ServerHookDefinition) => boolean, fn: (hook: ServerHookDefinition) => void): void {
+  const hooks = options.serverHooks ?? (serverHooksSealed() ? registeredServerHooks() : []);
+  const bundledIds = bundledServerHookIds();
+  const warn = options.warn ?? ((line: string) => { process.stderr.write(`${line}\n`); });
+  for (const hook of hooks) {
+    if (!has(hook)) continue;
+    try {
+      fn(hook);
+    } catch (error) {
+      if (bundledIds.has(hook.id)) throw error;
+      warn(`[hsq] plugin server hook "${hook.id}" failed in ${phase}: ${errorText(error)}`);
+    }
+  }
+}
+
+/** What a serve process started through `onServeBoot`; `close` runs every `onServeClose` once. */
+export interface ServeHooks {
+  close(): Promise<void>;
+}
+
+/**
+ * Early shared startup (`onServeBoot`): call once per serve process, after the listener binds and
+ * before any project store opens or any manager recovers. `close` awaits every `onServeClose`; a
+ * failure in one never skips the others. A second `close` joins the first.
+ */
+export function bootServeHooks(context: ServeBootContext, options: HookRunOptions = {}): ServeHooks {
+  const booted: ServerHookDefinition[] = [];
+  eachHook(options, 'onServeBoot', hook => hook.onServeBoot !== undefined || hook.onServeClose !== undefined, hook => {
+    if (hook.onServeBoot) consumeThenable(hook.onServeBoot(context), hook.id, 'onServeBoot');
+    booted.push(hook);
+  });
+  let closing: Promise<void> | undefined;
+  return {
+    close() {
+      closing ??= Promise.allSettled(booted.map(hook => Promise.resolve().then(() => hook.onServeClose?.()))).then(() => undefined);
+      return closing;
+    },
+  };
+}
+
+/** The upgrade routes every hook adds, for the server's one upgrade router; `close` closes each set. */
+export function collectUpgradeRoutes(context: ServerUpgradeContext, options: HookRunOptions = {}): { routes: ServerUpgradeRoute[]; close(): void } {
+  const sets: Array<{ routes: readonly ServerUpgradeRoute[]; close(): void }> = [];
+  eachHook(options, 'upgradeRoutes', hook => hook.upgradeRoutes !== undefined, hook => {
+    const set = hook.upgradeRoutes!(context);
+    consumeThenable(set, hook.id, 'upgradeRoutes');
+    if (set) sets.push(set);
+  });
+  return {
+    routes: sets.flatMap(set => [...set.routes]),
+    close() {
+      for (const set of sets) {
+        try { set.close(); } catch { /* every other set still closes */ }
+      }
+    },
+  };
 }
 
 const notifiedStores = new WeakMap<RunStore, WeakSet<ServerHookDefinition>>();

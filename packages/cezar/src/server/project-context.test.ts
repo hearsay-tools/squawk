@@ -3,15 +3,10 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { projectPaths } from '../project-paths.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { registerPreviewServer } from '../preview/run-tools.ts';
-import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { processStartToken } from '../core/process-stat.ts';
-import type { PreviewHost } from '../preview/host.ts';
 import { lifecycleListeners } from '../runs/lifecycle-listeners.testkit.ts';
 import type { ProviderAuthService } from '../core/provider-auth.ts';
 import { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
@@ -24,25 +19,7 @@ import '../built-in-run-slots.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
-const observed = vi.hoisted(() => ({
-  options: new WeakMap<object, Parameters<RunManagerFactory>[2]>(),
-}));
-/** The fake factory, recording each manager's constructor options. */
-function createManager(...args: Parameters<RunManagerFactory>): ReturnType<RunManagerFactory> {
-  const manager = createFakeRunManager(...args);
-  observed.options.set(manager, args[2]);
-  return manager;
-}
-// Every preview sweep a context build starts, so a test can await the one that decides its outcome.
-const previewSweeps = vi.hoisted(() => [] as Promise<number>[]);
-vi.mock('../preview/dev-server.ts', async importOriginal => {
-  const actual = await importOriginal<typeof import('../preview/dev-server.ts')>();
-  return { ...actual, sweepPreviewLeftovers: (...args: Parameters<typeof actual.sweepPreviewLeftovers>) => {
-    const sweep = actual.sweepPreviewLeftovers(...args);
-    previewSweeps.push(sweep);
-    return sweep;
-  } };
-});
+const createManager: RunManagerFactory = createFakeRunManager;
 
 /**
  * Lazy per-project context map (spec 2026-07-20-multi-project-workspace,
@@ -137,66 +114,6 @@ describe('ProjectContexts', () => {
 
     const second = await contexts.context('a');
     expect(second).toBe(first);
-  });
-
-  it('hands the workspace preview host to every lazily built manager and store (#781)', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
-    const release = vi.fn(async () => undefined);
-    const preview = { portOwner: () => undefined, probe: async () => false, release, ownsServer: () => false } as unknown as PreviewHost;
-    const contexts = new ProjectContexts({ createRunner, createManager, home: testHome(), listProjects: async () => [{ id: 'a', root: rootA, status: 'not-git' }], preview, squawkPort: () => 4321 });
-    let listeners!: ReturnType<typeof lifecycleListeners>;
-    contexts.onStoreCreated((store) => { listeners = lifecycleListeners(store.lifecycle); });
-    try {
-      const ctx = await contexts.context('a');
-      const run = ctx.store.createRun({ title: 't', workflow: 'quick-task', task: 't', steps: [] });
-      ctx.store.updateRun(run.id, { worktreePath: rootA });
-      // Without the host every registration answers `headless`, and without the port getter the
-      // cockpit's own port registers.
-      expect((await registerPreviewServer(ctx.store, ctx.manager.previewHost, observed.options.get(ctx.manager)?.squawkPort, () => false, run.id, { command: 'npm run dev', port: 4321 })).code).toBe('cezar_port');
-      expect((await registerPreviewServer(ctx.store, ctx.manager.previewHost, observed.options.get(ctx.manager)?.squawkPort, () => false, run.id, { command: 'npm run dev', port: 5173 })).code).toBe('registered');
-      ctx.store.retention.deleteRun(run.id);
-      expect(release).toHaveBeenCalledWith(run.id, { deleteProfile: true, dataDir: ctx.dataDir });
-
-      // Shutdown leaves running previews to the host's own close.
-      const running = ctx.store.createRun({ title: 'still previewing', workflow: 'quick-task', task: 't', steps: [] });
-      expect(listeners('run.deleted')).toBeGreaterThan(0);
-      await contexts.disposeAll();
-      expect(release).not.toHaveBeenCalledWith(running.id);
-      // Teardown removes the release with the store's other listeners.
-      expect(listeners('run.deleted')).toBe(0);
-    } finally {
-      contexts.disposeAll();
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('releases a removed project\'s previews, and a rebuild never sweeps a server this process runs (#781)', async () => {
-    const fixture = fileURLToPath(new URL('../preview/__fixtures__/fake-dev-server.mjs', import.meta.url));
-    const child: ChildProcess = spawn(process.execPath, [fixture, '--port', '0', '--delay', '600000'], { detached: true, stdio: 'ignore' });
-    const release = vi.fn(async () => undefined);
-    const preview = { portOwner: () => undefined, probe: async () => false, release, ownsServer: () => false } as unknown as PreviewHost;
-    const contexts = new ProjectContexts({ createRunner, createManager, home: testHome(), listProjects: async () => [{ id: 'a', root: rootA, status: 'not-git' }], preview });
-    try {
-      const ctx = await contexts.context('a');
-      const run = ctx.store.createRun({ title: 't', workflow: 'quick-task', task: 't', steps: [] });
-      // A dev server this process started after the boot sweep: its pid record is on disk.
-      const dir = join(ctx.dataDir, 'preview', run.id);
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, '5173.pid.json'), JSON.stringify({ pid: child.pid, pgid: child.pid, startToken: processStartToken(child.pid!) }));
-
-      expect(contexts.dispose('a')).toBe(true);
-      expect(release).toHaveBeenCalledWith(run.id);
-
-      await contexts.context('a');
-      // Any sweep the rebuild started has removed the record and killed the group by now.
-      await Promise.all(previewSweeps);
-      expect(child.exitCode).toBeNull();
-      expect(child.signalCode).toBeNull();
-      expect(existsSync(join(dir, '5173.pid.json'))).toBe(true);
-    } finally {
-      contexts.disposeAll();
-      try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ }
-    }
   });
 
   it('dedupes concurrent builds of the same project into one instance', async () => {

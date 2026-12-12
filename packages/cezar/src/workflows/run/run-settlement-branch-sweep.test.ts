@@ -39,7 +39,7 @@ function settlement(root: string, store: RunStore, sweepBranches?: (keep: number
   const work = new TrackedWork();
   const semaphore = new WorkspaceSemaphore({ home: testHome() });
   const context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'), work, semaphore, disposed: () => false, sweepBranches };
-  const host = unused<ConstructorParameters<typeof RunSettlement>[8]>('RunSettlement.host', { claimWorktreeReclaim: () => null, preview: undefined });
+  const host = unused<ConstructorParameters<typeof RunSettlement>[8]>('RunSettlement.host', { claimWorktreeReclaim: () => null });
   return new RunSettlement(context, unused('HumanWaits'), unused('WorkerQuestions'), unused('WorktreeAutosave'),
     unused('RunLine'), unused('AutoResumeScheduler'), unused('WorkerExecutions'),
     unused('CompletionGateHost'), host, '', '');

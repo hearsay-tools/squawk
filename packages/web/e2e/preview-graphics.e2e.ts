@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { Home } from '../../cezar/src/home/home.ts'
-import { launchBrowser } from '../../cezar/src/preview/browser-launch.ts'
+import { launchBrowser } from '../../cezar/src/features/preview/browser-launch.ts'
 
 /**
  * Preview graphics with a real Chromium: the browser paints a canvas and streams a JPEG frame of

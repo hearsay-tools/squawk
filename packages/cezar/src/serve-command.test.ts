@@ -10,6 +10,7 @@ import { Home } from './home/home.ts';
 import { HostServerStoreError, claimHostServerStart, hostServerDbPath, markHostServerRunning } from './host-server-store.ts';
 import { testHome } from './home/test-home.testkit.ts';
 import type { TaskCleanupFactory as WorkerCleanupFactory } from './workspaces/task-cleanup.ts';
+import type { ServeBootContext } from './core/server-hook-registry.ts';
 
 type ManagerOptions = ConstructorParameters<ServeDeps['RunManager']>[2];
 
@@ -21,7 +22,7 @@ function fixture() {
   const manager = {};
   const sessionController = { attachProject: vi.fn(), armDestroyRetries: vi.fn(), close: vi.fn().mockResolvedValue(undefined) };
   const discovery = { models: {} };
-  const preview = { close: vi.fn().mockResolvedValue(undefined) };
+  const serveHooks = { close: vi.fn().mockResolvedValue(undefined) };
   const events = { emit: vi.fn() };
   const listener = { address: vi.fn(() => ({ address: '127.0.0.1', port: 4322 })), close: vi.fn(), closeAllConnections: vi.fn() };
   const server = Object.assign(new EventEmitter(), {
@@ -49,8 +50,7 @@ function fixture() {
     WorkspaceSemaphore: vi.fn(function () { return semaphore; }),
     openBootStore: vi.fn(() => store),
     notifyProjectStoreOpened: vi.fn(),
-    previewToolEnabled: vi.fn(() => false),
-    PreviewHost: vi.fn(function () { return preview; }),
+    bootServeHooks: vi.fn((_context: ServeBootContext) => serveHooks),
     ToolActivityTracker: vi.fn(function () { return {}; }),
     RunManager: vi.fn(function (_store: unknown, _root: string, _opts: ManagerOptions) { return manager; }),
     CoreSessionController: { start: vi.fn(async () => sessionController) },
@@ -85,7 +85,7 @@ function fixture() {
   const run = (openBrowser = false, bindHost: string | undefined = undefined) => {
     return serveCommand(home, '/repo', 0, openBrowser, bindHost, deps);
   };
-  return { home, ownership, semaphore, store, manager, sessionController, discovery, preview, events, listener, server, processStub, effects, deps, run };
+  return { home, ownership, semaphore, store, manager, sessionController, discovery, serveHooks, events, listener, server, processStub, effects, deps, run };
 }
 
 describe('serveCommand', () => {
@@ -127,17 +127,25 @@ describe('serveCommand', () => {
     expect(f.effects.startServer).not.toHaveBeenCalled();
   });
 
-  it('gives recovery the held cockpit address and shares the later bound-port closure', async () => {
+  it('boots the serve hooks once before the boot store opens, with the held listener port', async () => {
     const f = fixture();
     let portAtRecovery: number | undefined;
     f.effects.recoverServeProject.mockImplementation(async () => {
-      portAtRecovery = f.effects.RunManager.mock.calls[0]![2]!.squawkPort?.();
+      portAtRecovery = f.effects.bootServeHooks.mock.calls[0]![0].cockpitPort();
     });
+    await f.run();
+    expect(f.effects.bootServeHooks).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ home: f.home, env: process.env }));
+    expect(f.effects.bootServeHooks).toHaveBeenCalledBefore(f.effects.openBootStore);
+    // The listener is bound before recovery, so a recovered session already knows the cockpit port.
+    expect(portAtRecovery).toBe(4322);
+    expect(f.effects.startServer).toHaveBeenCalledWith(expect.objectContaining({ serveHooks: f.serveHooks }), 0, f.listener);
+  });
+
+  it('gives recovery the held cockpit address', async () => {
+    const f = fixture();
     await f.run();
     const options = f.effects.RunManager.mock.calls[0]![2]!;
     expect(options.cockpit).toEqual({ origin: 'http://127.0.0.1:4322', projectId: 'boot-id' });
-    expect(portAtRecovery).toBeUndefined();
-    expect(options.squawkPort?.()).toBe(4322);
     expect(f.sessionController.attachProject).toHaveBeenCalledWith({ id: 'boot-id', root: '/repo', dataDir: projectPaths('/repo').write, store: f.store, manager: f.manager, home: f.home });
     options.sweepBranches?.(7);
     expect(f.effects.sweepMergedBranches).toHaveBeenCalledWith(
@@ -161,15 +169,12 @@ describe('serveCommand', () => {
     expect(f.sessionController.attachProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'default' }));
   });
 
-  it('keeps preview optional and publishes runtime provider changes', async () => {
+  it('publishes runtime provider changes', async () => {
     const f = fixture();
-    f.effects.previewToolEnabled.mockReturnValue(true);
     await f.run();
     const notify = f.effects.ProviderRuntimeAuthObserver.mock.calls[0]![1];
     notify({ provider: 'codex' });
     expect(f.events.emit).toHaveBeenCalledWith('provider-status', { provider: 'codex' });
-    expect(f.effects.PreviewHost).toHaveBeenCalledWith({ home: f.home });
-    expect(f.effects.startServer).toHaveBeenCalledWith(expect.objectContaining({ previewHost: expect.any(Object) }), 0, f.listener);
   });
 
   it.each([true, false])('opens the browser only after health succeeds: %s', async (healthy) => {
@@ -247,7 +252,6 @@ describe('serveCommand', () => {
 
   it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('stops the parts boot built when %s arrives during recovery, and serves nothing', async (signal) => {
     const f = fixture();
-    f.effects.previewToolEnabled.mockReturnValue(true);
     f.effects.recoverServeProject.mockImplementation(async () => { f.processStub.emit(signal); });
     await f.run();
     expect(f.effects.stopServe).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ shutdownForRestart: expect.any(Function) }), signal, { store: f.store });
@@ -256,7 +260,7 @@ describe('serveCommand', () => {
     expect(f.effects.printServeBanner).not.toHaveBeenCalled();
     expect(f.processStub.exit).toHaveBeenCalledWith(0);
     await f.effects.stopServe.mock.calls[0]![0].shutdownForRestart();
-    expect(f.preview.close).toHaveBeenCalledBefore(f.sessionController.close);
+    expect(f.serveHooks.close).toHaveBeenCalledBefore(f.sessionController.close);
     expect(f.sessionController.close).toHaveBeenCalledBefore(f.listener.close);
     expect(f.listener.closeAllConnections).toHaveBeenCalledOnce();
     expect(f.listener.close).toHaveBeenCalledBefore(f.store.close);

@@ -15,7 +15,6 @@ export type WorkspaceResource = Exclude<WorkerDestroy['remaining'][number], 'pro
 
 /** What a removal releases first, and the checks it repeats before each destructive step. */
 export type WorkspaceRemoval = {
-  previewHost?: { release(runId: string): Promise<void> } | undefined;
   assertCurrent?: (() => void) | undefined;
   assertUnheld?: (() => void) | undefined;
   /** How long the removal may wait for a lock it needs. Left out: the kind's default wait. */
@@ -108,8 +107,8 @@ const isolated: WorkspaceKind = {
   async work(repoRoot, workspace) {
     return (await import('../../workspaces/workspace-work.ts')).workspaceWork(repoRoot, ownedWorkspace(workspace));
   },
-  async remove(repoRoot, workspace, { previewHost, assertCurrent, assertUnheld, waitMs, discardWork, landedContent }) {
-    return (await import('../../workspaces/owned-workspace-release.ts')).releaseThenRemoveOwnedWorkspace({ previewHost }, repoRoot, ownedWorkspace(workspace), assertCurrent, assertUnheld,
+  async remove(repoRoot, workspace, { assertCurrent, assertUnheld, waitMs, discardWork, landedContent }) {
+    return (await import('../../workspaces/owned-workspace-release.ts')).releaseThenRemoveOwnedWorkspace(repoRoot, ownedWorkspace(workspace), assertCurrent, assertUnheld,
       { ...(waitMs === undefined ? {} : { waitMs }), ...(discardWork ? { discardWork } : {}), ...(landedContent ? { landedContent } : {}) });
   },
 };

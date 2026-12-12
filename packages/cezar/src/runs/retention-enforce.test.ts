@@ -16,13 +16,16 @@ import { sealTestRunSlots } from './removal-slots.testkit.ts';
 
 // The reclaims here check the autosave gate; no worker evidence is saved, so the worker
 // preparation is not registered.
-sealTestRunSlots({ gates: [autosaveDeletionGate] });
+/** The body of the one registered removal release; a test sets it, `afterEach` clears it. */
+let release: (runId: string) => Promise<void> = async () => undefined;
+sealTestRunSlots({ gates: [autosaveDeletionGate], releases: [{ name: 'probe', beforeRemove: runId => release(runId) }] });
 
 const run = promisify(execFile);
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 const roots: string[] = [];
 
 afterEach(() => {
+  release = async () => undefined;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -105,16 +108,16 @@ describe('reclaimWorktrees (real git, #483)', () => {
     });
     let blocked = true;
     if (!late) retain();
-    const previewHost = { release: async () => { if (late && blocked) retain(); } };
+    release = async () => { if (late && blocked) retain(); };
 
     // Startup supplies no manager claim: durable evidence must protect the reclaimer itself.
-    expect(await reclaimWorktrees(repo, store, 1, { previewHost })).toEqual([]);
+    expect(await reclaimWorktrees(repo, store, 1)).toEqual([]);
     expect(existsSync(oldWt.path)).toBe(true);
     expect(store.getRun(oldId)?.worktreeReclaimedAt).toBeUndefined();
 
     blocked = false;
     clearAutosaveCleanup(dataDir, oldId);
-    expect(await reclaimWorktrees(repo, store, 1, { previewHost })).toEqual([oldId]);
+    expect(await reclaimWorktrees(repo, store, 1)).toEqual([oldId]);
     expect(existsSync(oldWt.path)).toBe(false);
     expect(await branchExists(repo, oldId)).toBe(true);
   });
@@ -212,13 +215,11 @@ describe('reclaimWorktrees (real git, #483)', () => {
       finishedRun(keptId, keptWt.path, '2026-07-09T00:00:00.000Z'),
     ]);
     const released: Array<{ runId: string; existed: boolean }> = [];
-    const previewHost = {
-      release: async (runId: string) => {
-        released.push({ runId, existed: existsSync(runId === cleanId ? cleanWt.path : dirtyWt.path) });
-      },
+    release = async (runId: string) => {
+      released.push({ runId, existed: existsSync(runId === cleanId ? cleanWt.path : dirtyWt.path) });
     };
 
-    const reclaimed = await reclaimWorktrees(repo, store, 1, { previewHost });
+    const reclaimed = await reclaimWorktrees(repo, store, 1);
 
     expect(reclaimed).toEqual([cleanId]);
     // The dirty checkout is declined: its directory stays, so its dev servers and pane stay too.

@@ -347,13 +347,13 @@ Run serially, the whole suite takes about 30 minutes of spec time: the per-spec 
 npm run test:e2e -- <spec>.e2e.ts -t '<test name>'
 # Multiple spec filters and Vitest options work too:
 npm run test:e2e -- smoke.e2e.ts composer.e2e.ts --force-rebuild
-# Boot the shared server with an opt-in feature on (repeatable):
-npm run test:e2e -- live-preview.e2e.ts --server-env=CEZ_PREVIEW=1
+# Boot the shared server with a feature flag set (repeatable):
+npm run test:e2e -- smoke.e2e.ts --server-env=HSQ_PREVIEW=0
 ```
 
 No ambient `CEZ_*` variable reaches an e2e cockpit (hearsay-tools/cezarion#1045), so a run from
-an agent's shell, which inherits the live cockpit's `CEZ_PREVIEW=1` and `CEZ_AUTOMATIONS=0`,
-boots what CI boots. The shared server takes opt-ins only from `--server-env=CEZ_NAME=value`,
+an agent's shell, which inherits the live cockpit's `HSQ_PREVIEW=0` or `CEZ_AUTOMATIONS=0`,
+boots what CI boots. The shared server takes flags only from `--server-env=CEZ_NAME=value`,
 and a running server booted with a different set is replaced rather than reused. A spec that
 boots its own server passes its flags in `fixtureServeEnv(root, { … })`.
 The wrapper boots or reuses the environment, installs Chrome if needed, and exports

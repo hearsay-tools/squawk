@@ -113,6 +113,7 @@ describe('bundled-feature-import (hearsay-tools/squawk#4314)', () => {
     for (const path of [
       'packages/cezar/src/runs/store.test.ts',
       'packages/web/e2e/jobs.spec.ts',
+      'packages/web/e2e/preview-density.e2e.ts',
       'packages/cezar/src/types.d.ts',
       'packages/cezar/src/lint/__fixtures__/reach.ts',
       'packages/cezar/src/features/jobs/README.md',

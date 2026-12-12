@@ -1,4 +1,4 @@
-import { registeredAgentTools } from '../../ci-wait/tool-registry.ts';
+import { registeredAgentTools, type AgentToolSession } from '../../ci-wait/tool-registry.ts';
 import { registrationToolHandler } from './wait-registration-tool.ts';
 import { randomUUID } from 'node:crypto';
 import type { CiToolController, CiToolSession } from '../../ci-wait/controller.ts';
@@ -10,7 +10,6 @@ import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
 import type { SquawkActionAnswer, SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
 import { askErrorCodeSchema, type WaitVia, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type RequestWaitEntry, type ProcessWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { type SquawkAskAnswer, type SquawkCancelWaitAnswer, type SquawkWaitRequestInput, type SquawkAskRequest, type SquawkDoneRequest, type SquawkDoneAnswer } from '@open-mercato/cezar-contract/wait-tools';
-import type { PreviewServeRequest, PreviewServeResult, PreviewStopRequest, PreviewStopResult } from '@open-mercato/cezar-contract/preview';
 import { CANCEL_MESSAGES, openWaitList } from '../waits.ts';
 
 /** How long a tool call waits for a keyed plugin service after recovery (hearsay-tools/cezarion#1465). */
@@ -62,20 +61,32 @@ export class PluginToolServicesSlot {
 
 export type ToolHost = {
   store: RunStore;
+  dataDir: string;
+  disposed(): boolean;
   registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, signal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry>;
   registerAsk(runId: string, request: SquawkAskRequest, generation: string, signal?: AbortSignal): Promise<{ waitId: string; cardId: string }>;
   cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' | 'blocking_card' };
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
   handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): Promise<SquawkActionAnswer>;
-  registerPreviewServer(runId: string, request: PreviewServeRequest, signal?: AbortSignal): Promise<PreviewServeResult>;
-  stopPreviewServer(runId: string, request: PreviewStopRequest, signal?: AbortSignal): Promise<PreviewStopResult>;
   awaitToolService<T = unknown>(key: string, signal: AbortSignal): Promise<T | undefined>;
 };
 export function squawkToolHandlers(runId: string, generation: string, host: ToolHost): SquawkToolHandlers {
   const listOpen = () => openWaitList(host.store.getRun(runId)?.waits ?? []);
   const thrownCode = (error: unknown) => error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  const session: AgentToolSession = {
+    runId,
+    // Read on use: a session whose tools never ask for it never reads it.
+    get dataDir() { return host.dataDir; },
+    run: {
+      read: () => host.store.getRun(runId),
+      update: patch => host.store.updateRun(runId, patch),
+      appendEvent: event => host.store.eventLog.appendEvent(runId, event),
+    },
+    disposed: () => host.disposed(),
+    awaitToolService: (key, signal) => host.awaitToolService(key, signal),
+  };
   const featureHandlers = registeredAgentTools().reduce<Partial<SquawkToolHandlers>>((handlers, tool) => {
-    const feature = tool.sessionHandlers?.(runId, host);
+    const feature = tool.sessionHandlers?.(session);
     return { ...handlers, ...feature, tools: { ...handlers.tools, ...feature?.tools } };
   }, {});
   return {
@@ -124,7 +135,6 @@ export interface CiSessionHost {
   active: ReadonlyMap<string, ActiveRun>;
   ciResources(): { controller(): Promise<CiToolController> };
   squawkToolHandlers(runId: string, generation: string): SquawkToolHandlers;
-  decorateSession(session: CiToolSession, runId: string): CiToolSession;
 }
 
 /** Provision the same capability and descriptor on every start, Continue and recovered launch. */
@@ -134,6 +144,7 @@ export async function provisionCiSession(
   runId: string,
   state: ActiveRun,
   sessionEnv?: Readonly<Record<string, string>>,
+  endSession?: () => void,
 ) {
   state.liveSession.revokeCiTools?.();
   state.liveSession.clearCiRevoker();
@@ -144,7 +155,9 @@ export async function provisionCiSession(
   // which fails this launch; no session runs without the lifecycle tools.
   const controller = await host.ciResources().controller();
   if (context.disposed() || state.liveSession.cancelled || host.active.get(runId) !== state) return;
-  const provisioned = host.decorateSession(controller.provision(host.squawkToolHandlers(runId, generation), sessionEnv), runId);
+  const session = controller.provision(host.squawkToolHandlers(runId, generation), sessionEnv);
+  // Launch parts that end with the session (a Preview browser grant) revoke with its tools.
+  const provisioned: CiToolSession = endSession ? { ...session, revoke: () => { session.revoke(); endSession(); } } : session;
   state.liveSession.installCiRevoker(provisioned.revoke);
   return provisioned;
 }

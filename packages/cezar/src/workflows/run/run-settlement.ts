@@ -4,7 +4,6 @@ import { workerEvidenceRunIds } from '../../runs/worker-execution.ts';
 import { removeAgentTmpDir } from '../../runs/agent-tmpdir.ts';
 import { resolveWorktreeRetention } from '../../config.ts';
 import { reclaimWorktrees } from '../../runs/retention.ts';
-import type { PreviewHostLike } from '../../preview/registration.ts';
 import type { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
 import { existsSync } from 'node:fs';
 import type { RunRecord, StepState } from '../../runs/store.ts';
@@ -53,7 +52,6 @@ interface RunSettlementHost {
   hasClaim(id: string): boolean;
   autosaveCleanupBlocker(id: string): string | undefined;
   claimWorktreeReclaim(id: string): (() => void) | null;
-  preview: PreviewHostLike | undefined;
   /** Forget what the run's last execution held in `RunMemory`. */
   forgetExecutionMemory(id: string): void;
   /** Release the run's `RunMemory` slot when the run has ended (`runMemoryReleases`). */
@@ -124,7 +122,6 @@ export class RunSettlement {
       const keep = await resolveWorktreeRetention(this.context.repoRoot, this.context.home);
       await reclaimWorktrees(this.context.repoRoot, this.context.store, keep, {
         claim: (run) => this.host.claimWorktreeReclaim(run.id),
-        previewHost: this.host.preview,
         home: this.context.home,
       });
       if (!this.context.store.unavailable) this.context.sweepBranches?.(keep);

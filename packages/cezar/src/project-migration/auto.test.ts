@@ -20,7 +20,7 @@ import { RunStore } from '../runs/store.ts';
 import { defaultServeDeps, serveCommand, type ServeDeps } from '../serve-command.ts';
 import { CockpitOwnership, migrationFencePaths, projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
 import { processStartToken } from '../core/process-stat.ts';
-import { ProjectContexts, sweepRegisteredPreviewLeftovers } from '../server/project-context.ts';
+import { ProjectContexts } from '../server/project-context.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
 import { AutomationCoordinator } from '../features/automations/coordinator.ts';
 import { AutomationStore } from '../features/automations/store.ts';
@@ -48,11 +48,11 @@ sealTestRunners(claudeRunner);
  * another live writer keeps the whole project where it is, with a notice, until the next start.
  */
 
-// The preview sweep runs right after the post-listen preparation, in every version: the signal that
-// the preparation's continuation ran.
-vi.mock('../server/project-context.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../server/project-context.ts')>();
-  return { ...actual, sweepRegisteredPreviewLeftovers: vi.fn(actual.sweepRegisteredPreviewLeftovers) };
+// The post-listen chain continues right after the preparation settles: the settled preparation is
+// the signal that its continuation ran. Every other caller gets the real function.
+vi.mock('./auto.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./auto.ts')>();
+  return { ...actual, prepareProjects: vi.fn(actual.prepareProjects) };
 });
 
 async function checkpoint(root: string, workspace: OwnedWorkerWorkspace): Promise<void> {
@@ -342,11 +342,12 @@ describe('the automatic project move', { timeout: TIMEOUT }, () => {
       cockpit?.close();
       return fence.apply(this, args);
     });
-    vi.mocked(sweepRegisteredPreviewLeftovers).mockClear();
+    vi.mocked(prepareProjects).mockClear();
     try {
       cockpit = await server();
       // bound: hang guard; the preparation's continuation runs once the move that was running ends.
-      await vi.waitFor(() => expect(sweepRegisteredPreviewLeftovers).toHaveBeenCalled(), { timeout: 15_000 });
+      await vi.waitFor(() => expect(prepareProjects).toHaveBeenCalled(), { timeout: 15_000 });
+      await vi.mocked(prepareProjects).mock.results[0]!.value;
       expect(lines.some(line => line.startsWith('[hsq] Moved the state of'))).toBe(true);
       expect(archive).not.toHaveBeenCalled();
       expect(completion).not.toHaveBeenCalled();

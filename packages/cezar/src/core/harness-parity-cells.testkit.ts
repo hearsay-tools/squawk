@@ -193,7 +193,10 @@ function matrixGuards(r: HarnessRegistrar): void {
           expect(existsSync(url), file).toBe(hasCells);
           if (!hasCells) continue;
           const source = readFileSync(url, 'utf8');
-          expect(source, file).toContain(`describeHarnessParity({ runner: ${backend}Runner, part: '${part}' });`);
+          // The session part runs the bundled Preview feature's cells too, injected by the runner's file.
+          const injected = part === 'session' ? ', preview: previewHarness' : '';
+          expect(source, file).toContain(`describeHarnessParity({ runner: ${backend}Runner, part: '${part}'${injected} });`);
+          if (part === 'session') expect(source, file).toContain(`import { previewHarness } from '../../features/preview/harness-parity.testkit.ts';`);
           expect(source.match(/describeHarnessParity\(/g), file).toHaveLength(1);
           // Each part file loads only its own part's cells (hearsay-tools/cezarion#3242); runners
           // with no native permissions use the seam-only pending-request kit (hearsay-tools/squawk#4177).

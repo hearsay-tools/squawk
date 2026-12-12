@@ -1,4 +1,5 @@
 import '../features/automations/boot.testkit.ts';
+import '../features/preview/boot.testkit.ts';
 import '../features/conversations/boot.testkit.ts';
 import '../features/github/boot.testkit.ts';
 import '../features/pull-requests/boot.testkit.ts';
@@ -50,7 +51,8 @@ import {
   migrationFencePaths, projectAdmissionRefusal,
 } from './cockpit-ownership.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
-import { ProjectContexts, projectLiveTasks, sweepRegisteredPreviewLeftovers } from './project-context.ts';
+import { ProjectContexts, projectLiveTasks } from './project-context.ts';
+import { sweepRegisteredPreviewLeftovers } from '../features/preview/lifecycle.ts';
 import { createApp } from './server.ts';
 import { createWorkspaceProjects } from './workspace-projects.ts';
 import { createRunManager } from './engine-run-manager.testkit.ts';

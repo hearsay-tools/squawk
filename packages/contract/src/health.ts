@@ -48,9 +48,10 @@ export const capabilitiesSchema = z.object({
    */
   automations: z.boolean().optional(),
   /**
-   * `true` means `CEZ_PREVIEW=1` opted this server into live preview (#781): the `squawk_preview_serve`
-   * tool is listed, its route answers, the preview WebSocket upgrades and the cockpit offers the
-   * pane. Off — the default — every one of those is absent.
+   * `true` means the bundled Preview feature is loaded and on for this server (#781, on by default;
+   * `HSQ_PREVIEW`, else `CEZ_PREVIEW`, other than `1` turns it off): the `squawk_preview_serve` tool
+   * is listed, its route answers, the preview WebSocket upgrades and the cockpit offers the pane.
+   * `false` means every one of those is absent.
    *
    * REQUIRED for the same reason as `tokenMetrics` below: this server always sends it.
    */

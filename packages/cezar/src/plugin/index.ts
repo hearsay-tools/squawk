@@ -4,7 +4,7 @@
  */
 export type { SquawkPlugin, SquawkPluginApi } from './api.ts';
 export type { RunnerDefinition } from '../core/runner-definition.ts';
-export type { AgentToolDefinition, AgentToolResult } from '../ci-wait/tool-registry.ts';
+export type { AgentToolDefinition, AgentToolResult, AgentToolRun, AgentToolSession } from '../ci-wait/tool-registry.ts';
 export type { WaitKindRow, WaitKindRegistration, WaitLifecycle, WaitInputDescriptor } from '../workflows/run/wait-kind-registry.ts';
 export type { StepKindDefinition, StepKindContext, StepKindOutcome } from '../workflows/step-kind-registry.ts';
 export type { CapabilityContext, CapabilityDefinition } from '../core/capability-registry.ts';
@@ -67,6 +67,7 @@ export type {
 export type {
   ProjectPluginState,
   ResolvedProjectId,
+  ServeBootContext,
   ServerForgePort,
   ServerHookDefinition,
   ServerPluginContext,
@@ -75,10 +76,13 @@ export type {
   ServerProjectManagerPort,
   ServerProjectStoreHandle,
   ServerStartContext,
+  ServerUpgradeContext,
+  ServerUpgradeRoute,
+  ServerUpgradeRoutes,
   ServerWorkspaceEventsPort,
   ServerWorkspaceSummaryFeedPort,
 } from '../core/server-hook-registry.ts';
-export type { RunSlots, DeletionGate, DeletionGateContext, DeletionKind, ReclaimPreparation, ReclaimContext, RemovalCleanup } from '../runs/removal-slots.ts';
+export type { RunSlots, DeletionGate, DeletionGateContext, DeletionKind, ReclaimPreparation, ReclaimContext, RemovalCleanup, RemovalRelease } from '../runs/removal-slots.ts';
 export type {
   LaunchCleanup,
   LaunchCockpitAddress,
@@ -86,6 +90,7 @@ export type {
   LaunchPartContribution,
   LaunchPartDefinition,
   LaunchRunSnapshot,
+  LaunchRunStore,
   LaunchSessionHandle,
   ResolvedLaunchParts,
 } from '../core/launch-registry.ts';

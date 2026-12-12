@@ -11,7 +11,9 @@ import { createRunner } from '../core/runner-registry.ts';
 import type { CoreSessionController } from '../core/session-controller.ts';
 import { Home } from '../home/home.ts';
 import { testHome, useTestHome } from '../home/test-home.testkit.ts';
-import type { PreviewHost } from '../preview/host.ts';
+import type { PreviewHost } from '../features/preview/host.ts';
+import { previewServerHook } from '../features/preview/index.ts';
+import { startPreviewRuntime } from '../features/preview/runtime.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
@@ -79,13 +81,14 @@ describe('restart shutdown', () => {
     // A dev server that will not stop must not abort the restart halfway.
     const previewHost = { handle: async () => undefined, detach: () => undefined, release: async () => undefined,
       close: async () => { throw new Error('dev server would not stop'); } } as unknown as PreviewHost;
+    startPreviewRuntime({ home: testHome(), env: {}, cockpitPort: () => undefined }, () => previewHost);
     let delegationClosing!: () => void;
     const closingDelegation = new Promise<void>(resolve => { delegationClosing = resolve; });
     let finishDelegation!: () => void;
     const delegationClosed = new Promise<void>(resolve => { finishDelegation = resolve; });
     const sessionController = { close: () => { delegationClosing(); return delegationClosed; } } as unknown as CoreSessionController;
     const server = startServer({ home: testHome(), repoRoot: bootRoot, bootProjectId: bootId, store, manager: {} as RunManager,
-      version: '0.0.0-test', contexts, previewHost, sessionController }, 0);
+      version: '0.0.0-test', contexts, sessionController, serverHooks: [previewServerHook] }, 0);
     const sockets: WebSocket[] = [];
     let shutDown = false;
     try {

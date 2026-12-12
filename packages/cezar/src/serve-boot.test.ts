@@ -9,7 +9,6 @@ import type { getRepoInfo } from './core/git.ts';
 import type { CoreSessionController } from './core/session-controller.ts';
 import type { ProviderRuntimeAuthObserver } from './server/provider-auth-runtime.ts';
 import type { detectEnvironment } from './core/backend-detect.ts';
-import type { PreviewHost } from './preview/host.ts';
 
 function reconcileFixture(unavailable = false) {
   const store = { unavailable, queries: { listRunIds: vi.fn(() => ['live-run']) } } as unknown as ReconcileStore;
@@ -28,7 +27,7 @@ function reconcileFixture(unavailable = false) {
 describe('reconcileServeWorktrees', () => {
   it.each(['no repo', 'unavailable store'])('skips reconciliation with %s', async (reason) => {
     const { store, manager, repo, steps, home } = reconcileFixture(reason === 'unavailable store');
-    await reconcileServeWorktrees('/repo', reason === 'no repo' ? null : repo, store, manager, undefined, steps, home);
+    await reconcileServeWorktrees('/repo', reason === 'no repo' ? null : repo, store, manager, steps, home);
     expect(store.queries.listRunIds).not.toHaveBeenCalled();
     expect(steps.pruneOrphans).not.toHaveBeenCalled();
     expect(steps.resolveWorktreeRetention).not.toHaveBeenCalled();
@@ -39,14 +38,13 @@ describe('reconcileServeWorktrees', () => {
 
   it('keeps step order, output, live ids and the resolved sweep retention', async () => {
     const { store, manager, repo, steps, home } = reconcileFixture();
-    const previewHost = {} as PreviewHost;
     steps.pruneOrphans.mockResolvedValue(['12345678-orphan', 'abcdefgh-orphan']);
     steps.reclaimWorktrees.mockResolvedValue(['87654321-old']);
     // A sweep can remain pending without delaying boot.
     steps.sweepMergedBranches.mockReturnValue(new Promise(() => {}));
-    await reconcileServeWorktrees('/repo', repo, store, manager, previewHost, steps, home);
+    await reconcileServeWorktrees('/repo', repo, store, manager, steps, home);
     expect(steps.pruneOrphans).toHaveBeenCalledWith('/repo', new Set(['live-run']));
-    expect(steps.reclaimWorktrees).toHaveBeenCalledWith('/repo', store, 7, { previewHost, home });
+    expect(steps.reclaimWorktrees).toHaveBeenCalledWith('/repo', store, 7, { home });
     expect(steps.sweepMergedBranches).toHaveBeenCalledWith({ root: '/repo', store, manager, home }, { keep: 7 });
     expect(steps.log.mock.calls).toEqual([
       ['  cleaned 2 orphaned worktree(s): 12345678, abcdefgh'],
@@ -59,9 +57,9 @@ describe('reconcileServeWorktrees', () => {
     'keeps boot working when %s rejects', async (failedStep) => {
       const { store, manager, repo, steps, home } = reconcileFixture();
       steps[failedStep].mockRejectedValue(new Error('unavailable'));
-      await reconcileServeWorktrees('/repo', repo, store, manager, undefined, steps, home);
+      await reconcileServeWorktrees('/repo', repo, store, manager, steps, home);
       const keep = failedStep === 'resolveWorktreeRetention' ? DEFAULT_WORKTREE_RETENTION : 7;
-      expect(steps.reclaimWorktrees).toHaveBeenCalledWith('/repo', store, keep, { previewHost: undefined, home });
+      expect(steps.reclaimWorktrees).toHaveBeenCalledWith('/repo', store, keep, { home });
       expect(steps.sweepMergedBranches).toHaveBeenCalledWith({ root: '/repo', store, manager, home }, { keep });
       expect(steps.log).not.toHaveBeenCalled();
     },

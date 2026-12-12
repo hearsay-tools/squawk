@@ -243,7 +243,7 @@ function moduleContext(root: string, store: RunStore, manager: RunManager, work:
 
 function settlementModule(context: RunModuleContext): RunSettlement {
   const host = unused<ConstructorParameters<typeof RunSettlement>[8]>('RunSettlement.host', {
-    active: new Map(), generation: () => undefined, deferParentCompletion: () => true, claimWorktreeReclaim: () => null, preview: undefined,
+    active: new Map(), generation: () => undefined, deferParentCompletion: () => true, claimWorktreeReclaim: () => null,
   });
   return new RunSettlement(context, unused('HumanWaits'), unused('WorkerQuestions'), unused('WorktreeAutosave'),
     unused('RunLine'), unused('AutoResumeScheduler'), unused('WorkerExecutions'),

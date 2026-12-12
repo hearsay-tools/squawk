@@ -1,6 +1,6 @@
 import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { DeletionGate, DeletionKind, ReclaimPreparation, ReclaimStore, RemovalCleanup } from './removal-slots.ts';
+import type { DeletionGate, DeletionKind, ReclaimPreparation, ReclaimStore, RemovalCleanup, RemovalRelease } from './removal-slots.ts';
 
 // Each case loads its own copy of the registry module, so it starts empty and unsealed and runs alone.
 const calls: string[] = [];
@@ -72,4 +72,19 @@ it('ignores a slot registered again and refuses a new one after the seal', async
   expect(() => slots.registerRunSlots({ gates: [gate('new', undefined)] })).toThrow('The removal slots are sealed');
   expect(() => slots.registerRunSlots({ preparations: [preparation('new')] })).toThrow('The removal slots are sealed');
   expect(() => slots.registerRunSlots({ cleanups: [cleanup('new')] })).toThrow('The removal slots are sealed');
+});
+
+const release = (name: string, fails = false): RemovalRelease => ({
+  name, beforeRemove: async (runId) => { calls.push(`${name}:start:${runId}`); await Promise.resolve(); calls.push(`${name}:end:${runId}`); if (fails) throw new Error(`${name} failed`); },
+});
+
+it('awaits each removal release in registration order, and a failure neither blocks the removal nor stops the rest', async () => {
+  const slots = await fresh();
+  slots.registerRunSlots({ releases: [release('first', true), release('second')] });
+  await expect(slots.releaseBeforeRemoval('run-1')).rejects.toThrow(/No removal slot is registered/);
+  expect(calls).toEqual([]);
+  slots.sealRunSlots();
+  await expect(slots.releaseBeforeRemoval('run-1')).resolves.toBeUndefined();
+  expect(calls).toEqual(['first:start:run-1', 'first:end:run-1', 'second:start:run-1', 'second:end:run-1']);
+  expect(() => slots.registerRunSlots({ releases: [release('late')] })).toThrow(/sealed/);
 });

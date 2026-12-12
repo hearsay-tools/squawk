@@ -52,7 +52,6 @@ import { ProjectContexts, type ProjectContext, type ProjectRunManager, type RunM
 import type { CoreSessionController } from '../core/session-controller.ts';
 import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
 import type { SocketHub } from './ws.ts';
-import type { PreviewHost } from '../preview/host.ts';
 import { openRemoteForge, resolveProjectForge as resolveRegistryForge, type ProjectForgeResolver } from './project-forge.ts';
 import { withProjectAdmission, type CockpitOwnership } from './cockpit-ownership.ts';
 import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
@@ -171,11 +170,7 @@ export interface ServerDeps extends ActivityServerDeps {
    *  to the HTTP server it binds. Optional so legacy callers/tests change
    *  nothing: no hub, no topics, and the HTTP surface is byte-identical. */
   socketHub?: SocketHub;
-  /** The workspace-wide live preview host (#781), one per server process because ports are
-   *  host-global. Present only under `CEZ_PREVIEW=1`; absent, the preview WebSocket answers 404
-   *  and every run manager answers `headless`. */
-  previewHost?: PreviewHost | undefined;
-  /** The port the cockpit listens on, once it does: `squawk_preview_serve` refuses it. */
+  /** The port the cockpit listens on, once it does. */
   squawkPort?: () => number | undefined;
   /** Shared workspace identity and upgrade lookup; direct createApp callers get a local instance. */
   workspaceProjects?: WorkspaceProjects;
@@ -186,6 +181,9 @@ export interface ServerDeps extends ActivityServerDeps {
   liveTopics?: readonly LiveTopicDefinition[] | undefined;
   /** Server lifecycle hook overrides for isolated tests; defaults to sealed `registeredServerHooks()`. */
   serverHooks?: readonly ServerHookDefinition[] | undefined;
+  /** What the serve entry started through `onServeBoot` before its boot project recovered. A
+   *  direct `startServer` caller omits it and the server boots its own. */
+  serveHooks?: import('./plugin-server-hooks.ts').ServeHooks | undefined;
   /** Resolves to the bound cockpit origin once listening, or `''` on a direct `createApp` call. */
   cockpitOrigin?: Promise<string> | undefined;
 }
@@ -302,7 +300,6 @@ export function createApp(deps: ServerDeps) {
   // count against the same workspace semaphore as the boot manager (step 2.5).
   const contexts = createWorkspaceProjectContexts(deps, {
     listProjects: () => workspaceProjects.listProjects(),
-    squawkPort: deps.squawkPort,
   });
   // Workspace-level SSE bus (step 2.8) — the registry mutators and the
   // checkout flow (Phase 4) emit here; /api/workspace/events relays.
@@ -838,7 +835,6 @@ export function createApp(deps: ServerDeps) {
     projectForge: resolveProjectForge,
     sessionController: deps.sessionController,
     workerCleanup: deps.workerCleanup,
-    previewHost: deps.previewHost,
     capabilities,
     modelCatalog,
     providerStatus,
@@ -853,7 +849,7 @@ export function createApp(deps: ServerDeps) {
 
   const openTargetsRoutes = createOpenTargetsRoutes({ capabilities, openApp });
 
-  const worktreesRoutes = createWorktreesRoutes({ home: deps.home, previewHost: deps.previewHost });
+  const worktreesRoutes = createWorktreesRoutes({ home: deps.home });
 
   const sseRoutes = createSseRoutes();
 

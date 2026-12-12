@@ -11,11 +11,17 @@ export const CORE_CAPABILITY_NAMES: ReadonlySet<string> = new Set([
   'localHandoff',
   'settingsAdmin',
   'remoteSettingsAdmin',
-  'preview',
   'tokenMetrics',
   'tokenUsageMetrics',
   'costMetrics',
 ]);
+
+/**
+ * Capabilities a bundled feature owns, by capability name → feature folder id. Health answers
+ * `false` while the feature is absent, and only that bundled folder may register the name, so an
+ * unrelated plugin cannot turn the feature's UI on.
+ */
+export const FEATURE_CAPABILITY_OWNERS: ReadonlyMap<string, string> = new Map([['preview', 'preview']]);
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -61,14 +67,23 @@ function checkShape(capability: CapabilityDefinition): void {
   }
 }
 
-/** Throws what `registerCapability` would throw, without writing. */
-export function checkCapabilityRegistration(capability: CapabilityDefinition): void {
+function checkOwner(capability: CapabilityDefinition, bundledFeature: string | undefined): void {
+  const owner = FEATURE_CAPABILITY_OWNERS.get(capability.name);
+  if (owner !== undefined && owner !== bundledFeature) {
+    throw new Error(`Capabilities: '${capability.name}' is reserved for the bundled ${owner} feature.`);
+  }
+}
+
+/** Throws what `registerCapability` would throw, without writing. `bundledFeature` names the
+ *  bundled feature folder that registers it, if any. */
+export function checkCapabilityRegistration(capability: CapabilityDefinition, bundledFeature?: string): void {
   checkShape(capability);
+  checkOwner(capability, bundledFeature);
   capabilities.check(capability.name, capability);
 }
 
-export function registerCapability(capability: CapabilityDefinition): void {
-  checkCapabilityRegistration(capability);
+export function registerCapability(capability: CapabilityDefinition, bundledFeature?: string): void {
+  checkCapabilityRegistration(capability, bundledFeature);
   capabilities.register(capability.name, capability);
 }
 

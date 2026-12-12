@@ -73,10 +73,15 @@ export const TOOL_GRANT_CASES: readonly ToolGrantCase[] = [
   { id: 'unset-bash-allowlist', name: 'TG10 an unset grant with a bashAllowlist', grant: () => ({ kind: 'unset', bashAllowlist: ['git status'] }) },
 ];
 
-const SQUAWK_TOOLS = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'];
 const DESCRIPTOR = { name: 'squawk_probe', command: 'node', args: ['/installed/ci-wait/mcp.js'] };
-/** The golden's `{squawk-mcp}` and `{squawk}`: the Squawk tool names as MCP names, and plain. */
-const SQUAWK_NAMES = { '{squawk-mcp}': SQUAWK_TOOLS.map(tool => `mcp__${DESCRIPTOR.name}__${tool}`).join(','), '{squawk}': SQUAWK_TOOLS.join(',') };
+/**
+ * The golden's `{squawk-mcp}` and `{squawk}`: the Squawk tool names as MCP names, and plain. The
+ * runner's test file injects a bundled feature's tool names (Preview), listed after the core tools.
+ */
+function squawkNames(featureTools: readonly string[]): Readonly<Record<'{squawk-mcp}' | '{squawk}', string>> {
+  const tools = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', ...featureTools, 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'];
+  return { '{squawk-mcp}': tools.map(tool => `mcp__${DESCRIPTOR.name}__${tool}`).join(','), '{squawk}': tools.join(',') };
+}
 
 /** A runner that cannot restrict tools sends each case exactly as it sends the unset one. */
 const SAME_AS_UNSET = 'same as unset';
@@ -84,11 +89,12 @@ type Expected = readonly string[] | typeof SAME_AS_UNSET;
 type ToolFlags = { readonly values: readonly string[]; readonly switches: readonly string[] };
 
 /** Today's flags, from the runner's own golden. A gap a case shows stays pinned until its issue changes it. */
-function expectedGrants(backend: string): { flags?: ToolFlags; cases: Readonly<Record<ToolGrantCaseId, Expected>> } {
+function expectedGrants(backend: string, featureTools: readonly string[] = []): { flags?: ToolFlags; cases: Readonly<Record<ToolGrantCaseId, Expected>> } {
   const golden = runnerGolden(backend, 'toolGrant');
   if (typeof golden === 'object' && 'wire' in golden) return { cases: golden.cases as Record<ToolGrantCaseId, Expected> };
   if (golden === SAME_AS_UNSET) return { cases: Object.fromEntries(TOOL_GRANT_CASES.map(entry => [entry.id, SAME_AS_UNSET])) as Record<ToolGrantCaseId, Expected> };
-  const expand = (flag: string) => flag.replace(/\{squawk(?:-mcp)?\}/g, name => SQUAWK_NAMES[name as keyof typeof SQUAWK_NAMES]);
+  const names = squawkNames(featureTools);
+  const expand = (flag: string) => flag.replace(/\{squawk(?:-mcp)?\}/g, name => names[name as keyof typeof names]);
   const cases = Object.fromEntries(Object.entries(golden.cases).map(([id, flags]) => [id, flags === SAME_AS_UNSET ? flags : flags.map(expand)]));
   return { flags: golden.flags, cases: cases as Record<ToolGrantCaseId, Expected> };
 }
@@ -111,7 +117,7 @@ function readRecording(dir: string, name: string): string[] {
   });
 }
 
-export function describeToolGrantParity(scope: string | 'once'): void {
+export function describeToolGrantParity(scope: string | 'once', featureTools: readonly string[] = []): void {
   if (scope === 'once') {
     describe('harness parity — tool-grant cases', () => {
       it('the cases cover every ToolGrant kind', () => {
@@ -158,7 +164,7 @@ export function describeToolGrantParity(scope: string | 'once'): void {
         expect(errors.get(entry.id)).toEqual([]);
         const recording = recordings.get(entry.id) ?? [];
         expect(recording.length).toBeGreaterThan(0);
-        const { flags, cases } = expectedGrants(backend);
+        const { flags, cases } = expectedGrants(backend, featureTools);
         const expected = cases[entry.id];
         if (runnerDefinition(backend).mock.toolGrantObservation === 'permission-policy') {
           expect(policyResponses(recording)).toEqual(expected);

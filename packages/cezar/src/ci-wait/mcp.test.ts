@@ -2,6 +2,7 @@ import '../features/pull-requests/boot.testkit.ts';
 import '../features/conversations/boot.testkit.ts';
 import '../features/workers/task-spawn.testkit.ts';
 import '../features/automations/agent-tools.testkit.ts';
+import '../features/preview/agent-tools.testkit.ts';
 import './tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { describe, expect, it } from 'vitest';
@@ -49,22 +50,21 @@ describe('squawk-session MCP server instructions', () => {
     } finally { await close(); }
   });
 
-  // #781: the preview tool is listed only under the exact opt-in.
-  it('lists squawk_preview_serve with its trigger line only when CEZ_PREVIEW=1', async () => {
-    const on = await connect({ CEZ_PREVIEW: '1', CEZ_AUTOMATIONS: '0' });
+  // #781, hearsay-tools/squawk#5312: the preview tools are listed unless the session's Preview is off.
+  it.each([
+    [{}, true], [{ HSQ_PREVIEW: '1' }, true], [{ CEZ_PREVIEW: '1' }, true],
+    [{ HSQ_PREVIEW: '0' }, false], [{ CEZ_PREVIEW: '0' }, false], [{ HSQ_PREVIEW: '0', CEZ_PREVIEW: '1' }, false],
+    [{ HSQ_PREVIEW: '1', CEZ_PREVIEW: '0' }, true], [{ HSQ_PREVIEW: '' }, false], [{ HSQ_PREVIEW: ' 1' }, false], [{ CEZ_PREVIEW: 'true' }, false],
+  ] as const)('lists squawk_preview_serve with its trigger line for %j: %s', async (env, listed) => {
+    const session = await connect({ ...env, CEZ_AUTOMATIONS: '0' });
     try {
-      expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
-      const instructions = on.client.getInstructions()!;
+      const preview = listed ? ['squawk_preview_serve', 'squawk_preview_stop'] : [];
+      expect((await session.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', ...preview]);
+      const instructions = session.client.getInstructions()!;
       expect(instructions).toContain('- squawk_wait: load when you are waiting on CI for a PR or on a background job you started, or want to re-check something later; end your turn after it answers.');
-      expect(instructions).toContain('- squawk_preview_serve: load when you have started, or are about to start, a web server the user should click through.');
-    } finally { await on.close(); }
-    for (const value of [undefined, '0', 'true']) {
-      const off = await connect({ CEZ_PREVIEW: value, CEZ_AUTOMATIONS: '0' });
-      try {
-        expect((await off.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action']);
-        expect(off.client.getInstructions()).not.toContain('squawk_preview_serve');
-      } finally { await off.close(); }
-    }
+      if (listed) expect(instructions).toContain('- squawk_preview_serve: load when you have started, or are about to start, a web server the user should click through.');
+      else expect(instructions).not.toContain('squawk_preview_serve');
+    } finally { await session.close(); }
   });
 
   // hearsay-tools/squawk#4808: kind "task" moved to task_wait; squawk_wait advertises request fields with their bounds.
@@ -91,7 +91,7 @@ describe('squawk-session MCP server instructions', () => {
   it.each([undefined, '', '1', 'true', 'false'])('lists schedule tools by default: %j', async (value) => {
     const on = await connect(value === undefined ? {} : { CEZ_AUTOMATIONS: value });
     try {
-      expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
+      expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
     } finally { await on.close(); }
   });
 
@@ -136,6 +136,8 @@ describe('squawk-session MCP server instructions', () => {
         'squawk_cancel_wait',
         'squawk_done',
         'squawk_action',
+        'squawk_preview_serve',
+        'squawk_preview_stop',
         'task_wait',
         'task_status',
         'task_log',
@@ -167,7 +169,7 @@ describe('squawk-session MCP server instructions', () => {
     const off = await connect({ CEZ_AUTOMATIONS: '0' });
     try {
       const names = (await off.client.listTools()).tools.map(tool => tool.name);
-      expect(names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action']);
+      expect(names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
     } finally { await off.close(); }
   });
 

@@ -6,7 +6,7 @@
  */
 import { checkActivityRequestReaderRegistration, registerActivityRequestReader, type ActivityRequestReaderDefinition } from '../core/activity-requests-registry.ts';
 import { checkAgentToolRegistration, registerAgentTool, type AgentToolDefinition } from '../ci-wait/tool-registry.ts';
-import { checkCapabilityRegistration, registerCapability, type CapabilityDefinition } from '../core/capability-registry.ts';
+import { checkCapabilityRegistration, FEATURE_CAPABILITY_OWNERS, registerCapability, type CapabilityDefinition } from '../core/capability-registry.ts';
 import { checkCardKindRegistration, registerCardKind, type AnyCardKindDefinition } from '../core/card-kind-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
 import { checkCompletionObligationRegistration, registerCompletionObligation, type CompletionObligationDefinition } from '../core/completion-obligation-registry.ts';
@@ -57,6 +57,11 @@ export interface SquawkPluginApi {
   onRunLifecycle(handlers: RunLifecycleHandlers): void;
 }
 
+/** Who runs a setup: a bundled feature folder may register the capabilities it owns (`FEATURE_CAPABILITY_OWNERS`). */
+export interface PluginSetupOwner {
+  readonly bundledFeature?: string | undefined;
+}
+
 /** A plugin module's default export. */
 export type SquawkPlugin = (api: SquawkPluginApi) => void | Promise<void>;
 
@@ -100,7 +105,8 @@ const serverHooks: KeyedTable<ServerHookDefinition> = {
   name: 'Server hooks', key: value => value.id, check: checkServerHookRegistration, commit: registerServerHook,
 };
 const capabilities: KeyedTable<CapabilityDefinition> = {
-  name: 'Capabilities', key: value => value.name, check: checkCapabilityRegistration, commit: registerCapability,
+  // The owner check runs in `checkStaged`, which knows which folder runs the setup.
+  name: 'Capabilities', key: value => value.name, check: value => checkCapabilityRegistration(value, FEATURE_CAPABILITY_OWNERS.get(value.name)), commit: registerCapability,
 };
 const forges: KeyedTable<ForgeDefinition> = {
   name: 'Forges', key: value => value.id, check: checkForgeRegistration, commit: registerForge,
@@ -176,7 +182,7 @@ function checkStagedRequestKinds(rows: readonly WaitKindRow[]): void {
 }
 
 function checkSlots(slots: Partial<RunSlots>): void {
-  for (const name of ['gates', 'preparations', 'cleanups'] as const) {
+  for (const name of ['gates', 'preparations', 'cleanups', 'releases'] as const) {
     const list = slots[name];
     if (list !== undefined && !Array.isArray(list)) throw new Error(`The removal slots: '${name}' must be an array.`);
   }
@@ -202,7 +208,7 @@ function checkStagedSessionPrefixes(routes: readonly SessionRouteDefinition[]): 
   }
 }
 
-function checkStaged(staged: StagedPlugin): void {
+function checkStaged(staged: StagedPlugin, owner: PluginSetupOwner): void {
   checkKeyed(runners, staged.runners);
   checkKeyed(tools, staged.tools);
   checkKeyed(waitKinds, staged.waitKinds);
@@ -214,6 +220,7 @@ function checkStaged(staged: StagedPlugin): void {
   checkKeyed(liveTopics, staged.liveTopics);
   checkKeyed(serverHooks, staged.serverHooks);
   checkKeyed(capabilities, staged.capabilities);
+  for (const capability of staged.capabilities) checkCapabilityRegistration(capability, owner.bundledFeature);
   checkKeyed(forges, staged.forges);
   checkKeyed(launchParts, staged.launchParts);
   checkKeyed(completionObligations, staged.completionObligations);
@@ -230,7 +237,7 @@ function checkStaged(staged: StagedPlugin): void {
   }
 }
 
-function commitStaged(staged: StagedPlugin): void {
+function commitStaged(staged: StagedPlugin, owner: PluginSetupOwner): void {
   for (const value of staged.runners) runners.commit(value);
   for (const value of staged.tools) tools.commit(value);
   for (const value of staged.waitKinds) waitKinds.commit(value);
@@ -239,7 +246,7 @@ function commitStaged(staged: StagedPlugin): void {
   for (const value of staged.httpRoutes) httpRoutes.commit(value);
   for (const value of staged.liveTopics) liveTopics.commit(value);
   for (const value of staged.serverHooks) serverHooks.commit(value);
-  for (const value of staged.capabilities) capabilities.commit(value);
+  for (const value of staged.capabilities) registerCapability(value, owner.bundledFeature);
   for (const value of staged.forges) forges.commit(value);
   for (const value of staged.launchParts) launchParts.commit(value);
   for (const value of staged.completionObligations) completionObligations.commit(value);
@@ -333,7 +340,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * duplicate within the plugin, an invalid shape, a sealed registry), commits no entry anywhere and
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
-export async function runPluginSetup(plugin: SquawkPlugin): Promise<PluginContributions> {
+export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwner = {}): Promise<PluginContributions> {
   const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
@@ -341,7 +348,7 @@ export async function runPluginSetup(plugin: SquawkPlugin): Promise<PluginContri
   } finally {
     open = false;
   }
-  checkStaged(staged);
-  commitStaged(staged);
+  checkStaged(staged, owner);
+  commitStaged(staged, owner);
   return contributions(staged);
 }

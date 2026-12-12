@@ -15,7 +15,7 @@ import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
 import { createFakeRunManager } from './fake-run-manager.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
-import { notifyProjectStoreOpened, serverAppLifecycle } from './plugin-server-hooks.ts';
+import { bootServeHooks, collectUpgradeRoutes, notifyProjectStoreOpened, serverAppLifecycle } from './plugin-server-hooks.ts';
 import { ProjectContexts } from './project-context.ts';
 import { createApp } from './server.ts';
 import '../built-in-run-slots.testkit.ts';
@@ -258,5 +258,49 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     expect((await capturedProjects!.registryEntry('default'))?.id).toBe(boot.id);
     expect((await capturedProjects!.registryEntry(boot.id))?.id).toBe(boot.id);
     expect(await capturedProjects!.registryEntry('../bad')).toBeUndefined();
+  });
+});
+
+describe('serve-process hooks: early startup and routed upgrades (hearsay-tools/squawk#5312)', () => {
+  const boot = { home: {} as Home, env: {}, cockpitPort: () => 4321 };
+  const upgrade = { verify: () => ({ trusted: true }), resolveProject: async () => undefined, cockpitOrigin: () => 'http://127.0.0.1:4321' };
+
+  it('boots each hook once in order, closes every booted hook once, and a failed close skips none', async () => {
+    const calls: string[] = [];
+    const hooks: ServerHookDefinition[] = [
+      { id: 'a', onServeBoot: context => { calls.push(`boot a ${context.cockpitPort()}`); }, onServeClose: async () => { calls.push('close a'); throw new Error('a would not stop'); } },
+      { id: 'b', onServeClose: async () => { calls.push('close b'); } },
+      { id: 'c', onAppCreated: () => { calls.push('app c'); } },
+    ];
+    const serve = bootServeHooks(boot, { serverHooks: hooks });
+    expect(calls).toEqual(['boot a 4321']);
+    await Promise.all([serve.close(), serve.close()]);
+    expect(calls).toEqual(['boot a 4321', 'close a', 'close b']);
+  });
+
+  it('warns and skips a host plugin whose boot throws, and never closes it', () => {
+    const warn = vi.fn();
+    const closed = vi.fn();
+    const serve = bootServeHooks(boot, { serverHooks: [{ id: 'host-plugin', onServeBoot: () => { throw new Error('boom'); }, onServeClose: async () => { closed(); } }], warn });
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/"host-plugin" failed in onServeBoot: boom/));
+    return serve.close().then(() => expect(closed).not.toHaveBeenCalled());
+  });
+
+  it('collects every hook\'s upgrade routes for the one router and closes every set', () => {
+    const closeA = vi.fn(() => { throw new Error('a'); });
+    const closeB = vi.fn();
+    const routeA = { match: () => undefined, handle: () => undefined } as never;
+    const routeB = { match: () => undefined, handle: () => undefined } as never;
+    const seen: unknown[] = [];
+    const collected = collectUpgradeRoutes(upgrade, { serverHooks: [
+      { id: 'a', upgradeRoutes: context => { seen.push(context); return { routes: [routeA], close: closeA }; } },
+      { id: 'none', upgradeRoutes: () => undefined },
+      { id: 'b', upgradeRoutes: () => ({ routes: [routeB], close: closeB }) },
+    ] });
+    expect(collected.routes).toEqual([routeA, routeB]);
+    expect(seen).toEqual([upgrade]);
+    collected.close();
+    expect(closeA).toHaveBeenCalledOnce();
+    expect(closeB).toHaveBeenCalledOnce();
   });
 });

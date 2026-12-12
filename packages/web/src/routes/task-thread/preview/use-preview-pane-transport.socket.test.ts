@@ -65,3 +65,24 @@ it('drops held actions when the connection gives up instead of firing them on a 
   act(() => FakeWebSocket.instances[2]!.open())
   expect(sent(FakeWebSocket.instances[2]!)).toEqual(['open'])
 })
+
+it('after the task settled, a reconnect reopens nothing until the owner reopens the preview', () => {
+  const props: PreviewPaneProps = { run: { id: 'run' } as PreviewPaneProps['run'], servers: [server], request: { port: 5173 }, onClose: vi.fn() }
+  const hook = renderHook(() => usePreviewPaneTransport(props))
+  act(() => FakeWebSocket.instances[0]!.open())
+  act(() => FakeWebSocket.instances[0]!.message(JSON.stringify({ t: 'state', stage: 'settled' })))
+  expect(hook.result.current.stage).toEqual({ t: 'state', stage: 'settled' })
+
+  // The tab comes back: a new socket opens, and it asks for nothing.
+  setVisibility('hidden')
+  setVisibility('visible')
+  const reopened = FakeWebSocket.instances[1]!
+  act(() => reopened.open())
+  act(() => hook.result.current.actions.stop(5173))
+  expect(sent(reopened)).toEqual(['stop'])
+
+  act(() => hook.result.current.actions.reopen())
+  expect(sent(reopened)).toEqual(['stop', 'open'])
+  expect(JSON.parse(reopened.sent[1]!)).toMatchObject({ t: 'open', target: { port: 5173 } })
+  expect(hook.result.current.stage).toBeUndefined()
+})

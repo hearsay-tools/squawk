@@ -82,7 +82,7 @@ export function createSessionEventHandler(context: RunModuleContext, host: Sessi
 
 export interface LaunchPreambleHost {
   launchParts(runId: string, env: Readonly<Record<string, string>>, runner: string | undefined, cleanup: LaunchCleanup): Promise<ResolvedLaunchParts>;
-  provisionCiSession(runId: string, state: ActiveRun, sessionEnv?: Readonly<Record<string, string>>): Promise<LaunchCiTools>;
+  provisionCiSession(runId: string, state: ActiveRun, sessionEnv?: Readonly<Record<string, string>>, endSession?: () => void): Promise<LaunchCiTools>;
   launchStale(runId: string, state: ActiveRun, launchParts: ResolvedLaunchParts, ciTools: LaunchCiTools): boolean;
 }
 
@@ -112,7 +112,7 @@ export async function launchPreamble(host: LaunchPreambleHost, runId: string, st
   let ciTools: LaunchCiTools;
   let toolsError: string | undefined;
   try {
-    ciTools = await host.provisionCiSession(runId, state, { ...profileEnv, ...launchParts.env });
+    ciTools = await host.provisionCiSession(runId, state, { ...profileEnv, ...launchParts.env }, launchParts.revokeSession);
   } catch (error) {
     if (!(error instanceof ToolsUnavailableError)) {
       launchParts.revokeAll();

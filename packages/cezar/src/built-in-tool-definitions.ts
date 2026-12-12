@@ -5,7 +5,7 @@ import { squawkActionAnswerSchema, squawkActionRequestSchema } from '@open-merca
 import { squawkAskAnswerSchema, squawkAskRequestSchema, squawkCancelWaitAnswerSchema, squawkCancelWaitRequestSchema, squawkDoneAnswerSchema, squawkDoneRequestSchema, squawkWaitAnswerSchema, squawkWaitRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { ciWaitErrorCodeSchema } from '@open-mercato/cezar-contract/ci-wait';
 
-import type { AgentToolDefinition } from './ci-wait/tool-registry.ts';
+import { CORE_AGENT_TOOL_ORDER, type AgentToolDefinition } from './ci-wait/tool-registry.ts';
 import { WAIT_TOOL, ASK_TOOL, CANCEL_WAIT_TOOL, DONE_TOOL, ACTION_TOOL, formatWaitTool, formatAskTool, formatCancelWaitTool, formatDoneTool, formatActionTool } from './ci-wait/tools.ts';
 
 import { bind, metadata } from './ci-wait/tool-definition.ts';
@@ -43,3 +43,4 @@ export const coreAgentTools: AgentToolDefinition[] = [
     oversized: () => invalid('The arguments exceed 256 KiB.'),
     unavailable: () => unavailable('Action tool unavailable in this session.') },
 ];
+for (const tool of coreAgentTools) tool.order = CORE_AGENT_TOOL_ORDER;

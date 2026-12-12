@@ -117,6 +117,10 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
 
   /** Whether the current socket is open: nothing is queued, `open` is re-sent when it opens. */
   const socketOpen = useRef(false)
+  /** The task settled and the server stopped its preview: no reconnect sends `open` until the owner reopens. */
+  const settled = useRef(false)
+  const urlRef = useRef(url)
+  urlRef.current = url
 
   const send = useCallback((message: PreviewClientMessage) => {
     if (socketOpen.current) connection.current?.send(message)
@@ -151,6 +155,10 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
           switch (message.t) {
             case 'state':
               setStage(message)
+              if (message.stage === 'settled') {
+                settled.current = true
+                queued.current = []
+              }
               if (message.stage === 'streaming' || message.stage === 'loading') setStageNonce(n => n + 1)
               // A card's approval answers the first thing the server says about its port, and is
               // spent there: a stale card (the server was already up) must not leave a run waiting
@@ -189,6 +197,7 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
           if (state === 'blocked' || state === 'closed') queued.current = []
           if (state !== 'open') return
           setEverOpened(true)
+          if (settled.current) return
           if (target.current) {
             conn?.send({ t: 'open', target: target.current, viewerId: viewerId.current, resume: opened.current, quality: qualityRef.current, dpr: dprRef.current })
             opened.current = true
@@ -263,6 +272,7 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
 
   const openTarget = useCallback(
     (next: Target, shownUrl: string, approved = false) => {
+      settled.current = false
       target.current = next
       autoRun.current = approved && 'port' in next ? next.port : undefined
       setHasTarget(true)
@@ -375,9 +385,11 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
       keepWaiting: serverPort => sendAction({ t: 'keepWaiting', port: serverPort }),
       close: onClose,
       useHere: reconnect,
+      // An explicit open after settlement: the server admits a fresh entry under the normal approval rules.
+      reopen: () => { if (target.current) openTarget(target.current, urlRef.current) },
       copy: copyText,
     }),
-    [send, sendAction, onClose], // eslint-disable-line react-hooks/exhaustive-deps
+    [send, sendAction, onClose, openTarget], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
   return {

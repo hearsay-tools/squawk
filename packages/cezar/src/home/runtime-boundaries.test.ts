@@ -20,7 +20,7 @@ it('passes the selected Home to boot retention and background branch sweeping', 
   const manager = {} as RunManager;
   const retention = vi.fn(async () => 17);
   const sweep = vi.fn(async () => null);
-  await reconcileServeWorktrees(root, { root } as Parameters<typeof reconcileServeWorktrees>[1], store, manager, undefined, {
+  await reconcileServeWorktrees(root, { root } as Parameters<typeof reconcileServeWorktrees>[1], store, manager, {
     pruneOrphans: vi.fn(async () => []), resolveWorktreeRetention: retention,
     reclaimWorktrees: vi.fn(async () => []), sweepMergedBranches: sweep, log: vi.fn(),
   }, selected);
