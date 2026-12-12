@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  CARD_OUTCOME_SUMMARY_MAX,
   pruneClosedCards,
   supervisorCardSchema,
   type CardDeliveryPending,
@@ -61,10 +62,20 @@ export function supervisorCardNoticeId(workerRunId: string, cardId: string): str
   return uuidFrom(`supervisor-card:${workerRunId}:${cardId}`);
 }
 
-/** Deterministic ID of the outcome notice delivered to a run after a card submits. */
-export function formatAutoClearCardNotice(card: SupervisorCard, prKey?: string): string {
+/** `reason` is set when the card was cleared because its PR can no longer merge, not because it merged. */
+export function formatAutoClearCardNotice(card: SupervisorCard, prKey?: string, reason?: string): string {
   const subject = prKey ? `Pull request ${prKey}` : 'The linked pull request';
-  return `${subject} merged externally; supervisor card "${card.title}" (${card.kind}, id: ${card.id}) was auto-cleared.`;
+  const cleared = `supervisor card "${card.title}" (${card.kind}, id: ${card.id}) was auto-cleared.`;
+  return reason
+    ? `${subject} can no longer merge: ${reason} Its ${cleared}`
+    : `${subject} merged externally; ${cleared}`;
+}
+
+/** An open card the sweep clears; `reason` says why its PR can no longer merge (absent: it merged). */
+export interface AutoClearMatch {
+  readonly card: SupervisorCard;
+  readonly prKey: string;
+  readonly reason?: string | undefined;
 }
 
 export function formatWorkerCardNotice(workerId: string, card: SupervisorCard): string {
@@ -143,8 +154,8 @@ export function canReceiveAutoClearNotice(run: RunRecord, card: Pick<SupervisorC
 export function findMatchedAutoClearCards(
   cards: readonly SupervisorCard[],
   mergedKeys: ReadonlyMap<string, unknown> | ReadonlySet<string>,
-): Array<{ card: SupervisorCard; prKey: string }> {
-  const matched: Array<{ card: SupervisorCard; prKey: string }> = [];
+): AutoClearMatch[] {
+  const matched: AutoClearMatch[] = [];
   for (const card of cards) {
     const pr = extractAutoClearPr(card);
     if (!pr) continue;
@@ -158,19 +169,23 @@ export function findMatchedAutoClearCards(
 export function commitAutoClearedCards(
   store: Pick<RunWrites, 'updateRun'>,
   run: RunRecord,
-  matched: readonly { card: SupervisorCard; prKey: string }[],
+  matched: readonly AutoClearMatch[],
   now: string,
 ): void {
-  const matchedIds = new Set(matched.map((entry) => entry.card.id));
+  const reasons = new Map(matched.map((entry) => [entry.card.id, entry.reason]));
   const updatedCards = pruneClosedCards(
     (run.cards ?? []).map((card) => {
-      if (!matchedIds.has(card.id)) return card;
+      if (!reasons.has(card.id)) return card;
+      const reason = reasons.get(card.id);
       const deliveryPending = canReceiveAutoClearNotice(run, card) ? ('notify' as const) : undefined;
+      // The notice reads the reason from `outcomeSummary`, so a merged clear must not keep an old one.
+      const { outcomeSummary: _previous, ...base } = stripSubmitScratch(card);
       return supervisorCardSchema.parse({
-        ...stripSubmitScratch(card),
+        ...base,
         phase: 'cleared',
         resolvedAt: now,
         resolvedBy: 'auto-clear',
+        ...(reason ? { outcomeSummary: reason.slice(0, CARD_OUTCOME_SUMMARY_MAX) } : {}),
         ...(deliveryPending ? { deliveryPending } : {}),
         updatedAt: now,
       });
