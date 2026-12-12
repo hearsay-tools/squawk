@@ -618,16 +618,16 @@ describe('Supervisor Cards S1b', () => {
     snap('question-stack-mobile-dark', '[data-slot="supervisor-card-stack"]', 'dark')
     snap('question-stack-mobile-light', '[data-slot="supervisor-card-stack"]', 'light')
 
-    // Submit question -> next blocking card (To do holding qManual) opens automatically; submitting qManual folds to the strip.
+    // Submit question -> next blocking card (To do holding qManual) opens automatically; submitting qManual opens the next card.
     browser.setViewport(1280, 800)
     browser.click(`[data-card-id="${live.card.qCard}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.qCard}"]') === null`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.qManual}"]') !== null`)
     browser.click(`[data-card-id="${live.card.qManual}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.qManual}"]') === null`)
-    // With no blocking card left and To do closed, the dock folds to the strip showing only Start task.
-    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"]') === null`)
-    expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-tab"][data-tab-id="${live.card.qStart}"]') !== null`)).toBe(true)
+    // With no blocking card left and To do closed, the dock opens the remaining Start task card.
+    browser.waitForFunction(`document.querySelector('[data-slot="supervisor-card-stack"]')?.getAttribute('data-open-tab') === '${live.card.qStart}'`)
+    expect(browser.evaluate(`document.querySelector('[data-card-id="${live.card.qStart}"] [data-action="card-submit"]') !== null`)).toBe(true)
   })
 
   it('draws the 5-card dock (question, start_task, 3 manual items) in thread and Activity drawer across desktop and 360×640 light/dark', () => {

@@ -92,6 +92,17 @@ interface DockMemoryEntry {
   knownItemIds?: readonly string[]
   activeWasBlocking?: boolean
   activeAskIdentity?: string | undefined
+  /** The open tab that left the run and folded the dock, kept until the tabs or the open tab change. */
+  closedActive?: ClosedActiveTab | undefined
+}
+
+/** What `settleCard` needs when the run refresh removed the settled card before it ran. */
+interface ClosedActiveTab {
+  tabId: string
+  /** Strip order while the tab was open. */
+  order: readonly string[]
+  /** The items that left the run with the tab. */
+  itemIds: readonly string[]
 }
 
 function itemIdsOfTab(tab: DockTab): string[] {
@@ -126,6 +137,34 @@ function sameMemoryEntry(a: DockMemoryEntry | undefined, b: DockMemoryEntry): bo
     && b.knownItemIds !== undefined
     && sameIds(a.knownItemIds, b.knownItemIds)
   )
+}
+
+/** The open tab of `previous` when it is no longer in `tabs`. */
+function closedActiveOf(previous: DockMemoryEntry | undefined, tabs: readonly DockTab[]): ClosedActiveTab | undefined {
+  const tabId = previous?.activeTabId
+  if (!previous || !tabId || tabs.some((tab) => tab.id === tabId)) return undefined
+  const present = new Set(itemIdsOfTabs(tabs))
+  return {
+    tabId,
+    order: previous.knownTabIds,
+    itemIds: (previous.knownItemIds ?? []).filter((id) => !present.has(id)),
+  }
+}
+
+/**
+ * The tab to open when the user settled `cardId` and the run refresh removed it first, so the
+ * dock already folded: the tab after the closed one in its old strip order, else the first tab.
+ * `undefined` leaves the dock as it is.
+ */
+function tabAfterClosedActive(
+  closed: ClosedActiveTab | undefined,
+  tabs: readonly DockTab[],
+  cardId: string,
+): string | undefined {
+  if (!closed?.itemIds.includes(cardId)) return undefined
+  const present = new Set(tabs.map((tab) => tab.id))
+  const following = closed.order.slice(closed.order.indexOf(closed.tabId) + 1).find((id) => present.has(id))
+  return following ?? tabs[0]?.id
 }
 
 const dockMemory = new Map<string, DockMemoryEntry>()
@@ -318,7 +357,8 @@ export function arrivalTabId(
  * 1. If the active tab still exists and still holds a blocking card, keep it open.
  * 2. Else if any tab holds a blocking card, open the first blocking tab in strip order.
  * 3. Else if the active tab still exists (a grouped tab with remaining items), keep it open.
- * 4. Else fold to the strip (`null`).
+ * 4. Else fold to the strip (`null`). `nextTabAfterOwnSettle` opens the next tab instead when the
+ *    user settled the open card.
  */
 export function nextTabAfterSettle(
   remainingTabs: readonly DockTab[],
@@ -331,6 +371,27 @@ export function nextTabAfterSettle(
   if (nextBlocking) return nextBlocking.id
   if (current) return current.id
   return null
+}
+
+/**
+ * After-settle rule for a card the user submitted or dismissed in this dock (Recorded Decision D3,
+ * rule 4): when the general rule would fold and the settled card's tab was the open one, open the
+ * next remaining tab in strip order, or the first tab when the settled one was last. A card that
+ * closes any other way keeps the general rule, so no card opens on its own.
+ */
+export function nextTabAfterOwnSettle(
+  tabs: readonly DockTab[],
+  cardId: string,
+  currentTabId: string | null,
+): string | null {
+  const remaining = remainingTabsWithoutCard(tabs, cardId)
+  const kept = nextTabAfterSettle(remaining, currentTabId)
+  if (kept !== null || remaining.length === 0) return kept
+  const settledIndex = tabs.findIndex((tab) => itemIdsOfTab(tab).includes(cardId))
+  if (settledIndex < 0 || tabs[settledIndex]!.id !== currentTabId) return null
+  const remainingIds = new Set(remaining.map((tab) => tab.id))
+  const following = tabs.slice(settledIndex + 1).find((tab) => remainingIds.has(tab.id))
+  return (following ?? remaining[0]!).id
 }
 
 /** Return the dock tab list with `cardId` removed (for synchronous post-submit/dismiss transition). */
@@ -466,7 +527,7 @@ export interface CardDockState {
   panelTab: DockTab | undefined
   /** Click handler for a strip tab: toggles fold on active click, or redirects to side-pane Question view when `besideQuestion`. */
   clickTab: (tab: DockTab) => void
-  /** Apply the general D3 transition right after `cardId` is submitted or dismissed. */
+  /** Apply the D3 transition right after the user submits or dismisses `cardId`. */
   settleCard: (cardId: string) => void
 }
 
@@ -494,9 +555,12 @@ export function useCardDockState(
 
   useEffect(() => {
     if (model.tabs.length === 0) return
-    if (sameMemoryEntry(dockMemory.get(key), nextMemoryEntry)) return
-    writeDockMemory(key, nextMemoryEntry)
-  }, [key, model.tabs.length, nextMemoryEntry])
+    const previous = dockMemory.get(key)
+    if (sameMemoryEntry(previous, nextMemoryEntry)) return
+    // The marker stays while the dock stays folded, so a later refresh does not drop it.
+    const closedActive = resolvedId === null ? (closedActiveOf(previous, model.tabs) ?? previous?.closedActive) : undefined
+    writeDockMemory(key, closedActive ? { ...nextMemoryEntry, closedActive } : nextMemoryEntry)
+  }, [key, model.tabs, resolvedId, nextMemoryEntry])
 
   const activeTab = resolvedId ? model.tabs.find((tab) => tab.id === resolvedId) : undefined
   const suppressedBesideQuestion = host?.besideQuestion === true && activeTab?.isQuestion === true
@@ -525,8 +589,16 @@ export function useCardDockState(
       clearDockMemoryKey(key)
       return
     }
-    const nextId = nextTabAfterSettle(remaining, latest.resolvedId)
-    writeDockMemory(key, buildMemoryEntry(remaining, nextId))
+    if (itemIdsOfTabs(latest.tabs).includes(cardId)) {
+      const nextId = nextTabAfterOwnSettle(latest.tabs, cardId, latest.resolvedId)
+      writeDockMemory(key, buildMemoryEntry(remaining, nextId))
+      return
+    }
+    // The run refresh removed the card before this call, so the dock already applied the general rule.
+    if (latest.resolvedId !== null) return
+    const memory = dockMemory.get(key)
+    const nextId = tabAfterClosedActive(memory?.closedActive ?? closedActiveOf(memory, remaining), remaining, cardId)
+    if (nextId !== undefined) writeDockMemory(key, buildMemoryEntry(remaining, nextId))
   }, [key])
 
   return { model, activeTab, panelTab, clickTab, settleCard }
