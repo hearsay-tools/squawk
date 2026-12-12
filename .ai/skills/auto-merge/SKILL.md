@@ -63,7 +63,9 @@ you read each one and it does not matter, add `"requirePassingChecks": false`
 to the payload and name those checks in `context`: the card then follows the
 checks GitHub requires.
 
-The card does not check review. Attach it only when both hold for the head:
+The card also refuses a PR that GitHub blocks on review (changes requested, a
+missing required review). It does not check the reviewer round or the review
+apps. Attach it only when both hold for the head:
 
 - The reviewer round on that head has no blocking finding.
 - `node .github/scripts/review-apps.cjs --pr <n>` prints `SETTLED <head>`.
@@ -78,8 +80,11 @@ Until both hold, the status alone is correct: attach no card. Then call
 - `context`: why the owner merges (the rule that failed) and the evidence that
   the head is ready
 
-A `pr_not_mergeable` refusal means the PR is not ready: wait for it, then
-attach the card again.
+A `pr_not_mergeable` refusal names its reason; read it. A pending check means
+the PR is not ready yet: wait, then attach the card again. An `unavailable`
+refusal means the PR could not be read: try again. Any other reason (merged,
+closed, queued, a moved head, a failing check, a conflict, a review block)
+needs a fix or a new head first, or no card at all.
 
 Attach it from the task that reports to the owner. A worker tells its parent
 instead: only the owner can submit the card, and a worker's card reaches its
