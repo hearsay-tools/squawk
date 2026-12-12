@@ -51,9 +51,12 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
       data-slot="activity-outside-row"
       data-rung={task.rung}
       data-pending-finish={box.pendingFinish ? 'true' : undefined}
-      className={cn('flex min-w-0 flex-col gap-1.5 px-3.5 py-2.5', record.runId in motion.entering && 'activity-card-enter')}
+      className={cn(
+        'flex min-w-0 flex-col gap-y-1.5 px-3.5 py-2.5 md:col-span-full md:grid md:grid-cols-subgrid',
+        record.runId in motion.entering && 'activity-card-enter',
+      )}
     >
-      <div className="grid min-w-0 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 md:grid-cols-[14px_minmax(0,5fr)_minmax(0,6fr)_minmax(13rem,auto)]">
+      <div className="grid min-w-0 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 md:col-span-full md:grid-cols-subgrid">
         <RunShape run={task} role="root" />
         <span className="flex min-w-0 items-center gap-2">
           <h3 className="flex min-w-0 text-[13px] font-semibold text-foreground">
@@ -75,13 +78,21 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
           ) : null}
           {box.checkSummary ? <span data-slot="activity-checks-summary" className="sr-only">{box.checkSummary}</span> : null}
         </div>
-        <span className="col-start-3 row-start-1 flex items-center justify-end gap-2 text-xs text-muted-foreground tabular-nums md:col-start-4">
-          {box.detail ? <span data-slot="activity-detail" className="max-md:hidden">{box.detail}</span> : null}
-          <StateAge at={box.since} now={ctx.now} />
-        </span>
+        {box.detail ? (
+          <span
+            data-slot="activity-detail"
+            className={cn(
+              'justify-self-end text-xs whitespace-nowrap text-muted-foreground tabular-nums max-md:hidden md:col-start-4 md:row-start-1',
+              !box.since && 'md:col-span-2',
+            )}
+          >
+            {box.detail}
+          </span>
+        ) : null}
+        <StateAge at={box.since} now={ctx.now} className="col-start-3 row-start-1 justify-self-end md:col-start-5" />
       </div>
       {box.pendingFinish || (box.watchFacts && box.watchFacts.length > 0) ? (
-        <div data-slot="activity-watch-facts" className="ms-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <div data-slot="activity-watch-facts" className="ms-6 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground md:col-span-full">
           {box.pendingFinish ? (
             <span
               data-slot="pending-finish-pill"
@@ -99,8 +110,12 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
         </div>
       ) : null}
       <LineText texts={lineTexts(record.runId, requests, index, waits)} />
-      <OpenPeerLinks runId={record.runId} projectId={record.projectId} requests={requests} waits={waits} index={index} global={global} className="ml-6" />
-      <BehindRows holderId={record.runId} projectId={record.projectId} behind={behind} requests={requests} waits={waits} index={index} ctx={ctx} global={global} />
+      <OpenPeerLinks runId={record.runId} projectId={record.projectId} requests={requests} waits={waits} index={index} global={global} className="ms-6 min-w-0 md:col-span-full" />
+      {behind && behind.length > 0 ? (
+        <div className="min-w-0 md:col-span-full">
+          <BehindRows holderId={record.runId} projectId={record.projectId} behind={behind} requests={requests} waits={waits} index={index} ctx={ctx} global={global} />
+        </div>
+      ) : null}
     </article>
   )
 }
@@ -113,7 +128,7 @@ export interface ActivityOutsideProps extends ActivityListSharedProps {
 export function ActivityOutside({ items, behind, requestsByProject, waitsByProject, indexByProject, now, global, grouped, projectOrder, motion = EMPTY_MOTION }: ActivityOutsideProps) {
   if (items.length === 0) return null
   const renderRows = (records: readonly OutsideRecord[]) => (
-    <div className="divide-y divide-border rounded-xl border border-card-edge bg-card shadow-card">
+    <div data-slot="activity-outside-list" className="divide-y divide-border rounded-xl border border-card-edge bg-card shadow-card md:grid md:grid-cols-[calc(14px+var(--spacing)*3.5)_minmax(0,5fr)_minmax(0,6fr)_auto_auto] md:gap-x-2.5">
       {records.map((record) => {
         const index = indexByProject.get(record.projectId) ?? EMPTY_INDEX
         return (
