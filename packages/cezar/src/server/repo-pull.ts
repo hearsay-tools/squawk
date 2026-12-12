@@ -2,6 +2,7 @@ import { productEnv } from '../core/product-env.ts';
 import { runGit } from '../git-command.ts';
 import type { RepoPullBranchesResponse, RepoPullConfirmation, RepoPullError, RepoPullInput, RepoPullResponse } from '@open-mercato/cezar-contract';
 import { isSafeGitRef } from '../git-refs.ts';
+import { formatGitFailure } from './git-failure.ts';
 
 const mutating = new Set<string>();
 
@@ -23,11 +24,9 @@ async function git(root: string, args: string[]): Promise<string> {
 }
 
 function reason(error: unknown): string {
-  const failure = error as { stderr?: string; killed?: boolean; message?: string };
+  const failure = error as { stderr?: string; stdout?: string; killed?: boolean; message?: string };
   if (failure.killed) return 'Git pull timed out. Check the repository and remote, then try again.';
-  const lines = (failure.stderr || failure.message || 'Git operation failed').split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
-  // Fetch progress often precedes the actual refusal. Prefer Git's error/fatal line.
-  return (lines.find((line) => /^(fatal|error):/i.test(line)) ?? lines[0] ?? 'Git operation failed').slice(0, 500);
+  return formatGitFailure(failure);
 }
 
 export async function localPullBranches(root: string): Promise<RepoPullBranchesResponse | Pick<RepoPullError, 'error'>> {
