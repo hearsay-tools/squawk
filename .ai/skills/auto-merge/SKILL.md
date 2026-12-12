@@ -80,9 +80,11 @@ Until both hold, the status alone is correct: attach no card. Then call
 - `context`: why the owner merges (the rule that failed) and the evidence that
   the head is ready
 
-A `pr_not_mergeable` refusal names its reason; read it. A pending check means
-the PR is not ready yet: wait, then attach the card again. An `unavailable`
-refusal means the PR could not be read or GitHub has not confirmed its state
+A `pr_not_mergeable` refusal names its reason; read it. The reason for checks
+does not say whether a check is pending or failing: read the states with
+`gh pr checks <n>`. A pending check means the PR is not ready yet: wait, then
+attach the card again. An `unavailable` refusal that says `Could not read PR
+#<n>` means the PR could not be read or GitHub has not confirmed its state
 (mergeability still computing, rules unreadable): try once more after a
 minute; if it repeats, report it instead of retrying. Any other reason (merged,
 closed, queued, a moved head, a failing check, a conflict, a review block)
