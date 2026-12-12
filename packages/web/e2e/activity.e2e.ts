@@ -393,11 +393,9 @@ describe('activity view', () => {
     expect(Math.abs(timerRow!.ageRight - shortCmdRow!.ageRight)).toBeLessThanOrEqual(1)
 
     expect(timerRow!.detail).toMatch(/^Wakes /)
-    expect(longCmdRow!.detail).toMatch(/^Deadline /)
-    expect(longCmdRow!.detail).not.toContain('Running')
+    expect(longCmdRow!.detail).toMatch(/^Deadline \d{2}:\d{2}$/)
     expect(longCmdRow!.age).toMatch(/^1h [345]\dm$/)
-    expect(shortCmdRow!.detail).toMatch(/^Deadline /)
-    expect(shortCmdRow!.detail).not.toContain('Running')
+    expect(shortCmdRow!.detail).toMatch(/^Deadline \d{2}:\d{2}$/)
     expect(shortCmdRow!.age).toMatch(/^\d+m$/)
 
     browser.screenshotElement('[data-slot="activity-outside"]', join(artifacts, 'outside-1440-dark.png'))

@@ -8,6 +8,7 @@ import { createQueryClient } from '@/api/query-client'
 import { jsonResponse } from '@/test/fetch-routes'
 
 import { buildFlow } from './activity-flow-model'
+import { clockOf } from './activity-format'
 import { ActivityPulse } from './activity-pulse'
 import { ActivitySupervisionView } from './activity-supervision-view'
 import { ACTIVITY_WAIT_KIND, NOW, RUN_STATUS, TOOL_STATUS, iso, project, rate, run, worker } from './activity.testkit'
@@ -256,12 +257,11 @@ describe('Activity sections', () => {
     }
 
     const longCmd = document.querySelector<HTMLElement>('[data-activity-row="cmd-long"]')!
-    expect(longCmd.querySelector('[data-slot="activity-detail"]')?.textContent).toMatch(/^Deadline /)
-    expect(longCmd.querySelector('[data-slot="activity-detail"]')?.textContent).not.toContain('Running')
+    expect(longCmd.querySelector('[data-slot="activity-detail"]')?.textContent).toBe(`Deadline ${clockOf(iso(600_000))}`)
     expect(longCmd.querySelector('[data-slot="activity-age"]')?.textContent).toBe('1h 50m')
 
     const shortCmd = document.querySelector<HTMLElement>('[data-activity-row="cmd-short"]')!
-    expect(shortCmd.querySelector('[data-slot="activity-detail"]')?.textContent).toMatch(/^Deadline /)
+    expect(shortCmd.querySelector('[data-slot="activity-detail"]')?.textContent).toBe(`Deadline ${clockOf(iso(1_800_000))}`)
     expect(shortCmd.querySelector('[data-slot="activity-age"]')?.textContent).toBe('4m')
 
     const limitRow = document.querySelector<HTMLElement>('[data-activity-row="limit-row"]')!
