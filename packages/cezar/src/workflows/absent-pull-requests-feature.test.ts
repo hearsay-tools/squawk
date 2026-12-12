@@ -7,12 +7,14 @@ import { supervisorCardSchema, type SupervisorCard } from '@open-mercato/cezar-c
 import { CardAutoClearCoordinator } from '../server/card-auto-clear.ts';
 import { GENERATION, waitRegistryFixture } from './ci-wait-registration.testkit.ts';
 import { CardController } from './run/card-controller.ts';
+import { openWaitList } from './waits.ts';
 import { RunMemory } from './run/run-memory.ts';
 
 it('refuses new PR waits but keeps saved waits cancellable without polling', async () => {
   const f = waitRegistryFixture();
   const saved = makePrWait({ generation: GENERATION });
   f.store.commitWait(f.run.id, saved);
+  expect(openWaitList([saved])).toEqual([{ wait_id: saved.id, kind: saved.kind, deadline: saved.deadline, summary: 'pr wait' }]);
   f.engine.rearm(f.store.getRun(f.run.id)!);
   const result = await f.tools().registerWait({ kind: saved.kind, pr: saved.prUrl }, WAIT_VIA.squawk_wait, new AbortController().signal);
   expect(result.answer).toMatchObject({ ok: false, code: 'invalid_request' });
