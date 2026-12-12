@@ -347,13 +347,13 @@ export async function evaluateChecksTick(input: {
   const readRequired = port.requiredContexts ? (read: AbortSignal) => port.requiredContexts!(identity, read) : async () => [];
   await required.observe(rows, readRequired, signal);
   signal.throwIfAborted();
-  progress.publish(progressKey, [...rows, ...required.pendingRows()]);
-
   const narrowed = checksMode === 'required' && (required.missing.length > 0 || rows.some(c => c.required));
   const scoped = narrowed ? rows.filter(c => c.required) : rows;
-  // The stored summary counts the watched checks, a missing required one as pending: the task's
-  // label and the merge hint read it (hearsay-tools/squawk#5288).
-  const summary = summarizeChecks([...scoped, ...required.pendingRows()]);
+  // The live progress and the stored summary count the same watched checks, a missing required one
+  // as pending: the task's label and the merge hint read them (hearsay-tools/squawk#5288).
+  const watched = [...scoped, ...required.pendingRows()];
+  progress.publish(progressKey, watched);
+  const summary = summarizeChecks(watched);
   queued.observe(scoped);
 
   const failing = failingInScope(scoped);

@@ -398,11 +398,12 @@ export function withRecordedTrigger(
 const NOT_MERGEABLE_STATES: ReadonlySet<string> = new Set(['BLOCKED', 'DIRTY']);
 
 /** The pull request can merge now and nobody is merging it (hearsay-tools/squawk#5288): open, not
- *  a draft, no conflict or block, no queue entry and no auto-merge, and its checks passed. A wake
+ *  a draft, no conflict or block, no change request, no queue entry and no auto-merge, and its checks passed. A wake
  *  that read no checks (a `merge_blocked` or `feedback` watch) has GitHub's `CLEAN` as the proof. */
 export function mergeReadyUnclaimed(summary: PrWatchSummary | undefined): boolean {
   if (!summary || summary.state !== 'OPEN' || summary.isDraft || summary.mergeable === 'CONFLICTING') return false;
   if (summary.isInMergeQueue || summary.autoMergeEnabled || NOT_MERGEABLE_STATES.has(summary.mergeStateStatus ?? '')) return false;
+  if (summary.reviewDecision === 'CHANGES_REQUESTED') return false;
   const checks = summary.checks;
   if (!checks) return summary.mergeStateStatus === 'CLEAN';
   return checks.total > 0 && checks.passed + checks.skipped === checks.total;
@@ -412,6 +413,8 @@ export function mergeReadyUnclaimed(summary: PrWatchSummary | undefined): boolea
  *  earlier wake of the watch carried the hint for this head. */
 export function mergeHintDue(settled: Pick<PrWaitEntry, 'seenCursor'>, result: CiWaitResult | undefined): boolean {
   const snapshot = result?.watchSnapshot;
+  // A head change reports the old head's state: the new head's checks are not read yet.
+  if (result?.observedHeadSha && result.observedHeadSha.toLowerCase() !== snapshot?.headSha.toLowerCase()) return false;
   return mergeReadyUnclaimed(snapshot) && settled.seenCursor?.mergeHintHeadSha !== snapshot!.headSha;
 }
 

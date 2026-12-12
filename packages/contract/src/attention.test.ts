@@ -368,7 +368,7 @@ describe('open waits', () => {
       ['no observation yet', watch(), 'monitoring', 'watching PR #12'],
       ['a watched check still running', watch(summary({ checks: pending })), 'waiting-for-ci', 'waiting for CI'],
       ['a merge queue entry', watch(summary({ isInMergeQueue: true, checks: pending })), 'waiting-for-merge', 'waiting for merge'],
-      ['auto-merge on', watch(summary({ autoMergeEnabled: true })), 'waiting-for-merge', 'waiting for merge'],
+      ['auto-merge on with a check running', watch(summary({ autoMergeEnabled: true, checks: pending })), 'waiting-for-merge', 'waiting for merge'],
       ['a closed pull request with a check running', watch(summary({ state: 'CLOSED', checks: pending })), 'monitoring', 'watching PR #12'],
       ['a feedback-only watch', watch(summary(), ['feedback']), 'waiting-for-feedback', 'waiting for feedback'],
     ])('reads %s', (_name, input, rung, label) => {

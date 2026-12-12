@@ -53,6 +53,7 @@ describe('the merge hint in a standing watch wake', () => {
     ['no check observation and no CLEAN state', { checks: undefined, mergeStateStatus: 'UNSTABLE' }],
     ['a BLOCKED pull request with green checks', { mergeStateStatus: 'BLOCKED' }],
     ['a DIRTY pull request', { mergeStateStatus: 'DIRTY' }],
+    ['a change request', { reviewDecision: 'CHANGES_REQUESTED' }],
     ['a merge queue entry', { isInMergeQueue: true }],
     ['auto-merge on', { autoMergeEnabled: true }],
     ['a conflict', { mergeable: 'CONFLICTING' }],
@@ -63,6 +64,12 @@ describe('the merge hint in a standing watch wake', () => {
   // A merge_blocked or feedback watch reads no checks: GitHub's CLEAN state stands for them.
   it('names a CLEAN pull request on a wake that read no checks', () => {
     expect(resultText(resolvedWake(snapshot({ checks: undefined, trigger: 'merge_blocked' }), { wakeOn: ['merge_blocked', 'feedback', 'conflict'] }))).toContain(HINT)
+  })
+
+  it('leaves it out of a head change wake, which reports the old head', () => {
+    const wake = resolvedWake(snapshot({ checks: undefined, trigger: 'head_changed' }))
+    const headChanged = { ...wake, result: { ...wake.result!, outcome: 'head_changed' as const, observedHeadSha: HEAD_2 } }
+    expect(resultText(headChanged)).not.toContain(HINT)
   })
 
   it('shows it once per head across the watch chain', () => {
