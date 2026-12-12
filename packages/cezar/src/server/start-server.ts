@@ -46,6 +46,11 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     },
   }, { serverHooks: deps.serverHooks });
   const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId: deps.bootProjectId, home: deps.home });
+  // #774: the bound origin every agent env carries (`CEZ_COCKPIT_URL`), so `cez automation` calls
+  // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
+  // addressed in `prepareManager`, before its recovery resumes anything. Declared before the plugin
+  // sockets, which may read it while they are collected.
+  let cockpitOrigin: string | undefined;
   // Plugin sockets are collected before the app, the projects or any background service exist, so
   // a refused or failing set leaves nothing running; this call's own serve hooks close with it.
   let pluginSockets: ReturnType<typeof collectUpgradeRoutes>;
@@ -59,13 +64,19 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     if (!deps.serveHooks) void serveHooks.close();
     throw error;
   }
+  /** A setup step before the server serves: its failure closes the collected sockets and this call's serve hooks. */
+  const setupStep = <T>(step: () => T): T => {
+    try {
+      return step();
+    } catch (error) {
+      pluginSockets.close();
+      if (!deps.serveHooks) void serveHooks.close();
+      throw error;
+    }
+  };
   const registeredProjects = () => workspaceProjects.listProjects();
   const hasBootProject = deps.repoRoot !== undefined;
   const bootProjectId = hasBootProject ? (deps.bootProjectId ?? 'default') : undefined;
-  // #774: the bound origin every agent env carries (`CEZ_COCKPIT_URL`), so `cez automation` calls
-  // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
-  // addressed in `prepareManager`, before its recovery resumes anything.
-  let cockpitOrigin: string | undefined;
   let resolveCockpitOrigin!: (origin: string) => void;
   const cockpitOriginPromise = new Promise<string>((resolve) => { resolveCockpitOrigin = resolve; });
   const addressManager = (project: { id: string; manager: Pick<RunManager, 'setCockpitAddress'> }) => {
@@ -119,7 +130,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   });
   // Injected contexts (tests) skip `prepareManager`.
   sharedContexts.onContextBuilt(addressManager);
-  const app = createApp({
+  const app = setupStep(() => createApp({
     ...deps,
     contexts: sharedContexts,
     workspaceEvents,
@@ -128,7 +139,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     cockpitOrigin: cockpitOriginPromise,
     workspaceProjects,
     archiveOnMergeChanged: () => archiveOnMerge.invalidate(),
-  });
+  }));
   // SECURITY: default to loopback. This server executes agents locally and its endpoints are
   // same-origin-trusted (only /api/health is CORS-open); binding to a non-loopback host would
   // expose an agent-executing box to the network. `bindHost` exists only for a deliberate
@@ -145,7 +156,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     listener.removeAllListeners('request');
     listener.on('request', getRequestListener(serverOptions.fetch, defined({ hostname: serverOptions.hostname })));
   }
-  const server = listener ?? serve(serverOptions);
+  const server = listener ?? setupStep(() => serve(serverOptions));
   attachHomeLifecycle(server);
   const lifecycle = closingSignal(server);
   let resolveProjectsReady!: (projects: readonly ServerProjectEntry[]) => void;

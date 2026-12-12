@@ -312,8 +312,7 @@ describe('serve-process hooks: early startup and routed upgrades (hearsay-tools/
       { id: 'late', onServeBoot: () => { closed.push('late booted'); }, onServeClose: async () => { closed.push('late'); } },
     ];
     expect(() => bootServeHooks(boot, { serverHooks: hooks, bundledIds: new Set(['bundled']) })).toThrow('host would not start');
-    await Promise.resolve();
-    await Promise.resolve();
+    // The rollback has started before the error surfaced: a retry never finds the failed state live.
     expect(closed).toEqual(['early', 'bundled']);
   });
 

@@ -26,10 +26,11 @@ describe('PreviewHost', () => {
   };
 
   it('refuses a preview server start in a fallback worktree without spawning a server', async () => {
-    const { host, ctx, devServers, dataDir } = make();
+    const { host, ctx, store, devServers, dataDir } = make();
     mkdirSync(join(dataDir, '.ai/cezar'), { recursive: true });
     ctx.worktreePath = join(dataDir, '.ai/squawk/worktrees/task');
     mkdirSync(ctx.worktreePath, { recursive: true });
+    Object.assign(store.getRun('run-1')!, { worktreePath: ctx.worktreePath });
     const viewer = fakeViewer();
     await host.open(ctx, viewer, { port: 5173 });
     await host.run(ctx.runId, 5173);
@@ -434,10 +435,11 @@ describe('PreviewHost', () => {
   it('a session setup failure closes Chromium and remains failed after downloading', async () => {
     const cdp = fakeCdp();
     vi.mocked(cdp.cdp.send).mockRejectedValue(new Error('page setup refused'));
-    const close = vi.fn();
+    let exit: (value: BrowserExit) => void = () => undefined;
+    const exited = new Promise<BrowserExit>(resolve => { exit = resolve; });
+    const close = vi.fn(() => exit({ signal: 'SIGTERM', stderrTail: '' }));
     const launchBrowser = vi.fn(async () => ({
-      cdp: cdp.cdp, connection: fakeConnection().connection, pageTargetId: 'PANE', close,
-      exited: new Promise<BrowserExit>(() => {}),
+      cdp: cdp.cdp, connection: fakeConnection().connection, pageTargetId: 'PANE', close, exited,
     }));
     const { host, ctx } = make(undefined, undefined, undefined, { home: testHome(), launchBrowser });
     const viewer = fakeViewer();
@@ -854,7 +856,7 @@ describe('PreviewHost', () => {
   it('a run deleted while its Chromium is still launching waits for that browser before deleting the profile', async () => {
     let letLaunch!: () => void;
     const gate = new Promise<void>(resolve => (letLaunch = resolve));
-    const { host, ctx, answering, browsers } = make(undefined, undefined, () => gate);
+    const { host, ctx, answering, browsers, exitOnClose } = make(undefined, undefined, () => gate);
     answering.add(5173);
     const viewer = fakeViewer();
     const opening = host.open(ctx, viewer, { port: 5173 });
@@ -864,10 +866,15 @@ describe('PreviewHost', () => {
     await flush();
     expect(released).toBe(false);
 
+    // This Chromium takes its time to exit after close.
+    exitOnClose.value = false;
     letLaunch();
-    // The launch that lost the race closes its browser; release ends only after it exited.
-    await releasing;
+    await flush();
+    // The launch that lost the race closes its browser, and release waits for it to exit.
     expect(browsers[0]!.close).toHaveBeenCalled();
+    expect(released).toBe(false);
+    browsers[0]!.exit({ stderrTail: '' });
+    await releasing;
     await opening;
     expect(existsSync(join(ctx.dataDir, 'preview', 'run-1'))).toBe(false);
   });

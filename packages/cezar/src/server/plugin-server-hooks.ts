@@ -102,15 +102,19 @@ export interface ServeHooks {
  * Early shared startup (`onServeBoot`): call once per serve process, after the listener binds and
  * before any project store opens or any manager recovers. `close` awaits every `onServeClose`; a
  * failure in one never skips the others. A second `close` joins the first. A host hook whose boot
- * throws is warned about and never closed. When a bundled hook throws, the boot fails: every hook
- * already booted, and the failing one, is closed before the error surfaces.
+ * throws is warned about and never closed. When a bundled hook throws, the boot fails: the close of
+ * every hook already booted, and of the failing one, has started before the error surfaces.
  */
 export function bootServeHooks(context: ServeBootContext, options: HookRunOptions = {}): ServeHooks {
   const booted: ServerHookDefinition[] = [];
   let closing: Promise<void> | undefined;
   const hooks: ServeHooks = {
     close() {
-      closing ??= Promise.allSettled(booted.map(hook => Promise.resolve().then(() => hook.onServeClose?.()))).then(() => undefined);
+      // Each close starts now, in this call: a failed boot's rollback has begun before the error
+      // surfaces, so a retry never finds the failed hook's state still live.
+      closing ??= Promise.allSettled(booted.map(hook => {
+        try { return Promise.resolve(hook.onServeClose?.()); } catch (error) { return Promise.reject(error); }
+      })).then(() => undefined);
       return closing;
     },
   };

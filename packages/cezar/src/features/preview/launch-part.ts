@@ -17,7 +17,7 @@ export const previewLaunchPart: LaunchPartDefinition = {
     const host = previewRuntime()?.host;
     const worktreePath = store?.getRun(runId)?.worktreePath;
     // A checkout that is gone or under removal gets no address.
-    if (!host || !cockpit?.origin || !worktreePath || !host.checkoutUsable(worktreePath)) return undefined;
+    if (!host || !cockpit?.origin || !store || !worktreePath || !host.admits({ runId, worktreePath, store })) return undefined;
     const grant = host.grantAgent(runId, () => previewRunContext(store, dataDir, runId));
     const url = previewCdpUrl(cockpit.origin, grant.token);
     if (!url) {

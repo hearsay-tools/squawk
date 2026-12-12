@@ -46,7 +46,7 @@ function defaultHost(deps: Omit<PreviewHostDeps, 'home'>) {
   cleanups.push(() => host.close())
   const ctx: RunContext = {
     runId: 'run-1', title: 'Guard the launch', worktreePath: root, dataDir: join(root, 'data'),
-    store: fakeStore([server(5173)]) as unknown as RunContext['store'],
+    store: fakeStore([server(5173)], root) as unknown as RunContext['store'],
   }
   return { host, ctx }
 }

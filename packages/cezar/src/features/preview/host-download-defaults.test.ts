@@ -34,7 +34,7 @@ describe('PreviewHost default downloader', () => {
     hosts.push(host);
     const ctx: RunContext = {
       runId: 'run-1', title: 'Download preview browser', worktreePath: home.root,
-      dataDir: home.data, store: fakeStore([]) as unknown as RunContext['store'],
+      dataDir: home.data, store: fakeStore([], home.root) as unknown as RunContext['store'],
     };
     return { host, ctx, home, launchBrowser, viewer: fakeViewer() };
   }

@@ -270,11 +270,11 @@ describe('PreviewHost removal fence', () => {
     const blocked = fakeViewer();
     await host.open(ctx, blocked, { port: 5173 });
     expect(blocked.messages).toEqual([{ t: 'state', stage: 'worktree-removed' }]);
-    expect(host.checkoutUsable(ctx.worktreePath)).toBe(false);
+    expect(host.admits(ctx)).toBe(false);
     // The removal failed: the fence ends, and a later explicit open revalidates the checkout.
     end();
     end();
-    expect(host.checkoutUsable(ctx.worktreePath)).toBe(true);
+    expect(host.admits(ctx)).toBe(true);
     const retried = fakeViewer();
     await host.open(ctx, retried, { port: 5173 });
     expect(stages(retried)).toContain('needs-approval');
@@ -309,5 +309,176 @@ describe('PreviewHost removal fence', () => {
     const end = await host.beginRemoval({ runId: 'run-1', worktreePath: ctx.worktreePath });
     await expect(host.connectAgent(grant.token, { send: vi.fn(), close: vi.fn() } as never)).resolves.toEqual({ refused: "This task's worktree is gone or being removed" });
     end();
+  });
+});
+
+describe('PreviewHost admission and demand (review round 2)', () => {
+  const make = useHostFixture();
+
+  /** Settle with a held browser exit, so the teardown stays pending until `exit`. */
+  async function settlingWithHeldExit(env: ReturnType<typeof make>) {
+    await env.host.open(env.ctx, fakeViewer(), { url: 'http://localhost:5173/' });
+    env.exitOnClose.value = false;
+    const settling = env.host.settle('run-1', env.ctx.dataDir, 0);
+    await flush();
+    return { settling, exit: () => env.browsers[0]!.exit({ stderrTail: '' }) };
+  }
+
+  it('an open waiting for the teardown whose viewer left starts nothing and arms no timer', async () => {
+    const env = make();
+    const held = await settlingWithHeldExit(env);
+    const viewer = fakeViewer();
+    const waiting = env.host.open(env.ctx, viewer, { url: 'http://localhost:5173/' });
+    env.host.detach('run-1', viewer);
+    held.exit();
+    await Promise.all([held.settling, waiting]);
+    expect(env.browsers).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a newer explicit open supersedes a waiting one; a refused automatic resume does not', async () => {
+    const env = make();
+    const held = await settlingWithHeldExit(env);
+    const first = fakeViewer();
+    const second = fakeViewer();
+    const firstOpen = env.host.open(env.ctx, first, { url: 'http://localhost:5173/' });
+    // An automatic resume during the teardown is refused with the end state: it cancels nothing.
+    const resumed = fakeViewer();
+    await env.host.open(env.ctx, resumed, { url: 'http://localhost:5173/' }, { resume: true });
+    expect(resumed.messages).toEqual([{ t: 'state', stage: 'settled' }]);
+    const secondOpen = env.host.open(env.ctx, second, { url: 'http://localhost:5173/' });
+    held.exit();
+    await Promise.all([held.settling, firstOpen, secondOpen]);
+    expect(env.browsers).toHaveLength(2);
+    expect(stages(first)).not.toContain('loading');
+    expect(stages(second)).toContain('loading');
+  });
+
+  it('a viewer leaving during a teardown arms no idle timer', async () => {
+    const env = make();
+    const viewer = fakeViewer();
+    await env.host.open(env.ctx, viewer, { url: 'http://localhost:5173/' });
+    env.exitOnClose.value = false;
+    const settling = env.host.settle('run-1', env.ctx.dataDir, 0);
+    await flush();
+    // The teardown's own exit deadline runs; the detach adds no idle timer beside it.
+    const before = vi.getTimerCount();
+    env.host.detach('run-1', viewer);
+    expect(vi.getTimerCount()).toBe(before);
+    env.browsers[0]!.exit({ stderrTail: '' });
+    await settling;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a deleted run is never admitted again, even by an open that waited for its teardown', async () => {
+    const env = make();
+    const held = await settlingWithHeldExit(env);
+    const waiting = fakeViewer();
+    const opening = env.host.open(env.ctx, waiting, { url: 'http://localhost:5173/' });
+    env.store.deleteRun('run-1');
+    held.exit();
+    await Promise.all([held.settling, opening]);
+    expect(waiting.messages.at(-1)).toEqual({ t: 'state', stage: 'worktree-removed' });
+    const stale = fakeViewer();
+    await env.host.open(env.ctx, stale, { url: 'http://localhost:5173/' });
+    expect(stale.messages).toEqual([{ t: 'state', stage: 'worktree-removed' }]);
+    expect(env.browsers).toHaveLength(1);
+    expect(env.host.admits(env.ctx)).toBe(false);
+  });
+
+  it("a disposed store's context is refused; a replacement store waits for the old browser's exit", async () => {
+    const env = make();
+    await env.host.open(env.ctx, fakeViewer(), { url: 'http://localhost:5173/' });
+    env.exitOnClose.value = false;
+    const disposing = env.host.releaseStore(env.ctx.store);
+    await flush();
+    const stale = fakeViewer();
+    await env.host.open(env.ctx, stale, { url: 'http://localhost:5173/' });
+    expect(stale.messages).toEqual([{ t: 'state', stage: 'worktree-removed' }]);
+    // The replacement reads the same run from a new store object of the same data dir.
+    const replacement = { ...env.ctx, store: { ...env.ctx.store } as typeof env.ctx.store };
+    let opened = false;
+    const opening = env.host.open(replacement, fakeViewer(), { url: 'http://localhost:5173/' }).then(() => { opened = true; });
+    await flush();
+    expect(opened).toBe(false);
+    expect(env.browsers).toHaveLength(1);
+    env.browsers[0]!.exit({ stderrTail: '' });
+    await Promise.all([disposing, opening]);
+    expect(env.browsers).toHaveLength(2);
+  });
+
+  it('an idle close keeps its exit: a deletion waits for it before removing the profile', async () => {
+    const env = make();
+    const profile = join(env.dataDir, 'preview', 'run-1', 'profile');
+    mkdirSync(profile, { recursive: true });
+    const viewer = fakeViewer();
+    await env.host.open(env.ctx, viewer, { url: 'http://localhost:5173/' });
+    env.exitOnClose.value = false;
+    env.host.detach('run-1', viewer);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(env.browsers[0]!.close).toHaveBeenCalled();
+    let deleted = false;
+    const deleting = env.host.release('run-1', { deleteProfile: true, dataDir: env.dataDir }).then(() => { deleted = true; });
+    await flush();
+    expect(deleted).toBe(false);
+    expect(existsSync(profile)).toBe(true);
+    env.browsers[0]!.exit({ stderrTail: '' });
+    await deleting;
+    expect(existsSync(profile)).toBe(false);
+  });
+});
+
+describe('PreviewHost restored opens (a remounted pane reopening its saved target)', () => {
+  const make = useHostFixture();
+
+  it('a restored open on a settled run with no live entry shows the end and starts nothing; Reopen starts', async () => {
+    const { host, ctx, store, browsers } = make();
+    Object.assign(store.getRun('run-1')!, { status: RUN_STATUS.review });
+    const remounted = fakeViewer();
+    await host.open(ctx, remounted, { port: 5173 }, { viewerId: 'pane-2', restored: true });
+    expect(remounted.messages).toEqual([{ t: 'state', stage: 'settled' }]);
+    expect(browsers).toHaveLength(0);
+    await host.open(ctx, remounted, { url: 'http://localhost:5173/' }, { viewerId: 'pane-2' });
+    expect(browsers).toHaveLength(1);
+  });
+
+  it('a restored open during the teardown shows the end and does not cancel a waiting explicit open', async () => {
+    const { host, ctx, browsers, exitOnClose } = make();
+    await host.open(ctx, fakeViewer(), { url: 'http://localhost:5173/' }, { viewerId: 'pane-1' });
+    exitOnClose.value = false;
+    const settling = host.settle('run-1', ctx.dataDir, 0);
+    await flush();
+    const explicit = fakeViewer();
+    const opening = host.open(ctx, explicit, { url: 'http://localhost:5173/' }, { viewerId: 'pane-1' });
+    const remounted = fakeViewer();
+    await host.open(ctx, remounted, { url: 'http://localhost:5173/' }, { viewerId: 'pane-2', restored: true });
+    expect(remounted.messages).toEqual([{ t: 'state', stage: 'settled' }]);
+    browsers[0]!.exit({ stderrTail: '' });
+    await Promise.all([settling, opening]);
+    expect(browsers).toHaveLength(2);
+    expect(stages(explicit)).toContain('loading');
+  });
+
+  it('a restored open of a removed checkout still shows worktree-removed', async () => {
+    const { host, ctx, store } = make();
+    store.deleteRun('run-1');
+    const remounted = fakeViewer();
+    await host.open(ctx, remounted, { port: 5173 }, { viewerId: 'pane-2', restored: true });
+    expect(remounted.messages).toEqual([{ t: 'state', stage: 'worktree-removed' }]);
+  });
+
+  it('a remounted pane with a new viewer id takes the live entry back; a reconnect another tab took stays refused', async () => {
+    const { host, ctx, browsers } = make();
+    const first = fakeViewer();
+    await host.open(ctx, first, { url: 'http://localhost:5173/' }, { viewerId: 'pane-1' });
+    const remounted = fakeViewer();
+    await host.open(ctx, remounted, { url: 'http://localhost:5173/' }, { viewerId: 'pane-2', restored: true });
+    expect(remounted.messages.some(message => message.t === 'replaced')).toBe(false);
+    expect(browsers).toHaveLength(1);
+    // The first pane's reconnect is a resume: the pane that took the run keeps it, with or without `restored`.
+    const reconnect = fakeViewer();
+    await host.open(ctx, reconnect, { url: 'http://localhost:5173/' }, { viewerId: 'pane-1', resume: true, restored: true });
+    expect(reconnect.messages.at(-1)).toMatchObject({ t: 'replaced' });
+    expect(reconnect.closed).toEqual([{ code: 4001, reason: 'replaced' }]);
   });
 });

@@ -59,6 +59,12 @@ function awaitsTarget(request: PreviewOpenRequest | undefined, servers: readonly
   return request?.agent === true || request?.url !== undefined
 }
 
+/** A registered server's target and the address the pane shows for it. */
+function serverOpen(servers: readonly PreviewServer[], serverPort: number): [Target, string] {
+  const server = servers.find(candidate => candidate.port === serverPort)
+  return [{ port: serverPort }, server ? serverUrl(server) : `http://localhost:${serverPort}`]
+}
+
 /** The pane's target as the layout saves it: a registered server, the agent's page or a typed URL. */
 function shownTarget(next: Target): PreviewTarget {
   if ('port' in next) return { port: next.port }
@@ -74,6 +80,8 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
   const pageActive = usePageActive()
   const viewerId = useRef(crypto.randomUUID())
   const opened = useRef(false)
+  /** The next `open` reopens a saved target on remount: sent once, with the first `open` only. */
+  const restoring = useRef(false)
   const projectId = useActiveProjectId()
   const compact = useMediaQuery(PREVIEW_PHONE_QUERY, false)
 
@@ -199,7 +207,8 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
           setEverOpened(true)
           if (settled.current) return
           if (target.current) {
-            conn?.send({ t: 'open', target: target.current, viewerId: viewerId.current, resume: opened.current, quality: qualityRef.current, dpr: dprRef.current })
+            conn?.send({ t: 'open', target: target.current, viewerId: viewerId.current, resume: opened.current, ...(restoring.current ? { restored: true as const } : {}), quality: qualityRef.current, dpr: dprRef.current })
+            restoring.current = false
             opened.current = true
           }
           for (const action of queued.current.splice(0)) conn?.send(action)
@@ -271,10 +280,12 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
   }, [shown, onTarget])
 
   const openTarget = useCallback(
-    (next: Target, shownUrl: string, approved = false) => {
+    (next: Target, shownUrl: string, approved = false, restored = false) => {
       settled.current = false
       target.current = next
-      autoRun.current = approved && 'port' in next ? next.port : undefined
+      // A restored target never runs a server on its own: an approval belongs to the owner's choice.
+      autoRun.current = approved && !restored && 'port' in next ? next.port : undefined
+      restoring.current = restored
       setHasTarget(true)
       setStage(undefined)
       setTakenOver(undefined)
@@ -283,17 +294,15 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
       setPort('port' in next ? next.port : undefined)
       setAgent('agent' in next)
       setShown(shownTarget(next))
-      send({ t: 'open', target: next, viewerId: viewerId.current, quality: qualityRef.current, dpr: dprRef.current })
+      send({ t: 'open', target: next, viewerId: viewerId.current, ...(restored ? { restored: true as const } : {}), quality: qualityRef.current, dpr: dprRef.current })
+      if (socketOpen.current) restoring.current = false
       opened.current = socketOpen.current
     },
     [send],
   )
 
   const openServer = useCallback(
-    (serverPort: number, approved = false) => {
-      const server = servers.find(candidate => candidate.port === serverPort)
-      openTarget({ port: serverPort }, server ? serverUrl(server) : `http://localhost:${serverPort}`, approved)
-    },
+    (serverPort: number, approved = false) => openTarget(...serverOpen(servers, serverPort), approved),
     [servers, openTarget],
   )
 
@@ -304,16 +313,17 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
   // Each open request re-applies once. Asking again for the server already on screen must not
   // navigate it away from where the owner is: only an approval to run is worth repeating.
   useEffect(() => {
+    const restored = request?.restored === true
     if (request?.agent) {
       if (latest.current.agent && latest.current.stage?.stage === 'streaming') return
-      openAgent()
+      openTarget({ agent: true }, '', false, restored)
       return
     }
     if (request?.url !== undefined) {
       // A saved address is checked again, as if typed: a hand-edited one never reaches the browser.
       const address = resolveAddress(request.url, servers)
-      if (address.kind === 'server') openServer(address.port)
-      else if (address.kind === 'url') openTarget({ url: address.url }, address.url)
+      if (address.kind === 'server') openTarget(...serverOpen(servers, address.port), false, restored)
+      else if (address.kind === 'url') openTarget({ url: address.url }, address.url, false, restored)
       return
     }
     if (request?.port === undefined) return
@@ -321,7 +331,7 @@ export function usePreviewPaneTransport({ run, servers, request, onTarget, onLiv
     if (request.restored && !servers.some(server => server.port === request.port)) return
     const showing = latest.current.port === request.port && latest.current.stage?.stage === 'streaming'
     if (showing && request.run !== true) return
-    openServer(request.port, request.run === true)
+    openTarget(...serverOpen(servers, request.port), request.run === true, restored)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request])
 

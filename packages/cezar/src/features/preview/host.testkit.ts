@@ -32,24 +32,32 @@ export const server = (port: number, extra: Partial<PreviewServer> = {}): Previe
   port, command: 'npm run dev', label: 'web', registeredAt: '2026-10-02T10:00:00.000Z', answeredAtRegistration: false, ...extra,
 });
 
-export function fakeStore(servers: PreviewServer[]) {
+/** Runs on `worktreePath`, when given: a host admits a run only on the checkout its store records. */
+export function fakeStore(servers: PreviewServer[], worktreePath?: string) {
   const events: Array<{ runId: string; event: Record<string, unknown> }> = [];
   // run-2 is a second task that registered the same servers (both registered while the ports were silent).
-  const runs = new Map([['run-1', { id: 'run-1', previewServers: servers }], ['run-2', { id: 'run-2', previewServers: servers }]]);
+  const runs = new Map(['run-1', 'run-2'].map(id => [id, { id, previewServers: servers, ...(worktreePath === undefined ? {} : { worktreePath }) }]));
   return {
     events,
     stateEvents: () => events.filter(entry => entry.event.type === 'preview.server-state').map(entry => entry.event),
     getRun: (id: string) => runs.get(id),
+    /** The run's history is gone from this store. */
+    deleteRun: (id: string) => runs.delete(id),
     eventLog: { appendEvent: (runId: string, event: Record<string, unknown>) => { events.push({ runId, event }); return event; } },
   };
 }
 
 export function setup(servers: PreviewServer[] = [server(5173)], launchError?: () => Error | undefined, launchGate?: () => Promise<void>, overrides: Partial<PreviewHostDeps> = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'cez-preview-host-'));
-  const store = fakeStore(servers);
+  // A real checkout: the host refuses work on one that is gone. The store's runs are on it.
+  const worktreePath = join(dataDir, 'wt');
+  mkdirSync(worktreePath);
+  const store = fakeStore(servers, worktreePath);
   const answering = new Set<number>();
   const devServers: FakeDevServer[] = [];
   const probe = vi.fn(async (port: number) => answering.has(port));
+  /** A closed fake browser exits at once, like Chromium; a test sets `value` false to hold the exit. */
+  const exitOnClose = { value: true };
   const browsers: Array<BrowserHandle & { cdpFake: ReturnType<typeof fakeCdp>; connectionFake: ReturnType<typeof fakeConnection>; exit(info: BrowserExit): void; profileDir: string }> = [];
   const host = new PreviewHost({ home: testHome(),
     probe,
@@ -67,7 +75,7 @@ export function setup(servers: PreviewServer[] = [server(5173)], launchError?: (
       const exited = new Promise<BrowserExit>(resolve => (exit = resolve));
       const connectionFake = fakeConnection();
       // Like Chromium, a closed browser exits; a test still drives a crash with `exit`.
-      const handle = { cdp: cdpFake.cdp, connection: connectionFake.connection, pageTargetId: 'PANE', exited, close: vi.fn(() => exit({ signal: 'SIGTERM', stderrTail: '' })), cdpFake, connectionFake, exit, profileDir };
+      const handle = { cdp: cdpFake.cdp, connection: connectionFake.connection, pageTargetId: 'PANE', exited, close: vi.fn(() => { if (exitOnClose.value) exit({ signal: 'SIGTERM', stderrTail: '' }); }), cdpFake, connectionFake, exit, profileDir };
       browsers.push(handle);
       return handle;
     },
@@ -80,11 +88,8 @@ export function setup(servers: PreviewServer[] = [server(5173)], launchError?: (
     osRelease: () => 'ID=ubuntu\n',
     ...overrides,
   });
-  // A real checkout: the host refuses work on one that is gone.
-  const worktreePath = join(dataDir, 'wt');
-  mkdirSync(worktreePath);
   const ctx: RunContext = { runId: 'run-1', title: 'Build the app', worktreePath, dataDir, store: store as unknown as RunContext['store'] };
-  return { host, ctx, store, answering, devServers, browsers, dataDir, probe };
+  return { host, ctx, store, answering, devServers, browsers, dataDir, probe, exitOnClose };
 }
 
 export const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -98,6 +103,9 @@ export function useHostFixture() {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] }); });
   afterEach(async () => {
     for (const env of environments) {
+      // A test that held a browser's exit leaves it to the cleanup: every closed browser exits now.
+      env.exitOnClose.value = true;
+      for (const browser of env.browsers) if (vi.mocked(browser.close).mock.calls.length > 0) browser.exit({ signal: 'SIGTERM', stderrTail: '' });
       await env.host.close();
       rmSync(env.dataDir, { recursive: true, force: true });
     }

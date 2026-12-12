@@ -12,10 +12,15 @@
     "tier": "logic",
     "guards": [
       "PreviewHost.stopPreview",
-      "PreviewHost.heldByAnotherTab",
       "PreviewHost.heldByOther",
       "PreviewHost.portOwner",
-      "PreviewHost.ownsBrowser",
+      "PreviewHost.ownsBrowser"
+    ]
+  },
+  "packages/cezar/src/features/preview/host-entry.ts": {
+    "tier": "logic",
+    "guards": [
+      "heldByAnotherTab",
       "sameOrigin"
     ]
   },

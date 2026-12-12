@@ -43,11 +43,11 @@ const plugin = {} as ServerPluginContext;
  */
 describe('previewServerHook', () => {
   let root: string;
-  let host: { release: ReturnType<typeof vi.fn>; releaseProject: ReturnType<typeof vi.fn>; beginRemoval: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; settle: ReturnType<typeof vi.fn>; ownsServer: () => boolean; ownsBrowser: () => boolean; hasAgents: () => boolean };
+  let host: { release: ReturnType<typeof vi.fn>; releaseStore: ReturnType<typeof vi.fn>; beginRemoval: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; settle: ReturnType<typeof vi.fn>; ownsServer: () => boolean; ownsBrowser: () => boolean; hasAgents: () => boolean };
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-preview-hook-'));
-    host = { release: vi.fn(async () => undefined), releaseProject: vi.fn(async () => undefined), beginRemoval: vi.fn(async () => () => undefined), close: vi.fn(async () => undefined), settle: vi.fn(async () => undefined), ownsServer: () => false, ownsBrowser: () => false, hasAgents: () => false };
+    host = { release: vi.fn(async () => undefined), releaseStore: vi.fn(async () => undefined), beginRemoval: vi.fn(async () => () => undefined), close: vi.fn(async () => undefined), settle: vi.fn(async () => undefined), ownsServer: () => false, ownsBrowser: () => false, hasAgents: () => false };
     startPreviewRuntime({ home: testHome(), env: {}, cockpitPort: () => 4321 }, () => host as unknown as PreviewHost);
   });
 
@@ -78,12 +78,13 @@ describe('previewServerHook', () => {
       const ctx = await map.context('a');
       const deleted = ctx.store.createRun({ title: 't', workflow: 'quick-task', task: 't', steps: [] });
       ctx.store.retention.deleteRun(deleted.id);
-      expect(host.release).toHaveBeenCalledWith(deleted.id, { deleteProfile: true, dataDir: ctx.dataDir });
+      expect(host.release).toHaveBeenCalledWith(deleted.id, { deleteProfile: true, dataDir: ctx.dataDir, store: ctx.store });
 
       ctx.store.createRun({ title: 'finished, server still up', workflow: 'quick-task', task: 't', steps: [] });
       expect(map.dispose('a')).toBe(true);
-      // Only this project's entries: another project's run with the same id is not released.
-      expect(host.releaseProject).toHaveBeenCalledExactlyOnceWith(ctx.dataDir);
+      // Only this store's entries: another project's run with the same id is not released.
+      expect(host.releaseStore).toHaveBeenCalledWith(ctx.store);
+      expect(host.releaseStore.mock.calls.every(([store]) => store === ctx.store)).toBe(true);
 
       const rebuilt = await map.context('a');
       const running = rebuilt.store.createRun({ title: 'still previewing', workflow: 'quick-task', task: 't', steps: [] });
@@ -92,7 +93,7 @@ describe('previewServerHook', () => {
       previewServerHook.onServerStop!(plugin);
       await map.disposeAll();
       expect(host.release).not.toHaveBeenCalledWith(running.id);
-      expect(host.releaseProject).toHaveBeenCalledOnce();
+      expect(host.releaseStore).not.toHaveBeenCalledWith(rebuilt.store);
       expect(host.close).toHaveBeenCalledTimes(1);
       // Teardown removes the subscription with the store's other listeners.
       expect(listeners('run.deleted')).toBe(0);
@@ -114,7 +115,7 @@ describe('previewServerHook', () => {
       writeFileSync(join(dir, '5173.pid.json'), JSON.stringify({ pid: child.pid, pgid: child.pid, startToken: processStartToken(child.pid!) }));
 
       expect(map.dispose('a')).toBe(true);
-      expect(host.releaseProject).toHaveBeenCalledWith(ctx.dataDir);
+      expect(host.releaseStore).toHaveBeenCalledWith(ctx.store);
 
       await map.context('a');
       // Any sweep the rebuild started has removed the record and killed the group by now.

@@ -299,7 +299,7 @@ describe('startServer routes both sockets through one upgrade listener', () => {
       expect((await connect(`${base}/api/v1/p/default/runs/nope/preview/ws`)).status).toBe(404);
       await expect(connect(`${base}/api/v1/other`)).rejects.toThrow();
       store.retention.deleteRun(run.id);
-      expect(previewHost.release).toHaveBeenCalledWith(run.id, { deleteProfile: true, dataDir: join(repoRoot, '.ai/cezar') });
+      expect(previewHost.release).toHaveBeenCalledWith(run.id, { deleteProfile: true, dataDir: join(repoRoot, '.ai/cezar'), store });
     } finally {
       await new Promise(done => server.close(done));
       rmSync(repoRoot, { recursive: true, force: true });

@@ -62,6 +62,8 @@ export type RunEntry = {
   released: boolean;
   /** Set when `released` is: the teardown every later end joins. */
   teardown?: Teardown | undefined;
+  /** Exits of every browser this entry closed and that is still exiting (bounded). */
+  exits: Set<Promise<void>>;
   /** Agent CDP connections: each is demand for the browser, like a viewer (hearsay-tools/cezarion#784). */
   agents: Set<AgentCdpLink>;
   /** The session on the page Chromium opened at launch: what a registered server or a typed URL loads in. */

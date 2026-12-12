@@ -4,9 +4,10 @@ import { ownedByAnotherCockpit, projectAdmissionRefusal, withProjectAdmission } 
 import { reconcileAgentMarkers } from './agent-marker.ts';
 import { sweepPreviewLeftovers } from './dev-server.ts';
 import type { PreviewHost } from './host.ts';
+import { previewRuntimeClosing } from './runtime.ts';
 
 /** What the store-driven exits need of the host. */
-export type ArmedPreviewHost = Pick<PreviewHost, 'release' | 'settle' | 'hasAgents' | 'ownsBrowser' | 'ownsServer'>;
+export type ArmedPreviewHost = Pick<PreviewHost, 'release' | 'releaseStore' | 'settle' | 'hasAgents' | 'ownsBrowser' | 'ownsServer'>;
 
 /** Data dirs this process has swept: the sweep cleans up after a crashed Squawk, never this one. */
 const sweptPreviewDirs = new Set<string>();
@@ -43,8 +44,13 @@ export function armPreview(store: { readonly lifecycle: RunLifecycleSource } & R
     'run.execution-ended': ({ runId, settled, revision }) => {
       if (settled) void host.settle(runId, dataDir, revision).catch(() => undefined);
     },
-    'run.deleted': ({ runId }) => void host.release(runId, { deleteProfile: true, dataDir }).catch(() => undefined),
-    'store.closed': () => unsubscribe(),
+    'run.deleted': ({ runId }) => void host.release(runId, { deleteProfile: true, dataDir, store }).catch(() => undefined),
+    // A closed store is dead for Preview: its entries go, and its old contexts are never admitted
+    // again. At shutdown the runtime's close owns every entry.
+    'store.closed': () => {
+      unsubscribe();
+      if (!previewRuntimeClosing()) void host.releaseStore(store).catch(() => undefined);
+    },
   });
   return unsubscribe;
 }

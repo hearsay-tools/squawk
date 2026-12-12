@@ -49,7 +49,7 @@ export const previewServerHook: ServerHookDefinition = {
   onProjectContextDisposed: project => {
     const host = previewRuntime()?.host;
     if (!host || previewRuntimeClosing()) return;
-    void host.releaseProject(project.dataDir).catch(() => undefined);
+    void host.releaseStore(project.store).catch(() => undefined);
   },
   upgradeRoutes: context => createPreviewSockets({ ...context, host: previewRuntime()?.host }),
 };

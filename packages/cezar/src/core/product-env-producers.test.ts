@@ -61,7 +61,7 @@ it('worktree setup owns both aliases and keeps command auth curated', () => {
 it('preview CDP address binds matching aliases and its grant ends with the session', async () => {
   const grant = {token: 'preview-token', revoke: vi.fn()};
   let usable = true;
-  const host = {grantAgent: vi.fn(() => grant), checkoutUsable: vi.fn(() => usable), close: async () => undefined};
+  const host = {grantAgent: vi.fn(() => grant), admits: vi.fn(() => usable), close: async () => undefined};
   startPreviewRuntime({home: testHome(), env: {}, cockpitPort: () => undefined}, () => host as unknown as PreviewHost);
   try {
     const part = await previewLaunchPart.contribute({runId: 'task', dataDir: '/data', repoRoot: '/repo', home: testHome(), env: {},
@@ -75,7 +75,7 @@ it('preview CDP address binds matching aliases and its grant ends with the sessi
     host.grantAgent.mockClear();
     expect(await previewLaunchPart.contribute({runId: 'task', dataDir: '/data', repoRoot: '/repo', home: testHome(), env: {},
       store: {getRun: () => ({worktreePath: '/wt'})} as never, cockpit: {origin: 'https://cockpit.example', projectId: 'p'}})).toBeUndefined();
-    expect(host.checkoutUsable).toHaveBeenLastCalledWith('/wt');
+    expect(host.admits).toHaveBeenLastCalledWith(expect.objectContaining({ worktreePath: '/wt' }));
     expect(host.grantAgent).not.toHaveBeenCalled();
   } finally {
     await closePreviewRuntime();
