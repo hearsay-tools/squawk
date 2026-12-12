@@ -69,8 +69,18 @@ export class WorkflowRunClient {
     if (branch) query.set('branch', branch);
     if (sha) query.set('head_sha', sha);
     if (since) query.set('created', `>=${since}`);
-    const text = await this.client.readActions(`${this.repo}/actions/${path}?${query}`, `{total_count,workflow_runs:[.workflow_runs[]|${runFields}]}`, this.signal, true);
-    return pages(text, 'workflow_runs', runSchema).filter(run => (!sha || run.head_sha === sha) && (!branch || run.head_branch === branch));
+    const read = () => this.client.readActions(`${this.repo}/actions/${path}?${query}`, `{total_count,workflow_runs:[.workflow_runs[]|${runFields}]}`, this.signal, true);
+    const text = await read();
+    let runs = pages(text, 'workflow_runs', runSchema);
+    // Equal totals do not guarantee a consistent snapshot if one run replaced another.
+    if (text.trim().includes('\n')) {
+      const confirmed = pages(await read(), 'workflow_runs', runSchema);
+      if (confirmed.length !== runs.length || confirmed.some((run, i) => run.id !== runs[i]?.id)) {
+        throw new CiGithubError('malformed_data', 'GitHub Actions runs changed between reads.', true);
+      }
+      runs = confirmed;
+    }
+    return runs.filter(run => (!sha || run.head_sha === sha) && (!branch || run.head_branch === branch));
   }
 
   async failedJobs(run: ActionsRun): Promise<string[]> {

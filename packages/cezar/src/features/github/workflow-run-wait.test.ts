@@ -183,3 +183,14 @@ it('bounds aggregate output in UTF-8 bytes for multibyte job names', async () =>
   const { current } = await watch({ run_id: undefined, head_sha: sha }, page(run, { ...run, id: 45 }), many, many);
   expect(current()).toMatchObject({ result: { outcome: 'error', code: 'output_limit' } });
 });
+
+it('confirms multi-page next-run IDs before pinning even when the total stays constant', async () => {
+  const next = { ...run, id: 43, conclusion: 'success' };
+  const pages = (id: number) => [next, { ...next, id }].map(item => JSON.stringify({ ...page(item), total_count: 2 })).join('\n');
+  const { current, read } = await watch({ run_id: undefined, branch: 'main', workflow: 1, after_run_id: 42 }, run, page(), page(next));
+  read.mockResolvedValueOnce(pages(44)).mockResolvedValueOnce(pages(45));
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(current().phase).toBe(WAIT_PHASE.open);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(current()).toMatchObject({ result: { outcome: 'passed', runs: [{ run_id: 43 }] } });
+});
