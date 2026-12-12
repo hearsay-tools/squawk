@@ -71,13 +71,14 @@ Before the PR, in this order:
    names the PR when one exists; else it says that none exists yet. It says
    to read commits with git show and never check out, to change no file, and
    to send the full report to its parent and then call squawk_done.
-   Do not edit the worktree while the round runs. Register worker wait <id>
-   and end your turn. One round has a total time limit of one hour, counted
-   from the spawn; the limit is this brief's rule, not a Squawk timeout.
-   Within it, register the wait again after a wake on a message or a
-   deadline, with a --timeout-seconds of at most the time left. When the
-   hour has passed and the reviewer has not settled: run worker stop <id>,
-   then worker destroy <id>, and count a failed round.
+   Do not edit the worktree while the round runs. Run worker wait <id>.
+   End the turn only on parked: true. On done: true, collect the result.
+   Allow one hour from spawn. After a deadline or message, wait again if
+   needed, with --timeout-seconds no greater than the time left. If the hour
+   expires before settlement, count a failed round. Run worker stop <id>,
+   wait for settlement, collect the result and only then run worker destroy <id>.
+   Follow docs/sdlc/worker-delivery.md § Run a review round from a worker
+   for cancellation and retries.
    A round is valid only when all three hold: worker collect <id> says
    settled true and partial false; the reviewer's full report has arrived as
    a message (the collected summary is not the report); and the collected
