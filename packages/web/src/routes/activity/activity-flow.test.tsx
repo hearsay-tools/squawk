@@ -245,12 +245,11 @@ describe('Activity sections', () => {
       }),
     ])
 
-    const list = slot('activity-outside-list')
-    expect(list.className).toContain('md:grid')
-    expect(list.className).toContain('md:grid-cols-[calc(14px+0.875rem)_minmax(0,5fr)_minmax(0,6fr)_auto_auto]')
-
-    const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-slot="activity-outside-row"]'))
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-slot="activity-outside-row"]'))
     expect(rows).toHaveLength(4)
+    const list = rows[0]?.parentElement
+    expect(list?.className).toContain('md:grid')
+    expect(list?.className).toContain('md:grid-cols-[calc(14px+var(--spacing)*3.5)_minmax(0,5fr)_minmax(0,6fr)_auto_auto]')
     for (const row of rows) {
       expect(row.className).toContain('md:grid-cols-subgrid')
       expect(row.firstElementChild?.className).toContain('md:grid-cols-subgrid')

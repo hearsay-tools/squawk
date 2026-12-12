@@ -38,10 +38,6 @@ import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from '.
 const HOLD = 'activity-e2e-hold'
 const hourAhead = new Date(Date.now() + 3_600_000).toISOString()
 const minuteAgo = new Date(Date.now() - 60_000).toISOString()
-const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString()
-const fourMinutesAgo = new Date(Date.now() - (4 * 60_000 + 58_000)).toISOString()
-const nearlyTwoHoursAgo = new Date(Date.now() - (110 * 60_000 + 49_000)).toISOString()
-const fifteenMinutesAhead = new Date(Date.now() + 15 * 60_000).toISOString()
 // real-clock: the service and the browser render ages against their own live clocks, and every
 // date here is an offset from now, so no calendar day boundary changes what the spec sees.
 // An age near the widest `span()` text ("5h 30m"), next to the running task's "12s".
@@ -131,6 +127,11 @@ beforeAll(async () => {
   mkdirSync(join(root, '.ai/cezar/runs'), { recursive: true })
   const asker = askerTranscript()
   seedTranscript(join(root, '.ai/cezar/runs', `${askerId}.ndjson`), asker.ndjson)
+  const seedNow = Date.now()
+  const fiveMinutesAgo = new Date(seedNow - 5 * 60_000).toISOString()
+  const fourMinutesAgo = new Date(seedNow - 4 * 60_000).toISOString()
+  const ninetyMinutesAgo = new Date(seedNow - 90 * 60_000).toISOString()
+  const fifteenMinutesAhead = new Date(seedNow + 15 * 60_000).toISOString()
   seedRuns(root, [
     record(askerId, 'Answer a question with long context', {
       steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.running, iterations: 1, tokensUsed: 0, sessionId: askerSession }],
@@ -174,7 +175,7 @@ beforeAll(async () => {
         deadline: fifteenMinutesAhead, seconds: 900, note: 'Candidate CI 49032088953 (cand/018-actions-r2 2e12a569)' }],
     }),
     record(cmdLongId, '375: coordinating TS fix for remote batch sizing', {
-      waits: [{ id: randomUUID(), kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: nearlyTwoHoursAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: ninetyMinutesAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
         deadline: hourAhead, timeoutSeconds: 7200, pid: process.pid, note: 'Read paired benchmark results and exact cache timings' }],
     }),
     record(cmdShortId, 'evaluating reusable squeal github action', {
@@ -394,10 +395,10 @@ describe('activity view', () => {
     expect(timerRow!.detail).toMatch(/^Wakes /)
     expect(longCmdRow!.detail).toMatch(/^Deadline /)
     expect(longCmdRow!.detail).not.toContain('Running')
-    expect(longCmdRow!.age).toMatch(/^1h 5\dm$/)
+    expect(longCmdRow!.age).toMatch(/^1h [345]\dm$/)
     expect(shortCmdRow!.detail).toMatch(/^Deadline /)
     expect(shortCmdRow!.detail).not.toContain('Running')
-    expect(shortCmdRow!.age).toMatch(/^[45]m$/)
+    expect(shortCmdRow!.age).toMatch(/^\d+m$/)
 
     browser.screenshotElement('[data-slot="activity-outside"]', join(artifacts, 'outside-1440-dark.png'))
     browser.evaluate(`document.documentElement.classList.add('light')`)

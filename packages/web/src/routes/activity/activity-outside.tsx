@@ -128,7 +128,7 @@ export interface ActivityOutsideProps extends ActivityListSharedProps {
 export function ActivityOutside({ items, behind, requestsByProject, waitsByProject, indexByProject, now, global, grouped, projectOrder, motion = EMPTY_MOTION }: ActivityOutsideProps) {
   if (items.length === 0) return null
   const renderRows = (records: readonly OutsideRecord[]) => (
-    <div data-slot="activity-outside-list" className="divide-y divide-border rounded-xl border border-card-edge bg-card shadow-card md:grid md:grid-cols-[calc(14px+0.875rem)_minmax(0,5fr)_minmax(0,6fr)_auto_auto] md:gap-x-2.5">
+    <div data-slot="activity-outside-list" className="divide-y divide-border rounded-xl border border-card-edge bg-card shadow-card md:grid md:grid-cols-[calc(14px+var(--spacing)*3.5)_minmax(0,5fr)_minmax(0,6fr)_auto_auto] md:gap-x-2.5">
       {records.map((record) => {
         const index = indexByProject.get(record.projectId) ?? EMPTY_INDEX
         return (
