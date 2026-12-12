@@ -194,3 +194,13 @@ it('confirms multi-page next-run IDs before pinning even when the total stays co
   await vi.advanceTimersByTimeAsync(30_000);
   expect(current()).toMatchObject({ result: { outcome: 'passed', runs: [{ run_id: 43 }] } });
 });
+
+it('retries a failed branch checkpoint without looking up a moving head again', async () => {
+  const { current, read, f } = await watch({ run_id: undefined, branch: 'main' }, 'retry', { commit: { sha } }, page({ ...run, conclusion: 'success' }));
+  vi.spyOn(f.engine, 'refresh').mockImplementationOnce(() => { throw new Error('store busy'); });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(current().phase).toBe(WAIT_PHASE.open);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(read.mock.calls[2]![0]).toContain(`head_sha=${sha}`);
+  expect(current()).toMatchObject({ payload: { sha }, result: { outcome: 'passed' } });
+});

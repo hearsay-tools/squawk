@@ -9,12 +9,21 @@ const payloadSchema = z.object({
 });
 type Payload = z.infer<typeof payloadSchema>;
 
+class PendingPin extends Error {
+  constructor(readonly payload: Payload) { super('Workflow checkpoint not saved'); }
+}
+
 function pin(context: WaitWatchContext, payload: Payload): void {
   context.signal.throwIfAborted();
   const wait = context.wait;
   if (wait.kind !== 'plugin') throw new Error('Expected a workflow wait');
   const summary = workflowSummary(payload.target, payload.sha, payload.selected);
-  context.refresh(wait, { ...wait, payload, summary }, { restart: false });
+  try {
+    if (context.refresh(wait, { ...wait, payload, summary }, { restart: false })) return;
+  } catch {
+    // Keep the first discovered target in memory until the store accepts it or the wait expires.
+  }
+  throw new PendingPin(payload);
 }
 
 async function nextRun(client: WorkflowRunClient, state: Payload, context: WaitWatchContext): Promise<ActionsRun[]> {
@@ -66,12 +75,15 @@ async function observe(client: WorkflowRunClient, matches: ActionsRun[], fast: b
   return { outcome, runs };
 }
 
-async function poll(context: WaitWatchContext, state: Payload) {
+async function poll(context: WaitWatchContext, saved: Payload, pending?: Payload) {
+  const state = pending ?? saved;
   try {
+    if (pending) pin(context, pending);
     const client = new WorkflowRunClient(state.target, context.signal);
     const matches = await discover(client, state, context);
     return await observe(client, matches, state.target.until === 'fail_fast');
   } catch (error) {
+    if (error instanceof PendingPin) return error;
     if (!(error instanceof CiGithubError)) return { outcome: 'error', code: 'unavailable' };
     if (error.transient) return;
     return { outcome: 'error', code: error.code === 'inaccessible_pr' ? 'inaccessible_target' : error.code };
@@ -85,15 +97,18 @@ export function armWorkflowRun(context: WaitWatchContext): void {
   const deadline = Date.parse(wait.deadline);
   const remaining = () => deadline - Date.now();
   const expire = () => context.resolve({ outcome: 'deadline' });
+  let pending: Payload | undefined;
   const tick = async () => {
     if (remaining() <= 0) return expire();
     const parsed = payloadSchema.safeParse(context.wait.kind === 'plugin' && context.wait.payload);
     if (!parsed.success) return context.resolve({ outcome: 'error', code: 'invalid_request' });
     context.armTimer(remaining(), expire);
-    const result = await poll(context, parsed.data);
+    const result = await poll(context, parsed.data, pending);
     if (context.signal.aborted) return;
     if (remaining() <= 0) return expire();
-    if (result) return context.resolve({ ...result, repository: parsed.data.target.repository });
+    if (result instanceof PendingPin) pending = result.payload;
+    else if (result) return context.resolve({ ...result, repository: parsed.data.target.repository });
+    else pending = undefined;
     context.armTimer(Math.min(remaining(), CI_WATCH_INTERVAL_SECONDS * 1000), () => void tick());
   };
   void tick();
