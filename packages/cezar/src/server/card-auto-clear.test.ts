@@ -381,6 +381,39 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(851))?.phase).toBe('open');
   });
 
+  it('resets a card whose read outlasts the tick, so it cannot keep the cards behind it from being read', async () => {
+    const run = store.createRun({ title: 'slow-read', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    store.updateRun(run.id, { cards: [makeCard(861), makeCard(862)] });
+    let round = 0;
+    let coordinator: CardAutoClearCoordinator | undefined;
+    const forge = scriptedForge((number) => {
+      // From round 2 on, 861's read outlasts the tick (the tick goes stale while it runs).
+      if (number === 861 && round >= 1) coordinator!.invalidate();
+      const blocked = number === 861 || round >= 2;
+      return { available: true, mergeState: blocked ? mergeState(number, { checks: [{ name: 'ci', state: 'failing', required: true }] }) : mergeState(number) };
+    });
+    coordinator = new CardAutoClearCoordinator({
+      projects: async () => [{ id: 'p1', root: rootDir, status: 'ok' }],
+      withStore: async (_project, work) => work(store, () => true),
+      lookup: vi.fn(async (): Promise<MergedPullRequest[]> => []),
+      forge: () => forge.services,
+    });
+    // Round 1: 861 blocked (count 1), 862 mergeable. Round 2: 861 is first and its read goes stale.
+    await coordinator.tick();
+    round = 1;
+    await coordinator.tick();
+    expect(forge.calls).toEqual([861, 862, 861]);
+    // 861 lost its priority, so 862 (read least recently) goes first in round 3, and clears in round 4.
+    round = 2;
+    await coordinator.tick();
+    expect(forge.calls[3]).toBe(862);
+    round = 3;
+    await coordinator.tick();
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(862))).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(861))?.phase).toBe('open');
+  });
+
   it('does not clear a card that left open or changed after its read', () => {
     const run = store.createRun({ title: 'guard', workflow: 'quick-task', task: 't', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.running);

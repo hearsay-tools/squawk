@@ -108,8 +108,8 @@ card (run id, card id, card `updatedAt`):
 | The tick goes stale (30 s budget) | Reading stops. The card whose read outlasted the tick resets to 0, so it loses its priority; no other count changes. |
 | Card updated (`updatedAt` changed) | Restart at this read. |
 
-So "two in a row" means two reads of the card with no `ok` or `unknown` read and
-no outage between them, and a clear already earned in a round is written even
+So "two in a row" means two reads of the card with no `ok` or `unknown` read, no
+read of it that outlasted a tick, and no outage between them, and a clear already earned in a round is written even
 when a later read fails. State of a card that left the sweep is dropped after
 24 hours without a read. A restart loses the streaks: the first round after a
 restart cannot clear.
