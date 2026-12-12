@@ -32,6 +32,9 @@ export const DIRECT_WAIT_CHUNK = 16;
  */
 export const POLICY_GUARDS = ['.github/scripts/auto-merge-gates.test.cjs', 'scripts/test-inputs.test.mjs', 'scripts/readers.test.mjs'];
 
+const isFailedFile = f => f.verdict === 'fail' || (f.state === 'current' && !['pass', 'skip'].includes(f.verdict));
+const hasSelectionFailures = failures => Boolean(failures?.tests || failures?.testFiles || failures?.setups);
+
 /**
  * Judge one `squeal status --wait <ms> <paths> --json` result (exit code and parsed stdout). A
  * file with no result is missing when `isDirect` holds for it, and pending otherwise. An unmatched
@@ -46,14 +49,13 @@ export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpe
   const deleted = noTest.filter(isDeleted);
   const unmatched = noTest.filter(p => !deleted.includes(p));
   // A known failure names its file in any state: a stale file's stored failure still fails the selection.
-  const failed = files.filter(f => f.verdict === 'fail' || (f.state === 'current' && !['pass', 'skip'].includes(f.verdict))).map(f => f.path);
-  const failures = selection.verdict?.failures ?? {};
+  const failed = files.filter(isFailedFile).map(f => f.path);
   const notCurrent = files.filter(f => f.state !== 'current');
   const missing = [...discoveryMissing(selection), ...notCurrent.filter(f => isDirect(f.path)).map(f => f.path)];
   const pending = notCurrent.filter(f => !isDirect(f.path)).map(f => ({ path: f.path, reason: f.reason }));
   const lint = lintOf(status, lintExpected);
   // A failure keeps the files with no result and the unmatched paths, so the report names them too.
-  if (exitCode === 1 || failed.length || failures.tests || failures.testFiles || failures.setups || lint.failing) {
+  if (exitCode === 1 || failed.length || hasSelectionFailures(selection.verdict?.failures) || lint.failing) {
     return { state: 'fail', failed, missing, pending, unmatched, deleted, lint };
   }
   // Lint that has not finished is not judged here: prepr runs `npm run lint` for it.
@@ -218,9 +220,7 @@ function batchFailed(res, ignore) {
   if (res.code === 1) return true;
   const selection = res.status?.selection ?? {};
   const files = (selection.testFiles ?? []).filter(f => !ignore(f.path));
-  const failures = selection.verdict?.failures ?? {};
-  return Boolean(failures.tests || failures.testFiles || failures.setups)
-    || files.some(f => f.verdict === 'fail' || (f.state === 'current' && !['pass', 'skip'].includes(f.verdict)));
+  return hasSelectionFailures(selection.verdict?.failures) || files.some(isFailedFile);
 }
 
 /**
@@ -234,8 +234,9 @@ async function waitDirectBatches(batches, deadline, ignore, io) {
     const res = await squealStatus(batch, left, io);
     if (res.stop) return { stop: res.stop };
     if (res.unanswered) return {};
+    if (batchFailed(res, ignore)) return { doneEarly: true, stoppedOnFailure: true };
     const outcome = res.status?.selection?.outcome;
-    if (batchFailed(res, ignore) || outcome === 'timeout' || outcome === 'on-hold') return { doneEarly: true };
+    if (outcome === 'timeout' || outcome === 'on-hold') return { doneEarly: true };
   }
   return {};
 }
@@ -274,7 +275,7 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
   const gone = new Set(deleted);
   const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p));
   const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io) : [];
-  return { daemon: true, load: io.load(), ...verdict, retry };
+  return { daemon: true, load: io.load(), ...verdict, retry, ...(promoted.stoppedOnFailure ? { stoppedOnFailure: true } : {}) };
 }
 
 /** True when Squeal's lint result does not cover every changed file: prepr then runs `npm run lint`. */
@@ -326,8 +327,11 @@ export function squealLines(squeal, waitMs) {
     }
   }
   if (squeal.missing?.length) {
-    lines.push(entry(false, `Squeal had no result within ${Math.round(waitMs / 1000)} s for these edited test files or direct readers of a changed file: ${names(squeal.missing)}. `
-      + 'Get one file\'s verdict with `squeal run tests <file> --wait 60000`, or one test with `squeal status --wait 60000 <file> --check \'<name>\'`, then run prepr again.'));
+    const text = squeal.stoppedOnFailure
+      ? `Squeal stopped waiting after a failing batch; these edited test files or direct readers of a changed file have no result yet: ${names(squeal.missing)}. Fix the failure first, then run prepr again.`
+      : `Squeal had no result within ${Math.round(waitMs / 1000)} s for these edited test files or direct readers of a changed file: ${names(squeal.missing)}. `
+        + 'Get one file\'s verdict with `squeal run tests <file> --wait 60000`, or one test with `squeal status --wait 60000 <file> --check \'<name>\'`, then run prepr again.';
+    lines.push(entry(false, text));
   }
   if (squeal.unmatched?.length) {
     lines.push(entry(false, `these changed paths select no test file: ${names(squeal.unmatched)}. `
