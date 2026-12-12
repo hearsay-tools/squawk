@@ -1238,18 +1238,25 @@ test('prepr static mode runs full lint and static checks without calling Squeal'
   assert.ok(docs.calls.some(c => c.join(' ') === 'npm run --silent lint'));
 });
 
-test('prepr tests-only mode runs only read-only Squeal waits and never runs npm run lint or static checks', async () => {
-  const unfinished = { failing: 0, linting: { done: 0, total: 0 } };
+test('prepr tests-only mode runs only read-only Squeal waits, ignores Squeal lint findings, and never runs npm run lint or static checks', async () => {
+  const failingLint = { failing: 2, pending: 0, stale: 0, unknown: 0 };
   const io = fakeIo({
     files: 'packages/a/src/x.ts\0',
-    responses: { squeal: ok(live([file('packages/a/src/x.test.ts', 'current', 'pass')], unfinished)) },
+    responses: { squeal: { code: 1, out: live([file('packages/a/src/x.test.ts', 'current', 'pass')], failingLint), err: '' } },
   });
   const r = await prepr({ io, mode: 'tests', waitMs: 1000 });
   assert.equal(r.failed, false, r.report);
   assert.match(r.report, /^prepr \(--tests-only\): PASS\n\n### Local gate \(`npm run prepr -- --tests-only`\)/);
   assert.match(r.report, /- pass: Squeal: 1 affected test file\(s\) current and passing$/m);
+  assert.doesNotMatch(r.report, /lint clean/);
   assert.ok(io.calls.length > 0);
   assert.ok(io.calls.every(c => c[0] === 'squeal' && c[1] === 'status' && c.includes('--json')), `unexpected calls: ${JSON.stringify(io.calls)}`);
+  const empty = await prepr({ io: fakeIo({ files: '' }), mode: 'tests', waitMs: 1000 });
+  assert.equal(empty.failed, false);
+  assert.doesNotMatch(empty.report, /lint clean/);
+  const red = await prepr({ io: fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 1, out: live([file('packages/a/src/x.test.ts', 'current', 'fail')], doneLint), err: '' } } }), mode: 'tests', waitMs: 1000 });
+  assert.equal(red.failed, true);
+  assert.match(red.report, /- FAIL: Squeal: failing test files: packages\/a\/src\/x\.test\.ts/);
 });
 
 test('prepr tests-only mode without a daemon skips npm run lint and fails on failing focused tests', async () => {

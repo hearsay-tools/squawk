@@ -35,13 +35,15 @@ export const POLICY_GUARDS = ['.github/scripts/auto-merge-gates.test.cjs', 'scri
 const isFailedFile = f => f.verdict === 'fail' || (f.state === 'current' && !['pass', 'skip'].includes(f.verdict));
 const hasSelectionFailures = failures => Boolean(failures?.tests || failures?.testFiles || failures?.setups);
 
+const isExitFailure = (exitCode, status, checkLint) => exitCode === 1 && (checkLint || !(status?.lint?.failing > 0));
+
 /**
  * Judge one `squeal status --wait <ms> <paths> --json` result (exit code and parsed stdout). A
  * file with no result is missing when `isDirect` holds for it, and pending otherwise. An unmatched
  * path that `isDeleted` names (deleted, or the old side of a rename) is `deleted`, not unmatched:
  * no test can read a file that is gone (hearsay-tools/squawk#5276).
  */
-export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpected = false, isDirect = () => true, isDeleted = () => false) {
+export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpected = false, isDirect = () => true, isDeleted = () => false, checkLint = true) {
   const selection = status?.selection ?? {};
   // Browser specs are CI's: Squeal runs them only on request.
   const files = (selection.testFiles ?? []).filter(f => !f.path.endsWith('.e2e.ts'));
@@ -53,9 +55,9 @@ export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpe
   const notCurrent = files.filter(f => f.state !== 'current');
   const missing = [...discoveryMissing(selection), ...notCurrent.filter(f => isDirect(f.path)).map(f => f.path)];
   const pending = notCurrent.filter(f => !isDirect(f.path)).map(f => ({ path: f.path, reason: f.reason }));
-  const lint = lintOf(status, lintExpected);
+  const lint = checkLint ? lintOf(status, lintExpected) : { failing: 0, unfinished: 0, ignored: true };
   // A failure keeps the files with no result and the unmatched paths, so the report names them too.
-  if (exitCode === 1 || failed.length || hasSelectionFailures(selection.verdict?.failures) || lint.failing) {
+  if (isExitFailure(exitCode, status, checkLint) || failed.length || hasSelectionFailures(selection.verdict?.failures) || lint.failing) {
     return { state: 'fail', failed, missing, pending, unmatched, deleted, lint };
   }
   // Lint that has not finished is not judged here: prepr runs `npm run lint` for it.
@@ -216,8 +218,8 @@ async function loadRetries(failed, changed, direct, io) {
 
 const chunksOf = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
-function batchFailed(res, ignore) {
-  if (res.code === 1) return true;
+function batchFailed(res, ignore, checkLint = true) {
+  if (isExitFailure(res.code, res.status, checkLint)) return true;
   const selection = res.status?.selection ?? {};
   const files = (selection.testFiles ?? []).filter(f => !ignore(f.path));
   return hasSelectionFailures(selection.verdict?.failures) || files.some(isFailedFile);
@@ -228,7 +230,7 @@ function batchFailed(res, ignore) {
  * chunks, stopping on daemon stop, an unanswered/lapsed daemon, timeout/on-hold, failure, or
  * deadline expiry.
  */
-async function waitDirectBatches(batches, deadline, ignore, io) {
+async function waitDirectBatches(batches, deadline, ignore, io, checkLint = true) {
   for (const batch of batches) {
     const left = deadline - io.now();
     if (left <= 0) return { doneEarly: true };
@@ -238,7 +240,7 @@ async function waitDirectBatches(batches, deadline, ignore, io) {
     const outcome = res.status?.selection?.outcome;
     if (outcome === 'on-hold') return { doneEarly: true, stoppedBy: 'on-hold' };
     if (outcome === 'timeout') return { doneEarly: true };
-    if (batchFailed(res, ignore)) return { doneEarly: true, stoppedBy: 'failed' };
+    if (batchFailed(res, ignore, checkLint)) return { doneEarly: true, stoppedBy: 'failed' };
   }
   return {};
 }
@@ -249,8 +251,8 @@ async function waitDirectBatches(batches, deadline, ignore, io) {
  * selection with the time left. `deleted` names the changed paths git reports as deleted: they go
  * to Squeal too, so the tests that read them stay selected, but they are never unmatched.
  */
-export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
-  const lintExpected = paths.some(p => LINTED.test(p));
+export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { checkLint = true } = {}) {
+  const lintExpected = checkLint && paths.some(p => LINTED.test(p));
   const ignore = p => p.endsWith('.e2e.ts') || isDocsPath(p);
   const deadline = io.now() + waitMs;
   // The first read does not wait, but under load it can be slow: it may use the whole wait.
@@ -266,7 +268,7 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
   const pending = early.selected.filter(f => f.state !== 'current');
   const editedWaiting = pending.filter(f => changed.has(f.path)).map(f => f.path);
   const importerWaiting = pending.filter(f => !changed.has(f.path) && early.direct.has(f.path)).map(f => f.path);
-  const promoted = await waitDirectBatches([...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK), ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK)], deadline, ignore, io);
+  const promoted = await waitDirectBatches([...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK), ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK)], deadline, ignore, io, checkLint);
   if (promoted.stop) return promoted.stop;
   const remaining = Math.max(0, deadline - io.now());
   const last = await squealStatus(paths, promoted.doneEarly ? 0 : remaining, io, remaining + KILL_GRACE_MS);
@@ -275,7 +277,7 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
   // The first snapshot may come before discovery lists every test file: the final selection decides what is direct.
   const { direct } = directOf(last.status);
   const gone = new Set(deleted);
-  const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p));
+  const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p), checkLint);
   const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io) : [];
   return { daemon: true, load: io.load(), ...verdict, retry, ...(promoted.stoppedBy ? { stoppedBy: promoted.stoppedBy } : {}) };
 }
@@ -322,7 +324,7 @@ function missingDirectLine(squeal, waitMs) {
 /** Report lines for a Squeal result: an array of { ok, text }. */
 export function squealLines(squeal, waitMs) {
   if (squeal.state === 'pass') {
-    const lint = lintUnfinished(squeal.lint) ? '' : '; lint clean';
+    const lint = squeal.lint?.ignored || lintUnfinished(squeal.lint) ? '' : '; lint clean';
     return [entry(true, `Squeal: ${squeal.count} affected test file(s) current and passing${lint}`), ...noteLines(squeal)];
   }
   if (squeal.state === 'unreadable') {
@@ -645,10 +647,11 @@ function staticDirectChecks(base, docsOnly, fullLint) {
   ];
 }
 
-async function testEntries(base, files, deleted, waitMs, withLintFallback, io) {
-  const squeal = files.length ? await squealChecks(files, waitMs, io, deleted) : NO_SQUEAL;
-  const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io, { withLint: withLintFallback });
-  if (withLintFallback && squeal.daemon && lintUnfinished(squeal.lint)) {
+async function testEntries(base, files, deleted, waitMs, checkLint, io) {
+  const emptySqueal = checkLint ? NO_SQUEAL : { ...NO_SQUEAL, lint: { failing: 0, unfinished: 0, ignored: true } };
+  const squeal = files.length ? await squealChecks(files, waitMs, io, deleted, { checkLint }) : emptySqueal;
+  const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io, { withLint: checkLint });
+  if (checkLint && squeal.daemon && lintUnfinished(squeal.lint)) {
     entries.push(lintFallbackLine(squeal.lint, await io.run('npm', ['run', '--silent', 'lint'])));
   }
   return entries;

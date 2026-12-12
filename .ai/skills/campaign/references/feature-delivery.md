@@ -86,11 +86,12 @@ read commits with git show and never check out, to change no file, and to send
 the full report to its parent and then call squawk_done. While the reviewer
 runs, run npm run prepr -- --tests-only (read-only Squeal test wait, or prepr's
 no-daemon test fallback). Do not edit the worktree while the round runs: if
---tests-only fails only on a missing verdict or a load timeout outside the
-change, get the verdict or retry it through Squeal and rerun npm run prepr --
---tests-only with the reviewer still running; if fixing the failure requires
-editing the worktree, run worker stop <id> and worker destroy <id> before
-editing, then repeat from --static. Otherwise register worker wait <id> and end your turn. One round has a total time limit of one hour, counted from the spawn;
+--tests-only fails only on a missing test verdict or a load timeout outside the
+change, run squeal status --wait 60000 <files> once or squeal retry <files>
+--reason load without looping a timed-out wait (docs/sdlc/ci.md § Squeal wait
+bound), then rerun npm run prepr -- --tests-only with the reviewer still
+running; if fixing the failure requires editing the worktree, run worker stop
+<id> and worker destroy <id> before editing, then repeat from --static. Otherwise register worker wait <id> and end your turn. One round has a total time limit of one hour, counted from the spawn;
 the limit is this brief's rule, not a Squawk timeout. Within it, register the
 wait again after a wake on a message or a deadline, with a --timeout-seconds
 of at most the time left. When the hour has passed and the reviewer has not
