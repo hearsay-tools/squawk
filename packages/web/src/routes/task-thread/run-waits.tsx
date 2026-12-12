@@ -1,5 +1,5 @@
 import type { ApiRun, Wait } from '@open-mercato/cezar-api-client'
-import { computeWaitingOn, prWaitEndsAt } from '@open-mercato/cezar-api-client/contract/waiting-on'
+import { computeWaitingOn, prWaitEndsAt, workerWaitTargets } from '@open-mercato/cezar-api-client/contract/waiting-on'
 
 import { shortSha } from '@/components/data-primitives'
 import { deriveAttention } from '@/lib/attention'
@@ -206,8 +206,7 @@ function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWai
 /** "Waiting for N workers" / "N request replies": the ids not yet reported. */
 function workerWaitText(wait: TaskWait | RequestWait) {
   const byWorker = wait.kind === 'task'
-  const reported = new Set(byWorker ? wait.outcomes.map(outcome => outcome.taskId) : wait.requestOutcomes.map(outcome => outcome.requestId))
-  const count = (byWorker ? wait.ids : wait.requestIds).filter(id => !reported.has(id)).length
+  const count = workerWaitTargets(wait).filter(target => !target.settled).length
   const noun = byWorker ? (count === 1 ? 'worker' : 'workers') : (count === 1 ? 'request reply' : 'request replies')
   return `Waiting for ${count} ${noun}`
 }
