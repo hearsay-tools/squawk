@@ -11,7 +11,7 @@ const runSchema = z.object({
   head_sha: commitSha, head_branch: z.string().nullable(), created_at: z.iso.datetime(),
 });
 export type ActionsRun = z.infer<typeof runSchema>;
-const jobSchema = z.object({ id: positive, run_attempt: positive, name: z.string(), conclusion: z.string().nullable() });
+const jobSchema = z.object({ id: positive, run_attempt: positive.nullish(), name: z.string(), conclusion: z.string().nullable() });
 const branchSchema = z.object({ commit: z.object({ sha: commitSha }) });
 
 function malformed(): never {
@@ -72,7 +72,7 @@ export class WorkflowRunClient {
     const path = `${this.repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`;
     const text = await this.client.readActions(path, '{total_count,jobs:[.jobs[]|{id,run_attempt,name,conclusion}]}', this.signal, true);
     const jobs = pages(text, 'jobs', jobSchema);
-    if (jobs.some(job => job.run_attempt !== run.run_attempt)) malformed();
+    if (jobs.some(job => job.run_attempt != null && job.run_attempt !== run.run_attempt)) malformed();
     return jobs.filter(job => failed(job.conclusion)).map(job => job.name);
   }
 }

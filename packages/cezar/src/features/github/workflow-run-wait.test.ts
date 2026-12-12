@@ -160,3 +160,8 @@ it('limits aggregated job output so it fits the durable agent input', async () =
   const { current } = await watch({ run_id: undefined, head_sha: sha }, page(run, { ...run, id: 45 }), many, many);
   expect(current()).toMatchObject({ result: { outcome: 'error', code: 'output_limit' } });
 });
+
+it.each([null, undefined])('uses the attempt endpoint when a job omits its attempt (%s)', async run_attempt => {
+  const { current } = await watch({}, run, { ...jobs, jobs: [{ ...jobs.jobs[0], run_attempt }] });
+  expect(current()).toMatchObject({ result: { outcome: 'failed', runs: [{ run_attempt: 1, failed_jobs: ['shard 2'] }] } });
+});
