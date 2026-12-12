@@ -114,7 +114,7 @@ Clearing reuses the merged-clear write: `phase: 'cleared'`,
 reconciliation for a blocking card, and the same notice rule (`notify:
 'while-open'` on a `running`/`waiting` run, deterministic notice id, never
 `Continue`). The notice text names the reason:
-`Pull request <key> can no longer merge: <reason> Supervisor card "<title>" (merge_pr, id: <id>) was auto-cleared.`
+`Pull request <key> can no longer merge: <reason> Its supervisor card "<title>" (merge_pr, id: <id>) was auto-cleared.`
 A delayed redelivery reads the reason from `outcomeSummary`.
 
 ## Case tables
@@ -153,5 +153,5 @@ A delayed redelivery reads the reason from `outcomeSummary`.
 | Path | Locks or claims taken, in order | Owner check, missing or unreadable record |
 | --- | --- | --- |
 | Sweep re-check read | None; reads the run record, then the forge. | Missing or archived run: skipped. |
-| Sweep clear | `claimFamilies([familyOf(run)])`, then re-read the run and the card. | Foreign-claimed, missing, archived run, card not `open` or `updatedAt` changed: no write. |
+| Sweep clear | `claimFamilies([familyOf(run)])`, then re-read the run and the card. | Foreign-claimed, missing, archived run, card not `open` or `updatedAt` changed: no write. A refused write keeps the streak, so the next blocked read retries. |
 | `squawk_action set` | Unchanged (forge read before the family revalidation). | Unchanged. |

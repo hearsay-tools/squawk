@@ -268,7 +268,7 @@ async function resolveExpectedHeadRef(
 ): Promise<string | undefined> {
   const named = optionalTrimmed(submit.expectedHeadRef) ?? payloadHeadRef(input);
   if (named) return named;
-  const read = await projectForge?.client.prMergeState?.(pr.number).catch(() => undefined);
+  const read = await projectForge?.client.prMergeState?.(pr.number, { refresh: true }).catch(() => undefined);
   return read?.available ? optionalTrimmed(read.mergeState.headRef) : undefined;
 }
 

@@ -316,6 +316,29 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     expect(forge.calls).toHaveLength(8);
   });
 
+  it('keeps the streak when the clear write is refused, so the next blocked read clears', async () => {
+    const run = store.createRun({ title: 'refused-write', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    store.updateRun(run.id, { cards: [makeCard(801)] });
+    const forge = scriptedForge((number) => ({
+      available: true,
+      mergeState: mergeState(number, { checks: [{ name: 'ci', state: 'failing', required: true }] }),
+    }));
+    let storeCalls = 0;
+    const coordinator = new CardAutoClearCoordinator({
+      projects: async () => [{ id: 'p1', root: rootDir, status: 'ok' }],
+      // Calls per tick: collect, read targets, then the clear. The first clear (call 5) is refused.
+      withStore: async (_project, work) => work(store, () => ++storeCalls !== 5),
+      lookup: vi.fn(async (): Promise<MergedPullRequest[]> => []),
+      forge: () => forge.services,
+    });
+    await coordinator.tick();
+    await coordinator.tick();
+    expect(store.getRun(run.id)?.cards?.[0]?.phase).toBe('open');
+    await coordinator.tick();
+    expect(store.getRun(run.id)?.cards?.[0]).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+  });
+
   it('does not clear a card that left open or changed after its read', () => {
     const run = store.createRun({ title: 'guard', workflow: 'quick-task', task: 't', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.running);

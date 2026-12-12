@@ -348,11 +348,10 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     entry: OpenCheckTarget & { readonly reason: string },
     current: () => boolean,
   ): Promise<void> {
-    await this.deps.withStore(project, async (store, valid) => {
-      if (!current() || !valid()) return;
-      applyBlockedClearToRun(store, entry.runId, [entry], this.deps.activeManager?.(project));
-    });
-    this.streaks.delete(streakKey(entry));
+    const cleared = await this.deps.withStore(project, async (store, valid) =>
+      (current() && valid() ? applyBlockedClearToRun(store, entry.runId, [entry], this.deps.activeManager?.(project)) : 0));
+    // A refused write (foreign claim, stale tick) keeps the streak, so the next blocked read retries.
+    if (cleared) this.streaks.delete(streakKey(entry));
   }
 
   /** Count one blocked read; true when the card reached the clear threshold. An updated card restarts. */
