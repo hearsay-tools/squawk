@@ -5,58 +5,55 @@
     "root": "packages/web/e2e",
     "runs": [
       {
-        "id": 48828143979,
-        "headSha": "ecd2ff81b7fab6415389550b06655e0b469e22cc",
+        "id": 49016887006,
+        "headSha": "4a1301d522311b367e387a4590183694f46c11b1",
         "jobs": [
-          150135059774,
-          150135059829,
-          150135059833,
-          150135059880,
-          150135059932,
-          150135059941,
-          150135059958,
-          150135059992
+          150769074508,
+          150769074511,
+          150769074518,
+          150769074532,
+          150769074534,
+          150769074547,
+          150769074604,
+          150769074614
         ]
       },
       {
-        "id": 48821864595,
-        "headSha": "debeadb4cb2a8630a6b8a193c1a7d036e925fc7a",
+        "id": 49016229542,
+        "headSha": "b078bcc8469aebfe83a9dc73c2d5d1c4a92f1162",
         "jobs": [
-          150112809387,
-          150112809462,
-          150112809526,
-          150112809531,
-          150112809542,
-          150112809643,
-          150112809662,
-          150112809702
+          150766978351,
+          150766978357,
+          150766978360,
+          150766978379,
+          150766978392,
+          150766978407,
+          150766978460,
+          150766978501
         ]
       },
       {
-        "id": 48821861980,
-        "headSha": "6f66cee032457828de42589c4a98d7e158020ce7",
+        "id": 49001436251,
+        "headSha": "aeb6f5fe7636c13ea4fc1dbefffc869c367f7c7c",
         "jobs": [
-          150112822280,
-          150112822311,
-          150112822312,
-          150112822320,
-          150112822336,
-          150112822371,
-          150112822429,
-          150112822455
+          150718979019,
+          150718979024,
+          150718979034,
+          150718979041,
+          150718979088,
+          150718979095,
+          150718979115,
+          150718979118
         ]
       }
     ],
     "estimatedFiles": [],
-    "baselineCommit": "ecd2ff81b7fab6415389550b06655e0b469e22cc",
+    "baselineCommit": "4a1301d522311b367e387a4590183694f46c11b1",
     "updatedFiles": [
-      "multi-question-cards.e2e.ts",
-      "standing-pr-watch.e2e.ts",
-      "home-recovery.e2e.ts",
-      "live-preview.e2e.ts",
-      "preview-density.e2e.ts",
-      "supervised-task-activity.e2e.ts",
-      "workers-conversations-absent.e2e.ts"
+      "preview-agent-cdp.e2e.ts",
+      "preview-leak-detection.e2e.ts",
+      "task-tab-row-fold.e2e.ts",
+      "task-thread-layout.e2e.ts"
     ],
     "remainingChanges": 0
   },
@@ -147,7 +144,7 @@
     "task-list-workload.e2e.ts": 37017,
     "task-pr-collection.e2e.ts": 24058,
     "task-status-groups.e2e.ts": 17298,
-    "task-thread-layout.e2e.ts": 116294,
+    "task-thread-layout.e2e.ts": 87162,
     "task-thread-session.e2e.ts": 48283,
     "task-thread-transcript.e2e.ts": 37584,
     "task-views-layout.e2e.ts": 41509,
@@ -170,10 +167,10 @@
     "no-boot-project.e2e.ts": 4813,
     "phone-ask-card.e2e.ts": 44696,
     "phone-composer.e2e.ts": 26388,
-    "preview-agent-cdp.e2e.ts": 13788,
+    "preview-agent-cdp.e2e.ts": 648,
     "preview-density.e2e.ts": 18576,
     "preview-graphics.e2e.ts": 20163,
-    "preview-leak-detection.e2e.ts": 1114,
+    "preview-leak-detection.e2e.ts": 9073,
     "reports-webhooks-absent.e2e.ts": 10370,
     "task-header-phone.e2e.ts": 48484,
     "stored-diff.e2e.ts": 18286,
@@ -181,7 +178,7 @@
     "question-tab.e2e.ts": 39715,
     "supervised-task-activity.e2e.ts": 26910,
     "task-side-pane.e2e.ts": 103143,
-    "task-tab-row-fold.e2e.ts": 27617,
+    "task-tab-row-fold.e2e.ts": 19716,
     "phone-sheet-swipe.e2e.ts": 19482,
     "phone-shell-gestures.e2e.ts": 16461,
     "phone-task-list-swipe.e2e.ts": 16786,
