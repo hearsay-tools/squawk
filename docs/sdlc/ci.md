@@ -182,6 +182,11 @@ a spec without a valid status, a relative Markdown link to a missing file or anc
 a committed file diff over the per-file patch limit or with a NUL byte,
 or an open PR over +400 net test lines whose body has no `## Test budget` section.
 
+To overlap the local pre-PR review with the Squeal test wait, run the gate in two phases on the committed head:
+
+1. `npm run prepr -- --static` runs full `npm run lint` (oxlint, repository checks and shrink-only baseline lowering), typecheck, citations, clones, spec statuses, Markdown links, policy and anchor guards, complexity, patch limits, test budget and the browser-spec note without waiting on Squeal. Commit any baseline file that `lint` lowered.
+2. Start the pre-PR reviewer on that clean committed head, then run `npm run prepr -- --tests-only` while the reviewer runs. `--tests-only` runs only the read-only Squeal test wait (or focused tests and `node:test` readers without `npm run lint` when no daemon runs) and modifies no file in the worktree, so it keeps a shared-workspace reviewer's `changes` check unchanged. If `--tests-only` fails, stop and destroy a shared-workspace reviewer before editing the worktree to fix the test. Passing both `--static` and `--tests-only` on the same head SHA satisfies the local gate.
+
 - The Squeal wait is bounded at 2 minutes (`--wait-ms`). The gate waits first for the edited test
   files and the test files that import or name a changed file directly, then for the rest of
   Squeal's selection. It has two outcomes for a test file with no result when the wait ends: an

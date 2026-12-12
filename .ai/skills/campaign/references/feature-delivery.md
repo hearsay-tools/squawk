@@ -74,16 +74,19 @@ requests to it before the first push that needs them. Open the PR ready, not
 draft. Read auto-merge before opening the PR; owner-merge mode
 requires owner review, and this worker leaves landing to the coordinator/owner.
 
-Review round: after implement-issue's verification passes and before its push
-and PR step, commit and run one review round on the committed head. Run the
-worker spawn command of the pre-PR review rule in your prompt as it is, with a
-new request id. From a worker it starts a shared-workspace worker in this
-worktree. The task names the branch, the head SHA from git rev-parse HEAD and
-the base. It names the PR when one exists; else it says that none exists yet.
-It says to read commits with git show and never check out, to change no file,
-and to send the full report to its parent and then call squawk_done. Do not
-edit the worktree while the round runs. Register worker wait <id> and end your
-turn. One round has a total time limit of one hour, counted from the spawn;
+Review round: commit and run npm run prepr -- --static (committing any lowered
+baseline file) before the push and PR step. Then run one review round on the
+committed head in parallel with the Squeal test wait. Run the worker spawn
+command of the pre-PR review rule in your prompt as it is, with a new request
+id. From a worker it starts a shared-workspace worker in this worktree. The
+task names the branch, the head SHA from git rev-parse HEAD and the base. It
+names the PR when one exists; else it says that none exists yet. It says to
+read commits with git show and never check out, to change no file, and to send
+the full report to its parent and then call squawk_done. While the reviewer
+runs, run npm run prepr -- --tests-only (the read-only Squeal test wait). Do
+not edit the worktree while the round runs: if --tests-only fails, run worker
+stop <id> and worker destroy <id> before editing to fix the test, then repeat
+from --static. Otherwise register worker wait <id> and end your turn. One round has a total time limit of one hour, counted from the spawn;
 the limit is this brief's rule, not a Squawk timeout. Within it, register the
 wait again after a wake on a message or a deadline, with a --timeout-seconds
 of at most the time left. When the hour has passed and the reviewer has not

@@ -207,14 +207,14 @@ hsq worker destroy <worker-id>
 
 A worker reviews its own committed change before it pushes: it starts one worker that reads the commits, and it reads that worker's report. The project's pre-PR review rule names the runner, the model, the effort and the review prompt; [Continuous integration](sdlc/ci.md) says where that review stands among the gates.
 
-1. Commit the change. Then start the worker with the command of the review rule and a new request id:
+1. Commit the change, run `npm run prepr -- --static`, and commit any baseline file that `lint` lowered. Then start the worker with the command of the review rule and a new request id:
 
    ```sh
    hsq worker spawn --baseline parent-head --request-id <UUID> --runner <runner> --model <model> --effort <effort> --context-file <review-prompt> '<task>'
    ```
 
    The task text names the branch, the head SHA from `git rev-parse HEAD` and the base. It names the pull request when one exists; else it says that none exists yet. It says to read commits with `git show` and never check out, to change no file, and to send the full report to its parent and then call `squawk_done`. From a worker the command starts a shared-workspace worker in the caller's worktree, and `--baseline parent-head` changes nothing there ([A worker that starts a worker](#a-worker-that-starts-a-worker)).
-2. Register the wait and end the turn. Do not edit the worktree while the round runs.
+2. Run `npm run prepr -- --tests-only` while the reviewer runs (it is read-only and does not modify tracked or untracked files). If `--tests-only` fails, stop and destroy the reviewer before editing the worktree to fix the test, then repeat from step 1. Otherwise register the wait and end the turn. Do not edit the worktree while the round runs.
 
    ```sh
    hsq worker wait <worker-id> --mode one --timeout-seconds <1-7200>

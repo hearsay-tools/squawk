@@ -58,21 +58,26 @@ Before the PR, in this order:
    for a verdict now, run squeal run tests <files> --wait 60000. Never run
    a test runner by hand. Packaged CLI checks and browser specs run in CI.
 4. <kind section below>
-5. Commit, run git fetch origin main, then npm run prepr. It is the sole
-   pre-PR gate: Squeal verdicts, lint, typecheck, citations, clones and
-   complexity. Commit first: its citation, clone and complexity checks read
-   commits only. A complexity gate failure blocks the PR: CI's complexity gate counts a
-   moved function as new when a same-named delegator stays behind; tell the
-   coordinator about any function over 20. Commit what the gate changes.
-6. Review round, on the committed head. Run the worker spawn command of the
-   pre-PR review rule in your prompt as it is, with a new request id. From a
-   worker it starts a shared-workspace worker in this worktree. The task
-   names the branch, the head SHA from git rev-parse HEAD and the base. It
-   names the PR when one exists; else it says that none exists yet. It says
-   to read commits with git show and never check out, to change no file, and
-   to send the full report to its parent and then call squawk_done.
-   Do not edit the worktree while the round runs. Register worker wait <id>
-   and end your turn. One round has a total time limit of one hour, counted
+5. Commit, run git fetch origin main, then npm run prepr -- --static (lint,
+   typecheck, citations, clones, policy guards, complexity and patch limits,
+   without waiting on Squeal). Commit first: its citation, clone and complexity
+   checks read commits only. A complexity gate failure blocks the PR: CI's
+   complexity gate counts a moved function as new when a same-named delegator
+   stays behind; tell the coordinator about any function over 20. Commit any
+   lowered baseline file the gate changes.
+6. Review round and Squeal test wait, in parallel on the committed head. Run
+   the worker spawn command of the pre-PR review rule in your prompt as it is,
+   with a new request id. From a worker it starts a shared-workspace worker in
+   this worktree. The task names the branch, the head SHA from git rev-parse
+   HEAD and the base. It names the PR when one exists; else it says that none
+   exists yet. It says to read commits with git show and never check out, to
+   change no file, and to send the full report to its parent and then call
+   squawk_done.
+   While the reviewer runs, run npm run prepr -- --tests-only (the read-only
+   Squeal test wait). Do not edit the worktree while the round runs: if
+   --tests-only fails, run worker stop <id> and worker destroy <id> before
+   editing to fix the test, then repeat from step 5. Otherwise register worker
+   wait <id> and end your turn. One round has a total time limit of one hour, counted
    from the spawn; the limit is this brief's rule, not a Squawk timeout.
    Within it, register the wait again after a wake on a message or a
    deadline, with a --timeout-seconds of at most the time left. When the
