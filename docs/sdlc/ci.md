@@ -296,7 +296,7 @@ two outcomes [§ Before the PR](#before-the-pr) names.
   demand, but it does not jump ahead of an existing batch that already contains
   `<file>`, such as a batch `npm run prepr` started (hearsay-tools/squeal#376).
   Until that lands, only `squeal status --wait 60000 <file> --check '<name>'`
-  breaks through an active batch for that file.
+  breaks through an active batch for that file. <!-- until: hearsay-tools/squeal#376 -->
 
 With no daemon, run `squeal start` first. This also covers a file Squeal
 re-runs only because the change edited a document it reads, for example
