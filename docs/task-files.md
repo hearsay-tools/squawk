@@ -46,14 +46,18 @@ hsq job start bench -- npm run benchmark
 hsq job status bench
 ```
 
-`hsq job start` returns JSON with `pid`, `log` and `exitFile`. The job keeps running after
-the agent's shell call, turn and session end. Its log and exit-code files are in the task's temp directory unless
-`--dir` names another one. Squawk keeps the task's temp directory across a Squawk restart and a
-host reboot while the task is live. When the task ends while the job runs, Squawk keeps that
-directory, so the log and exit code are still there after the job ends; it removes the directory
-at the next end once no job in it runs. Two cases lose it: the task ends with no job running, and
-a checkout so deep that the temp directory falls back to a `cez-agent-…` directory under the
-system temp directory, which a reboot can clear. For files that must outlive either, pass `--dir`
-with a directory you keep, for example a git-ignored directory under the project's
-`.ai/squawk/runs/`. The agent waits for the job with a process wait, which accepts the printed
-`exitFile` in any `--dir`. A second start of a name that still runs is refused.
+`hsq job start` returns JSON with `pid`, `log` and `exitFile`. The job keeps running
+after the agent's shell call, turn and session end. A second start with the same
+name is refused while the job runs. To wait for the result, pass `pid` and the
+printed `exitFile` as `pid` and `exit_file` to `squawk_wait` with `kind: "process"`.
+
+By default, the log and exit-code file are in the task's temporary directory.
+Squawk keeps it across restarts while the task is live. A deep checkout can
+force a fallback to a `cez-agent-…` directory in system temporary storage,
+which a reboot can clear.
+
+When a task ends with no job running, Squawk can remove that directory. A job
+still running there keeps it past that task end. Once no job runs there, a
+later task end, archive, Squawk startup or task-history deletion can remove it.
+For files you need to keep, pass `--dir` with a directory you manage. The
+process wait also accepts the `exitFile` in that directory.
