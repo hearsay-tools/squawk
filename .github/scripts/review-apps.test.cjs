@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { readReviewApps, decideReviews, START_GRACE_MS, STALL_MS } = require('./review-apps.cjs');
+const { readReviewApps, decideReviews, START_GRACE_MS, STALL_MS, ROUTER_STEP_WINDOW_MS } = require('./review-apps.cjs');
+const { formatTriggerComment } = require('./review-router.cjs');
 
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
@@ -42,7 +43,7 @@ async function appState(name, state, pull = { head: HEAD, createdAt: ago(3_600_0
 
 test('CodeRabbit: a completed suite settles the head, and a neutral one says no review comes', async () => {
   assert.deepEqual(await appState('CodeRabbit', { suites: [suite('completed', 'neutral')] }), { reviewing: false,
-    reason: 'skipped this head (rate limited or not reviewable); no review comes for it; do not request one' });
+    reason: 'skipped this head (rate limited or not reviewable); Review Router may request a fallback' });
   assert.deepEqual(await appState('CodeRabbit', { suites: [suite('completed', 'success')] }),
     { reviewing: false, reason: 'finished reviewing this head (success)' });
 });
@@ -172,12 +173,45 @@ else process.exit(3);
   });
 }
 
+test('Cubic and Greptile report check-suite state on the head', async () => {
+  assert.deepEqual(await appState('Cubic', { suites: [suite('in_progress', null, { slug: 'cubic-dev-ai' })] }),
+    { reviewing: true, reason: 'is reviewing this head' });
+  assert.deepEqual(await appState('Cubic', { suites: [suite('completed', 'neutral', { slug: 'cubic-dev-ai' })] }),
+    { reviewing: false, reason: 'skipped this head (rate limited or not reviewable)' });
+  assert.deepEqual(await appState('Greptile', { suites: [suite('completed', 'success', { slug: 'greptile-apps' })] }),
+    { reviewing: false, reason: 'finished reviewing this head (success)' });
+  assert.deepEqual(await appState('Greptile', { suites: [suite('queued', null, { slug: 'greptile-apps', runs: 0, age: START_GRACE_MS + 1 })] }),
+    { reviewing: false, reason: 'never started on this head' });
+});
+
+test('Review router holds settlement pending after CodeRabbit rate limit and between fallback attempts', async () => {
+  const routed = (id, { age = 60_000, assoc = 'OWNER' } = {}) => ({
+    user: { login: 'owner' }, author_association: assoc, created_at: ago(age),
+    body: formatTriggerComment({ id, mention: `@${id}` }, HEAD),
+  });
+  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: 30_000 })] })).reviewing, true);
+  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: START_GRACE_MS + 1 })] })).reviewing, false);
+  assert.equal((await appState('Review router', { comments: [routed('cubic', { assoc: 'NONE' })] })).reviewing, false);
+  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: 600_000 })], comments: [routed('cubic')] })).reviewing, true);
+  assert.equal((await appState('Review router', {
+    suites: [suite('completed', 'neutral', { age: 600_000 }), suite('completed', 'failure', { slug: 'cubic-dev-ai' })],
+    comments: [routed('cubic', { age: 120_000 }), routed('greptile', { age: 30_000 })],
+  })).reviewing, true);
+  assert.equal((await appState('Review router', {
+    suites: [suite('completed', 'success', { slug: 'cubic-dev-ai' })], comments: [routed('cubic')],
+  })).reviewing, false);
+  assert.equal((await appState('Review router', { comments: [routed('codex', { age: ROUTER_STEP_WINDOW_MS + 1 })] })).reviewing, false);
+});
+
 test('the command prints SETTLED with each app and exits 0', (t) => {
   const run = runCli(t, { threads: [], suites: [suite('completed', 'neutral')], comments: [codexComment(OLD, 'completed')] });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout, `SETTLED ${HEAD}
-- CodeRabbit skipped this head (rate limited or not reviewable); no review comes for it; do not request one
+- CodeRabbit skipped this head (rate limited or not reviewable); Review Router may request a fallback
+- Cubic no check suite on this head
+- Greptile no check suite on this head
 - Codex connector reviewed ${OLD.slice(0, 9)}; it started no review of this head
+- Review router did not route this head
 - 0 unresolved review threads
 No review app can post on this head. Stop watching for reviews; run this again after the next push.
 `);
