@@ -594,15 +594,43 @@ const MODE_META = {
   tests: { label: 'prepr (--tests-only)', command: 'npm run prepr -- --tests-only' },
 };
 
+function requireValue(value, flag) {
+  if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value`);
+  return value;
+}
+
+function parseWaitMs(raw) {
+  const ms = Number(raw);
+  if (!Number.isFinite(ms) || ms <= 0) throw new Error(`--wait-ms must be a positive number: ${raw}`);
+  return ms;
+}
+
 /** Parse `scripts/prepr.mjs` CLI arguments into `{ help, base, waitMs, mode }`. */
 export function parsePreprArgs(argv) {
-  const help = argv.includes('--help');
-  const staticOnly = argv.includes('--static');
-  const testsOnly = argv.includes('--tests-only');
-  if (staticOnly && testsOnly) throw new Error('Cannot combine --static and --tests-only; omit both to run the full gate.');
-  const opt = name => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
-  const mode = staticOnly ? 'static' : testsOnly ? 'tests' : 'all';
-  return { help, base: opt('--base'), waitMs: Number(opt('--wait-ms')) || undefined, mode };
+  const flags = new Set();
+  const values = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--help' || arg === '--static' || arg === '--tests-only') {
+      flags.add(arg);
+    } else if (arg === '--base' || arg === '--wait-ms') {
+      values[arg] = requireValue(argv[++i], arg);
+    } else if (arg.startsWith('--base=') || arg.startsWith('--wait-ms=')) {
+      const [name, ...rest] = arg.split('=');
+      values[name] = requireValue(rest.join('='), name);
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  if (flags.has('--static') && flags.has('--tests-only')) {
+    throw new Error('Cannot combine --static and --tests-only; omit both to run the full gate.');
+  }
+  return {
+    help: flags.has('--help'),
+    base: values['--base'],
+    waitMs: values['--wait-ms'] === undefined ? undefined : parseWaitMs(values['--wait-ms']),
+    mode: flags.has('--static') ? 'static' : flags.has('--tests-only') ? 'tests' : 'all',
+  };
 }
 
 function staticDirectChecks(base, docsOnly, fullLint) {

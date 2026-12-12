@@ -1195,12 +1195,18 @@ test('prepr adds the browser note to its report and the note does not fail the g
   assert.match(r.report, /\n- note: 1 browser spec uses data-slot, data-action or data-testid values of the changed web files; .*a\.e2e\.ts \(1\)\. Run it: `squeal run browser packages\/web\/e2e\/a\.e2e\.ts --wait 60000`/);
 });
 
-test('parsePreprArgs selects full, static, or tests-only mode and refuses combining both', () => {
+test('parsePreprArgs selects full, static, or tests-only mode and rejects invalid arguments', () => {
   assert.deepEqual(parsePreprArgs([]), { help: false, base: undefined, waitMs: undefined, mode: 'all' });
   assert.deepEqual(parsePreprArgs(['--static', '--base', 'main']), { help: false, base: 'main', waitMs: undefined, mode: 'static' });
   assert.deepEqual(parsePreprArgs(['--tests-only', '--wait-ms', '30000']), { help: false, base: undefined, waitMs: 30_000, mode: 'tests' });
+  assert.deepEqual(parsePreprArgs(['--base=origin/main', '--wait-ms=5000']), { help: false, base: 'origin/main', waitMs: 5000, mode: 'all' });
   assert.equal(parsePreprArgs(['--help']).help, true);
   assert.throws(() => parsePreprArgs(['--static', '--tests-only']), /Cannot combine --static and --tests-only/);
+  assert.throws(() => parsePreprArgs(['--test-only']), /Unknown argument: --test-only/);
+  assert.throws(() => parsePreprArgs(['--base']), /--base requires a value/);
+  assert.throws(() => parsePreprArgs(['--base', '--static']), /--base requires a value/);
+  assert.throws(() => parsePreprArgs(['--wait-ms', '0']), /--wait-ms must be a positive number/);
+  assert.throws(() => parsePreprArgs(['--wait-ms=abc']), /--wait-ms must be a positive number/);
 });
 
 test('prepr static mode runs full lint and static checks without calling Squeal', async () => {
@@ -1213,8 +1219,16 @@ test('prepr static mode runs full lint and static checks without calling Squeal'
   assert.equal(r.failed, false, r.report);
   assert.match(r.report, /^prepr \(--static\): PASS\n\n### Local gate \(`npm run prepr -- --static`\)/);
   assert.match(r.report, /- pass: lint\n  - lowered: packages\/cezar\/src\/file-length\.baseline: a\.ts/);
-  assert.ok(io.calls.some(c => c.join(' ') === 'npm run --silent lint'));
-  assert.ok(io.calls.some(c => c.join(' ') === 'npm run --silent typecheck'));
+  for (const command of [
+    'npm run --silent lint',
+    'npm run --silent typecheck',
+    'node .github/scripts/check-citations.cjs --base origin/main',
+    'node .github/scripts/check-clones.cjs --base origin/main --head HEAD',
+    'node .github/scripts/check-spec-status.cjs',
+    'node .github/scripts/check-markdown-links.cjs',
+    `node --import ./scripts/test-home-env.mjs --test ${POLICY_GUARDS.join(' ')}`,
+    `node ${GATE} --base origin/main --head HEAD`,
+  ]) assert.ok(io.calls.some(c => c.join(' ') === command), `missing ${command}`);
   assert.ok(!io.calls.some(c => c[0] === 'squeal'));
   assert.ok(!io.calls.some(c => c.includes('--repository-only')));
   const docs = fakeIo({ files: 'docs/x.md\0' });
@@ -1234,7 +1248,8 @@ test('prepr tests-only mode runs only read-only Squeal waits and never runs npm 
   assert.equal(r.failed, false, r.report);
   assert.match(r.report, /^prepr \(--tests-only\): PASS\n\n### Local gate \(`npm run prepr -- --tests-only`\)/);
   assert.match(r.report, /- pass: Squeal: 1 affected test file\(s\) current and passing$/m);
-  assert.ok(io.calls.every(c => c[0] === 'squeal'), `unexpected calls: ${JSON.stringify(io.calls)}`);
+  assert.ok(io.calls.length > 0);
+  assert.ok(io.calls.every(c => c[0] === 'squeal' && c[1] === 'status' && c.includes('--json')), `unexpected calls: ${JSON.stringify(io.calls)}`);
 });
 
 test('prepr tests-only mode without a daemon skips npm run lint and fails on failing focused tests', async () => {
@@ -1249,6 +1264,10 @@ test('prepr tests-only mode without a daemon skips npm run lint and fails on fai
   assert.equal(r.failed, true);
   assert.match(r.report, /ran the focused test checks \(`npm run test:changed`, node:test readers\)\./);
   assert.match(r.report, /- FAIL: focused tests \(`npm run test:changed`\)\nFAIL a\.test\.ts/);
-  assert.ok(!io.calls.some(c => c[0] === 'npm'), `unexpected npm call: ${JSON.stringify(io.calls)}`);
+  assert.deepEqual(io.calls, [
+    ['squeal', 'status', '--json', 'packages/a/src/x.ts'],
+    ['node', 'scripts/test-changed.mjs', '--base=origin/main', '--plan'],
+    ['node', 'scripts/test-changed.mjs', '--base=origin/main'],
+  ]);
   await assert.rejects(prepr({ io, mode: 'unknown' }), /Unknown prepr mode/);
 });
