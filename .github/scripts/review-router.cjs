@@ -96,9 +96,11 @@ function findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force 
   if (markers.some((marker) => marker?.head === headSha)) {
     return `already routed on head ${headSha.slice(0, 9)}`;
   }
-  const reviewedBy = reviews.find((review) => FALLBACK_LOGINS.has(review?.user?.login));
+  const reviewedBy = reviews.find(
+    (review) => FALLBACK_LOGINS.has(review?.user?.login) && review.commit_id === headSha,
+  );
   if (reviewedBy) {
-    return `fallback reviewer ${reviewedBy.user.login} already reviewed this PR`;
+    return `fallback reviewer ${reviewedBy.user.login} already reviewed head ${headSha.slice(0, 9)}`;
   }
   const activeRun = checkRuns.find(
     (run) =>
@@ -183,13 +185,10 @@ async function listCheckRuns(readGithub, owner, repo, ref) {
   return data.check_runs ?? [];
 }
 
-async function listComments(readGithub, owner, repo, pullNumber) {
-  return readGithub.paginate(readGithub.rest.issues.listComments, {
-    owner,
-    repo,
-    issue_number: pullNumber,
-    per_page: 100,
-  });
+async function listComments(readGithub, owner, repo, pullNumber, since) {
+  const params = { owner, repo, issue_number: pullNumber, per_page: 100 };
+  if (since) params.since = since;
+  return readGithub.paginate(readGithub.rest.issues.listComments, params);
 }
 
 async function listReviews(readGithub, owner, repo, pullNumber) {
@@ -290,6 +289,19 @@ async function snapshotProviderState(readGithub, owner, repo, pullNumber, headSh
   };
 }
 
+async function pollProviderOnce({ readGithub, owner, repo, pullNumber, headSha, provider, before, since }) {
+  const checkRuns = provider.appSlug ? await listCheckRuns(readGithub, owner, repo, headSha) : [];
+  const runVerdict = inspectProviderSignals({ provider, checkRuns, comments: [], reviews: [], reactions: [], before });
+  if (runVerdict) return runVerdict;
+
+  const [comments, reviews, reactions] = await Promise.all([
+    listComments(readGithub, owner, repo, pullNumber, since),
+    listReviews(readGithub, owner, repo, pullNumber),
+    provider.watchesReactions ? listReactions(readGithub, owner, repo, pullNumber) : [],
+  ]);
+  return inspectProviderSignals({ provider, checkRuns: [], comments, reviews, reactions, before });
+}
+
 async function tryProvider({
   readGithub,
   commentGithub,
@@ -306,6 +318,7 @@ async function tryProvider({
 }) {
   const before = await snapshotProviderState(readGithub, owner, repo, pullNumber, headSha, provider);
   const startedAt = now();
+  const since = new Date(Math.max(0, startedAt - 5_000)).toISOString();
   log(`Requesting ${provider.name} review on PR #${pullNumber} (${headSha.slice(0, 9)})`);
   await commentGithub.rest.issues.createComment({
     owner,
@@ -318,13 +331,7 @@ async function tryProvider({
   while (now() < deadline) {
     const remaining = deadline - now();
     await sleep(Math.min(pollIntervalMs, remaining));
-    const [checkRuns, comments, reviews, reactions] = await Promise.all([
-      provider.appSlug ? listCheckRuns(readGithub, owner, repo, headSha) : [],
-      listComments(readGithub, owner, repo, pullNumber),
-      listReviews(readGithub, owner, repo, pullNumber),
-      provider.watchesReactions ? listReactions(readGithub, owner, repo, pullNumber) : [],
-    ]);
-    const verdict = inspectProviderSignals({ provider, checkRuns, comments, reviews, reactions, before });
+    const verdict = await pollProviderOnce({ readGithub, owner, repo, pullNumber, headSha, provider, before, since });
     if (verdict) {
       log(`${provider.name}: ${verdict.outcome} (${verdict.detail})`);
       return { provider: provider.id, ...verdict };
@@ -381,7 +388,16 @@ async function routeReview({
 
   const order = providerOrder(fallbackOrder, inputs?.provider || 'auto');
   const attempts = [];
-  for (const provider of order) {
+  for (let i = 0; i < order.length; i += 1) {
+    const provider = order[i];
+    if (i > 0) {
+      const { data: livePull } = await readGithub.rest.pulls.get({ owner, repo, pull_number: pullNumber });
+      const staleReason = validatePullRequest(livePull, { owner, repo, expectedHeadSha: headSha });
+      if (staleReason) {
+        log(`Stopping fallback chain: ${staleReason}`);
+        return { status: 'stale', pullNumber, headSha, reason: staleReason, attempts };
+      }
+    }
     const attempt = await tryProvider({
       readGithub,
       commentGithub,

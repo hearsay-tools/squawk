@@ -2,11 +2,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  PROVIDERS,
   DEFAULT_FALLBACK_ORDER,
   isCodeRabbitRateLimited,
   providerOrder,
   formatTriggerComment,
   findAlreadyRoutedReason,
+  classifyProviderCheckRun,
+  inspectProviderSignals,
   routeReview,
 } = require('./review-router.cjs');
 
@@ -119,24 +122,30 @@ test('providerOrder uses fixed Cubic -> Greptile -> Codex fallback order and res
   assert.throws(() => providerOrder('cubic', 'unknown'), /Unknown review provider/);
 });
 
-test('findAlreadyRoutedReason prevents duplicate routing unless forced', () => {
+test('findAlreadyRoutedReason scopes reviews to current head and prevents duplicates unless forced', () => {
   const markerComment = { body: formatTriggerComment({ id: 'cubic', mention: '@cubic-dev-ai review this PR' }, HEAD) };
   assert.match(findAlreadyRoutedReason({ comments: [markerComment], reviews: [], checkRuns: [], headSha: HEAD, force: false }), /already routed/);
   assert.equal(findAlreadyRoutedReason({ comments: [markerComment], reviews: [], checkRuns: [], headSha: HEAD, force: true }), null);
-  assert.match(
-    findAlreadyRoutedReason({ comments: [], reviews: [{ user: { login: 'cubic-dev-ai[bot]' } }], checkRuns: [], headSha: HEAD, force: false }),
-    /already reviewed/,
-  );
-  assert.match(
-    findAlreadyRoutedReason({
-      comments: [],
-      reviews: [],
-      checkRuns: [{ app: { slug: 'greptile-apps' }, status: 'in_progress', conclusion: null }],
-      headSha: HEAD,
-      force: false,
-    }),
-    /already ran/,
-  );
+  assert.equal(findAlreadyRoutedReason({ comments: [], reviews: [{ user: { login: 'cubic-dev-ai[bot]' }, commit_id: OLD }], checkRuns: [], headSha: HEAD, force: false }), null);
+  assert.match(findAlreadyRoutedReason({ comments: [], reviews: [{ user: { login: 'cubic-dev-ai[bot]' }, commit_id: HEAD }], checkRuns: [], headSha: HEAD, force: false }), /already reviewed/);
+  assert.match(findAlreadyRoutedReason({ comments: [], reviews: [], checkRuns: [{ app: { slug: 'greptile-apps' }, status: 'in_progress', conclusion: null }], headSha: HEAD, force: false }), /already ran/);
+});
+
+test('classifyProviderCheckRun and inspectProviderSignals classify all provider outcomes', () => {
+  for (const [run, expected] of [
+    [{ status: 'queued', conclusion: null }, null],
+    [{ status: 'in_progress', conclusion: null }, 'accepted'],
+    [{ status: 'completed', conclusion: 'success', output: { title: 'OK' } }, 'accepted'],
+    [{ status: 'completed', conclusion: 'action_required', output: { title: 'Issues' } }, 'accepted'],
+    [{ status: 'completed', conclusion: 'neutral', output: { title: 'Limit' } }, 'rate_limited'],
+    [{ status: 'completed', conclusion: 'skipped', output: { title: 'Skipped' } }, 'rate_limited'],
+    [{ status: 'completed', conclusion: 'failure', output: { title: 'Err' } }, 'failed'],
+  ]) {
+    assert.equal(classifyProviderCheckRun(run)?.outcome ?? null, expected);
+  }
+  const empty = { runSignatures: new Map(), commentSignatures: new Map(), reviewIds: new Set(), reactionIds: new Set() };
+  assert.equal(inspectProviderSignals({ provider: PROVIDERS[0], checkRuns: [], comments: [{ id: 1, user: { login: 'cubic-dev-ai[bot]' }, body: 'Review limit reached' }], reviews: [], before: empty }).outcome, 'rate_limited');
+  assert.equal(inspectProviderSignals({ provider: PROVIDERS[0], checkRuns: [], comments: [], reviews: [{ id: 2, user: { login: 'cubic-dev-ai[bot]' } }], before: empty }).outcome, 'accepted');
 });
 
 test('routeReview skips cleanly when REVIEW_ROUTER_TOKEN is absent', async () => {
@@ -310,20 +319,28 @@ test('routeReview ignores stale heads, drafts, and fork PRs', async () => {
   assert.match(staleRes.reason, /head moved/);
 });
 
+test('routeReview stops fallback chain if PR head moves mid-routing', async () => {
+  const clock = makeClock();
+  const livePull = makePull({ number: 100 });
+  const { readGithub, commentGithub, posted } = makeFakeGithub({
+    pull: livePull,
+    onComment: () => { livePull.head = { sha: OLD, repo: { full_name: `${OWNER}/${REPO}` } }; },
+  });
+  readGithub.rest.pulls.get = async () => ({ data: { ...livePull } });
+  const result = await routeReview({
+    readGithub, commentGithub, owner: OWNER, repo: REPO, eventName: 'check_run',
+    payload: { check_run: makeCheckRun() }, pollIntervalMs: 10_000, startTimeoutMs: 20_000, ...clock,
+  });
+  assert.equal(result.status, 'stale');
+  assert.equal(posted.length, 1);
+});
+
 test('routeReview returns exhausted when all three providers are unavailable', async () => {
   const clock = makeClock();
   const { readGithub, commentGithub, posted } = makeFakeGithub({ pull: makePull({ number: 100 }) });
   const result = await routeReview({
-    readGithub,
-    commentGithub,
-    owner: OWNER,
-    repo: REPO,
-    eventName: 'workflow_dispatch',
-    payload: {},
-    inputs: { pr_number: '100', provider: 'auto', force: 'false' },
-    pollIntervalMs: 10_000,
-    startTimeoutMs: 20_000,
-    ...clock,
+    readGithub, commentGithub, owner: OWNER, repo: REPO, eventName: 'workflow_dispatch', payload: {},
+    inputs: { pr_number: '100', provider: 'auto', force: 'false' }, pollIntervalMs: 10_000, startTimeoutMs: 20_000, ...clock,
   });
   assert.equal(result.status, 'exhausted');
   assert.equal(posted.length, 3);

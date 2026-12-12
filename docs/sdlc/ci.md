@@ -76,7 +76,9 @@ post-build package check.
 <a id="review-apps"></a>
 
 Four GitHub apps can review pull requests into `main`. Neither they nor the
-fallback router are part of CI, and none of their checks are required:
+fallback router are part of CI, and none of their checks are required. The
+stack below assumes CodeRabbit stays on auto-review while Cubic, Greptile, and
+Codex have auto-review disabled in their app settings:
 
 - **CodeRabbit** (`coderabbitai`) stays on auto-review and reviews each new head
   when quota is available. Its check suite on the head is in progress while it
@@ -154,8 +156,9 @@ thread is unresolved, then one line for each app.
   `ARM <sha>`. It reads the same app signals and threads, and prints `WAIT` while an app
   can still post ([auto-merge](../../.ai/skills/auto-merge/SKILL.md#arm-it-only-after-the-review)).
 
-A review app added or removed changes `REVIEW_APPS` in `.github/scripts/review-apps.cjs`
-and the list above, nothing else.
+A review app added or removed changes `REVIEW_APPS` in `.github/scripts/review-apps.cjs`,
+`PROVIDERS` in `.github/scripts/review-router.cjs`, the provider choices in
+`.github/workflows/review-router.yml`, and the list above.
 
 ### Before the PR
 

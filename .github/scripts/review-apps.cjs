@@ -12,7 +12,7 @@
 //   THREADS <head>  a review thread is unresolved: answer it; the owner resolves it,
 //                   or resolve-codex-thread.cjs resolves a Codex thread (exit 1)
 // An error exits 2. Each app reads its state from the signals it leaves on GitHub.
-// Replacing a review app changes only REVIEW_APPS.
+// Adding or removing a review app also updates review-router.cjs, review-router.yml, and docs/sdlc/ci.md.
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { listReviewThreads } = require('./review-threads.cjs');
@@ -110,7 +110,47 @@ const CODEX = {
   },
 };
 
-const REVIEW_APPS = [CODERABBIT, CUBIC, GREPTILE, CODEX];
+const ROUTER_MARKER = /<!--\s*review-router:v1\s+(\{.*?\})\s*-->/;
+// Covers the router's 3-minute per-provider start timeout plus polling margin.
+const ROUTER_STEP_WINDOW_MS = 4 * 60 * 1000;
+function parseRouterMarker(comment) {
+  const match = ROUTER_MARKER.exec(comment?.body ?? '');
+  if (!match) return null;
+  try { return JSON.parse(match[1]); } catch { return null; }
+}
+function fallbackFinishedHead({ pull, suites, comments }) {
+  const suiteDone = ['cubic-dev-ai', 'greptile-apps'].some((slug) => {
+    const suite = latest(suites.filter((item) => item?.app?.slug === slug), 'created_at');
+    return suite && suite.status === 'completed' && suite.conclusion !== 'neutral';
+  });
+  if (suiteDone) return true;
+  const codex = latest(comments.filter((item) => item?.user?.login === CODEX_LOGIN && CODEX_STATE.test(item.body ?? '')), 'updated_at');
+  if (!codex) return false;
+  try {
+    const state = codexState(codex);
+    return state.code_review?.commit_sha === pull.head && state.code_review?.status === 'completed';
+  } catch {
+    return false;
+  }
+}
+const REVIEW_ROUTER = {
+  name: 'Review router',
+  state({ pull, suites, comments, now }) {
+    const routed = comments
+      .map((comment) => ({ comment, marker: parseRouterMarker(comment) }))
+      .filter(({ marker }) => marker?.head === pull.head)
+      .map(({ comment, marker }) => ({ ...comment, provider: marker.provider }));
+    const last = latest(routed, 'created_at');
+    if (!last) return settled('did not route this head');
+    if (fallbackFinishedHead({ pull, suites, comments })) return settled('fallback reviewer finished this head');
+    if (ageMs(now, last.created_at) < ROUTER_STEP_WINDOW_MS) {
+      return reviewing(`is waiting on fallback ${last.provider} or advancing to the next provider`);
+    }
+    return settled(`timed out after requesting ${last.provider} on this head`);
+  },
+};
+
+const REVIEW_APPS = [CODERABBIT, CUBIC, GREPTILE, CODEX, REVIEW_ROUTER];
 
 /**
  * Each review app's state for the pull request's live head. `read` reads GitHub:
@@ -206,4 +246,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { REVIEW_APPS, START_GRACE_MS, STALL_MS, readReviewApps, decideReviews, ghReader, splitRepo, graphqlClient };
+module.exports = { REVIEW_APPS, START_GRACE_MS, STALL_MS, ROUTER_STEP_WINDOW_MS, readReviewApps, decideReviews, ghReader, splitRepo, graphqlClient };

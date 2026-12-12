@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { readReviewApps, decideReviews, START_GRACE_MS, STALL_MS } = require('./review-apps.cjs');
+const { readReviewApps, decideReviews, START_GRACE_MS, STALL_MS, ROUTER_STEP_WINDOW_MS } = require('./review-apps.cjs');
 
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
@@ -183,6 +183,22 @@ test('Cubic and Greptile report check-suite state on the head', async () => {
     { reviewing: false, reason: 'never started on this head' });
 });
 
+test('Review router holds settlement pending between fallback attempts until a fallback finishes or times out', async () => {
+  const routed = (provider, age = 60_000) => ({
+    user: { login: 'owner' }, created_at: ago(age),
+    body: `<!-- review-router:v1 {"provider":"${provider}","head":"${HEAD}"} -->\n@${provider}`,
+  });
+  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral')], comments: [routed('cubic')] })).reviewing, true);
+  assert.equal((await appState('Review router', {
+    suites: [suite('completed', 'neutral'), suite('completed', 'neutral', { slug: 'cubic-dev-ai' })],
+    comments: [routed('cubic', 120_000), routed('greptile', 30_000)],
+  })).reviewing, true);
+  assert.equal((await appState('Review router', {
+    suites: [suite('completed', 'success', { slug: 'cubic-dev-ai' })], comments: [routed('cubic')],
+  })).reviewing, false);
+  assert.equal((await appState('Review router', { comments: [routed('codex', ROUTER_STEP_WINDOW_MS + 1)] })).reviewing, false);
+});
+
 test('the command prints SETTLED with each app and exits 0', (t) => {
   const run = runCli(t, { threads: [], suites: [suite('completed', 'neutral')], comments: [codexComment(OLD, 'completed')] });
   assert.equal(run.status, 0, run.stderr);
@@ -191,6 +207,7 @@ test('the command prints SETTLED with each app and exits 0', (t) => {
 - Cubic no check suite on this head
 - Greptile no check suite on this head
 - Codex connector reviewed ${OLD.slice(0, 9)}; it started no review of this head
+- Review router did not route this head
 - 0 unresolved review threads
 No review app can post on this head. Stop watching for reviews; run this again after the next push.
 `);
