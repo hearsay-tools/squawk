@@ -21,6 +21,8 @@ const { GITHUB_PATCH_LIMITS, localPatches, patchEnv } = require('../.github/scri
 const { SECTION_LIMIT, LABEL_LIMIT, LABEL, countTestLines, requirement, budgetSection } = require('../.github/scripts/test-budget.cjs');
 
 export const SQUEAL_WAIT_MS = 120_000;
+/** Max pending direct test files promoted in one `squeal status --wait` call (hearsay-tools/squawk#5304). */
+export const DIRECT_WAIT_CHUNK = 16;
 
 /**
  * Tests that scan the repository by path, not by import, so no changed file reaches them directly
@@ -210,11 +212,39 @@ async function loadRetries(failed, changed, direct, io) {
   return outside.filter(f => /timed? ?out|timeout/i.test(newest.get(f) ?? ''));
 }
 
+const chunksOf = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+function batchFailed(res, ignore) {
+  if (res.code === 1) return true;
+  const selection = res.status?.selection ?? {};
+  const files = (selection.testFiles ?? []).filter(f => !ignore(f.path));
+  const failures = selection.verdict?.failures ?? {};
+  return Boolean(failures.tests || failures.testFiles || failures.setups)
+    || files.some(f => f.verdict === 'fail' || (f.state === 'current' && !['pass', 'skip'].includes(f.verdict)));
+}
+
 /**
- * Squeal's verdict on the changed paths within `waitMs`. It first waits on the edited test files and
- * the test files that read a changed file directly, then on the whole selection with the time left.
- * `deleted` names the changed paths git reports as deleted: they go to Squeal too, so the tests that
- * read them stay selected, but they are never unmatched.
+ * Promote and wait on pending edited test files first, then remaining direct importers in bounded
+ * chunks, stopping on daemon stop, failure, timeout/on-hold, or deadline expiry.
+ */
+async function waitDirectBatches(batches, deadline, ignore, io) {
+  for (const batch of batches) {
+    const left = deadline - io.now();
+    if (left <= 0) return { doneEarly: true };
+    const res = await squealStatus(batch, left, io);
+    if (res.stop) return { stop: res.stop };
+    if (res.unanswered) return {};
+    const outcome = res.status?.selection?.outcome;
+    if (batchFailed(res, ignore) || outcome === 'timeout' || outcome === 'on-hold') return { doneEarly: true };
+  }
+  return {};
+}
+
+/**
+ * Squeal's verdict on the changed paths within `waitMs`. It waits on pending edited test files
+ * first, then remaining direct importers in chunks of `DIRECT_WAIT_CHUNK`, then the whole
+ * selection with the time left. `deleted` names the changed paths git reports as deleted: they go
+ * to Squeal too, so the tests that read them stay selected, but they are never unmatched.
  */
 export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
   const lintExpected = paths.some(p => LINTED.test(p));
@@ -229,9 +259,14 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
     return { selected, direct: new Set(io.directImporters(selected.map(f => f.path), paths)) };
   };
   const early = directOf(first.status);
-  const directWaiting = early.selected.filter(f => early.direct.has(f.path) && f.state !== 'current').map(f => f.path);
-  if (directWaiting.length) await squealStatus(directWaiting, Math.max(0, deadline - io.now()), io);
-  const last = await squealStatus(paths, Math.max(0, deadline - io.now()), io);
+  const changed = new Set(paths);
+  const pending = early.selected.filter(f => f.state !== 'current');
+  const editedWaiting = pending.filter(f => changed.has(f.path)).map(f => f.path);
+  const importerWaiting = pending.filter(f => !changed.has(f.path) && early.direct.has(f.path)).map(f => f.path);
+  const promoted = await waitDirectBatches([...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK), ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK)], deadline, ignore, io);
+  if (promoted.stop) return promoted.stop;
+  const lastWait = promoted.doneEarly ? 0 : Math.max(0, deadline - io.now());
+  const last = await squealStatus(paths, lastWait, io);
   if (last.stop) return last.stop;
   if (last.unanswered) return unreadable(io, { cause: last.unanswered });
   // The first snapshot may come before discovery lists every test file: the final selection decides what is direct.
@@ -292,7 +327,7 @@ export function squealLines(squeal, waitMs) {
   }
   if (squeal.missing?.length) {
     lines.push(entry(false, `Squeal had no result within ${Math.round(waitMs / 1000)} s for these edited test files or direct readers of a changed file: ${names(squeal.missing)}. `
-      + 'Get the results with `squeal status --wait 60000 <paths>`, then run prepr again.'));
+      + 'Get one file\'s verdict with `squeal run tests <file> --wait 60000`, or one test with `squeal status --wait 60000 <file> --check \'<name>\'`, then run prepr again.'));
   }
   if (squeal.unmatched?.length) {
     lines.push(entry(false, `these changed paths select no test file: ${names(squeal.unmatched)}. `

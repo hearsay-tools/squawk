@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BROWSER_COMMAND_SPECS, browserSpecLines, changedFiles, complexityRun, daemonAlive, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
+import { BROWSER_COMMAND_SPECS, browserSpecLines, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
 
 const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../.github/scripts/missing-patches.cjs');
 
@@ -261,6 +261,123 @@ test('squealChecks waits on the direct readers first, then on the selection with
   assert.deepEqual(io.calls.at(-1).slice(1), ['status', '--json', 'src/a.ts'], 'no time left: a snapshot, not a wait');
 });
 
+// hearsay-tools/squawk#5304: wait on edited test files before promoting other direct importers in bounded chunks.
+test('squealChecks waits on edited test files before direct importers, and stops promoting when an edited test fails', async () => {
+  let now = 0;
+  const pending = [cpuQueued('src/imp-a.test.ts'), cpuQueued('src/edited.test.ts'), cpuQueued('src/imp-b.test.ts'), cpuQueued('src/far.test.ts')];
+  const direct = ['src/imp-a.test.ts', 'src/edited.test.ts', 'src/imp-b.test.ts'];
+  const io = fakeIo({
+    direct: () => direct,
+    responses: {
+      squeal: args => {
+        if (args.includes('--wait')) now += 10_000;
+        return ok(live(args.includes('--wait') ? [file('src/edited.test.ts', 'current', 'pass'), file('src/imp-a.test.ts', 'current', 'pass'), file('src/imp-b.test.ts', 'current', 'pass')] : pending, doneLint));
+      },
+    },
+  });
+  io.now = () => now;
+  await squealChecks(['src/a.ts', 'src/edited.test.ts'], 120_000, io);
+  assert.deepEqual(io.calls.map(c => c.slice(1).join(' ')), [
+    'status --json src/a.ts src/edited.test.ts',
+    'status --wait 120000 --json src/edited.test.ts',
+    'status --wait 110000 --json src/imp-a.test.ts src/imp-b.test.ts',
+    'status --wait 100000 --json src/a.ts src/edited.test.ts',
+  ]);
+
+  now = 0;
+  const failing = fakeIo({
+    direct: () => direct,
+    responses: {
+      squeal: args => {
+        if (args.includes('--wait')) {
+          now += 5000;
+          return { code: 1, out: live([file('src/edited.test.ts', 'current', 'fail')], doneLint), err: '' };
+        }
+        return args.includes('src/a.ts') && now > 0
+          ? { code: 1, out: live([file('src/edited.test.ts', 'current', 'fail'), cpuQueued('src/imp-a.test.ts')], doneLint), err: '' }
+          : { code: 3, out: live(pending, doneLint), err: '' };
+      },
+    },
+  });
+  failing.now = () => now;
+  const verdict = await squealChecks(['src/a.ts', 'src/edited.test.ts'], 120_000, failing);
+  assert.deepEqual([verdict.state, verdict.failed], ['fail', ['src/edited.test.ts']]);
+  assert.deepEqual(failing.calls.map(c => c.slice(1).join(' ')), [
+    'status --json src/a.ts src/edited.test.ts',
+    'status --wait 120000 --json src/edited.test.ts',
+    'status --json src/a.ts src/edited.test.ts',
+  ]);
+});
+
+test('squealChecks promotes direct importers in bounded chunks and stops once the wait bound expires or a chunk stops', async () => {
+  const importers = Array.from({ length: DIRECT_WAIT_CHUNK * 2 + 3 }, (_, i) => `src/imp-${String(i).padStart(2, '0')}.test.ts`);
+  const edited = ['src/e0.test.ts', 'src/e1.test.ts'];
+  const allDirect = [...importers, ...edited];
+  const pending = allDirect.map(cpuQueued);
+
+  let now = 0;
+  const io = fakeIo({
+    direct: () => allDirect,
+    responses: {
+      squeal: args => {
+        if (args.includes('--wait')) now += 10_000;
+        return ok(live(args.includes('--wait') ? allDirect.map(p => file(p, 'current', 'pass')) : pending, doneLint));
+      },
+    },
+  });
+  io.now = () => now;
+  await squealChecks(['src/a.ts', ...edited], 120_000, io);
+  const waits = io.calls.filter(c => c.includes('--wait')).map(c => c.slice(c.indexOf('--json') + 1));
+  assert.deepEqual(waits, [
+    edited,
+    importers.slice(0, DIRECT_WAIT_CHUNK),
+    importers.slice(DIRECT_WAIT_CHUNK, DIRECT_WAIT_CHUNK * 2),
+    importers.slice(DIRECT_WAIT_CHUNK * 2),
+    ['src/a.ts', ...edited],
+  ]);
+  for (const batch of waits.slice(0, -1)) assert.ok(batch.length <= DIRECT_WAIT_CHUNK);
+
+  now = 0;
+  const bounded = fakeIo({
+    direct: () => allDirect,
+    responses: {
+      squeal: args => {
+        if (args.includes('--wait')) now += args.includes('src/e0.test.ts') ? 5000 : 120_000;
+        return { code: 3, out: live(pending, doneLint), err: '' };
+      },
+    },
+  });
+  bounded.now = () => now;
+  await squealChecks(['src/a.ts', ...edited], 120_000, bounded);
+  const boundedWaits = bounded.calls.filter(c => c.includes('--wait')).map(c => c.slice(c.indexOf('--json') + 1));
+  assert.deepEqual(boundedWaits, [edited, importers.slice(0, DIRECT_WAIT_CHUNK)], 'stops promoting further chunks once the deadline expires');
+  assert.deepEqual(bounded.calls.at(-1).slice(1), ['status', '--json', 'src/a.ts', ...edited]);
+
+  const timedOut = fakeIo({
+    direct: () => allDirect,
+    responses: {
+      squeal: args => {
+        if (args.includes('--wait') && args.includes(importers[0])) {
+          return { code: 3, out: JSON.stringify({ available: true, daemon: { state: 'alive' }, selection: { outcome: 'timeout', testFiles: pending }, lint: doneLint }), err: '' };
+        }
+        return { code: 3, out: live(pending, doneLint), err: '' };
+      },
+    },
+  });
+  await squealChecks(['src/a.ts', ...edited], 120_000, timedOut);
+  assert.equal(timedOut.calls.filter(c => c.includes('--wait')).length, 2, 'stops promoting after a chunk reports timeout');
+  assert.deepEqual(timedOut.calls.at(-1).slice(1), ['status', '--json', 'src/a.ts', ...edited]);
+
+  const stopped = fakeIo({
+    direct: () => allDirect,
+    responses: {
+      squeal: args => (args.includes('--wait') ? { code: 127, out: '', err: '' } : { code: 3, out: live(pending, doneLint), err: '' }),
+    },
+  });
+  assert.deepEqual(await squealChecks(['src/a.ts', ...edited], 120_000, stopped), { daemon: false });
+  assert.equal(stopped.calls.length, 2);
+});
+
 test('a direct reader that discovery lists only after the first snapshot still fails without a result', async () => {
   const unlisted = JSON.stringify({ available: true, daemon: { state: 'alive' }, selection: { testFiles: [], result: 'none', reason: 'unlisted' }, lint: doneLint });
   const io = fakeIo({ direct: files => files.filter(f => f === 'src/a.test.ts'), responses: {
@@ -358,6 +475,9 @@ test('squealLines words each state', () => {
   const inc = squealLines({ state: 'incomplete', missing, lint: { unfinished: 3 } }, 120_000)[0];
   assert.equal(inc.ok, false);
   assert.match(inc.text, /^- FAIL: Squeal had no result within 120 s for these edited test files or direct readers of a changed file: f0\.test\.ts.*f9\.test\.ts, and 2 more\. /);
+  assert.match(inc.text, /`squeal run tests <file> --wait 60000`/);
+  assert.match(inc.text, /`squeal status --wait 60000 <file> --check '<name>'`/);
+  assert.doesNotMatch(inc.text, /squeal status --wait 60000 <paths>/);
   assert.doesNotMatch(inc.text, /run-loop/);
   assert.match(squealLines({ state: 'pass', count: 4, failed: [], missing: [], lint }, 1000)[0].text, /4 affected test file\(s\) current and passing; lint clean$/);
   assert.doesNotMatch(squealLines({ state: 'pass', count: 4, failed: [], missing: [], lint: { unfinished: 2 } }, 1000)[0].text, /lint clean/);
