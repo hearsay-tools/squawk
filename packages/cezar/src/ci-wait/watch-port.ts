@@ -60,6 +60,7 @@ export interface PrLifecycle {
   requiredTriggers: readonly PrWatchTrigger[];
   upgradeTriggers(current: readonly PrWatchTrigger[] | undefined, required: readonly PrWatchTrigger[]): PrWatchTrigger[] | undefined;
   guidance: {
+    timeout: string;
     waitTrigger: string;
     actionTrigger: string;
     wait: string;

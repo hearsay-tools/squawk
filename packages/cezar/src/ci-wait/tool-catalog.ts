@@ -15,7 +15,8 @@ export function flatWaitInputSchema() {
   const inputs = registeredWaitKinds().flatMap(row => row.inputs ?? []).sort((a, b) => a.order - b.order);
   const properties: Record<string, unknown> = {};
   for (const input of [...inputs].reverse()) Object.assign(properties, input.properties);
-  for (const input of [...inputs].reverse()) for (const [key, description] of Object.entries(input.descriptions ?? {})) {
+  // The first descriptor owns the bounds; a later descriptor may override the shared field help.
+  for (const input of inputs) for (const [key, description] of Object.entries(input.descriptions ?? {})) {
     if (key in properties) properties[key] = { ...(properties[key] as object), description };
   }
   properties.kind = { type: 'string', enum: inputs.map(input => input.kind), description: inputs.map(input => input.description).join('; ') };

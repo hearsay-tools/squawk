@@ -7,6 +7,7 @@ export const AUTO_MERGE_PR_GUIDANCE = [
 ].join('\n');
 
 export const guidance = {
+  timeout: 'The deadline in seconds. kind "pr": 1–7200, default 1800; a standing watch (`watch`) never wakes on it and ends only on a trigger, merge, close, error or its 7-day limit. kind "request": 1–7200, default 600 (the default shown is the pr one). kind "process": 1–7200, default 1800.',
   waitTrigger: 'load when you are waiting on CI for a PR or on a background job you started, or want to re-check something later; end your turn after it answers.',
   actionTrigger: 'load when the user must do something themselves, such as merge a pull request or do a manual step: attach a card for it, or clear one.',
   wait: `a pull request's checks, merge, or standing watch (kind "pr"), `,
@@ -28,6 +29,5 @@ export const prInputHelp = {
     checks: 'kind "pr" with until "checks" (one-shot; for standing watch use `watch.checks`): "required" (default) waits on the checks GitHub requires for this PR (branch protection or rulesets) and takes the outcome from them; with no required check on the PR it waits on every check, and the result says so. A check the base branch requires that has not started on the head keeps either mode waiting. "all" waits on every check. The result names each check outside the scope that is still pending or failed.',
     head_sha: 'kind "pr": optional. Right after you push, pass the pushed commit (`git rev-parse HEAD`): the wait watches it while GitHub still shows the previous head, for up to 60 seconds.',
     watch: 'kind "pr": Standing PR Watch upsert (`{ wake_on, checks?, seen? }`). Maintains one chained poll-only watch per (task, PR) across turns without holding conversation input, an agent slot past idle timeout, or a CI watcher permit. `wake_on` accepts any non-empty unique subset of "checks_settled", "check_failed", "feedback", "merge_blocked", "conflict", "head_changed" ("merged" and "closed" are always active and end the watch). Pass `seen` with the delivered snapshot `cursor` token (and/or comma-separated node IDs of replies/comments you posted) to acknowledge feedback.',
-    timeout_seconds: 'The deadline in seconds. kind "pr": 1–7200, default 1800; a standing watch (`watch`) never wakes on it and ends only on a trigger, merge, close, error or its 7-day limit. kind "request": 1–7200, default 600 (the default shown is the pr one). kind "process": 1–7200, default 1800.',
   },
 };

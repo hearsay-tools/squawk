@@ -1,6 +1,6 @@
 import { builtInSquawkWaitRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { z } from 'zod';
-import type { WaitInputDescriptor } from './wait-kind-registry.ts';
+import { prLifecycle, type WaitInputDescriptor } from './wait-kind-registry.ts';
 import { cliCommandAdvertised } from '../../core/cli-registry.ts';
 
 /** The process-wait fields name `hsq job` only while that command can run here; without the jobs
@@ -11,7 +11,9 @@ const descriptions: Record<string, string> = {
   operation_id: 'Optional retry identity. Reuse it with exactly the same arguments after an unknown outcome; never use it for a different registration.',
   request_ids: 'kind "request": the requests you sent, to a worker, your parent or a peer task, to wait for a reply to (1–32 unique ids).',
   mode: 'kind "request": "any" wakes you when one selected id matches (default), "all" when every one has, "one" takes exactly one id.',
-  timeout_seconds: 'The deadline in seconds. kind "request": 1–7200, default 600. kind "process": 1–7200, default 1800.',
+  get timeout_seconds() {
+    return prLifecycle()?.guidance.timeout ?? 'The deadline in seconds. kind "request": 1–7200, default 600. kind "process": 1–7200, default 1800.';
+  },
   seconds: 'kind "timer": seconds until the wake (60–7200).',
   get pid() {
     return jobs() ? 'kind "process": the PID of the background command: the `pid` the job start command printed.'
