@@ -177,3 +177,9 @@ it.each(['duplicate', 'count'])('retries multi-page %s drift without accepting p
   await vi.advanceTimersByTimeAsync(30_000);
   expect(current()).toMatchObject({ result: { outcome: 'passed', runs: [{ run_id: 42 }] } });
 });
+
+it('bounds aggregate output in UTF-8 bytes for multibyte job names', async () => {
+  const many = { ...jobs, jobs: [{ ...jobs.jobs[0], name: '界'.repeat(12_000) }] };
+  const { current } = await watch({ run_id: undefined, head_sha: sha }, page(run, { ...run, id: 45 }), many, many);
+  expect(current()).toMatchObject({ result: { outcome: 'error', code: 'output_limit' } });
+});

@@ -61,7 +61,7 @@ async function observe(client: WorkflowRunClient, matches: ActionsRun[], fast: b
   }
   if (!settled && !failure) return;
   // Many individually bounded replies can together exceed the durable lifecycle input limit.
-  if (JSON.stringify(runs).length > CI_OUTPUT_LIMIT) return { outcome: 'error', code: 'output_limit' };
+  if (Buffer.byteLength(JSON.stringify(runs)) > CI_OUTPUT_LIMIT) return { outcome: 'error', code: 'output_limit' };
   const outcome = failure ? 'failed' : matches.some(run => run.conclusion === 'cancelled') ? 'cancelled' : 'passed';
   return { outcome, runs };
 }
