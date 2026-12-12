@@ -46,7 +46,7 @@ new one).
 | `ready` | Every check below passes. |
 | `blocked` + reason | Foreign repository; the PR's branch or head differs from the payload's `branch`/`expectedHeadRef`/`expectedHeadSha`; closed; already in the merge queue or auto-merge armed; `selectMergeStrategy` fails; `mergeBlocker` returns a blocker (draft, missing/pending/failing checks under `requirePassingChecks`, conflict, review or rule blocker, no permitted method). |
 | `merged` | The PR is merged. |
-| `unknown` + reason | The read threw or returned `available: false`, or the only way to tell is a `rules-unknown` blocker (GitHub could not read the branch rules). |
+| `unknown` + reason | The read threw or returned `available: false`, or GitHub has not confirmed the state: a blocker with `eligibility: 'unknown'` (mergeability still computing after a push, or branch rules unreadable). |
 
 Draft is a blocker at create even when `markReady` is true: the owner cannot
 merge it now.
@@ -100,14 +100,16 @@ card (run id, card id, card `updatedAt`):
 | Read or round | Streak |
 | --- | --- |
 | `blocked` | +1. At 2, clear the card at once, before the next read. |
-| `ok`, or `unknown` without a failed read | Reset to 0. |
-| A failed forge read (`unknown` with `readFailed`, including `rules-unknown`) | The round stops; every streak in the project resets. |
-| A round that does not finish its re-checks: the merged lookup fails or is rate-limited, or the tick goes stale | Every streak in the project resets. |
+| `ok` or `unknown` | Reset this card to 0. The round goes on, so one card that keeps failing cannot stop others from clearing. |
+| The merged-PR lookup fails or is rate-limited (a GitHub outage) | Every streak in the project resets. |
+| The tick goes stale (30 s budget) | Reading stops; no count changes. The next read of each card continues its count. |
 | Card updated (`updatedAt` changed) | Restart at this read. |
 
-So "two in a row" never spans an outage, a rate limit or a cut-short tick, and
-a clear already earned in a round is written even when a later read fails. A
-restart loses the streaks: the first round after a restart cannot clear.
+So "two in a row" means two reads of the card with no `ok` or `unknown` read and
+no outage between them, and a clear already earned in a round is written even
+when a later read fails. State of a card that left the sweep is dropped after
+24 hours without a read. A restart loses the streaks: the first round after a
+restart cannot clear.
 
 Clearing reuses the merged-clear write: `phase: 'cleared'`,
 `resolvedBy: 'auto-clear'`, `outcomeSummary: <reason>`, the same barrier
@@ -136,9 +138,10 @@ A delayed redelivery reads the reason from `outcomeSummary`.
 | Open card, blocked then ok (flap) | Stays open; streak resets. |
 | Open card, blocked then GitHub error, then blocked | Stays open after round 3 (streak 1). |
 | Open card, blocked, then a round whose merged lookup fails, then blocked | Stays open (streak 1). |
-| Two cards at streak 1; the first reaches 2, the second's read fails | The first is cleared; the round stops. |
+| Two cards at streak 1; the first reaches 2, the second's read fails | The first is cleared; the second resets to 0. |
 | More than 8 open merge cards in a project | 8 reads per tick; streak holders and the least recently read first. |
-| PR with unreadable branch rules (`rules-unknown`) | Create: `unavailable`. Sweep: failed read, never counts. |
+| PR with unreadable branch rules or mergeability still computing (`eligibility: 'unknown'`) | Create: `unavailable`. Sweep: `unknown`, resets that card. |
+| One card's read fails every round | That card never counts; the other cards still clear. |
 | Submit without a branch; the branch read fails | `merge_unavailable`; no merge. |
 | Open card in `submitting` | Not read, not counted, never cleared by the sweep. |
 | Card turns `submitting` during the read | Clear is skipped: the write re-reads the card under the family claim and requires `phase: 'open'` and the same `updatedAt`. |

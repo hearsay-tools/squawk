@@ -82,11 +82,11 @@ export type CardCreateCheck =
   | { readonly ok: false; readonly code: SquawkActionErrorCode; readonly message: string };
 
 /** Result of a kind's re-check on an open card (`.ai/specs/2026-12-12-merge-card-checks-itself.md` §4).
- *  `unknown` never counts toward a clear; `readFailed` marks a failed forge read, which ends the sweep round. */
+ *  `unknown` (a failed or unconfirmed read) never counts toward a clear and resets the card's count. */
 export type CardOpenCheck =
   | { readonly state: 'ok' }
   | { readonly state: 'blocked'; readonly reason: string }
-  | { readonly state: 'unknown'; readonly readFailed?: true | undefined };
+  | { readonly state: 'unknown' };
 
 export interface CardOpenCheckContext {
   readonly forge: CardForgeServices;

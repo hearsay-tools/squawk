@@ -271,13 +271,15 @@ describe('merge_pr operator card kind', () => {
     expect(ownMerge).not.toHaveBeenCalled();
   });
 
-  it('reads unreadable branch rules as unknown, not as a blocker', async () => {
+  it('reads a state GitHub has not confirmed as unknown, not as a blocker', async () => {
+    const unconfirmed: Array<Partial<ForgePrMergeState>> = [
+      { canMerge: false, eligibility: 'unknown', blockers: [{ code: 'rules-unknown', message: 'GitHub could not confirm review and branch-protection requirements.' }] },
+      { mergeable: 'unknown', canMerge: false, eligibility: 'unknown', blockers: [{ code: 'unknown', message: 'GitHub is still computing mergeability.' }] },
+    ];
+    let current = unconfirmed[0]!;
     const forge: CardForgeServices = {
       resolveProjectForge: async () => makeForge({
-        prMergeState: vi.fn(async () => ({
-          available: true as const,
-          mergeState: makeMergeState({ canMerge: false, eligibility: 'unknown', blockers: [{ code: 'rules-unknown', message: 'GitHub could not confirm review and branch-protection requirements.' }] }),
-        })),
+        prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState(current) })),
       }),
       getBranchHead: async () => SHA_A,
       lookupMergedPullRequests: async () => [],
@@ -287,7 +289,16 @@ describe('merge_pr operator card kind', () => {
       title: 'Merge #42', payload: { prNumber: 42 }, pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 },
       createdAt: '2026-12-07T10:00:00.000Z', updatedAt: '2026-12-07T10:00:00.000Z', createdByRunId: UUID(901),
     };
-    expect(await mergePrCardKind.checkOpen!(card, { forge })).toEqual({ state: 'unknown', readFailed: true });
+    for (const state of unconfirmed) {
+      current = state;
+      expect(await mergePrCardKind.checkOpen!(card, { forge })).toEqual({ state: 'unknown' });
+    }
+    // At create the agent is told to try again, not that the PR cannot merge.
+    const run = store.createRun({ title: 'unconfirmed', workflow: 'quick-task', task: 't', steps: [] });
+    const gen = activateRun(run);
+    currentForge = await forge.resolveProjectForge();
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42 } }, gen))
+      .toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('still computing mergeability') });
   });
 
   it('reuses CompletionActionCoordinator safety checks: ownership, CI checks, draft promotion, methods, and already-merged', async () => {

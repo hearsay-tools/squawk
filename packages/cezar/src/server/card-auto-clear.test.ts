@@ -311,9 +311,24 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     const third = store.createRun({ title: 'third', workflow: 'quick-task', task: 't', steps: [] });
     setRunStatus(store, third.id, RUN_STATUS.running);
     store.updateRun(third.id, { cards: [makeCard(630), makeCard(631)] });
+    const tenIds = [610, 611, 612, 613, 620, 621, 622, 623, 630, 631];
+    const clearedCount = () => [many, more, third].flatMap((r) => store.getRun(r.id)?.cards ?? [])
+      .filter((c) => tenIds.includes(Number(c.id.slice(-3))) && c.phase === 'cleared').length;
     forge.calls.length = 0;
     await coordinator.tick();
     expect(forge.calls).toHaveLength(8);
+    // Streak holders are read first, so the same eight clear on the next tick.
+    const firstRound = [...forge.calls];
+    forge.calls.length = 0;
+    await coordinator.tick();
+    expect(forge.calls.sort()).toEqual(firstRound.sort());
+    expect(clearedCount()).toBe(8);
+    // Then the two never-read cards get their reads.
+    forge.calls.length = 0;
+    await coordinator.tick();
+    expect(forge.calls.sort()).toEqual(tenIds.filter((id) => !firstRound.includes(id)));
+    await coordinator.tick();
+    expect(clearedCount()).toBe(10);
   });
 
   it('keeps the streak when the clear write is refused, so the next blocked read clears', async () => {

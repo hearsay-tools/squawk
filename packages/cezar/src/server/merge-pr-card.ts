@@ -778,7 +778,7 @@ type MergeReadiness =
   | { readonly state: 'ready' }
   | { readonly state: 'blocked'; readonly reason: string }
   | { readonly state: 'merged' }
-  | { readonly state: 'unknown'; readonly reason: string; readonly readFailed: boolean };
+  | { readonly state: 'unknown'; readonly reason: string };
 
 function blockedOnLiveState(state: ForgePrMergeState, input: MergePrCardInput, resolved: ResolvedMergeDriver): string | undefined {
   if (state.state !== 'open') return `PR #${state.number} is closed.`;
@@ -801,9 +801,9 @@ async function readMergeReadiness(
   try {
     read = await resolved.driver.prMergeState(pr.number, { refresh: true });
   } catch (error) {
-    return { state: 'unknown', reason: error instanceof Error ? error.message : String(error), readFailed: true };
+    return { state: 'unknown', reason: error instanceof Error ? error.message : String(error) };
   }
-  if (!read.available) return { state: 'unknown', reason: read.reason, readFailed: true };
+  if (!read.available) return { state: 'unknown', reason: read.reason };
   const state = read.mergeState;
   const expected = { expectedHeadRef: payloadHeadRef(input), expectedHeadSha: optionalSha(input.expectedHeadSha) };
   if (!prMatchesExpectedTarget(state, pr, resolved.repository, expected)) {
@@ -812,9 +812,9 @@ async function readMergeReadiness(
   if (state.state === 'merged') return { state: 'merged' };
   const blocker = blockedOnLiveState(state, input, resolved);
   if (!blocker) return { state: 'ready' };
-  // GitHub could not read the branch rules: the PR may well be mergeable, so this is no blocker.
-  const rulesUnknown = state.blockers.find((entry) => entry.code === 'rules-unknown');
-  if (rulesUnknown) return { state: 'unknown', reason: rulesUnknown.message, readFailed: true };
+  // GitHub has not confirmed the state (mergeability still computing after a push, or branch
+  // rules unreadable): the PR may well be mergeable, so this is no blocker yet.
+  if (state.eligibility === 'unknown') return { state: 'unknown', reason: blocker };
   return { state: 'blocked', reason: blocker };
 }
 
@@ -830,8 +830,8 @@ async function checkOpenMergeCard(card: SupervisorCard, forge: CardForgeServices
   switch (readiness.state) {
     case 'ready': return { state: 'ok' };
     case 'blocked': return { state: 'blocked', reason: readiness.reason };
-    case 'merged': return { state: 'unknown' };
-    case 'unknown': return readiness.readFailed ? { state: 'unknown', readFailed: true } : { state: 'unknown' };
+    case 'merged':
+    case 'unknown': return { state: 'unknown' };
   }
 }
 
