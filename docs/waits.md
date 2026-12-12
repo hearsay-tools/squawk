@@ -1,4 +1,4 @@
-# Waiting for PR checks, merges and timers
+# Waiting for PR checks, merges, GitHub Actions and timers
 
 An agent waits on something outside its turn with `squawk_wait`. With `kind: "pr"` and
 a PR URL in `pr`, Squawk watches the PR outside the model in one of two modes:
@@ -36,6 +36,41 @@ makes no forge request. With **Monitoring wake-up** turned off in **Settings →
 it refuses one with `wake_budget_spent`, and a run with nothing else to wait on waits for you.
 The budget is kept on the task, so a cockpit restart keeps it; a message from you or a Continue
 starts it again.
+
+### GitHub Actions without a PR
+
+Use `kind: "workflow_run"` with the bundled GitHub feature and `gh` access to the
+repository on github.com. No PR URL or timer is needed. Supply `repository` and one target:
+
+```json
+{ "kind": "workflow_run", "repository": "owner/repo", "run_id": 12345, "run_attempt": 2 }
+```
+
+- `run_id` follows the latest attempt. When requesting a rerun, set `run_attempt` to
+  the minimum attempt to accept. Otherwise the previous completed attempt can wake you.
+- `branch` pins the branch's commit on the first successful read. `head_sha` selects a
+  full 40-digit commit directly. Squawk waits for matching runs to appear and then for
+  all matching runs it sees. Use `workflow` (file name or numeric workflow ID) to narrow
+  the set. A later push does not move the pinned commit.
+- For the **next** run, give `branch`, `workflow` and one exclusive lower bound:
+  `after_run_id` (a run in the repository) or `after_timestamp` (UTC, for example
+  `2026-03-01T10:00:00Z`). Squawk selects the first new run, not another attempt of
+  the old run. Use this mode for a dispatch that does not yet have a run ID.
+
+```json
+{ "kind": "workflow_run", "repository": "owner/repo", "branch": "main", "workflow": "nightly.yml", "after_run_id": 12345 }
+```
+
+`until: "completed"` (default) waits through an early failed shard. `until: "fail_fast"`
+can wake on a failed job before the run completes. The observation lists each run's ID,
+commit, attempt, status, conclusion and failed job names. A pending run has no final
+conclusion. A workflow result does not approve a PR or confirm a merge.
+
+`timeout_seconds` is 1–7,200 (default 1,800). Temporary GitHub failures retry within
+that deadline. Expiry returns `deadline`, not success. A permanent failure, incomplete
+response or output over the limit returns `error`. The cockpit and `hsq task status`
+show the GitHub Actions target. The wait and its deadline survive a restart, settlement
+costs no automatic wakes, and `squawk_cancel_wait` stops the wait without cancelling CI.
 
 ### Standing PR Watch
 
