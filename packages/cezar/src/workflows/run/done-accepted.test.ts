@@ -1,3 +1,4 @@
+import '../../features/pull-requests/boot.testkit.ts';
 import '../../features/conversations/boot.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';

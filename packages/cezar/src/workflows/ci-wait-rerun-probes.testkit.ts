@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 
 // Control only the supervisor's probe boundary, retaining abort behavior and real
 // native runner processes. Releasing a probe represents its next 30-second tick.
-export const probes = vi.hoisted(() => new Set<{ resume(): void }>());
+export const probes = new Set<{ resume(): void }>();
 vi.mock('node:timers/promises', async importOriginal => {
  const actual = await importOriginal<typeof import('node:timers/promises')>();
  return {...actual,setTimeout: (ms: number, value: unknown, options?: {signal?: AbortSignal}) => {

@@ -1,3 +1,4 @@
+import '../../features/pull-requests/boot.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInput, Wait } from '@open-mercato/cezar-contract';
