@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deriveAttention, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import type { SessionOptions } from '../core/agent-runner.ts';
 import * as runners from '../core/runner-registry.ts';
@@ -187,9 +187,14 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(manager.continueRun(run.id, {}, false)).toMatchObject({ ok: false, error: 'pending blocking card' });
     expect(manager.finish(run.id)).toBe(false);
 
-    // A routed parent answer is delivered beside the cards: it reopens the closed session and the barrier stays open
-    expect(manager.continueRun(run.id, { text: 'Routed parent reply', answerInputId: randomUUID() }, true)).toMatchObject({ ok: true });
-    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card' && manager.isActive(run.id));
+    // A routed parent answer is delivered beside the cards: it reopens the closed session and the barrier stays open.
+    // As in production, the answer is a stored agent input; the opening turn's checkpoint marks it handled.
+    const replyId = randomUUID();
+    store.commitAgentInputs(run.id, [...(store.getRun(run.id)?.agentInputs ?? []), { id: replyId, source: WAIT_SOURCE.agent, parentRunId: run.id, text: 'Routed parent reply', createdAt: new Date().toISOString() }]);
+    expect(manager.continueRun(run.id, { text: 'Routed parent reply', answerInputId: replyId }, true)).toMatchObject({ ok: true });
+    await until(() => !!store.getRun(run.id)?.agentInputs?.find((input) => input.id === replyId)?.consumedAt &&
+      stateOf(store.getRun(run.id)!) === 'waiting:card' && manager.isActive(run.id));
+    expect(store.getRun(run.id)?.error).toBeUndefined();
     expect(store.getRun(run.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open)).toBe(true);
     await idleClock.advance(IDLE_TIMEOUT_MS);
     await until(() => !manager.isActive(run.id));
