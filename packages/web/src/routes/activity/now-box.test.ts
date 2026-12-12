@@ -53,7 +53,7 @@ const STATE_TABLE: Row[] = [
   ['waiting for merge', waiting('waiting-for-merge', { kind: ACTIVITY_WAIT_KIND.pr, since: iso(-10_000), deadline: iso(900_000), detail: { number: 7, target: 'merge' } }),
     { verb: 'Waiting for merge', main: 'PR 7', detail: `Deadline ${clockOf(iso(900_000))}` }],
   ['waiting for a command with a note', waiting('waiting-for-command', { kind: ACTIVITY_WAIT_KIND.process, since: iso(-192_000), deadline: iso(600_000), detail: { pid: 4242, note: 'npm run test:e2e' } }),
-    { verb: 'Waiting for command', main: 'npm run test:e2e', detail: `Running 3:12 · deadline ${clockOf(iso(600_000))}` }],
+    { verb: 'Waiting for command', main: 'npm run test:e2e', since: iso(-192_000), detail: `Deadline ${clockOf(iso(600_000))}` }],
   ['waiting for a command without a note', waiting('waiting-for-command', { kind: ACTIVITY_WAIT_KIND.process, since: iso(-1_000), deadline: iso(600_000), detail: { pid: 4242 } }),
     { main: 'Process 4242' }],
   ['monitoring a plugin with a deadline', waiting('monitoring', { kind: ACTIVITY_WAIT_KIND.plugin, since: iso(-1_000), deadline: iso(600_000), detail: { pluginKind: 'deploy', summary: 'Waiting for staging deployment' } }),
@@ -66,7 +66,7 @@ const STATE_TABLE: Row[] = [
     { verb: 'Waiting for a peer', main: 'For Fixing flaky shard' }],
   ['paused on a usage limit', waiting('usage-limit', { kind: ACTIVITY_WAIT_KIND['usage-limit'], detail: { resumeAt: iso(480_000) } }),
     { verb: 'Usage limit', main: 'Paused until reset', detail: `Resumes ${clockOf(iso(480_000))} · in 8:00` }],
-  ['queued', run({ status: RUN_STATUS.queued, rung: 'queued', startedAt: iso(-180_000) }), { verb: 'Queued', main: 'Waiting for a free slot', detail: 'Waiting 3m' }],
+  ['queued', run({ status: RUN_STATUS.queued, rung: 'queued', startedAt: iso(-180_000) }), { verb: 'Queued', main: 'Waiting for a free slot', since: iso(-180_000) }],
   ['waiting for capacity', run({ status: RUN_STATUS.waiting, rung: 'waiting-for-capacity' }), { verb: 'Queued', main: 'Waiting for a free slot' }],
 ]
 
@@ -77,6 +77,17 @@ describe('rootNow: the state table', () => {
 
   it('names no mode when several worker waits are open', () => {
     expect(rootNow(STATE_TABLE.find(([name]) => name === 'waiting on workers, several entries')![1], ctx).main).not.toMatch(/of/)
+  })
+
+  it('does not repeat elapsed running or waiting time in detail when since already drives the age', () => {
+    const command = rootNow(STATE_TABLE.find(([name]) => name === 'waiting for a command with a note')![1], ctx)
+    expect(command.since).toBe(iso(-192_000))
+    expect(command.detail).toBe(`Deadline ${clockOf(iso(600_000))}`)
+    expect(command.detail).not.toContain('Running')
+
+    const queuedRun = rootNow(STATE_TABLE.find(([name]) => name === 'queued')![1], ctx)
+    expect(queuedRun.since).toBe(iso(-180_000))
+    expect(queuedRun.detail).toBeUndefined()
   })
 })
 

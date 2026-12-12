@@ -1,6 +1,7 @@
-# Waiting for PR checks, merges and timers
+# Waiting for PR checks, merges, GitHub Actions and timers
 
-Use `squawk_wait` for a pull request, a [timer](#timers), a [message request](workers.md#request-deadlines-and-waits)
+Use `squawk_wait` for a pull request, [GitHub Actions](#github-actions-without-a-pr),
+a [timer](#timers), a [message request](workers.md#request-deadlines-and-waits)
 or a [background job](task-files.md#long-commands). For other tasks and user input,
 see [Wait limits](#wait-limits) and [Questions for you](#questions-for-you).
 
@@ -49,6 +50,42 @@ With **Monitoring wake-up** turned off in **Settings → Resources**,
 it refuses one with `wake_budget_spent`, and a run with nothing else to wait on waits for you.
 The budget is kept on the task, so a cockpit restart keeps it; a message from you or a Continue
 starts it again.
+
+## GitHub Actions without a PR
+
+Use `kind: "workflow_run"` with the bundled GitHub feature and `gh` access to the
+repository on github.com. No PR URL or timer is needed. Supply `repository` and one target:
+
+```json
+{ "kind": "workflow_run", "repository": "owner/repo", "run_id": 12345, "run_attempt": 2 }
+```
+
+- `run_id` follows the latest attempt. When requesting a rerun, set `run_attempt` to
+  the minimum attempt to accept. Otherwise the previous completed attempt can wake you.
+- `branch` pins the branch's commit on the first successful read. `head_sha` selects a
+  full 40-digit commit directly. Squawk waits for matching runs to appear and then for
+  all matching runs it sees. Use `workflow` (file name or numeric workflow ID) to narrow
+  the set. A later push does not move the pinned commit.
+- For the **next** run, give `branch`, `workflow` and one exclusive lower bound:
+  `after_run_id` (a run in the repository) or `after_timestamp` (UTC, for example
+  `2026-03-01T10:00:00Z`). Squawk selects the first new run, not another attempt of
+  the old run. Use this mode for a dispatch that does not yet have a run ID.
+
+```json
+{ "kind": "workflow_run", "repository": "owner/repo", "branch": "main", "workflow": "nightly.yml", "after_run_id": 12345 }
+```
+
+`until: "completed"` (default) waits through an early failed shard. `until: "fail_fast"`
+can wake on a failed job before the run completes. The observation lists each run's ID,
+commit, attempt, status, conclusion and failed job names. A pending run has no final
+conclusion. A workflow result does not approve a PR or confirm a merge.
+
+`timeout_seconds` is 1–7,200 (default 1,800). Squawk retries temporary GitHub
+failures and inconsistent page counts or duplicate IDs across pages until that deadline.
+Expiry returns `deadline`, not success. A permanent failure, malformed response or
+output over the limit returns `error`. The cockpit and `hsq task status`
+show the GitHub Actions target. The wait and its deadline survive a restart, settlement
+costs no automatic wakes, and `squawk_cancel_wait` stops the wait without cancelling CI.
 
 ## Standing PR Watch
 
@@ -275,8 +312,8 @@ with no question to you.
 
 ## Wait limits
 
-A run can have up to **16 open waits**. `squawk_wait` handles PRs, requests,
-processes and timers. Use `squawk_ask` for questions. For supervised workers
+A run can have up to **16 open waits**. `squawk_wait` handles PRs, GitHub Actions,
+requests, processes and timers. Use `squawk_ask` for questions. For supervised workers
 and peer tasks, use [`task_wait` or `hsq task wait`](workers.md#wait-for-workers).
 Inside a task the call holds briefly, then parks if nothing matches (timeout
 1–7,200 seconds, default 600). External clients use the same route,
@@ -285,7 +322,7 @@ Inside a task the call holds briefly, then parks if nothing matches (timeout
 
 The automatic-wake budget is separate from the open-wait limit:
 
-- Supervised-worker waits, request waits, one-shot PR waits and unmatched
+- Supervised-worker waits, request waits, one-shot PR waits, GitHub Actions waits and unmatched
   peer or process deadlines cost no automatic wakes.
 - A peer match, a peer message that starts a turn, a non-deadline process result,
   a timer, a no-wait nudge or a native subagent safety timeout costs one wake.

@@ -6,6 +6,15 @@ import { prLifecycle, hasRegisteredWaitKind, registeredWaitKinds } from '../work
 import { cliCommandAdvertised } from '../core/cli-registry.ts';
 import { z } from 'zod';
 
+function sharedField(first: unknown, later: unknown): unknown {
+  // An enum shared by two kinds must advertise both sets, with no kind-specific default.
+  if (!first || typeof first !== 'object' || !('enum' in first) || !Array.isArray(first.enum)) return first;
+  if (!later || typeof later !== 'object' || !('enum' in later) || !Array.isArray(later.enum)) return first;
+  const field = { ...first };
+  if ('default' in field) delete field.default;
+  return { ...field, enum: [...new Set([...first.enum, ...later.enum])] };
+}
+
 /**
  * The Anthropic tool API refuses a top-level `oneOf`/`anyOf`/`allOf`, so `squawk_wait` advertises
  * one flat object: every kind's fields side by side, with `kind` as an enum. Each field's bounds
@@ -14,7 +23,9 @@ import { z } from 'zod';
 export function flatWaitInputSchema() {
   const inputs = registeredWaitKinds().flatMap(row => row.inputs ?? []).sort((a, b) => a.order - b.order);
   const properties: Record<string, unknown> = {};
-  for (const input of [...inputs].reverse()) Object.assign(properties, input.properties);
+  for (const input of [...inputs].reverse()) for (const [key, field] of Object.entries(input.properties)) {
+    properties[key] = sharedField(field, properties[key]);
+  }
   // The first descriptor owns the bounds; a later descriptor may override the shared field help.
   for (const input of inputs) for (const [key, description] of Object.entries(input.descriptions ?? {})) {
     if (key in properties) properties[key] = { ...(properties[key] as object), description };
@@ -23,10 +34,14 @@ export function flatWaitInputSchema() {
   return { type: 'object' as const, properties, required: ['kind'], additionalProperties: false };
 }
 
+function pluginWaitKinds(): string {
+  return registeredWaitKinds().filter(row => row.isPlugin && row.inputs?.length).map(row => `kind "${row.kind}", `).join('');
+}
+
 function waitIntro(): string {
   const guidance = prLifecycle()?.guidance;
   const requestClause = hasRegisteredWaitKind('request') ? 'the replies to requests you sent (kind "request"), ' : '';
-  return `Open a wait on something outside this turn: ${guidance?.wait ?? ''}${requestClause}a timer (kind "timer"), or a background command (kind "process"). End your turn after it answers; Squawk wakes you when any open wait resolves, with its result. ${guidance?.standing ?? ''}To wait on supervised tasks or peer tasks, call task_wait instead (it holds briefly and returns inline on a match so you can keep working, or parks with parked: true when unmatched — end your turn only when it parks). A human message wakes you too and closes no wait; only a message from a peer that a peer task wait names closes that wait. Several waits can be open at once; the answer lists them. To wait for the user, call squawk_ask. ${guidance?.checks ?? ''}Times in the answers, such as \`deadline\`, are UTC. `;
+  return `Open a wait on something outside this turn: ${guidance?.wait ?? ''}${requestClause}${pluginWaitKinds()}a timer (kind "timer"), or a background command (kind "process"). End your turn after it answers; Squawk wakes you when any open wait resolves, with its result. ${guidance?.standing ?? ''}To wait on supervised tasks or peer tasks, call task_wait instead (it holds briefly and returns inline on a match so you can keep working, or parks with parked: true when unmatched — end your turn only when it parks). A human message wakes you too and closes no wait; only a message from a peer that a peer task wait names closes that wait. Several waits can be open at once; the answer lists them. To wait for the user, call squawk_ask. ${guidance?.checks ?? ''}Times in the answers, such as \`deadline\`, are UTC. `;
 }
 // hearsay-tools/cezarion#3097: Codex ends a command's process group when the command returns,
 // so a plain `&` job dies there, and `setsid … & echo $!` prints a dead PID under Claude.
@@ -68,7 +83,7 @@ export const askToolDefinition = {
 export const cancelWaitToolDefinition = {
   name: 'squawk_cancel_wait',
   get description() {
-    const kinds = `${prLifecycle() ? 'PR, ' : ''}${hasRegisteredWaitKind('request') ? 'request, ' : ''}process or timer`;
+    const kinds = `${prLifecycle() ? 'PR, ' : ''}${hasRegisteredWaitKind('request') ? 'request, ' : ''}${pluginWaitKinds()}process or timer`;
     return `Close a wait you opened with squawk_wait (${kinds}), task_wait, or squawk_ask, by its wait_id, so it never wakes you. To withdraw a squawk_ask question, pass its card_id (or the barrier wait_id when that question is the only open blocking card); other blocking cards are cleared with squawk_action. A native question the user already sees cannot be cancelled; only their answer ends it. A wait that already resolved is delivered with your next wake anyway; the answer says so and lists the waits still open.`;
   },
   inputSchema: { ...z.toJSONSchema(squawkCancelWaitRequestSchema, { io: 'input' }), type: 'object' as const },
