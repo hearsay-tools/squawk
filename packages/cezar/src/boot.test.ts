@@ -223,7 +223,7 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
     expect(report.failed).toEqual([]);
     // `hsq plugins` names the bundled GitHub forge.
     expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions.forges).toEqual(['github']);
-    expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions).toMatchObject({ waitKinds: [], cardKinds: [] });
+    expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions).toMatchObject({ waitKinds: ['workflow_run'], cardKinds: [] });
     expect(report.loaded.find(plugin => plugin.name === 'pull-requests')?.contributions).toMatchObject({
       waitKinds: ['pr'], cardKinds: ['merge_pr'], completionObligations: ['core:pr-watch-active'], forges: [],
     });

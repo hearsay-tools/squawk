@@ -6,11 +6,13 @@
  */
 import type { SquawkPluginApi } from '../../plugin/index.ts';
 import { githubForge } from './github-forge.ts';
+import { workflowRunWait } from './workflow-run-wait.ts';
 import { githubUnwatchedPrObligation } from './unwatched-pr-obligation.ts';
 
 export { githubForge, githubUnwatchedPrObligation };
 
 export default function setup(api: SquawkPluginApi): void {
   api.registerForge(githubForge);
+  api.registerWaitKind(workflowRunWait);
   api.registerCompletionObligation(githubUnwatchedPrObligation);
 }

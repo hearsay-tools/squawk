@@ -352,6 +352,13 @@ export class GithubCiClient implements PrWaitPort {
       state: merge.data.state, ...(merge.data.mergedAt ? { mergedAt: merge.data.mergedAt } : {}),
       ...(merge.data.mergeCommit ? { mergeCommitSha: merge.data.mergeCommit.oid.toLowerCase() } : {}), mergeRequest: mergeRequestObservation(raw) };
   }
+  /** Non-PR Actions reads share the same gate, output cap and abortable command as PR checks. */
+  async readActions(path: string, fields: string, signal: AbortSignal, paginate = false): Promise<string> {
+    const args = ['api', '--hostname', 'github.com', path, ...(paginate ? ['--paginate'] : []), '--jq', `${fields} | @json`];
+    const result = await this.query(args, signal);
+    if (result.code !== 0) throw commandError(result);
+    return result.stdout;
+  }
   async workflowRuns(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubWorkflowRuns> {
     const result = await this.query(activeWorkflowRunsArgs(pr), signal);
     if (result.code !== 0) throw commandError(result);
