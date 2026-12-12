@@ -84,10 +84,8 @@ for **Continue**, recovery, limits and error handling.
 
 ### Preparing new worktrees
 
-Every task and worker runs in a fresh worktree, and a fresh worktree has nothing installed. Give
-the project a `worktreeSetup` and Squawk runs those commands in each new worktree before the
-agent's first turn, so the agent (and anything that runs beside it, such as a test watcher)
-starts in a ready tree:
+A new isolated worktree does not include installed dependencies from your
+checkout. Set `worktreeSetup` to prepare it before the agent’s first turn:
 
 ```jsonc
 // .ai/squawk/config.json (.ai/cezar/config.json before the project moves)
@@ -101,9 +99,10 @@ Or edit it in **Settings → Worktrees → Prepare new worktrees**, one command 
 commands the host runs, so a hosted cockpit (`HSQ_REMOTE=1` or `CEZ_REMOTE=1`) shows it read-only until the host
 operator runs `hsq remote-settings enable` ([Remote settings administration](server-install/remote-settings.md)).
 
-- **When it runs.** In every new task worktree and every worker worktree, and again when Continue
-  rebuilds a worktree that retention reclaimed. Never for a task that runs in the repo working
-  tree (worktree off), and never for a non-git directory.
+- **When it runs.** Squawk runs setup when it creates an isolated worktree for a
+  task or worker, including when Continue rebuilds a reclaimed worktree. Setup
+  does not run in project mode, in a non-Git directory or for a
+  [shared worker](workers.md#shared-workspace) in its parent’s directory.
 - **How it runs.** Each command runs as `bash -lc '<command>'` in the worktree root, in order,
   and the setup stops at the first command that fails or times out. Up to 20 commands.
 - **What it can see.** The same curated environment the live preview gives a dev server: your
