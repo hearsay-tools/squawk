@@ -282,8 +282,9 @@ deadline. A checks wait and a merge wait on the same PR are two waits.
 ## Questions for you
 
 `squawk_ask` opens a blocking question card with one to four questions. Select
-an option or type an answer. Several cards can be open at once, up to five open
-cards per task, including other Supervisor Cards. Squawk returns the answers
+an option or type an answer. A task can have up to five open agent-created
+cards, including questions and other Supervisor Cards. One live native runner
+question can appear in addition to those five. Squawk returns the answers
 together when all blocking cards have been answered or cleared.
 
 An agent can withdraw its own question with `squawk_action` (clear) or by
