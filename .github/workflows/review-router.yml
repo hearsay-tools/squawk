@@ -1,0 +1,90 @@
+name: Review Router
+
+# Fallback AI code-review router: CodeRabbit stays on auto-review. When
+# CodeRabbit completes with a neutral rate-limit check run, this workflow
+# requests a review from Cubic, then Greptile, then Codex until one accepts.
+# Trigger comments use secrets.REVIEW_ROUTER_TOKEN (a user PAT) because review
+# apps ignore @mention comments posted by github-actions[bot].
+on:
+  check_run:
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to route a review for
+        required: true
+        type: number
+      provider:
+        description: Optional provider override
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - cubic
+          - greptile
+          - codex
+      force:
+        description: Bypass the already-routed guard on this PR/head
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+jobs:
+  route:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.check_run.app.slug == 'coderabbitai' &&
+       github.event.check_run.conclusion == 'neutral')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: review-router-${{ github.event.inputs.pr_number || github.event.check_run.head_sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      issues: read
+    steps:
+      - name: Check out trusted router scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Route fallback code review
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REVIEW_ROUTER_TOKEN: ${{ secrets.REVIEW_ROUTER_TOKEN }}
+          REVIEW_ROUTER_ORDER: ${{ vars.REVIEW_ROUTER_ORDER }}
+        with:
+          retries: 0
+          script: |
+            const { routeReview } = require('./.github/scripts/review-router.cjs');
+            const commentToken = process.env.REVIEW_ROUTER_TOKEN;
+            const commentGithub = commentToken ? getOctokit(commentToken) : null;
+            const result = await routeReview({
+              readGithub: github,
+              commentGithub,
+              ...context.repo,
+              eventName: context.eventName,
+              payload: context.payload,
+              inputs: context.payload.inputs ?? {},
+              fallbackOrder: process.env.REVIEW_ROUTER_ORDER || undefined,
+              log: (message) => core.info(message),
+            });
+            core.info(JSON.stringify(result));
+            const lines = [`**Status:** \`${result.status}\``];
+            if (result.pullNumber) lines.push(`**PR:** #${result.pullNumber}`);
+            if (result.provider) lines.push(`**Accepted by:** \`${result.provider}\``);
+            if (result.reason) lines.push(`**Reason:** ${result.reason}`);
+            if (result.attempts?.length) {
+              lines.push('', '| Provider | Outcome | Detail |', '| --- | --- | --- |');
+              for (const attempt of result.attempts) {
+                lines.push(`| ${attempt.provider} | ${attempt.outcome} | ${attempt.detail} |`);
+              }
+            }
+            await core.summary.addHeading('Review Router', 2).addRaw(lines.join('\n')).write();

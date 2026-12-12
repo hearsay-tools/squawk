@@ -56,7 +56,7 @@ PR, and CI cannot prove that it ran. A
 root task starts a worker for it. A worker starts one too, in its own worktree, and
 reads the change report of that round
 ([Run a review round from a worker](../workers.md#run-a-review-round-from-a-worker)).
-Two GitHub apps also review PRs, outside CI ([Review apps](#review-apps)). The
+GitHub apps also review PRs, outside CI ([Review apps](#review-apps)). The
 `Protect main` ruleset requires every review thread resolved, so GitHub refuses
 queue entry while a thread is open.
 
@@ -75,20 +75,31 @@ post-build package check.
 
 <a id="review-apps"></a>
 
-Two GitHub apps review pull requests into `main`. Neither is part of CI, and
-neither check is required:
+Four GitHub apps can review pull requests into `main`. Neither they nor the
+fallback router are part of CI, and none of their checks are required:
 
-- **CodeRabbit** (`coderabbitai`) reviews each new head, usually within 20 minutes of
-  the push. Its check suite on the head is in progress while it reviews and completes
-  when it is done. A `neutral` conclusion means it skipped the head: its comment says
-  "Review limit reached", and its check run says "Review rate limited". The free tier
-  allows about one review an hour, so most heads are skipped. No review comes for a
-  skipped head. Do not request one with `@coderabbitai review`.
-- **The Codex connector** (`chatgpt-codex-connector`) reviews a minute or two after
-  each push, and when the PR opens, turns ready or gets an `@codex review` comment. It
-  posts no check run. It
+- **CodeRabbit** (`coderabbitai`) stays on auto-review and reviews each new head
+  when quota is available. Its check suite on the head is in progress while it
+  reviews and completes when it is done. A `neutral` conclusion with
+  "Review rate limited" means it skipped the head.
+- **Cubic** (`cubic-dev-ai`) reviews on demand (`@cubic-dev-ai review this PR`)
+  when triggered by the Review Router. Its check suite completes `success` when
+  it reviews or `neutral` ("AI review line limit reached") when capped.
+- **Greptile** (`greptile-apps`) reviews on demand (`@greptileai review`) when
+  triggered by the Review Router. Its check suite completes `success` when it
+  reviews or stays `queued` with 0 runs when skipped.
+- **The Codex connector** (`chatgpt-codex-connector`) reviews on demand
+  (`@codex review`) as the last fallback in the stack. It posts no check run. It
   reacts 👀 on the PR while it reviews and 👍 when it finds nothing. Its summary
   comment records the reviewed commit and the status.
+
+When CodeRabbit completes with a `neutral` rate-limit check run on an open,
+non-draft, same-repo PR targeting `main`, `.github/workflows/review-router.yml`
+requests a review in fallback order (`cubic -> greptile -> codex`, overridable
+with repo variable `REVIEW_ROUTER_ORDER`). Trigger comments are posted with
+`secrets.REVIEW_ROUTER_TOKEN` (a user PAT with `Issues: Write` and
+`Pull requests: Write`) because review apps ignore `@mention` comments posted
+by `github-actions[bot]`.
 
 The Macroscope app also posts a check run, which it skips; it opens no threads.
 

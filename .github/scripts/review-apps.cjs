@@ -27,25 +27,46 @@ const settled = (reason) => ({ reviewing: false, reason });
 const latest = (items, field) => items.reduce((last, item) => (!last || Date.parse(item[field]) > Date.parse(last[field]) ? item : last), null);
 const ageMs = (now, iso) => now - Date.parse(iso);
 
-// CodeRabbit reviews each new head. GitHub opens its check suite on the push; the suite
-// is in progress while CodeRabbit reviews and completes when it is done. A `neutral`
-// conclusion is a skip: "Review rate limited", or a PR it does not review.
-const CODERABBIT = {
+// Check-suite review apps (CodeRabbit, Cubic, Greptile). GitHub opens a check
+// suite on the head; the suite is in progress while the app reviews and completes
+// when it is done. A `neutral` conclusion is a skip (rate limited, line limit
+// reached, or not reviewable).
+function suiteReviewApp({ name, slug, neutralReason }) {
+  return {
+    name,
+    state({ suites, now }) {
+      const suite = latest(suites.filter((item) => item?.app?.slug === slug), 'created_at');
+      if (!suite) return settled('no check suite on this head');
+      if (suite.status === 'completed') {
+        return settled(suite.conclusion === 'neutral'
+          ? neutralReason
+          : `finished reviewing this head (${suite.conclusion})`);
+      }
+      const age = ageMs(now, suite.created_at);
+      if (suite.latest_check_runs_count === 0 && age > START_GRACE_MS) return settled('never started on this head');
+      if (age > STALL_MS) return settled('stuck: its check suite has not completed in an hour');
+      return reviewing('is reviewing this head');
+    },
+  };
+}
+
+const CODERABBIT = suiteReviewApp({
   name: 'CodeRabbit',
-  state({ suites, now }) {
-    const suite = latest(suites.filter((item) => item?.app?.slug === 'coderabbitai'), 'created_at');
-    if (!suite) return settled('no check suite on this head');
-    if (suite.status === 'completed') {
-      return settled(suite.conclusion === 'neutral'
-        ? 'skipped this head (rate limited or not reviewable); no review comes for it; do not request one'
-        : `finished reviewing this head (${suite.conclusion})`);
-    }
-    const age = ageMs(now, suite.created_at);
-    if (suite.latest_check_runs_count === 0 && age > START_GRACE_MS) return settled('never started on this head');
-    if (age > STALL_MS) return settled('stuck: its check suite has not completed in an hour');
-    return reviewing('is reviewing this head');
-  },
-};
+  slug: 'coderabbitai',
+  neutralReason: 'skipped this head (rate limited or not reviewable); no review comes for it; do not request one',
+});
+
+const CUBIC = suiteReviewApp({
+  name: 'Cubic',
+  slug: 'cubic-dev-ai',
+  neutralReason: 'skipped this head (rate limited or not reviewable)',
+});
+
+const GREPTILE = suiteReviewApp({
+  name: 'Greptile',
+  slug: 'greptile-apps',
+  neutralReason: 'skipped this head (rate limited or not reviewable)',
+});
 
 // The Codex connector reviews when a PR opens, turns ready or gets an `@codex review`
 // comment. A repository setting also makes it review each push. It reacts 👀 on the PR
@@ -89,7 +110,7 @@ const CODEX = {
   },
 };
 
-const REVIEW_APPS = [CODERABBIT, CODEX];
+const REVIEW_APPS = [CODERABBIT, CUBIC, GREPTILE, CODEX];
 
 /**
  * Each review app's state for the pull request's live head. `read` reads GitHub:

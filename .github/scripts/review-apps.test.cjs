@@ -172,11 +172,24 @@ else process.exit(3);
   });
 }
 
+test('Cubic and Greptile report check-suite state on the head', async () => {
+  assert.deepEqual(await appState('Cubic', { suites: [suite('in_progress', null, { slug: 'cubic-dev-ai' })] }),
+    { reviewing: true, reason: 'is reviewing this head' });
+  assert.deepEqual(await appState('Cubic', { suites: [suite('completed', 'neutral', { slug: 'cubic-dev-ai' })] }),
+    { reviewing: false, reason: 'skipped this head (rate limited or not reviewable)' });
+  assert.deepEqual(await appState('Greptile', { suites: [suite('completed', 'success', { slug: 'greptile-apps' })] }),
+    { reviewing: false, reason: 'finished reviewing this head (success)' });
+  assert.deepEqual(await appState('Greptile', { suites: [suite('queued', null, { slug: 'greptile-apps', runs: 0, age: START_GRACE_MS + 1 })] }),
+    { reviewing: false, reason: 'never started on this head' });
+});
+
 test('the command prints SETTLED with each app and exits 0', (t) => {
   const run = runCli(t, { threads: [], suites: [suite('completed', 'neutral')], comments: [codexComment(OLD, 'completed')] });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout, `SETTLED ${HEAD}
 - CodeRabbit skipped this head (rate limited or not reviewable); no review comes for it; do not request one
+- Cubic no check suite on this head
+- Greptile no check suite on this head
 - Codex connector reviewed ${OLD.slice(0, 9)}; it started no review of this head
 - 0 unresolved review threads
 No review app can post on this head. Stop watching for reviews; run this again after the next push.
