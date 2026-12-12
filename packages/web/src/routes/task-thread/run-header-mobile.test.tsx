@@ -140,10 +140,18 @@ describe('pushed task screen top bar', () => {
     }))
     renderScreen('/tasks/r1', { ...record, proposedByRunId: 'p1' })
     expect(document.querySelector('[data-slot="proposed-by-provenance"]')).toBeNull()
-    const row = await openMenu().findByRole('menuitem', { name: /^Proposed by/ })
-    await waitFor(() => expect(row.textContent).toContain('Release coordinator'))
+    const row = await openMenu().findByRole('menuitem', { name: 'Proposed by task Release coordinator, approved by operator' })
     fireEvent.click(row)
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tasks/p1'))
+  })
+
+  it('keeps "Proposed by" in the header at desktop width, with no menu row', async () => {
+    stubViewport(false)
+    renderScreen('/tasks/r1', { ...record, proposedByRunId: 'p1' })
+    expect(document.querySelector('[data-slot="run-header"] [data-slot="proposed-by-link"]')?.getAttribute('href')).toBe('/tasks/p1')
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Run actions' }))
+    expect(await screen.findByRole('menuitem', { name: 'Notes / handoff' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: /^Proposed by/ })).toBeNull()
   })
 
   it('has no "Proposed by" row for a task no card proposed', () => {

@@ -805,8 +805,9 @@ function MobileRunTitle({ run, title: { title, editor }, returnFocus, status }: 
   )
 }
 
-/** The task menu's items in their fixed groups (hearsay-tools/squawk#4962): this task, continue
- *  elsewhere, webhook, Task settings, remove. The shared run action policy decides each item. */
+/** The task menu's items in their fixed groups (hearsay-tools/squawk#4962): this task, proposer
+ *  (phone top bar only), continue elsewhere, webhook, Task settings, remove. The shared run action
+ *  policy decides the task's own items. */
 function ActionsKebab({
   run,
   actions,

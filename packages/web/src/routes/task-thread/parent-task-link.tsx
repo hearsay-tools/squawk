@@ -87,6 +87,7 @@ export function useProposedByMenuItems(id: string | undefined, shown: boolean): 
     icon: ArrowUpIcon,
     meta: label,
     metaTitle: `${label}, approved by operator`,
+    ariaLabel: `Proposed by task ${label}, approved by operator`,
     onSelect: () => void navigate(`/tasks/${id}`),
   }]
 }
