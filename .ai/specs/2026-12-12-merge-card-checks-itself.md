@@ -105,7 +105,7 @@ card (run id, card id, card `updatedAt`):
 | `blocked` | +1. At 2, clear the card at once, before the next read. |
 | `ok` or `unknown` | Reset this card to 0. The round goes on, so one card that keeps failing cannot stop others from clearing. |
 | The merged-PR lookup fails or is rate-limited (a GitHub outage) | Every streak in the project resets. |
-| The tick goes stale (30 s budget) | Reading stops; no count changes. The next read of each card continues its count. |
+| The tick goes stale (30 s budget) | Reading stops. The card whose read outlasted the tick resets to 0, so it loses its priority; no other count changes. |
 | Card updated (`updatedAt` changed) | Restart at this read. |
 
 So "two in a row" means two reads of the card with no `ok` or `unknown` read and
@@ -142,7 +142,7 @@ A delayed redelivery reads the reason from `outcomeSummary`.
 | Open card, blocked then GitHub error, then blocked | Stays open after round 3 (streak 1). |
 | Open card, blocked, then a round whose merged lookup fails, then blocked | Stays open (streak 1). |
 | Two cards at streak 1; the first reaches 2, the second's read fails | The first is cleared; the second resets to 0. |
-| More than 8 open merge cards in a project | 8 reads per tick; streak holders and the least recently read first. |
+| More than 8 open merge cards in a project | 8 reads per tick; cards one blocked read from a clear first, then the least recently read. A card whose clear was refused has no priority. |
 | PR with unreadable branch rules (`rules-unknown`) or mergeability still computing (`mergeable: 'unknown'`) | Create: `unavailable`. Sweep: `unknown`, resets that card. |
 | One card's read fails every round | That card never counts; the other cards still clear. |
 | Submit without a branch; the branch read fails | `merge_unavailable`; no merge. |

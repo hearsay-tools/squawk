@@ -322,7 +322,7 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
 
   /**
    * Read open cards' `checkOpen`; clear a card at once when it has `BLOCKED_READS_TO_CLEAR` blocked
-   * reads in a row. A stale tick stops reading and resets nothing: the next read continues the count.
+   * reads in a row. A stale tick stops reading; only the card whose read outlasted it resets.
    */
   private async recheckOpenCards(project: ArchiveProject, runIds: readonly string[], current: () => boolean): Promise<void> {
     const forge = this.deps.forge?.(project);
@@ -337,7 +337,11 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
       this.lastReads.set(streakKey(target), { projectId: project.id, at: Date.now() });
       const check = await cardKind(target.card.kind)!.checkOpen!(target.card, { forge })
         .catch((): CardOpenCheck => ({ state: 'unknown' }));
-      if (!current()) return;
+      if (!current()) {
+        // A read that outlasts the tick counts as unknown: the card loses its priority and rotates.
+        this.streaks.delete(streakKey(target));
+        return;
+      }
       if (check.state !== 'blocked') {
         this.streaks.delete(streakKey(target));
         continue;

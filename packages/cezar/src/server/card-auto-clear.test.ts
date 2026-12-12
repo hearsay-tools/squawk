@@ -362,7 +362,7 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
   it('goes on with the round after a failed read, so a card that always fails does not stop others', async () => {
     const run = store.createRun({ title: 'failing-first', workflow: 'quick-task', task: 't', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.running);
-    // 851 is read first in every round (oldest last read on ties keeps store order) and always fails.
+    // 851 always fails. Round 1 reads in store order; in round 2 852 holds a count of 1 and goes first.
     store.updateRun(run.id, { cards: [makeCard(851), makeCard(852)] });
     const forge = scriptedForge((number) => {
       if (number === 851) throw new Error('GitHub 502');
@@ -376,7 +376,7 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     });
     await coordinator.tick();
     await coordinator.tick();
-    expect(forge.calls.slice(0, 2)).toEqual([851, 852]);
+    expect(forge.calls).toEqual([851, 852, 852, 851]);
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(852))).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(851))?.phase).toBe('open');
   });
