@@ -247,6 +247,22 @@ describe('project checkout pull', () => {
     const body = (await res.json()) as { error: string };
     expect(body.error).toMatch(/CONFLICT.*base\.txt/);
   });
+  it('reports the conflicting file when pull.rebase=true hits a rebase conflict', async () => {
+    git(root, 'config', 'pull.rebase', 'true');
+    writeFileSync(join(source, 'base.txt'), 'remote rebase conflict\n');
+    git(source, 'add', 'base.txt');
+    git(source, 'commit', '-m', 'remote rebase conflict');
+    git(source, 'push');
+    writeFileSync(join(root, 'base.txt'), 'local rebase conflict\n');
+    git(root, 'add', 'base.txt');
+    git(root, 'commit', '-m', 'local rebase conflict');
+
+    const res = await post();
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/CONFLICT.*base\.txt/);
+    expect(body.error).toContain('could not apply');
+  });
   it.each(['--upload-pack=bad', '-x', 'main\nother', '@{-1}', 'missing', 'origin/main'])('rejects invalid or nonlocal branch %j without mutation', async (branch) => {
     const res = await post({ branch, confirm: true });
     expect(res.status).toBe(409);

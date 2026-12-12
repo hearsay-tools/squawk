@@ -47,6 +47,27 @@ describe('formatGitFailure', () => {
     ].join('\n'));
   });
 
+  it('merges stdout conflict lines ahead of stderr rebase error output so conflicted files stay visible', () => {
+    const stdout = [
+      'Auto-merging base.txt',
+      'CONFLICT (content): Merge conflict in base.txt',
+    ].join('\n');
+    const stderr = [
+      'From origin',
+      '   281e9e5..1eb3f81  main       -> origin/main',
+      'Rebasing (1/1)\rerror: could not apply 4e186bc... local conflict',
+      'hint: Resolve all conflicts manually, mark them as resolved with',
+      'Could not apply 4e186bc... local conflict',
+    ].join('\n');
+
+    expect(formatGitFailure({ stderr, stdout })).toBe([
+      'CONFLICT (content): Merge conflict in base.txt',
+      'error: could not apply 4e186bc... local conflict',
+      'hint: Resolve all conflicts manually, mark them as resolved with',
+      'Could not apply 4e186bc... local conflict',
+    ].join('\n'));
+  });
+
   it('falls back through stderr, stdout, message, and the fallback label', () => {
     expect(formatGitFailure({ stderr: 'hook rejected\nmore detail' })).toBe('hook rejected\nmore detail');
     expect(formatGitFailure({ stderr: '', stdout: 'stdout detail' })).toBe('stdout detail');

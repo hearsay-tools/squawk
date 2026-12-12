@@ -208,7 +208,7 @@ export function Toaster() {
                 }
               : {})}
             className={cn(
-              'pointer-events-auto max-h-[min(60vh,360px)] max-w-[min(360px,calc(100vw-32px))] overflow-y-auto rounded-md px-3.5 py-2.5 text-[13px] font-medium shadow-modal',
+              'pointer-events-auto max-h-[min(60vh,360px)] max-w-[min(360px,calc(100vw-32px))] overflow-y-auto overscroll-contain rounded-md px-3.5 py-2.5 text-[13px] font-medium shadow-modal',
               // tw-animate-css utilities (imported in styles/index.css), the same vocabulary the
               // shadcn primitives use. motion-safe: so `prefers-reduced-motion` keeps the instant
               // appear/disappear it had before.

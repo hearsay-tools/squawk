@@ -17,10 +17,14 @@ function selectFailureLines(
   fallback = DEFAULT_FALLBACK,
 ): string[] {
   const errLines = cleanLines(stderr);
-  const errStart = errLines.findIndex((line) => /^(fatal|error):/i.test(line));
-  if (errStart !== -1) return errLines.slice(errStart);
-
   const outLines = cleanLines(stdout);
+  const errStart = errLines.findIndex((line) => /^(fatal|error):/i.test(line));
+  if (errStart !== -1) {
+    const errBlock = errLines.slice(errStart);
+    const conflictLines = outLines.filter((line) => /^CONFLICT\b/i.test(line) && !errBlock.includes(line));
+    return conflictLines.length > 0 ? [...conflictLines, ...errBlock] : errBlock;
+  }
+
   const outStart = outLines.findIndex((line) => /^(CONFLICT\b|fatal:|error:)/i.test(line));
   if (outStart !== -1) return outLines.slice(outStart);
 
