@@ -510,9 +510,13 @@ describe('Supervisor Cards S1b', () => {
     const focusedTitle = waitForSettledSample(browser, `(() => {
       const dialog = document.querySelector('[role="dialog"]');
       const title = dialog.querySelector('[data-slot="sheet-title"]');
-      return title === document.activeElement && dialog.getAttribute('aria-labelledby') === title.id && title.textContent;
+      return {
+        focused: title === document.activeElement,
+        labelsDialog: dialog.getAttribute('aria-labelledby') === title.id,
+        text: title.textContent,
+      };
     })()`)
-    expect(focusedTitle).toBe('Launch queue worker')
+    expect(focusedTitle).toEqual({ focused: true, labelsDialog: true, text: 'Staging queue worker' })
     expect(browser.evaluate(`document.querySelector('[role="dialog"] [aria-label="Attach files"]') === null`)).toBe(true)
     snap('start-task-sheet-mobile-dark', '[role="dialog"]', 'dark')
     snap('start-task-sheet-mobile-light', '[role="dialog"]', 'light')
