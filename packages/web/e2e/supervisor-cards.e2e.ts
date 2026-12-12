@@ -344,7 +344,7 @@ describe('Supervisor Cards S1b', () => {
     expect(dock.heading).toBe('Needs you · 4')
     expect(dock.barrier).toBe('2 required before the task resumes')
     expect(dock.tabs).toEqual([
-      { label: 'Start task', selected: 'false', blocking: null },
+      { label: 'Post-deploy smoke suite', selected: 'false', blocking: null },
       { label: 'To do3 (required)', selected: 'true', blocking: 'true' },
     ])
     // Blocking manual items open under To do first, with the 2 blocking items above the non-blocking one.
@@ -390,6 +390,33 @@ describe('Supervisor Cards S1b', () => {
     browser.setViewport(1280, 800)
   })
 
+  it('names the start_task card once and puts Worktree and Autonomous side by side on a wide card', () => {
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.opOnly}"] [data-slot="execution-options"] > summary') !== null`)
+    browser.click(`[data-card-id="${shown.card.opOnly}"] [data-slot="execution-options"] > summary`)
+    const sample = waitForSettledSample(browser, `(() => {
+      const card = document.querySelector('[data-card-id="${shown.card.opOnly}"]');
+      const settings = card?.querySelector('[data-slot="execution-options"]');
+      if (!card || !settings?.open || !card.querySelector('[data-slot="engine-row"] [data-slot$="pill"]')) return null;
+      const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+      return {
+        tab: document.querySelector('[data-slot="card-dock-tab"][aria-selected="true"]')?.textContent?.trim() ?? null,
+        heading: card.querySelector('h3')?.textContent?.trim() ?? null,
+        rows: [...card.querySelectorAll('[data-slot="card-toggles"] label')].map((el) => box(el)),
+        title: box(card.querySelector('[data-field-id="title"]')),
+        workflow: box(card.querySelector('[data-field-id="workflow"]')),
+      };
+    })()`) as { tab: string | null; heading: string | null; rows: Box[]; title: Box; workflow: Box }
+    expect(sample.tab).toBe('Staging queue worker')
+    expect(sample.heading).toBe('Staging queue worker')
+    expect(sample.rows).toHaveLength(2)
+    expect(sample.rows[1]!.y).toBeCloseTo(sample.rows[0]!.y, 0)
+    expect(sample.rows[1]!.x).toBeGreaterThan(sample.rows[0]!.x + sample.rows[0]!.w - 1)
+    expect(sample.rows[0]!.x).toBeCloseTo(sample.title.x, 0)
+    expect(sample.rows[1]!.x + sample.rows[1]!.w).toBeCloseTo(sample.workflow.x + sample.workflow.w, 0)
+  })
+
   it('lays out the start_task card on a phone: arrives as strip only, then the editor is a preview row and the switch rows span the card with no overlap', () => {
     browser.setViewport(360, 640)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`)
@@ -414,6 +441,8 @@ describe('Supervisor Cards S1b', () => {
         switches: [...card.querySelectorAll('[role="switch"]')].map((el) => box(el)),
         switchRowRoles: [...launch.querySelectorAll('[data-slot="card-toggles"] label')].map((el) => el.getAttribute('role')),
         pills: [...card.querySelectorAll('[data-slot="engine-row"] [data-slot$="pill"]')].length,
+        pillLabels: ['runner', 'model', 'effort'].map((name) => card.querySelector('[data-slot="engine-row"] [data-slot="' + name + '-pill"] [data-slot="picker-label"]')?.textContent ?? ''),
+        engine: Object.fromEntries(['runner', 'model', 'effort'].map((name) => [name, box(card.querySelector('[data-slot="engine-row"] [data-slot="' + name + '-pill"]') ?? card)])),
         inlineEditor: card.querySelector('[data-slot="composer"]') !== null,
         attach: card.querySelector('[aria-label="Attach files"]') !== null,
         preview: card.querySelector('[data-slot="card-detail-preview"]')?.textContent ?? null,
@@ -425,6 +454,8 @@ describe('Supervisor Cards S1b', () => {
       switches: Box[]
       switchRowRoles: (string | null)[]
       pills: number
+      pillLabels: string[]
+      engine: Record<'runner' | 'model' | 'effort', Box>
       inlineEditor: boolean
       attach: boolean
       preview: string | null
@@ -438,6 +469,16 @@ describe('Supervisor Cards S1b', () => {
     }
     for (const toggle of sample.switches) expect(toggle.w).toBeLessThan(sample.card.w / 2)
     expect(sample.pills).toBeGreaterThanOrEqual(2)
+    // The compact pill row: one full-width labelled pill per line, Runner, Model, Effort.
+    expect(sample.engine.model.y).toBeGreaterThanOrEqual(sample.engine.runner.y + sample.engine.runner.h)
+    expect(sample.engine.effort.y).toBeGreaterThanOrEqual(sample.engine.model.y + sample.engine.model.h)
+    for (const pill of [sample.engine.model, sample.engine.effort]) {
+      expect(pill.x).toBeCloseTo(sample.engine.runner.x, 0)
+      expect(pill.w).toBeCloseTo(sample.engine.runner.w, 0)
+    }
+    expect(sample.pillLabels[0]).toMatch(/^Runner · /)
+    expect(sample.pillLabels[1]).toMatch(/^Model · /)
+    expect(sample.pillLabels[2]).toMatch(/^Effort · /)
     expect(sample.inlineEditor).toBe(false)
     expect(sample.attach).toBe(false)
     expect(sample.preview).toContain('Task prompt')
@@ -447,6 +488,8 @@ describe('Supervisor Cards S1b', () => {
         expect(apart).toBe(true)
       }
     })
+    // The panel scrolls itself under the strip: bring the preview row back before tapping it.
+    browser.evaluate(`document.querySelector('[data-slot="card-dock-panel"]').scrollTop = 0`)
     // The preview row opens the editor in a bottom sheet: the Composer without Attach.
     browser.click(`[data-card-id="${shown.card.opOnly}"] [data-slot="card-detail-preview"]`)
     browser.waitForFunction(`document.querySelector('[role="dialog"] [data-slot="composer"] textarea') !== null`)
@@ -683,7 +726,7 @@ describe('Supervisor Cards S1b', () => {
     expect(threadView.heading).toBe('Needs you · 5')
     expect(threadView.tabs).toEqual([
       { label: 'Question (required)', selected: 'true', blocking: 'true' },
-      { label: 'Start task', selected: 'false', blocking: null },
+      { label: 'Post-release smoke suite', selected: 'false', blocking: null },
       { label: 'To do3 (required)', selected: 'false', blocking: 'true' },
     ])
     expect(threadView.hasStepPills).toBe(true)

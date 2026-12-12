@@ -1,11 +1,11 @@
-/* #724: the Runner · Model · Effort row New Task and Continue share, for the surfaces that mount
-   EnginePills with layout="row" (GitHub hand-off, Inbox card). Mirrors routes/new-task.css
-   (.new-task-agent-options): sized against its own box, not the viewport, because a wide sidebar
-   can leave a desktop viewport narrow. engine-pills.tsx measures the same 550px / 767px
-   boundaries so DOM order (keyboard focus, #492) matches the visual order below. Model takes the
+/* #724: the Runner · Model · Effort row of New Task (`agent-options`) and of the surfaces that mount
+   EnginePills with layout="row" (GitHub hand-off, Inbox card, start_task card). Sized against its
+   own box, not the viewport, because a wide sidebar can leave a desktop viewport narrow. DOM order
+   is Runner, Model, Effort at every width. Wide (box 550px or more): one line, and Model takes the
    flexible track; PickerPillGroup's `fill` drops the prefixes before Model gets narrower than a
-   max-content sibling. On the compact row Runner takes the flexible track and truncates, so a long
-   runner · account label cannot squeeze Effort to a bare chevron or push the row past its box. */
+   max-content sibling. Compact (box under 550px or viewport at most 767px): one full-width pill
+   per line, each keeping its field label and icon; PickerPillGroup sees a one-track grid and keeps
+   every prefix (hearsay-tools/squawk#4839). */
 [data-slot='engine-row-box'] { container: engine-row / inline-size; min-width: 0; width: 100%; }
 .engine-row { display: grid; gap: 10px; grid-template-columns: max-content minmax(0, 1fr) max-content; }
 /* A disabled pill is wrapped in a span that owns the grid cell; the button owns the slot. */
@@ -17,15 +17,8 @@
   .engine-row:not(:has([data-slot='runner-pill'])) { grid-template-columns: minmax(0, 1fr) max-content; }
 }
 @container engine-row (max-width: 549.99px) {
-  .engine-row { grid-template-columns: minmax(0, 1fr) max-content; }
-  .engine-row > :is([data-slot='model-pill'], :has(> [data-slot='model-pill'])) { grid-column: 1 / -1; grid-row: 2; }
-  .engine-row > :is([data-slot='effort-pill'], :has(> [data-slot='effort-pill'])) { grid-column: 2; grid-row: 1; }
-  .engine-row:not(:has([data-slot='runner-pill'])) > :is([data-slot='effort-pill'], :has(> [data-slot='effort-pill'])) { grid-column: 1 / -1; }
-  .engine-row :is([data-slot='runner-pill'], [data-slot='effort-pill']) > svg:first-child { display: none; }
+  .engine-row { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 767px) {
-  .engine-row { grid-template-columns: minmax(0, 1fr) max-content; }
-  .engine-row > :is([data-slot='model-pill'], :has(> [data-slot='model-pill'])) { grid-column: 1 / -1; grid-row: 2; }
-  .engine-row > :is([data-slot='effort-pill'], :has(> [data-slot='effort-pill'])) { grid-column: 2; grid-row: 1; }
-  .engine-row:not(:has([data-slot='runner-pill'])) > :is([data-slot='effort-pill'], :has(> [data-slot='effort-pill'])) { grid-column: 1 / -1; }
+  .engine-row { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { SlidersHorizontalIcon } from '@/components/design-icons'
-import type { CardField } from '@open-mercato/cezar-api-client'
+import type { CardField, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { emptyCardViewPropsSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { useUiState } from '@/api/queries'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
@@ -61,6 +61,13 @@ function settingsSummary(values: Record<string, unknown>): string {
   ].filter((part): part is string => Boolean(part)).join(' · ')
 }
 
+/** The task's name: the Title field when it holds text, else the card title without a leading `Start: `. */
+export function taskLaunchName(card: Pick<SupervisorCard, 'title'>, values: Record<string, unknown>): string {
+  const typed = textValue(values, TITLE_FIELD).trim()
+  if (typed) return typed
+  return card.title.replace(/^\s*Start:\s*/i, '').trim() || card.title.trim()
+}
+
 function ExecutionSettings({
   fields,
   values,
@@ -104,7 +111,7 @@ function ExecutionSettings({
             {control(workflow)}
           </div>
         ) : null}
-        <div data-slot="card-toggles" className="min-w-0 divide-y divide-border">
+        <div data-slot="card-toggles" className="grid min-w-0 grid-cols-1 gap-x-4 divide-y divide-border sm:grid-cols-2 sm:divide-y-0">
           {toggles.map(control)}
         </div>
       </div>
@@ -183,7 +190,7 @@ function TaskLaunchOpen({
       {task && editor ? (
         compact ? (
           <CardDetailSheet
-            sheetTitle={card.title}
+            sheetTitle={taskLaunchName(card, values)}
             label={task.label}
             value={textValue(values, TASK_FIELD)}
             placeholder={task.placeholder}
@@ -224,5 +231,6 @@ export const taskLaunchView: CardViewDefinition<Record<string, never>> = {
   id: 'task-launch',
   propsSchema: emptyCardViewPropsSchema,
   frame: 'dock',
+  cardName: taskLaunchName,
   Open: TaskLaunchOpen,
 }

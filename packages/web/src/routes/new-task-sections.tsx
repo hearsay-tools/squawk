@@ -22,6 +22,7 @@ import { submitShortcutHint } from '@/lib/use-submit-shortcut'
 import { webhookLabel, webhookNames, type TaskWebhookTarget } from '@/lib/webhook'
 import { cn } from '@/lib/utils'
 import { readStoredRunnerPillShown, writeStoredRunnerPillShown } from '@/lib/runner-pill-shown'
+import '@/components/engine-row.css'
 
 import type { useAccountSelection, useEngineSelection } from './new-task-controller'
 import type { NewTaskDraft } from './new-task-draft'
@@ -84,8 +85,8 @@ export function NewTaskQuickPrompts({
   )
 }
 
-/** Runner (with its accounts), model and effort, in that order at every width: the DOM order is
- *  the visual and keyboard order. Controls stay with the editor. */
+/** Run on, Runner (with its accounts), Model and Effort, in that order at every width: the DOM order
+ *  is the visual and keyboard order (engine-row.css). Controls stay with the editor. */
 export function AgentOptions({
   groupRef,
   runOn,
@@ -123,7 +124,7 @@ export function AgentOptions({
   const modelPill = <ModelPill key="model" engine={engine} draftEffort={draftEffort} update={update} />
   const effortPill = <EffortPill key="effort" engine={engine} update={update} />
   return (
-    <div ref={groupRef} data-slot="agent-options" role="group" aria-label="Agent settings" aria-busy={pending || undefined} className="new-task-agent-options">
+    <div ref={groupRef} data-slot="agent-options" role="group" aria-label="Agent settings" aria-busy={pending || undefined} className="new-task-agent-options engine-row">
       <PickerPillGroup>
         {[runOn, runnerPill, modelPill, effortPill]}
       </PickerPillGroup>

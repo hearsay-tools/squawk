@@ -21,6 +21,8 @@ import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
 import { toast } from '@/components/ui/toaster'
 import {
+  TAB_LABEL_MAX_CHARS,
+  truncateDockLabel,
   useCardDockState,
   type DockCardTab,
   type DockTab,
@@ -102,12 +104,18 @@ export function SupervisorCardStack({
   )
 
   const dock = useCardDockState(run, surface, compact, host)
-  const { tabs, totalItemCount, blockingCount } = dock.model
+  const { totalItemCount, blockingCount } = dock.model
   if (totalItemCount === 0 && notices.length === 0) return null
 
   const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> => ({
     ...initialCardValues(fields),
     ...formValues[card.id],
+  })
+  // A view that names its card follows the live form values, so the tab and the heading agree.
+  const tabs = dock.model.tabs.map((tab): DockTab => {
+    if (tab.kind !== 'card') return tab
+    const named = tab.view.cardName?.(tab.card, getValues(tab.card, resolveCardFields(tab.card, tab.ui)))
+    return named ? { ...tab, label: truncateDockLabel(named, TAB_LABEL_MAX_CHARS) } : tab
   })
 
   const setFieldValue = (card: SupervisorCard, fieldId: string, next: unknown) => {
@@ -629,7 +637,7 @@ function DockCardShell({
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <CardVariantBadge variant={variant} blocking={card.blocking} />
                 <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
-                  {card.title}
+                  {view.cardName?.(card, values) ?? card.title}
                 </h3>
                 <CardLinkPill link={link} />
               </div>

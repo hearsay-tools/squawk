@@ -119,6 +119,22 @@ describe('buildDockModel and label rules', () => {
     }
   })
 
+  it('labels a task-launch card with the task name only: the Title field, else the card title without "Start: "', () => {
+    const launchUi = (title: string): CardUiDescriptor => ({
+      view: { id: 'task-launch' },
+      tabLabel: 'Start task',
+      submitLabel: 'Start task',
+      fields: [
+        { id: 'task', type: 'text', label: 'Task prompt', defaultValue: 'Run checks', required: true },
+        { id: 'title', type: 'text', label: 'Title', defaultValue: title },
+      ],
+    })
+    const titled = mkCard('c-titled', { kind: 'start_task', authority: 'operator', title: 'Start: Card title' })
+    const untitled = mkCard('c-untitled', { kind: 'start_task', authority: 'operator', title: 'Start: PR watch label' })
+    const run = mkRun('run-name', [titled, untitled], { 'c-titled': launchUi('Typed name'), 'c-untitled': launchUi('') })
+    expect(buildDockModel(run).tabs.map((t) => t.label)).toEqual(['Typed name', 'PR watch label'])
+  })
+
   it('disambiguates duplicate tabLabels with a short card title', () => {
     const s1 = mkCard('c-s1', { kind: 'start_task', authority: 'operator', title: 'Run nightly smoke suite' })
     const s2 = mkCard('c-s2', { kind: 'start_task', authority: 'operator', title: 'Update release notes' })

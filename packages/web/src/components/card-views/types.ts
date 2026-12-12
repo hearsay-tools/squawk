@@ -55,5 +55,7 @@ export interface CardViewDefinition<P = unknown> {
   coversHostAsk?: ((card: SupervisorCard, ask: ThreadAsk) => boolean) | undefined
   /** Fallback fields derived from `card.payload` when `cardUis` is absent. */
   fallbackFields?: ((card: SupervisorCard) => CardField[] | undefined) | undefined
+  /** The name the dock tab and the card heading show, from the card and its live form values. */
+  cardName?: ((card: SupervisorCard, values: Record<string, unknown>) => string) | undefined
   Open: ComponentType<CardViewProps<P>>
 }
