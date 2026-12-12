@@ -1,7 +1,7 @@
 /**
  * The PR wait part of a forge definition (spec 2026-11-28-forge-plugin-seam § The forge definition,
  * hearsay-tools/squawk#4474). `squawk_wait` with `kind: "pr"` reads a pull request through these
- * optional members. A forge without one of them gets the default that `ci-wait/pr-wait-port.ts`
+ * optional members. A forge without one of them gets the default that `features/pull-requests/pr-wait-port.ts`
  * names, or a refusal for the wait mode that needs it.
  */
 import type { CiPrIdentity, CiWaitErrorCode } from '@open-mercato/cezar-contract/ci-wait';
@@ -213,3 +213,17 @@ export class PrWaitError extends Error {
 
 /** A failure whose message Squawk wrote for the agent, such as one that names the forge: the registration answer quotes it. */
 export class PrWaitRefusal extends PrWaitError {}
+
+/** The optional reads a port passes on from its forge unchanged. */
+type PassedReads = Pick<ForgePrWaitMethods, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress' | 'requiredContexts' | 'readLifecycle' | 'readFeedback'>;
+
+/** The reads of one forge's PR wait. `resolve` and `readPullRequest` work on every forge. */
+export interface PrWaitPort extends PassedReads {
+  /** Forge id, for refusals. */
+  readonly forge: string;
+  /** Forge display name, for diagnostics. */
+  readonly label: string;
+  resolve: NonNullable<ForgePrWaitMethods['resolvePullRequest']>;
+  /** The merge wait read. */
+  readPullRequest: NonNullable<ForgePrWaitMethods['readMergeState']>;
+}

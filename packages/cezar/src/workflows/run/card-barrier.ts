@@ -16,7 +16,6 @@ import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
 import { cardKind } from '../../core/card-kind-registry.ts';
-import { prWatchActiveCompletionObligation } from './pr-watch-obligation.ts';
 
 export { formatCardBarrierResultText };
 
@@ -318,6 +317,7 @@ export function closesOnFinish(card: Pick<SupervisorCard, 'kind'>): boolean {
  *  cards of a `closeOnFinish` kind instead. */
 export const blockingCardsCompletionObligation: CompletionObligationDefinition = {
   id: 'core:blocking-cards',
+  order: 0,
   bypassOnHumanFinish: false,
   evaluate({ run, humanFinish }) {
     if (!hasBlockingOpenCard(run)) return undefined;
@@ -337,5 +337,4 @@ export const blockingCardsCompletionObligation: CompletionObligationDefinition =
 
 export function registerCoreCompletionObligations(): void {
   registerCompletionObligation(blockingCardsCompletionObligation);
-  registerCompletionObligation(prWatchActiveCompletionObligation);
 }

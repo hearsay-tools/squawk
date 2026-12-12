@@ -1,3 +1,5 @@
+import './ci-wait-rerun-probes.testkit.ts';
+import '../features/pull-requests/boot.testkit.ts';
 import '../features/github/built-in-forges.testkit.ts';
 import { vi } from 'vitest';
 import { GithubCiClient } from '../features/github/ci-wait/github.ts';

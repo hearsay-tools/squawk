@@ -7,7 +7,7 @@ import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/car
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { manualCardKind } from '../../../../cezar/src/core/manual-card.ts'
 import { questionCardKind } from '../../../../cezar/src/core/question-card.ts'
-import { mergePrCardKind } from '../../../../cezar/src/server/merge-pr-card.ts'
+import { mergePrCardKind } from '../../../../cezar/src/features/pull-requests/merge-pr-card.ts'
 import { startTaskCardKind } from '../../../../cezar/src/server/start-task-card.ts'
 import { registeredCardViewIds } from './registry'
 

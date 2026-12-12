@@ -1,4 +1,4 @@
-import { afterEach, expect, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, vi } from 'vitest';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,7 +6,6 @@ import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import type { SquawkWaitRequestInput, CiWait, CiWaitResult, Wait } from '@open-mercato/cezar-contract';
 
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { manager, root, semaphore, store, until, useWorkerWaitFixture, work, toolGenerationOf } from './worker-wait-core.testkit.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
@@ -30,10 +29,12 @@ const passed = (headSha: string): CiWaitResult => ({ outcome: 'passed', headSha,
 
 /** GitHub per PR number: each watch settles when the test says so. */
 export function github() {
+  const resources = acquireCiResources(semaphore);
+  onTestFinished(resources.release);
   const watches = new Map<number, (result: CiWaitResult) => void>();
-  vi.spyOn(CiWatcherSupervisor.prototype, 'resolve').mockImplementation(async (url: string) =>
+  vi.spyOn(resources.supervisor, 'resolve').mockImplementation(async (url: string) =>
     ({ prUrl: url, repository: 'acme/repo', prNumber: Number(url.split('/').pop()), headSha: 'a'.repeat(40) }));
-  vi.spyOn(CiWatcherSupervisor.prototype, 'watch').mockImplementation((wait: CiWait) =>
+  vi.spyOn(resources.supervisor, 'watch').mockImplementation((wait: CiWait) =>
     new Promise<CiWaitResult>(resolve => { watches.set(wait.prNumber, resolve); }));
   return { settle: (n = 12) => watches.get(n)!(passed('a'.repeat(40))) };
 }

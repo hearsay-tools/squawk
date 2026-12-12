@@ -1,3 +1,4 @@
+import '../../features/pull-requests/boot.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { describeWaitParity } from '../../workflows/waits-parity-base-fold.testkit.ts';
 import { OmpRunner } from './omp-runner.ts';

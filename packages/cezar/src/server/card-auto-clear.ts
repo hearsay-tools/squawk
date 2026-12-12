@@ -1,22 +1,17 @@
-import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import {
   pruneClosedCards,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
-import { cardKind, type CardForgeServices, type CardOpenCheck } from '../core/card-kind-registry.ts';
+import { cardKind, cardSweeps, type CardSweep, type CardSweepBatch, type CardForgeServices, type CardOpenCheck } from '../core/card-kind-registry.ts';
 import { ForgeRateLimitedError } from '../core/forge-registry.ts';
-import { mergedPullRequestsByHost } from '../core/merged-pull-requests.ts';
 import { INBOX_LIMIT } from '../core/uuid-from.ts';
-import { pullRequestKey } from '../runs/pull-requests.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { barrierReferencedCardIds, openCardBarrierWait } from '../workflows/run/card-barrier.ts';
 import {
   canReceiveAutoClearNotice,
   cardAutoClearNoticeId,
   commitAutoClearedCards,
-  extractAutoClearPr,
-  findMatchedAutoClearCards,
   formatAutoClearCardNotice,
   noticeParentRunId,
   stripDeliveryPending,
@@ -26,10 +21,8 @@ import { familyOf } from '../workflows/run/run-guards.ts';
 import type { ArchiveProject } from './archive-on-merge.ts';
 import { BoundedProjectPoller } from './bounded-project-poller.ts';
 
-export { extractAutoClearPr };
-
 /**
- * Bounded PR-merge auto-clear sweep for open `merge_pr` and PR-linked `manual` Supervisor Cards
+ * Bounded auto-clear loop for registered Supervisor Card sweeps
  * (`.ai/specs/2026-12-06-supervisor-cards.md` §6, Lock & Ownership Table, Slice 3).
  *
  * Runs independently of `archiveOnMerge`, never builds a `RunManager` or recovers a cold run,
@@ -41,7 +34,6 @@ export { extractAutoClearPr };
  */
 
 const PAGE_LIMIT = 64;
-const MAX_PRS_PER_PROJECT_TICK = 64;
 const BLOCKED_READS_TO_CLEAR = 2;
 /** Each re-check is a refreshed merge-state read (several GitHub calls), so a round reads at most this many cards. */
 const MAX_OPEN_CHECKS_PER_TICK = 8;
@@ -59,7 +51,7 @@ export interface CardAutoClearDeps {
     project: ArchiveProject,
     work: (store: RunStore, valid: () => boolean) => Promise<T>,
   ): Promise<T | undefined>;
-  lookup?(identities: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]>;
+  lookup?: CardForgeServices['lookupMergedPullRequests'];
   /** Optional peek of an already-loaded RunManager (must never build a cold manager). */
   activeManager?(project: ArchiveProject): AutoClearManagerHandle | undefined;
   /** Forge access for `checkOpen` re-checks; absent means no re-check. */
@@ -84,7 +76,7 @@ function streakKey(target: Pick<OpenCheckTarget, 'runId' | 'card'>): string {
 
 interface CandidateCollection {
   readonly runIds: readonly string[];
-  readonly pullRequests: readonly ArchivePullRequestIdentity[];
+  readonly batch: CardSweepBatch;
   readonly nextCursor: number;
 }
 
@@ -212,10 +204,14 @@ function clearCardsOnRun(
 export function applyAutoClearToRun(
   store: RunStore,
   runId: string,
-  mergedByKey: ReadonlyMap<string, MergedPullRequest>,
+  sweep: CardSweep,
+  keys: ReadonlySet<string>,
   manager?: AutoClearManagerHandle,
 ): number {
-  return clearCardsOnRun(store, runId, (cards) => findMatchedAutoClearCards(cards, mergedByKey), manager);
+  return clearCardsOnRun(store, runId, cards => cards.flatMap(card => {
+    const prKey = card.phase === 'open' ? sweep.key(card) : undefined;
+    return prKey && keys.has(prKey) ? [{ card, prKey }] : [];
+  }), manager);
 }
 
 /** Clear cards whose re-check stayed blocked; a card that left `open` or changed since its read is kept. */
@@ -233,15 +229,14 @@ export function applyBlockedClearToRun(
 }
 
 /** Open cards on `runIds` whose kind re-checks them; never a `submitting` card or the Pending Finish PR. */
-function openCheckTargets(store: RunStore, runIds: readonly string[]): OpenCheckTarget[] {
+function openCheckTargets(store: RunStore, runIds: readonly string[], sweep: CardSweep): OpenCheckTarget[] {
   const targets: OpenCheckTarget[] = [];
   for (const runId of runIds) {
     const run = store.getRun(runId);
     if (!run || run.archived) continue;
     for (const card of run.cards ?? []) {
-      const pr = extractAutoClearPr(card);
-      if (!pr || !cardKind(card.kind)?.checkOpen) continue;
-      const prKey = pullRequestKey(pr);
+      const prKey = card.phase === 'open' ? sweep.key(card) : undefined;
+      if (!prKey || !cardKind(card.kind)?.checkOpen) continue;
       if (prKey !== run.pendingFinish?.prKey) targets.push({ runId, card, prKey });
     }
   }
@@ -257,23 +252,28 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
 
   protected async tickProject(project: ArchiveProject, signal: AbortSignal, current: () => boolean): Promise<void> {
     if (this.isBackedOff(project.id) || !current()) return;
+    for (const sweep of cardSweeps()) {
+      if (!current()) return;
+      await this.sweepProject(sweep, project, signal, current);
+    }
+  }
+
+  private async sweepProject(sweep: CardSweep, project: ArchiveProject, signal: AbortSignal, current: () => boolean): Promise<void> {
     try {
-      const collected = await this.collectCandidates(project, current);
+      const collected = await this.collectCandidates(project, current, sweep.batch());
       if (!collected || !current()) return;
-      if (collected.pullRequests.length === 0) {
+      if (collected.runIds.length === 0) {
         this.setCursor(project.id, collected.nextCursor);
         return;
       }
-      const lookup = this.deps.lookup ?? ((identities, sig) => mergedPullRequestsByHost(identities, sig));
-      const observed = await lookup([...collected.pullRequests], signal);
+      const observed = await collected.batch.lookup(signal, this.deps.lookup);
       if (!current()) return;
       this.clearFailure(project.id);
       this.setCursor(project.id, collected.nextCursor);
-      if (observed.length > 0) await this.clearMerged(project, collected.runIds, observed, current);
-      await this.recheckOpenCards(project, collected.runIds, current);
+      if (observed.size > 0) await this.clearMatched(project, collected.runIds, sweep, observed, current);
+      await this.recheckOpenCards(project, collected.runIds, sweep, current);
     } catch (error) {
-      // A failed or rate-limited merged-PR lookup (a GitHub outage), or a store error in this
-      // round: no count spans it.
+      // A failed lookup or store error breaks consecutive blocked reads.
       this.breakStreaks(project.id);
       if (error instanceof ForgeRateLimitedError) return;
       this.recordFailure(project.id);
@@ -285,19 +285,19 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
   private readonly lastReads = new Map<string, { projectId: string; order: number; at: number }>();
   private readOrder = 0;
 
-  private async clearMerged(
+  private async clearMatched(
     project: ArchiveProject,
     runIds: readonly string[],
-    observed: readonly MergedPullRequest[],
+    sweep: CardSweep,
+    observed: ReadonlySet<string>,
     current: () => boolean,
   ): Promise<void> {
-    const mergedByKey = new Map(observed.map((pr) => [pullRequestKey(pr), pr]));
     await this.deps.withStore(project, async (store, valid) => {
       if (!current() || !valid()) return;
       const manager = this.deps.activeManager?.(project);
       for (const runId of runIds) {
         if (!current() || !valid()) break;
-        applyAutoClearToRun(store, runId, mergedByKey, manager);
+        applyAutoClearToRun(store, runId, sweep, observed, manager);
       }
     });
   }
@@ -325,11 +325,11 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
    * Read open cards' `checkOpen`; clear a card at once when it has `BLOCKED_READS_TO_CLEAR` blocked
    * reads in a row. A stale tick stops reading; only the card whose read outlasted it resets.
    */
-  private async recheckOpenCards(project: ArchiveProject, runIds: readonly string[], current: () => boolean): Promise<void> {
+  private async recheckOpenCards(project: ArchiveProject, runIds: readonly string[], sweep: CardSweep, current: () => boolean): Promise<void> {
     const forge = this.deps.forge?.(project);
     if (!forge || runIds.length === 0) return;
     const targets = await this.deps.withStore(project, async (store, valid) =>
-      (current() && valid() ? openCheckTargets(store, runIds) : undefined));
+      (current() && valid() ? openCheckTargets(store, runIds, sweep) : undefined));
     if (!targets) return;
     this.forgetMissing(project.id, runIds, targets);
     for (const target of this.pickTargets(targets)) {
@@ -397,36 +397,32 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
   private async collectCandidates(
     project: ArchiveProject,
     current: () => boolean,
+    batch: CardSweepBatch,
   ): Promise<CandidateCollection | undefined> {
     return this.deps.withStore(project, async (store, valid) => {
       const cursor = this.cursorOf(project.id);
-      if (!current() || !valid()) return { runIds: [], pullRequests: [], nextCursor: cursor };
+      if (!current() || !valid()) return { runIds: [], batch, nextCursor: cursor };
       const { items: page, nextCursor: pageCursor } = store.queries.listOpenCardAutoClearCandidates(cursor, PAGE_LIMIT);
       const runIds: string[] = [];
-      const uniquePrs = new Map<string, ArchivePullRequestIdentity>();
       let nextCursor = pageCursor;
 
       for (const candidate of page) {
         if (!current() || !valid()) break;
         const run = store.getRun(candidate.id);
         if (!run || run.archived || !run.cards?.length) continue;
-        const runPrs = run.cards
-          .map(extractAutoClearPr)
-          .filter((pr): pr is ArchivePullRequestIdentity => pr !== undefined && pullRequestKey(pr) !== run.pendingFinish?.prKey);
-        if (runPrs.length === 0) continue;
-        const additions = runPrs.filter((pr) => !uniquePrs.has(pullRequestKey(pr)));
-        if (uniquePrs.size > 0 && uniquePrs.size + additions.length > MAX_PRS_PER_PROJECT_TICK) {
+        const result = batch.add(run.cards, run.pendingFinish?.prKey);
+        if (result === 'skip') continue;
+        if (result === 'defer') {
           nextCursor = candidate.seq > 0 ? candidate.seq - 1 : 0;
           break;
         }
         runIds.push(run.id);
-        for (const pr of runPrs) uniquePrs.set(pullRequestKey(pr), pr);
-        if (uniquePrs.size >= MAX_PRS_PER_PROJECT_TICK) {
+        if (result === 'full') {
           nextCursor = candidate.seq;
           break;
         }
       }
-      return { runIds, pullRequests: [...uniquePrs.values()], nextCursor };
+      return { runIds, batch, nextCursor };
     });
   }
 }

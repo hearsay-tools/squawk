@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONFLICT_ROWS, GROUPS } from './ci-wait-conflict-rows.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
-import type { PrWaitPort } from '../ci-wait/pr-wait-port.ts';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
+import type { PrWaitPort } from '../core/forge-pr-wait.ts';
+import type { CiWatchPort } from '../ci-wait/watch-port.ts';
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { manager, store, restart, root, semaphore, toolGenerationOf, until, useWorkerWaitFixture, work } from './worker-wait-core.testkit.ts';
@@ -18,18 +18,18 @@ import { ciNativeMessages } from './waits-parity.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { noRunners } from '../core/runners-under-test.testkit.ts';
 
-const resources = { github: undefined as PrWaitPort | undefined,
-  supervisor: undefined as CiWatcherSupervisor | undefined, replay: async (_result?: CiWaitResult) => {} };
+const resources = { create: undefined as (() => CiWatchPort) | undefined,
+  supervisor: undefined as CiWatchPort | undefined, replay: async (_result?: CiWaitResult) => {} };
 /** Pass to `useWorkerWaitFixture`: the real CI resources, with a supervisor the test chooses per restart. */
 function acquireReplayCiResources(workspace: object) {
   const shared = acquireCiResources(workspace);
   // Each restart owns a fresh supervisor. The initial fixture chooses its wire later.
-  let selected = resources.github ? new CiWatcherSupervisor({ port: resources.github }) : undefined;
+  let selected = resources.create?.();
   const current = () => selected ??= resources.supervisor!;
   // The manager holds this forwarding boundary before the test chooses its GitHub wire.
   const supervisor = {
-    resolve: (...args: Parameters<CiWatcherSupervisor['resolve']>) => current().resolve(...args),
-    watch: (...args: Parameters<CiWatcherSupervisor['watch']>) => {
+    resolve: (...args: Parameters<CiWatchPort['resolve']>) => current().resolve(...args),
+    watch: (...args: Parameters<CiWatchPort['watch']>) => {
       const result = current().watch(...args).then(value => value);
       const then = result.then.bind(result);
       vi.spyOn(result, 'then').mockImplementation((fulfilled, rejected) => {
@@ -64,10 +64,10 @@ export type GithubCiClientFactory = (options: { command: { file: string; args: s
 
 // R81–R83 deliberately use the real metadata parser/supervisor. A synthetic
 // `conflicting` result would test storage but pass with the missing detector.
-export function registerGroup(mode: keyof typeof GROUPS, createGithubClient: GithubCiClientFactory) {
+export function registerGroup(mode: keyof typeof GROUPS, createGithubClient: GithubCiClientFactory, createSupervisor: (port: PrWaitPort) => CiWatchPort) {
 describe('native conflict observation durability and wake parity', { timeout: 35_000 }, () => {
   useWorkerWaitFixture({ acquireCiResources: acquireReplayCiResources });
-  afterEach(() => { resources.github = undefined; vi.restoreAllMocks(); });
+  afterEach(() => { resources.create = undefined; vi.restoreAllMocks(); });
   for (const runner of GROUPS[mode]) {
     const cell = CONFLICT_ROWS[mode];
     it(`${runner} ${cell} delivers one committed conflict observation in ${mode} mode`, async () => {
@@ -76,9 +76,10 @@ describe('native conflict observation durability and wake parity', { timeout: 35
       process.env.CEZ_MOCK_ARGS_FILE = join(root, 'args');
       process.env.CEZ_MOCK_STDIN_FILE = join(root, 'stdin');
       const gate = join(root, 'release-checks'), log = join(root, 'gh-queries.ndjson');
-      resources.github = createGithubClient({ command: { file: process.execPath,
+      const github = createGithubClient({ command: { file: process.execPath,
         args: [fileURLToPath(new URL('./ci-conflict-gh.testkit.mjs', import.meta.url)), gate, log] } });
-      const supervisor = new CiWatcherSupervisor({ port: resources.github });
+      resources.create = () => createSupervisor(github);
+      const supervisor = resources.create();
       resources.supervisor = supervisor;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios.baseline! });
       await until(() => store.getRun(run.id)?.status === 'waiting');

@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { idleClose, observeIdleClose } from './worker-wait-readiness.testkit.ts';
@@ -7,7 +8,7 @@ import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { CiWaitResult, ProcessWaitResult } from '@open-mercato/cezar-contract';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import '../core/created-runners.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';

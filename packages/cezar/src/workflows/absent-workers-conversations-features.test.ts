@@ -170,7 +170,7 @@ describe('boot, HTTP, session routes, CLI and task execution with workers/conver
     expect(registeredAgentTools().map(tool => tool.name)).not.toContain('task_start');
     const waitKindEnum = (flatWaitInputSchema().properties as { kind?: { enum?: string[] } }).kind?.enum ?? [];
     expect(waitKindEnum).not.toContain('request');
-    expect(waitKindEnum).toEqual(expect.arrayContaining(['pr', 'timer', 'process']));
+    expect(waitKindEnum).toEqual(['timer', 'process']);
 
     const workerCli = await runCli(['worker', 'list']);
     expect(workerCli.exitCode).toBe(1);

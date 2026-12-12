@@ -46,6 +46,7 @@ it('imports the tool catalog before registration, then builds its schema lazily 
   expect(() => agentToolMetadata(agentTool('squawk_wait')!)).toThrow(/unsealed/);
   expect(() => flatWaitInputSchema()).toThrow(/unsealed/);
   const { registerBuiltInWaitKinds } = await import('../../built-in-wait-kinds.ts');
+  await import('../../features/pull-requests/boot.testkit.ts');
   registerBuiltInWaitKinds();
   expect(registry.waitKindsSealed()).toBe(false);
   registry.registerWaitKind(registry.row);
@@ -59,10 +60,25 @@ it('imports the tool catalog before registration, then builds its schema lazily 
   expect(schema.properties.seconds).toMatchObject({ minimum: 60, maximum: 7200 });
 });
 
+it('keeps the first shared field schema and the last supplied description', async () => {
+  const { row, registerWaitKind, sealWaitKinds } = await fixture();
+  await import('../../features/pull-requests/boot.testkit.ts');
+  const { registerBuiltInWaitKinds } = await import('../../built-in-wait-kinds.ts');
+  registerBuiltInWaitKinds();
+  registerWaitKind({ ...row, inputs: [{ ...row.inputs[0]!,
+    properties: { timeout_seconds: { type: 'number', default: 42 } },
+    descriptions: { timeout_seconds: 'Fixture deadline.' },
+  }] });
+  sealWaitKinds();
+  const { flatWaitInputSchema } = await import('../../ci-wait/tool-catalog.ts');
+  expect(flatWaitInputSchema().properties.timeout_seconds).toMatchObject({ default: 1800, description: 'Fixture deadline.' });
+});
+
 it('keeps the shipped flat schema exactly equal to the pre-registry schema', async () => {
   const { registerBuiltInWaitKinds, sealBuiltInWaitKinds } = await import('../../built-in-wait-kinds.ts');
   const { registerWaitKind } = await import('./wait-kind-registry.ts');
   const { requestWaitKindRegistration } = await import('../../features/conversations/request-wait-kind.ts');
+  await import('../../features/pull-requests/boot.testkit.ts');
   registerBuiltInWaitKinds();
   registerWaitKind(requestWaitKindRegistration());
   sealBuiltInWaitKinds();

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CiPrIdentity, CiWait } from '@open-mercato/cezar-contract';
 import { CiGithubError, GithubCiClient, type GithubCheck, type GithubChecksObservation } from '../features/github/ci-wait/github.ts';
 import { CiProgressRegistry } from './progress.ts';
-import { CI_PROBE_MS, CiWatcherSupervisor } from './supervisor.ts';
+import { CI_PROBE_MS, CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 
 /**
  * The CI watcher feeds the activity view's check progress (spec 2026-11-05-live-activity-view,

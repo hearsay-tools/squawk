@@ -11,7 +11,7 @@ import { NO_FORGE_REASON, projectForgeWebRoot } from './project-forge.ts';
 
 /**
  * Shared PR merge safety helpers reused by both `CompletionActionCoordinator` (`completion-actions.ts`)
- * and the `merge_pr` operator card kind (`merge-pr-card.ts`).
+ * and the operator card.
  */
 
 export type MergeDriver = ForgeProjectClient & {

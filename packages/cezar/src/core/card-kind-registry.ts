@@ -146,6 +146,17 @@ export type CardReconcileOutcome =
   | { readonly state: 'submitted'; readonly result: CardExecutionResult }
   | { readonly state: 'open'; readonly note?: string | undefined };
 
+/** One bounded page of related cards. The owner can also match linked manual cards. */
+export interface CardSweepBatch {
+  add(cards: readonly SupervisorCard[], reservedKey?: string): 'skip' | 'added' | 'full' | 'defer';
+  lookup(signal: AbortSignal, read?: CardForgeServices['lookupMergedPullRequests']): Promise<ReadonlySet<string>>;
+}
+
+export interface CardSweep {
+  key(card: SupervisorCard): string | undefined;
+  batch(): CardSweepBatch;
+}
+
 export interface CardKindDefinition<
   TInput extends Record<string, unknown> = Record<string, unknown>,
   TSubmit extends Record<string, unknown> = Record<string, unknown>,
@@ -165,6 +176,7 @@ export interface CardKindDefinition<
   describeUi(input: TInput, ctx: CardUiContext): CardUiDescriptor;
   execute(ctx: CardExecuteContext<TInput, TSubmit>): Promise<CardExecutionResult>;
   checkCreate?(input: TInput, ctx: CardCreateContext): Promise<CardCreateCheck> | CardCreateCheck;
+  readonly sweep?: CardSweep;
   /** Re-run by the card sweep on each open card; two `blocked` reads in a row clear the card. */
   checkOpen?(card: SupervisorCard, ctx: CardOpenCheckContext): Promise<CardOpenCheck>;
   extractPr?(input: TInput, ctx: CardCreateContext): Promise<CardPullRequestIdentity | undefined> | CardPullRequestIdentity | undefined;
@@ -263,4 +275,9 @@ export function registeredCardKinds(): AnyCardKindDefinition[] {
 
 export function peekCardKinds(): string[] {
   return registry.peekKeys();
+}
+
+/** A card can participate in another kind's sweep (for example a linked manual card). */
+export function cardSweeps(): CardSweep[] {
+  return registry.isSealed() ? registry.values().flatMap(kind => kind.sweep ?? []) : [];
 }

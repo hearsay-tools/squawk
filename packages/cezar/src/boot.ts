@@ -79,7 +79,6 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { registerBuiltInCardKinds } = await import('./core/manual-card.ts');
   const { registerQuestionCardKind } = await import('./core/question-card.ts');
   const { registerStartTaskCardKind } = await import('./server/start-task-card.ts');
-  const { registerMergePrCardKind } = await import('./server/merge-pr-card.ts');
   const { registerCoreCompletionObligations } = await import('./workflows/run/card-barrier.ts');
   const { sealCardKinds } = await import('./core/card-kind-registry.ts');
   const { sealRunLifecycleListeners } = await import('./runs/lifecycle-registry.ts');
@@ -103,7 +102,6 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   registerBuiltInCardKinds();
   registerQuestionCardKind();
   registerStartTaskCardKind();
-  registerMergePrCardKind();
   registerCoreCompletionObligations();
   await (bundledRunnersLoad ??= bundledRunnersDir === undefined
     ? loader.loadBundledRunners()

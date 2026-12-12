@@ -1,0 +1,10 @@
+import type { SquawkPluginApi } from '../../plugin/index.ts';
+import { mergePrCardKind } from './merge-pr-card.ts';
+import { prWaitKind } from './pr-wait-kind.ts';
+import { prWatchActiveCompletionObligation } from './pr-watch-obligation.ts';
+
+export default function setup(api: SquawkPluginApi): void {
+  api.registerWaitKind(prWaitKind);
+  api.registerCardKind(mergePrCardKind);
+  api.registerCompletionObligation(prWatchActiveCompletionObligation);
+}

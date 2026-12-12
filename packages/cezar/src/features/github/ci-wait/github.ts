@@ -35,7 +35,7 @@ import {
   type ForgeRunFailure,
   type ForgeWorkflowRuns,
 } from '../../../core/forge-pr-wait.ts';
-import type { PrWaitPort } from '../../../ci-wait/pr-wait-port.ts';
+import type { PrWaitPort } from '../../../core/forge-pr-wait.ts';
 
 export const CI_QUERY_TIMEOUT_MS = 10_000;
 /** `gh pr checks --watch --interval`, in seconds. Not the query timeout. */

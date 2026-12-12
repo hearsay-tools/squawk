@@ -12,7 +12,7 @@ const inertSupervisor: CiSupervisorLike = {
 };
 
 /** The default CI resources of the engine testkits: the real shared pool and tool controller,
- *  without `ci-wait/supervisor.ts`. Managers on one semaphore share one pool, as in production. */
+ *  without a registered watcher. Managers on one semaphore share one pool, as in production. */
 export function acquireInertCiResources(workspace: object): CiResources {
   return acquirePooledCiResources(workspace, createInertSupervisor);
 }

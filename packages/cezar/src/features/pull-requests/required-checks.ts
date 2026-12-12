@@ -1,4 +1,4 @@
-import { PrWaitError, type ForgeCheck } from '../core/forge-pr-wait.ts';
+import { PrWaitError, type ForgeCheck } from '../../core/forge-pr-wait.ts';
 
 /**
  * The checks the PR's base branch requires, read once per armed wait (hearsay-tools/squawk#4736).

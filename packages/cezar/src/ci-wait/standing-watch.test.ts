@@ -3,10 +3,10 @@ import type { CiPrIdentity, PrWaitEntry, PrWatchTrigger } from '@open-mercato/ce
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { PrWaitRefusal, type ForgeCheck, type ForgePrFeedbackObservation, type ForgePrLifecycle, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
-import { clearRecordedBranchPushes, recordBranchPushed } from './head-adoption.ts';
-import { prWaitPortOf, type PrWaitPort } from './pr-wait-port.ts';
+import { clearRecordedBranchPushes, recordBranchPushed } from '../features/pull-requests/head-adoption.ts';
+import { prWaitPortOf, type PrWaitPort } from '../features/pull-requests/pr-wait-port.ts';
 import { CiProgressRegistry } from './progress.ts';
-import { PR_WAIT_ROW } from './pr-wait-kind.ts';
+import { PR_WAIT_ROW } from '../features/pull-requests/pr-wait-kind.ts';
 import {
   buildBaselineCursor,
   decodeWatchCursor,
@@ -15,7 +15,7 @@ import {
   isCursorBaselineInitialized,
   mergeCursors,
   mergeSeenAck,
-} from './standing-cursor.ts';
+} from '../features/pull-requests/standing-cursor.ts';
 import {
   BLOCKED_DEBOUNCE_MS,
   buildStandingSuccessor,
@@ -29,9 +29,9 @@ import {
   STANDING_WATCH_MAX_LIFETIME_MS,
   STANDING_WATCH_MAX_WAKES,
   standingChargesWake,
-} from './standing-triggers.ts';
-import { CiWatcherSupervisor } from './supervisor.ts';
-import { buildBoundedCiWaitResult, CI_RESULT_LIMIT } from './watch-helpers.ts';
+} from '../features/pull-requests/standing-triggers.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
+import { buildBoundedCiWaitResult, CI_RESULT_LIMIT } from '../features/pull-requests/watch-helpers.ts';
 
 // Vitest does not virtualize node:timers/promises; keep AbortSignal semantics on the fake clock.
 vi.mock('node:timers/promises', () => ({

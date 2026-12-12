@@ -133,7 +133,7 @@ object for every project on that forge; the types are `ForgeDefinition` and its 
   choose a PR wait error code. Any other error from a PR wait read is a retried `command_failed`.
 
 `packages/cezar/src/plugin/__fixtures__/external-forge/` is a complete forge plugin in plain
-JavaScript with only the required members.
+JavaScript. It implements the required members plus `prMergeState` and `mergePR` for merge cards.
 
 ## Load order and failures
 

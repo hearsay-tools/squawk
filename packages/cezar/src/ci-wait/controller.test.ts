@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 import '../features/automations/agent-tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import './tools.testkit.ts';

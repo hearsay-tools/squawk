@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 // real-clock: drives real RunManager sessions with selective observationClock for IDLE_TIMEOUT_MS; fixture timestamps are not calendar-dependent.
 import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
@@ -17,12 +18,12 @@ import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
 import { RunStore } from '../runs/store.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
-import type { StandingWatchOutcome } from '../ci-wait/standing-watcher.ts';
-import type { StandingWatchHostContext } from './run/wait-kind-registry.ts';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
-import { STANDING_WATCH_LIMIT } from '../ci-wait/standing-triggers.ts';
-import type { PrWaitPort } from '../ci-wait/pr-wait-port.ts';
-import { encodeWatchCursor } from '../ci-wait/standing-cursor.ts';
+import type { StandingWatchOutcome } from '../ci-wait/watch-port.ts';
+import type { StandingWatchHostContext } from '../ci-wait/watch-port.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
+import { STANDING_WATCH_LIMIT } from '../features/pull-requests/standing-triggers.ts';
+import type { PrWaitPort } from '../features/pull-requests/pr-wait-port.ts';
+import { encodeWatchCursor } from '../features/pull-requests/standing-cursor.ts';
 import { squawkWaitRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { registrationToolHandler } from './run/wait-registration-tool.ts';
 import { IDLE_TIMEOUT_MS } from './run.ts';

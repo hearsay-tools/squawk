@@ -1,7 +1,7 @@
 // A host forge plugin as an operator would drop it into `<config>/plugins/`: plain JS, no build
 // step and no import from Squawk. It serves one custom host, its pull request URLs use the
-// `/pulls/N` path, and it keeps its pull requests in memory, so it needs no network. It has only
-// the required members of a forge definition: no checks, no merge progress, no merge.
+// `/pulls/N` path, and it keeps its pull requests in memory, so it needs no network. It can merge
+// pull requests but has no CI watch or merge progress API.
 import { execFileSync } from 'node:child_process';
 
 export const FORGE_ID = 'ext-forge';
@@ -41,6 +41,20 @@ function open({ repoRoot, remote }) {
       });
       return { ok: true, url: pullRequestUrl(identity) };
     },
+    prMergeState: async number => {
+      const pr = pullRequest({ ...remote, number });
+      return { available: true, mergeState: {
+        ...pr, url: pullRequestUrl(pr), isDraft: pr.draft, mergeable: 'mergeable', reviewDecision: 'approved',
+        eligibility: 'ready', canMerge: true, canOverride: false, blockers: [], methods: ['squash'], defaultMethod: 'squash',
+        checks: [{ name: 'ci', state: 'passing', required: true }],
+      } };
+    },
+    mergePR: async (number, { method, expectedHeadSha, expectedHeadRef }) => {
+      const pr = pullRequest({ ...remote, number });
+      if (pr.draft || pr.headSha !== expectedHeadSha || pr.headRef !== expectedHeadRef) return { merged: false, error: 'wrong head' };
+      Object.assign(pr, { state: 'merged', mergedAt: new Date().toISOString() });
+      return { merged: true, number, method, url: pullRequestUrl(pr) };
+    },
     pullRequestComments: async (number) => ({
       available: true,
       comments: pullRequest({ owner: remote.owner, repo: remote.repo, number }).comments,
@@ -68,7 +82,8 @@ export const forge = {
   open,
   // The test's hands on the forge's side; Squawk reads no member it does not know.
   pullRequests: () => [...pulls.values()],
-  merge: (identity, mergedAt) => { Object.assign(pullRequest(identity), { state: 'merged', mergedAt }); },
+  ready: identity => { pullRequest(identity).draft = false; },
+  mergedAt: identity => pullRequest(identity).mergedAt,
 };
 
 export default function setup(api) {

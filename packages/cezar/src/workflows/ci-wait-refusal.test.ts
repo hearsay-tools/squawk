@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 import '../ci-wait/tools.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -16,7 +17,7 @@ import { createDeliveryControl } from '../../scripts/mock-delivery-control.mjs';
 import { TaskSessionClient as DelegationService } from '../server/task-session-client.testkit.ts';
 import { CiToolController } from '../ci-wait/controller.ts';
 import { callSquawkWait } from '../ci-wait/client.ts';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { manager, store, root, worker, fixtureUpdateRun, lastWaitOf, toolGenerationOf, until, waitOf, useWorkerWaitFixture } from './worker-wait.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';

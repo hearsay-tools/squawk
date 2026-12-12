@@ -1,3 +1,4 @@
+import type { CiWatchPort } from '../ci-wait/watch-port.ts';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
 import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
@@ -26,11 +27,11 @@ import { acquireCiResources } from '../ci-wait/resources.ts';
 const ciWaitOf = (id: string) => { return store.getRun(id)?.waits?.find(entry => entry.kind === 'pr'); };
 const lastCiWaitOf = (id: string) => { return [...(store.getRun(id)?.lastWaits ?? [])].reverse().find(entry => entry.kind === 'pr'); };
 
-const externalResource = { supervisor: undefined as Pick<import('../ci-wait/supervisor.ts').CiWatcherSupervisor, 'resolve' | 'watch' | 'close'> | undefined };
+const externalResource = { supervisor: undefined as Pick<CiWatchPort, 'resolve' | 'watch' | 'close'> | undefined };
 /** Pass to `useWorkerWaitFixture`: the real CI resources, with the supervisor `github()` sets. */
 const acquireExternalCiResources = (workspace: object) => ({ ...acquireCiResources(workspace), supervisor: {
-  resolve: (...args: Parameters<import('../ci-wait/supervisor.ts').CiWatcherSupervisor['resolve']>) => externalResource.supervisor!.resolve(...args),
-  watch: (...args: Parameters<import('../ci-wait/supervisor.ts').CiWatcherSupervisor['watch']>) => externalResource.supervisor!.watch(...args),
+  resolve: (...args: Parameters<CiWatchPort['resolve']>) => externalResource.supervisor!.resolve(...args),
+  watch: (...args: Parameters<CiWatchPort['watch']>) => externalResource.supervisor!.watch(...args),
   close() {},
 } });
 

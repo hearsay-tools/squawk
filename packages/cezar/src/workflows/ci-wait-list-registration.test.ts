@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Wait } from '@open-mercato/cezar-contract/waits';

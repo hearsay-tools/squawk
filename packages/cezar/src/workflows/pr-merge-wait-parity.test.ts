@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../runners/fixture/fixture-runner.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -11,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parityRunners } from '../core/parity-classes.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { GithubCiClient } from '../features/github/ci-wait/github.ts';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { manager, store, restart, root, semaphore, toolGenerationOf, until, useWorkerWaitFixture, work } from './worker-wait-core.testkit.ts';

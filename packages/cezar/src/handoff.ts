@@ -1,3 +1,4 @@
+import { prLifecycle } from './workflows/run/wait-kind-registry.ts';
 import { runDataDir } from './legacy-runs.ts';
 import { commandText } from './home/command.ts';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -212,7 +213,10 @@ const NATIVE_SUBAGENTS_TOOLS = `Native subagents: when you end a turn while suba
 
 /** hearsay-tools/cezarion#1234: the lifecycle as tool calls. Every session has the tools
  *  (hearsay-tools/cezarion#2397). */
-const LIFECYCLE_TOOLS = `Lifecycle tools (Squawk): End every turn with a Squawk tool call that says what happens next. When the goal is fully achieved and verified and you have no question for the user, call squawk_done, then end your turn. When a user decision or missing input is needed, call squawk_ask with the complete decision context and short questions. Put the full draft, findings, evidence and option meanings in context. Squawk shows context as Markdown above the card. Reasoning and rejected calls are hidden. Give a question 2–4 options to show them as choices, or leave its options out and the user types the answer. Once the call accepts the context and questions, end the turn and wait for the user. When the user must do something themselves outside this session, attach a card with squawk_action: kind "merge_pr" for a pull request they must merge, kind "manual" for any other step. A sentence in your message is not enough: the task list shows cards, not your text. A card asks the user to act now, so attach it only when they can: a merge_pr card when the pull request is ready to merge, not while its checks run. Such a card does not block, so keep your other waits open. A worker tells its parent instead: its cards reach the parent, not the user. When you are waiting on something else, call squawk_wait with kind "pr" for a pull request's checks or its merge, or kind "timer" to re-check later, then end your turn. A human message or any resolved wait wakes you. The user's reply answers your question; PR waits and timers stay open until they resolve or you cancel them with squawk_cancel_wait. Never call squawk_done while anything is unfinished or unverified.`;
+function lifecycleTools(): string {
+  const guidance = prLifecycle()?.guidance;
+  return `Lifecycle tools (Squawk): End every turn with a Squawk tool call that says what happens next. When the goal is fully achieved and verified and you have no question for the user, call squawk_done, then end your turn. When a user decision or missing input is needed, call squawk_ask with the complete decision context and short questions. Put the full draft, findings, evidence and option meanings in context. Squawk shows context as Markdown above the card. Reasoning and rejected calls are hidden. Give a question 2–4 options to show them as choices, or leave its options out and the user types the answer. Once the call accepts the context and questions, end the turn and wait for the user. When the user must do something themselves outside this session, attach a card with squawk_action: ${guidance?.handoffCard ?? 'kind "manual". Attach a card only when the user can act.'} Such a card does not block, so keep your other waits open. A worker tells its parent instead: its cards reach the parent, not the user. When you are waiting on something else, call squawk_wait with ${guidance?.handoffWait ?? ''}kind "timer" to re-check later, then end your turn. A human message or any resolved wait wakes you. The user's reply answers your question; ${guidance ? 'PR waits and timers' : 'Timers'} stay open until they resolve or you cancel them with squawk_cancel_wait. Never call squawk_done while anything is unfinished or unverified.`;
+}
 
 /** Agents read UTC from Squawk's tools and local time from \`date\`, and told users UTC times
  *  as if they were local. Every Squawk tool speaks UTC; this names the user's zone. */
@@ -238,5 +242,5 @@ User-attached screenshots and files (PDF, TXT, MD) are saved as real files; thei
 export function handoffInstructions(opts: { handoffInjected?: boolean; nativeSubagents?: boolean; timeZone?: string } = {}): string {
   const subagents = opts.nativeSubagents ? `\n\n${NATIVE_SUBAGENTS_TOOLS}` : '';
   const times = timeZoneNote(opts.timeZone ?? localTimeZone());
-  return `${handoffJournal(opts.handoffInjected ?? false)}\n\n${LIFECYCLE_TOOLS}${subagents}\n\n${times}\n\n${REFERENCES_AND_ATTACHMENTS}`;
+  return `${handoffJournal(opts.handoffInjected ?? false)}\n\n${lifecycleTools()}${subagents}\n\n${times}\n\n${REFERENCES_AND_ATTACHMENTS}`;
 }

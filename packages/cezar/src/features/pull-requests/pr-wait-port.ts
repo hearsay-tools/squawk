@@ -5,23 +5,10 @@
  */
 import { ciPrIdentitySchema, type CiPrIdentity, type PrWaitUntil, type PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import { pullRequestUrlParts } from '@open-mercato/cezar-contract/pull-request-urls';
-import { forgeForPullRequest, ForgeRateLimitedError, type ForgeDefinition, type ForgePullRequest } from '../core/forge-registry.ts';
-import { PrWaitError, PrWaitRefusal, type ForgeMergeState, type ForgePrWaitMethods, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
-import { stripTerminal } from './text.ts';
-
-/** The optional reads a port passes on from its forge unchanged. */
-type PassedReads = Pick<ForgePrWaitMethods, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress' | 'requiredContexts' | 'readLifecycle' | 'readFeedback'>;
-
-/** The reads of one forge's PR wait. `resolve` and `readPullRequest` work on every forge. */
-export interface PrWaitPort extends PassedReads {
-  /** Forge id, for refusals. */
-  readonly forge: string;
-  /** Forge display name, for diagnostics. */
-  readonly label: string;
-  resolve: NonNullable<ForgePrWaitMethods['resolvePullRequest']>;
-  /** The merge wait read. */
-  readPullRequest: NonNullable<ForgePrWaitMethods['readMergeState']>;
-}
+import { forgeForPullRequest, ForgeRateLimitedError, type ForgeDefinition, type ForgePullRequest } from '../../core/forge-registry.ts';
+import { PrWaitError, PrWaitRefusal, type ForgeMergeState, type PrWaitPort, type ForgeWorkflowRuns } from '../../core/forge-pr-wait.ts';
+export type { PrWaitPort } from '../../core/forge-pr-wait.ts';
+import { stripTerminal } from '../../ci-wait/text.ts';
 
 const SHA = /^[0-9a-f]{40}$/i;
 const STATES: Record<ForgePullRequest['state'], ForgeMergeState['state']> = { open: 'OPEN', closed: 'CLOSED', merged: 'MERGED' };
@@ -108,7 +95,7 @@ export function forgePrWaitPort(url: string): PrWaitPort {
  * interval; without `workflowRuns` none runs and none failed; without `requiredContexts` the base
  * branch requires no check.
  */
-export type PrChecksReads = Required<Pick<PassedReads, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'requiredContexts'>>;
+export type PrChecksReads = Required<Pick<PrWaitPort, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'requiredContexts'>>;
 
 function idleWatch(_pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
   return new Promise(resolve => {

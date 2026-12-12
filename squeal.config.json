@@ -103,7 +103,8 @@
     ],
     "packages/cezar/src/ci-wait/no-bot-heuristics.test.ts": [
       "packages/cezar/src/ci-wait/**",
-      "packages/cezar/src/features/github/ci-wait/**"
+      "packages/cezar/src/features/github/ci-wait/**",
+      "packages/cezar/src/features/pull-requests/**"
     ],
     "packages/cezar/src/core/harness-parity-closure.test.ts": [
       "packages/cezar/src/core/harness-parity-*.rows.testkit.ts"

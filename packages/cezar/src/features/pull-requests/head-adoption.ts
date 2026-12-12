@@ -1,4 +1,4 @@
-import { runGit } from '../git-command.ts';
+import { runGit } from '../../git-command.ts';
 
 const SHA_RE = /^[0-9a-f]{40}$/i;
 const GIT_TIMEOUT_MS = 5_000;

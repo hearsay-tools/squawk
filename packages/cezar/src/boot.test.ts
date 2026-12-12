@@ -219,10 +219,14 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
     expect(lifecycle.registeredRunLifecycleListeners()).toHaveLength(1);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['conversations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['reports', 'bundled'], ['webhooks', 'bundled'], ['workers', 'bundled'], ['extra', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['conversations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['pull-requests', 'bundled'], ['reports', 'bundled'], ['webhooks', 'bundled'], ['workers', 'bundled'], ['extra', 'host']]);
     expect(report.failed).toEqual([]);
     // `hsq plugins` names the bundled GitHub forge.
     expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions.forges).toEqual(['github']);
+    expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions).toMatchObject({ waitKinds: [], cardKinds: [] });
+    expect(report.loaded.find(plugin => plugin.name === 'pull-requests')?.contributions).toMatchObject({
+      waitKinds: ['pr'], cardKinds: ['merge_pr'], completionObligations: ['core:pr-watch-active'], forges: [],
+    });
     expect((await import('./plugin/cli.ts')).formatPluginReport(report)).toMatch(/^ {2}github {2}bundled {2}.*\n {4}forges: github$/m);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -279,7 +283,7 @@ it('does not load host plugins twice when a failed hook is retried', async () =>
     await boot.bootRuntime({ pluginsDir: dir });
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'automations', 'conversations', 'github', 'hosts', 'jobs', 'mcp', 'reports', 'webhooks', 'workers', 'extra']);
+    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'automations', 'conversations', 'github', 'hosts', 'jobs', 'mcp', 'pull-requests', 'reports', 'webhooks', 'workers', 'extra']);
     expect(report.failed).toEqual([]);
     expect((await import('./core/cli-registry.ts')).cliCommand('extra')?.name).toBe('extra');
   } finally {
@@ -376,7 +380,7 @@ it('boots with no bundled runner when bundledRunnersDir is empty and reuses that
     expect(runners.registeredRunners().map(runner => [runner.id, runner.display.displayName])).toEqual([['claude', 'Host Claude']]);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([emptyBundled, bundledFeaturesDir(), hostDir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['automations', 'bundled'], ['conversations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['reports', 'bundled'], ['webhooks', 'bundled'], ['workers', 'bundled'], ['claude', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['automations', 'bundled'], ['conversations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['pull-requests', 'bundled'], ['reports', 'bundled'], ['webhooks', 'bundled'], ['workers', 'bundled'], ['claude', 'host']]);
     expect(report.failed).toEqual([]);
   } finally {
     rmSync(emptyBundled, { recursive: true, force: true });
@@ -481,6 +485,22 @@ it('boots without bundled features when the features folder is empty', async () 
     await boot.bootRuntime({ bundledFeaturesDir: features });
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.loaded.map(plugin => plugin.name)).not.toContain('automations');
+    const { hasRegisteredWaitKind } = await import('./workflows/run/wait-kind-registry.ts');
+    const { hasCardKind } = await import('./core/card-kind-registry.ts');
+    const { waitToolDefinition, actionToolDefinition } = await import('./ci-wait/tool-catalog.ts');
+    expect(hasRegisteredWaitKind('pr')).toBe(false);
+    expect(hasRegisteredWaitKind('timer')).toBe(true);
+    expect(hasCardKind('merge_pr')).toBe(false);
+    expect(hasCardKind('manual')).toBe(true);
+    expect(JSON.stringify(waitToolDefinition)).not.toContain('pull request');
+    expect(JSON.stringify(actionToolDefinition)).not.toContain('merge_pr');
+    const waits = await import('./workflows/run/wait-kinds.ts');
+    expect(() => waits.waitRequestRow('pr')).toThrow(/pr/);
+    const { makePrWait } = await import('@open-mercato/cezar-contract/wait-factories.testkit');
+    const saved = makePrWait();
+    const { openWaitList } = await import('./workflows/waits.ts');
+    expect(openWaitList([saved])).toMatchObject([{ kind: saved.kind, wait_id: saved.id, deadline: saved.deadline }]);
+    expect(waits.waitPolicyForWait(saved).cancellable).toBe(true);
     expect(report.loaded.map(plugin => plugin.name)).not.toContain('conversations');
     expect(report.loaded.map(plugin => plugin.name)).not.toContain('jobs');
     expect(report.loaded.map(plugin => plugin.name)).not.toContain('webhooks');

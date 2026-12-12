@@ -183,6 +183,9 @@ const doneMessages: Record<Exclude<DoneErrorCode, 'workers_outstanding' | 'worke
 };
 
 export function doneErrorMessage(code: keyof typeof doneMessages): string {
+  if (code === 'pr_unwatched_open' && !hasRegisteredWaitKind('pr')) {
+    return 'This task created a pull request that is not known to be merged. Call squawk_done again to confirm human hand-off.';
+  }
   return doneMessages[code];
 }
 
@@ -222,18 +225,20 @@ function formatQuotedKinds(kinds: readonly string[]): string {
 function waitFieldRules(): Record<string, string> {
   const hasRequest = hasRegisteredWaitKind('request');
   const advertised = advertisedWaitInputs().map(input => input.kind);
-  const kinds = advertised.length > 0 ? advertised : (hasRequest ? ['pr', 'request', 'timer', 'process'] : ['pr', 'timer', 'process']);
+  const kinds = advertised.length > 0 ? advertised : ['timer', 'process'];
+  const hasPr = kinds.includes('pr');
+  const timed = [...(hasPr ? ['pr'] : []), 'process', ...(hasRequest ? ['request'] : [])];
   return {
     // hearsay-tools/cezarion#1425, hearsay-tools/squawk#4808: agents using removed kinds learn the current spelling here.
-    kind: `must be ${formatQuotedKinds(kinds)} (wait on tasks with task_wait, and kind "ci" was replaced by kind "pr"); ask the user with squawk_ask`,
-    pr: 'must be an HTTPS pull request URL (kind "pr")',
-    until: 'must be "checks" or "merge" (kind "pr"; use `watch` for standing merge-block supervision)',
-    wake_on_conflict: 'must be true or false (kind "pr")',
-    checks: 'must be "required" or "all" (kind "pr")',
-    watch: 'must be `{ wake_on: [...], checks?: "required" | "all", seen?: string }` with 1–6 unique triggers (kind "pr")',
-    timeout_seconds: hasRequest
-      ? 'must be an integer between 1 and 7200 (kind "pr", "process" or "request")'
-      : 'must be an integer between 1 and 7200 (kind "pr" or "process")',
+    kind: `must be ${formatQuotedKinds(kinds)} (wait on tasks with task_wait${hasPr ? ', and kind "ci" was replaced by kind "pr"' : ''}); ask the user with squawk_ask`,
+    ...(hasPr ? {
+      pr: 'must be an HTTPS pull request URL (kind "pr")',
+      until: 'must be "checks" or "merge" (kind "pr"; use `watch` for standing merge-block supervision)',
+      wake_on_conflict: 'must be true or false (kind "pr")',
+      checks: 'must be "required" or "all" (kind "pr")',
+      watch: 'must be `{ wake_on: [...], checks?: "required" | "all", seen?: string }` with 1–6 unique triggers (kind "pr")',
+    } : {}),
+    timeout_seconds: `must be an integer between 1 and 7200 (kind ${formatQuotedKinds(timed)})`,
     ...(hasRequest ? {
       request_ids: 'must be 1 to 32 unique ids of requests you sent (kind "request")',
       mode: 'must be "one", "any" or "all"; "one" takes exactly one id (kind "request")',
@@ -248,7 +253,8 @@ function waitFieldRules(): Record<string, string> {
 
 function waitFieldsSummary(): string {
   const requestPart = hasRegisteredWaitKind('request') ? 'kind "request" takes request_ids, mode and timeout_seconds; ' : '';
-  return `kind "pr" takes pr, watch, until, wake_on_conflict, checks, head_sha and timeout_seconds; ${requestPart}kind "timer" takes seconds and note; kind "process" takes pid, exit_file, timeout_seconds and note`;
+  const prPart = hasRegisteredWaitKind('pr') ? 'kind "pr" takes pr, watch, until, wake_on_conflict, checks, head_sha and timeout_seconds; ' : '';
+  return `${prPart}${requestPart}kind "timer" takes seconds and note; kind "process" takes pid, exit_file, timeout_seconds and note`;
 }
 
 export function waitInvalidInput(error?: z.ZodError): string {

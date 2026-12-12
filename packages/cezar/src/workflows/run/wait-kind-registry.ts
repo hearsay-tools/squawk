@@ -1,10 +1,9 @@
+import type { CiWatchPort, PrLifecycle } from '../../ci-wait/watch-port.ts';
 import { createKeyedRegistry } from '../../core/registry.ts';
-import type { Wait, PluginWaitEntry, PrWaitEntry, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { Wait, PluginWaitEntry, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { z } from 'zod';
 import type { BuiltInWaitKindRow } from './wait-kinds.ts';
 import type { AskErrorCode, BuiltInSquawkWaitRequest, WaitErrorCode, WaitVia } from '@open-mercato/cezar-contract';
-import type { CiPrIdentity, CiWait, CiWaitResult, PrWaitUntil, PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
-import type { StandingWatchOutcome, StandingWatchProgressUpdate } from '../../ci-wait/standing-watcher.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import type { ProcessWaitSupervisor } from '../../process-wait/supervisor.ts';
@@ -14,7 +13,8 @@ import type { WaitEngine, WaitEngineHost } from './wait-engine.ts';
 import type { RegistrationIdentity } from './wait-registration.ts';
 import type { WaitResult } from '../waits.ts';
 
-/** One tool request shape. Lower order wins when request kinds share a property. */
+/** One tool request shape. In ascending order, the first descriptor sets a shared property's
+ *  bounds and the last descriptor that supplies a description sets its help text. */
 export interface WaitInputDescriptor {
   kind: string;
   order: number;
@@ -22,29 +22,6 @@ export interface WaitInputDescriptor {
   properties: Record<string, unknown>;
   descriptions?: Record<string, string>;
   description: string;
-}
-/** Optional run context passed from `pr-wait-kind` into the standing PR watcher. */
-export interface StandingWatchHostContext {
-  worktreeDir?: string | undefined;
-  onPersistProgress?: (update: StandingWatchProgressUpdate) => void;
-}
-/** The CI watch behind `pr` waits. The core declares this port and the forge's supervisor
- *  implements it, so the core imports no feature (ADR 0065). */
-export interface CiWatchPort {
-  /** Refuses with `unsupported_host` when no forge serves the URL, or its forge cannot serve `until`. */
-  resolve(pr: string, signal?: AbortSignal, until?: PrWaitUntil): Promise<CiPrIdentity>;
-  watch(wait: CiWait, signal: AbortSignal): Promise<CiWaitResult>;
-  /** Resolve and capability-check a Standing PR Watch registration (optional on minimal test doubles). */
-  resolveStanding?(pr: string, wakeOn: readonly PrWatchTrigger[], signal?: AbortSignal, existingWatchId?: string): Promise<CiPrIdentity>;
-  /** Poll-only Standing PR Watch loop (never acquires a `CI_WATCHER_LIMIT` permit or spawns `gh --watch`). */
-  watchStanding?(wait: PrWaitEntry, signal: AbortSignal, context?: StandingWatchHostContext): Promise<StandingWatchOutcome>;
-  /** Whether the cockpit can accept another concurrent standing watch (cap = 16). */
-  canRegisterStandingWatch?(watchId?: string): boolean;
-  /** Release a standing watch chain's cockpit slot when the chain ends without a successor. */
-  releaseStandingWatch?(watchId: string, waitId?: string): void;
-  /** Filter standing watch triggers to the subset supported by the forge serving `pr`. */
-  supportedStandingTriggers?(pr: string, triggers: readonly PrWatchTrigger[]): PrWatchTrigger[];
-  close(): void;
 }
 /** The ports the run manager offers feature wait kinds, beside the core host. */
 export interface WaitFeatureServices {
@@ -144,6 +121,7 @@ export type WaitKindRegistration = Policy & {
   requestKinds: readonly string[];
   inputs?: readonly WaitInputDescriptor[];
   lifecycle?: WaitLifecycle;
+  prLifecycle?: PrLifecycle;
   entry?: unknown;
   registration: string;
   chargesWake: boolean | ((wait: Wait) => boolean);
@@ -189,6 +167,10 @@ export const waitKindRow = registry.get;
 /** Whether wait kinds are sealed and `kind` is registered. Never throws. */
 export function hasRegisteredWaitKind(kind: string): boolean {
   return registry.isSealed() && registry.get(kind) !== undefined;
+}
+
+export function prLifecycle(): PrLifecycle | undefined {
+  return registry.isSealed() ? registry.get('pr')?.prLifecycle : undefined;
 }
 
 /** Registered `squawk_wait` input descriptors in display order, or `[]` before boot seals. */

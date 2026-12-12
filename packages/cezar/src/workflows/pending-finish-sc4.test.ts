@@ -1,6 +1,10 @@
+import '../features/pull-requests/merge-pr-card.testkit.ts';
+import { prCardSweep } from '../features/pull-requests/card-sweep.ts';
+import '../features/pull-requests/boot.testkit.ts';
 // real-clock: exercises SQLite store commits, retention, archive, and synchronous completion obligations without calendar-dependent assertions.
 import '../built-in-launch-parts.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
+import '../core-registries.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,8 +28,9 @@ import { RunStore, type RunRecord } from '../runs/store.ts';
 import { applyAutoClearToRun, CardAutoClearCoordinator } from '../server/card-auto-clear.ts';
 import { cardAutoClearNoticeId, cardOutcomeNoticeId } from './run/card-helpers.ts';
 import { retryDeliveryCheckpoint } from './outcome-batches.ts';
-import { AUTO_MERGE_PR_GUIDANCE, launchParts } from './run/launch-context.ts';
-import { prWatchActiveCompletionObligation } from './run/pr-watch-obligation.ts';
+import { AUTO_MERGE_PR_GUIDANCE } from '../features/pull-requests/guidance.ts';
+import { launchParts } from './run/launch-context.ts';
+import { prWatchActiveCompletionObligation } from '../features/pull-requests/pr-watch-obligation.ts';
 
 const PR_URL = 'https://github.com/acme/repo/pull/42';
 const PR_KEY = 'acme/repo#42';
@@ -390,7 +395,7 @@ describe('SC4: atomic succeed-merged, cards composition, racing Stop, card-auto-
       [PR_KEY, { owner: 'acme', repo: 'repo', number: 42, mergedAt: NOW }],
       [OTHER_PR_KEY, { owner: 'acme', repo: 'repo', number: 99, mergedAt: NOW }],
     ]);
-    const clearedCount = applyAutoClearToRun(store, runId, mergedMap);
+    const clearedCount = applyAutoClearToRun(store, runId, prCardSweep, new Set(mergedMap.keys()));
     expect(clearedCount).toBe(1);
     const afterDirect = store.getRun(runId)!;
     expect(afterDirect.cards?.find((c) => c.id === ownedCard.id)?.phase).toBe('open');

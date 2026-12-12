@@ -1,3 +1,4 @@
+import type { StandingWatchNextState, StandingWatchOutcome, StandingWatchProgressUpdate } from '../../ci-wait/watch-port.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import type {
   CiPrIdentity,
@@ -9,18 +10,18 @@ import type {
   PrWatchSummary,
   PrWatchTrigger,
 } from '@open-mercato/cezar-contract';
-import { ForgeRateLimitedError } from '../core/forge-registry.ts';
+import { ForgeRateLimitedError } from '../../core/forge-registry.ts';
 import {
   PrWaitError,
   type ForgeCheck,
   type ForgePrFeedbackDelta,
   type ForgePrFeedbackFingerprint,
   type ForgePrLifecycle,
-} from '../core/forge-pr-wait.ts';
-import { githubRequestGate } from '../core/github-request-gate.ts';
+} from '../../core/forge-pr-wait.ts';
+import { githubRequestGate } from '../../core/github-request-gate.ts';
 import { canAdoptRemoteHead } from './head-adoption.ts';
 import type { PrWaitPort } from './pr-wait-port.ts';
-import type { CiProgressRegistry } from './progress.ts';
+import type { CiProgressRegistry } from '../../ci-wait/progress.ts';
 import { QueuedCheckClock } from './queued-checks.ts';
 import { RequiredChecks } from './required-checks.ts';
 import {
@@ -46,7 +47,7 @@ import {
   STANDING_WATCH_MAX_LIFETIME_MS,
   STANDING_WATCH_MAX_WAKES,
   standingWatchNextPollMs,
-  type StandingWatchNextState,
+
 } from './standing-triggers.ts';
 import { evaluateChecksTick, type ChecksEval } from './standing-checks.ts';
 import {
@@ -67,16 +68,6 @@ const CI_DISCOVERY_MS = 60_000;
 const CI_RETRY_MS = [1_000, 5_000, 15_000] as const;
 const IDLE_PROGRESS_HEARTBEAT_MS = 15 * 60_000;
 
-export interface StandingWatchProgressUpdate {
-  headSha?: string;
-  deadline?: string;
-  seenCursor?: PrWatchCursor;
-  blockerFingerprint?: string | null;
-  blockerFirstSeenAt?: string | null;
-  lastObservedAt: string;
-  lastObservationSummary: PrWatchSummary;
-}
-
 export interface StandingWatchOptions {
   wait: PrWaitEntry;
   port: PrWaitPort;
@@ -88,11 +79,6 @@ export interface StandingWatchOptions {
   isAncestor?: (worktreeDir: string, sha: string, signal?: AbortSignal) => Promise<boolean>;
   onPersistProgress?: (update: StandingWatchProgressUpdate) => void;
   now?: () => number;
-}
-
-export interface StandingWatchOutcome {
-  result: CiWaitResult;
-  nextState: StandingWatchNextState;
 }
 
 function failureDiagnostic(error: unknown): string {

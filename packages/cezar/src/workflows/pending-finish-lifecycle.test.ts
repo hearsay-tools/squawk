@@ -1,3 +1,6 @@
+import { sealCardKinds } from '../core/card-kind-registry.ts';
+import '../features/pull-requests/merge-pr-card.testkit.ts';
+import '../features/pull-requests/boot.testkit.ts';
 // real-clock: drives real RunManager sessions with selective observationClock for IDLE_TIMEOUT_MS; fixture timestamps are not calendar-dependent.
 import '../features/conversations/boot.testkit.ts';
 import '../features/github/boot.testkit.ts';
@@ -12,13 +15,13 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
-import { STANDING_POLL_FAST_MS } from '../ci-wait/standing-triggers.ts';
-import type { PrWaitPort } from '../ci-wait/pr-wait-port.ts';
-import type { StandingWatchOutcome } from '../ci-wait/standing-watcher.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
+import { STANDING_POLL_FAST_MS } from '../features/pull-requests/standing-triggers.ts';
+import type { PrWaitPort } from '../features/pull-requests/pr-wait-port.ts';
+import type { StandingWatchOutcome } from '../ci-wait/watch-port.ts';
 import type { ContentBlock } from '../core/agent-runner.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
-import { PENDING_FINISH_REQUIRED_TRIGGERS } from './run/pr-watch-obligation.ts';
+import { PENDING_FINISH_REQUIRED_TRIGGERS } from '../features/pull-requests/pr-watch-obligation.ts';
 import { RunSkills } from './run/run-skills.ts';
 import { IDLE_TIMEOUT_MS } from './run.ts';
 import {
@@ -27,6 +30,7 @@ import {
 } from './worker-wait-claude.testkit.ts';
 import { heldParent } from './worker-waits-shared.testkit.ts';
 
+sealCardKinds();
 sealTestRunners();
 
 vi.mock('node:timers/promises', () => ({

@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 // real-clock: future wait deadlines for live supervisor recovery; no calendar-date assertions.
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -8,10 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makePrWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { registerPrWaitKind } from '../ci-wait/pr-wait-kind.ts';
 import { CiProgressRegistry } from '../ci-wait/progress.ts';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
-import type { PrWaitPort } from '../ci-wait/pr-wait-port.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
+import type { PrWaitPort } from '../features/pull-requests/pr-wait-port.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
@@ -47,7 +47,6 @@ describe('POST /api/v1/runs/:id/watches/:watchId/withdraw (S4)', () => {
   let app: Hono;
 
   beforeEach(() => {
-    registerPrWaitKind();
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-withdraw-watch-api-'));
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     progress = new CiProgressRegistry();

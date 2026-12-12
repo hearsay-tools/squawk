@@ -32,6 +32,8 @@ export interface CompletionObligationBlocker {
 
 export interface CompletionObligationDefinition {
   readonly id: string;
+  /** Lower values run first. Ties and unordered obligations retain registration order. */
+  readonly order?: number;
   readonly bypassOnHumanFinish?: boolean | undefined;
   /** Whether a pending blocker from this obligation requires a bearer session credential at launch
    *  (default true). Set false for local PR/watch gates that never use task-session delegation APIs. */
@@ -54,6 +56,7 @@ function checkShape(definition: CompletionObligationDefinition): void {
   if (typeof definition.id !== 'string' || definition.id.length === 0) {
     throw new Error(`Completion obligations: invalid id ${JSON.stringify(definition.id)}.`);
   }
+  if (definition.order !== undefined && !Number.isFinite(definition.order)) throw new Error('Completion obligations: order must be a finite number.');
   if (typeof definition.evaluate !== 'function') {
     throw new Error(`Completion obligations: '${definition.id}' needs an evaluate function.`);
   }
@@ -90,17 +93,17 @@ export function sealCompletionObligations(): void { obligations.seal(); }
 /** Whether the registry is sealed. Never throws. */
 export function completionObligationsSealed(): boolean { return obligations.isSealed(); }
 
-/** Registered completion obligations in registration order. Throws until sealed. */
+/** Registered completion obligations in evaluation order. Throws until sealed. */
 export function registeredCompletionObligations(): CompletionObligationDefinition[] {
-  return obligations.values();
+  return obligations.values().sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
 }
 
 /**
- * Evaluate registered obligations in registration order and return the first blocker, if any.
+ * Evaluate registered obligations in priority order and return the first blocker, if any.
  * Obligations marked `bypassOnHumanFinish` are skipped when `ctx.humanFinish` is true.
  */
 export function evaluateCompletionObligations(ctx: CompletionObligationContext): CompletionObligationBlocker | undefined {
-  for (const obligation of obligations.values()) {
+  for (const obligation of registeredCompletionObligations()) {
     if (ctx.humanFinish && obligation.bypassOnHumanFinish) continue;
     const blocker = obligation.evaluate(ctx);
     if (blocker) return blocker;

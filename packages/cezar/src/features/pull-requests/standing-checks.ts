@@ -5,9 +5,9 @@ import type {
   PrWatchCursor,
   PrWatchTrigger,
 } from '@open-mercato/cezar-contract';
-import type { ForgeCheck, ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
+import type { ForgeCheck, ForgeWorkflowRuns } from '../../core/forge-pr-wait.ts';
 import type { PrWaitPort } from './pr-wait-port.ts';
-import type { CiProgressRegistry } from './progress.ts';
+import type { CiProgressRegistry } from '../../ci-wait/progress.ts';
 import type { QueuedCheckClock } from './queued-checks.ts';
 import type { RequiredChecks } from './required-checks.ts';
 import { failedChecksFingerprint, summarizeChecks } from './standing-triggers.ts';

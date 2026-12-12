@@ -11,7 +11,7 @@ import {
   type ForgePrFeedbackDelta,
   type ForgePrFeedbackFingerprint,
   type ForgeReviewThreadFingerprint,
-} from '../core/forge-pr-wait.ts';
+} from '../../core/forge-pr-wait.ts';
 
 /**
  * Node-ID feedback cursor, compact `cursor` token codec, and explicit `seen` acknowledgement

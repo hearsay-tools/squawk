@@ -1,5 +1,5 @@
 // real-clock: fixed ISO timestamps and direct coordinator ticks only.
-import './merge-pr-card.testkit.ts';
+import '../features/pull-requests/merge-pr-card.testkit.ts';
 import '../core-registries.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

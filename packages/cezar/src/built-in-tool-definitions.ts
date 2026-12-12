@@ -1,3 +1,4 @@
+import { prLifecycle } from './workflows/run/wait-kind-registry.ts';
 import { askErrorMessage, askInvalidInput, ciErrorMessage, doneErrorMessage, doneInvalidInput, waitInvalidInput } from './ci-wait/errors.ts';
 
 import { squawkActionAnswerSchema, squawkActionRequestSchema } from '@open-mercato/cezar-contract/cards';
@@ -15,6 +16,7 @@ const thrownCode = (error: unknown) => error && typeof error === 'object' && 'co
 
 export const coreAgentTools: AgentToolDefinition[] = [
   { ...metadata(WAIT_TOOL, squawkWaitAnswerSchema, formatWaitTool), ...bind(squawkWaitRequestSchema, async (h, input, signal) => squawkWaitAnswerSchema.parse((await h.registerWait(input, 'squawk_wait', signal)).answer)),
+    get trigger() { return prLifecycle()?.guidance.waitTrigger ?? WAIT_TOOL.trigger; },
     maxBodyBytes: 16_384, committedReceipt: true,
     invalid: error => ({ ...invalid(waitInvalidInput(error)), effect: 'refused' }),
     oversized: () => ({ ...invalid('The arguments exceed 16 KiB. Nothing was created.'), effect: 'refused' }),
@@ -32,6 +34,7 @@ export const coreAgentTools: AgentToolDefinition[] = [
   { ...metadata(DONE_TOOL, squawkDoneAnswerSchema, formatDoneTool), ...bind(squawkDoneRequestSchema, async (h, input, signal) => squawkDoneAnswerSchema.parse(await h.finishTurn(input, signal))),
     maxBodyBytes: 16_384, invalid: error => invalid(doneInvalidInput(error)), oversized: ordinaryLimit, unavailable: () => unavailable(doneErrorMessage('unavailable')) },
   { ...metadata(ACTION_TOOL, squawkActionAnswerSchema, formatActionTool),
+    get trigger() { return prLifecycle()?.guidance.actionTrigger ?? ACTION_TOOL.trigger; },
     ...bind(squawkActionRequestSchema, async (h, input, signal) => squawkActionAnswerSchema.parse(
       h.action ? await h.action(input, signal) : unavailable('Action tool unavailable in this session.'),
     )),
