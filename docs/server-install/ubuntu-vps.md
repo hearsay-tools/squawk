@@ -175,8 +175,8 @@ npx -p @hearsay-tools/squawk hsq server-deploy --platform ubuntu-vps
 unit is active and its start timestamp advanced, waits for Squawk to answer, and
 repeats the [installation checks](#what-each-step-does). A failed restart
 stops the deploy even if the old cockpit still answers. The error names the
-unit and includes up to 30 recent journal lines. A green deploy means the
-service restarted and the cockpit is serving the new version.
+unit and includes up to 30 recent journal lines. A successful restart does not prove which version is running.
+Check the [service command](README.md#redeploying-a-new-version) and the running version.
 
 - **From a checkout** the service runs `<node> <repo>/packages/cezar/dist/index.js` — so build
   first, then deploy: `git pull && npm run build && npx -p @hearsay-tools/squawk hsq server-deploy --platform ubuntu-vps`.

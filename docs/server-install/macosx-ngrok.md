@@ -78,7 +78,9 @@ npx -p @hearsay-tools/squawk hsq server-deploy --platform macosx-ngrok
 checks the local ngrok API for a tunnel URL. When installed through npx,
 it also clears the cached owned package build under `~/.npm/_npx` first so the
 kickstart fetches the newly published version instead of re-execing the old
-one. A checkout or global-bin agent is left alone.
+one. A checkout or global-bin agent needs no npx cache refresh. Check the
+[service command](README.md#redeploying-a-new-version) and the running version
+separately. The deploy CLI version does not select the server build.
 
 To change the setup itself, the installer is idempotent:
 

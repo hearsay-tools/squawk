@@ -80,14 +80,17 @@ names recorded for installations that have not migrated.
 
 ## Redeploying a new version
 
-`npx -p @hearsay-tools/squawk hsq server-deploy --platform <id>` is the standardized, per-strategy way to
-roll out a new Squawk: it restarts the service and repeats the provider checks above. See each guide's
-**Updating / redeploying** section for the checkout-vs-npx details.
+`server-deploy` restarts the installed service and repeats the provider checks.
+**Pinning the CLI does not pin the service.** Before testing a [preview](../publishing.md#preview-channels),
+check what the service launches: `ExecStart` in the systemd unit on Ubuntu or
+`ProgramArguments` in the cockpit launchd plist on macOS.
 
-To test an unreleased build on a server, pin a preview version
-(see [Preview builds](../publishing.md)) — for example roll a box to a PR's
-exact snapshot with `npx -p @hearsay-tools/squawk@<version> hsq server-deploy --platform <id>`,
-or track trunk with `npx -p @hearsay-tools/squawk@dev hsq server-deploy --platform <id>`.
+- **Checkout:** Build the desired commit in the checkout the service uses, then redeploy.
+- **npx:** The service resolves its own package specification. An unversioned
+  command does not select the PR build just because the deploy CLI used that version.
+
+Check the running version after restart. See the [Ubuntu](ubuntu-vps.md#updating--redeploying-a-new-version)
+and [macOS](macosx-ngrok.md#updating--redeploying) guides for the restart steps.
 
 ---
 

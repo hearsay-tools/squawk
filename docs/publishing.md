@@ -623,9 +623,8 @@ upstream and are never written to from here.
 - The PR's sticky comment (or the job's step summary for branch pushes) has
   the exact command — e.g. `npx -p @hearsay-tools/squawk@0.18.1-pr482.123 hsq`.
 - `npm view @hearsay-tools/squawk dist-tags` shows the active channels for Squawk.
-- Server flows accept pinned previews too:
-  `npx -p @hearsay-tools/squawk@<version> hsq server-deploy --platform <id>`
-  (see [Remote access](server-install/README.md)).
+- For a hosted cockpit, [check the installed service command](server-install/README.md#redeploying-a-new-version).
+  A version on the `server-deploy` command selects the CLI, not the server build.
 
 ### Automatic failure reports
 
