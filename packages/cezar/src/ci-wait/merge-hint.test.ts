@@ -50,13 +50,20 @@ describe('the merge hint in a standing watch wake', () => {
     ['a failed check', { checks: { total: 3, passed: 2, failed: 1, pending: 0, skipped: 0, cancelled: 0 } }],
     ['a cancelled check', { checks: { total: 3, passed: 2, failed: 0, pending: 0, skipped: 0, cancelled: 1 } }],
     ['no checks', { checks: { total: 0, passed: 0, failed: 0, pending: 0, skipped: 0, cancelled: 0 } }],
-    ['no check observation', { checks: undefined }],
+    ['no check observation and no CLEAN state', { checks: undefined, mergeStateStatus: 'UNSTABLE' }],
+    ['a BLOCKED pull request with green checks', { mergeStateStatus: 'BLOCKED' }],
+    ['a DIRTY pull request', { mergeStateStatus: 'DIRTY' }],
     ['a merge queue entry', { isInMergeQueue: true }],
     ['auto-merge on', { autoMergeEnabled: true }],
     ['a conflict', { mergeable: 'CONFLICTING' }],
   ])('leaves it out for %s', (_name, patch) => {
     expect(resultText(resolvedWake(snapshot(patch)))).not.toContain(HINT);
   });
+
+  // A merge_blocked or feedback watch reads no checks: GitHub's CLEAN state stands for them.
+  it('names a CLEAN pull request on a wake that read no checks', () => {
+    expect(resultText(resolvedWake(snapshot({ checks: undefined, trigger: 'merge_blocked' }), { wakeOn: ['merge_blocked', 'feedback', 'conflict'] }))).toContain(HINT)
+  })
 
   it('shows it once per head across the watch chain', () => {
     const first = resolvedWake(snapshot());

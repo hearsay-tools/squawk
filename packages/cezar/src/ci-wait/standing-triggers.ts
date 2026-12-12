@@ -394,13 +394,18 @@ export function withRecordedTrigger(
   return { ...base, firedTriggersHeadSha: headSha, firedTriggers: nextTriggers };
 }
 
+/** GitHub's merge states that say the pull request cannot merge as it stands. */
+const NOT_MERGEABLE_STATES: ReadonlySet<string> = new Set(['BLOCKED', 'DIRTY']);
+
 /** The pull request can merge now and nobody is merging it (hearsay-tools/squawk#5288): open, not
- *  a draft, no conflict, every watched check passed or skipped, no queue entry and no auto-merge. */
+ *  a draft, no conflict or block, no queue entry and no auto-merge, and its checks passed. A wake
+ *  that read no checks (a `merge_blocked` or `feedback` watch) has GitHub's `CLEAN` as the proof. */
 export function mergeReadyUnclaimed(summary: PrWatchSummary | undefined): boolean {
-  const checks = summary?.checks;
-  if (!summary || !checks || summary.state !== 'OPEN' || summary.isDraft || summary.mergeable === 'CONFLICTING') return false;
-  const checksPassed = checks.total > 0 && checks.passed + checks.skipped === checks.total;
-  return checksPassed && !summary.isInMergeQueue && !summary.autoMergeEnabled;
+  if (!summary || summary.state !== 'OPEN' || summary.isDraft || summary.mergeable === 'CONFLICTING') return false;
+  if (summary.isInMergeQueue || summary.autoMergeEnabled || NOT_MERGEABLE_STATES.has(summary.mergeStateStatus ?? '')) return false;
+  const checks = summary.checks;
+  if (!checks) return summary.mergeStateStatus === 'CLEAN';
+  return checks.total > 0 && checks.passed + checks.skipped === checks.total;
 }
 
 /** Whether this wake's text carries the merge hint: the snapshot shows the ready state, and no
