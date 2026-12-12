@@ -300,33 +300,35 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     }
   })
 
-  it('renders Pending Finish banner, Watching PR pill, AA contrast, and >= 44px mobile Withdraw target in task-thread headers', () => {
+  it('renders Pending Finish row, Watching PR pill, AA contrast, and >= 44px mobile action target in task-thread headers', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.pendingFinishRun}`)
+    browser.waitForFunction(`Boolean(document.querySelector('[data-action="wait-details"]'))`)
+    browser.click('[data-action="wait-details"]')
     const banner = waitForSettledSample(browser, `(() => {
-      const el = document.querySelector('[data-slot="standing-pr-watch-banner"]');
+      const el = document.querySelector('[data-slot="wait-header"]');
       return el ? {
-        pending: el.getAttribute('data-pending-finish'), heading: el.querySelector('[data-slot="pending-finish-indicator"]')?.textContent?.trim(),
-        facts: el.querySelector('[data-slot="standing-watch-facts"]')?.textContent?.trim(),
-        buttonText: el.querySelector('[data-action="withdraw-pr-watch"]')?.textContent?.trim(),
+        heading: el.querySelector('[data-slot="wait-label"]')?.textContent?.trim(),
+        facts: el.querySelector('[data-slot="wait-detail"]')?.textContent?.trim(),
+        buttonText: el.querySelector('[data-action="wait-actions"]')?.getAttribute('aria-label'),
       } : null;
     })()`) as Record<string, string>
 
-    expect(banner).toMatchObject({ pending: 'true', heading: 'Will finish on merge', buttonText: 'Withdraw watch' })
+    expect(banner).toMatchObject({ heading: 'Will finish on merge', buttonText: 'Actions for PR #5192' })
     expect(banner.facts).toContain('In merge queue')
     expect(banner.facts).toContain('Approved')
     for (const theme of ['dark', 'light'] as const) {
-      snap(`thread-pending-finish-desktop-${theme}`, '[data-slot="standing-pr-watch-banner"]', theme)
-      assertNoOverflow(`thread-pending-finish-desktop-${theme}`, { banner: '[data-slot="standing-pr-watch-banner"]', withdraw: '[data-action="withdraw-pr-watch"]' })
-      expect((browser.evaluate(contrastSampleExpression('[data-slot="pending-finish-indicator"]')) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
-      expect((browser.evaluate(contrastSampleExpression('[data-action="withdraw-pr-watch"]')) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
+      snap(`thread-pending-finish-desktop-${theme}`, '[data-slot="wait-header"]', theme)
+      assertNoOverflow(`thread-pending-finish-desktop-${theme}`, { banner: '[data-slot="wait-header"]', withdraw: '[data-action="wait-actions"]' })
+      expect((browser.evaluate(contrastSampleExpression('[data-slot="wait-label"]')) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
+      expect((browser.evaluate(contrastSampleExpression('[data-action="wait-actions"]')) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
     }
     browser.setViewport(360, 640)
     for (const theme of ['dark', 'light'] as const) {
-      snap(`thread-pending-finish-mobile-${theme}`, '[data-slot="standing-pr-watch-banner"]', theme)
-      assertNoOverflow(`thread-pending-finish-mobile-${theme}`, { banner: '[data-slot="standing-pr-watch-banner"]', withdraw: '[data-action="withdraw-pr-watch"]' })
-      browser.recordLayout(`withdraw-target-mobile-${theme}`, { banner: '[data-slot="standing-pr-watch-banner"]', withdraw: '[data-action="withdraw-pr-watch"]' })
-      const btn = waitForSettledSample(browser, `(() => { const r = document.querySelector('[data-action="withdraw-pr-watch"]')?.getBoundingClientRect(); return r ? { w: r.width, h: r.height } : null; })()`) as { w: number; h: number }
+      snap(`thread-pending-finish-mobile-${theme}`, '[data-slot="wait-header"]', theme)
+      assertNoOverflow(`thread-pending-finish-mobile-${theme}`, { banner: '[data-slot="wait-header"]', withdraw: '[data-action="wait-actions"]' })
+      browser.recordLayout(`withdraw-target-mobile-${theme}`, { banner: '[data-slot="wait-header"]', withdraw: '[data-action="wait-actions"]' })
+      const btn = waitForSettledSample(browser, `(() => { const r = document.querySelector('[data-action="wait-actions"]')?.getBoundingClientRect(); return r ? { w: r.width, h: r.height } : null; })()`) as { w: number; h: number }
       expect(btn.h).toBeGreaterThanOrEqual(44)
       expect(btn.w).toBeGreaterThanOrEqual(44)
     }
@@ -360,20 +362,23 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     for (const theme of ['dark', 'light'] as const) snap(`tasks-watching-pr-${theme}`, `[data-task-row="true"][data-run-id="${ids.greenWatchRun}"]`, theme)
 
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.greenWatchRun}`)
-    expect(waitForSettledSample(browser, `document.querySelector('[data-slot="standing-pr-watch-banner"] [data-slot="standing-watch-heading"]')?.textContent?.trim() ?? null`)).toBe('Watching PR #5195')
+    expect(waitForSettledSample(browser, `document.querySelector('[data-slot="wait-header"] [data-slot="wait-label"]')?.textContent?.trim() ?? null`)).toBe('Watching')
+    expect(browser.text('[data-slot="wait-header"] a')).toBe('PR #5195')
     for (const theme of ['dark', 'light'] as const) {
-      snap(`thread-watching-pr-desktop-${theme}`, '[data-slot="standing-pr-watch-banner"]', theme)
-      assertNoOverflow(`thread-watching-pr-desktop-${theme}`, { banner: '[data-slot="standing-pr-watch-banner"]' })
+      snap(`thread-watching-pr-desktop-${theme}`, '[data-slot="wait-header"]', theme)
+      assertNoOverflow(`thread-watching-pr-desktop-${theme}`, { banner: '[data-slot="wait-header"]' })
     }
   })
 
   it('withdraws a Pending Finish standing watch via the cockpit button, updates live without reload, and rejects repeat withdraw with 409', async () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.withdrawLiveRun}`)
+    browser.waitForFunction(`Boolean(document.querySelector('[data-action="wait-actions"]'))`)
+    browser.click('[data-action="wait-actions"]')
     expect(waitForSettledSample(browser, `document.querySelector('[data-action="withdraw-pr-watch"]')?.getAttribute('data-watch-id') ?? null`)).toBe(ids.watchWithdraw)
     browser.click('[data-action="withdraw-pr-watch"]')
     expect(waitForSettledSample(browser, `(() => {
-      const banner = document.querySelector('[data-slot="standing-pr-watch-banner"]');
+      const banner = document.querySelector('[data-slot="wait-header"]');
       const status = document.querySelector('[data-slot="run-activity-status-label"]')?.textContent?.trim() ?? '';
       return !banner && status === 'Needs you' ? { bannerGone: true, status } : null;
     })()`)).toEqual({ bannerGone: true, status: 'Needs you' })

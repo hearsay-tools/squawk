@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ApiRun, PrWaitEntry, RunStatus } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { makeHumanWait, makePluginWait, makeWorkerWait, makeTimerWait, makePrWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import * as apiClient from '@/api/client'
-import { StandingPrWatchBanner, WatchingPrPill } from './standing-pr-watch'
+import { WatchingPrPill } from './standing-pr-watch'
+import { WaitHeader } from './wait-header'
 
 const WATCH_ID = '00000000-0000-4000-8000-000000005191'
 const WAIT_ID = '00000000-0000-4000-8000-000000005192'
@@ -104,7 +105,7 @@ describe('WatchingPrPill', () => {
   })
 })
 
-describe('StandingPrWatchBanner', () => {
+describe('WaitHeader', () => {
   it('renders Will finish on merge, live snapshot facts, and invokes withdrawPrWatch on click', async () => {
     const withdrawSpy = vi.spyOn(apiClient, 'withdrawPrWatch').mockResolvedValue({
       withdrawn: true,
@@ -121,15 +122,17 @@ describe('StandingPrWatchBanner', () => {
       waits: [standingWatchWait()],
     })
 
-    renderWithQuery(<StandingPrWatchBanner run={record} />)
+    renderWithQuery(<WaitHeader run={record} />)
 
     expect(screen.getByText('Will finish on merge')).not.toBeNull()
     expect(screen.getByText('PR #5191')).not.toBeNull()
+    expect(screen.queryByText(/In merge/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Will finish on merge/ }))
     expect(screen.getByText(/In merge queue · 4\/4 checks passed · Approved · 1 answered/)).not.toBeNull()
     const live = screen.getByRole('status')
     expect(live.getAttribute('aria-live')).toBe('polite')
     expect(live.getAttribute('aria-atomic')).toBe('true')
-    const withdrawBtn = screen.getByRole('button', { name: /Withdraw watch on PR #5191/i })
+    const withdrawBtn = await openActions()
     expect(live.contains(withdrawBtn)).toBe(false)
 
     fireEvent.click(withdrawBtn)
@@ -153,13 +156,62 @@ describe('StandingPrWatchBanner', () => {
       waits: [standingWatchWait()],
     })
 
-    renderWithQuery(<StandingPrWatchBanner run={record} />)
-    fireEvent.click(screen.getByRole('button', { name: /Withdraw watch on PR #5191/i }))
+    renderWithQuery(<WaitHeader run={record} />)
+    fireEvent.click(await openActions())
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('Could not withdraw watch')
+    expect(alert.textContent).toContain('Try again')
     expect(alert.textContent).toContain('Standing PR watch already ended.')
     // Task state indicator remains intact until authoritative refresh changes it.
     expect(screen.getByText('Will finish on merge')).not.toBeNull()
   })
+})
+
+async function openActions() {
+  fireEvent.keyDown(screen.getByRole('button', { name: /Actions for PR #5191/ }), { key: 'Enter' })
+  return screen.findByRole('menuitem', { name: 'Stop watching PR' })
+}
+
+it('groups overlapping workers ahead of other waits and exposes secondary watch actions', async () => {
+  const worker = makeWorkerWait()
+  const waits = [standingWatchWait(), worker, makeWorkerWait({ ids: worker.ids }), makeTimerWait()]
+  renderWithQuery(<WaitHeader run={makeRun(RUN_STATUS.waiting, { waits })} />)
+  const summary = screen.getByRole('button', { name: /Waiting for 1 worker/ })
+  expect(summary.textContent).toContain('+2 more')
+  expect(screen.queryByText('PR #5191')).toBeNull()
+  fireEvent.click(summary)
+  expect(screen.getByText('Next automatic check')).not.toBeNull()
+  expect((await openActions()).getAttribute('data-watch-id')).toBe(WATCH_ID)
+})
+
+it('shows a one-shot wait without offering watch actions', () => {
+  const waits = [makePrWait({ until: 'checks' })]
+  renderWithQuery(<WaitHeader run={makeRun(RUN_STATUS.waiting, { waits })} />)
+  expect(screen.getByText('Waiting for CI')).not.toBeNull()
+  expect(screen.queryByRole('button', { name: /Actions/ })).toBeNull()
+})
+
+it('does not replace a question or show controls on a plain plugin summary', () => {
+  const waits = [makePluginWait({ summary: 'Waiting for preview' })]
+  const { rerender } = render(<WaitHeader run={makeRun(RUN_STATUS.waiting, { waits })} />)
+  expect(screen.getByText('Waiting for preview')).not.toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
+  rerender(<WaitHeader run={makeRun(RUN_STATUS.waiting, { waits: [...waits, makeHumanWait()] })} />)
+  expect(screen.queryByText('Waiting for preview')).toBeNull()
+})
+
+it('uses the earliest watch expiry and stops only the selected secondary watch', async () => {
+  const withdraw = vi.spyOn(apiClient, 'withdrawPrWatch').mockResolvedValue({ withdrawn: true, watchId: WATCH_ID, clearedPendingFinish: false })
+  const earlier = standingWatchWait({
+    id: '00000000-0000-4000-8000-000000005193', prNumber: 5193,
+    watchId: '00000000-0000-4000-8000-000000005194', watchExpiresAt: new Date(5000).toISOString(),
+    prUrl: 'https://github.com/hearsay-tools/squawk/pull/5193',
+  })
+  const run = makeRun(RUN_STATUS.waiting, { waits: [standingWatchWait(), earlier] })
+  renderWithQuery(<WaitHeader run={run} />)
+  expect(screen.getByRole('link', { name: 'PR #5193' })).not.toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /1 more/ }))
+  fireEvent.click(await openActions())
+  await waitFor(() => expect(withdraw).toHaveBeenCalledWith(run.id, WATCH_ID, { projectId: undefined, hostId: undefined }))
+  expect(withdraw).toHaveBeenCalledTimes(1)
 })

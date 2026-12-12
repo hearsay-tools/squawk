@@ -55,7 +55,8 @@ import { cn } from '@/lib/utils'
 import { ArchiveButton, ArchiveConfirmDialog, archiveActionLabel, useArchiveRun } from './archive-action'
 import { CompletionStatus } from './completion-status'
 import { DeleteWorkerFamilyNote } from './delete-worker-family'
-import { StandingPrWatchBanner, WatchingPrPill } from './standing-pr-watch'
+import { WatchingPrPill } from './standing-pr-watch'
+import { WaitHeader } from './wait-header'
 import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useHasOpenInTargets, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
 import { NotifyingStatus, handoffMenuItems, useHandoff } from './handoff-action'
@@ -636,7 +637,8 @@ export function RunHeader({
           </div>
         )}
 
-        <StandingPrWatchBanner run={run} mobileRunningPill={phoneBar} />
+        {phoneBar && <WatchingPrPill run={run} className="mt-2" />}
+        <WaitHeader key={run.id} run={run} />
 
         <RunTabs
           run={run}
