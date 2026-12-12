@@ -26,15 +26,20 @@ function pages<T extends { id: number }>(text: string, key: string, schema: z.Zo
   const page = z.object({ total_count: z.number().int().nonnegative() }).catchall(z.unknown());
   const list = z.array(schema);
   const results: T[] = [];
-  let expected = 0;
-  for (const line of text.trim().split(/\r?\n/)) {
+  const lines = text.trim().split(/\r?\n/);
+  const totals = new Set<number>();
+  for (const line of lines) {
     const data = parse(line, page);
-    expected = Math.max(expected, data.total_count);
+    totals.add(data.total_count);
     const items = list.safeParse(data[key]);
     if (!items.success) malformed();
     results.push(...items.data);
   }
-  if (new Set(results.map(item => item.id)).size !== results.length || results.length !== expected) malformed();
+  const unique = new Set(results.map(item => item.id)).size;
+  if (totals.size !== 1 || !totals.has(results.length) || unique !== results.length) {
+    // New runs or jobs can move page boundaries between requests. Never settle on that snapshot.
+    throw new CiGithubError('malformed_data', 'Inconsistent GitHub Actions pages.', lines.length > 1);
+  }
   return results;
 }
 

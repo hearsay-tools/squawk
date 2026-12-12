@@ -66,9 +66,10 @@ can wake on a failed job before the run completes. The observation lists each ru
 commit, attempt, status, conclusion and failed job names. A pending run has no final
 conclusion. A workflow result does not approve a PR or confirm a merge.
 
-`timeout_seconds` is 1–7,200 (default 1,800). Temporary GitHub failures retry within
-that deadline. Expiry returns `deadline`, not success. A permanent failure, incomplete
-response or output over the limit returns `error`. The cockpit and `hsq task status`
+`timeout_seconds` is 1–7,200 (default 1,800). Squawk retries temporary GitHub
+failures and inconsistent page counts or duplicate IDs across pages until that deadline.
+Expiry returns `deadline`, not success. A permanent failure, malformed response or
+output over the limit returns `error`. The cockpit and `hsq task status`
 show the GitHub Actions target. The wait and its deadline survive a restart, settlement
 costs no automatic wakes, and `squawk_cancel_wait` stops the wait without cancelling CI.
 

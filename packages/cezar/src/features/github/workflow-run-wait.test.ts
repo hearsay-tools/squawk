@@ -165,3 +165,15 @@ it.each([null, undefined])('uses the attempt endpoint when a job omits its attem
   const { current } = await watch({}, run, { ...jobs, jobs: [{ ...jobs.jobs[0], run_attempt }] });
   expect(current()).toMatchObject({ result: { outcome: 'failed', runs: [{ run_attempt: 1, failed_jobs: ['shard 2'] }] } });
 });
+
+it.each(['duplicate', 'count'])('retries multi-page %s drift without accepting partial runs', async drift => {
+  const passed = { ...run, conclusion: 'success' };
+  const { current, read } = await watch({ run_id: undefined, head_sha: sha }, page(), page(passed));
+  const first = { ...page(passed), total_count: 2 };
+  const second = drift === 'duplicate' ? first : { ...page({ ...passed, id: 43 }), total_count: 3 };
+  read.mockResolvedValueOnce(`${JSON.stringify(first)}\n${JSON.stringify(second)}`);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(current().phase).toBe(WAIT_PHASE.open);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(current()).toMatchObject({ result: { outcome: 'passed', runs: [{ run_id: 42 }] } });
+});
