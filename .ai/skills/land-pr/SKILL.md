@@ -95,8 +95,7 @@ because no workflow promotes a draft. When the gate holds but owner action is re
 owner the PR, `H`, gate evidence and the specific missing approval, and attach
 the [owner merge card](../auto-merge/SKILL.md#the-owner-merges-attach-a-card)
 for `H`.
-Keep the Standing PR Watch that section names, or use `squawk_ask` when an
-explicit decision is needed.
+Register a PR merge wait, or use `squawk_ask` when an explicit decision is needed.
 
 With authority and a ready PR, re-read the head and state immediately before
 merging. Keep the PR title as the squash subject. The merge queue on `main`

@@ -60,12 +60,8 @@ when the owner can merge:
 - `node .github/scripts/review-apps.cjs --pr <n>` prints `SETTLED <head>`.
 - The PR is not a draft and has no conflict.
 
-Until then the status alone is correct: keep your PR watch with
-`checks_settled` and `checks: "all"`, and attach no card. The default
-`checks: "required"` neither waits for an optional check nor reports its failure.
-When the checks are done and `review-apps.cjs` still prints `PENDING`, no check
-event follows: register a 5-minute timer wait beside the watch and run the
-script again. When all hold, call `squawk_action`:
+Until all hold, the status alone is correct: attach no card. Then call
+`squawk_action`:
 
 - `action`: `set`, `kind`: `merge_pr`, `key`: `merge-pr-<n>`
 - `title`: `Merge PR #<n>`
@@ -79,17 +75,9 @@ Attach it from the task that reports to the owner. A worker tells its parent
 instead: only the owner can submit the card, and a worker's card reaches its
 parent, not the owner.
 
-The card does not block. While it is open, stay parked on a Standing PR Watch
-with `checks: "all"` and
-`wake_on: ["check_failed", "feedback", "conflict", "merge_blocked", "head_changed"]`
-(`head_changed` also reports a new base branch), and do not
-finish the task: a finished task has no watch, and nobody clears its card. A
-wake is a reason to check the list above again, not a reason to clear. When the
-PR stops being ready (a failed check, a new thread, a conflict, a removal from
-the merge queue, a push), clear the card (`action`: `clear`, the same `key`),
-fix the cause, and attach it again for the new head. Squawk clears the card
-when the PR merges. Clear it yourself when the PR closes without a merge, or
-when a later head qualifies and you arm auto-merge.
+The card does not block. Squawk clears it when the PR merges. Clear it yourself
+(`action`: `clear`, the same `key`) when you learn that the owner can no longer
+merge that head, and attach it again when the list above holds for the new head.
 
 The same card applies wherever this skill or
 [`references/follow.md`](references/follow.md) hands a ready PR to the owner: a
