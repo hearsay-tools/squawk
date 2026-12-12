@@ -311,7 +311,7 @@ function unreadableWhy(squeal) {
 function missingDirectLine(squeal, waitMs) {
   const missing = names(squeal.missing);
   if (squeal.stoppedBy === 'on-hold') {
-    return entry(false, `Squeal validation is on hold, so these edited test files or direct readers of a changed file have no result yet: ${missing}. Wait for the active \`squeal hold\` command to finish, then run prepr again.`);
+    return entry(false, `Squeal validation is on hold, so these edited test files or direct readers of a changed file have no result yet: ${missing}. Run \`squeal status\` to see what holds it, clear the hold, then run prepr again.`);
   }
   const lead = squeal.stoppedBy === 'failed'
     ? `Squeal stopped waiting after a failing batch; these edited test files or direct readers of a changed file have no result yet: ${missing}.`

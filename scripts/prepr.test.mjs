@@ -318,31 +318,36 @@ test('squealChecks waits on edited test files before direct importers, and stops
 test('squealChecks promotes direct importers in bounded chunks and stops once the wait bound expires or a chunk stops', async () => {
   assert.equal(DIRECT_WAIT_CHUNK, 16);
   const importers = Array.from({ length: DIRECT_WAIT_CHUNK * 2 + 3 }, (_, i) => `src/imp-${String(i).padStart(2, '0')}.test.ts`);
-  const edited = ['src/e0.test.ts', 'src/e1.test.ts'];
-  const allDirect = [...importers, ...edited];
-  const pending = allDirect.map(cpuQueued);
+  const manyEdited = Array.from({ length: DIRECT_WAIT_CHUNK + 2 }, (_, i) => `src/e${String(i).padStart(2, '0')}.test.ts`);
+  const allMany = [...importers, ...manyEdited];
+  const pendingMany = allMany.map(cpuQueued);
 
   let now = 0;
   const io = fakeIo({
-    direct: () => allDirect,
+    direct: () => allMany,
     responses: {
       squeal: args => {
         if (args.includes('--wait')) now += 10_000;
-        return ok(live(args.includes('--wait') ? allDirect.map(p => file(p, 'current', 'pass')) : pending, doneLint));
+        return ok(live(args.includes('--wait') ? allMany.map(p => file(p, 'current', 'pass')) : pendingMany, doneLint));
       },
     },
   });
   io.now = () => now;
-  await squealChecks(['src/a.ts', ...edited], 120_000, io);
+  await squealChecks(['src/a.ts', ...manyEdited], 120_000, io);
   const waits = io.calls.filter(c => c.includes('--wait')).map(c => c.slice(c.indexOf('--json') + 1));
   assert.deepEqual(waits, [
-    edited,
+    manyEdited.slice(0, DIRECT_WAIT_CHUNK),
+    manyEdited.slice(DIRECT_WAIT_CHUNK),
     importers.slice(0, DIRECT_WAIT_CHUNK),
     importers.slice(DIRECT_WAIT_CHUNK, DIRECT_WAIT_CHUNK * 2),
     importers.slice(DIRECT_WAIT_CHUNK * 2),
-    ['src/a.ts', ...edited],
+    ['src/a.ts', ...manyEdited],
   ]);
   for (const batch of waits.slice(0, -1)) assert.ok(batch.length <= DIRECT_WAIT_CHUNK);
+
+  const edited = ['src/e0.test.ts', 'src/e1.test.ts'];
+  const allDirect = [...importers, ...edited];
+  const pending = allDirect.map(cpuQueued);
 
   now = 0;
   const bounded = fakeIo({
@@ -378,7 +383,7 @@ test('squealChecks promotes direct importers in bounded chunks and stops once th
     assert.deepEqual(halted.calls.at(-1).slice(1), ['status', '--json', 'src/a.ts', ...edited]);
     const line = squealLines(r, 120_000).find(l => l.text.includes(importers[0]));
     if (outcome === 'on-hold') {
-      assert.match(line.text, /Squeal validation is on hold.*Wait for the active `squeal hold` command to finish, then run prepr again\./);
+      assert.match(line.text, /Squeal validation is on hold.*Run `squeal status` to see what holds it, clear the hold, then run prepr again\./);
       assert.doesNotMatch(line.text, /no result within 120 s|stopped waiting after a failing batch/);
     } else {
       assert.match(line.text, /had no result within 120 s.*`squeal run tests <file> --wait 60000`/);
