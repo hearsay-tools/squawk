@@ -166,6 +166,7 @@ else if (argv[1] !== 'graphql') {
   const url = argv[argv.length - 1];
   if (url === 'repos/o/r/commits/' + fixture.head + '/check-suites?per_page=100') process.stdout.write(JSON.stringify([{ check_suites: fixture.suites ?? [] }]));
   else if (['comments', 'reactions', 'events'].some((kind) => url === 'repos/o/r/issues/7/' + kind + '?per_page=100')) process.stdout.write('[[]]');
+  else if (url === 'repos/o/r/actions/workflows/review-router.yml/runs?head_sha=' + fixture.head + '&per_page=20') process.stdout.write(JSON.stringify({ workflow_runs: [] }));
   else process.exit(3);
 }
 else process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: {

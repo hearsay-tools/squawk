@@ -12,10 +12,11 @@
 //   THREADS <head>  a review thread is unresolved: answer it; the owner resolves it,
 //                   or resolve-codex-thread.cjs resolves a Codex thread (exit 1)
 // An error exits 2. Each app reads its state from the signals it leaves on GitHub.
-// Replacing a review app changes only REVIEW_APPS.
+// Adding or removing a review app also updates review-router.cjs, review-router.yml, and docs/sdlc/ci.md.
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { listReviewThreads } = require('./review-threads.cjs');
+const { PROVIDERS, parseRouterMarker } = require('./review-router.cjs');
 
 // An app shows its first signal seconds after a push or the PR opening.
 const START_GRACE_MS = 2 * 60 * 1000;
@@ -27,25 +28,42 @@ const settled = (reason) => ({ reviewing: false, reason });
 const latest = (items, field) => items.reduce((last, item) => (!last || Date.parse(item[field]) > Date.parse(last[field]) ? item : last), null);
 const ageMs = (now, iso) => now - Date.parse(iso);
 
-// CodeRabbit reviews each new head. GitHub opens its check suite on the push; the suite
-// is in progress while CodeRabbit reviews and completes when it is done. A `neutral`
-// conclusion is a skip: "Review rate limited", or a PR it does not review.
-const CODERABBIT = {
+// Check-suite review apps (CodeRabbit, Cubic, Greptile). GitHub opens a check
+// suite on the head; the suite is in progress while the app reviews and completes
+// when it is done. A `neutral` conclusion is a skip (rate limited, line limit
+// reached, or not reviewable).
+function suiteReviewApp({ name, slug, neutralReason }) {
+  return {
+    name,
+    state({ suites, now }) {
+      const suite = latest(suites.filter((item) => item?.app?.slug === slug), 'created_at');
+      if (!suite) return settled('no check suite on this head');
+      if (suite.status === 'completed') {
+        return settled(suite.conclusion === 'neutral'
+          ? neutralReason
+          : `finished reviewing this head (${suite.conclusion})`);
+      }
+      const age = ageMs(now, suite.created_at);
+      if (suite.latest_check_runs_count === 0 && age > START_GRACE_MS) return settled('never started on this head');
+      if (age > STALL_MS) return settled('stuck: its check suite has not completed in an hour');
+      return reviewing('is reviewing this head');
+    },
+  };
+}
+
+const CODERABBIT = suiteReviewApp({
   name: 'CodeRabbit',
-  state({ suites, now }) {
-    const suite = latest(suites.filter((item) => item?.app?.slug === 'coderabbitai'), 'created_at');
-    if (!suite) return settled('no check suite on this head');
-    if (suite.status === 'completed') {
-      return settled(suite.conclusion === 'neutral'
-        ? 'skipped this head (rate limited or not reviewable); no review comes for it; do not request one'
-        : `finished reviewing this head (${suite.conclusion})`);
-    }
-    const age = ageMs(now, suite.created_at);
-    if (suite.latest_check_runs_count === 0 && age > START_GRACE_MS) return settled('never started on this head');
-    if (age > STALL_MS) return settled('stuck: its check suite has not completed in an hour');
-    return reviewing('is reviewing this head');
-  },
-};
+  slug: 'coderabbitai',
+  neutralReason: 'skipped this head (rate limited or not reviewable); Review Router may request a fallback',
+});
+
+const FALLBACK_SUITE_APPS = PROVIDERS
+  .filter((provider) => provider.appSlug)
+  .map((provider) => suiteReviewApp({
+    name: provider.name,
+    slug: provider.appSlug,
+    neutralReason: 'skipped this head (rate limited or not reviewable)',
+  }));
 
 // The Codex connector reviews when a PR opens, turns ready or gets an `@codex review`
 // comment. A repository setting also makes it review each push. It reacts 👀 on the PR
@@ -89,16 +107,90 @@ const CODEX = {
   },
 };
 
-const REVIEW_APPS = [CODERABBIT, CODEX];
+// Covers the router's 3-minute per-provider start timeout plus polling margin.
+const ROUTER_STEP_WINDOW_MS = 4 * 60 * 1000;
+// Covers GitHub Actions queue delay between CodeRabbit's neutral completion and the first router comment.
+const ROUTER_START_GRACE_MS = 5 * 60 * 1000;
+const ACCEPTED_SUITE_CONCLUSIONS = new Set(['success', 'action_required']);
+const TRUSTED_ROUTER_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+const PROVIDER_BY_ID = new Map(PROVIDERS.map((provider) => [provider.id, provider]));
+function notBefore(doneIso, requestedAt) {
+  const doneAt = Date.parse(doneIso ?? '');
+  return !Number.isFinite(requestedAt) || !Number.isFinite(doneAt) || doneAt >= requestedAt;
+}
+function suiteFinishedAfter(suites, slug, requestedAt) {
+  const suite = latest(suites.filter((item) => item?.app?.slug === slug), 'created_at');
+  return Boolean(suite && suite.status === 'completed' && ACCEPTED_SUITE_CONCLUSIONS.has(suite.conclusion)
+    && notBefore(suite.updated_at ?? suite.created_at, requestedAt));
+}
+function codexFinishedAfter(comments, head, requestedAt) {
+  const codex = latest(comments.filter((item) => item?.user?.login === CODEX_LOGIN && CODEX_STATE.test(item.body ?? '')), 'updated_at');
+  if (!codex) return false;
+  try {
+    const state = codexState(codex);
+    return state.code_review?.commit_sha === head && state.code_review?.status === 'completed'
+      && notBefore(codex.updated_at, requestedAt);
+  } catch {
+    return false;
+  }
+}
+function requestedProviderFinished({ pull, suites, comments, last }) {
+  const provider = PROVIDER_BY_ID.get(last.provider);
+  if (!provider) return false;
+  const requestedAt = Date.parse(last.created_at ?? '');
+  return provider.appSlug
+    ? suiteFinishedAfter(suites, provider.appSlug, requestedAt)
+    : codexFinishedAfter(comments, pull.head, requestedAt);
+}
+const ACTIVE_ROUTER_STATUSES = new Set(['queued', 'in_progress', 'waiting', 'pending']);
+function activeRouterRun(routerRuns, head, now) {
+  return (routerRuns ?? []).find(
+    (run) => ACTIVE_ROUTER_STATUSES.has(run?.status) && (!run.head_sha || run.head_sha === head) && ageMs(now, run.created_at) < STALL_MS,
+  );
+}
+const REVIEW_ROUTER = {
+  name: 'Review router',
+  state({ pull, suites, comments, routerRuns = [], now }) {
+    const active = activeRouterRun(routerRuns, pull.head, now);
+    if (active) return reviewing(`workflow is ${active.status} on this head`);
+    const routed = comments
+      .filter((comment) => TRUSTED_ROUTER_ASSOCIATIONS.has(comment?.author_association))
+      .map((comment) => ({ comment, marker: parseRouterMarker(comment) }))
+      .filter(({ marker }) => marker?.head === pull.head && PROVIDER_BY_ID.has(marker.provider))
+      .map(({ comment, marker }) => ({ ...comment, provider: marker.provider }));
+    const last = latest(routed, 'created_at');
+    if (!last) {
+      const crSuite = latest(suites.filter((item) => item?.app?.slug === 'coderabbitai'), 'created_at');
+      const crDoneAt = crSuite?.updated_at ?? crSuite?.created_at;
+      if (crSuite?.status === 'completed' && crSuite.conclusion === 'neutral' && crDoneAt && ageMs(now, crDoneAt) < ROUTER_START_GRACE_MS) {
+        return reviewing('may start fallback routing after CodeRabbit rate limit');
+      }
+      return settled('did not route this head');
+    }
+    if (requestedProviderFinished({ pull, suites, comments, last })) {
+      return settled('fallback reviewer finished this head');
+    }
+    if (ageMs(now, last.created_at) < ROUTER_STEP_WINDOW_MS) {
+      return reviewing(`is waiting on fallback ${last.provider} or advancing to the next provider`);
+    }
+    return settled(`timed out after requesting ${last.provider} on this head`);
+  },
+};
+
+const REVIEW_APPS = [CODERABBIT, ...FALLBACK_SUITE_APPS, CODEX, REVIEW_ROUTER];
 
 /**
  * Each review app's state for the pull request's live head. `read` reads GitHub:
- * `suites(sha)` the head's check suites, `comments()`, `reactions()` and `events()` the
- * PR's issue comments, reactions and events. `pull` is `{ head, createdAt }`.
+ * `suites(sha)` the head's check suites, `comments()`, `reactions()`, `events()` the
+ * PR's issue comments, reactions and events, and optional `routerRuns(sha)` active
+ * Review Router workflow runs. `pull` is `{ head, createdAt }`.
  */
 async function readReviewApps({ read, pull, now = Date.now() }) {
-  const [suites, comments, reactions, events] = await Promise.all([read.suites(pull.head), read.comments(), read.reactions(), read.events()]);
-  return REVIEW_APPS.map((app) => ({ name: app.name, ...app.state({ pull, suites, comments, reactions, events, now }) }));
+  const [suites, comments, reactions, events, routerRuns] = await Promise.all([
+    read.suites(pull.head), read.comments(), read.reactions(), read.events(),
+    read.routerRuns ? read.routerRuns(pull.head) : [],
+  ]);
+  return REVIEW_APPS.map((app) => ({ name: app.name, ...app.state({ pull, suites, comments, reactions, events, routerRuns, now }) }));
 }
 
 /** The verdict for one pull request: 'settled', 'pending' or 'threads', with one line per fact. */
@@ -155,6 +247,19 @@ function ghReader(fullName, pullNumber) {
     comments: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/comments?per_page=100`),
     reactions: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/reactions?per_page=100`),
     events: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/events?per_page=100`),
+    async routerRuns(sha) {
+      let raw;
+      try {
+        raw = gh('api', `repos/${fullName}/actions/workflows/review-router.yml/runs?head_sha=${sha}&per_page=20`);
+      } catch (error) {
+        const message = String(error?.stderr || error?.message || '');
+        if (/HTTP 404|\b404\b/.test(message)) return [];
+        throw error;
+      }
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data?.workflow_runs)) throw new Error('Malformed router workflow runs');
+      return data.workflow_runs;
+    },
   };
 }
 
@@ -185,4 +290,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { REVIEW_APPS, START_GRACE_MS, STALL_MS, readReviewApps, decideReviews, ghReader, splitRepo, graphqlClient };
+module.exports = { REVIEW_APPS, START_GRACE_MS, STALL_MS, ROUTER_STEP_WINDOW_MS, ROUTER_START_GRACE_MS, readReviewApps, decideReviews, ghReader, splitRepo, graphqlClient };
