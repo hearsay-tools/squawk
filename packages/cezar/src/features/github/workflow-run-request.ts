@@ -9,7 +9,9 @@ export const workflowRequest = z.object({
   kind: z.literal('workflow_run'), operation_id: z.uuid().optional(),
   repository: z.string().max(141).regex(/^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/).toLowerCase(),
   run_id: id.optional(), run_attempt: id.optional(), head_sha: commitSha.optional(),
-  branch: z.string().min(1).max(1024).regex(/^(?![-/])(?!.*\.\.)(?!.*\/\/)[^\s~^:?*[\\]+$/).optional(),
+  branch: z.string().min(1).max(1024).regex(/^(?![-/])(?!.*\.\.)(?!.*@\{)[^\s~^:?*[\\]+$/)
+    .refine(ref => !ref.endsWith('.') && !/\p{Cc}/u.test(ref) && ref !== 'HEAD'
+      && ref.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))).optional(),
   workflow: workflow.optional(), after_run_id: id.optional(), after_timestamp: z.iso.datetime().optional(),
   until: z.enum(['completed', 'fail_fast']).default('completed'),
   timeout_seconds: z.number().int().min(1).max(7200).default(1800),

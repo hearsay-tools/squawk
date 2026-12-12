@@ -25,3 +25,7 @@ it.each([
 ])('rejects incomplete or conflicting Actions targets %j', args => {
   expect(workflowRequest.safeParse({ kind: 'workflow_run', repository: 'acme/demo', ...args }).success).toBe(false);
 });
+
+it.each(['foo/', 'foo@{bar}', 'foo/bar.lock', '.hidden/ref', 'x/.dot', 'foo.', 'a.lock/b', 'a\u007fb', 'a\u0001b'])('rejects invalid branch %j before discovery', branch => {
+  expect(workflowRequest.safeParse({ kind: 'workflow_run', repository: 'acme/demo', branch }).success).toBe(false);
+});
