@@ -8,6 +8,7 @@ import { previewStopRequestSchema, previewStopResultSchema } from '@open-mercato
 import { CiToolController } from './controller.ts';
 import { callPreviewStop } from '../features/preview/tool-client.ts';
 import { invokePreviewStopTool } from '../features/preview/tools.ts';
+import { registerRemoteSquawkTools } from './client.ts';
 
 const stopped = { ok: true, code: 'stopped' as const, message: 'Stopped.', hint: 'Continue.' };
 const controllers: CiToolController[] = [];
@@ -92,5 +93,28 @@ describe('preview stop private capability', () => {
     expect(await callPreviewStop({ port: 5173 }, {})).toMatchObject({ code: 'unavailable' });
     vi.stubEnv('CEZ_TOOL_SOCKET', '');
     expect(await invokePreviewStopTool({ port: 5173 })).toMatchObject({ isError: true, details: { code: 'unavailable' } });
+  });
+
+  // hearsay-tools/squawk#5312: pi and omp load registerRemoteSquawkTools; discovery and calls share MCP's session.
+  it.each([
+    [{}, true], [{ HSQ_PREVIEW: '1' }, true], [{ HSQ_PREVIEW: '0' }, false], [{ CEZ_PREVIEW: '0' }, false],
+  ] as const)('a native extension discovers and calls the Preview tools for %j: %s', async (flags, on) => {
+    vi.stubEnv('HSQ_PREVIEW', undefined); vi.stubEnv('CEZ_PREVIEW', undefined);
+    for (const [name, value] of Object.entries(flags)) vi.stubEnv(name, value);
+    const stop = vi.fn(async () => stopped);
+    const { env } = await session(stop);
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const registered: Array<{ name: string; execute(callId: string, params: unknown): Promise<{ details?: unknown }> }> = [];
+    await registerRemoteSquawkTools({ registerTool: tool => { registered.push(tool); } });
+    const names = registered.map(tool => tool.name);
+    if (!on) {
+      expect(names).not.toContain('squawk_preview_stop');
+      expect(await callPreviewStop({ port: 5173 }, env)).toMatchObject({ code: 'preview_disabled' });
+      expect(stop).not.toHaveBeenCalled();
+      return;
+    }
+    expect(names).toEqual(expect.arrayContaining(['squawk_preview_serve', 'squawk_preview_stop']));
+    expect(await registered.find(tool => tool.name === 'squawk_preview_stop')!.execute('call-1', { port: 5173 })).toMatchObject({ details: stopped });
+    expect(stop).toHaveBeenCalledWith({ port: 5173 }, expect.any(AbortSignal));
   });
 });
