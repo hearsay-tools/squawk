@@ -25,7 +25,7 @@ const codexComment = (sha, status, { age = 60_000, login = CODEX } = {}) => ({
 });
 const eyes = (age = 30_000) => ({ user: { login: CODEX }, content: 'eyes', created_at: ago(age) });
 
-function reader({ suites = [], comments = [], reactions = [], events = [], pulls } = {}) {
+function reader({ suites = [], comments = [], reactions = [], events = [], routerRuns = [], pulls } = {}) {
   const queue = pulls ?? [{ head: HEAD, createdAt: ago(3_600_000) }];
   return {
     pull: async () => (queue.length > 1 ? queue.shift() : queue[0]),
@@ -33,6 +33,7 @@ function reader({ suites = [], comments = [], reactions = [], events = [], pulls
     comments: async () => comments,
     reactions: async () => reactions,
     events: async () => events,
+    routerRuns: async (sha) => { assert.equal(sha, HEAD); return routerRuns; },
   };
 }
 async function appState(name, state, pull = { head: HEAD, createdAt: ago(3_600_000) }) {
@@ -166,6 +167,7 @@ else if (argv[1] === 'graphql') out({ data: { repository: { pullRequest: { revie
 else if (url.includes('/check-suites')) out([{ check_suites: f.suites }]);
 else if (url.includes('/comments')) out([f.comments]);
 else if (url.includes('/reactions') || url.includes('/events')) out([[]]);
+else if (url.includes('/actions/workflows/review-router.yml/runs')) out({ workflow_runs: [] });
 else process.exit(3);
 `, { mode: 0o755 });
   return spawnSync(process.execPath, [path.join(__dirname, 'review-apps.cjs'), '--pr', '7', '--repo', 'o/r'], {
@@ -191,6 +193,18 @@ test('Review router holds settlement pending after CodeRabbit rate limit and bet
   });
   assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: 30_000 })] })).reviewing, true);
   assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: ROUTER_START_GRACE_MS + 1 })] })).reviewing, false);
+  assert.equal((await appState('Review router', {
+    suites: [suite('completed', 'neutral', { age: ROUTER_START_GRACE_MS + 60_000 })],
+    routerRuns: [{ status: 'queued', head_sha: HEAD, created_at: ago(ROUTER_START_GRACE_MS + 30_000) }],
+  })).reviewing, true);
+  assert.equal((await appState('Review router', {
+    suites: [suite('completed', 'neutral', { age: ROUTER_START_GRACE_MS + 60_000 })],
+    routerRuns: [{ status: 'in_progress', head_sha: HEAD, created_at: ago(ROUTER_START_GRACE_MS + 30_000) }],
+  })).reviewing, true);
+  assert.equal((await appState('Review router', {
+    suites: [suite('completed', 'neutral', { age: ROUTER_START_GRACE_MS + 60_000 })],
+    routerRuns: [{ status: 'completed', head_sha: HEAD, created_at: ago(ROUTER_START_GRACE_MS + 30_000) }],
+  })).reviewing, false);
   assert.equal((await appState('Review router', { comments: [routed('cubic', { assoc: 'NONE' })] })).reviewing, false);
   assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: 600_000 })], comments: [routed('cubic')] })).reviewing, true);
   assert.equal((await appState('Review router', {

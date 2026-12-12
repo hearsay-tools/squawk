@@ -142,9 +142,17 @@ function requestedProviderFinished({ pull, suites, comments, last }) {
     ? suiteFinishedAfter(suites, provider.appSlug, requestedAt)
     : codexFinishedAfter(comments, pull.head, requestedAt);
 }
+const ACTIVE_ROUTER_STATUSES = new Set(['queued', 'in_progress', 'waiting', 'pending']);
+function activeRouterRun(routerRuns, head, now) {
+  return (routerRuns ?? []).find(
+    (run) => ACTIVE_ROUTER_STATUSES.has(run?.status) && (!run.head_sha || run.head_sha === head) && ageMs(now, run.created_at) < STALL_MS,
+  );
+}
 const REVIEW_ROUTER = {
   name: 'Review router',
-  state({ pull, suites, comments, now }) {
+  state({ pull, suites, comments, routerRuns = [], now }) {
+    const active = activeRouterRun(routerRuns, pull.head, now);
+    if (active) return reviewing(`workflow is ${active.status} on this head`);
     const routed = comments
       .filter((comment) => TRUSTED_ROUTER_ASSOCIATIONS.has(comment?.author_association))
       .map((comment) => ({ comment, marker: parseRouterMarker(comment) }))
@@ -173,12 +181,16 @@ const REVIEW_APPS = [CODERABBIT, ...FALLBACK_SUITE_APPS, CODEX, REVIEW_ROUTER];
 
 /**
  * Each review app's state for the pull request's live head. `read` reads GitHub:
- * `suites(sha)` the head's check suites, `comments()`, `reactions()` and `events()` the
- * PR's issue comments, reactions and events. `pull` is `{ head, createdAt }`.
+ * `suites(sha)` the head's check suites, `comments()`, `reactions()`, `events()` the
+ * PR's issue comments, reactions and events, and optional `routerRuns(sha)` active
+ * Review Router workflow runs. `pull` is `{ head, createdAt }`.
  */
 async function readReviewApps({ read, pull, now = Date.now() }) {
-  const [suites, comments, reactions, events] = await Promise.all([read.suites(pull.head), read.comments(), read.reactions(), read.events()]);
-  return REVIEW_APPS.map((app) => ({ name: app.name, ...app.state({ pull, suites, comments, reactions, events, now }) }));
+  const [suites, comments, reactions, events, routerRuns] = await Promise.all([
+    read.suites(pull.head), read.comments(), read.reactions(), read.events(),
+    read.routerRuns ? read.routerRuns(pull.head) : [],
+  ]);
+  return REVIEW_APPS.map((app) => ({ name: app.name, ...app.state({ pull, suites, comments, reactions, events, routerRuns, now }) }));
 }
 
 /** The verdict for one pull request: 'settled', 'pending' or 'threads', with one line per fact. */
@@ -235,6 +247,14 @@ function ghReader(fullName, pullNumber) {
     comments: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/comments?per_page=100`),
     reactions: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/reactions?per_page=100`),
     events: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/events?per_page=100`),
+    async routerRuns(sha) {
+      try {
+        const data = JSON.parse(gh('api', `repos/${fullName}/actions/workflows/review-router.yml/runs?head_sha=${sha}&per_page=20`));
+        return Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
+      } catch {
+        return [];
+      }
+    },
   };
 }
 
