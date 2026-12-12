@@ -368,11 +368,11 @@ it.each(['light', 'dark'] as const)('puts Runner, Model and Effort on one labell
   browser.screenshot(`${artifactsDir}/github-engine-row-phone-${theme}.png`, { viewport: true })
 }, 60_000)
 
-// A long runner · account label (one agent with a named login) took the whole top row, so Effort
-// showed only its chevron and the row ran past the card. The fixture's labels are short, so the
+// A long runner · account label (one agent with a named login) must truncate inside its own line:
+// the row stays in its box and Effort keeps its value. The fixture's labels are short, so the
 // runner label is lengthened in place; both FieldLabel spans carry the width the grid reads.
 const LONG_RUNNER_LABEL = `(() => {
-  const label = 'Claude Code · claude-apptension-with-a-long-account-name';
+  const label = 'Runner · Claude Code · claude-apptension-with-a-long-account-name';
   const spans = document.querySelectorAll('[data-slot="runner-pill"] [aria-hidden="true"] > span');
   spans.forEach((span) => { span.textContent = label; });
   return spans.length;
@@ -389,7 +389,7 @@ const EFFORT_FACTS = `(() => {
   };
 })()`
 
-it.each(['light', 'dark'] as const)('keeps the Effort value whole beside a long runner label on a phone, %s', async (theme) => {
+it.each(['light', 'dark'] as const)('keeps the row in its box and the Effort value whole with a long runner label on a phone, %s', async (theme) => {
   await openHandoffAt(REVIEW_PHONE, theme)
   settledEngineRow(isCompactRow)
   expect(browser.evaluate(LONG_RUNNER_LABEL)).toBe(2)
