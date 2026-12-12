@@ -5,6 +5,7 @@ import type { RunAccess, RunEventLog, RunLookup, TaskExecutions, WorkerExecution
 import type { BrowserHandle } from './browser-launch.ts';
 import type { AgentCdpLink } from './cdp-proxy.ts';
 import type { DevServerLike } from './host-entry.ts';
+import type { Viewer } from './session.ts';
 
 /** The preview host's public and internal shapes (moved verbatim from `host.ts`). */
 
@@ -43,3 +44,6 @@ export type PreviewHostDeps = {
   /** /etc/os-release, for the install command. */
   osRelease?: () => string;
 };
+
+/** Who asked for a download, and on which target: only that viewer, still on it, is answered. */
+export type DownloadDemand = { readonly viewer: Viewer | undefined; readonly generation: number };

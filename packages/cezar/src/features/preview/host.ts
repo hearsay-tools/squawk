@@ -28,11 +28,11 @@ export type { DevServerLike } from './host-entry.ts';
 
 export const PREVIEW_SERVER_IDLE_MS = 15 * 60_000;
 export const PREVIEW_BROWSER_IDLE_MS = 2 * 60_000;
-const PROGRESS_EVERY_MS = 250;
 
 export { ChromiumMissingError, type BrowserExit, type BrowserHandle };
 export type { AgentGrant, AgentRefusal, PreviewHostDeps, PreviewTarget, RunContext } from './host-types.ts';
-import type { AgentGrant, AgentRefusal, GrantEntry, OpenOptions, PreviewHostDeps, PreviewTarget, RunContext } from './host-types.ts';
+import { SharedDownload } from './host-download.ts';
+import type { AgentGrant, AgentRefusal, DownloadDemand, GrantEntry, OpenOptions, PreviewHostDeps, PreviewTarget, RunContext } from './host-types.ts';
 
 export class PreviewHost implements PreviewHostLike {
   private readonly stopping = new Map<DevServerLike, Promise<void>>();
@@ -49,7 +49,11 @@ export class PreviewHost implements PreviewHostLike {
   private readonly opens = new OpenGate();
   private readonly deps: Required<Omit<PreviewHostDeps, 'env' | 'platform' | 'arch' | 'home'>> & { env: NodeJS.ProcessEnv; platform: string; arch: string };
   /** Chromium lands in one shared cache, so there is one download for the whole host. */
-  private download?: { controller: AbortController; promise: Promise<string>; watchers: Set<RunEntry> } | undefined;
+  private readonly downloads = new SharedDownload<RunEntry>({
+    download: options => this.deps.download(options),
+    wanted: (entry, demand) => this.stillWanted(entry, demand),
+    progress: (entry, received, total) => this.tell(entry, { t: 'downloadProgress', received, total }),
+  });
 
   constructor(deps: PreviewHostDeps) {
     const env = deps.env ?? process.env;
@@ -139,8 +143,10 @@ export class PreviewHost implements PreviewHostLike {
     if (live(current) || (owned(current) && this.stopping.has(current))) return this.report(entry, server.port, current);
     // Another task's server would answer the probe: streaming it here would show that task's app.
     if (this.heldByOther(entry, server)) return;
+    const generation = entry.targetGen;
     const answering = await this.deps.probe(server.port).catch(() => false);
-    if (!this.stillProbing(entry, viewer, server, current)) return;
+    // A newer open of this port by the same viewer has its own probe: an older answer never wins.
+    if (entry.targetGen !== generation || !this.stillProbing(entry, viewer, server, current)) return;
     if (owned(current) && this.stopping.has(current)) return this.report(entry, server.port, current);
     if (answering) {
       entry.servers.set(server.port, 'adopted');
@@ -331,7 +337,7 @@ export class PreviewHost implements PreviewHostLike {
       case 'keepWaiting': return this.keepWaiting(ctx.runId, msg.port);
       case 'retryBrowser': return this.retryBrowser(entry);
       case 'download': return this.startDownload(entry);
-      case 'cancelDownload': this.download?.controller.abort(); return;
+      case 'cancelDownload': this.downloads.cancel(); return;
       case 'ping': viewer.send({ t: 'pong', ts: msg.ts }); return;
       case 'quality':
         entry.quality = msg.quality;
@@ -380,7 +386,7 @@ export class PreviewHost implements PreviewHostLike {
     this.clearIdle(entry);
     const session = await this.ensureSession(entry);
     const browser = entry.browser;
-    const stillValid = () => this.grants.get(token) === grant && this.entries.get(ctx.runId) === entry && !entry.released && entry.browser === browser;
+    const stillValid = () => this.grants.get(token) === grant && this.entries.get(ctx.runId) === entry && !entry.released && entry.browser === browser && this.admits(ctx);
     if (!session || !browser || !stillValid()) {
       this.armIdleWithoutDemand(entry);
       return { refused: entry.browserFailure ? 'The preview browser could not start' : 'The preview browser is not available' };
@@ -423,12 +429,27 @@ export class PreviewHost implements PreviewHostLike {
     // The teardown, joined if a settlement started it, ends only once the browser and any launch exited.
     if (entry) await this.releaseEntry(entry, 'removed');
     const dataDir = opts.dataDir ?? entry?.ctx.dataDir;
-    if (opts.deleteProfile && dataDir) {
+    if (opts.deleteProfile && dataDir && await this.profileFree(runId, dataDir)) {
       this.settledEnds.forget(dataDir, runId);
       try {
         // Chromium may still be flushing the profile as it exits.
         rmSync(join(runDataDir(dataDir, runId), 'preview', runId), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       } catch { /* a profile we cannot delete is left behind, never a failed run deletion */ }
+    }
+  }
+
+  /**
+   * Whether the run's profile directory under `dataDir` may be deleted: any entry on that same
+   * directory, whatever its store, that is still tearing down is waited for first; a live one (a
+   * replacement store's) keeps its profile.
+   */
+  private async profileFree(runId: string, dataDir: string): Promise<boolean> {
+    const dir = resolve(runDataDir(dataDir, runId), 'preview', runId);
+    for (;;) {
+      const other = this.entries.get(runId);
+      if (!other || resolve(this.runDir(other.ctx)) !== dir) return true;
+      if (!other.teardown) return false;
+      await other.teardown.done;
     }
   }
 
@@ -440,11 +461,18 @@ export class PreviewHost implements PreviewHostLike {
    * project's data dir is touched; an unknown run is a no-op.
    */
   async settle(runId: string, dataDir: string, revision: number): Promise<void> {
-    // A duplicate or stale end: an entry opened since (an explicit reopen, a Continue) is not its.
-    if (!this.settledEnds.admit(dataDir, runId, revision)) return;
     const entry = this.entries.get(runId);
-    if (!entry || entry.ctx.dataDir !== dataDir || entry.execution > revision) return;
-    await this.releaseEntry(entry, 'settled');
+    const mine = entry && entry.ctx.dataDir === dataDir ? entry : undefined;
+    // A duplicate or stale end: it joins its own settlement still tearing down, and nothing else;
+    // an entry opened since (an explicit reopen, a Continue) is not its.
+    if (!this.settledEnds.admit(dataDir, runId, revision)) {
+      if (mine?.teardown?.settledRevision === revision) await mine.teardown.done;
+      return;
+    }
+    if (!mine || mine.execution > revision) return;
+    const released = this.releaseEntry(mine, 'settled');
+    mine.teardown!.settledRevision ??= revision;
+    await released;
   }
 
   /**
@@ -512,7 +540,7 @@ export class PreviewHost implements PreviewHostLike {
   /** Squawk shuts down: every run is released and every pane closed. */
   async close(): Promise<void> {
     this.closed = true;
-    this.download?.controller.abort();
+    this.downloads.cancel();
     await Promise.all([...this.entries.values()].map(entry => this.releaseEntry(entry, 'shutdown')));
   }
 
@@ -774,7 +802,7 @@ export class PreviewHost implements PreviewHostLike {
   }
 
   private ensureSession(entry: RunEntry): Promise<PreviewSession | undefined> {
-    if (entry.released) return Promise.resolve(undefined);
+    if (entry.released || !this.admits(entry.ctx)) return Promise.resolve(undefined);
     if (entry.session) return Promise.resolve(entry.session);
     if (entry.browserFailure) {
       this.tell(entry, entry.browserFailure);
@@ -861,44 +889,29 @@ export class PreviewHost implements PreviewHostLike {
     };
   }
 
+  /**
+   * The download is shared; what follows it is the requesting viewer's alone, for the target it
+   * asked on. A viewer that left, a newer target or a checkout that went gets no progress, no
+   * result and no browser; other watchers carry on.
+   */
   private async startDownload(entry: RunEntry): Promise<void> {
+    const demand: DownloadDemand = { viewer: entry.viewer, generation: entry.targetGen };
     this.tell(entry, { t: 'state', stage: 'downloading', received: 0, total: 0 });
-    const download = this.download ?? this.beginDownload(entry);
-    download.watchers.add(entry);
-    try {
-      await download.promise;
-    } catch (error) {
-      if (entry.released) return;
-      this.tell(entry, download.controller.signal.aborted
+    const outcome = await this.downloads.join(entry, demand);
+    if (!this.stillWanted(entry, demand)) return;
+    if (!outcome.ok) {
+      const { error } = outcome;
+      return this.tell(entry, outcome.aborted
         ? this.missingState()
         : { t: 'state', stage: 'download-failed', error: error instanceof Error ? error.message : String(error), installCommand: installCommand(this.deps.platform, this.deps.osRelease()) });
-      return;
     }
-    if (entry.released) return;
     if (entry.lastUrl) await this.show(entry, entry.lastUrl, entry.adopted);
     else await this.ensureSession(entry);
   }
 
-  /** `first` watches before the download starts, so no progress report is lost. */
-  private beginDownload(first: RunEntry): NonNullable<PreviewHost['download']> {
-    const controller = new AbortController();
-    const watchers = new Set<RunEntry>([first]);
-    let last = 0;
-    const download = { controller, watchers, promise: Promise.resolve('') };
-    this.download = download;
-    download.promise = this.deps.download({
-      signal: controller.signal,
-      onProgress: (received, total) => {
-        const now = Date.now();
-        if (now - last < PROGRESS_EVERY_MS && received < total) return;
-        last = now;
-        for (const watcher of watchers) this.tell(watcher, { t: 'downloadProgress', received, total });
-      },
-    });
-    void download.promise.catch(() => {}).finally(() => {
-      if (this.download === download) this.download = undefined;
-    });
-    return download;
+  /** The viewer that asked is still the entry's, on the same target, and the run is still admitted. */
+  private stillWanted(entry: RunEntry, demand: DownloadDemand): boolean {
+    return !entry.released && demand.viewer !== undefined && entry.viewer === demand.viewer && entry.targetGen === demand.generation && this.admits(entry.ctx);
   }
 
   private closeBrowser(entry: RunEntry): BrowserHandle | undefined {
@@ -950,7 +963,7 @@ export class PreviewHost implements PreviewHostLike {
     }
     entry.released = true;
     this.clearIdle(entry);
-    this.download?.watchers.delete(entry);
+    this.downloads.forget(entry);
     // A launch in flight has no browser on the entry yet; it sees `released` and closes its own.
     const launching = entry.launching;
     // closeBrowser closes the agents' sockets; their `disconnected` is recorded before the run goes.

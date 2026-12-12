@@ -27,6 +27,8 @@ export type Teardown = {
   reason: TeardownReason;
   /** Every owned server stopped, and the browser and any launch it closed exited. */
   readonly done: Promise<void>;
+  /** The execution revision whose settlement this teardown is: a duplicate end of it joins. */
+  settledRevision?: number | undefined;
 };
 
 export type RunEntry = {
