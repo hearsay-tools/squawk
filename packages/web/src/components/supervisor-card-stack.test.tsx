@@ -596,6 +596,31 @@ describe('SupervisorCardStack start_task layout', () => {
     await waitFor(() => expect((screen.getByLabelText('Task prompt') as HTMLTextAreaElement).value).toBe('Edited in the editor'))
   })
 
+  it('shows the task name once as the heading and in the tab, and follows the Title field', async () => {
+    stubStartFetch()
+    const { container } = renderStartCard({ title: 'Start: Epic phase coordinator' })
+    const tab = () => container.querySelector('[data-slot="card-dock-tab"]')?.textContent
+    const heading = () => container.querySelector('article h3')?.textContent
+    expect(tab()).toBe('Phase 1')
+    expect(heading()).toBe('Phase 1')
+    expect(screen.getAllByText('Phase 1').filter((el) => el.tagName !== 'INPUT')).toHaveLength(2)
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Renamed task' } })
+    await waitFor(() => expect(heading()).toBe('Renamed task'))
+    expect(tab()).toBe('Renamed task')
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: '' } })
+    await waitFor(() => expect(heading()).toBe('Epic phase coordinator'))
+    expect(tab()).toBe('Epic phase coordinator')
+  })
+
+  it('puts Worktree and Autonomous side by side from the sm breakpoint and stacks them below it', async () => {
+    stubStartFetch()
+    const { container } = renderStartCard()
+    const toggles = container.querySelector('[data-slot="card-toggles"]') as HTMLElement
+    expect(toggles.className).toContain('grid-cols-1')
+    expect(toggles.className).toContain('sm:grid-cols-2')
+    expect(container.querySelector('[data-slot="execution-options"] .sm\\:grid-cols-2')).not.toBeNull()
+  })
+
   it('offers the prompt templates of the card\'s project, not of the active one', async () => {
     stubStartFetch()
     const settled = fetchMock.getMockImplementation()!
@@ -699,7 +724,7 @@ describe('SupervisorCardStack start_task layout', () => {
     expect(preview.textContent).toContain('Coordinate phase 1')
 
     fireEvent.click(preview)
-    const dialog = await screen.findByRole('dialog', { name: 'Epic phase coordinator' })
+    const dialog = await screen.findByRole('dialog', { name: 'Phase 1' })
     fireEvent.change(within(dialog).getByLabelText(/Task prompt/), { target: { value: 'Edited in the sheet' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -870,7 +895,7 @@ describe('SupervisorCardStack start_task layout', () => {
     // Switch to To do (unmounts CardEngineField), then switch back to Start task.
     fireEvent.click(screen.getByRole('tab', { name: /To do/ }))
     expect(screen.queryByRole('button', { name: /^Runner ·/ })).toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: 'Start task' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Phase 1' }))
 
     await waitFor(() => expect(screen.getByRole('button', { name: /^Runner · Codex/ })).toBeTruthy())
     await waitFor(() => expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
