@@ -186,13 +186,66 @@ describe('project checkout pull', () => {
     expect(await res.json()).toMatchObject({ branch: 'main', risks: ['active_runs', 'dirty_tree'] });
     expect(git(root, 'branch', '--show-current')).toBe('feature');
   });
-  it('confirmation never overrides Git protection of overlapping edits', async () => {
+  it('confirmation never overrides Git protection of overlapping edits and lists the affected untracked file', async () => {
     writeFileSync(join(root, 'remote.txt'), 'my untracked file\n');
     const res = await post({ confirm: true });
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/overwritten|untracked/i) });
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/overwritten|untracked/i);
+    expect(body.error).toContain('remote.txt');
     expect(readFileSync(join(root, 'remote.txt'), 'utf8')).toBe('my untracked file\n');
     expect(git(root, 'rev-parse', 'HEAD')).toBe(initialHead);
+  });
+  it('lists every tracked file whose local edits would be overwritten by pull', async () => {
+    writeFileSync(join(source, 'base.txt'), 'remote base change\n');
+    writeFileSync(join(source, 'second.txt'), 'remote second\n');
+    git(source, 'add', '.');
+    git(source, 'commit', '-m', 'update base and add second');
+    git(source, 'push');
+    // Pull once cleanly so second.txt is tracked locally, then advance remote again on both files.
+    expect((await post()).status).toBe(200);
+    writeFileSync(join(source, 'base.txt'), 'remote base v2\n');
+    writeFileSync(join(source, 'second.txt'), 'remote second v2\n');
+    git(source, 'add', '.');
+    git(source, 'commit', '-m', 'v2 on both tracked files');
+    git(source, 'push');
+
+    writeFileSync(join(root, 'base.txt'), 'local base edit\n');
+    writeFileSync(join(root, 'second.txt'), 'local second edit\n');
+    const res = await post({ confirm: true });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/would be overwritten by merge/i);
+    expect(body.error).toContain('base.txt');
+    expect(body.error).toContain('second.txt');
+    expect(body.error).not.toContain('From ');
+  });
+  it('lists the affected file when switching to the target branch before pulling is blocked by local edits', async () => {
+    git(root, 'checkout', '-b', 'feature');
+    writeFileSync(join(root, 'base.txt'), 'feature commit\n');
+    git(root, 'add', 'base.txt');
+    git(root, 'commit', '-m', 'feature change');
+    writeFileSync(join(root, 'base.txt'), 'dirty edit on feature\n');
+
+    const res = await post({ branch: 'main', confirm: true });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/would be overwritten by checkout/i);
+    expect(body.error).toContain('base.txt');
+  });
+  it('reports the conflicting file from stdout when a pull hits a merge conflict', async () => {
+    writeFileSync(join(source, 'base.txt'), 'remote conflict\n');
+    git(source, 'add', 'base.txt');
+    git(source, 'commit', '-m', 'remote conflict');
+    git(source, 'push');
+    writeFileSync(join(root, 'base.txt'), 'local conflict\n');
+    git(root, 'add', 'base.txt');
+    git(root, 'commit', '-m', 'local conflict');
+
+    const res = await post();
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/CONFLICT.*base\.txt/);
   });
   it.each(['--upload-pack=bad', '-x', 'main\nother', '@{-1}', 'missing', 'origin/main'])('rejects invalid or nonlocal branch %j without mutation', async (branch) => {
     const res = await post({ branch, confirm: true });

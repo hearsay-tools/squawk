@@ -141,6 +141,31 @@ describe('Toaster', () => {
     expect(screen.getByRole('status').getAttribute('data-state')).toBe('closed')
   })
 
+  it('preserves line breaks in multiline messages and pauses danger toasts while hovered', () => {
+    render(<Toaster />)
+    const message = [
+      'error: Your local changes to the following files would be overwritten by merge:',
+      'packages/cezar/src/server/repo-pull.ts',
+      'Please commit your changes or stash them before you merge.',
+    ].join('\n')
+    act(() => toast(message, { tone: 'danger' }))
+
+    const toastEl = screen.getByRole('status')
+    const span = toastEl.querySelector('span')!
+    expect(span.textContent).toBe(message)
+    expect(span.className.split(/\s+/)).toContain('whitespace-pre-line')
+
+    act(() => vi.advanceTimersByTime(3000))
+    fireEvent.pointerEnter(toastEl)
+    act(() => vi.advanceTimersByTime(10000))
+    expect(screen.getByRole('status').getAttribute('data-state')).toBe('open')
+    fireEvent.pointerLeave(toastEl)
+    act(() => vi.advanceTimersByTime(1999))
+    expect(screen.getByRole('status').getAttribute('data-state')).toBe('open')
+    act(() => vi.advanceTimersByTime(1))
+    expect(screen.getByRole('status').getAttribute('data-state')).toBe('closed')
+  })
+
   describe('with an action', () => {
     const show = (onAction = vi.fn()) => {
       render(<Toaster />)

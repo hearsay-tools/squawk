@@ -123,9 +123,9 @@ function activate(id: number, toastEl: Element | null, action: ToastAction): voi
 }
 
 /** Show a transient message. `danger` tone for failures — the message should be the server's
- *  own words wherever one exists (see ApiError). An `action` adds a button that runs
- *  `onAction` and dismisses the toast; such a toast lives longer and pauses while hovered or
- *  focused. */
+ *  own words wherever one exists (see ApiError) — and pauses while hovered so multi-line errors
+ *  can be read or copied. An `action` adds a button that runs `onAction` and dismisses the toast;
+ *  such a toast lives longer and pauses while hovered or focused. */
 export function toast(
   message: string,
   opts: { tone?: ToastTone; action?: ToastAction } = {},
@@ -178,6 +178,7 @@ export function Toaster() {
     >
       {current.map((item) => {
         const action = item.action
+        const pauseOnHover = Boolean(action) || item.tone === 'danger'
         return (
           <div
             key={item.id}
@@ -185,10 +186,14 @@ export function Toaster() {
             data-slot="toast"
             data-tone={item.tone}
             data-state={item.exiting ? 'closed' : 'open'}
-            {...(item.action
+            {...(pauseOnHover
               ? {
                   onPointerEnter: () => hold(item.id, 'hover', true),
                   onPointerLeave: () => hold(item.id, 'hover', false),
+                }
+              : {})}
+            {...(action
+              ? {
                   onFocus: (e: FocusEvent<HTMLDivElement>) => {
                     const from = e.relatedTarget as Node | null
                     const life = lifetimes.get(item.id)
@@ -203,7 +208,7 @@ export function Toaster() {
                 }
               : {})}
             className={cn(
-              'pointer-events-auto max-w-[min(360px,calc(100vw-32px))] rounded-md px-3.5 py-2.5 text-[13px] font-medium shadow-modal',
+              'pointer-events-auto max-h-[min(60vh,360px)] max-w-[min(360px,calc(100vw-32px))] overflow-y-auto rounded-md px-3.5 py-2.5 text-[13px] font-medium shadow-modal',
               // tw-animate-css utilities (imported in styles/index.css), the same vocabulary the
               // shadcn primitives use. motion-safe: so `prefers-reduced-motion` keeps the instant
               // appear/disappear it had before.
@@ -215,7 +220,7 @@ export function Toaster() {
               item.action && 'flex items-center',
             )}
           >
-            <span className="min-w-0 break-words">{item.message}</span>
+            <span className="min-w-0 break-words whitespace-pre-line">{item.message}</span>
             {action ? (
               <button
                 type="button"
