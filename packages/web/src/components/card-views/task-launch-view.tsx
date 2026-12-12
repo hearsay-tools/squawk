@@ -119,6 +119,7 @@ function TaskLaunchOpen({
   setValue,
   submit,
   busy,
+  error,
   projectId,
   compact,
 }: CardViewProps<Record<string, never>>) {
@@ -131,7 +132,8 @@ function TaskLaunchOpen({
     return () => reportReady?.(true)
   }, [reportReady, allReady])
 
-  const uiState = useUiState()
+  // The templates are those of the card's project, which is not the active one in the Activity drawer.
+  const uiState = useUiState(true, projectId)
   const templates = useMemo(
     () => normalizePromptTemplates(uiState.data?.promptTemplates),
     [uiState.data?.promptTemplates],
@@ -156,6 +158,9 @@ function TaskLaunchOpen({
       compactFeedback
       allowAttachments={false}
       showSend={false}
+      // The agent's prefilled text is the card's own; only an edit of it is input a reload would lose.
+      draftPersisted={textValue(values, TASK_FIELD) === (task.defaultValue ?? '')}
+      externalError={error}
       autocompleteSkills={false}
       value={textValue(values, TASK_FIELD)}
       onValueChange={(next) => setValue(TASK_FIELD, next)}

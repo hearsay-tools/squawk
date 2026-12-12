@@ -596,6 +596,85 @@ describe('SupervisorCardStack start_task layout', () => {
     await waitFor(() => expect((screen.getByLabelText('Task prompt') as HTMLTextAreaElement).value).toBe('Edited in the editor'))
   })
 
+  it('offers the prompt templates of the card\'s project, not of the active one', async () => {
+    stubStartFetch()
+    const settled = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path.includes('/p/acme/') && path.includes('/ui-state')) {
+        return jsonResponse({ promptTemplates: [{ id: 'acme-review', label: 'Acme review', text: 'Review the change.' }] })
+      }
+      if (path === '/api/v1/ui-state') return jsonResponse({ promptTemplates: [] })
+      return settled(input, init)
+    })
+    renderStartCard()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Insert a prompt template' })).toBeTruthy())
+  })
+
+  it('shows a refused submit in the editor, not only in the dock', async () => {
+    stubStartFetch()
+    const settled = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => (
+      init?.method === 'POST' ? jsonResponse({ code: 'card_already_submitting', error: 'Card is already submitting.' }, 409) : settled(input, init)
+    ))
+    const { container } = renderStartCard()
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.keyDown(screen.getByLabelText('Task prompt'), { key: 'Enter', ctrlKey: true })
+    const status = () => container.querySelector('[data-slot="task-launch"] [data-slot="composer-status"]')?.textContent ?? ''
+    await waitFor(() => expect(status()).toContain('already being submitted'))
+  })
+
+  it('submits the edited values from the editor shortcut, and only when the card could submit', async () => {
+    stubStartFetch()
+    const settled = fetchMock.getMockImplementation()!
+    let release: () => void = () => {}
+    const providers = new Promise<void>((resolve) => { release = resolve })
+    let releasePost: () => void = () => {}
+    const postGate = new Promise<void>((resolve) => { releasePost = resolve })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/v1/providers/status') await providers
+      if (init?.method === 'POST') await postGate
+      return settled(input, init)
+    })
+    renderStartCard()
+    const editor = screen.getByLabelText('Task prompt') as HTMLTextAreaElement
+    const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
+    const send = () => fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true })
+
+    // The engine is not ready yet: the shortcut does nothing.
+    fireEvent.change(editor, { target: { value: 'Edited task' } })
+    send()
+    await Promise.resolve()
+    expect(posts()).toHaveLength(0)
+    release()
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+
+    // An empty task is refused.
+    fireEvent.change(editor, { target: { value: '   ' } })
+    send()
+    await Promise.resolve()
+    expect(posts()).toHaveLength(0)
+
+    // A plain Enter on desktop submits the edited values once; a second shortcut while busy adds no request.
+    fireEvent.change(editor, { target: { value: 'Edited task' } })
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    send()
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    await Promise.resolve()
+    expect(posts()).toHaveLength(1)
+    const body = JSON.parse(String(posts()[0]![1]?.body)) as { values: Record<string, unknown> }
+    expect(body.values).toEqual({
+      task: 'Edited task',
+      title: 'Phase 1',
+      workflow: 'campaign',
+      engine: { runner: 'claude', model: 'claude-custom-9', effort: 'high' },
+      worktree: true,
+      autonomous: false,
+    })
+    releasePost()
+  })
+
   it('refuses a pasted file in the editor', () => {
     stubStartFetch()
     renderStartCard()

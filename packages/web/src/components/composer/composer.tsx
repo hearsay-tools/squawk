@@ -156,8 +156,9 @@ export interface ComposerProps {
    */
   allowAttachments?: boolean
   /**
-   * Off: the composer draws no Send button and no "Insert and send" in the dictation bar (a host
-   * with its own submit button). The submit shortcut still calls `onSubmit`. Default on.
+   * Off: the composer draws no submit row at all (no Send, Stop, Finish, `secondaryAction` or
+   * `footerEnd`) and no "Insert and send" in the dictation bar: a host with its own submit button.
+   * The submit shortcut still calls `onSubmit`. Default on.
    */
   showSend?: boolean
   /** Rendered in the footer bar after the paperclip — the /new picker pill row. */
@@ -847,7 +848,8 @@ export function Composer(props: ComposerProps) {
           onSelect={syncTrigger}
           onPaste={(event) => {
             const files = composerPasteFiles(event.clipboardData?.items)
-            if (files.length === 0) return
+            // Attachments refused: leave the default paste alone, so a clipboard with text and an image still pastes the text.
+            if (!allowAttachments || files.length === 0) return
             event.preventDefault()
             addFiles(files)
           }}

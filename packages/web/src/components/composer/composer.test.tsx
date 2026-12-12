@@ -372,6 +372,22 @@ describe('attachments — attach, paste, thumbnails, caps (legacy parity)', () =
     expect(document.querySelector('[data-slot="composer-thumbs"]')).toBeNull()
   })
 
+  it('allowAttachments off: a paste with a file and text keeps the default paste and stages no file', async () => {
+    const { textarea } = renderComposer({ allowAttachments: false })
+    const file = pngFile('shot.png')
+    const notPrevented = fireEvent.paste(textarea, {
+      clipboardData: {
+        items: [
+          { kind: 'string', type: 'text/plain', getAsFile: () => null },
+          { kind: 'file', type: file.type, getAsFile: () => file },
+        ],
+      },
+    })
+    expect(notPrevented).toBe(true)
+    await act(async () => {})
+    expect(document.querySelector('[data-slot="composer-thumbs"]')).toBeNull()
+  })
+
   it('showSend off: no Send button, and the submit shortcut still sends', async () => {
     const { textarea, onSubmit } = renderComposer({ showSend: false })
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
