@@ -1,5 +1,6 @@
 import type { PreviewQuality, PreviewServer, PreviewStateMessage } from '@open-mercato/cezar-contract';
-import type { BrowserHandle } from './browser-launch.ts';
+import type { BrowserExit, BrowserHandle } from './browser-launch.ts';
+import { ChromiumError } from './chromium.ts';
 import type { AgentCdpLink } from './cdp-proxy.ts';
 import type { DevServer, DevServerState } from './dev-server.ts';
 import type { RunContext } from './host.ts';
@@ -24,14 +25,15 @@ export const TEARDOWN_RANK: Record<TeardownReason, number> = { settled: 0, remov
 /** One entry's teardown: started once, joined by every later end, stop, release or close. */
 export type Teardown = {
   reason: TeardownReason;
-  /** The browser and launch this teardown closed; a history deletion waits for both to exit. */
-  readonly browser: BrowserHandle | undefined;
-  readonly launching: Promise<PreviewSession | undefined> | undefined;
+  /** Every owned server stopped, and the browser and any launch it closed exited. */
   readonly done: Promise<void>;
 };
 
 export type RunEntry = {
-  ctx: RunContext;
+  /** The context the entry was opened with; never rewritten by a later open. */
+  readonly ctx: RunContext;
+  /** The run's execution revision when the entry opened: an older settled end leaves it alone. */
+  readonly execution: number;
   servers: Map<number, ServerEntry>;
   startedAt: Map<number, string>;
   approvals: Map<number, PreviewServer>;
@@ -83,4 +85,48 @@ export function sameOrigin(a: string, b: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The pane's state for a launch that failed other than a missing binary. A timeout or an early
+ *  exit says why first: Chromium's own stderr is often unrelated noise. */
+export function launchFailureState(error: unknown, serverUp: boolean): PreviewStateMessage {
+  if (error instanceof ChromiumError && error.kind === 'sandbox') return { t: 'state', stage: 'sandbox-failed', stderrTail: error.stderrTail };
+  const stderrTail = error instanceof ChromiumError
+    ? [error.message, error.stderrTail].filter(Boolean).join('\n')
+    : error instanceof Error ? error.message : String(error);
+  return {
+    t: 'state',
+    stage: 'browser-exited',
+    reason: error instanceof ChromiumError && error.kind === 'timeout' ? 'timeout' : 'exited',
+    ...(error instanceof ChromiumError && error.signal ? { signal: error.signal } : {}),
+    ...(error instanceof ChromiumError && error.exitCode !== undefined ? { exitCode: error.exitCode } : {}),
+    stderrTail,
+    serverUp,
+  };
+}
+
+/** The pane's state once a running Chromium died under Squawk. */
+export function browserExitState(exit: BrowserExit, serverUp: boolean): PreviewStateMessage {
+  return {
+    t: 'state',
+    stage: 'browser-exited',
+    reason: 'exited',
+    ...(exit.signal ? { signal: exit.signal } : {}),
+    ...(exit.exitCode !== undefined ? { exitCode: exit.exitCode } : {}),
+    stderrTail: exit.stderrTail,
+    serverUp,
+  };
+}
+
+/** A resumed pane whose run another tab took since: that tab keeps it. */
+export function heldByAnotherTab(entry: RunEntry, viewer: Viewer, viewerId: string | undefined): boolean {
+  if (entry.viewerId !== undefined && entry.viewerId !== viewerId) return true;
+  return !!entry.viewer && entry.viewer !== viewer && (!viewerId || entry.viewerId !== viewerId);
+}
+
+/** Where a server's page reopens: the page the owner was last on when it is this server's, else the registered root. */
+export function serverPage(entry: RunEntry, server: PreviewServer): string {
+  const root = serverUrl(server);
+  const last = entry.session?.url ?? entry.lastUrl;
+  return last && sameOrigin(last, root) ? last : root;
 }

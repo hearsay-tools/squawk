@@ -111,10 +111,13 @@ function connect(url: string, origin?: string): Promise<{ status: number | 'open
 const SCOPED = '/api/v1/p/proj/runs/run-1/preview/ws';
 
 describe('the preview WebSocket', () => {
-  it('answers 404 before the handshake when CEZ_PREVIEW is off', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '');
+  it('follows the served bit: a later process env change neither closes nor opens the path', async () => {
     const { url } = await boot({ host: fakeHost().host });
-    expect((await connect(url(SCOPED))).status).toBe(404);
+    vi.stubEnv('HSQ_PREVIEW', '0');
+    vi.stubEnv('CEZ_PREVIEW', '');
+    const { status, ws } = await connect(url(SCOPED));
+    expect(status).toBe('open');
+    ws.close();
   });
 
   it('answers 404 when no preview host runs, even with the flag on', async () => {

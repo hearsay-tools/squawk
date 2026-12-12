@@ -80,14 +80,14 @@ describe('the agent CDP proxy socket (hearsay-tools/cezarion#784)', () => {
     expect(await upgradeStatus(`ws://127.0.0.1:${port}/api/v1/preview/cdp/good`, { host: '192.0.2.11:4321' })).toBe(403);
   });
 
-  it('answers 404 with the feature off or no host', async () => {
+  it('answers 404 with no host (Preview off for the served environment), and a later env change changes nothing', async () => {
     const port = await listen(undefined);
     expect(await upgradeStatus(`ws://127.0.0.1:${port}/api/v1/preview/cdp/good`)).toBe(404);
     closeSocket?.();
     await new Promise<void>(resolve => server!.close(() => resolve()));
     const second = await listen(fakeHost().host);
-    vi.stubEnv('CEZ_PREVIEW', '');
-    expect(await upgradeStatus(`ws://127.0.0.1:${second}/api/v1/preview/cdp/good`)).toBe(404);
+    vi.stubEnv('HSQ_PREVIEW', '0');
+    expect(await upgradeStatus(`ws://127.0.0.1:${second}/api/v1/preview/cdp/good`)).toBe(101);
   });
 
   it('forwards commands sent before the browser was ready, in order, and replies on the socket', async () => {

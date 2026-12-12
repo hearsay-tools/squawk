@@ -3,11 +3,10 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { previewClientMessageSchema, type PreviewServerMessage } from '@open-mercato/cezar-contract/preview';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { previewToolEnabled } from './tool-env.ts';
 import type { PreviewHost, RunContext } from './host.ts';
 import type { Viewer } from './session.ts';
 import { PROJECT_ID_RE } from '../../workspace/config.ts';
-import { matchPath, type UpgradeRoute } from '../../server/upgrade-router.ts';
+import type { UpgradeRoute } from '../../server/upgrade-router.ts';
 import { withProjectAdmission } from '../../server/cockpit-ownership.ts';
 import type { WsUpgradeVerdict } from '../../server/ws.ts';
 
@@ -126,7 +125,7 @@ export function createPreviewSocket(deps: PreviewSocketDeps): PreviewSocket {
     // The socket may close while the project resolves; ws must not see an unhandled 'error'.
     socket.on('error', () => socket.destroy());
     const host = deps.host;
-    if (closed || !host || !previewToolEnabled()) return reject(socket, 404);
+    if (closed || !host) return reject(socket, 404);
     const verdict = deps.verify(req);
     if (!verdict || !verdict.trusted) return reject(socket, 403);
     const { projectId, id } = params;
@@ -145,7 +144,7 @@ export function createPreviewSocket(deps: PreviewSocketDeps): PreviewSocket {
 
   return {
     route: {
-      match: matchPath(PREVIEW_WS_PATHS),
+      paths: PREVIEW_WS_PATHS,
       handle: (req, socket, head, params) => void handle(req, socket, head, params),
     },
     close() {

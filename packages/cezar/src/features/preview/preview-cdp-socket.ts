@@ -1,12 +1,10 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { previewToolEnabled } from './tool-env.ts';
 import type { AgentCdpLink } from './cdp-proxy.ts';
 import type { PreviewHost } from './host.ts';
 import { isLoopbackHostHeader } from '../../server/capabilities.ts';
 import { keepAlive, reject, type PreviewSocket } from './preview-socket.ts';
-import { matchPath } from '../../server/upgrade-router.ts';
 
 /**
  * The agent's CDP proxy socket (hearsay-tools/cezarion#784, spec 2026-10-26-preview-agent-cdp):
@@ -98,7 +96,7 @@ export function createPreviewCdpSocket(deps: PreviewCdpSocketDeps): PreviewSocke
   const handle = (req: IncomingMessage, socket: Duplex, head: Buffer, params: Record<string, string>): void => {
     socket.on('error', () => socket.destroy());
     const host = deps.host;
-    if (closed || !host || !previewToolEnabled()) return reject(socket, 404);
+    if (closed || !host) return reject(socket, 404);
     if (!allowedHost(req.headers.host) || req.headers.origin !== undefined) return reject(socket, 403);
     const token = params.token;
     if (!token || !host.hasAgentGrant(token)) return reject(socket, 403);
@@ -107,7 +105,7 @@ export function createPreviewCdpSocket(deps: PreviewCdpSocketDeps): PreviewSocke
 
   return {
     route: {
-      match: matchPath(PREVIEW_CDP_WS_PATHS),
+      paths: PREVIEW_CDP_WS_PATHS,
       handle,
     },
     close() {

@@ -183,6 +183,33 @@ describe('private preview-serve route', () => {
     expect(registerPreview).not.toHaveBeenCalled();
   });
 
+  it('follows the served bit: a profile env or a later process env change cannot contradict it', async () => {
+    const { startPreviewRuntime, closePreviewRuntime } = await import('../features/preview/runtime.ts');
+    const { testHome } = await import('../home/test-home.testkit.ts');
+    const registerPreview = vi.fn(async () => ({ ok: true, code: 'registered' as const, message: 'm', hint: 'h' }));
+    const fakeHost = () => ({ close: async () => undefined }) as never;
+    try {
+      // Served off: a profile env saying 1 neither lists nor admits the tools, and the child reads 0.
+      startPreviewRuntime({ home: testHome(), env: { HSQ_PREVIEW: '0' }, cockpitPort: () => 4321 }, fakeHost);
+      const { CiToolController } = await import('./controller.ts');
+      const owner = await CiToolController.start(); controllers.push(owner);
+      const notWait = async (): Promise<never> => { throw new Error('not a CI test'); };
+      const off = owner.provision({ registerWait: notWait, ask: notWait, cancelWait: notWait, finishTurn: notWait, registerPreview }, { HSQ_PREVIEW: '1', CEZ_PREVIEW: '1' });
+      expect(off.env).toMatchObject({ HSQ_PREVIEW: '0', CEZ_PREVIEW: '0' });
+      expect(previewServeResultSchema.parse(JSON.parse((await post(off.env, JSON.stringify(valid))).body))).toMatchObject({ ok: false, code: 'preview_disabled' });
+      await closePreviewRuntime();
+      // Served on: turning the process env off afterwards changes nothing for a new session.
+      startPreviewRuntime({ home: testHome(), env: {}, cockpitPort: () => 4321 }, fakeHost);
+      vi.stubEnv('HSQ_PREVIEW', '0');
+      const on = owner.provision({ registerWait: notWait, ask: notWait, cancelWait: notWait, finishTurn: notWait, registerPreview }, { HSQ_PREVIEW: '0' });
+      expect(on.env).toMatchObject({ HSQ_PREVIEW: '1', CEZ_PREVIEW: '1' });
+      expect(JSON.parse((await post(on.env, JSON.stringify(valid))).body)).toMatchObject({ ok: true, code: 'registered' });
+      expect(registerPreview).toHaveBeenCalledOnce();
+    } finally {
+      await closePreviewRuntime();
+    }
+  });
+
   it('answers headless when the session has no preview registration', async () => {
     vi.stubEnv('CEZ_PREVIEW', '1');
     const { env } = await session();

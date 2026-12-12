@@ -29,6 +29,7 @@ describe('PreviewHost', () => {
     const { host, ctx, devServers, dataDir } = make();
     mkdirSync(join(dataDir, '.ai/cezar'), { recursive: true });
     ctx.worktreePath = join(dataDir, '.ai/squawk/worktrees/task');
+    mkdirSync(ctx.worktreePath, { recursive: true });
     const viewer = fakeViewer();
     await host.open(ctx, viewer, { port: 5173 });
     await host.run(ctx.runId, 5173);
@@ -650,7 +651,7 @@ describe('PreviewHost', () => {
     await host.run('run-1', 5173);
     expect(devServers).toHaveLength(1);
     expect(devServers[0]!.started).toBe(true);
-    expect(devServers[0]!.opts).toMatchObject({ worktreePath: '/repo/wt', dir: join(ctx.dataDir, 'preview', 'run-1') });
+    expect(devServers[0]!.opts).toMatchObject({ worktreePath: ctx.worktreePath, dir: join(ctx.dataDir, 'preview', 'run-1') });
     expect(viewer.messages.at(-1)).toMatchObject({ t: 'state', stage: 'server-starting', attempt: 0, logTail: ['ready in 300 ms'] });
 
     devServers[0]!.attempt();
@@ -864,12 +865,9 @@ describe('PreviewHost', () => {
     expect(released).toBe(false);
 
     letLaunch();
-    await flush();
-    // The launch that lost the race closes its browser, and release waits for it to exit.
-    expect(browsers[0]!.close).toHaveBeenCalled();
-    expect(released).toBe(false);
-    browsers[0]!.exit({ stderrTail: '' });
+    // The launch that lost the race closes its browser; release ends only after it exited.
     await releasing;
+    expect(browsers[0]!.close).toHaveBeenCalled();
     await opening;
     expect(existsSync(join(ctx.dataDir, 'preview', 'run-1'))).toBe(false);
   });

@@ -2,8 +2,10 @@ import { runDataDir } from '../../legacy-runs.ts';
 import { fallbackProjectWriteError } from '../../project-paths.ts';
 import type { Home } from '../../home/home.ts';
 import { randomBytes } from 'node:crypto';
-import { rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { executionRevision, executionSettled, RemovalFences, SettledEnds, type PreviewRemovalTarget } from './host-ownership.ts';
+export type { PreviewRemovalTarget } from './host-ownership.ts';
 import type { PreviewStopRequest, PreviewStopResult, PreviewClientMessage, PreviewQuality, PreviewServer, PreviewServerMessage } from '@open-mercato/cezar-contract';
 
 import type { RunAccess, RunEventLog, RunLookup, TaskExecutions, WorkerExecutions } from '../../runs/ports.ts';
@@ -15,7 +17,7 @@ import { DevServer, probePort, type DevServerState } from './dev-server.ts';
 import { previewStopResult, type PreviewHostLike } from './registration.ts';
 import { PreviewSession, type Viewer } from './session.ts';
 import { normalizePreviewUrl } from './url.ts';
-import { live, owned, sameOrigin, serverUrl, TEARDOWN_RANK, type DevServerLike, type RunEntry, type Teardown, type TeardownReason } from './host-entry.ts';
+import { browserExitState, heldByAnotherTab, launchFailureState, live, serverPage, owned, sameOrigin, serverUrl, TEARDOWN_RANK, type DevServerLike, type RunEntry, type ServerEntry, type Teardown, type TeardownReason } from './host-entry.ts';
 export type { DevServerLike } from './host-entry.ts';
 import type { SpawnScope } from '../../core/spawn-scope.ts';
 /**
@@ -69,6 +71,11 @@ export class PreviewHost implements PreviewHostLike {
   private readonly stopping = new Map<DevServerLike, Promise<void>>();
   private readonly entries = new Map<string, RunEntry>();
   private readonly grants = new Map<string, GrantEntry>();
+  private readonly settledEnds = new SettledEnds();
+  /** No open, launch, agent connection or server start on a fenced checkout until its removal ends. */
+  private readonly removals = new RemovalFences();
+  /** Set by `close`: nothing new starts once the host is closing. */
+  private closed = false;
   private readonly deps: Required<Omit<PreviewHostDeps, 'env' | 'platform' | 'arch' | 'home'>> & { env: NodeJS.ProcessEnv; platform: string; arch: string };
   /** Chromium lands in one shared cache, so there is one download for the whole host. */
   private download?: { controller: AbortController; promise: Promise<string>; watchers: Set<RunEntry> } | undefined;
@@ -92,9 +99,20 @@ export class PreviewHost implements PreviewHostLike {
    * adopted and streamed, silent asks for approval. Nothing here spawns a command.
    */
   async open(ctx: RunContext, viewer: Viewer, target: PreviewTarget, options: { viewerId?: string | undefined; resume?: boolean | undefined; quality?: PreviewQuality | undefined; dpr?: number | undefined } = {}): Promise<void> {
+    if (this.closed) return;
+    if (!this.checkoutUsable(ctx.worktreePath)) return viewer.send({ t: 'state', stage: 'worktree-removed' });
+    const existing = this.entries.get(ctx.runId);
+    if (existing?.teardown) {
+      // A pane reconnecting on its own after a settlement or removal it missed sees that end; only
+      // an explicit open starts again, and only once the cleanup (browser exit included) is done.
+      if (options.resume) return viewer.send({ t: 'state', stage: existing.teardown.reason === 'settled' ? 'settled' : 'worktree-removed' });
+      await existing.teardown.done;
+      return this.open(ctx, viewer, target, options);
+    }
+    if (!existing && options.resume && executionSettled(ctx)) return viewer.send({ t: 'state', stage: 'settled' });
     const entry = this.entryFor(ctx);
-    if (entry.released) return;
-    if (options.resume && this.heldByAnotherTab(entry, viewer, options.viewerId)) {
+    if (!entry) return viewer.send({ t: 'state', stage: 'worktree-removed' });
+    if (options.resume && heldByAnotherTab(entry, viewer, options.viewerId)) {
       viewer.send({ t: 'replaced', by: entry.viewer?.userAgent ?? 'another tab' });
       viewer.close(4001, 'replaced');
       return;
@@ -129,7 +147,6 @@ export class PreviewHost implements PreviewHostLike {
   }
 
   private async openPort(entry: RunEntry, viewer: Viewer, port: number): Promise<void> {
-    const { runId } = entry.ctx;
     const server = this.registration(entry, port);
     if (!server) {
       entry.port = undefined;
@@ -142,7 +159,7 @@ export class PreviewHost implements PreviewHostLike {
     // Another task's server would answer the probe: streaming it here would show that task's app.
     if (this.heldByOther(entry, server)) return;
     const answering = await this.deps.probe(server.port).catch(() => false);
-    if (this.entries.get(runId) !== entry || entry.viewer !== viewer || entry.port !== server.port || entry.servers.get(server.port) !== current) return;
+    if (!this.stillProbing(entry, viewer, server, current)) return;
     if (owned(current) && this.stopping.has(current)) return this.report(entry, server.port, current);
     if (answering) {
       entry.servers.set(server.port, 'adopted');
@@ -154,11 +171,31 @@ export class PreviewHost implements PreviewHostLike {
     this.tell(entry, { t: 'state', stage: 'needs-approval', server, wasRunning: current === 'adopted' || server.answeredAtRegistration });
   }
 
+  /**
+   * After an open's probe: the same live entry, viewer, port and server state, the same
+   * registration, a usable checkout and no other owner of the port. Says why to the pane when the
+   * checkout or the port is the reason.
+   */
+  private stillProbing(entry: RunEntry, viewer: Viewer, server: PreviewServer, current: ServerEntry | undefined): boolean {
+    if (entry.released || this.entries.get(entry.ctx.runId) !== entry || entry.viewer !== viewer) return false;
+    if (entry.port !== server.port || entry.servers.get(server.port) !== current) return false;
+    const still = this.registration(entry, server.port);
+    if (!still || still.command !== server.command || still.cwd !== server.cwd || still.path !== server.path) return false;
+    if (!this.checkoutUsable(entry.ctx.worktreePath)) {
+      this.tell(entry, { t: 'state', stage: 'worktree-removed' });
+      return false;
+    }
+    // The run's own server still stopping keeps the port; only another run's owner refuses it.
+    if (this.portOwner(server.port)?.runId === entry.ctx.runId) return true;
+    return !this.heldByOther(entry, still);
+  }
+
   /** The owner's approval, also reused by stopPreview after checking the saved approval. */
   async run(runId: string, port: number): Promise<void> {
     const entry = this.entries.get(runId);
     const server = entry && this.registration(entry, port);
-    if (!entry || entry.released || !server || live(entry.servers.get(port))) return;
+    if (!entry || entry.released || this.closed || !server || live(entry.servers.get(port))) return;
+    if (!this.checkoutUsable(entry.ctx.worktreePath)) return this.tell(entry, { t: 'state', stage: 'worktree-removed' });
     // A run this store may not write (another process's, or read from .ai/squawk/) reserves nothing.
     const refusal = fallbackProjectWriteError(entry.ctx.worktreePath) ?? entry.ctx.store.claims?.writeRefusal(runId);
     if (refusal) return this.tell(entry, { t: 'state', stage: 'server-exited', server, exitCode: null, logTail: refusal });
@@ -199,6 +236,7 @@ export class PreviewHost implements PreviewHostLike {
     entry.approvals.delete(port);
     // Keep the old process reachable until teardown finishes: release must await it too.
     if (owned(current)) await this.stopServer(current, 'release');
+    if (entry.released) return;
     if (entry.servers.get(port) === current) entry.servers.delete(port);
     const server = this.registration(entry, port);
     if (server && entry.viewer && entry.port === port) {
@@ -300,7 +338,7 @@ export class PreviewHost implements PreviewHostLike {
   async handle(ctx: RunContext, viewer: Viewer, msg: PreviewClientMessage): Promise<void> {
     if (msg.t === 'open') return this.open(ctx, viewer, msg.target, msg);
     const entry = this.entries.get(ctx.runId);
-    if (!entry || entry.viewer !== viewer) return;
+    if (!entry || entry.released || entry.viewer !== viewer) return;
     if (msg.t === 'resize') entry.viewerDpr = msg.dpr ?? 1;
     switch (msg.t) {
       case 'run': return this.run(ctx.runId, msg.port);
@@ -350,8 +388,9 @@ export class PreviewHost implements PreviewHostLike {
     if (!grant) return { refused: "This preview address is no longer valid: the agent's session ended" };
     const ctx = grant.context();
     if (!ctx) return { refused: 'This task has no worktree, so it has no preview browser' };
-    const entry = this.entryFor(ctx);
-    if (entry.released) return { refused: 'The preview of this task was released' };
+    if (!this.checkoutUsable(ctx.worktreePath)) return { refused: "This task's worktree is gone or being removed" };
+    const entry = this.entries.get(ctx.runId)?.teardown ? undefined : this.entryFor(ctx);
+    if (!entry) return { refused: 'The preview of this task was released' };
     if (entry.browserFailure) return { refused: 'The preview browser failed; the owner can retry it from the preview pane' };
     this.clearIdle(entry);
     const session = await this.ensureSession(entry);
@@ -392,13 +431,14 @@ export class PreviewHost implements PreviewHostLike {
    * `<dataDir>/preview/<runId>/`. `dataDir` covers a run this process never opened.
    */
   async release(runId: string, opts: { deleteProfile?: boolean; dataDir?: string } = {}): Promise<void> {
-    const entry = this.entries.get(runId);
-    const teardown = entry ? await this.releaseEntry(entry, 'removed') : undefined;
+    const found = this.entries.get(runId);
+    // Another project's run with the same id is not this release's.
+    const entry = found && (opts.dataDir === undefined || found.ctx.dataDir === opts.dataDir) ? found : undefined;
+    // The teardown, joined if a settlement started it, ends only once the browser and any launch exited.
+    if (entry) await this.releaseEntry(entry, 'removed');
     const dataDir = opts.dataDir ?? entry?.ctx.dataDir;
     if (opts.deleteProfile && dataDir) {
-      // A history deletion waits for the browser and any launch, even one a settlement closed.
-      if (teardown?.browser) await waitForExit(teardown.browser);
-      if (teardown?.launching) await teardown.launching.catch(() => undefined);
+      this.settledEnds.forget(dataDir, runId);
       try {
         // Chromium may still be flushing the profile as it exits.
         rmSync(join(runDataDir(dataDir, runId), 'preview', runId), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -413,10 +453,34 @@ export class PreviewHost implements PreviewHostLike {
    * explicit open starts a fresh entry under the normal approval rules. Only the entry of this
    * project's data dir is touched; an unknown run is a no-op.
    */
-  async settle(runId: string, dataDir: string): Promise<void> {
+  async settle(runId: string, dataDir: string, revision: number): Promise<void> {
+    // A duplicate or stale end: an entry opened since (an explicit reopen, a Continue) is not its.
+    if (!this.settledEnds.admit(dataDir, runId, revision)) return;
     const entry = this.entries.get(runId);
-    if (!entry || entry.ctx.dataDir !== dataDir) return;
+    if (!entry || entry.ctx.dataDir !== dataDir || entry.execution > revision) return;
     await this.releaseEntry(entry, 'settled');
+  }
+
+  /**
+   * A removal of `target.worktreePath` goes ahead: no open, launch, agent connection or server start
+   * on that checkout until the returned end runs (after git removed it, or failed to). The run's
+   * entry on that checkout is released first; an entry on another checkout is not this removal's.
+   */
+  async beginRemoval(target: PreviewRemovalTarget): Promise<() => void> {
+    const end = this.removals.begin(target.worktreePath);
+    const entry = this.entries.get(target.runId);
+    if (entry && resolve(entry.ctx.worktreePath) === resolve(target.worktreePath)) await this.releaseEntry(entry, 'removed').catch(() => undefined);
+    return end;
+  }
+
+  /** A project's context is going: every entry of that data dir is released; profiles stay. */
+  async releaseProject(dataDir: string): Promise<void> {
+    await Promise.all([...this.entries.values()].filter(entry => entry.ctx.dataDir === dataDir).map(entry => this.releaseEntry(entry, 'removed')));
+  }
+
+  /** Whether new work may use `worktreePath`: it exists and no removal is going ahead on it. */
+  checkoutUsable(worktreePath: string): boolean {
+    return !this.closed && !this.removals.has(worktreePath) && existsSync(worktreePath);
   }
 
   /** The task whose cezar-owned dev server holds `port`. Adopted ports belong to nobody. */
@@ -450,6 +514,7 @@ export class PreviewHost implements PreviewHostLike {
 
   /** Squawk shuts down: every run is released and every pane closed. */
   async close(): Promise<void> {
+    this.closed = true;
     this.download?.controller.abort();
     await Promise.all([...this.entries.values()].map(entry => this.releaseEntry(entry, 'shutdown')));
   }
@@ -600,19 +665,19 @@ export class PreviewHost implements PreviewHostLike {
     if (changed) session.attach(viewer, entry.viewerDpr);
   }
 
-  /** A resumed pane whose run another tab took since: that tab keeps it. */
-  private heldByAnotherTab(entry: RunEntry, viewer: Viewer, viewerId: string | undefined): boolean {
-    if (entry.viewerId !== undefined && entry.viewerId !== viewerId) return true;
-    return !!entry.viewer && entry.viewer !== viewer && (!viewerId || entry.viewerId !== viewerId);
-  }
-
-  private entryFor(ctx: RunContext): RunEntry {
+  /**
+   * The run's live entry for this context, or a fresh one. Undefined when the host is closed, the
+   * entry is tearing down, or the live entry belongs to another store, data dir or checkout: an old
+   * context never acts on its replacement, and the entry keeps the context it was opened with.
+   */
+  private entryFor(ctx: RunContext): RunEntry | undefined {
+    if (this.closed) return undefined;
     const existing = this.entries.get(ctx.runId);
     if (existing) {
-      existing.ctx = ctx;
-      return existing;
+      const same = existing.ctx.store === ctx.store && existing.ctx.dataDir === ctx.dataDir && existing.ctx.worktreePath === ctx.worktreePath;
+      return same && !existing.teardown ? existing : undefined;
     }
-    const entry: RunEntry = { ctx, servers: new Map(), startedAt: new Map(), approvals: new Map(), browserGen: 0, targetGen: 0, quality: 'normal', adopted: false, idleTimers: {}, released: false, agents: new Set(), followAgent: false };
+    const entry: RunEntry = { ctx, execution: executionRevision(ctx.store.getRun(ctx.runId)), servers: new Map(), startedAt: new Map(), approvals: new Map(), browserGen: 0, targetGen: 0, quality: 'normal', adopted: false, idleTimers: {}, released: false, agents: new Set(), followAgent: false };
     this.entries.set(ctx.runId, entry);
     return entry;
   }
@@ -705,13 +770,6 @@ export class PreviewHost implements PreviewHostLike {
     }
   }
 
-  /** Where a server's page reopens: the page the owner was last on when it is this server's, else the registered root. */
-  private serverPage(entry: RunEntry, server: PreviewServer): string {
-    const root = serverUrl(server);
-    const last = entry.session?.url ?? entry.lastUrl;
-    return last && sameOrigin(last, root) ? last : root;
-  }
-
   /**
    * Streams a registered server. With `resume`, a live page already on that server is kept as it
    * is: a reconnect, a takeover or a reopen inside the browser idle window must not throw the owner
@@ -719,7 +777,7 @@ export class PreviewHost implements PreviewHostLike {
    * frame still announces `streaming`.
    */
   private async showServer(entry: RunEntry, server: PreviewServer, adopted: boolean, resume: boolean): Promise<void> {
-    const url = this.serverPage(entry, server);
+    const url = serverPage(entry, server);
     const { session, viewer } = entry;
     if (resume && session?.url && viewer && !entry.browserFailure && sameOrigin(session.url, url)) {
       entry.adopted = adopted;
@@ -745,6 +803,7 @@ export class PreviewHost implements PreviewHostLike {
   }
 
   private ensureSession(entry: RunEntry): Promise<PreviewSession | undefined> {
+    if (entry.released) return Promise.resolve(undefined);
     if (entry.session) return Promise.resolve(entry.session);
     if (entry.browserFailure) {
       this.tell(entry, entry.browserFailure);
@@ -796,23 +855,7 @@ export class PreviewHost implements PreviewHostLike {
     if (error instanceof ChromiumMissingError || (error instanceof ChromiumError && error.kind === 'not-installed')) {
       return this.tell(entry, this.missingState());
     }
-    if (error instanceof ChromiumError && error.kind === 'sandbox') {
-      entry.browserFailure = { t: 'state', stage: 'sandbox-failed', stderrTail: error.stderrTail };
-      return this.tell(entry, entry.browserFailure);
-    }
-    // A timeout or an early exit says why first: Chromium's own stderr is often unrelated noise.
-    const stderrTail = error instanceof ChromiumError
-      ? [error.message, error.stderrTail].filter(Boolean).join('\n')
-      : error instanceof Error ? error.message : String(error);
-    entry.browserFailure = {
-      t: 'state',
-      stage: 'browser-exited',
-      reason: error instanceof ChromiumError && error.kind === 'timeout' ? 'timeout' : 'exited',
-      ...(error instanceof ChromiumError && error.signal ? { signal: error.signal } : {}),
-      ...(error instanceof ChromiumError && error.exitCode !== undefined ? { exitCode: error.exitCode } : {}),
-      stderrTail,
-      serverUp: this.serverUp(entry),
-    };
+    entry.browserFailure = launchFailureState(error, this.serverUp(entry));
     this.tell(entry, entry.browserFailure);
   }
 
@@ -823,15 +866,7 @@ export class PreviewHost implements PreviewHostLike {
     this.forgetPages(entry);
     entry.session = entry.browser = undefined;
     this.closeAgents(entry, 1011, 'The preview browser exited');
-    entry.browserFailure = {
-      t: 'state',
-      stage: 'browser-exited',
-      reason: 'exited',
-      ...(exit.signal ? { signal: exit.signal } : {}),
-      ...(exit.exitCode !== undefined ? { exitCode: exit.exitCode } : {}),
-      stderrTail: exit.stderrTail,
-      serverUp: this.serverUp(entry),
-    };
+    entry.browserFailure = browserExitState(exit, this.serverUp(entry));
     this.tell(entry, entry.browserFailure);
   }
 
@@ -941,7 +976,10 @@ export class PreviewHost implements PreviewHostLike {
     // closeBrowser closes the agents' sockets; their `disconnected` is recorded before the run goes.
     const browser = this.closeBrowser(entry);
     const stops = [...entry.servers.values()].filter(owned).map(server => this.stopServer(server, 'release'));
-    const done = Promise.allSettled(stops).then(() => {
+    // The entry stays until the browser and any launch in flight exited, failures included, so a
+    // later deletion, shutdown or explicit reopen joins it and never reuses the profile early.
+    const exits = [browser ? waitForExit(browser) : undefined, launching?.catch(() => undefined)];
+    const done = Promise.allSettled([...stops, ...exits]).then(() => {
       if (this.entries.get(entry.ctx.runId) === entry) this.entries.delete(entry.ctx.runId);
       const viewer = entry.viewer;
       entry.viewer = undefined;
@@ -949,7 +987,7 @@ export class PreviewHost implements PreviewHostLike {
       if (teardown.reason === 'shutdown') viewer.close(1001, `Squawk is shutting down`);
       else viewer.send({ t: 'state', stage: teardown.reason === 'settled' ? 'settled' : 'worktree-removed' });
     });
-    const teardown: Teardown = { reason, browser, launching, done };
+    const teardown: Teardown = { reason, done };
     entry.teardown = teardown;
     return done.then(() => teardown);
   }

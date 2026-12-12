@@ -17,19 +17,20 @@ import { previewAgentTools } from './agent-tools.ts';
 import { previewLaunchPart } from './launch-part.ts';
 import { armPreview, sweepRegisteredPreviewLeftovers } from './lifecycle.ts';
 import { createPreviewSockets } from './preview-sockets.ts';
-import { closePreviewRuntime, previewRuntime, previewRuntimeClosing, startPreviewRuntime } from './runtime.ts';
-import { previewToolEnabled } from './tool-env.ts';
+import { closePreviewRuntime, previewRuntime, previewRuntimeClosing, servedPreviewEnabled, startPreviewRuntime } from './runtime.ts';
 
-/** Health's `capabilities.preview`: the served environment's bit, only while this folder is loaded. */
+/** Health's `capabilities.preview` and core's child env bit: the served environment's bit, only
+ *  while this folder is loaded. */
 export const previewCapability: CapabilityDefinition = {
   name: 'preview',
-  evaluate: ({ env }) => previewToolEnabled(env),
+  evaluate: ({ env }) => servedPreviewEnabled(env),
 };
 
-/** A checkout is going: stop the task's servers and close its browser first. Never a veto. */
+/** A checkout is going: stop the task's servers and close its browser first, and fence the
+ *  checkout until the removal ends. Never a veto. */
 export const previewRemovalRelease: RemovalRelease = {
   name: 'preview',
-  beforeRemove: async runId => { await previewRuntime()?.host?.release(runId); },
+  beforeRemove: async target => previewRuntime()?.host?.beginRemoval(target),
 };
 
 export const previewServerHook: ServerHookDefinition = {
@@ -44,11 +45,11 @@ export const previewServerHook: ServerHookDefinition = {
   onServerStop: () => { void closePreviewRuntime(); },
   // Before recovery: marker repair, the crash sweep and the store-driven exits.
   onProjectStoreOpened: project => { armPreview(project.store, project.dataDir, previewRuntime()?.host); },
-  // A removed project's dev servers and browsers go with it; a run without one is a no-op.
+  // A removed project's dev servers and browsers go with it; another project's entries stay.
   onProjectContextDisposed: project => {
     const host = previewRuntime()?.host;
     if (!host || previewRuntimeClosing()) return;
-    for (const id of project.store.queries.listRunIds()) void host.release(id).catch(() => undefined);
+    void host.releaseProject(project.dataDir).catch(() => undefined);
   },
   upgradeRoutes: context => createPreviewSockets({ ...context, host: previewRuntime()?.host }),
 };

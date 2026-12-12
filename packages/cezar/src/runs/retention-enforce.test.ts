@@ -12,13 +12,14 @@ import { clearAutosaveCleanup, retainAutosaveCleanup } from '../autosave-cleanup
 import { reclaimWorktrees, type RetentionStore } from './retention.ts';
 import type { RunRecord } from './store.ts';
 import { autosaveDeletionGate } from '../autosave-removal-slots.ts';
+import type { RemovalTarget } from './removal-slots.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
 
 // The reclaims here check the autosave gate; no worker evidence is saved, so the worker
 // preparation is not registered.
 /** The body of the one registered removal release; a test sets it, `afterEach` clears it. */
-let release: (runId: string) => Promise<void> = async () => undefined;
-sealTestRunSlots({ gates: [autosaveDeletionGate], releases: [{ name: 'probe', beforeRemove: runId => release(runId) }] });
+let release: (target: RemovalTarget) => Promise<void | (() => void)> = async () => undefined;
+sealTestRunSlots({ gates: [autosaveDeletionGate], releases: [{ name: 'probe', beforeRemove: target => release(target) }] });
 
 const run = promisify(execFile);
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
@@ -215,7 +216,7 @@ describe('reclaimWorktrees (real git, #483)', () => {
       finishedRun(keptId, keptWt.path, '2026-07-09T00:00:00.000Z'),
     ]);
     const released: Array<{ runId: string; existed: boolean }> = [];
-    release = async (runId: string) => {
+    release = async ({ runId }) => {
       released.push({ runId, existed: existsSync(runId === cleanId ? cleanWt.path : dirtyWt.path) });
     };
 

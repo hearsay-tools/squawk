@@ -127,6 +127,13 @@ describe('serveCommand', () => {
     expect(f.effects.startServer).not.toHaveBeenCalled();
   });
 
+  it('closes what the serve hooks started when a later boot step fails, then surfaces the failure', async () => {
+    const f = fixture();
+    f.effects.startServer.mockImplementation(() => { throw new Error('upgrade route overlaps'); });
+    await expect(f.run()).rejects.toThrow('upgrade route overlaps');
+    expect(f.serveHooks.close).toHaveBeenCalledOnce();
+  });
+
   it('boots the serve hooks once before the boot store opens, with the held listener port', async () => {
     const f = fixture();
     let portAtRecovery: number | undefined;

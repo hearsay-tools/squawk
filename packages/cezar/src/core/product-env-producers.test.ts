@@ -60,7 +60,8 @@ it('worktree setup owns both aliases and keeps command auth curated', () => {
 
 it('preview CDP address binds matching aliases and its grant ends with the session', async () => {
   const grant = {token: 'preview-token', revoke: vi.fn()};
-  const host = {grantAgent: vi.fn(() => grant), close: async () => undefined};
+  let usable = true;
+  const host = {grantAgent: vi.fn(() => grant), checkoutUsable: vi.fn(() => usable), close: async () => undefined};
   startPreviewRuntime({home: testHome(), env: {}, cockpitPort: () => undefined}, () => host as unknown as PreviewHost);
   try {
     const part = await previewLaunchPart.contribute({runId: 'task', dataDir: '/data', repoRoot: '/repo', home: testHome(), env: {},
@@ -69,6 +70,13 @@ it('preview CDP address binds matching aliases and its grant ends with the sessi
     expect(part?.env?.HSQ_PREVIEW_CDP_URL).toBe(part?.env?.CEZ_PREVIEW_CDP_URL);
     expect(part?.endsWithSession).toBe(true);
     part?.revoke?.(); expect(grant.revoke).toHaveBeenCalledOnce();
+    // A checkout that is gone or under removal gets no address and no grant.
+    usable = false;
+    host.grantAgent.mockClear();
+    expect(await previewLaunchPart.contribute({runId: 'task', dataDir: '/data', repoRoot: '/repo', home: testHome(), env: {},
+      store: {getRun: () => ({worktreePath: '/wt'})} as never, cockpit: {origin: 'https://cockpit.example', projectId: 'p'}})).toBeUndefined();
+    expect(host.checkoutUsable).toHaveBeenLastCalledWith('/wt');
+    expect(host.grantAgent).not.toHaveBeenCalled();
   } finally {
     await closePreviewRuntime();
   }

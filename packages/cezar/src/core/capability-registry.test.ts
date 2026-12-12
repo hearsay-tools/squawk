@@ -45,4 +45,23 @@ describe('capability registry (hearsay-tools/squawk#4443)', () => {
     reg.sealCapabilities();
     expect(reg.registeredCapabilities()).toEqual([preview]);
   });
+
+  it("gives every child the reserved feature's effective bit under both prefixes, 0 when absent or failing", async () => {
+    const absent = await freshRegistry();
+    expect(absent.featureCapabilityEnv({ env: {} })).toEqual({});
+    absent.sealCapabilities();
+    // Absent feature: an explicit 0, so a default-on child does not turn Preview back on.
+    expect(absent.featureCapabilityEnv({ env: { HSQ_PREVIEW: '1' } })).toEqual({ CEZ_PREVIEW: '0', HSQ_PREVIEW: '0' });
+
+    const present = await freshRegistry();
+    present.registerCapability({ name: 'preview', evaluate: ({ env }) => env.SERVED === '1' }, 'preview');
+    present.sealCapabilities();
+    expect(present.featureCapabilityEnv({ env: { SERVED: '1' } })).toEqual({ CEZ_PREVIEW: '1', HSQ_PREVIEW: '1' });
+    expect(present.featureCapabilityEnv({ env: {} })).toEqual({ CEZ_PREVIEW: '0', HSQ_PREVIEW: '0' });
+
+    const failing = await freshRegistry();
+    failing.registerCapability({ name: 'preview', evaluate: () => { throw new Error('boom'); } }, 'preview');
+    failing.sealCapabilities();
+    expect(failing.featureCapabilityEnv({ env: {} })).toEqual({ CEZ_PREVIEW: '0', HSQ_PREVIEW: '0' });
+  });
 });

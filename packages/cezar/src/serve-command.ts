@@ -95,7 +95,11 @@ export async function serveCommand(
     await bootServe(home, repoRoot, preferredPort, openBrowser, bindHost, deps, ownership, stop, startClaim, startToken);
   } catch (error) {
     // A stop closes the store under a boot step; that step's failure is not the boot's.
-    if (!stop.stopping) throw error;
+    if (!stop.stopping) {
+      // A failed boot still ends what `onServeBoot` started (Preview's host) before the error surfaces.
+      await stop.parts.serveHooks?.close().catch(() => undefined);
+      throw error;
+    }
   }
   // The stop ends the process; returning earlier would let the CLI exit before the agents hear it.
   await stop.stopped;

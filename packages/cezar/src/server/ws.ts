@@ -412,7 +412,7 @@ export function createSocketHub(options: SocketHubOptions = {}): SocketHub {
 /** The hub's route in the upgrade router: `WS_PATH`, under `verifyUpgrade`. */
 export function socketHubRoute(hub: SocketHub, verifyUpgrade: (req: IncomingMessage) => WsUpgradeVerdict): UpgradeRoute {
   return {
-    match: (pathname) => (pathname === WS_PATH ? {} : undefined),
+    paths: [WS_PATH],
     handle: (req, socket, head) => hub.handleUpgrade(req, socket, head, verifyUpgrade(req)),
   };
 }

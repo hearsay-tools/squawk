@@ -43,11 +43,11 @@ const plugin = {} as ServerPluginContext;
  */
 describe('previewServerHook', () => {
   let root: string;
-  let host: { release: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; settle: ReturnType<typeof vi.fn>; ownsServer: () => boolean; ownsBrowser: () => boolean; hasAgents: () => boolean };
+  let host: { release: ReturnType<typeof vi.fn>; releaseProject: ReturnType<typeof vi.fn>; beginRemoval: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; settle: ReturnType<typeof vi.fn>; ownsServer: () => boolean; ownsBrowser: () => boolean; hasAgents: () => boolean };
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-preview-hook-'));
-    host = { release: vi.fn(async () => undefined), close: vi.fn(async () => undefined), settle: vi.fn(async () => undefined), ownsServer: () => false, ownsBrowser: () => false, hasAgents: () => false };
+    host = { release: vi.fn(async () => undefined), releaseProject: vi.fn(async () => undefined), beginRemoval: vi.fn(async () => () => undefined), close: vi.fn(async () => undefined), settle: vi.fn(async () => undefined), ownsServer: () => false, ownsBrowser: () => false, hasAgents: () => false };
     startPreviewRuntime({ home: testHome(), env: {}, cockpitPort: () => 4321 }, () => host as unknown as PreviewHost);
   });
 
@@ -80,9 +80,10 @@ describe('previewServerHook', () => {
       ctx.store.retention.deleteRun(deleted.id);
       expect(host.release).toHaveBeenCalledWith(deleted.id, { deleteProfile: true, dataDir: ctx.dataDir });
 
-      const finished = ctx.store.createRun({ title: 'finished, server still up', workflow: 'quick-task', task: 't', steps: [] });
+      ctx.store.createRun({ title: 'finished, server still up', workflow: 'quick-task', task: 't', steps: [] });
       expect(map.dispose('a')).toBe(true);
-      expect(host.release).toHaveBeenCalledWith(finished.id);
+      // Only this project's entries: another project's run with the same id is not released.
+      expect(host.releaseProject).toHaveBeenCalledExactlyOnceWith(ctx.dataDir);
 
       const rebuilt = await map.context('a');
       const running = rebuilt.store.createRun({ title: 'still previewing', workflow: 'quick-task', task: 't', steps: [] });
@@ -91,6 +92,7 @@ describe('previewServerHook', () => {
       previewServerHook.onServerStop!(plugin);
       await map.disposeAll();
       expect(host.release).not.toHaveBeenCalledWith(running.id);
+      expect(host.releaseProject).toHaveBeenCalledOnce();
       expect(host.close).toHaveBeenCalledTimes(1);
       // Teardown removes the subscription with the store's other listeners.
       expect(listeners('run.deleted')).toBe(0);
@@ -112,7 +114,7 @@ describe('previewServerHook', () => {
       writeFileSync(join(dir, '5173.pid.json'), JSON.stringify({ pid: child.pid, pgid: child.pid, startToken: processStartToken(child.pid!) }));
 
       expect(map.dispose('a')).toBe(true);
-      expect(host.release).toHaveBeenCalledWith(run.id);
+      expect(host.releaseProject).toHaveBeenCalledWith(ctx.dataDir);
 
       await map.context('a');
       // Any sweep the rebuild started has removed the record and killed the group by now.
@@ -128,10 +130,12 @@ describe('previewServerHook', () => {
 
   it('runs the removal release through the live host, and none once the runtime closed', async () => {
     const { previewRemovalRelease } = await import('./index.ts');
-    await previewRemovalRelease.beforeRemove('run-1');
-    expect(host.release).toHaveBeenCalledWith('run-1');
+    const target = { runId: 'run-1', worktreePath: join(root, 'wt') };
+    const end = await previewRemovalRelease.beforeRemove(target);
+    expect(host.beginRemoval).toHaveBeenCalledExactlyOnceWith(target);
+    expect(end).toEqual(expect.any(Function));
     await closePreviewRuntime();
-    await previewRemovalRelease.beforeRemove('run-2');
-    expect(host.release).not.toHaveBeenCalledWith('run-2');
+    await expect(previewRemovalRelease.beforeRemove({ runId: 'run-2', worktreePath: join(root, 'wt2') })).resolves.toBeUndefined();
+    expect(host.beginRemoval).toHaveBeenCalledOnce();
   });
 });

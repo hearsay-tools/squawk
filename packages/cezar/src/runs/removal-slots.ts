@@ -60,15 +60,28 @@ export interface ReclaimPreparation {
   prepare(run: RunRecord, context: ReclaimContext): Promise<void>;
 }
 
+/** The checkout a removal goes ahead on, verified by the removal's own checks. */
+export interface RemovalTarget {
+  readonly runId: string;
+  readonly worktreePath: string;
+}
+
 /**
  * Releases what a feature runs from a checkout before git removes it: awaited, best-effort and
  * never a veto. It runs inside a removal's checked `beforeRemove` callback, after the owner and
  * protection checks and under the repository mutation lock, so it must not take that lock again.
- * A removal refused before the callback releases nothing.
+ * A removal refused before the callback releases nothing. It may resolve with an `end`, which runs
+ * once after the removal ends, whether git removed the checkout or failed: a feature fences new
+ * work on the checkout from `beforeRemove` until then.
  */
 export interface RemovalRelease {
   readonly name: string;
-  beforeRemove(runId: string): Promise<void>;
+  beforeRemove(target: RemovalTarget): Promise<void | (() => void)>;
+}
+
+/** One removal's release lifetime: `end` runs every release's end once. */
+export interface RemovalLease {
+  end(): void;
 }
 
 /** Removes what a feature keeps for a run when the run's history goes. */
@@ -172,11 +185,39 @@ export function runRemovalCleanups(runId: string, dataDir: string): void {
 
 /**
  * Await every release in registration order before a checkout goes. A failed release is skipped:
- * it neither blocks the removal nor stops the releases after it.
+ * it neither blocks the removal nor stops the releases after it. The caller ends the lease once
+ * the removal ended, in a `finally`.
  */
-export async function releaseBeforeRemoval(runId: string): Promise<void> {
+export async function releaseBeforeRemoval(target: RemovalTarget): Promise<RemovalLease> {
   assertRunSlotsSealed();
+  const ends: Array<() => void> = [];
   for (const release of releases.values()) {
-    try { await release.beforeRemove(runId); } catch { /* best-effort: the removal goes ahead */ }
+    try {
+      const end = await release.beforeRemove(target);
+      if (typeof end === 'function') ends.push(end);
+    } catch { /* best-effort: the removal goes ahead */ }
+  }
+  let ended = false;
+  return {
+    end() {
+      if (ended) return;
+      ended = true;
+      for (const end of ends) {
+        try { end(); } catch { /* every other end still runs */ }
+      }
+    },
+  };
+}
+
+/**
+ * Run `remove` with the releases' lifetime around it: `begin` is the removal's checked
+ * `beforeRemove` callback, and every lease it took ends once `remove` settles.
+ */
+export async function withRemovalRelease<T>(target: RemovalTarget, remove: (begin: () => Promise<void>) => Promise<T>): Promise<T> {
+  const leases: RemovalLease[] = [];
+  try {
+    return await remove(async () => { leases.push(await releaseBeforeRemoval(target)); });
+  } finally {
+    for (const lease of leases) lease.end();
   }
 }

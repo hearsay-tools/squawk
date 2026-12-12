@@ -6,6 +6,7 @@ import {
   type ServerHookDefinition,
   type ServerUpgradeContext,
   type ServerUpgradeRoute,
+  type ServerUpgradeRoutes,
   type ServerPluginContext,
   type ServerProjectHandle,
   type ServerProjectStoreHandle,
@@ -13,6 +14,7 @@ import {
 } from '../core/server-hook-registry.ts';
 import type { RunStore } from '../runs/store.ts';
 import { pluginLoadReport } from '../plugin/loader.ts';
+import { upgradeRouteCollision } from './upgrade-router.ts';
 
 export interface ServerAppLifecycle {
   onServerStart(start: ServerStartContext): void;
@@ -71,12 +73,14 @@ function consumeThenable(value: unknown, hookId: string, phase: string): void {
 interface HookRunOptions {
   serverHooks?: readonly ServerHookDefinition[] | undefined;
   warn?: ((line: string) => void) | undefined;
+  /** Hook ids whose failure fails the phase. Default: the bundled plugins' hooks this process loaded. */
+  bundledIds?: ReadonlySet<string> | undefined;
 }
 
 /** Run `fn` for each hook that has it. A bundled hook's failure throws; a host hook's warns. */
 function eachHook(options: HookRunOptions, phase: string, has: (hook: ServerHookDefinition) => boolean, fn: (hook: ServerHookDefinition) => void): void {
   const hooks = options.serverHooks ?? (serverHooksSealed() ? registeredServerHooks() : []);
-  const bundledIds = bundledServerHookIds();
+  const bundledIds = options.bundledIds ?? bundledServerHookIds();
   const warn = options.warn ?? ((line: string) => { process.stderr.write(`${line}\n`); });
   for (const hook of hooks) {
     if (!has(hook)) continue;
@@ -97,39 +101,65 @@ export interface ServeHooks {
 /**
  * Early shared startup (`onServeBoot`): call once per serve process, after the listener binds and
  * before any project store opens or any manager recovers. `close` awaits every `onServeClose`; a
- * failure in one never skips the others. A second `close` joins the first.
+ * failure in one never skips the others. A second `close` joins the first. A host hook whose boot
+ * throws is warned about and never closed. When a bundled hook throws, the boot fails: every hook
+ * already booted, and the failing one, is closed before the error surfaces.
  */
 export function bootServeHooks(context: ServeBootContext, options: HookRunOptions = {}): ServeHooks {
   const booted: ServerHookDefinition[] = [];
-  eachHook(options, 'onServeBoot', hook => hook.onServeBoot !== undefined || hook.onServeClose !== undefined, hook => {
-    if (hook.onServeBoot) consumeThenable(hook.onServeBoot(context), hook.id, 'onServeBoot');
-    booted.push(hook);
-  });
   let closing: Promise<void> | undefined;
-  return {
+  const hooks: ServeHooks = {
     close() {
       closing ??= Promise.allSettled(booted.map(hook => Promise.resolve().then(() => hook.onServeClose?.()))).then(() => undefined);
       return closing;
     },
   };
+  let current: ServerHookDefinition | undefined;
+  try {
+    eachHook(options, 'onServeBoot', hook => hook.onServeBoot !== undefined || hook.onServeClose !== undefined, hook => {
+      current = hook;
+      if (hook.onServeBoot) consumeThenable(hook.onServeBoot(context), hook.id, 'onServeBoot');
+      booted.push(hook);
+    });
+  } catch (error) {
+    // Only a bundled hook's failure reaches here: it may have started part of its work.
+    if (current && !booted.includes(current)) booted.push(current);
+    void hooks.close();
+    throw error;
+  }
+  return hooks;
 }
 
-/** The upgrade routes every hook adds, for the server's one upgrade router; `close` closes each set. */
-export function collectUpgradeRoutes(context: ServerUpgradeContext, options: HookRunOptions = {}): { routes: ServerUpgradeRoute[]; close(): void } {
-  const sets: Array<{ routes: readonly ServerUpgradeRoute[]; close(): void }> = [];
-  eachHook(options, 'upgradeRoutes', hook => hook.upgradeRoutes !== undefined, hook => {
-    const set = hook.upgradeRoutes!(context);
-    consumeThenable(set, hook.id, 'upgradeRoutes');
-    if (set) sets.push(set);
-  });
-  return {
-    routes: sets.flatMap(set => [...set.routes]),
-    close() {
-      for (const set of sets) {
-        try { set.close(); } catch { /* every other set still closes */ }
+function closeRouteSet(set: ServerUpgradeRoutes): void {
+  try { set.close(); } catch { /* every other set still closes */ }
+}
+
+/**
+ * The upgrade routes every hook adds, for the server's one upgrade router; `close` closes each set.
+ * A set whose patterns overlap `reserved` (core routes) or an earlier set is refused and closed:
+ * a bundled hook's refusal or failure fails the collection after every set already built is
+ * closed; a host hook's is a warning.
+ */
+export function collectUpgradeRoutes(context: ServerUpgradeContext, options: HookRunOptions & { reserved?: readonly string[] | undefined } = {}): { routes: ServerUpgradeRoute[]; close(): void } {
+  const sets: ServerUpgradeRoutes[] = [];
+  const closeAll = () => { for (const set of sets) closeRouteSet(set); };
+  try {
+    eachHook(options, 'upgradeRoutes', hook => hook.upgradeRoutes !== undefined, hook => {
+      const set = hook.upgradeRoutes!(context);
+      consumeThenable(set, hook.id, 'upgradeRoutes');
+      if (!set) return;
+      const collision = upgradeRouteCollision(set.routes, [...(options.reserved ?? []), ...sets.flatMap(other => other.routes.flatMap(route => route.paths))]);
+      if (collision) {
+        closeRouteSet(set);
+        throw new Error(collision);
       }
-    },
-  };
+      sets.push(set);
+    });
+  } catch (error) {
+    closeAll();
+    throw error;
+  }
+  return { routes: sets.flatMap(set => [...set.routes]), close: closeAll };
 }
 
 const notifiedStores = new WeakMap<RunStore, WeakSet<ServerHookDefinition>>();

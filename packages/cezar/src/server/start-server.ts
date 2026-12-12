@@ -16,7 +16,7 @@ import { loadConfig } from '../config.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { projectWarmupEnabled } from './project-context.ts';
 import { createLiveTrace } from './live-trace.ts';
-import { createSocketHub, socketHubRoute } from './ws.ts';
+import { createSocketHub, socketHubRoute, WS_PATH } from './ws.ts';
 import { attachUpgradeRouter } from './upgrade-router.ts';
 import { mergedPullRequestsByHost } from './archive-on-merge.ts';
 import { projectForgeWebRoot, resolveProjectForge as resolveRegistryForge } from './project-forge.ts';
@@ -46,6 +46,19 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     },
   }, { serverHooks: deps.serverHooks });
   const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId: deps.bootProjectId, home: deps.home });
+  // Plugin sockets are collected before the app, the projects or any background service exist, so
+  // a refused or failing set leaves nothing running; this call's own serve hooks close with it.
+  let pluginSockets: ReturnType<typeof collectUpgradeRoutes>;
+  try {
+    pluginSockets = collectUpgradeRoutes({
+      cockpitOrigin: () => cockpitOrigin,
+      verify: (req) => verifyWsUpgrade(req, deps.bindHost),
+      resolveProject: (projectId) => workspaceProjects.lookupProject(projectId),
+    }, { serverHooks: deps.serverHooks, reserved: [WS_PATH] });
+  } catch (error) {
+    if (!deps.serveHooks) void serveHooks.close();
+    throw error;
+  }
   const registeredProjects = () => workspaceProjects.listProjects();
   const hasBootProject = deps.repoRoot !== undefined;
   const bootProjectId = hasBootProject ? (deps.bootProjectId ?? 'default') : undefined;
@@ -164,11 +177,6 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   };
   if (server.listening) startBackgroundServices();
   else server.once('listening', startBackgroundServices);
-  const pluginSockets = collectUpgradeRoutes({
-    cockpitOrigin: () => cockpitOrigin,
-    verify: (req) => verifyWsUpgrade(req, deps.bindHost),
-    resolveProject: (projectId) => workspaceProjects.lookupProject(projectId),
-  }, { serverHooks: deps.serverHooks });
   server.once('close', () => {
     resolveCockpitOrigin('');
     resolveProjectsReady([]);

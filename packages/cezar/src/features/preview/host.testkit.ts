@@ -1,6 +1,6 @@
 import { testHome } from '../../home/test-home.testkit.ts';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PreviewServer } from '@open-mercato/cezar-contract';
@@ -66,7 +66,8 @@ export function setup(servers: PreviewServer[] = [server(5173)], launchError?: (
       let exit!: (info: BrowserExit) => void;
       const exited = new Promise<BrowserExit>(resolve => (exit = resolve));
       const connectionFake = fakeConnection();
-      const handle = { cdp: cdpFake.cdp, connection: connectionFake.connection, pageTargetId: 'PANE', exited, close: vi.fn(), cdpFake, connectionFake, exit, profileDir };
+      // Like Chromium, a closed browser exits; a test still drives a crash with `exit`.
+      const handle = { cdp: cdpFake.cdp, connection: connectionFake.connection, pageTargetId: 'PANE', exited, close: vi.fn(() => exit({ signal: 'SIGTERM', stderrTail: '' })), cdpFake, connectionFake, exit, profileDir };
       browsers.push(handle);
       return handle;
     },
@@ -79,7 +80,10 @@ export function setup(servers: PreviewServer[] = [server(5173)], launchError?: (
     osRelease: () => 'ID=ubuntu\n',
     ...overrides,
   });
-  const ctx: RunContext = { runId: 'run-1', title: 'Build the app', worktreePath: '/repo/wt', dataDir, store: store as unknown as RunContext['store'] };
+  // A real checkout: the host refuses work on one that is gone.
+  const worktreePath = join(dataDir, 'wt');
+  mkdirSync(worktreePath);
+  const ctx: RunContext = { runId: 'run-1', title: 'Build the app', worktreePath, dataDir, store: store as unknown as RunContext['store'] };
   return { host, ctx, store, answering, devServers, browsers, dataDir, probe };
 }
 

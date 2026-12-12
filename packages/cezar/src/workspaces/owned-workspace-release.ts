@@ -1,5 +1,5 @@
 import type { WorkerDestroyResult, OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { releaseBeforeRemoval } from '../runs/removal-slots.ts';
+import { withRemovalRelease } from '../runs/removal-slots.ts';
 import { removeOwnedWorkspace, type RemovalOptions } from './workspace-removal.ts';
 
 /** A destroyed owned workspace's checkout: the same rule as `releaseThenRemoveWorktree` (`git-worktree-release.ts`),
@@ -11,7 +11,6 @@ export async function releaseThenRemoveOwnedWorkspace(
   assertUnheld?: () => void,
   options: RemovalOptions = {},
 ): Promise<WorkerDestroyResult> {
-  return removeOwnedWorkspace(repoRoot, workspace, assertCurrent, async () => {
-    await releaseBeforeRemoval(workspace.ownerRunId);
-  }, assertUnheld, options);
+  return withRemovalRelease({ runId: workspace.ownerRunId, worktreePath: workspace.path },
+    begin => removeOwnedWorkspace(repoRoot, workspace, assertCurrent, begin, assertUnheld, options));
 }

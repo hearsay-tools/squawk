@@ -426,7 +426,7 @@ describe('delegation service durable authority', () => {
     setRunStatus(f.store, workerId, RUN_STATUS.review, { worktreePath: workspace.path, branch: workspace.branch });
     expect(f.store.workerExecutions.commitWorkerExecutionComplete(workerId, f.store.workerExecutions.readWorkerExecution(workerId)!.generation)).toBe(true);
     const released: Array<{ runId: string; checkoutExisted: boolean }> = [];
-    const reset = onRemovalRelease(async (runId) => { released.push({ runId, checkoutExisted: existsSync(workspace.path) }); });
+    const reset = onRemovalRelease(async ({ runId }) => { released.push({ runId, checkoutExisted: existsSync(workspace.path) }); });
     try {
       expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'complete', remaining: [] });
     } finally {

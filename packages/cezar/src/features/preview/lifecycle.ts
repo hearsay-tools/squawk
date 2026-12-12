@@ -30,7 +30,8 @@ function sweepPreviewOnce(dataDir: string, host: ArmedPreviewHost | undefined): 
  * behind are swept once per data dir per process (always, so turning Preview off after a crash
  * still cleans up; a project removed and re-added is not swept again, and what the live host runs
  * is spared either way). A settled execution end (Review, Done, Failed, Cancelled with
- * `settled: true`) stops the task's Preview; waiting, held or unsettled ends never do. A deleted
+ * `settled: true`) stops the task's Preview for that execution revision only: a duplicate or older
+ * end never touches an entry opened since; waiting, held or unsettled ends never do. A deleted
  * run's preview is released with its profile. Returns the unsubscribe; the store's close also ends it.
  */
 export function armPreview(store: { readonly lifecycle: RunLifecycleSource } & RunLookup & { readonly eventLog: Pick<RunEventLog, 'appendEvent'> }, dataDir: string, host: ArmedPreviewHost | undefined): () => void {
@@ -39,8 +40,8 @@ export function armPreview(store: { readonly lifecycle: RunLifecycleSource } & R
   void sweepPreviewOnce(dataDir, host);
   if (!host) return () => {};
   const unsubscribe = store.lifecycle.subscribe({
-    'run.execution-ended': ({ runId, settled }) => {
-      if (settled) void host.settle(runId, dataDir).catch(() => undefined);
+    'run.execution-ended': ({ runId, settled, revision }) => {
+      if (settled) void host.settle(runId, dataDir, revision).catch(() => undefined);
     },
     'run.deleted': ({ runId }) => void host.release(runId, { deleteProfile: true, dataDir }).catch(() => undefined),
     'store.closed': () => unsubscribe(),

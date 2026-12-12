@@ -23,6 +23,17 @@ interface RuntimeState extends PreviewRuntime {
 }
 
 let current: RuntimeState | undefined;
+/** The served environment's bit, fixed at serve boot until that runtime's close ends. */
+let served: boolean | undefined;
+
+/**
+ * Whether Preview is on: the served bit while a serve process booted its runtime, so a profile env
+ * or a later `process.env` change cannot contradict it; otherwise `env` (`hsq run`, whose launch
+ * env carries core's effective bit).
+ */
+export function servedPreviewEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return served ?? previewToolEnabled(env);
+}
 
 export type CreatePreviewHost = (home: Home) => PreviewHost;
 
@@ -30,6 +41,7 @@ export type CreatePreviewHost = (home: Home) => PreviewHost;
 export function startPreviewRuntime(context: ServeBootContext, create: CreatePreviewHost = home => new PreviewHost({ home })): PreviewRuntime {
   if (current && !current.closing) return current;
   const enabled = previewToolEnabled(context.env);
+  served = enabled;
   // Enabling alone starts no browser, download or dev server: the host starts each on demand.
   current = { host: enabled ? create(context.home) : undefined, enabled, cockpitPort: context.cockpitPort };
   return current;
@@ -53,7 +65,10 @@ export function closePreviewRuntime(): Promise<void> {
   const state = current;
   if (!state) return Promise.resolve();
   state.closing ??= (state.host?.close() ?? Promise.resolve()).catch(() => undefined).finally(() => {
-    if (current === state) current = undefined;
+    if (current === state) {
+      current = undefined;
+      served = undefined;
+    }
   });
   return state.closing;
 }

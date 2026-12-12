@@ -5,7 +5,7 @@ import '../features/automations/agent-tools.testkit.ts';
 import '../features/preview/agent-tools.testkit.ts';
 import './tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createCiMcpServer } from './mcp.ts';
@@ -65,6 +65,39 @@ describe('squawk-session MCP server instructions', () => {
       if (listed) expect(instructions).toContain('- squawk_preview_serve: load when you have started, or are about to start, a web server the user should click through.');
       else expect(instructions).not.toContain('squawk_preview_serve');
     } finally { await session.close(); }
+  });
+
+  // hearsay-tools/squawk#5312: calls, not only lists. Off, the tools are unknown to the session; on,
+  // the call goes to the session's controller (none here, so the typed unavailable answer).
+  it.each([
+    [{ HSQ_PREVIEW: '0' }, undefined], [{ CEZ_PREVIEW: '' }, undefined], [{}, 'unavailable'], [{ CEZ_PREVIEW: '1' }, 'unavailable'],
+  ] as const)('calls squawk_preview_serve and squawk_preview_stop for %j: %s', async (env, code) => {
+    const session = await connect({ ...env, CEZ_AUTOMATIONS: '0' });
+    try {
+      for (const [name, args] of [['squawk_preview_serve', { command: 'vite', port: 5173 }], ['squawk_preview_stop', { port: 5173 }]] as const) {
+        const result = await session.client.callTool({ name, arguments: args });
+        const text = (result.content as Array<{ text: string }>)[0]!.text;
+        if (code === undefined) expect(result, name).toEqual({ isError: true, content: [{ type: 'text', text: 'Unknown tool' }] });
+        else expect(JSON.parse(text.split('\n')[0]!), name).toMatchObject({ ok: false, code });
+      }
+    } finally { await session.close(); }
+  });
+
+  it('with no feature tool registered, lists only the core tools and calls a Preview tool as unknown', async () => {
+    vi.resetModules();
+    await import('../built-in-wait-kinds.testkit.ts');
+    const { registerBuiltInTools, sealBuiltInTools } = await import('../built-in-tools.ts');
+    registerBuiltInTools();
+    sealBuiltInTools();
+    const fresh = await import('./mcp.ts');
+    const server = await fresh.createCiMcpServer({ CEZ_PREVIEW: '1' });
+    const client = new Client({ name: 'empty-registry', version: '1' });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+    try {
+      expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action']);
+      expect(await client.callTool({ name: 'squawk_preview_serve', arguments: { command: 'vite', port: 5173 } })).toEqual({ isError: true, content: [{ type: 'text', text: 'Unknown tool' }] });
+    } finally { await client.close(); await server.close(); }
   });
 
   // hearsay-tools/squawk#4808: kind "task" moved to task_wait; squawk_wait advertises request fields with their bounds.

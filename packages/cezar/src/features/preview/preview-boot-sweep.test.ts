@@ -161,15 +161,15 @@ describe('armPreview', () => {
     const a = project();
     const store = armedStore();
     const listeners = lifecycleListeners(store.lifecycle);
-    const settled: Array<[string, string]> = [];
-    const host = { settle: async (runId: string, dataDir: string) => { settled.push([runId, dataDir]); }, ownsServer: () => false, ownsBrowser: () => false } as unknown as PreviewHost;
+    const settled: Array<[string, string, number]> = [];
+    const host = { settle: async (runId: string, dataDir: string, revision: number) => { settled.push([runId, dataDir, revision]); }, ownsServer: () => false, ownsBrowser: () => false } as unknown as PreviewHost;
     armPreview(store, a.dataDir, host);
     const ended = (runId: string, isSettled: boolean, status: RunStatus) =>
       store.lifecycle.publish('run.execution-ended', { runId, run: undefined, revision: 1, status, settled: isSettled, generation: 'gen-1' });
     // A parked task (waiting on CI or a worker) keeps its preview: the agent comes back to it.
     ended('run-parked', false, RUN_STATUS.waiting);
     for (const status of [RUN_STATUS.review, RUN_STATUS.done, RUN_STATUS.failed, RUN_STATUS.cancelled]) ended(`run-${status}`, true, status);
-    expect(settled).toEqual([RUN_STATUS.review, RUN_STATUS.done, RUN_STATUS.failed, RUN_STATUS.cancelled].map(status => [`run-${status}`, a.dataDir]));
+    expect(settled).toEqual([RUN_STATUS.review, RUN_STATUS.done, RUN_STATUS.failed, RUN_STATUS.cancelled].map(status => [`run-${status}`, a.dataDir, 1]));
     store.lifecycle.publish('store.closed', {});
     ended('run-late', true, RUN_STATUS.done);
     expect(settled).toHaveLength(4);

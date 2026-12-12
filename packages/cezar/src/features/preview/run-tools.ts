@@ -61,6 +61,8 @@ export async function registerPreviewServer(tool: PreviewToolContext, request: P
   const answered = await preview.probe(parsed.port).catch(() => false);
   // A session revoked during the probe (cancel, stop) must leave no card behind.
   signal?.throwIfAborted();
+  // A session whose manager was disposed during the probe writes nothing.
+  if (session.disposed()) return previewResult('unavailable', parsed);
   const checked = validate();
   if (!checked.server) return checked.answer();
   const server = { ...checked.server, answeredAtRegistration: answered };

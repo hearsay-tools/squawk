@@ -126,6 +126,16 @@ describe('plugin commands at dispatch', () => {
       expect.objectContaining({ name: 'jobs', source: 'bundled', contributions: expect.objectContaining({ cliCommands: ['job'], removalSlots: 1, launchParts: ['jobs'] }) }),
       expect.objectContaining({ name: 'mcp', source: 'bundled', contributions: expect.objectContaining({ cliCommands: ['mcp'] }) }),
       expect.objectContaining({
+        name: 'preview',
+        source: 'bundled',
+        contributions: expect.objectContaining({
+          agentTools: ['squawk_preview_serve', 'squawk_preview_stop'],
+          capabilities: ['preview'],
+          launchParts: ['preview:cdp-address'],
+          serverHooks: ['preview'],
+        }),
+      }),
+      expect.objectContaining({
         name: 'pull-requests',
         source: 'bundled',
         contributions: expect.objectContaining({

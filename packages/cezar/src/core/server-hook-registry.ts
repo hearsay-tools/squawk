@@ -140,8 +140,9 @@ export interface ServeBootContext {
 
 /** One WebSocket endpoint on the server's one upgrade router. */
 export interface ServerUpgradeRoute {
-  /** Path params when `pathname` is this route's, else undefined. */
-  match(pathname: string): Record<string, string> | undefined;
+  /** `/a/:param/b` patterns this route answers. Two routes whose patterns can match one path are
+   *  refused at collection, so the router's first match is the only match. */
+  readonly paths: readonly string[];
   handle(req: IncomingMessage, socket: Duplex, head: Buffer, params: Record<string, string>): void;
 }
 
