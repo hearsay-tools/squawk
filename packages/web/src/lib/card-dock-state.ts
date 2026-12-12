@@ -557,7 +557,8 @@ export function useCardDockState(
     if (model.tabs.length === 0) return
     const previous = dockMemory.get(key)
     if (sameMemoryEntry(previous, nextMemoryEntry)) return
-    const closedActive = resolvedId === null ? closedActiveOf(previous, model.tabs) : undefined
+    // The marker stays while the dock stays folded, so a later refresh does not drop it.
+    const closedActive = resolvedId === null ? (closedActiveOf(previous, model.tabs) ?? previous?.closedActive) : undefined
     writeDockMemory(key, closedActive ? { ...nextMemoryEntry, closedActive } : nextMemoryEntry)
   }, [key, model.tabs, resolvedId, nextMemoryEntry])
 

@@ -270,11 +270,32 @@ describe('After the user settles the open card (nextTabAfterOwnSettle)', () => {
     hook.rerender({ cards: [s1, s3] })
     expect(hook.result.current.activeTab).toBeUndefined()
 
+    // Another refresh while the dock is folded keeps the record of the closed tab.
+    const s4 = mkCard('c-s4', { kind: 'start_task', authority: 'operator', title: 'Start 4' })
+    hook.rerender({ cards: [s1, s3, s4] })
+    expect(hook.result.current.activeTab).toBeUndefined()
+
     // A settle of another card changes nothing; the settle of the closed card opens the next tab.
     act(() => hook.result.current.settleCard('c-s9'))
     expect(hook.result.current.activeTab).toBeUndefined()
     act(() => hook.result.current.settleCard('c-s2'))
     expect(hook.result.current.activeTab?.id).toBe('c-s3')
+  })
+
+  it('opens the first tab after the user settles the last item of the open To do tab', () => {
+    const m1 = mkCard('c-m1', { title: 'Manual item' })
+    const todoTabs = buildDockModel(mkRun('run-own-todo', [s1, m1], { 'c-s1': startUi, 'c-m1': checklistUi })).tabs
+    expect(todoTabs.map((tab) => tab.id)).toEqual(['c-s1', TODO_TAB_ID])
+    expect(nextTabAfterOwnSettle(todoTabs, 'c-m1', TODO_TAB_ID)).toBe('c-s1')
+  })
+
+  it('opens the next card on a phone thread after the user settles the open one', () => {
+    const uis = { 'c-s1': startUi, 'c-s2': startUi }
+    const hook = renderHook(() => useCardDockState(mkRun('run-own-phone', [s1, s2], uis), 'thread', true))
+    expect(hook.result.current.activeTab).toBeUndefined()
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
+    act(() => hook.result.current.settleCard('c-s1'))
+    expect(hook.result.current.activeTab?.id).toBe('c-s2')
   })
 
   it('keeps the dock folded when the user folded it before a late settle', () => {
