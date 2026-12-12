@@ -1254,9 +1254,12 @@ test('prepr tests-only mode runs only read-only Squeal waits, ignores Squeal lin
   const empty = await prepr({ io: fakeIo({ files: '' }), mode: 'tests', waitMs: 1000 });
   assert.equal(empty.failed, false);
   assert.doesNotMatch(empty.report, /lint clean/);
-  const red = await prepr({ io: fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 1, out: live([file('packages/a/src/x.test.ts', 'current', 'fail')], doneLint), err: '' } } }), mode: 'tests', waitMs: 1000 });
+  const red = await prepr({ io: fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 1, out: live([file('packages/a/src/x.test.ts', 'current', 'fail')], failingLint), err: '' } } }), mode: 'tests', waitMs: 1000 });
   assert.equal(red.failed, true);
   assert.match(red.report, /- FAIL: Squeal: failing test files: packages\/a\/src\/x\.test\.ts/);
+  const unknownExit = await prepr({ io: fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 1, out: live([], doneLint), err: '' } } }), mode: 'tests', waitMs: 1000 });
+  assert.equal(unknownExit.failed, true);
+  assert.match(unknownExit.report, /- FAIL: Squeal: known test failures/);
 });
 
 test('prepr tests-only mode without a daemon skips npm run lint and fails on failing focused tests', async () => {

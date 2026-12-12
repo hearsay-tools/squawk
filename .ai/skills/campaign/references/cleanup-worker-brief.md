@@ -82,7 +82,8 @@ Before the PR, in this order:
    (docs/sdlc/ci.md § Squeal wait bound), then rerun npm run prepr --
    --tests-only with the reviewer still running; if fixing the failure requires
    editing the worktree, run worker stop <id> and worker destroy <id> before
-   editing, then repeat from step 5. Otherwise register worker wait <id> and end your turn. One round has a total time limit of one hour, counted
+   editing, then repeat from step 5. Otherwise register worker wait <id> and
+   end your turn. One round has a total time limit of one hour, counted
    from the spawn; the limit is this brief's rule, not a Squawk timeout.
    Within it, register the wait again after a wake on a message or a
    deadline, with a --timeout-seconds of at most the time left. When the

@@ -35,6 +35,7 @@ export const POLICY_GUARDS = ['.github/scripts/auto-merge-gates.test.cjs', 'scri
 const isFailedFile = f => f.verdict === 'fail' || (f.state === 'current' && !['pass', 'skip'].includes(f.verdict));
 const hasSelectionFailures = failures => Boolean(failures?.tests || failures?.testFiles || failures?.setups);
 
+// With checkLint false (--tests-only), an exit 1 that Squeal lint findings alone explain is not a test failure.
 const isExitFailure = (exitCode, status, checkLint) => exitCode === 1 && (checkLint || !(status?.lint?.failing > 0));
 
 /**
