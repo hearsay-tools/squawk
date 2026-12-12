@@ -174,7 +174,7 @@ const HEADER = `(() => {
     })(),
     notifying: q('${NOTIFYING}')?.getAttribute('aria-label') ?? null,
     overflow: document.documentElement.scrollWidth > innerWidth,
-    // The completion strip (hearsay-tools/squawk#4582) may sit above the tabs; nothing else may.
+    // The completion strip (hearsay-tools/squawk#4582) and the agent wait row may sit above the tabs.
     strip: !!header.querySelector(':scope > [data-slot="completion-status"]'),
     extras: [...header.querySelectorAll(':scope > *, :scope > div > *')]
       .filter(el => el.matches(':not([data-slot="completion-status"], [data-slot="run-tabs"])') && !el.contains(tabs) && el.getBoundingClientRect().height > 0)
@@ -185,14 +185,15 @@ const HEADER = `(() => {
 const measure = () => waitForSettledSample<Header | null>(browser, HEADER, value => value !== null) as Header
 
 /** Two rows: the header under the top bar holds the tab row and nothing else (the completion
- *  strip aside, which is not a header row), the top bar keeps its controls on one line, and the
+ *  and wait strips aside), the top bar keeps its controls on one line, and the
  *  status line is one 18px line. The bar is no taller than today's with a two-line title:
  *  8 + 36 + 4 + 18 + 8. */
-const expectTwoRows = (h: Header, width: number) => {
+const expectTwoRows = (h: Header, width: number, waiting = false) => {
   expect(h.header.top).toBeGreaterThanOrEqual(h.bar.bottom - 0.5)
-  expect(h.extras).toEqual([])
+  expect(h.extras).toEqual(waiting ? ['wait-header'] : [])
   expect(h.header.bottom - h.tabs.bottom).toBeLessThanOrEqual(1.5)
-  if (!h.strip) expect(h.tabs.top - h.header.top).toBeLessThanOrEqual(0.5)
+  if (!h.strip && !waiting) expect(h.tabs.top - h.header.top).toBeLessThanOrEqual(0.5)
+  if (waiting) expect(h.tabs.top - h.header.top).toBeLessThanOrEqual(48)
   expect(h.room.height).toBeLessThanOrEqual(18.5)
   // The status line stays inside the title column: the pill, the chevron and the marks after it.
   expect(h.line.right).toBeLessThanOrEqual(h.room.right + 0.5)
@@ -281,7 +282,7 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       expect(h.status).toMatch(/^Waiting for /)
       expect(h.preview?.name).toBe('Preview :5173')
       expect(h.notifying).toBe('Notifying Ops bot')
-      expectTwoRows(h, width)
+      expectTwoRows(h, width, true)
       expectHitAreas(h)
       expectDropOrder(h)
       browser.screenshot(join(artifacts, `waiting-${width}.png`))

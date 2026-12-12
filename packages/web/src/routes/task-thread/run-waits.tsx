@@ -1,5 +1,5 @@
 import type { ApiRun, Wait } from '@open-mercato/cezar-api-client'
-import { prWaitEndsAt } from '@open-mercato/cezar-api-client/contract/waiting-on'
+import { computeWaitingOn, prWaitEndsAt, workerWaitTargets } from '@open-mercato/cezar-api-client/contract/waiting-on'
 
 import { shortSha } from '@/components/data-primitives'
 import { deriveAttention } from '@/lib/attention'
@@ -7,7 +7,7 @@ import { formatPrWatchSummaryFacts, PENDING_FINISH_LABEL } from '@/lib/pr-watch-
 import { canonicalRungLabel } from '@/lib/status-semantics'
 import { isHttpUrl } from '@/lib/utils'
 import type { TaskReference } from '@/lib/tasks-table'
-import { WithdrawWatchControl } from './standing-pr-watch'
+import { WatchActions } from './standing-pr-watch'
 
 /**
  * The run's wait details (spec 2026-10-17-unified-waits): every open CI, timer, worker, process,
@@ -174,7 +174,6 @@ function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWai
   const dateLabel = formatInstant(timestamp)
   const prLabel = `${wait.repository}#${wait.prNumber}`
   const watchFacts = formatPrWatchSummaryFacts(wait.lastObservationSummary)
-  const canWithdraw = !settled && wait.phase === 'open' && typeof wait.watchId === 'string' && IN_FLIGHT_STATUSES.includes(run.status)
   return (
     <div data-slot="ci-wait-status" role="status" aria-live="polite" aria-atomic="true"
       className="min-w-0 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
@@ -197,8 +196,8 @@ function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWai
           <dd><time dateTime={timestamp}>{dateLabel}</time></dd>
         </> : !settled ? <><dt className="font-medium text-foreground">Deadline</dt><dd>{noun} deadline unavailable</dd></> : null}
       </dl>
-      {canWithdraw && wait.watchId ? (
-        <WithdrawWatchControl runId={run.id} watchId={wait.watchId} prNumber={wait.prNumber} className="mt-2" />
+      {!settled && !hasHeaderWait(run) && wait.phase === 'open' && wait.watchId ? (
+        <WatchActions runId={run.id} watchId={wait.watchId} prNumber={wait.prNumber} url={wait.prUrl} />
       ) : null}
     </div>
   )
@@ -207,8 +206,7 @@ function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWai
 /** "Waiting for N workers" / "N request replies": the ids not yet reported. */
 function workerWaitText(wait: TaskWait | RequestWait) {
   const byWorker = wait.kind === 'task'
-  const reported = new Set(byWorker ? wait.outcomes.map(outcome => outcome.taskId) : wait.requestOutcomes.map(outcome => outcome.requestId))
-  const count = (byWorker ? wait.ids : wait.requestIds).filter(id => !reported.has(id)).length
+  const count = workerWaitTargets(wait).filter(target => !target.settled).length
   const noun = byWorker ? (count === 1 ? 'worker' : 'workers') : (count === 1 ? 'request reply' : 'request replies')
   return `Waiting for ${count} ${noun}`
 }
@@ -375,5 +373,68 @@ function waitRow(run: ApiRun, wait: ListedWait, settled: boolean): WaitRow {
     case 'subagent': return { ...row, label: subagentWaitText(wait) }
     case 'plugin': return { ...row, label: owed ? owedLabel(wait.summary, run) : wait.summary }
     case 'timer': return { ...row, label: owed ? owedLabel('Automatic check due', run) : 'Next automatic check', note: wait.note }
+  }
+}
+
+export interface HeaderRow extends WaitRow {
+  details: string[]
+  link?: { label: string; url: string }
+  actions?: React.ReactNode
+}
+
+/** Group by the contract's summary identity, not by the number of wait registrations. */
+function summaryKey(summary: ReturnType<typeof computeWaitingOn>) {
+  return summary && ('waitId' in summary ? summary.waitId : summary.kind)
+}
+
+function hasHeaderWait(run: ApiRun) {
+  if (run.status !== 'waiting') return false
+  const primary = computeWaitingOn(run)
+  return primary && !['human', 'card', 'usage-limit'].includes(primary.kind)
+}
+
+export function headerRows(run: ApiRun): HeaderRow[] {
+  if (run.status !== 'waiting') return []
+  const primary = summaryKey(computeWaitingOn(run))
+  const open = renderableWaits(run.waits).filter(wait => wait.phase === 'open')
+  const groups = new Map<string, [ListedWait, ...ListedWait[]]>()
+  for (const wait of open) {
+    const key = summaryKey(computeWaitingOn({ waits: [wait] })) ?? wait.id
+    const entries = groups.get(key)
+    if (entries) entries.push(wait)
+    else groups.set(key, [wait])
+  }
+  if (!primary) return []
+  const first = groups.get(primary)
+  if (!first) return [] // Questions, blocking cards and usage holds own their existing surfaces.
+  groups.delete(primary)
+  return [first, ...groups.values()].map(group => headerRow(run, group))
+}
+
+function headerRow(run: ApiRun, group: [ListedWait, ...ListedWait[]]): HeaderRow {
+  const wait = group[0]
+  const row = waitRow(run, wait, false)
+  const details = new Set<string>()
+  if (row.note) details.add(row.note)
+  for (const entry of group) {
+    const deadline = formatInstant(entry.kind === 'pr' ? prWaitEndsAt(entry) : entry.deadline)
+    if (deadline) details.add(`Deadline: ${deadline}`)
+  }
+  if (wait.kind === 'pr') return prHeaderRow(run, wait, row, [...details])
+  if (wait.kind !== 'task' && wait.kind !== 'request' && wait.kind !== 'subagent') return { ...row, details: [...details] }
+  const attention = deriveAttention({ status: 'waiting', waits: group, delegation: run.delegation })
+  return { ...row, label: canonicalRungLabel(attention.rung, attention.label), details: [...details] }
+}
+
+function prHeaderRow(run: ApiRun, wait: CiWait, row: WaitRow, details: string[]): HeaderRow {
+  const pending = wait.watchId && run.pendingFinish?.watchId === wait.watchId
+  const facts = formatPrWatchSummaryFacts(wait.lastObservationSummary)
+  if (facts.length) details.unshift(facts.join(' · '))
+  const label = pending ? PENDING_FINISH_LABEL : row.label
+  const linkLabel = `PR #${wait.prNumber}`
+  return {
+    ...row, label: label === `Watching ${linkLabel}` ? 'Watching' : label, details,
+    link: { label: linkLabel, url: wait.prUrl },
+    actions: wait.watchId && <WatchActions runId={run.id} watchId={wait.watchId} prNumber={wait.prNumber} url={wait.prUrl} />,
   }
 }
