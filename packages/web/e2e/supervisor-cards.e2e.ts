@@ -10,6 +10,7 @@ import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-clie
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
+import { dismissWithEscape } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
@@ -503,13 +504,23 @@ describe('Supervisor Cards S1b', () => {
     // The panel scrolls itself under the strip: bring the preview row back before tapping it.
     browser.evaluate(`document.querySelector('[data-slot="card-dock-panel"]').scrollTop = 0`)
     // The preview row opens the editor in a bottom sheet: the Composer without Attach.
-    browser.click(`[data-card-id="${shown.card.opOnly}"] [data-slot="card-detail-preview"]`)
+    const preview = `[data-card-id="${shown.card.opOnly}"] [data-slot="card-detail-preview"]`
+    browser.click(preview)
     browser.waitForFunction(`document.querySelector('[role="dialog"] [data-slot="composer"] textarea') !== null`)
+    const focusedTitle = waitForSettledSample(browser, `(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      const title = dialog.querySelector('[data-slot="sheet-title"]');
+      return {
+        focused: title === document.activeElement,
+        labelsDialog: dialog.getAttribute('aria-labelledby') === title.id,
+        text: title.textContent,
+      };
+    })()`)
+    expect(focusedTitle).toEqual({ focused: true, labelsDialog: true, text: 'Staging queue worker' })
     expect(browser.evaluate(`document.querySelector('[role="dialog"] [aria-label="Attach files"]') === null`)).toBe(true)
     snap('start-task-sheet-mobile-dark', '[role="dialog"]', 'dark')
     snap('start-task-sheet-mobile-light', '[role="dialog"]', 'light')
-    browser.press('Escape')
-    browser.waitForFunction(`document.querySelector('[role="dialog"]') === null`)
+    dismissWithEscape(browser, { content: '[role="dialog"]', focus: preview })
     // Composer stays inside the 360×640 viewport and reachable while the tall Start task form is open.
     browser.recordLayout('start-task-open-phone', {
       dock: '[data-slot="thread-dock"]',

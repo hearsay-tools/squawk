@@ -27,6 +27,7 @@ export function CardDetailSheet({
 }) {
   const [open, setOpen] = useState(false)
   const previewRef = useRef<HTMLButtonElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const preview = value.trim().length > 0 ? value : undefined
   return (
     <>
@@ -55,7 +56,11 @@ export function CardDetailSheet({
           side="bottom"
           showCloseButton={false}
           aria-describedby={undefined}
-          onOpenAutoFocus={(event) => event.preventDefault()}
+          onOpenAutoFocus={(event) => {
+            // Move focus into the dialog without opening the phone keyboard on the editor.
+            event.preventDefault()
+            titleRef.current?.focus()
+          }}
           onCloseAutoFocus={(event) => {
             // The preview row is a plain button, not a SheetTrigger: Radix has no trigger to refocus.
             if (previewRef.current?.isConnected) {
@@ -66,7 +71,7 @@ export function CardDetailSheet({
           className="max-h-[88dvh] gap-0 rounded-t-2xl pt-2"
         >
           <div className="px-4 pt-2 pb-3">
-            <SheetTitle className="text-[15px]">{sheetTitle}</SheetTitle>
+            <SheetTitle ref={titleRef} tabIndex={-1} className="text-[15px]">{sheetTitle}</SheetTitle>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 pb-3">
             {children}
