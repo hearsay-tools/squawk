@@ -141,7 +141,7 @@ describe('Toaster', () => {
     expect(screen.getByRole('status').getAttribute('data-state')).toBe('closed')
   })
 
-  it('preserves line breaks in multiline messages and pauses danger toasts while hovered', () => {
+  it('preserves line breaks in multiline messages, scrolls inside a focusable region, and pauses danger toasts while hovered or focused', () => {
     render(<Toaster />)
     const message = [
       'error: Your local changes to the following files would be overwritten by merge:',
@@ -151,19 +151,45 @@ describe('Toaster', () => {
     act(() => toast(message, { tone: 'danger' }))
 
     const toastEl = screen.getByRole('status')
-    const span = toastEl.querySelector('span')!
-    expect(span.textContent).toBe(message)
-    expect(span.className.split(/\s+/)).toContain('whitespace-pre-line')
+    const region = screen.getByRole('region', { name: 'Notification details' })
+    expect(region.textContent).toBe(message)
+    expect(region.tabIndex).toBe(0)
+    expect(region.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['whitespace-pre-line', 'overflow-y-auto', 'overscroll-contain']),
+    )
+    expect(toastEl.className.split(/\s+/)).not.toContain('overflow-y-auto')
 
     act(() => vi.advanceTimersByTime(3000))
     fireEvent.pointerEnter(toastEl)
     act(() => vi.advanceTimersByTime(10000))
     expect(screen.getByRole('status').getAttribute('data-state')).toBe('open')
     fireEvent.pointerLeave(toastEl)
+    fireEvent.focusIn(region)
+    act(() => vi.advanceTimersByTime(10000))
+    expect(screen.getByRole('status').getAttribute('data-state')).toBe('open')
+    fireEvent.focusOut(region)
     act(() => vi.advanceTimersByTime(1999))
     expect(screen.getByRole('status').getAttribute('data-state')).toBe('open')
     act(() => vi.advanceTimersByTime(1))
     expect(screen.getByRole('status').getAttribute('data-state')).toBe('closed')
+  })
+
+  it('keeps an action button outside the message scrollport and aligned to the start on tall action toasts', () => {
+    render(<Toaster />)
+    act(() =>
+      toast('Line 1\nLine 2\nLine 3', {
+        tone: 'danger',
+        action: { label: 'Try again', onAction: vi.fn() },
+      }),
+    )
+
+    const toastEl = screen.getByRole('status')
+    const region = screen.getByRole('region', { name: 'Notification details' })
+    const button = document.querySelector<HTMLButtonElement>('[data-slot="toast-action"]')!
+    expect(toastEl.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'items-start']))
+    expect(toastEl.className.split(/\s+/)).not.toContain('overflow-y-auto')
+    expect(region.className.split(/\s+/)).toContain('overflow-y-auto')
+    expect(region.contains(button)).toBe(false)
   })
 
   describe('with an action', () => {

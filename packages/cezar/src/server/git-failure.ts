@@ -64,7 +64,9 @@ function joinBoundedLines(lines: string[], maxChars: number): string {
 /**
  * Extract the actionable lines from a failed Git command, keeping multi-line details such as the
  * list of files that would be overwritten by a merge or checkout while skipping preceding fetch
- * progress and pre-error hints.
+ * progress and pre-error hints. When stderr carries an error block alongside stdout `CONFLICT`
+ * lines (such as `pull.rebase=true`), the conflict lines are prepended so affected files stay
+ * visible.
  */
 export function formatGitFailure(
   output: { stderr?: string | undefined; stdout?: string | undefined; message?: string | undefined },
