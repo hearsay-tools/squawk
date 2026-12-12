@@ -309,8 +309,8 @@ test('squealChecks waits on edited test files before direct importers, and stops
   ]);
   const missingLine = squealLines(verdict, 120_000).find(l => l.text.includes('src/imp-a.test.ts'));
   assert.ok(missingLine, 'names unpromoted direct readers');
-  assert.match(missingLine.text, /stopped waiting after a failing batch.*src\/imp-a\.test\.ts\. Fix the failure first, then run prepr again\./);
-  assert.doesNotMatch(missingLine.text, /no result within 120 s|squeal run tests/);
+  assert.match(missingLine.text, /stopped waiting after a failing batch.*src\/imp-a\.test\.ts\. Get one file's verdict with `squeal run tests <file> --wait 60000`/);
+  assert.doesNotMatch(missingLine.text, /no result within 120 s/);
 });
 
 test('squealChecks promotes direct importers in bounded chunks and stops once the wait bound expires or a chunk stops', async () => {
@@ -363,16 +363,44 @@ test('squealChecks promotes direct importers in bounded chunks and stops once th
       responses: {
         squeal: args => {
           if (args.includes('--wait') && args.includes(importers[0])) {
-            return { code: 3, out: JSON.stringify({ available: true, daemon: { state: 'alive' }, selection: { outcome, testFiles: pending }, lint: doneLint }), err: '' };
+            return { code: 3, out: JSON.stringify({ available: true, daemon: { state: 'alive' }, selection: { outcome, testFiles: pending, verdict: { failures: { tests: 1, testFiles: 1 } } }, lint: doneLint }), err: '' };
           }
           return { code: 3, out: live(pending, doneLint), err: '' };
         },
       },
     });
-    await squealChecks(['src/a.ts', ...edited], 120_000, halted);
+    const r = await squealChecks(['src/a.ts', ...edited], 120_000, halted);
+    assert.equal(r.stoppedOnFailure, undefined, `${outcome} is not reported as a failed batch even with a stored failure`);
     assert.equal(halted.calls.filter(c => c.includes('--wait')).length, 2, `stops promoting after a chunk reports ${outcome}`);
     assert.deepEqual(halted.calls.at(-1).slice(1), ['status', '--json', 'src/a.ts', ...edited]);
+    const line = squealLines(r, 120_000).find(l => l.text.includes(importers[0]));
+    assert.match(line.text, /had no result within 120 s.*`squeal run tests <file> --wait 60000`/);
+    assert.doesNotMatch(line.text, /stopped waiting after a failing batch/);
   }
+
+  now = 0;
+  const lapsed = JSON.stringify({ available: true, daemon: { state: 'lapsed' }, selection: { testFiles: [] }, lint: doneLint });
+  const lapsing = fakeIo({
+    direct: () => allDirect,
+    responses: {
+      squeal: args => {
+        if (args.includes('--wait')) {
+          now += 20_000;
+          return { code: 3, out: lapsed, err: '' };
+        }
+        return { code: 3, out: live(pending, doneLint), err: '' };
+      },
+    },
+  });
+  lapsing.now = () => now;
+  const unreadableResult = await squealChecks(['src/a.ts', ...edited], 120_000, lapsing);
+  assert.deepEqual([unreadableResult.daemon, unreadableResult.state, unreadableResult.cause], [true, 'unreadable', 'the daemon is lapsed']);
+  assert.deepEqual(lapsing.calls.map(c => c.slice(1, 5)), [
+    ['status', '--json', 'src/a.ts', ...edited.slice(0, 1)],
+    ['status', '--wait', '120000', '--json'],
+    ['status', '--wait', '100000', '--json'],
+  ]);
+  assert.deepEqual(lapsing.calls.at(-1).slice(1), ['status', '--wait', '100000', '--json', 'src/a.ts', ...edited]);
 
   const stopped = fakeIo({
     direct: () => allDirect,

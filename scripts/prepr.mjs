@@ -234,9 +234,9 @@ async function waitDirectBatches(batches, deadline, ignore, io) {
     const res = await squealStatus(batch, left, io);
     if (res.stop) return { stop: res.stop };
     if (res.unanswered) return {};
-    if (batchFailed(res, ignore)) return { doneEarly: true, stoppedOnFailure: true };
     const outcome = res.status?.selection?.outcome;
     if (outcome === 'timeout' || outcome === 'on-hold') return { doneEarly: true };
+    if (batchFailed(res, ignore)) return { doneEarly: true, stoppedOnFailure: true };
   }
   return {};
 }
@@ -327,11 +327,10 @@ export function squealLines(squeal, waitMs) {
     }
   }
   if (squeal.missing?.length) {
-    const text = squeal.stoppedOnFailure
-      ? `Squeal stopped waiting after a failing batch; these edited test files or direct readers of a changed file have no result yet: ${names(squeal.missing)}. Fix the failure first, then run prepr again.`
-      : `Squeal had no result within ${Math.round(waitMs / 1000)} s for these edited test files or direct readers of a changed file: ${names(squeal.missing)}. `
-        + 'Get one file\'s verdict with `squeal run tests <file> --wait 60000`, or one test with `squeal status --wait 60000 <file> --check \'<name>\'`, then run prepr again.';
-    lines.push(entry(false, text));
+    const lead = squeal.stoppedOnFailure
+      ? `Squeal stopped waiting after a failing batch; these edited test files or direct readers of a changed file have no result yet: ${names(squeal.missing)}.`
+      : `Squeal had no result within ${Math.round(waitMs / 1000)} s for these edited test files or direct readers of a changed file: ${names(squeal.missing)}.`;
+    lines.push(entry(false, `${lead} Get one file's verdict with \`squeal run tests <file> --wait 60000\`, or one test with \`squeal status --wait 60000 <file> --check '<name>'\`, then run prepr again.`));
   }
   if (squeal.unmatched?.length) {
     lines.push(entry(false, `these changed paths select no test file: ${names(squeal.unmatched)}. `
