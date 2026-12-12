@@ -3,6 +3,7 @@ import { prepareHomeLifecycle } from '../home/entry.ts';
 import { defined } from '../core/defined.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
 import { CardAutoClearCoordinator } from './card-auto-clear.ts';
+import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
 import { CompletionActionCoordinator } from './completion-actions.ts';
 import { resolveArchiveOnMerge } from '../archive-on-merge-setting.ts';
 import { createWorkspaceProjects, createWorkspaceProjectContexts } from './workspace-projects.ts';
@@ -93,6 +94,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     activeManager: (project) => (deps.repoRoot !== undefined && deps.manager && project.root === deps.repoRoot
       ? deps.manager
       : sharedContexts.peek(project.id)?.manager),
+    forge: (project) => createCoreCardForgeServices(project.root, projectForge),
   });
   // Injected contexts (tests) skip `prepareManager`.
   sharedContexts.onContextBuilt(addressManager);

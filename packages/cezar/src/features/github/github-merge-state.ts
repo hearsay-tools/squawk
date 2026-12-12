@@ -4,6 +4,8 @@ import type { ForgeMergeMethod, ForgePrCheck, ForgePrMergeState } from './types.
 
 const mergeCheckSchema = z.object({
   name: z.string().optional(),
+  workflowName: z.string().nullish(),
+  startedAt: z.string().nullish(),
   context: z.string().optional(),
   targetUrl: z.string().nullish(),
   state: z.string().nullish(),
@@ -103,8 +105,26 @@ function mergePrCheckRow(check: MergeCheck, requirements: GithubMergeRequirement
   };
 }
 
+function isCancelled(check: MergeCheck): boolean {
+  return (check.conclusion || check.state || check.status || '').toUpperCase() === 'CANCELLED';
+}
+
+/** A cancelled run that a later run of the same check in the same workflow replaced, such as a
+ *  `cancel-in-progress` run; GitHub keeps both on the head (hearsay-tools/squawk#5289). */
+function isSupersededCancel(check: MergeCheck, rollup: readonly MergeCheck[]): boolean {
+  if (!isCancelled(check) || !check.name || !check.workflowName || !check.startedAt) return false;
+  return rollup.some((other) => other !== check
+    && other.name === check.name
+    && other.workflowName === check.workflowName
+    && !isCancelled(other)
+    && Boolean(other.startedAt && other.startedAt > check.startedAt!));
+}
+
 function mergePrChecks(pr: MergePr, requirements: GithubMergeRequirements): ForgePrCheck[] {
-  const checks: ForgePrCheck[] = (pr.statusCheckRollup ?? []).map((check) => mergePrCheckRow(check, requirements));
+  const rollup = pr.statusCheckRollup ?? [];
+  const checks: ForgePrCheck[] = rollup
+    .filter((check) => !isSupersededCancel(check, rollup))
+    .map((check) => mergePrCheckRow(check, requirements));
   for (const name of requirements.requiredChecks) {
     if (!checks.some((check) => check.name === name)) checks.push({ name, state: 'pending', required: true });
   }

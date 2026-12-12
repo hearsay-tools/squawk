@@ -133,7 +133,6 @@
     "packages/cezar/src/server/completion-actions.test.ts": 1,
     "packages/cezar/src/server/draft-pr-route.test.ts": 2,
     "packages/cezar/src/features/github/github-merge-observations.test.ts": 3,
-    "packages/cezar/src/features/github/github-merge-state.test.ts": 1,
     "packages/cezar/src/features/github/github-merged-prs.test.ts": 4,
     "packages/cezar/src/features/github/github-pr-body.test.ts": 1,
     "packages/cezar/src/server/git-changes.test.ts": 5,
