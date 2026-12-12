@@ -18,7 +18,10 @@ export function WaitHeader({ run }: { run: ApiRun }) {
         <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} />
         <div className="min-w-0 flex-1">
           <Line key={primary.id} row={primary} expanded={expanded} toggle={toggle} more={others.length} />
-          {expanded && others.map(row => <Line key={row.id} row={row} expanded />)}
+          {/* Keep pending actions and errors mounted while the list is collapsed. */}
+          <div hidden={!expanded}>
+            {others.map(row => <Line key={row.id} row={row} expanded={expanded} />)}
+          </div>
         </div>
       </div>
     </section>

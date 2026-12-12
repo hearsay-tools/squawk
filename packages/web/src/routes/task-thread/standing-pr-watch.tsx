@@ -52,7 +52,7 @@ function WatchMenu({ runId, watchId, prNumber, url }: WatchProps) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger data-action="wait-actions" aria-label={`Actions for PR #${prNumber}`} disabled={withdraw.isPending}
-          className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+          className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50">
           <EllipsisIcon aria-hidden className="size-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">

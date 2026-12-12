@@ -8,6 +8,7 @@ import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-clie
 import { makeHumanWait, makePluginWait, makeWorkerWait, makeTimerWait, makePrWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import * as apiClient from '@/api/client'
 import { WatchingPrPill } from './standing-pr-watch'
+import { RunWaitDetails } from './run-waits'
 import { WaitHeader } from './wait-header'
 
 const WATCH_ID = '00000000-0000-4000-8000-000000005191'
@@ -178,7 +179,7 @@ it('groups overlapping workers ahead of other waits and exposes secondary watch 
   renderWithQuery(<WaitHeader run={makeRun(RUN_STATUS.waiting, { waits })} />)
   const summary = screen.getByRole('button', { name: /Waiting for 1 worker/ })
   expect(summary.textContent).toContain('+2 more')
-  expect(screen.queryByText('PR #5191')).toBeNull()
+  expect(screen.queryByRole('link', { name: 'PR #5191' })).toBeNull()
   fireEvent.click(summary)
   expect(screen.getByText('Next automatic check')).not.toBeNull()
   expect((await openActions()).getAttribute('data-watch-id')).toBe(WATCH_ID)
@@ -214,4 +215,23 @@ it('uses the earliest watch expiry and stops only the selected secondary watch',
   fireEvent.click(await openActions())
   await waitFor(() => expect(withdraw).toHaveBeenCalledWith(run.id, WATCH_ID, { projectId: undefined, hostId: undefined }))
   expect(withdraw).toHaveBeenCalledTimes(1)
+})
+
+it('keeps a failed secondary action available for retry after collapse', async () => {
+  vi.spyOn(apiClient, 'withdrawPrWatch').mockRejectedValue(new apiClient.ApiError(500, 'Unavailable'))
+  const waits = [makeWorkerWait(), standingWatchWait()]
+  renderWithQuery(<WaitHeader run={makeRun(RUN_STATUS.waiting, { waits })} />)
+  const summary = screen.getByRole('button', { name: /1 more/ })
+  fireEvent.click(summary)
+  fireEvent.click(await openActions())
+  await screen.findByRole('alert')
+  fireEvent.click(summary)
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(summary)
+  expect(screen.getByRole('alert').textContent).toContain('Try again')
+})
+
+it.each([RUN_STATUS.running, RUN_STATUS.waiting])('offers the watch menu in details only without a header row: %s', status => {
+  renderWithQuery(<RunWaitDetails run={makeRun(status, { waits: [standingWatchWait()] })} />)
+  expect(Boolean(screen.queryByRole('button', { name: /Actions for PR/ }))).toBe(status === RUN_STATUS.running)
 })
