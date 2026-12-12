@@ -224,4 +224,49 @@ describe('Activity sections', () => {
     expect(slot('activity-pulse-bars').className).toContain('md:border-t-0')
     expect(document.querySelector('[data-chip="Agents working"]')?.classList.contains('max-md:border-e-0')).toBe(true)
   })
+
+  it('shares subgrid columns across Waiting outside rows and shows command running time once', () => {
+    renderView([
+      waiting('timer-row', 'Coordinate Spec 018 Fifth Slice', {
+        rung: 'monitoring',
+        wait: { kind: ACTIVITY_WAIT_KIND.timer, since: iso(-5 * 60_000), deadline: iso(14 * 60_000 + 30_000), detail: { wakeAt: iso(14 * 60_000 + 30_000), note: 'Candidate CI' } },
+      }),
+      waiting('cmd-long', 'Coordinating TS fix for remote batch sizing', {
+        rung: 'waiting-for-command',
+        wait: { kind: ACTIVITY_WAIT_KIND.process, since: iso(-(110 * 60_000 + 49_000)), deadline: iso(600_000), detail: { pid: 4242, note: 'Read paired benchmark results' } },
+      }),
+      waiting('cmd-short', 'Evaluating reusable squeal github action', {
+        rung: 'waiting-for-command',
+        wait: { kind: ACTIVITY_WAIT_KIND.process, since: iso(-(4 * 60_000 + 58_000)), deadline: iso(1_800_000), detail: { pid: 4243, note: 'Check run on commit' } },
+      }),
+      waiting('limit-row', 'Paused on limit', {
+        rung: 'usage-limit',
+        wait: { kind: ACTIVITY_WAIT_KIND['usage-limit'], detail: { resumeAt: iso(480_000) } },
+      }),
+    ])
+
+    const list = slot('activity-outside-list')
+    expect(list.className).toContain('md:grid')
+    expect(list.className).toContain('md:grid-cols-[calc(14px+0.875rem)_minmax(0,5fr)_minmax(0,6fr)_auto_auto]')
+
+    const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-slot="activity-outside-row"]'))
+    expect(rows).toHaveLength(4)
+    for (const row of rows) {
+      expect(row.className).toContain('md:grid-cols-subgrid')
+      expect(row.firstElementChild?.className).toContain('md:grid-cols-subgrid')
+    }
+
+    const longCmd = document.querySelector<HTMLElement>('[data-activity-row="cmd-long"]')!
+    expect(longCmd.querySelector('[data-slot="activity-detail"]')?.textContent).toMatch(/^Deadline /)
+    expect(longCmd.querySelector('[data-slot="activity-detail"]')?.textContent).not.toContain('Running')
+    expect(longCmd.querySelector('[data-slot="activity-age"]')?.textContent).toBe('1h 50m')
+
+    const shortCmd = document.querySelector<HTMLElement>('[data-activity-row="cmd-short"]')!
+    expect(shortCmd.querySelector('[data-slot="activity-detail"]')?.textContent).toMatch(/^Deadline /)
+    expect(shortCmd.querySelector('[data-slot="activity-age"]')?.textContent).toBe('4m')
+
+    const limitRow = document.querySelector<HTMLElement>('[data-activity-row="limit-row"]')!
+    expect(limitRow.querySelector('[data-slot="activity-detail"]')?.className).toContain('md:col-span-2')
+    expect(limitRow.querySelector('[data-slot="activity-age"]')).toBeNull()
+  })
 })

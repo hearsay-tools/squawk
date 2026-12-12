@@ -38,6 +38,10 @@ import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from '.
 const HOLD = 'activity-e2e-hold'
 const hourAhead = new Date(Date.now() + 3_600_000).toISOString()
 const minuteAgo = new Date(Date.now() - 60_000).toISOString()
+const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString()
+const fourMinutesAgo = new Date(Date.now() - (4 * 60_000 + 58_000)).toISOString()
+const nearlyTwoHoursAgo = new Date(Date.now() - (110 * 60_000 + 49_000)).toISOString()
+const fifteenMinutesAhead = new Date(Date.now() + 15 * 60_000).toISOString()
 // real-clock: the service and the browser render ages against their own live clocks, and every
 // date here is an offset from now, so no calendar day boundary changes what the spec sees.
 // An age near the widest `span()` text ("5h 30m"), next to the running task's "12s".
@@ -70,6 +74,9 @@ const recipientId = randomUUID()
 const parentId = randomUUID()
 const workerId = randomUUID()
 const waiterId = randomUUID()
+const timerOutsideId = randomUUID()
+const cmdLongId = randomUUID()
+const cmdShortId = randomUUID()
 const titles = {
   sender: 'Schema migration',
   recipient: 'API contract review',
@@ -160,6 +167,19 @@ beforeAll(async () => {
         workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, '.ai/cezar/worktrees', workerId), branch: `cez/${workerId.slice(0, 8)}`, baselineSha: 'a'.repeat(40) },
         wait: parked({ workerIds: [], requestIds: [familyRequest.id] }),
       },
+    }),
+    // Three Waiting outside rows with varied detail and age widths (timer + two command waits).
+    record(timerOutsideId, 'Coordinate Spec 018 Fifth Slice (D35-D43)', {
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: fiveMinutesAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
+        deadline: fifteenMinutesAhead, seconds: 900, note: 'Candidate CI 49032088953 (cand/018-actions-r2 2e12a569)' }],
+    }),
+    record(cmdLongId, '375: coordinating TS fix for remote batch sizing', {
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: nearlyTwoHoursAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
+        deadline: hourAhead, timeoutSeconds: 7200, pid: process.pid, note: 'Read paired benchmark results and exact cache timings' }],
+    }),
+    record(cmdShortId, 'evaluating reusable squeal github action', {
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: fourMinutesAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
+        deadline: hourAhead, timeoutSeconds: 3600, pid: process.pid, note: 'Check 49032088953 on 2e12a569ac; holding landing' }],
     }),
   ])
   // The running task's mock holds its turn until the test releases it, so the task stays
@@ -328,6 +348,63 @@ describe('activity view', () => {
     expect(after.cards.parent?.lines).toEqual([`${titles.worker} waits for your reply`])
     expect(after.worker?.lines).toEqual([`Waiting for a reply from ${titles.parent}`])
     expect(after.openChip).toBe('1')
+  })
+
+  it('aligns Waiting outside status, detail and age columns across rows and shows command running time once', () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/${project}/activity`)
+    const sample = waitForSettledSample<{
+      rows: Array<{ id: string; nowLeft: number; detailRight: number; ageRight: number; detail: string; age: string }>
+      overflow: boolean
+    }>(
+      browser,
+      `(() => {
+        const ids = ${JSON.stringify([timerOutsideId, cmdLongId, cmdShortId])};
+        const rows = ids.map((id) => {
+          const row = document.querySelector('[data-slot="activity-outside"] [data-activity-row="' + id + '"]');
+          const nowLine = row?.querySelector('[data-slot="activity-now-line"]');
+          const detail = row?.querySelector('[data-slot="activity-detail"]');
+          const age = row?.querySelector('[data-slot="activity-age"]');
+          if (!nowLine || !detail || !age) return null;
+          return {
+            id,
+            nowLeft: Math.round(nowLine.getBoundingClientRect().left),
+            detailRight: Math.round(detail.getBoundingClientRect().right),
+            ageRight: Math.round(age.getBoundingClientRect().right),
+            detail: detail.textContent?.trim() ?? '',
+            age: age.textContent?.trim() ?? '',
+          };
+        });
+        if (rows.some((entry) => entry === null) || document.fonts.status !== 'loaded') return null;
+        return { rows, overflow: document.documentElement.scrollWidth > window.innerWidth };
+      })()`,
+      (value) => value !== null,
+      '[data-slot="activity-outside"]',
+    )
+
+    expect(sample.overflow).toBe(false)
+    const [timerRow, longCmdRow, shortCmdRow] = sample.rows
+    expect(Math.abs(timerRow!.nowLeft - longCmdRow!.nowLeft)).toBeLessThanOrEqual(1)
+    expect(Math.abs(timerRow!.nowLeft - shortCmdRow!.nowLeft)).toBeLessThanOrEqual(1)
+    expect(Math.abs(timerRow!.detailRight - longCmdRow!.detailRight)).toBeLessThanOrEqual(1)
+    expect(Math.abs(timerRow!.detailRight - shortCmdRow!.detailRight)).toBeLessThanOrEqual(1)
+    expect(Math.abs(timerRow!.ageRight - longCmdRow!.ageRight)).toBeLessThanOrEqual(1)
+    expect(Math.abs(timerRow!.ageRight - shortCmdRow!.ageRight)).toBeLessThanOrEqual(1)
+
+    expect(timerRow!.detail).toMatch(/^Wakes /)
+    expect(longCmdRow!.detail).toMatch(/^Deadline /)
+    expect(longCmdRow!.detail).not.toContain('Running')
+    expect(longCmdRow!.age).toMatch(/^1h 5\dm$/)
+    expect(shortCmdRow!.detail).toMatch(/^Deadline /)
+    expect(shortCmdRow!.detail).not.toContain('Running')
+    expect(shortCmdRow!.age).toMatch(/^[45]m$/)
+
+    browser.screenshotElement('[data-slot="activity-outside"]', join(artifacts, 'outside-1440-dark.png'))
+    browser.evaluate(`document.documentElement.classList.add('light')`)
+    waitForVisibleTransitions(browser)
+    browser.screenshotElement('[data-slot="activity-outside"]', join(artifacts, 'outside-1440-light.png'))
+    browser.evaluate(`document.documentElement.classList.remove('light')`)
+    waitForVisibleTransitions(browser)
   })
 
   it('shows the unified supervision queue in the global view with project grouping and scope switching', () => {
