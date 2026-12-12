@@ -203,8 +203,13 @@ function open(id: string, width: number, height: number, pane: 'on' | 'off' = 'o
   browser.waitForFunction(`window.__cezIdle === true`)
 }
 
-function pathname(expected: string) {
-  return browser.waitForValue(`location.pathname`, (value): value is string => value === expected, { failure: `the page did not reach ${expected}` })
+/** The page shows `tab` of task `id`: its URL and the layout's rendered route in one snapshot.
+ *  The router commits a navigation in a React transition, after the URL changes, so the URL alone
+ *  can lead the page (hearsay-tools/squawk#5271). */
+function routeShown(id: string, tab: 'session' | 'question' = 'session') {
+  const expected = path(id, tab === 'session' ? '' : tab)
+  return browser.waitForValue(`location.pathname === ${JSON.stringify(expected)} && document.querySelector('[data-slot="task-layout"]')?.dataset.taskRoute === ${JSON.stringify(tab)}`,
+    (value): value is true => value === true, { failure: `the page did not show ${expected}` })
 }
 
 /** The Question view's box, its card's box and the window's own scroll. */
@@ -294,7 +299,7 @@ function answerChoiceFromView(id: string, scope: string, label: string) {
   expect(browser.waitForValue(`document.querySelector('${scope} [data-slot="ask-additional-comment"]')?.value ?? null`, (value): value is string => value === COMMENT))
     .toBe(COMMENT)
   browser.evaluate(`[...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim() === 'Send answer').click()`)
-  pathname(path(id))
+  routeShown(id)
   browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}) && el.textContent.includes(${JSON.stringify(COMMENT)}))`)
 }
 
@@ -304,7 +309,7 @@ describe('the Question tab', () => {
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     expect(browser.count(`${questionTab(livePage)} [data-slot="question-tab-dot"]`)).toBe(1)
     browser.click(questionTab(livePage))
-    pathname(path(livePage, 'question'))
+    routeShown(livePage, 'question')
     const view = sampleView()
     // The view takes the page under the header; Session is not mounted.
     expect(view.view.top).toBeGreaterThanOrEqual(view.header)
@@ -314,7 +319,7 @@ describe('the Question tab', () => {
     expect(browser.evaluate(`document.querySelector('${questionTab(livePage)}').getAttribute('aria-current')`)).toBe('page')
     shootBothThemes('question-1440-pane-off')
     const label = answerFromView(VIEW)
-    pathname(path(livePage))
+    routeShown(livePage)
     browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
     expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).toBeNull()
   })
@@ -324,7 +329,7 @@ describe('the Question tab', () => {
     browser.waitForFunction(`document.querySelector('${SESSION}') !== null && document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     expect(browser.evaluate(`(window.__sessionMount = document.querySelector('${SESSION}')) !== null`)).toBe(true)
     browser.click(questionTab(liveSide))
-    pathname(path(liveSide, 'question'))
+    routeShown(liveSide, 'question')
     browser.waitForFunction(`document.querySelector('${SIDE_QUESTION} ${VIEW}') !== null`)
     // Session's dock shows only the strip with Question active; one answer form shows, in the side pane.
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) === null && document.querySelector('[data-slot="card-dock-tab"][aria-selected="true"]') !== null`)
@@ -335,7 +340,7 @@ describe('the Question tab', () => {
     expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).not.toBe('question')
     shootBothThemes('question-1440-pane-on')
     const label = answerFromView(SIDE_QUESTION)
-    pathname(path(liveSide))
+    routeShown(liveSide)
     browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
     expect(browser.evaluate(`document.querySelector('${SESSION}') === window.__sessionMount && window.__sessionMount.isConnected`)).toBe(true)
     expect(browser.count(SIDE_QUESTION)).toBe(0)
@@ -347,7 +352,7 @@ describe('the Question tab', () => {
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     const label = chooseInSession()
     browser.click(questionTab(chosenPage))
-    pathname(path(chosenPage, 'question'))
+    routeShown(chosenPage, 'question')
     browser.waitForFunction(`document.querySelector('${VIEW_CARD}') !== null`)
     expect(browser.count(SESSION)).toBe(0)
     answerChoiceFromView(chosenPage, VIEW, label)
@@ -358,7 +363,7 @@ describe('the Question tab', () => {
     browser.waitForFunction(`document.querySelector('${SESSION}') !== null && document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     const label = chooseInSession()
     browser.click(questionTab(chosenSide))
-    pathname(path(chosenSide, 'question'))
+    routeShown(chosenSide, 'question')
     browser.waitForFunction(`document.querySelector('${SIDE_QUESTION} ${VIEW_CARD}') !== null`)
     // One answer form: Session's dock shows only the strip with Question active, the view beside it holds the choice.
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) === null && document.querySelector('[data-slot="card-dock-tab"][aria-selected="true"]') !== null`)
@@ -374,7 +379,7 @@ describe('the Question tab', () => {
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-free-text"] textarea') !== null`)
     browser.fill(`${PINNED} [data-slot="ask-free-text"] textarea`, 'A reply typed in Session')
     browser.click(questionTab(WAITING))
-    pathname(path(WAITING, 'question'))
+    routeShown(WAITING, 'question')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-mode-reply"]') !== null`)
     if (browser.count(`${VIEW} textarea`) === 0) browser.click(`${VIEW} [data-slot="ask-mode-reply"]`)
     expect(browser.waitForValue(`document.querySelector('${VIEW} textarea')?.value ?? null`, (value): value is string => value === 'A reply typed in Session'))
@@ -387,7 +392,7 @@ describe('the Question tab', () => {
     // Below 1280 px the side pane cannot show, so Session's card starts open in the dock.
     expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-tab"]')?.getAttribute('aria-selected') ?? null`)).toBe('true')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
-    pathname(path(WAITING, 'question'))
+    routeShown(WAITING, 'question')
     const before = sampleView((value) => value.context !== null)
     expect(before.context?.scrolls).toBe(true)
     expect(before.context?.scrollTop).toBe(0)
@@ -439,15 +444,15 @@ describe('the Question tab', () => {
     shootBothThemes('question-tab-session-390')
     // Tapping the Question tab directly opens the view without scrolling the tab row.
     browser.click(questionTab(WAITING))
-    pathname(path(WAITING, 'question'))
+    routeShown(WAITING, 'question')
     sampleView((value) => value.context !== null)
     // Back on Session, Context opens the same Question view under the header.
     browser.click(`[data-slot="run-tabs"] a[href="${path(WAITING)}"]`)
-    pathname(path(WAITING))
+    routeShown(WAITING)
     unfoldPinned()
     expect(browser.text(`${PINNED} [data-slot="ask-show-context"]`)).toBe('Context')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
-    pathname(path(WAITING, 'question'))
+    routeShown(WAITING, 'question')
     const view = sampleView((value) => value.context !== null)
     expect(view.view.top).toBeGreaterThanOrEqual(view.header)
     expect(view.folded).toBe('false')
@@ -578,7 +583,7 @@ describe('the Question tab', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)
     expect(browser.count(`${questionTab(WORKER)} [data-slot="question-tab-dot"]`)).toBe(1)
     browser.click(questionTab(WORKER))
-    pathname(path(WORKER, 'question'))
+    routeShown(WORKER, 'question')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)
     sampleView()
     expect(browser.text(`${VIEW} [data-slot="ask-context"]`)).toContain('The worker found two ways to split the module.')

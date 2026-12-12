@@ -133,7 +133,7 @@ export function TaskPreviewLayout() {
     <TaskHistoryProvider runId={page.route === 'reader' ? undefined : id}>
       <SplitWorkbenchContext.Provider value={workbench}>
         <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
-          <div data-slot="task-layout" data-session-layout={locked ? '' : undefined}>
+          <div data-slot="task-layout" data-task-route={page.route} data-session-layout={locked ? '' : undefined}>
             <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, reports.reports)} reportTabs={reportTabs(reports.reports)} preview={preview === true} question={question === true} onSwitch={workbench.setOn}>
               <PreviewSplit kind={page.side} pane={side} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
                 {main}
