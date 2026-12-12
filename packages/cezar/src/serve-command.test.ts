@@ -50,7 +50,10 @@ function fixture() {
     WorkspaceSemaphore: vi.fn(function () { return semaphore; }),
     openBootStore: vi.fn(() => store),
     notifyProjectStoreOpened: vi.fn(),
-    bootServeHooks: vi.fn((_context: ServeBootContext) => serveHooks),
+    bootServeHooks: vi.fn((_context: ServeBootContext, options?: { onHandle?: ((hooks: typeof serveHooks) => void) | undefined }) => {
+      options?.onHandle?.(serveHooks);
+      return serveHooks;
+    }),
     ToolActivityTracker: vi.fn(function () { return {}; }),
     RunManager: vi.fn(function (_store: unknown, _root: string, _opts: ManagerOptions) { return manager; }),
     CoreSessionController: { start: vi.fn(async () => sessionController) },
@@ -141,7 +144,7 @@ describe('serveCommand', () => {
       portAtRecovery = f.effects.bootServeHooks.mock.calls[0]![0].cockpitPort();
     });
     await f.run();
-    expect(f.effects.bootServeHooks).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ home: f.home, env: process.env }));
+    expect(f.effects.bootServeHooks).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ home: f.home, env: process.env }), { onHandle: expect.any(Function) });
     expect(f.effects.bootServeHooks).toHaveBeenCalledBefore(f.effects.openBootStore);
     // The listener is bound before recovery, so a recovered session already knows the cockpit port.
     expect(portAtRecovery).toBe(4322);
@@ -307,11 +310,44 @@ describe('serveCommand', () => {
     expect(f.processStub.exit).toHaveBeenCalledWith(0);
   });
 
-  it('still fails a boot step that fails with no stop', async () => {
+  it('still fails a boot step that fails with no stop, after closing each part it built once', async () => {
     const f = fixture();
     f.effects.recoverServeProject.mockRejectedValue(new Error('recovery failed'));
     await expect(f.run()).rejects.toThrow('recovery failed');
     expect(f.effects.stopServe).not.toHaveBeenCalled();
+    expect(f.serveHooks.close).toHaveBeenCalledOnce();
+    expect(f.listener.close).toHaveBeenCalledOnce();
+    expect(f.store.close).toHaveBeenCalledOnce();
+  });
+
+  it("awaits a failed onServeBoot's rollback and releases the listener before the original failure surfaces", async () => {
+    const f = fixture();
+    let finishRollback!: () => void;
+    let joined!: () => void;
+    const serveJoined = new Promise<void>(resolve => (joined = resolve));
+    const rollback = new Promise<void>((_resolve, reject) => { finishRollback = () => reject(new Error('rollback failed')); });
+    rollback.catch(() => undefined);
+    // The hook's own close starts the rollback; serve's later close joins that same rollback.
+    const held = { close: vi.fn(() => { if (held.close.mock.calls.length === 2) joined(); return rollback; }) };
+    f.effects.bootServeHooks.mockImplementation((_context, options) => {
+      options?.onHandle?.(held);
+      void held.close();
+      throw new Error('preview boot failed');
+    });
+    let settled = false;
+    const serving = f.run().finally(() => { settled = true; });
+    serving.catch(() => undefined);
+    await serveJoined;
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(f.listener.close).not.toHaveBeenCalled();
+    finishRollback();
+    await expect(serving).rejects.toThrow('preview boot failed');
+    expect(f.listener.close).toHaveBeenCalledOnce();
+    expect(f.listener.closeAllConnections).toHaveBeenCalledOnce();
+    expect(f.effects.openBootStore).not.toHaveBeenCalled();
+    expect(f.effects.stopServe).not.toHaveBeenCalled();
+    expect(f.processStub.exit).not.toHaveBeenCalled();
   });
 
   it('ignores off-terminal hangups', async () => {

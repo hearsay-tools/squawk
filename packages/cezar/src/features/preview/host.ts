@@ -429,27 +429,30 @@ export class PreviewHost implements PreviewHostLike {
     // The teardown, joined if a settlement started it, ends only once the browser and any launch exited.
     if (entry) await this.releaseEntry(entry, 'removed');
     const dataDir = opts.dataDir ?? entry?.ctx.dataDir;
-    if (opts.deleteProfile && dataDir && await this.profileFree(runId, dataDir)) {
-      this.settledEnds.forget(dataDir, runId);
-      try {
-        // Chromium may still be flushing the profile as it exits.
-        rmSync(join(runDataDir(dataDir, runId), 'preview', runId), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-      } catch { /* a profile we cannot delete is left behind, never a failed run deletion */ }
-    }
+    if (opts.deleteProfile && dataDir) await this.deleteProfileWhenFree(runId, dataDir);
   }
 
   /**
-   * Whether the run's profile directory under `dataDir` may be deleted: any entry on that same
-   * directory, whatever its store, that is still tearing down is waited for first; a live one (a
-   * replacement store's) keeps its profile.
+   * Delete the run's profile directory under `dataDir` once no entry uses it: any entry on that
+   * same directory, whatever its store, that is still tearing down is waited for first; a live one
+   * (a replacement store's) keeps its profile. The last check and the removal run in one
+   * synchronous turn, so an open that claims the directory meanwhile always wins.
    */
-  private async profileFree(runId: string, dataDir: string): Promise<boolean> {
+  private async deleteProfileWhenFree(runId: string, dataDir: string): Promise<void> {
     const dir = resolve(runDataDir(dataDir, runId), 'preview', runId);
     for (;;) {
       const other = this.entries.get(runId);
-      if (!other || resolve(this.runDir(other.ctx)) !== dir) return true;
-      if (!other.teardown) return false;
-      await other.teardown.done;
+      if (other && resolve(this.runDir(other.ctx)) === dir) {
+        if (!other.teardown) return;
+        await other.teardown.done;
+        continue;
+      }
+      this.settledEnds.forget(dataDir, runId);
+      try {
+        // Chromium may still be flushing the profile as it exits.
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      } catch { /* a profile we cannot delete is left behind, never a failed run deletion */ }
+      return;
     }
   }
 

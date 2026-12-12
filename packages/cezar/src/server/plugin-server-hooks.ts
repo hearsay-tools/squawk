@@ -104,8 +104,10 @@ export interface ServeHooks {
  * failure in one never skips the others. A second `close` joins the first. A host hook whose boot
  * throws is warned about and never closed. When a bundled hook throws, the boot fails: the close of
  * every hook already booted, and of the failing one, has started before the error surfaces.
+ * `onHandle` receives the handle before the first hook boots, so an async caller can await that
+ * rollback; a synchronous caller only starts it.
  */
-export function bootServeHooks(context: ServeBootContext, options: HookRunOptions = {}): ServeHooks {
+export function bootServeHooks(context: ServeBootContext, options: HookRunOptions & { onHandle?: ((hooks: ServeHooks) => void) | undefined } = {}): ServeHooks {
   const booted: ServerHookDefinition[] = [];
   let closing: Promise<void> | undefined;
   const hooks: ServeHooks = {
@@ -118,6 +120,7 @@ export function bootServeHooks(context: ServeBootContext, options: HookRunOption
       return closing;
     },
   };
+  options.onHandle?.(hooks);
   let current: ServerHookDefinition | undefined;
   try {
     eachHook(options, 'onServeBoot', hook => hook.onServeBoot !== undefined || hook.onServeClose !== undefined, hook => {
@@ -142,11 +145,17 @@ function closeRouteSet(set: ServerUpgradeRoutes): void {
  * The upgrade routes every hook adds, for the server's one upgrade router; `close` closes each set.
  * A set whose patterns overlap `reserved` (core routes) or an earlier set is refused and closed:
  * a bundled hook's refusal or failure fails the collection after every set already built is
- * closed; a host hook's is a warning.
+ * closed; a host hook's is a warning. `close` closes each set once, however often it is called.
  */
 export function collectUpgradeRoutes(context: ServerUpgradeContext, options: HookRunOptions & { reserved?: readonly string[] | undefined } = {}): { routes: ServerUpgradeRoute[]; close(): void } {
   const sets: ServerUpgradeRoutes[] = [];
-  const closeAll = () => { for (const set of sets) closeRouteSet(set); };
+  // A restart closes the routes and then the server's 'close' closes them again: each set closes once.
+  let closed = false;
+  const closeAll = () => {
+    if (closed) return;
+    closed = true;
+    for (const set of sets) closeRouteSet(set);
+  };
   try {
     eachHook(options, 'upgradeRoutes', hook => hook.upgradeRoutes !== undefined, hook => {
       const set = hook.upgradeRoutes!(context);

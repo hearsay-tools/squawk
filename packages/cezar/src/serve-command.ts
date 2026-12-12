@@ -29,7 +29,7 @@ import { createSessionRunsRouter, sessionRunsDepsFromDiscovery } from './server/
 import { recoverProjectMigration } from './project-migration/recovery.ts';
 import { moveProjectWhenIdle } from './project-migration/auto.ts';
 import { acquireServeListener, onTerminal, ignoreHangupOffTerminal, waitForHealth } from './serve-listener.ts';
-import { installServeStop, type ServeStop } from './serve-stop.ts';
+import { installServeStop, partialServe, type ServeStop } from './serve-stop.ts';
 import { claimHostServerStart, markHostServerRunning } from './host-server-store.ts';
 import { ownProcessStartToken } from './home/process-identity.ts';
 
@@ -96,8 +96,11 @@ export async function serveCommand(
   } catch (error) {
     // A stop closes the store under a boot step; that step's failure is not the boot's.
     if (!stop.stopping) {
-      // A failed boot still ends what `onServeBoot` started (Preview's host) before the error surfaces.
-      await stop.parts.serveHooks?.close().catch(() => undefined);
+      // A failed boot ends what it built before the error surfaces: before the server handoff every
+      // part that exists (a failed `onServeBoot`'s rollback joined), after it what `onServeBoot`
+      // started (the server's own stop already ran where a step stopped it).
+      if (stop.parts.server) await stop.parts.serveHooks?.close().catch(() => undefined);
+      else await partialServe(stop.parts).shutdownForRestart().catch(() => undefined);
       throw error;
     }
   }
@@ -239,8 +242,8 @@ async function bootServe(
   // process: ports are host-global). The listener is bound already, so its port is known.
   const listenerAddress = listener.address();
   const listenerPort = listenerAddress && typeof listenerAddress === 'object' ? listenerAddress.port : undefined;
-  const serveHooks = deps.bootServeHooks({ home, env: process.env, cockpitPort: () => boundPort ?? listenerPort });
-  parts.serveHooks = serveHooks;
+  // The handle is the stop's before any hook boots, so a failed boot's rollback is awaited.
+  const serveHooks = deps.bootServeHooks({ home, env: process.env, cockpitPort: () => boundPort ?? listenerPort }, { onHandle: (hooks) => { parts.serveHooks = hooks; } });
   // ONE tool activity tracker for the whole process (live activity view): run ids are unique
   // across projects, and the activity route reads every project's runs from it.
   const toolActivity = new deps.ToolActivityTracker();

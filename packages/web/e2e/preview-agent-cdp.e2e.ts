@@ -145,7 +145,8 @@ it('navigates the page the pane streams, and cannot close the browser', async ()
   let browserConnected!: () => void
   const agentConnected = new Promise<void>(resolve => (browserConnected = resolve))
   const store = {
-    getRun: () => ({ id: 'run-1' }),
+    // The run's checkout is this directory: the host admits only a run whose worktree still exists.
+    getRun: () => ({ id: 'run-1', worktreePath: dataDir }),
     eventLog: {
       appendEvent: (_runId: string, event: Record<string, unknown>) => {
         events.push(event)

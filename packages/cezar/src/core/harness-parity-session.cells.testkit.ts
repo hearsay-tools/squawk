@@ -675,15 +675,21 @@ export const SESSION_GROUPS = {
       if (!preview) return;
       for (const backend of runners) for (const enabled of [true, false]) {
         it(`${backend} R125 ${enabled ? 'carries' : 'omits'} CEZ_PREVIEW_CDP_URL with Preview ${enabled ? 'on by default' : 'off'}`, async () => {
-          if (!enabled) vi.stubEnv('HSQ_PREVIEW', '0');
-          const { CiToolController } = await import('../ci-wait/controller.ts');
-          const controller = await CiToolController.start();
-          const dir = mkdtempSync(join(tmpdir(), 'cez-preview-cdp-env-'));
-          const provisioned = controller.provision({ registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'none' } }), ask: async () => ({ ok: false, code: 'unavailable', message: 'none' }), cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }), finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }) });
-          const session = await preview.cdpSession(provisioned, { runId: 'run-r125', cockpitOrigin: 'http://127.0.0.1:4321' });
+          // Every step that can throw runs inside the try, so the cleanup ends what it started.
+          let controller: { close(): Promise<void> } | undefined;
+          let session: { close(): Promise<void> } | undefined;
+          let dir: string | undefined;
           try {
+            if (!enabled) vi.stubEnv('HSQ_PREVIEW', '0');
+            const { CiToolController } = await import('../ci-wait/controller.ts');
+            const started = await CiToolController.start();
+            controller = started;
+            dir = mkdtempSync(join(tmpdir(), 'cez-preview-cdp-env-'));
+            const provisioned = started.provision({ registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'none' } }), ask: async () => ({ ok: false, code: 'unavailable', message: 'none' }), cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }), finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }) });
+            const cdp = await preview.cdpSession(provisioned, { runId: 'run-r125', cockpitOrigin: 'http://127.0.0.1:4321' });
+            session = cdp;
             const recording = mockEnvRecording(dir, ['CEZ_PREVIEW_CDP_URL']);
-            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: provisioned.descriptor, env: { ...session.env, ...recording.env, CEZ_HANDOFF_FILE: '', } } });
+            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: provisioned.descriptor, env: { ...cdp.env, ...recording.env, CEZ_HANDOFF_FILE: '', } } });
             expect(obs.v1.filter((event) => event.type === 'error')).toEqual([]);
             const seen = recording.seenByMock(backend);
             if (!enabled) {
@@ -694,15 +700,15 @@ export const SESSION_GROUPS = {
             expect(`${url.protocol}//${url.host}`).toBe('ws://127.0.0.1:4321');
             const token = url.pathname.replace('/api/v1/preview/cdp/', '');
             expect(token).toMatch(/^[0-9a-f]{64}$/);
-            expect(session.granted(token)).toBe(true);
+            expect(cdp.granted(token)).toBe(true);
             // The address ends with the session's tool capability.
-            session.revoke();
-            expect(session.granted(token)).toBe(false);
+            cdp.revoke();
+            expect(cdp.granted(token)).toBe(false);
           } finally {
             vi.unstubAllEnvs();
-            await controller.close();
-            await session.close();
-            rmSync(dir, { recursive: true, force: true });
+            await controller?.close();
+            await session?.close();
+            if (dir) rmSync(dir, { recursive: true, force: true });
           }
         }, 30_000);
       }

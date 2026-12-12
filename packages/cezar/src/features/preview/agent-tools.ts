@@ -6,10 +6,11 @@ import { servedPreviewEnabled } from './runtime.ts';
 import { previewStopRequestSchema, previewStopResultSchema, previewServeRequestSchema, previewServeResultSchema } from '@open-mercato/cezar-contract/preview';
 import type { AgentToolDefinition } from '../../ci-wait/tool-registry.ts';
 
-/** Catalog slot: after the core lifecycle tools (10), before the session task tools (30). */
-export const PREVIEW_AGENT_TOOL_ORDER = 20;
 import { PREVIEW_TOOL, PREVIEW_STOP_TOOL, formatPreviewTool, formatPreviewStopTool } from './tools.ts';
 import { bind, metadata } from '../../ci-wait/tool-definition.ts';
+
+/** Catalog slot: after the core lifecycle tools (10), before the session task tools (30). */
+export const PREVIEW_AGENT_TOOL_ORDER = 20;
 
 export const previewAgentTools: AgentToolDefinition[] = [
   { ...metadata(PREVIEW_TOOL, previewServeResultSchema, formatPreviewTool), ...bind(previewServeRequestSchema, async (h, input, signal) => h.registerPreview ? previewServeResultSchema.parse(await h.registerPreview(input, signal)) : previewRefusal('headless')),

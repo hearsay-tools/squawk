@@ -28,7 +28,7 @@ import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from '.
  * jsdom has no layout, no media queries and no mount identity across routes, so they are checked
  * here.
  *
- * Preview needs `CEZ_PREVIEW=1` and a worktree; no server runs, so Preview shows its chooser or
+ * Preview is on by default (the boot pins `CEZ_PREVIEW=1`) and needs a worktree; no server runs, so Preview shows its chooser or
  * its approval and nothing starts. The fixture repo carries a github.com `origin` and the boot sets
  * `CEZ_DRY_RUN=1`, so the built-in forge mock answers PR 128 and issue 142.
  */

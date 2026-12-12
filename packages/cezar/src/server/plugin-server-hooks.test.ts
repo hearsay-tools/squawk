@@ -300,8 +300,26 @@ describe('serve-process hooks: early startup and routed upgrades (hearsay-tools/
     expect(collected.routes).toEqual([routeA, routeB]);
     expect(seen).toEqual([upgrade]);
     collected.close();
+    // A restart closes the routes, then the server's 'close' closes them again.
+    collected.close();
     expect(closeA).toHaveBeenCalledOnce();
     expect(closeB).toHaveBeenCalledOnce();
+  });
+
+  it('hands the caller the handle before any hook boots, so it can await a failed boot rollback', async () => {
+    let finish!: () => void;
+    const hooks: ServerHookDefinition[] = [
+      { id: 'bundled', onServeBoot: () => { throw new Error('host would not start'); }, onServeClose: () => new Promise<void>(resolve => (finish = resolve)) },
+    ];
+    let handle: { close(): Promise<void> } | undefined;
+    expect(() => bootServeHooks(boot, { serverHooks: hooks, bundledIds: new Set(['bundled']), onHandle: hooks => { handle = hooks; } })).toThrow('host would not start');
+    let closed = false;
+    const rollback = handle!.close().then(() => { closed = true; });
+    await Promise.resolve();
+    expect(closed).toBe(false);
+    finish();
+    await rollback;
+    expect(closed).toBe(true);
   });
 
   it('closes every booted hook and the failing one when a bundled boot throws, then rethrows', async () => {

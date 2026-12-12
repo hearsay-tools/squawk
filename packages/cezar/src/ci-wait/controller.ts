@@ -147,7 +147,7 @@ export class CiToolController {
     const source = import.meta.url.endsWith('.ts');
     return {
       descriptor: { name: `squawk_${randomUUID().replaceAll('-', '')}`, command: process.execPath, args: source ? ['--import', fileURLToPath(import.meta.resolve('tsx')), entry.replace(/\.js$/, '.ts')] : [entry] },
-      // #781: the session carries the preview opt-in, so its runner admits and forwards exactly
+      // #781: the session carries each feature's effective bit (Preview's too), so its runner admits and forwards exactly
       // the tools this session's adapter lists.
       env: { ...Object.fromEntries(Object.entries(capability.env).filter((entry): entry is [string, string] => entry[1] !== undefined && squawkToolEnvNames(capability.env).includes(entry[0]))), ...productEnvEntries('TOOL_TOKEN', token), ...productEnvEntries('TOOL_SOCKET', this.address), ...productEnvEntries('TOOL_CLIENT', runningToolClientUrl()), ...Object.assign({}, ...registeredAgentTools().map(tool => tool.sessionEnv?.(capability.env) ?? {})) },
       revoke: () => { this.capabilities.delete(token); capability.lifetime.abort(); },

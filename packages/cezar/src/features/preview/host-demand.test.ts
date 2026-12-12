@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { ChromiumMissingError, type PreviewHostDeps } from './host.ts';
@@ -154,5 +154,22 @@ describe('PreviewHost profile deletion across stores (review round 3)', () => {
     expect(existsSync(profileOf(ctx.dataDir))).toBe(true);
     expect(host.ownsBrowser('run-1')).toBe(true);
     expect(browsers[1]!.close).not.toHaveBeenCalled();
+  });
+
+  it("a stale deletion with no entry left never removes the profile of a replacement opened right after it", async () => {
+    const { host, ctx, browsers } = make();
+    await host.open(ctx, fakeViewer(), { url: 'http://localhost:5173/' });
+    await host.releaseStore(ctx.store);
+    const replacement = { ...ctx, store: { ...ctx.store } as typeof ctx.store };
+    const deleting = host.release('run-1', { deleteProfile: true, dataDir: ctx.dataDir, store: ctx.store });
+    const opening = host.open(replacement, fakeViewer(), { url: 'http://localhost:5173/' });
+    // The replacement writes its profile before the deletion is awaited.
+    const sentinel = join(profileOf(ctx.dataDir), 'sentinel');
+    mkdirSync(profileOf(ctx.dataDir), { recursive: true });
+    writeFileSync(sentinel, '');
+    await Promise.all([deleting, opening]);
+    expect(existsSync(sentinel)).toBe(true);
+    expect(browsers).toHaveLength(2);
+    expect(host.ownsBrowser('run-1')).toBe(true);
   });
 });

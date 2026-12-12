@@ -284,12 +284,34 @@ describe('the Changes tab against a live dry run', () => {
         `(() => { const el = document.querySelector('[data-slot="changes-tree"]'); return el !== null && el.checkVisibility() && el.getBoundingClientRect().width <= innerWidth })()`,
       ),
     ).toBe(true)
-    // Every tab stays reachable inside the viewport, and the page does not overflow sideways.
+    // Every tab stays reachable inside the viewport, and the page does not overflow sideways. With
+    // Preview on by default the phone row holds six tabs and scrolls sideways (run-header.tsx
+    // `ROW_SCROLL`): the active tab shows without scrolling, and each other tab, scrolled into view,
+    // lies inside the row and the viewport and takes a tap at its center.
     expect(
       waitForSettledSample(browser,
-        `[...document.querySelectorAll('[data-slot="run-tabs"] a')].every((a) => a.checkVisibility() && a.getBoundingClientRect().right <= innerWidth)`,
+        `(() => { const row = document.querySelector('[data-slot="run-tabs"]'); const active = row.querySelector('[aria-current="page"]'); const box = active.getBoundingClientRect(); const rowBox = row.getBoundingClientRect(); return active.textContent.startsWith('Changes') && active.checkVisibility() && box.left >= Math.max(0, rowBox.left) && box.right <= Math.min(innerWidth, rowBox.right) })()`,
       ),
     ).toBe(true)
+    const startScroll = browser.evaluate(`document.querySelector('[data-slot="run-tabs"]').scrollLeft`) as number
+    const reach = browser.evaluate(`(() => {
+      const row = document.querySelector('[data-slot="run-tabs"]')
+      const overflowX = getComputedStyle(row).overflowX
+      const overflows = row.scrollWidth > row.clientWidth + 1
+      const tabs = [...row.querySelectorAll('a')].map((a) => {
+        a.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' })
+        const box = a.getBoundingClientRect()
+        const rowBox = row.getBoundingClientRect()
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+        const inside = box.left >= Math.max(0, rowBox.left) - 0.5 && box.right <= Math.min(innerWidth, rowBox.right) + 0.5
+        return { text: a.textContent, reachable: a.checkVisibility() && inside && hit !== null && a.contains(hit) }
+      })
+      return { scrollable: !overflows || overflowX === 'auto' || overflowX === 'scroll', tabs }
+    })()`) as { scrollable: boolean; tabs: Array<{ text: string; reachable: boolean }> }
+    expect(reach.scrollable).toBe(true)
+    expect(reach.tabs.some((tab) => tab.text.startsWith('Preview'))).toBe(true)
+    expect(reach.tabs.filter((tab) => !tab.reachable)).toEqual([])
+    browser.evaluate(`document.querySelector('[data-slot="run-tabs"]').scrollTo({ left: ${startScroll}, behavior: 'instant' })`)
     expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true)
 
     // One Draft PR on a phone too: the review strip's (hearsay-tools/squawk#4665).

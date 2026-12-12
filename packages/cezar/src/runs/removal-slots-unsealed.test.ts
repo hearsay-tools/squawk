@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { removeWorktreesRepo, seedWorktreeRun, worktreesRepo } from '../server/worktrees-api.testkit.ts';
 import { provisionArtifactDirectory } from '../task-files/lifecycle.ts';
+import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
 import { reclaimWorktree } from './retention.ts';
 import { runSlotsSealed } from './removal-slots.ts';
 import { setRunStatus, seedRuns } from './run-store.testkit.ts';
@@ -66,6 +67,19 @@ it('a reclaim throws and keeps the worktree and the run unstamped', async () => 
   await expect(reclaimWorktree(paths.repoRoot, store, run)).rejects.toThrow(UNSEALED);
   expect(existsSync(run.worktreePath!)).toBe(true);
   expect(store.getRun(id)?.worktreeReclaimedAt).toBeUndefined();
+});
+
+it('a worktree removal throws and keeps the checkout', async () => {
+  const savedHome = process.env.CEZ_HOME;
+  const paths = await worktreesRepo();
+  cleanups.push(() => removeWorktreesRepo(paths, savedHome));
+  const store = RunStore.open(join(paths.repoRoot, '.ai/cezar'));
+  cleanups.unshift(() => store.close());
+  const id = await seedWorktreeRun(paths.repoRoot, store, randomUUID(), 'done');
+  const run = store.getRun(id)!;
+
+  await expect(releaseThenRemoveWorktree(id, paths.repoRoot, run.worktreePath!, run.branch)).rejects.toThrow(UNSEALED);
+  expect(existsSync(run.worktreePath!)).toBe(true);
 });
 
 it('a family archive throws and keeps the family unarchived with its tmp directory', () => {

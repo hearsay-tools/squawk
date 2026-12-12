@@ -211,9 +211,11 @@ export async function releaseBeforeRemoval(target: RemovalTarget): Promise<Remov
 
 /**
  * Run `remove` with the releases' lifetime around it: `begin` is the removal's checked
- * `beforeRemove` callback, and every lease it took ends once `remove` settles.
+ * `beforeRemove` callback, and every lease it took ends once `remove` settles. Unsealed slots
+ * refuse here, before `remove` starts: a removal path may swallow what `begin` throws.
  */
 export async function withRemovalRelease<T>(target: RemovalTarget, remove: (begin: () => Promise<void>) => Promise<T>): Promise<T> {
+  assertRunSlotsSealed();
   const leases: RemovalLease[] = [];
   try {
     return await remove(async () => { leases.push(await releaseBeforeRemoval(target)); });
