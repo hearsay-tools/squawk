@@ -126,7 +126,7 @@ function deliverAutoClearPendingNotice(
     run,
     card,
     cardAutoClearNoticeId(run.id, card.id),
-    formatAutoClearCardNotice(card, pr ? pullRequestKey(pr) : undefined),
+    formatAutoClearCardNotice(card, pr ? pullRequestKey(pr) : undefined, card.outcomeSummary),
   );
 }
 

@@ -239,6 +239,7 @@ export const squawkActionErrorCodeSchema = z.enum([
   'card_submitting',
   'blocking_unsupported',
   'unsupported_forge',
+  'pr_not_mergeable',
   'unavailable',
 ]);
 export type SquawkActionErrorCode = z.infer<typeof squawkActionErrorCodeSchema>;

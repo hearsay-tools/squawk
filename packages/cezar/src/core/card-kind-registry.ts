@@ -81,6 +81,17 @@ export type CardCreateCheck =
   | { readonly ok: true }
   | { readonly ok: false; readonly code: SquawkActionErrorCode; readonly message: string };
 
+/** Result of a kind's re-check on an open card (`.ai/specs/2026-12-12-merge-card-checks-itself.md` §4).
+ *  `unknown` never counts toward a clear. */
+export type CardOpenCheck =
+  | { readonly state: 'ok' }
+  | { readonly state: 'blocked'; readonly reason: string }
+  | { readonly state: 'unknown' };
+
+export interface CardOpenCheckContext {
+  readonly forge: CardForgeServices;
+}
+
 /** Typed refusal thrown by a card kind handler; `mutated: false` skips crash reconciliation and reverts cleanly to `open`. */
 export class CardSubmitRefusalError extends Error {
   readonly mutated: boolean;
@@ -154,6 +165,8 @@ export interface CardKindDefinition<
   describeUi(input: TInput, ctx: CardUiContext): CardUiDescriptor;
   execute(ctx: CardExecuteContext<TInput, TSubmit>): Promise<CardExecutionResult>;
   checkCreate?(input: TInput, ctx: CardCreateContext): Promise<CardCreateCheck> | CardCreateCheck;
+  /** Re-run by the card sweep on each open card; two `blocked` reads in a row clear the card. */
+  checkOpen?(card: SupervisorCard, ctx: CardOpenCheckContext): Promise<CardOpenCheck>;
   extractPr?(input: TInput, ctx: CardCreateContext): Promise<CardPullRequestIdentity | undefined> | CardPullRequestIdentity | undefined;
   resolveEffectiveTarget?(
     input: TInput,
