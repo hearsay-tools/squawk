@@ -13,7 +13,8 @@ import type { WaitEngine, WaitEngineHost } from './wait-engine.ts';
 import type { RegistrationIdentity } from './wait-registration.ts';
 import type { WaitResult } from '../waits.ts';
 
-/** One tool request shape. Lower order wins when request kinds share a property. */
+/** One tool request shape. In ascending order, the first descriptor sets a shared property's
+ *  bounds and the last descriptor that supplies a description sets its help text. */
 export interface WaitInputDescriptor {
   kind: string;
   order: number;
