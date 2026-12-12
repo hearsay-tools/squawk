@@ -84,7 +84,7 @@ export const WAIT_TOOL: SquawkTool = { definition: waitToolDefinition, trigger: 
 export const ASK_TOOL: SquawkTool = { definition: askToolDefinition, trigger: 'load for a user decision or missing input; provide the full draft or findings in its rendered context field.', label: 'Ask the user', invoke: invokeAskTool };
 export const CANCEL_WAIT_TOOL: SquawkTool = { definition: cancelWaitToolDefinition, trigger: 'load when a wait you registered is no longer needed.', label: 'Cancel wait', invoke: invokeCancelWaitTool };
 export const DONE_TOOL: SquawkTool = { definition: doneToolDefinition, trigger: 'load when the task is complete and verified.', label: 'Done', invoke: invokeDoneTool };
-export const ACTION_TOOL: SquawkTool = { definition: actionToolDefinition, trigger: 'load to attach or clear a supervisor card on this task.', label: 'Supervisor card', invoke: invokeActionTool };
+export const ACTION_TOOL: SquawkTool = { definition: actionToolDefinition, trigger: 'load when the user must do something themselves, such as merge a pull request or do a manual step: attach a card for it, or clear one.', label: 'Supervisor card', invoke: invokeActionTool };
 export function squawkTools(env: NodeJS.ProcessEnv = process.env): SquawkTool[] {
   return enabledAgentTools(env).map(tool => ({ definition: agentToolMetadata(tool), trigger: tool.trigger, label: tool.label, invoke: tool.invoke }));
 }

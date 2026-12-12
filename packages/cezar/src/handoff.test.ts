@@ -291,10 +291,13 @@ describe('handoffInstructions', () => {
   // after a plain ask and once after the content lived only in rejected tool-call arguments.
   // hearsay-tools/cezarion#1458: on Claude, assistant text between tool calls may never arrive, so
   // the content goes in the call's context.
-  it('the tool variant teaches squawk_done, squawk_ask and squawk_wait', () => {
+  it('the tool variant teaches squawk_done, squawk_ask, squawk_wait and squawk_action', () => {
     const text = handoffInstructions();
     expect(text).toContain(`Lifecycle tools (Squawk): End every turn with a Squawk tool call that says what happens next. When the goal is fully achieved and verified and you have no question for the user, call squawk_done, then end your turn.`);
     expect(text).toContain(`When a user decision or missing input is needed, call squawk_ask with the complete decision context and short questions. Put the full draft, findings, evidence and option meanings in context. Squawk shows context as Markdown above the card. Reasoning and rejected calls are hidden. Give a question 2–4 options to show them as choices, or leave its options out and the user types the answer. Once the call accepts the context and questions, end the turn and wait for the user.`);
+    // The task list shows a card, never the message text, so the user's own step needs a card.
+    expect(text).toContain('When the user must do something themselves outside this session, attach a card with squawk_action: kind "merge_pr" for a pull request they must merge, kind "manual" for any other step.');
+    expect(text).toContain('A card asks the user to act now, so attach it only when they can: a merge_pr card when the pull request is ready to merge, not while its checks run. Such a card does not block, so keep your other waits open.');
     expect(text).toContain('call squawk_wait with kind "pr" for a pull request\'s checks or its merge, or kind "timer" to re-check later');
     // A reply settles the question; only CI waits and timers wait for a result or a cancel.
     expect(text).toContain("A human message or any resolved wait wakes you. The user's reply answers your question; PR waits and timers stay open until they resolve or you cancel them with squawk_cancel_wait.");
