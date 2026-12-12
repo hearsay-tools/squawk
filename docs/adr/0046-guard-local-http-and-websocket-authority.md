@@ -21,6 +21,6 @@ Preview upgrades require trust rather than inheriting the health exception.
 - **Rely on loopback binding or CORS alone.** Rejected because writes and WebSocket reads have different browser protections.
 - **Trust every admitted loopback WebSocket.** Rejected; compatibility admission and content trust are separate verdicts.
 
-Implementation: [server.ts](../../packages/cezar/src/server/server.ts), [ws.ts](../../packages/cezar/src/server/ws.ts), [preview-socket.ts](../../packages/cezar/src/server/preview-socket.ts).
+Implementation: [server.ts](../../packages/cezar/src/server/server.ts), [ws.ts](../../packages/cezar/src/server/ws.ts), [preview-socket.ts](../../packages/cezar/src/features/preview/preview-socket.ts).
 
 Coverage: [origin-guard.test.ts](../../packages/cezar/src/server/origin-guard.test.ts), [ws.test.ts](../../packages/cezar/src/server/ws.test.ts).

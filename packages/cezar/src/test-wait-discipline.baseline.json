@@ -188,12 +188,6 @@
       "count": 1
     },
     {
-      "file": "server/project-warmup.test.ts",
-      "rule": "short-bound",
-      "site": "await vi.waitFor(() => expect(sweepRegisteredPreviewLeftovers).toHaveBeenCalled(), { timeout: 10_000, interval: 20 });",
-      "count": 2
-    },
-    {
       "file": "server/reports-api.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => {",
