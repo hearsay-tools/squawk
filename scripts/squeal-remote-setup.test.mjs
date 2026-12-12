@@ -117,6 +117,14 @@ test('squeal.config.json wires remote.setup, lets browser specs run remote with 
   assert.notEqual(setupStat.mode & 0o111, 0, 'remote.setup script must be executable');
 });
 
+test('squeal.config.json caps runner.backlogTierSize for 4-vCPU remotes', () => {
+  const config = JSON.parse(readFileSync(join(repoRoot, 'squeal.config.json'), 'utf8'));
+  assert.ok(
+    Number.isInteger(config.runner?.backlogTierSize) && config.runner.backlogTierSize >= 1 && config.runner.backlogTierSize <= 32,
+    `runner.backlogTierSize must be an integer in 1..32 so remote backlog tiers finish inside runner.timeoutMs (got ${config.runner?.backlogTierSize})`,
+  );
+});
+
 test('squawk-runner Dockerfile matches pinned agentBrowserVersion and bakes Chrome outside /home/node', () => {
   const { inputs } = readTestEnvInputs(repoRoot);
   assert.equal(assertPinnedAgentBrowserMatch(repoRoot), inputs.browser.agentBrowserVersion);

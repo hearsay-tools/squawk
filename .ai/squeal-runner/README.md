@@ -55,8 +55,9 @@ When `providerConfig.template` changes, Squeal replaces the tracked VM on the ne
 
 ## Interaction with `squeal.config.json`
 
-`squeal.config.json` configures three Squeal settings alongside this template:
+`squeal.config.json` configures four Squeal settings alongside this template:
 
 - `remote.setup` (`.ai/scripts/squeal-remote-setup.sh`): verifies pinned `agent-browser` and headless `google-chrome` once per VM (re-runs only when the script changes). On `squawk-runner`, this finishes in under two seconds. If `.ai/scripts/test-env.inputs.json` bumps `agentBrowserVersion` before the image is rebuilt, the script downloads the new pinned binary into `~/.cache/agent-tools/agent-browser/<version>/`. On a generic Linux VM with root or passwordless `sudo`, it installs `google-chrome-stable`.
 - `requires.commands` (`{ "packages/web/e2e/*.e2e.ts": ["google-chrome"] }`): routes browser specs to the remote VM when `google-chrome` is present there, and keeps only `packages/web/e2e/*.e2e.ts` local on a remote that lacks Chrome (such as `squeal-runner` before `remote.json` is updated), without blocking unit tests on that remote.
 - `remote.needsRepository` (`["packages/web/e2e/*.e2e.ts"]`): marks browser specs as tests that read the repository. `.ai/scripts/test-env-up.sh` runs `.ai/scripts/e2e-served-repo.mjs`, which calls `git check-ignore` and clones `REPO_ROOT`. A `git-bundle` pool (both `proxmox` and `agent37-squawk`) has `.git`, so browser specs run there. A `tree-sync` remote has no `.git`, so Squeal runs them on the local host. `runtimeFiles` declares the Git-ignored files a browser run writes under `.ai/qa/`, so they do not make Squeal refuse the remote for later files.
+- `runner.backlogTierSize` (`32`): caps promoted backlog batches (baseline, environment changes, `run --all`) at 32 test files instead of Squeal's default 200, so 4-vCPU remote tiers finish well inside `runner.timeoutMs` (900 s) and report failures incrementally (hearsay-tools/squawk#5303).

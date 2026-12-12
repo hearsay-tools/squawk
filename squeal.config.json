@@ -496,6 +496,7 @@
   },
   "runner": {
     "tierSize": 4,
+    "backlogTierSize": 32,
     "timeoutMs": 900000
   },
   "nodeTest": [
