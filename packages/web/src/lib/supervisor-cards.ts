@@ -45,7 +45,7 @@ export function cardWillContinueOnSubmit(
 
 const KIND_SUBMIT_LABEL: Record<string, string> = {
   manual: 'Done',
-  start_task: 'Start',
+  start_task: 'Start task',
   merge_pr: 'Merge',
   question: 'Answer',
 }
@@ -113,33 +113,17 @@ export function cardFieldsOf(
   return fields
 }
 
-type TextCardField = Extract<CardField, { type: 'text' }>
 type ToggleCardField = Extract<CardField, { type: 'toggle' }>
 
 /** One drawn unit of a card's field grid. */
 export type CardFieldItem =
   | { kind: 'field'; field: CardField }
   | { kind: 'toggles'; fields: ToggleCardField[] }
-  | { kind: 'detail'; fields: TextCardField[] }
 
-/** A text field the server marked as detail: edited behind a preview row on a phone. */
-export function isDetailField(field: CardField): field is TextCardField {
-  return field.type === 'text' && field.detail === true
-}
-
-/**
- * The grid items of a card. With `collapseDetail` every detail field folds into one `detail`
- * item at the position of the first; consecutive toggle fields read as one list.
- */
-export function layoutCardFields(fields: readonly CardField[], collapseDetail: boolean): CardFieldItem[] {
+/** The grid items of a card: consecutive toggle fields read as one list. */
+export function layoutCardFields(fields: readonly CardField[]): CardFieldItem[] {
   const items: CardFieldItem[] = []
   for (const field of fields) {
-    if (collapseDetail && isDetailField(field)) {
-      const existing = items.find((item): item is Extract<CardFieldItem, { kind: 'detail' }> => item.kind === 'detail')
-      if (existing) existing.fields.push(field)
-      else items.push({ kind: 'detail', fields: [field] })
-      continue
-    }
     const last = items[items.length - 1]
     if (field.type === 'toggle' && last?.kind === 'toggles') last.fields.push(field)
     else if (field.type === 'toggle') items.push({ kind: 'toggles', fields: [field] })

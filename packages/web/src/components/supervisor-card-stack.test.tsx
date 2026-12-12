@@ -48,9 +48,11 @@ const fullRun = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>): ApiR
 
 const renderStack = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>, onAllResolved?: () => void) =>
   render(
-    <QueryClientProvider client={createQueryClient()}>
-      <SupervisorCardStack run={fullRun(run)} projectId="acme" onAllResolved={onAllResolved} />
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={createQueryClient()}>
+        <SupervisorCardStack run={fullRun(run)} projectId="acme" onAllResolved={onAllResolved} />
+      </QueryClientProvider>
+    </MemoryRouter>,
   )
 
 beforeEach(() => {
@@ -100,7 +102,7 @@ describe('SupervisorCardStack', () => {
     const cardUis: Record<string, CardUiDescriptor> = {
       [mOptId]: { view: { id: 'checklist' }, submitLabel: 'Done', fields: [] },
       [blkManId]: { view: { id: 'checklist' }, submitLabel: 'Done', fields: [] },
-      [opId]: { tabLabel: 'Start task', submitLabel: 'Start', fields: [] },
+      [opId]: { tabLabel: 'Start task', submitLabel: 'Start task', fields: [] },
       [blkOpId]: { tabLabel: 'Merge PR', submitLabel: 'Merge', fields: [] },
     }
     const { container } = renderStack({ id: 'run-stack', status: RUN_STATUS.done, cards, cardUis })
@@ -132,7 +134,7 @@ describe('SupervisorCardStack', () => {
 
     // Clicking Start task opens Start task with D1 "& continue" copy and blocks unsafe javascript: link.
     fireEvent.click(tabs[1]!)
-    expect(screen.getByRole('button', { name: 'Start & continue: Launch follow-up task' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Start task & continue: Launch follow-up task' })).toBeTruthy()
     expect(container.querySelectorAll('[data-slot="card-link-pill"]')).toHaveLength(0)
 
     // Clicking To do opens both manual items with the blocking one first, safe link pill, and Markdown context.
@@ -438,9 +440,9 @@ const START_ID = '00000000-0000-4000-8000-000000000071'
 const LONG_CONTEXT = 'Epic context with a [link](https://example.com/epic) and many more words. '.repeat(12)
 
 const startFields: CardUiDescriptor['fields'] = [
-  { id: 'task', type: 'text', label: 'Task prompt', defaultValue: 'Coordinate phase 1', placeholder: 'Describe the task', multiline: true, detail: true, required: true },
-  { id: 'title', type: 'text', label: 'Title', defaultValue: 'Phase 1', detail: true },
-  { id: 'workflow', type: 'text', label: 'Workflow', defaultValue: 'campaign', detail: true },
+  { id: 'task', type: 'text', label: 'Task prompt', defaultValue: 'Coordinate phase 1', placeholder: 'Describe the task', multiline: true, required: true },
+  { id: 'title', type: 'text', label: 'Title', defaultValue: 'Phase 1' },
+  { id: 'workflow', type: 'text', label: 'Workflow', defaultValue: 'campaign' },
   { id: 'engine', type: 'engine', label: 'Agent', runner: 'claude', model: 'claude-custom-9', effort: 'high' },
   { id: 'worktree', type: 'toggle', label: 'Worktree', description: 'Changes stay in a separate working copy.', defaultValue: true },
   { id: 'autonomous', type: 'toggle', label: 'Autonomous', description: 'Let the agent proceed without prompts', defaultValue: false },
@@ -452,7 +454,7 @@ function renderStartCard(over: Partial<SupervisorCard> = {}, fields = startField
     id: 'run-start',
     status: RUN_STATUS.running,
     cards: [startCard],
-    cardUis: { [START_ID]: { submitLabel: 'Start', fields } },
+    cardUis: { [START_ID]: { view: { id: 'task-launch' }, submitLabel: 'Start task', fields } },
   })
 }
 
@@ -482,13 +484,13 @@ describe('SupervisorCardStack start_task layout', () => {
   it('submits the engine value the pills show and reads the toggles as one list of switch rows', async () => {
     stubStartFetch()
     const { container } = renderStartCard()
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
     const toggles = container.querySelector('[data-slot="card-toggles"]') as HTMLElement
     expect(within(toggles).getAllByRole('switch').map((el) => el.getAttribute('aria-label'))).toEqual(['Worktree', 'Autonomous'])
     expect(container.querySelectorAll('[role="switch"]')).toHaveLength(2)
     expect(toggles.querySelectorAll('label')).toHaveLength(2)
     fireEvent.click(within(toggles).getByRole('switch', { name: 'Autonomous' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
     const body = JSON.parse(String(post[1]?.body)) as { values: Record<string, unknown> }
@@ -505,8 +507,8 @@ describe('SupervisorCardStack start_task layout', () => {
   it('names the runner the pills show when the card proposes none', async () => {
     stubStartFetch()
     renderStartCard({}, startFields.map((field) => (field.type === 'engine' ? { id: 'engine', type: 'engine', label: 'Agent' } : field)))
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
     const body = JSON.parse(String(post[1]?.body)) as { values: { engine: unknown } }
@@ -523,7 +525,7 @@ describe('SupervisorCardStack start_task layout', () => {
       return settled(input, init)
     })
     renderStartCard({}, startFields.map((field) => (field.type === 'engine' ? { ...field, runner: 'codex' } : field)))
-    const start = screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement
+    const start = screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/v1/providers/status')).toBe(true))
     expect(start.disabled).toBe(true)
     release()
@@ -547,12 +549,14 @@ describe('SupervisorCardStack start_task layout', () => {
     const client = createQueryClient()
     const startCard = card(START_ID, { kind: 'start_task', authority: 'operator', title: 'Epic phase coordinator' })
     const stack = (fields: CardUiDescriptor['fields']) => (
-      <QueryClientProvider client={client}>
-        <SupervisorCardStack
-          run={fullRun({ id: 'run-start', status: RUN_STATUS.running, cards: [startCard], cardUis: { [START_ID]: { submitLabel: 'Start', fields } } })}
-          projectId="acme"
-        />
-      </QueryClientProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <SupervisorCardStack
+            run={fullRun({ id: 'run-start', status: RUN_STATUS.running, cards: [startCard], cardUis: { [START_ID]: { view: { id: 'task-launch' }, submitLabel: 'Start task', fields } } })}
+            projectId="acme"
+          />
+        </QueryClientProvider>
+      </MemoryRouter>
     )
     const { rerender } = render(stack(startFields))
     await waitFor(() => expect(screen.getByRole('button', { name: /^Model · claude-custom-9/ })).toBeTruthy())
@@ -562,8 +566,8 @@ describe('SupervisorCardStack start_task layout', () => {
       return field
     })))
     await waitFor(() => expect(screen.getByRole('button', { name: /^Model · claude-custom-10/ })).toBeTruthy())
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
     const body = JSON.parse(String(post[1]?.body)) as { values: Record<string, unknown> }
@@ -571,15 +575,117 @@ describe('SupervisorCardStack start_task layout', () => {
     expect(body.values.engine).toEqual({ runner: 'claude', model: 'claude-custom-10', effort: 'high' })
   })
 
-  it('draws detail fields inline on desktop', () => {
+  it('draws the Composer, the pickers and a folded Execution settings disclosure on desktop', async () => {
     stubStartFetch()
     const { container } = renderStartCard()
-    expect(screen.getByLabelText(/Task prompt/)).toBeTruthy()
-    expect(screen.getByLabelText('Title')).toBeTruthy()
+    expect(container.querySelector('[data-slot="task-launch"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="composer"]')).not.toBeNull()
+    expect(screen.getByLabelText('Task prompt')).toBeTruthy()
     expect(container.querySelector('[data-slot="card-detail-preview"]')).toBeNull()
+    // No attachment button, no skill pick, no Plan first.
+    expect(screen.queryByRole('button', { name: 'Attach files' })).toBeNull()
+    expect(container.querySelector('input[type="file"]')).toBeNull()
+    expect(screen.queryByText('Plan first')).toBeNull()
+    const settings = container.querySelector('[data-slot="execution-options"]') as HTMLDetailsElement
+    expect(settings.open).toBe(false)
+    expect(within(settings).getByLabelText('Title')).toBeTruthy()
+    expect(within(settings).getByLabelText('Workflow')).toBeTruthy()
+    expect(settings.querySelector('[data-slot="execution-summary"]')?.textContent).toBe('campaign')
+    // Typing in the editor writes the card's `task` value.
+    fireEvent.change(screen.getByLabelText('Task prompt'), { target: { value: 'Edited in the editor' } })
+    await waitFor(() => expect((screen.getByLabelText('Task prompt') as HTMLTextAreaElement).value).toBe('Edited in the editor'))
   })
 
-  it('folds detail fields into one preview row and a bottom sheet on a phone after opening the strip tab', async () => {
+  it('offers the prompt templates of the card\'s project, not of the active one', async () => {
+    stubStartFetch()
+    const settled = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path.includes('/p/acme/') && path.includes('/ui-state')) {
+        return jsonResponse({ promptTemplates: [{ id: 'acme-review', label: 'Acme review', text: 'Review the change.' }] })
+      }
+      if (path === '/api/v1/ui-state') return jsonResponse({ promptTemplates: [] })
+      return settled(input, init)
+    })
+    renderStartCard()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Insert a prompt template' })).toBeTruthy())
+  })
+
+  it('shows a refused submit in the editor, not only in the dock', async () => {
+    stubStartFetch()
+    const settled = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => (
+      init?.method === 'POST' ? jsonResponse({ code: 'card_already_submitting', error: 'Card is already submitting.' }, 409) : settled(input, init)
+    ))
+    const { container } = renderStartCard()
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.keyDown(screen.getByLabelText('Task prompt'), { key: 'Enter', ctrlKey: true })
+    const status = () => container.querySelector('[data-slot="task-launch"] [data-slot="composer-status"]')?.textContent ?? ''
+    await waitFor(() => expect(status()).toContain('already being submitted'))
+  })
+
+  it('submits the edited values from the editor shortcut, and only when the card could submit', async () => {
+    stubStartFetch()
+    const settled = fetchMock.getMockImplementation()!
+    let release: () => void = () => {}
+    const providers = new Promise<void>((resolve) => { release = resolve })
+    let releasePost: () => void = () => {}
+    const postGate = new Promise<void>((resolve) => { releasePost = resolve })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/v1/providers/status') await providers
+      if (init?.method === 'POST') await postGate
+      return settled(input, init)
+    })
+    renderStartCard()
+    const editor = screen.getByLabelText('Task prompt') as HTMLTextAreaElement
+    const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
+    const send = () => fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true })
+
+    // The engine is not ready yet: the shortcut does nothing.
+    fireEvent.change(editor, { target: { value: 'Edited task' } })
+    send()
+    await Promise.resolve()
+    expect(posts()).toHaveLength(0)
+    release()
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+
+    // An empty task is refused.
+    fireEvent.change(editor, { target: { value: '   ' } })
+    send()
+    await Promise.resolve()
+    expect(posts()).toHaveLength(0)
+
+    // A plain Enter on desktop submits the edited values once; a second shortcut while busy adds no request.
+    fireEvent.change(editor, { target: { value: 'Edited task' } })
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    send()
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    await Promise.resolve()
+    expect(posts()).toHaveLength(1)
+    const body = JSON.parse(String(posts()[0]![1]?.body)) as { values: Record<string, unknown> }
+    expect(body.values).toEqual({
+      task: 'Edited task',
+      title: 'Phase 1',
+      workflow: 'campaign',
+      engine: { runner: 'claude', model: 'claude-custom-9', effort: 'high' },
+      worktree: true,
+      autonomous: false,
+    })
+    releasePost()
+  })
+
+  it('refuses a pasted file in the editor', () => {
+    stubStartFetch()
+    renderStartCard()
+    const file = new File(['x'], 'shot.png', { type: 'image/png' })
+    fireEvent.paste(screen.getByLabelText('Task prompt'), {
+      clipboardData: { items: [{ kind: 'file', type: file.type, getAsFile: () => file }] },
+    })
+    expect(document.querySelector('[data-slot="composer-thumbs"]')).toBeNull()
+  })
+
+  it('folds the editor into one preview row and a bottom sheet on a phone after opening the strip tab', async () => {
     stubPhone()
     stubStartFetch()
     const { container } = renderStartCard()
@@ -594,8 +700,6 @@ describe('SupervisorCardStack start_task layout', () => {
 
     fireEvent.click(preview)
     const dialog = await screen.findByRole('dialog', { name: 'Epic phase coordinator' })
-    expect(within(dialog).getByLabelText('Title')).toBeTruthy()
-    expect(within(dialog).getByLabelText('Workflow')).toBeTruthy()
     fireEvent.change(within(dialog).getByLabelText(/Task prompt/), { target: { value: 'Edited in the sheet' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -603,7 +707,7 @@ describe('SupervisorCardStack start_task layout', () => {
     await waitFor(() => expect(document.activeElement).toBe(preview))
   })
 
-  it('marks an empty required detail field on the preview row and keeps Start disabled', () => {
+  it('marks an empty task on the preview row and keeps Start task disabled', () => {
     stubPhone()
     stubStartFetch()
     const fields = startFields.map((field) => (field.id === 'task' && field.type === 'text' ? { ...field, defaultValue: '' } : field))
@@ -612,7 +716,7 @@ describe('SupervisorCardStack start_task layout', () => {
     const preview = container.querySelector('[data-slot="card-detail-preview"]') as HTMLButtonElement
     expect(preview.textContent).toContain('*')
     expect(preview.textContent).toContain('Describe the task')
-    expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('clamps a long context on a phone, expands on demand, and keeps the Markdown out of the fold button', () => {
@@ -753,7 +857,7 @@ describe('SupervisorCardStack start_task layout', () => {
       status: RUN_STATUS.running,
       cards: [startCard, manualCard],
       cardUis: {
-        [START_ID]: { tabLabel: 'Start task', submitLabel: 'Start', fields: startFields },
+        [START_ID]: { tabLabel: 'Start task', view: { id: 'task-launch' }, submitLabel: 'Start task', fields: startFields },
         [manualId]: { view: { id: 'checklist' }, fields: [] },
       },
     })
@@ -769,8 +873,8 @@ describe('SupervisorCardStack start_task layout', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Start task' }))
 
     await waitFor(() => expect(screen.getByRole('button', { name: /^Runner · Codex/ })).toBeTruthy())
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Start: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(screen.getByRole('button', { name: 'Start: Epic phase coordinator' }))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Start task: Epic phase coordinator' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
     const body = JSON.parse(String(post[1]?.body)) as { values: { engine: { runner: string } } }

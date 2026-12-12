@@ -4,12 +4,14 @@ import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 import { checklistView } from './checklist-view'
 import { fieldsView } from './fields-view'
 import { questionView } from './question-view'
+import { taskLaunchView } from './task-launch-view'
 import type { CardViewDefinition, CardViewHost } from './types'
 
 /** Static first-party cockpit view registry (`.ai/specs/2026-12-09-supervisor-card-views.md` §2). */
 export const CARD_VIEWS: Readonly<Record<string, CardViewDefinition<unknown>>> = {
   fields: fieldsView as CardViewDefinition<unknown>,
   question: questionView as CardViewDefinition<unknown>,
+  'task-launch': taskLaunchView as CardViewDefinition<unknown>,
   checklist: checklistView as CardViewDefinition<unknown>,
 }
 

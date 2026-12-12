@@ -69,8 +69,6 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
     defaultValue: z.string().optional(),
     placeholder: z.string().max(160).optional(),
     multiline: z.boolean().optional(),
-    /** On a phone the field is edited in a bottom sheet behind one preview row instead of inline. */
-    detail: z.boolean().optional(),
     required: z.boolean().optional(),
   }).strict(),
   z.object({

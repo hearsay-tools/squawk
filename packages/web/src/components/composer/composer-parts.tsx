@@ -338,7 +338,8 @@ export function ComposerDictationBar({
   insertionDisabled: boolean
   onCancel: () => void
   onInsert: () => void
-  onInsertAndSend: () => void
+  /** Absent: the host has no send, so the bar offers Insert only. */
+  onInsertAndSend?: (() => void) | undefined
   now: number
 }) {
   return (
@@ -386,15 +387,17 @@ export function ComposerDictationBar({
       >
         <CheckIcon aria-hidden="true" />
       </Button>
-      <Button
-        type="button"
-        size="icon-sm"
-        disabled={insertionDisabled}
-        aria-label="Insert transcription and send"
-        onClick={onInsertAndSend}
-      >
-        <ArrowUpIcon aria-hidden="true" />
-      </Button>
+      {onInsertAndSend ? (
+        <Button
+          type="button"
+          size="icon-sm"
+          disabled={insertionDisabled}
+          aria-label="Insert transcription and send"
+          onClick={onInsertAndSend}
+        >
+          <ArrowUpIcon aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>
   )
 }
@@ -468,6 +471,7 @@ export function ComposerEditor({
   footerStart,
   attachInputRef,
   addFiles,
+  allowAttachments = true,
   dictationButton,
   submissionControls,
   feedback,
@@ -493,11 +497,12 @@ export function ComposerEditor({
   recording: ComposerRecordingView | null
   onCancelDictation: () => void
   onInsertTranscript: () => void
-  onInsertAndSend: () => void
+  onInsertAndSend: (() => void) | undefined
   stopControl: ReactNode
   footerStart: ReactNode
   attachInputRef: React.RefObject<HTMLInputElement | null>
   addFiles: (files: readonly File[]) => void
+  allowAttachments?: boolean
   dictationButton: ReactNode
   submissionControls: ReactNode
   feedback: ReactNode
@@ -537,6 +542,7 @@ export function ComposerEditor({
             footerStart={footerStart}
             attachInputRef={attachInputRef}
             addFiles={addFiles}
+            allowAttachments={allowAttachments}
             disabled={disabled}
             dictationButton={dictationButton}
             submissionControls={submissionControls}
@@ -558,7 +564,7 @@ function ComposerRecordingFooter({
   mode: ComposerSubmitMode
   onCancel: () => void
   onInsert: () => void
-  onInsertAndSend: () => void
+  onInsertAndSend: (() => void) | undefined
   stopControl: ReactNode
 }) {
   // The clock starts when recording starts: this footer mounts only then.
@@ -587,6 +593,7 @@ function ComposerToolbar(input: {
   footerStart: ReactNode
   attachInputRef: React.RefObject<HTMLInputElement | null>
   addFiles: (files: readonly File[]) => void
+  allowAttachments: boolean
   disabled: boolean
   dictationButton: ReactNode
   submissionControls: ReactNode
@@ -597,7 +604,9 @@ function ComposerToolbar(input: {
       {/* Tools and context wrap together. New-task execution options get their own
           section; thread composers retain their compact, wrapping footer. */}
       <div data-slot="composer-footer-start" className={composerFooterStartClass(input.executionOptions)}>
-        <ComposerAttachButton disabled={input.disabled || input.mode.readOnly} onFiles={input.addFiles} inputRef={input.attachInputRef} />
+        {input.allowAttachments ? (
+          <ComposerAttachButton disabled={input.disabled || input.mode.readOnly} onFiles={input.addFiles} inputRef={input.attachInputRef} />
+        ) : null}
         {/* The mic sits beside Attach on every composer, in every run state; a host's pills follow. */}
         {input.dictationButton ? <div data-slot="composer-dictation" className="contents">{input.dictationButton}</div> : null}
         <div className="contents" inert={composerInert(input.mode.readOnly)}>{input.footerStart}</div>

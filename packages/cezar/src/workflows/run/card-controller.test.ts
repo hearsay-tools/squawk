@@ -488,8 +488,8 @@ describe('CardController, registry, and durability', () => {
     );
     expect(ui.fields.map((f) => f.id)).toEqual(['task', 'title', 'workflow', 'engine', 'worktree', 'autonomous']);
     expect(ui.tabLabel).toBe('Start task');
-    expect(ui.submitLabel).toBe('Start');
-    expect(ui.fields.filter((f) => f.type === 'text').map((f) => f.type === 'text' && f.detail)).toEqual([true, true, true]);
+    expect(ui.submitLabel).toBe('Start task');
+    expect(ui.view).toEqual({ id: 'task-launch' });
     expect(ui.fields.find((f) => f.id === 'engine')).toEqual({ id: 'engine', type: 'engine', label: 'Agent', effort: 'high' });
     expect(ui.fields.filter((f) => f.type === 'toggle').map((f) => f.label)).toEqual(['Worktree', 'Autonomous']);
 
