@@ -1,15 +1,20 @@
 # Waiting for PR checks, merges and timers
 
-An agent waits on something outside its turn with `squawk_wait`. With `kind: "pr"` and
-a PR URL in `pr`, Squawk watches the PR outside the model in one of two modes:
+Use `squawk_wait` for a pull request, a [timer](#timers), a [message request](workers.md#request-deadlines-and-waits)
+or a [background job](task-files.md#long-commands). For other tasks and user input,
+see [Wait limits](#wait-limits) and [Questions for you](#questions-for-you).
 
-- **Standing PR Watch (`watch`):** For a PR this task owns, pass `watch: { wake_on, checks?, seen? }`.
+## Choose a PR wait
+
+With `kind: "pr"` and a PR URL in `pr`, Squawk watches the PR in one of two modes:
+
+- **[Standing PR Watch](#standing-pr-watch) (`watch`):** For a PR this task owns, pass `watch: { wake_on, checks?, seen? }`.
   Squawk maintains one chained, poll-only subscription per `(task, PR)` across turns. Calling
   `squawk_wait` again for the same PR updates `wake_on`, `checks`, `seen`, `head_sha`, or
   `timeout_seconds` in place via `WaitEngine.refresh`, keeping the same `watchId`, cursor, and
   wake counter. `squawk_cancel_wait` withdraws the chain.
 - **One-shot wait (`until`):** For an external or dependency PR this task does not own, pass
-  `until: "checks"` (the default) or `until: "merge"`. The ordinary merge target ignores queue
+  [`until: "checks"`](#one-shot-checks-waits) (the default) or [`until: "merge"`](#one-shot-merge-waits). The ordinary merge target ignores queue
   removal; use `wake_on_conflict: false` to ignore conflicts too. (`until: "merge_or_blocked"`
   was removed in hearsay-tools/squawk#5189; use Standing PR Watch with `merge_blocked` instead.
   Saved runs written by earlier versions still load cleanly.)
@@ -21,9 +26,9 @@ deadline: when it passes, the wait ends with `deadline`. For a Standing PR Watch
 entry deadline (capped by `watchExpiresAt`), not on every poll; it does not
 bound when an idle 3-minute poll wakes or how long the run stays parked, and it never wakes the
 agent. The 7-day `watchExpiresAt` lifetime and 20-delivery `wake_cap` bound a standing watch, so
-the `deadline` that `squawk_wait`, `open_waits` and the cockpit report for it is `watchExpiresAt`. With `kind: "timer"`, `seconds` (60–7,200) and an optional
-`note`, Squawk wakes the agent at that time and hands the note back. No authored configuration
-or worker delegation permission is needed. A PR wait reads the PR through the forge that serves
+the `deadline` that `squawk_wait`, `open_waits` and the cockpit report for it is `watchExpiresAt`.
+
+A PR wait reads the PR through the forge that serves
 the URL's host: the bundled GitHub forge serves `github.com` and needs `gh` and access to the
 repository; a forge plugin can add another host, with `/pull/N` or `/pulls/N` URLs. A host that
 no forge serves is refused with `unsupported_host`. `until: "merge"` works on every forge.
@@ -31,13 +36,21 @@ no forge serves is refused with `unsupported_host`. `until: "merge"` works on ev
 that reports checks (`readChecks`), a standing watch needs `readLifecycle`, and `feedback` needs
 `readFeedback`; a forge without them refuses the wait with `unsupported_host` and names itself.
 A forge read that fails is retried inside the deadline or watch lifetime. Tool startup itself
-makes no forge request. With **Monitoring wake-up** turned off in **Settings → Resources**,
+makes no forge request.
+
+## Timers
+
+With `kind: "timer"`, set `seconds` (60–7,200) and an optional `note`. Squawk
+wakes the agent after that interval and returns the note. No configuration or
+worker permission is needed.
+
+With **Monitoring wake-up** turned off in **Settings → Resources**,
 `squawk_wait` refuses a timer (`timers_disabled`); once the automatic-wake budget of 40 is spent,
 it refuses one with `wake_budget_spent`, and a run with nothing else to wait on waits for you.
 The budget is kept on the task, so a cockpit restart keeps it; a message from you or a Continue
 starts it again.
 
-### Standing PR Watch
+## Standing PR Watch
 
 A Standing PR Watch uses chained one-shot wait entries sharing a stable `watchId`. When a
 non-terminal trigger fires, Squawk atomically resolves the current entry (producing its unique
@@ -148,7 +161,9 @@ Two synchronous, zero-network completion obligations guard `squawk_done` on the 
 Tasks started with `autoMergePr: true` receive session guidance (`launch-context.ts`) reminding the
 agent to supervise its PR with a standing PR watch and use Pending Finish once merge is in flight.
 
-A checks wait waits on the checks GitHub requires for the PR (`checks:
+## One-shot checks waits
+
+A checks wait tracks the checks GitHub requires for the PR (`checks:
 "required"`, the default), as branch protection or rulesets mark them. A check
 that is not required, a check run or a commit status, neither keeps the wait open
 nor decides its outcome; the result's `diagnostic` names each one still pending or
@@ -173,57 +188,7 @@ complete, it reads the checks again to decide the result. A result describes wha
 GitHub reported; it does not predict workflows that have not appeared yet or grant
 merge approval.
 
-A merge wait (`until: "merge"`, hearsay-tools/cezarion#1425) reads the PR's state at
-once and then every 30 seconds within its deadline. It ends as `merged` only when
-GitHub reports the PR merged, with the merge time and merge commit when GitHub gives
-them, and as `closed` when the PR closed without merge. Green checks keep it open,
-and so does a new head commit. A merge wait holds none of the four watcher slots, so
-long merge waits never delay a checks wait. By default both targets also end as
-`conflicting` when the PR has merge conflicts. Set `wake_on_conflict: false` when the
-agent watches a PR it does not own, such as another agent's PR its work depends on:
-it cannot resolve those conflicts. With `until: "checks"`, GitHub often runs no
-workflows on a conflicting PR, so such a wait usually ends as `no_checks` or at its
-deadline. A checks wait and a merge wait on the same PR are two waits.
-
-The agent asks you with `squawk_ask`, a card of one to four questions in the ask
-format. A question with two to four options shows them as choices; a question without
-options is open, and the card shows a text box for your answer. The task reads Needs
-you once the turn ends, and your next message answers it. `squawk_wait` takes PR, request,
-process and timer waits only, and points an agent that asks it for a human wait to `squawk_ask`. Tasks wait on supervised workers or peer tasks with `task_wait` (or `hsq task wait`), which holds `POST /api/v1/p/:projectId/runs/wait` briefly and parks a task actor (`timeoutSeconds` 1–7,200, default 600) when the hold ends unmatched; external clients use the same route (`for`: `attention` and/or `settled`; `mode`: `one`, `any` or `all`), which evaluates targets with the same `matchTaskWait` rules and never parks. Supervised-worker waits, request waits, PR waits, and empty peer-wait or process-wait deadlines (timeout/deadline with no match) cost 0 automatic wakes; substantive peer-wait outcomes, peer messages that open a wake turn, non-deadline process-wait outcomes, timers, and no-wait nudges cost 1 wake each against the 40-wake budget. A run
-has one question to you at a time, and the agent cannot cancel it once you have seen
-it. A native question opens the same kind of wait. When the work is
-done and verified, the agent calls `squawk_done` (an optional `summary`), and the task
-finishes at the end of that turn: its open waits are cancelled and the summary is
-written as a note. In a workflow step that is not the last, `squawk_done` finishes that step
-and Squawk starts the next one. `squawk_done` refuses while owned workers are live or uncollected,
-a worker question is unanswered or a question to you is still pending, and says what to do first. It
-also refuses while a result or a message for the agent is still to be delivered (`input_pending`), returning ready wait results and queued messages directly in `delivered` to handle in the current turn while keeping any items already handed to the harness in `owed`.
-A result or a progress message that arrives after an accepted `squawk_done` is delivered first, and the
-task finishes when that turn ends, without spending the automatic-wake budget. A message from you, a
-new request from another task, a failed result, or a wait or question the agent opens withdraws the
-done, and the agent must call it again. An
-autonomous task does not wait for you until its automatic-wake budget is spent. When the
-agent's harness neither acknowledges nor answers an autonomous nudge within 5 minutes, Squawk
-writes a note that names the nudge and closes the session. The task then waits for a Continue,
-with no question to you.
-
-A run can have several waits open at once, up to 16. Each answer carries the
-wait's id, its absolute deadline and the list of waits still open, and
-`squawk_cancel_wait` closes one by its id. The agent ends its turn to wait, with no
-marker required. The run is then `waiting`, and the pill reads **waiting for CI**,
-**waiting for merge** or **monitoring** rather than Needs you. The header lists every open wait: **Waiting
-for CI — owner/repo#N** or **Waiting for merge — owner/repo#N** with a PR link and the deadline, or **Next automatic check**
-with its time and note. **CI result ready — waiting for capacity** means the
-observation is owed to the agent and its wake turn has not started yet. A run parked
-on CI or a timer keeps its agent slot, a monitoring slot when one is free, so the
-wake usually starts at once. Claude's `ScheduleWakeup` opens a timer in the same list.
-
-Every agent session needs these tools. Squawk starts a private local socket for them,
-in the system temporary directory, when the first session of a cockpit launches. If it
-cannot start, for example because that directory is full or not writable, the task fails
-before the agent starts. The error names the cause and the fix: free space or fix the
-permissions, then Continue the task. A task woken by a wait retries with the usual backoff.
-The cockpit and other tasks keep working, and the next launch tries again.
+### Check results and retries
 
 Squawk reports passed, failed, cancelled or skipped checks, no checks, a workflow
 that never started (`startup_failure`), changed head, timeout or an operational
@@ -246,8 +211,9 @@ The checks decide the outcome as follows (hearsay-tools/squawk#3972):
 - When the checks have settled, Squawk reads the head's workflow runs once. A
   workflow whose newest run ended `startup_failure` created no job and no check: the
   wait reports `startup_failure` and names the run. A newest run that concluded
-  `failure` makes the outcome `failed`, even when every check passed. Four watchers run concurrently;
-queued waits retain their original deadline. Results are bounded
+  `failure` makes the outcome `failed`, even when every check passed.
+
+Four watchers run concurrently; queued waits retain their original deadline. Results are bounded
 observations, not merge approval or evidence that every expected workflow appeared.
 The agent still decides its next action; CI success never completes the task or
 accepts review. A wait ends only when its own result arrives, its deadline passes,
@@ -261,6 +227,88 @@ discards it and leaves the task failed.
 Controller recovery can replay an
 observation after an ambiguous delivery checkpoint, identified by its stable
 lifecycle input ID.
+
+## One-shot merge waits
+
+A merge wait (`until: "merge"`, hearsay-tools/cezarion#1425) reads the PR's state at
+once and then every 30 seconds within its deadline. It ends as `merged` only when
+GitHub reports the PR merged, with the merge time and merge commit when GitHub gives
+them, and as `closed` when the PR closed without merge. Green checks keep it open,
+and so does a new head commit. A merge wait holds none of the four watcher slots, so
+long merge waits never delay a checks wait. By default both targets also end as
+`conflicting` when the PR has merge conflicts. Set `wake_on_conflict: false` when the
+agent watches a PR it does not own, such as another agent's PR its work depends on:
+it cannot resolve those conflicts. With `until: "checks"`, GitHub often runs no
+workflows on a conflicting PR, so such a wait usually ends as `no_checks` or at its
+deadline. A checks wait and a merge wait on the same PR are two waits.
+
+## Questions for you
+
+`squawk_ask` opens a blocking question card with one to four questions. Select
+an option or type an answer. Several cards can be open at once, up to five open
+cards per task, including other Supervisor Cards. Squawk returns the answers
+together when all blocking cards have been answered or cleared.
+
+An agent can withdraw its own question with `squawk_action` (clear) or by
+passing the card ID to `squawk_cancel_wait`. It can use the shared wait ID only
+if that question is the only open blocking card. A native runner question that
+you already see cannot be withdrawn. Only your answer ends it.
+
+## Finishing a task
+
+When the work is done and verified, the agent calls `squawk_done` with an optional
+`summary`. Unless [Pending Finish](#pending-finish-on-merge-and-synchronous-squawk_done-gates)
+applies, the task finishes at the end of that turn: its open waits are cancelled and the summary is
+written as a note. In a workflow step that is not the last, `squawk_done` finishes that step
+and Squawk starts the next one. `squawk_done` refuses while owned workers are live or uncollected,
+a worker question is unanswered or a question to you is still pending, and says what to do first. It
+also refuses while a result or a message for the agent is still to be delivered (`input_pending`), returning ready wait results and queued messages directly in `delivered` to handle in the current turn while keeping any items already handed to the harness in `owed`.
+A result or a progress message that arrives after an accepted `squawk_done` is delivered first, and the
+task finishes when that turn ends, without spending the automatic-wake budget. A message from you, a
+new request from another task, a failed result, or a wait or question the agent opens withdraws the
+done, and the agent must call it again.
+
+An autonomous task does not wait for you until its automatic-wake budget is spent. When the
+agent's harness neither acknowledges nor answers an autonomous nudge within 5 minutes, Squawk
+writes a note that names the nudge and closes the session. The task then waits for a Continue,
+with no question to you.
+
+## Wait limits
+
+A run can have up to **16 open waits**. `squawk_wait` handles PRs, requests,
+processes and timers. Use `squawk_ask` for questions. For supervised workers
+and peer tasks, use [`task_wait` or `hsq task wait`](workers.md#wait-for-workers).
+Inside a task the call holds briefly, then parks if nothing matches (timeout
+1–7,200 seconds, default 600). External clients use the same route,
+`POST /api/v1/p/:projectId/runs/wait`, without parking the task. They select
+`attention` or `settled` or both, and mode `one`, `any` or `all`.
+
+The automatic-wake budget is separate from the open-wait limit:
+
+- Supervised-worker waits, request waits, one-shot PR waits and unmatched
+  peer or process deadlines cost no automatic wakes.
+- A peer match, a peer message that starts a turn, a non-deadline process result,
+  a timer, a no-wait nudge or a native subagent safety timeout costs one wake.
+- [Standing PR Watch](#standing-pr-watch) counts repeat deliveries per head.
+
+`squawk_wait` returns the wait ID, deadline and open waits. Use
+`squawk_cancel_wait` to close one by ID. The agent ends its turn to wait, with no
+marker required. The run is then `waiting`, and the pill reads **waiting for CI**,
+**waiting for merge** or **monitoring** rather than Needs you. The header lists every open wait: **Waiting
+for CI — owner/repo#N** or **Waiting for merge — owner/repo#N** with a PR link and the deadline, or **Next automatic check**
+with its time and note. **CI result ready — waiting for capacity** means the
+observation is owed to the agent and its wake turn has not started yet. A run parked
+on CI or a timer keeps its agent slot, a monitoring slot when one is free, so the
+wake usually starts at once. Claude's `ScheduleWakeup` opens a timer in the same list.
+
+## Tool availability
+
+Every agent session needs these tools. Squawk starts a private local socket for them,
+in the system temporary directory, when the first session of a cockpit launches. If it
+cannot start, for example because that directory is full or not writable, the task fails
+before the agent starts. The error names the cause and the fix: free space or fix the
+permissions, then Continue the task. A task woken by a wait retries with the usual backoff.
+The cockpit and other tasks keep working, and the next launch tries again.
 
 The deprecated `cezar_wait_for_ci` tool was removed (hearsay-tools/cezarion#1236):
 call `squawk_wait` with `kind: "pr"` instead. `kind: "ci"` itself was replaced by

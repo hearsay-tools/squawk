@@ -3,17 +3,9 @@
 Paths `<config>`, `<state>`, `<data>` and `<cache>` refer to the
 [resolved home roots](../migration.md#home-directories).
 
-
-By default the Squawk cockpit runs on `localhost`. To reach it from another
-machine — a shared team box, a VPS, your phone — put an **authenticated public
-front** in front of it. Squawk ships an interactive, dependency-free installer
-that does exactly that, modularized by **platform strategy**.
-
-The wizard never escalates silently: **every privileged command is printed and
-verified**, and you choose to run it via `sudo` or paste it into a root shell
-yourself. It's idempotent and resumable, and it ends with a real
-**authenticated end-to-end check** — so "complete" means the cockpit actually
-works behind its login.
+Use the interactive installer to run Squawk as a service. Choose a provider
+below and follow its guide for prerequisites, login settings and deployment.
+You can resume an interrupted installation.
 
 ```bash
 npx -p @hearsay-tools/squawk hsq server-install   --platform <id>   # install
@@ -23,17 +15,19 @@ npx -p @hearsay-tools/squawk hsq server-uninstall --platform <id>   # reverse it
 
 ## Available providers
 
-| Provider | `--platform` | Public front | Identity | Autostart | Guide |
-|----------|--------------|--------------|----------|-----------|-------|
-| **Ubuntu / Debian VPS** | `ubuntu-vps` | nginx + Let's Encrypt (HTTPS) | HTTP Basic-Auth (htpasswd) | systemd | [Step-by-step →](./ubuntu-vps.md) |
-| **macOS + ngrok** | `macosx-ngrok` | ngrok tunnel (HTTPS) | ngrok `--basic-auth` | launchd | [Step-by-step →](./macosx-ngrok.md) |
+| Guide and platform | Service and cockpit login | What install and redeploy check |
+| --- | --- | --- |
+| [Ubuntu / Debian](./ubuntu-vps.md) · `ubuntu-vps` | systemd and nginx. The htpasswd file stores a password hash. Configure HTTPS with Let's Encrypt. | Checks Squawk locally and expects a 401 challenge from nginx. Tests a login through local nginx only when the installer still has the credentials in memory. |
+| [Ubuntu with your proxy](./ubuntu-vps.md#the-box-already-has-a-reverse-proxy-dokploy-coolify-caddy) · `ubuntu-vps --external-proxy` | systemd only. You provide HTTPS, authentication and credential storage. | Checks the service at its bind address, not your proxy. |
+| [macOS + ngrok](./macosx-ngrok.md) · `macosx-ngrok` | launchd and an HTTPS tunnel. The private ngrok agent plist (`0600`) contains the Basic Auth username and password. | Looks for a public URL in ngrok’s local API. It does not test the public login. |
+
+**After each install or redeploy**, open the public HTTPS address in a private
+browser window. Check that the certificate is valid, that the cockpit requires
+a login, and that you can sign in and open it. No local check proves all three.
 
 > **Editing agent config and worktree setup remotely?** A remote cockpit keeps both read-only,
 > because they persist commands the host runs. The host operator can allow it with
 > `hsq remote-settings enable`; see [Remote settings administration](./remote-settings.md).
-
-Same engine, different steps — each strategy is a small registry entry, so new
-platforms slot in without touching the engine.
 
 > **Several domains on one box?** `ubuntu-vps` can host multiple independent
 > cockpits — add `--domain <host>` to install/deploy/uninstall a separate
@@ -41,21 +35,12 @@ platforms slot in without touching the engine.
 > resumes the first install. See
 > [Hosting several cockpits on one box](./ubuntu-vps.md#hosting-several-cockpits-on-one-box-multiple-domains).
 
-## How it works (all providers)
+## Dependencies
 
-1. **Dependencies** — detect the agent CLIs (`claude`/`codex`/`opencode`/`pi`/`omp`/`antigravity`),
-   `gh`, `git`; offer to install what's missing. (Tools in `~/.local/bin` / nvm
-   are found via your login-shell PATH.) The Antigravity CLI installs from
-   **Settings → Agents** in the cockpit instead, which a remote cockpit allows only after
-   [`hsq remote-settings enable`](./remote-settings.md).
-2. **Public front** — stand up the reverse proxy / tunnel that terminates
-   TLS and challenges every request for a login.
-3. **Identity** — a username + password (type your own or auto-generate a
-   strong one). Squawk stores only a hash; the app stays bound to loopback.
-4. **Autostart** — a service (systemd / launchd) that starts Squawk now and
-   keeps it up across reboots.
-5. **Verify** — confirm an anonymous request is challenged **and** an
-   authenticated one reaches Squawk.
+The installer checks for agent CLIs, `gh` and `git` on your login-shell PATH
+and offers to install missing tools. Install the Antigravity CLI from
+**Settings → Agents** instead. A remote cockpit requires
+[`hsq remote-settings enable`](./remote-settings.md) for this change.
 
 ## One unit, every project
 
@@ -74,11 +59,12 @@ hsq projects remove other-repo     # registry entry only — the checkout stays
 The CLI edits the registry file directly, so it works whether or not the
 service is running; the cockpit picks the change up on the next page load.
 
-Need **disjoint** project sets on one box — one cockpit per customer, say? Give
-each instance its own home with `HSQ_HOME` (`CEZ_HOME` fallback), for example
-`Environment=HSQ_HOME=/srv/squawk-homes/shop` in its systemd unit or the matching launchd env entry. For a new home, set `CEZ_HOME` to the same path: it is the legacy layout's home and the source of a home migration, so with only `HSQ_HOME` set a migration copies the real `~/.cezar` registry into this home. A migrated home records its source, so after the migration `HSQ_HOME` alone is enough. Each home carries its own registry,
-global config and server state, so instances share nothing — and `--domain`
-already gives them separate ports, nginx sites and logins.
+To give each instance a separate registry, config and server state, use a
+separate home. For example, set `Environment=HSQ_HOME=/srv/squawk-homes/shop`
+in the systemd unit or set `HSQ_HOME` in the launchd environment. With only
+`HSQ_HOME` set, a fresh home does **not** import projects from `~/.cezar`.
+Set `CEZ_HOME` as well only to select a different migration source. See
+[Custom homes and containers](../migration.md#custom-homes-and-containers).
 
 ## Upgrading an old installation
 
@@ -90,7 +76,7 @@ names recorded for installations that have not migrated.
 ## Redeploying a new version
 
 `npx -p @hearsay-tools/squawk hsq server-deploy --platform <id>` is the standardized, per-strategy way to
-roll out a new Squawk: it restarts the service and re-verifies. See each guide's
+roll out a new Squawk: it restarts the service and repeats the provider checks above. See each guide's
 **Updating / redeploying** section for the checkout-vs-npx details.
 
 To test an unreleased build on a server, pin a preview version

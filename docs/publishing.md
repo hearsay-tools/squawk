@@ -21,34 +21,14 @@ The release also builds the compatibility packages `@wjarka/cezarion` and
 `cezarion` for the deprecation window; see the owner runbook below. The owner
 performs publication and deprecation.
 
-## Package identity
-
-This repository publishes as **`cezarion`** — chosen for this clone in #23, and
-confirmed free on the registry before the first release. Two names reach npm:
-
-| What a user types | Package | Why |
-|---|---|---|
-| `npx cezarion` | `cezarion` (unscoped alias, `alias-cezarion/`) | the install line every doc quotes |
-| `npm i @wjarka/cezarion` | `@wjarka/cezarion` (`packages/cezar`) | the implementation, under a personal scope |
-
-Installed bins are **`cezarion`** and **`cez`**. Upstream's `cezar` and
-`cezar-cli` bins are deliberately **not** published here, so a global install of
-this clone can never shadow the upstream tool. The product keeps its name inside
-the repo — `.ai/cezar/`, `~/.cezar/`, `CEZ_*` and the `cez` command are
-unchanged — and the private workspace packages keep their `@open-mercato/*`
-names because they never reach npm.
-
-How Squawk reaches npm. Two paths, deliberately separate
-(spec: `.ai/specs/2026-07-18-npm-preview-publish.md`, issue #482), with
-two authentication methods (#33):
+## Release channels
 
 - **Stable releases** (`latest`) are **owner-driven and manual**: a maintainer
   runs the [`Release`](../.github/workflows/release.yml) workflow from the
-  Actions tab (`workflow_dispatch`) and picks the version bump. CI never moves
-  `latest` — CI never moves it on a merge to `main`. The workflow splits **Verify**
-  (typecheck, tests, build) from **Release** (publish): a registry blip after a
-  green suite fails only the publish job, so the Vitest Actions report stays a
-  single green summary (#62). The publish job authenticates with **npm trusted
+  Actions tab (`workflow_dispatch`) and picks the version bump. A merge to `main` never moves
+  `latest`. The workflow separates verification from publishing so that a
+  registry failure does not invalidate the test results. The publish job
+  authenticates with **npm trusted
   publishing** (OIDC): no `NPM_TOKEN` in the job, provenance attached
   automatically.
 - **Previews** are **CI-driven**: every green push to `main` publishes the
@@ -61,9 +41,9 @@ two authentication methods (#33):
   `NPM_TOKEN`. Its trusted publisher never builds or executes PR code; validated archive files are repacked
   before npm receives them with lifecycle scripts disabled. Forks never publish.
 - **Nightlies** are **clock-driven**: [`nightly.yml`](../.github/workflows/nightly.yml)
-  cuts `main`'s tip every night under the `nightly` dist-tag, so `npx cezarion@nightly`
-  is always the trunk. Also runnable on demand from the Actions tab.
-  Authenticated with `NPM_TOKEN`.
+  publishes a [verified `main` build](#nightlies) under the `nightly` dist-tag.
+  Run it with `npx -p @hearsay-tools/squawk@nightly hsq`. The workflow also runs
+  on demand from the Actions tab. It authenticates with `NPM_TOKEN`.
 
 | Channel | Workflow | Authentication | Provenance |
 |---|---|---|---|
@@ -73,14 +53,13 @@ two authentication methods (#33):
 | `nightly` | `nightly.yml` | `NPM_TOKEN` | `--provenance` |
 | drop `pr-<N>` dist-tag | `npm-preview-cleanup.yml` | `NPM_TOKEN` (`npm dist-tag rm`; OIDC does not cover this command) | n/a |
 
-npm allows **one trusted publisher per package**. This repository publishes two
-packages from three workflows, so only the stable path is OIDC. Collapsing the
-three publish jobs into one reusable workflow would not lift that ceiling:
-npm validates the *calling* workflow filename (`job_workflow_ref`), not the
-called one.
+Only the stable path uses OIDC. Each package has one trusted publisher;
+npm checks the calling workflow filename (`job_workflow_ref`), so sharing a
+reusable workflow would not give the preview jobs the same identity.
 
-Every workspace manifest is in the release, always at the same version; two of
-them ship:
+The release stamps all four source workspaces at the same version. Only the
+service ships from these workspaces. The release also generates two forwarding
+packages during the deprecation window:
 
 | Package | Ships? | What it is |
 |---|---|---|
@@ -90,10 +69,9 @@ them ship:
 | `@open-mercato/cezar-web` | **no — `private`** | the cockpit SPA (`packages/web`) |
 | `@wjarka/cezarion`, then `cezarion` | yes | generated compatibility packages that pin `@hearsay-tools/squawk` exactly (owner runbook below); `alias-cezarion/` holds the shipped alias files and is no longer stamped |
 
-The publishable rows are also the **publish order**, and it is load-bearing: each
-package depends on the one above it, so publishing a dependent first would briefly
-advertise a version of its dependency that is not on the registry yet. The
-workspace root itself is `private` and is not in the release at all.
+Publish the service first, then the old scoped package, then the old alias.
+Each forwarding package needs its dependencies on the registry before it ships.
+The workspace root is private and is not in the release.
 
 **Private ≠ excluded.** A private package is stamped like everything else — its
 version moves in lockstep and every pin against it is rewritten — it is
@@ -160,10 +138,10 @@ One dispatch takes one **candidate commit** through every stage
 5. **Promote.** The gates are checked again, so a blocker opened during the
    candidate tests stops the release. Then `scripts/release.mjs` publishes the stable
    version of the same build under the planned stable tag (`latest`, or `latest-x.y` for
-   a maintenance release below `latest`; intra-release dependencies keep a
-   **caret** range, unlike the exact-pinned snapshots and candidates), checks that
-   every published name's stable dist-tag points to it.
-6. **Verify.** A read-only job installs the promoted version through the alias and
+   a maintenance release below `latest`). It checks that every published name's
+   stable dist-tag points to that version. Stable workspace dependencies use
+   caret ranges, but the generated forwarding packages always use exact pins.
+6. **Verify.** A read-only job installs the promoted version through `cezarion` and
    boots it. This install runs the published package's own scripts, so it runs outside
    the job that holds the OIDC token.
 7. **Finalize.** After both checks pass, a job without the OIDC token opens a
@@ -471,8 +449,8 @@ comments on it), and the Release workflow refuses a stable release until the new
 finished rehearsal passed.
 
 ```bash
-npx cezarion@nightly              # whatever is on main as of last night
-npx cezarion@0.1.5-nightly.20260813.126   # that exact night, forever
+npx -p @hearsay-tools/squawk@nightly hsq
+npx -p @hearsay-tools/squawk@0.18.1-nightly.20261201.126 hsq  # example version
 ```
 
 The version is named after the **day it was cut** — `<base>-nightly.<YYYYMMDD>.<run_number>`
@@ -496,24 +474,23 @@ become the default install.
 
 | Event | Version (example) | dist-tag | Install |
 |---|---|---|---|
-| same-repo PR, CI green | `0.1.5-pr482.123` | `pr-482` | `npx cezarion@0.1.5-pr482.123` |
-| push to `main` | `0.1.5-dev.124` | `dev` | `npx cezarion@dev` |
-| nightly cut of `main` | `0.1.5-nightly.20260813.126` | `nightly` | `npx cezarion@nightly` |
+| same-repo PR, CI green | `0.18.1-pr482.123` | `pr-482` | `npx -p @hearsay-tools/squawk@0.18.1-pr482.123 hsq` |
+| push to `main` | `0.18.1-dev.124` | `dev` | `npx -p @hearsay-tools/squawk@dev hsq` |
+| nightly cut of `main` | `0.18.1-nightly.20261201.126` | `nightly` | `npx -p @hearsay-tools/squawk@nightly hsq` |
 
 Every merge to `main` refreshes `dev` after a green CI run. The nightly channel
 above is a dated calendar cut; stable `latest` stays owner-driven.
 
 Version scheme: `<base>-<channel>.<run_number>`, with `.<run_attempt>` appended
 on re-runs so no publish ever collides. Prerelease versions under explicit
-dist-tags are invisible to a plain `npx cezarion`, which keeps resolving
+dist-tags are invisible to a plain `npx -p @hearsay-tools/squawk hsq`, which keeps resolving
 `latest`.
 
 Every package publishes in lockstep, in dependency order, with each intra-release
 dependency **pinned to the exact snapshot version** — so a preview always runs
-exactly the code it was built from. Names are read from the checked-out manifests
-at publish time, never hardcoded, and the pin is rewritten in whichever dependency
-section declares it, so moving a dependency between `dependencies` and
-`devDependencies` needs no change here.
+exactly the code it was built from. The [package identity](#package-identity) determines the
+published service name. The stamper rewrites each workspace pin in the
+dependency section that declares it.
 
 On every PR snapshot the job upserts one sticky comment (marker
 `<!-- cezar-npm-preview -->`) with the exact copy-pasteable commands. When a PR
@@ -545,8 +522,7 @@ Guards: the job runs only for pushes and same-repo PRs (fork PRs get no
 secrets, and `computeSnapshot` re-checks the head repo as defense in depth);
 the dist-tag is always explicit so a snapshot can never become `latest`;
 concurrency is non-cancellable so a publish never stops part-way through the
-set (and if it ever did, the alias — published last — is the one users install,
-so its tag only moves once everything below it is on the registry). **Without the `NPM_TOKEN` secret a snapshot or nightly degrades to a loud dry
+set. The forwarding packages publish after the service. **Without the `NPM_TOKEN` secret a snapshot or nightly degrades to a loud dry
 run and stays green** — those jobs still need the token (OIDC is only configured
 for `release.yml`). A stable release with no trusted publisher fails, it does
 not dry-run.
@@ -645,11 +621,10 @@ upstream and are never written to from here.
 ## Verifying a preview
 
 - The PR's sticky comment (or the job's step summary for branch pushes) has
-  the exact command — e.g. `npx cezarion@0.1.5-pr482.123`.
-- `npm view cezarion dist-tags` and `npm view @wjarka/cezarion dist-tags` show
-  every active channel on both published names.
+  the exact command — e.g. `npx -p @hearsay-tools/squawk@0.18.1-pr482.123 hsq`.
+- `npm view @hearsay-tools/squawk dist-tags` shows the active channels for Squawk.
 - Server flows accept pinned previews too:
-  `npx cezarion@<version> server-deploy --platform <id>`
+  `npx -p @hearsay-tools/squawk@<version> hsq server-deploy --platform <id>`
   (see [Remote access](server-install/README.md)).
 
 ### Automatic failure reports
@@ -721,6 +696,10 @@ ownership and trusted-publisher/token access for all three names first. Keep the
 release version, source commit, tarball integrity values and prior channel tags
 in the owner release record.
 
+Before the first stable rename release, run `hsq server-migrate --dry-run` on a
+Mac with a `macosx-ngrok` install and inspect the plan. Automated migration tests
+use a fake `launchctl`, not a real Mac.
+
 1. **Pack and inspect.** Build the approved source and run the release dry-run
    matrix before any write. Preview archive preparation uses
    `node scripts/release-snapshot.mjs --pack-only`. It emits `cezar.tgz`,
@@ -751,7 +730,12 @@ in the owner release record.
    release record. Restore prior tags if the owner rolls back a channel. Keep
    the published versions available. PR cleanup removes its tag from the new
    scoped package, the api-client name and both forwarding names.
-5. **End the window, then deprecate.** Continue matching forwarding releases
+5. **Migrate installations after cutover.** Follow the [installed server procedure](migration.md#installed-servers)
+   for each old home on Ubuntu and macOS. After the first start on each host,
+   check that `kind` in the new [`<config>/install.json`](migration.md#home-directories)
+   is `live`. Do not repair the old marker. Squawk monitors the
+   old home for later writes.
+6. **End the window, then deprecate.** Continue matching forwarding releases
    until **two minor releases or 60 days after cutover, whichever is later**.
    At window end, publish and verify the last matching old-name pair and finish
    its dist-tags as above. Then stop future forwarding publication. The owner

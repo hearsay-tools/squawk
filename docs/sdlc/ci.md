@@ -55,7 +55,7 @@ CI runs no automated reviewer. Agents run a local pre-PR review before they open
 PR, and CI cannot prove that it ran. A
 root task starts a worker for it. A worker starts one too, in its own worktree, and
 reads the change report of that round
-([Run a review round from a worker](../workers.md#run-a-review-round-from-a-worker)).
+([Run a review round from a worker](worker-delivery.md#run-a-review-round-from-a-worker)).
 GitHub apps also review PRs, outside CI ([Review apps](#review-apps)). The
 `Protect main` ruleset requires every review thread resolved, so GitHub refuses
 queue entry while a thread is open.

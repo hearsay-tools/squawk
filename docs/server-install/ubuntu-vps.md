@@ -10,7 +10,7 @@ internet, behind a login and (optionally) HTTPS.
 **How it's wired:** Squawk itself stays **loopback-bound** (`127.0.0.1:4321`,
 `HSQ_REMOTE=1` or `CEZ_REMOTE=1`). Either flag enables remote mode, even if the
 other is `0`. **nginx** is the only public surface — it terminates TLS,
-challenges every request with HTTP Basic-Auth, and proxies to Squawk. A systemd
+requires HTTP Basic Auth for the cockpit and proxies to Squawk. A systemd
 service keeps Squawk running and restarts it on boot.
 
 ```
@@ -54,8 +54,8 @@ npx -p @hearsay-tools/squawk hsq server-install --platform ubuntu-vps
 Or from a git checkout on the box:
 
 ```bash
-git clone https://github.com/hearsay-tools/cezarion.git
-cd cezarion
+git clone https://github.com/hearsay-tools/squawk.git
+cd squawk
 npx --yes --package=pnpm@12.11.2 pnpm install --frozen-lockfile
 npm run build
 node packages/cezar/dist/index.js server-install --platform ubuntu-vps
@@ -69,7 +69,12 @@ node packages/cezar/dist/index.js server-install --platform ubuntu-vps
 | **Reverse proxy** | Installs **nginx**, writes an `auth_basic` + SSE-safe proxy vhost, creates the **htpasswd** identity file, and — if `ufw` is active — allows `Nginx Full` (ports 80/443). |
 | **Domain + SSL** *(optional)* | Points the vhost's `server_name` at your domain, then runs `certbot --nginx` for a Let's Encrypt certificate with auto-redirect. Skippable — you can add it later. |
 | **Service** | Installs a **systemd** unit (rootless `--user` + linger where possible, else a system unit), **starts Squawk now**, enables it on boot, and waits for it to answer on the loopback port. |
-| **Verify** | Confirms an anonymous request is challenged (401) **and** that an authenticated request actually reaches Squawk (2xx/3xx) — a real end-to-end check, not just "nginx is up". |
+| **Verify** | Checks that Squawk answers locally and that nginx challenges an anonymous request (401). It checks an authenticated request (2xx/3xx) only when it has the login in memory. A resume or redeploy can skip that request. |
+
+With `--external-proxy`, verification checks only the service at its bind address.
+In either mode, check the [public HTTPS login](README.md#available-providers)
+yourself after install and redeploy. See the [MCP endpoint](../remote-access.md#streamable-http-mcp-endpoint-apiv1mcp)
+for the separate authentication rule on `/api/v1/mcp`.
 
 ### Setting the cockpit login
 
@@ -167,7 +172,7 @@ npx -p @hearsay-tools/squawk hsq server-deploy --platform ubuntu-vps
 
 `server-deploy` reloads systemd, **restarts the Squawk service**, checks that the
 unit is active and its start timestamp advanced, waits for Squawk to answer, and
-re-runs the same authenticated end-to-end check as install. A failed restart
+repeats the [installation checks](#what-each-step-does). A failed restart
 stops the deploy even if the old cockpit still answers. The error names the
 unit and includes up to 30 recent journal lines. A green deploy means the
 service restarted and the cockpit is serving the new version.

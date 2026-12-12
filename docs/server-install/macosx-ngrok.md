@@ -41,7 +41,7 @@ npx -p @hearsay-tools/squawk hsq server-install --platform macosx-ngrok
 | **Dependencies** | Detects the agent CLIs / `gh` / `git`; offers to `brew install` the missing ones. |
 | **ngrok tunnel** | Installs ngrok if needed, saves your **authtoken** (passed via the environment, never on a command line `ps` could read), and configures the tunnel to the cockpit port with **`--basic-auth`** (username + password) and, if provided, your **reserved domain**. The agent plist embeds those credentials, so it is written `0600`. |
 | **Autostart** | Installs the cockpit and tunnel **launchd** agents (`~/Library/LaunchAgents/tools.hearsay.squawk.cockpit.plist` and `tools.hearsay.squawk.ngrok.plist`) with `RunAtLoad` + `KeepAlive`. |
-| **Verify** | Confirms the ngrok basic-auth gate is active. |
+| **Verify** | Looks for a public URL in the local ngrok API. A missing URL produces a warning. This does not test Basic Auth. |
 
 Old installs keep `ai.cezar.cockpit` and `ai.cezar.ngrok` until migration.
 Until then the cockpit and every command keep the old home and print one
@@ -61,7 +61,8 @@ The macOS path is checked by unit tests with a fake `launchctl` only, not on a r
 
 The **username + password** you set become the ngrok `--basic-auth`
 credentials — what you type in the browser to reach the cockpit over the public
-HTTPS URL.
+HTTPS URL. After install and redeploy, open that URL in a private browser
+window. Confirm that it requires a login and that signing in opens Squawk.
 
 ---
 
@@ -74,7 +75,7 @@ npx -p @hearsay-tools/squawk hsq server-deploy --platform macosx-ngrok
 ```
 
 `server-deploy` restarts the Squawk cockpit and ngrok launchd agents and
-re-verifies the basic-auth gate. When the cockpit was installed through npx,
+checks the local ngrok API for a tunnel URL. When installed through npx,
 it also clears the cached owned package build under `~/.npm/_npx` first so the
 kickstart fetches the newly published version instead of re-execing the old
 one. A checkout or global-bin agent is left alone.
