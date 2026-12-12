@@ -26,7 +26,9 @@ const ts = (offsetSec: number) => new Date(Date.now() + offsetSec * 1_000).toISO
 const ids = {
   feedbackRun: randomUUID(), pendingFinishRun: randomUUID(), withdrawLiveRun: randomUUID(),
   runningWatchRun: randomUUID(), needsReviewRun: randomUUID(), needsYouRun: randomUUID(),
+  greenWatchRun: randomUUID(), pendingChecksRun: randomUUID(),
   watchFeedback: randomUUID(), watchPending: randomUUID(), watchWithdraw: randomUUID(), watchRunning: randomUUID(),
+  watchGreen: randomUUID(), watchPendingChecks: randomUUID(),
 }
 
 function makeFakeGhScript(): string {
@@ -40,8 +42,12 @@ function makeFakeGhScript(): string {
     5192: { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', isInMergeQueue: true, reviewThreads: emptyThreads },
     5193: { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', isInMergeQueue: true, reviewThreads: emptyThreads },
     5194: { reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'BLOCKED', isInMergeQueue: false, reviewThreads: emptyThreads },
+    5195: { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', isInMergeQueue: false, reviewThreads: emptyThreads },
+    5196: { reviewDecision: 'APPROVED', mergeStateStatus: 'BLOCKED', isInMergeQueue: false, reviewThreads: emptyThreads },
   }
   const checks = ['typecheck', 'unit', 'lint', 'e2e'].map((name, i) => ['c', i + 1, name, 'CI', 'COMPLETED', 'SUCCESS', '2026-01-01T00:00:00Z', '', true, 'pull_request'])
+  // PR 5196 keeps one check running, so its watch shows Waiting for CI (hearsay-tools/squawk#5288).
+  const runningChecks = checks.map((row, i) => i === 3 ? ['c', 4, 'e2e', 'CI', 'IN_PROGRESS', '', '2026-01-01T00:00:00Z', '', true, 'pull_request'] : row)
   return `#!/usr/bin/env node
 const args = process.argv.slice(2), head = ${JSON.stringify(HEAD_SHA)}, byNumber = ${JSON.stringify(byNumber)};
 if (args[0] === '--version') { console.log('gh version 2.65.0'); process.exit(0); }
@@ -51,7 +57,7 @@ const prNumber = numArg ? Number(numArg.slice(7)) : 5191;
 const queryArg = args.find(a => a.startsWith('query=')) || '';
 if (args[0] === 'api' && args[1] === 'graphql') {
   if (queryArg.includes('statusCheckRollup')) {
-    console.log(JSON.stringify({ head, mergeable: 'MERGEABLE', mergeStateStatus: prNumber === 5191 ? 'BLOCKED' : 'CLEAN', contexts: ${JSON.stringify(checks)} }));
+    console.log(JSON.stringify({ head, mergeable: 'MERGEABLE', mergeStateStatus: prNumber === 5191 ? 'BLOCKED' : 'CLEAN', contexts: prNumber === 5196 ? ${JSON.stringify(runningChecks)} : ${JSON.stringify(checks)} }));
     process.exit(0);
   }
   if (queryArg.includes('requiredStatusCheckContexts')) {
@@ -169,6 +175,14 @@ beforeAll(async () => {
     baseRun(ids.runningWatchRun, 'Follow up while watching PR 5194', {
       prNumber: 5194, pullRequestUrl: 'https://github.com/hearsay-tools/squawk/pull/5194',
       waits: [standingPrWait({ watchId: ids.watchRunning, prNumber: 5194, wakeOn: ['feedback', 'check_failed'], reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'BLOCKED' })],
+    }),
+    baseRun(ids.greenWatchRun, 'Watch a green pull request nobody queued', {
+      prNumber: 5195, pullRequestUrl: 'https://github.com/hearsay-tools/squawk/pull/5195',
+      waits: [standingPrWait({ watchId: ids.watchGreen, prNumber: 5195, wakeOn: ['check_failed', 'feedback', 'conflict'], reviewDecision: 'APPROVED' })],
+    }),
+    baseRun(ids.pendingChecksRun, 'Watch a pull request whose check still runs', {
+      prNumber: 5196, pullRequestUrl: 'https://github.com/hearsay-tools/squawk/pull/5196',
+      waits: [standingPrWait({ watchId: ids.watchPendingChecks, prNumber: 5196, wakeOn: ['check_failed', 'feedback', 'conflict'], reviewDecision: 'APPROVED' })],
     }),
     baseRun(ids.needsReviewRun, 'Review finished PR watch migration', {
       status: RUN_STATUS.review, finishedAt: ts(-45),
@@ -325,6 +339,32 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     browser.setViewport(360, 640)
     expect(waitForSettledSample(browser, `document.querySelector('[data-slot="watching-pr-pill"]')?.textContent?.trim() ?? null`)).toBe('Watching PR #5194')
     for (const theme of ['dark', 'light'] as const) { snap(`thread-running-watch-mobile-${theme}`, '[data-slot="watching-pr-pill"]', theme); assertNoOverflow(`thread-running-watch-mobile-${theme}`, { header: '[data-slot="run-header"]', pill: '[data-slot="watching-pr-pill"]' }) }
+  })
+
+  // hearsay-tools/squawk#5288: the label reads the observation the live watcher stores. PR 5195 is green
+  // and nobody queued it; PR 5196 keeps a check running, so the seeded green summary turns to CI.
+  it('labels a watch from its observed pull request: Watching PR on a green unqueued one, Waiting for CI while a check runs', () => {
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    const rows = waitForSettledSample(browser, `(() => {
+      const row = (id) => document.querySelector('[data-task-row="true"][data-run-id="' + id + '"]');
+      const side = (id) => document.querySelector('[data-slot="quick-list"] [data-slot="task-row"][data-run-id="' + id + '"]');
+      const green = row('${ids.greenWatchRun}'), pending = row('${ids.pendingChecksRun}'), greenSide = side('${ids.greenWatchRun}');
+      if (!green || !pending || !greenSide || !pending.textContent.includes('Waiting for CI')) return null;
+      return { green: green.textContent, pending: pending.textContent, greenSide: greenSide.textContent };
+    })()`) as Record<string, string>
+    expect(rows.green).toContain('Watching PR #5195')
+    expect(rows.green).not.toContain('Waiting for feedback')
+    expect(rows.greenSide).toContain('Watching PR #5195')
+    expect(rows.pending).toContain('Waiting for CI')
+    for (const theme of ['dark', 'light'] as const) snap(`tasks-watching-pr-${theme}`, `[data-task-row="true"][data-run-id="${ids.greenWatchRun}"]`, theme)
+
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.greenWatchRun}`)
+    expect(waitForSettledSample(browser, `document.querySelector('[data-slot="standing-pr-watch-banner"] [data-slot="standing-watch-heading"]')?.textContent?.trim() ?? null`)).toBe('Watching PR #5195')
+    for (const theme of ['dark', 'light'] as const) {
+      snap(`thread-watching-pr-desktop-${theme}`, '[data-slot="standing-pr-watch-banner"]', theme)
+      assertNoOverflow(`thread-watching-pr-desktop-${theme}`, { banner: '[data-slot="standing-pr-watch-banner"]' })
+    }
   })
 
   it('withdraws a Pending Finish standing watch via the cockpit button, updates live without reload, and rejects repeat withdraw with 409', async () => {

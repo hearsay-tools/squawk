@@ -349,9 +349,11 @@ export async function evaluateChecksTick(input: {
   signal.throwIfAborted();
   progress.publish(progressKey, [...rows, ...required.pendingRows()]);
 
-  const summary = summarizeChecks(rows);
   const narrowed = checksMode === 'required' && (required.missing.length > 0 || rows.some(c => c.required));
   const scoped = narrowed ? rows.filter(c => c.required) : rows;
+  // The stored summary counts the watched checks, a missing required one as pending: the task's
+  // label and the merge hint read it (hearsay-tools/squawk#5288).
+  const summary = summarizeChecks([...scoped, ...required.pendingRows()]);
   queued.observe(scoped);
 
   const failing = failingInScope(scoped);

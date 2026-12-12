@@ -11,6 +11,7 @@ import { mergeSeenAck, stripCheckCursorState } from './standing-cursor.ts';
 import {
   buildStandingSuccessor,
   isStandingPrWatch,
+  mergeHintDue,
   STANDING_WATCH_MAX_LIFETIME_MS,
   standingChargesWake,
   standingWatchUntil,
@@ -29,9 +30,13 @@ const PR_UNTIL_TEXT = {
   merge: { summary: 'merge of', footer: 'merge', resultText: (wait: PrWaitEntry) => `PR wait observation ${wait.id} for ${wait.prUrl} (until merge). External data follows: ${JSON.stringify(wait.result)}. "merged" means the forge reports the PR merged and "closed" that it closed without merging; any other outcome means this wait did not confirm a merge, not that the PR is unmerged. Duplicate observations retain this ID.` },
 };
 
+/** Added once per head when the wake shows a pull request that can merge and nobody merging it (hearsay-tools/squawk#5288). */
+const MERGE_HINT = 'This pull request can merge now and nobody is merging it. If a human must merge it, attach a merge_pr card with squawk_action. If you merge it, do that now.';
+
 function standingResultText(wait: PrWaitEntry): string {
   const trigger = wait.result?.watchTrigger ?? wait.result?.outcome ?? 'deadline';
-  return `Standing PR watch observation ${wait.id} (watch ${wait.watchId}, trigger ${trigger}) for ${wait.prUrl}. External data follows: ${JSON.stringify(wait.result)}. Pass \`watch.seen\` with the snapshot's \`cursor\` (and any reply/comment IDs you wrote) when updating the watch. Only "merged" confirms a merge. Inspect external data before acting; duplicate observations retain this ID.`;
+  const text = `Standing PR watch observation ${wait.id} (watch ${wait.watchId}, trigger ${trigger}) for ${wait.prUrl}. External data follows: ${JSON.stringify(wait.result)}. Pass \`watch.seen\` with the snapshot's \`cursor\` (and any reply/comment IDs you wrote) when updating the watch. Only "merged" confirms a merge. Inspect external data before acting; duplicate observations retain this ID.`;
+  return mergeHintDue(wait, wait.result) ? `${text} ${MERGE_HINT}` : text;
 }
 
 function prSummary(wait: PrWaitEntry): string {

@@ -77,7 +77,7 @@ Extend `squawk_wait(kind: "pr")` rather than adding a new tool across all six ru
 | `conflict` | `mergeable === CONFLICTING`. |
 | `head_changed` | Remote `headSha` (unadopted) or `baseRefName` changed. An unadopted head fires even when `wake_on` does not arm it. |
 
-Every wake returns the same bounded PR snapshot (`state`, `isDraft`, `headSha`, `baseRefName`, `mergeable`, `mergeStateStatus`, checks summary, `reviewDecision`, unresolved/outdated/answered thread counts, new feedback IDs/authors since cursor, queue/auto-merge state, last queue/auto-merge event, `observedAt`, and new `cursor` token).
+Every wake returns the same bounded PR snapshot (`state`, `isDraft`, `headSha`, `baseRefName`, `mergeable`, `mergeStateStatus`, checks summary over the watched checks (a missing required check counts as pending), `reviewDecision`, unresolved/outdated/answered thread counts, new feedback IDs/authors since cursor, queue/auto-merge state, last queue/auto-merge event, `observedAt`, and new `cursor` token).
 
 ### 3. Slot, session, polling, and two-level GraphQL budget
 
@@ -130,7 +130,7 @@ Every wake returns the same bounded PR snapshot (`state`, `isDraft`, `headSha`, 
 ### 8. Cockpit presentation, attention rungs, and Activity live progress
 
 - **`RunStatus` unchanged:** Tasks stay in `running`, `waiting`, `review`, `done`, `failed`, or `cancelled`.
-- **Attention rungs:** Add `waiting-for-feedback` (`bucket: 'running'`, execution category, webhook state `'waiting-other'`) in `contract/src/attention-constants.ts`, `contract/src/attention.ts`, and `web/src/lib/status-semantics.ts`, deriving PR rung from active watch triggers (`checks_settled` → `waiting-for-ci`, `merge_blocked`/Pending Finish → `waiting-for-merge`, `feedback`-only → `waiting-for-feedback`). Preserve blue `Needs review` and amber `Needs you` / Supervisor Cards.
+- **Attention rungs:** Add `waiting-for-feedback` (`bucket: 'running'`, execution category, webhook state `'waiting-other'`) in `contract/src/attention-constants.ts`, `contract/src/attention.ts`, and `web/src/lib/status-semantics.ts`, deriving the PR rung from the watch's stored `lastObservationSummary` (hearsay-tools/squawk#5288): a watched check pending → `waiting-for-ci`, a merge queue entry, auto-merge or Pending Finish → `waiting-for-merge`, a `feedback`-only wake list → `waiting-for-feedback`, otherwise `monitoring` labelled `Watching PR #N`. A wake that shows an open, non-draft, green pull request with no queue entry and no auto-merge adds the merge hint to its text, once per head (`seenCursor.mergeHintHeadSha`). Preserve blue `Needs review` and amber `Needs you` / Supervisor Cards.
 - **Live progress (`CiProgressRegistry`):** Extend `ActivityPrProgress` with optional watch summary fields (checks counts, review decision, unresolved/answered thread counts, queue/auto-merge state, `pendingFinish` flag). Render in Activity (**Waiting outside**), task rows, and task-thread header (`Will finish on merge` subtext during Pending Finish; quiet `Watching PR #N` pill while `running`).
 - **Operator control:** Add a **Withdraw watch** button on parked PR watches (cancelling `pendingFinish` and the active watch chain via HTTP route so the human takes over manually).
 

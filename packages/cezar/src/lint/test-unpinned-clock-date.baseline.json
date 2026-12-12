@@ -221,7 +221,6 @@
     "packages/cezar/src/workspace/projects.test.ts": 2,
     "packages/cezar/test/unit/test-env-launcher.test.ts": 2,
     "packages/contract/src/ask-schema.test.ts": 1,
-    "packages/contract/src/attention.test.ts": 39,
     "packages/contract/src/automation-schedule.test.ts": 17,
     "packages/contract/src/conversations.test.ts": 10,
     "packages/contract/src/delegation.test.ts": 5,

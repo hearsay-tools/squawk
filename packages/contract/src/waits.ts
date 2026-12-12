@@ -601,6 +601,10 @@ const waitingOnUnionSchema = z.discriminatedUnion('kind', [
     prNumber: ciPrIdentitySchema.shape.prNumber,
     deadline: z.iso.datetime(),
     wakeOn: z.array(prWatchTriggerSchema).min(1).max(6).optional(),
+    /** What a standing watch's stored observation shows the pull request waits on
+     *  (hearsay-tools/squawk#5288): a watched check still runs, or a merge queue or auto-merge
+     *  holds it. Absent when the observation shows neither, or there is none yet. */
+    observed: z.enum(['checks-pending', 'merging']).optional(),
   }),
   /** A background command (hearsay-tools/cezarion#1446). */
   z.object({ kind: z.literal('process'), waitId: z.uuid(), pid: pidSchema, deadline: z.iso.datetime(), note: z.string().max(NOTE_MAX).optional() }),
