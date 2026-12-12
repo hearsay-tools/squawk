@@ -281,8 +281,9 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
   }
 
   private readonly streaks = new Map<string, BlockedStreak>();
-  /** When each re-checked card was last read, so a capped round reads the oldest first. */
-  private readonly lastReads = new Map<string, { projectId: string; at: number }>();
+  /** When each re-checked card was last read: `order` (a counter, no ties) picks the oldest first; `at` ages state out. */
+  private readonly lastReads = new Map<string, { projectId: string; order: number; at: number }>();
+  private readOrder = 0;
 
   private async clearMerged(
     project: ArchiveProject,
@@ -310,7 +311,7 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     const rank = (target: OpenCheckTarget): [number, number] => {
       const key = streakKey(target);
       const count = this.streaks.get(key)?.count ?? 0;
-      return [count > 0 && count < BLOCKED_READS_TO_CLEAR ? 0 : 1, this.lastReads.get(key)?.at ?? 0];
+      return [count > 0 && count < BLOCKED_READS_TO_CLEAR ? 0 : 1, this.lastReads.get(key)?.order ?? 0];
     };
     return [...targets]
       .sort((a, b) => {
@@ -334,7 +335,7 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     for (const target of this.pickTargets(targets)) {
       if (!current()) return;
       // Recorded before the read, so a read that outlasts the tick still rotates the card back.
-      this.lastReads.set(streakKey(target), { projectId: project.id, at: Date.now() });
+      this.lastReads.set(streakKey(target), { projectId: project.id, order: ++this.readOrder, at: Date.now() });
       const check = await cardKind(target.card.kind)!.checkOpen!(target.card, { forge })
         .catch((): CardOpenCheck => ({ state: 'unknown' }));
       if (!current()) {
