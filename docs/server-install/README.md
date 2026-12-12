@@ -21,9 +21,14 @@ npx -p @hearsay-tools/squawk hsq server-uninstall --platform <id>   # reverse it
 | [Ubuntu with your proxy](./ubuntu-vps.md#the-box-already-has-a-reverse-proxy-dokploy-coolify-caddy) · `ubuntu-vps --external-proxy` | systemd only. You provide HTTPS, authentication and credential storage. | Checks the service at its bind address, not your proxy. |
 | [macOS + ngrok](./macosx-ngrok.md) · `macosx-ngrok` | launchd and an HTTPS tunnel. The private ngrok agent plist (`0600`) contains the Basic Auth username and password. | Looks for a public URL in ngrok’s local API. It does not test the public login. |
 
-**After each install or redeploy**, open the public HTTPS address in a private
-browser window. Check that the certificate is valid, that the cockpit requires
-a login, and that you can sign in and open it. No local check proves all three.
+**After each install or redeploy**, check the login yourself. No local check
+proves that the public route works.
+
+- **HTTPS:** Open the public address in a private browser window. Check that the
+  certificate is valid, that the cockpit requires a login and that you can sign in.
+- **HTTP-only Ubuntu:** If you skipped Domain + SSL, there is no certificate to
+  check. Confirm the login challenge locally. Set up HTTPS before sending your
+  password over a public network.
 
 > **Editing agent config and worktree setup remotely?** A remote cockpit keeps both read-only,
 > because they persist commands the host runs. The host operator can allow it with

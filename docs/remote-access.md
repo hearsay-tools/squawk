@@ -5,8 +5,8 @@ Squawk runs on `localhost` by default. Choose what you need to reach:
 - **Open the cockpit from another device.** Put an authenticated HTTPS proxy
   or tunnel in front of it. [Compare providers and verification checks](server-install/README.md#available-providers),
   then follow the [Ubuntu / Debian](server-install/ubuntu-vps.md) or
-  [macOS + ngrok](server-install/macosx-ngrok.md) guide. Check the public login
-  yourself after installation and redeployment.
+  [macOS + ngrok](server-install/macosx-ngrok.md) guide. Verify the public login once
+  HTTPS is configured.
 - **Use an existing reverse proxy.** Choose the [service-only Ubuntu installation](server-install/ubuntu-vps.md#the-box-already-has-a-reverse-proxy-dokploy-coolify-caddy).
   **Your proxy must enforce authentication and HTTPS.** Do not expose the
   service port directly.

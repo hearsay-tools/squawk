@@ -72,8 +72,9 @@ node packages/cezar/dist/index.js server-install --platform ubuntu-vps
 | **Verify** | Checks that Squawk answers locally and that nginx challenges an anonymous request (401). It checks an authenticated request (2xx/3xx) only when it has the login in memory. A resume or redeploy can skip that request. |
 
 With `--external-proxy`, verification checks only the service at its bind address.
-In either mode, check the [public HTTPS login](README.md#available-providers)
-yourself after install and redeploy. See the [MCP endpoint](../remote-access.md#streamable-http-mcp-endpoint-apiv1mcp)
+After install and redeploy, [check the login](README.md#available-providers).
+If you skipped Domain + SSL, check the challenge locally and configure HTTPS
+before signing in over a public network. See the [MCP endpoint](../remote-access.md#streamable-http-mcp-endpoint-apiv1mcp)
 for the separate authentication rule on `/api/v1/mcp`.
 
 ### Setting the cockpit login

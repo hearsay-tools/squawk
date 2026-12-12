@@ -261,7 +261,7 @@ The cockpit is a pre-built React app served directly from the package — no bui
 
 ## Hosting on a server and using your phone
 
-Squawk listens on `localhost` by default. To keep an always-on coding cockpit on a VPS or home server, use the interactive server installer. [What it verifies](docs/server-install/README.md#available-providers) depends on your platform and proxy. Check the public HTTPS login separately.
+Squawk listens on `localhost` by default. To keep an always-on coding cockpit on a VPS or home server, use the interactive server installer. [What it verifies](docs/server-install/README.md#available-providers) depends on your platform and proxy. Once HTTPS is configured, check the public login separately.
 
 ```bash
 npx -p @hearsay-tools/squawk hsq server-install   --platform ubuntu-vps   # nginx + HTTPS + login + systemd
