@@ -71,16 +71,22 @@ function providerOrder(configuredOrder = DEFAULT_FALLBACK_ORDER, requestedProvid
   return ordered;
 }
 
-function parseRouterMarkers(comments) {
+function parseRouterMarker(comment) {
+  const match = ROUTER_MARKER.exec(comment?.body ?? '');
+  if (!match) return null;
+  try {
+    return JSON.parse(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+function parseRouterMarkers(comments, routerLogin) {
   const markers = [];
   for (const comment of comments) {
-    const match = ROUTER_MARKER.exec(comment?.body ?? '');
-    if (!match) continue;
-    try {
-      markers.push(JSON.parse(match[1]));
-    } catch {
-      // Ignore malformed markers left by hand.
-    }
+    if (routerLogin && comment?.user?.login !== routerLogin) continue;
+    const marker = parseRouterMarker(comment);
+    if (marker) markers.push(marker);
   }
   return markers;
 }
@@ -90,9 +96,9 @@ function formatTriggerComment(provider, headSha) {
   return `<!-- review-router:v1 ${marker} -->\n${provider.mention}`;
 }
 
-function findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force }) {
+function findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force, routerLogin }) {
   if (force) return null;
-  const markers = parseRouterMarkers(comments);
+  const markers = parseRouterMarkers(comments, routerLogin);
   if (markers.some((marker) => marker?.head === headSha)) {
     return `already routed on head ${headSha.slice(0, 9)}`;
   }
@@ -181,8 +187,12 @@ function inspectProviderSignals({ provider, checkRuns, comments, reviews, reacti
 }
 
 async function listCheckRuns(readGithub, owner, repo, ref) {
-  const { data } = await readGithub.rest.checks.listForRef({ owner, repo, ref, per_page: 100 });
-  return data.check_runs ?? [];
+  return readGithub.paginate(readGithub.rest.checks.listForRef, {
+    owner,
+    repo,
+    ref,
+    per_page: 100,
+  });
 }
 
 async function listComments(readGithub, owner, repo, pullNumber, since) {
@@ -343,21 +353,65 @@ async function tryProvider({
   return { provider: provider.id, outcome: 'timed_out', detail };
 }
 
-async function routeReview({
+async function runFallbackChain({
+  order,
   readGithub,
   commentGithub,
   owner,
   repo,
-  eventName,
-  payload,
-  inputs = {},
-  fallbackOrder = DEFAULT_FALLBACK_ORDER,
-  pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
-  startTimeoutMs = DEFAULT_START_TIMEOUT_MS,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  now = () => Date.now(),
-  log = () => {},
+  pullNumber,
+  headSha,
+  pollIntervalMs,
+  startTimeoutMs,
+  sleep,
+  now,
+  log,
 }) {
+  const attempts = [];
+  for (let i = 0; i < order.length; i += 1) {
+    if (i > 0) {
+      const { data: livePull } = await readGithub.rest.pulls.get({ owner, repo, pull_number: pullNumber });
+      const staleReason = validatePullRequest(livePull, { owner, repo, expectedHeadSha: headSha });
+      if (staleReason) {
+        log(`Stopping fallback chain: ${staleReason}`);
+        return { status: 'stale', pullNumber, headSha, reason: staleReason, attempts };
+      }
+    }
+    const provider = order[i];
+    const attempt = await tryProvider({
+      readGithub, commentGithub, owner, repo, pullNumber, headSha, provider, pollIntervalMs, startTimeoutMs, sleep, now, log,
+    });
+    attempts.push(attempt);
+    if (attempt.outcome === 'accepted') {
+      return { status: 'routed', pullNumber, headSha, provider: provider.id, attempts };
+    }
+  }
+  log(`No fallback reviewer accepted PR #${pullNumber}`);
+  return { status: 'exhausted', pullNumber, headSha, attempts };
+}
+
+async function getAuthenticatedLogin(commentGithub) {
+  if (!commentGithub.rest.users?.getAuthenticated) return null;
+  const { data } = await commentGithub.rest.users.getAuthenticated();
+  return data?.login ?? null;
+}
+
+async function routeReview(options) {
+  const {
+    readGithub,
+    commentGithub,
+    owner,
+    repo,
+    eventName,
+    payload,
+    inputs = {},
+    fallbackOrder = DEFAULT_FALLBACK_ORDER,
+    pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
+    startTimeoutMs = DEFAULT_START_TIMEOUT_MS,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now = () => Date.now(),
+    log = () => {},
+  } = options;
   if (!commentGithub) {
     const reason = 'REVIEW_ROUTER_TOKEN is not configured; skipping fallback review routing';
     log(reason);
@@ -373,62 +427,35 @@ async function routeReview({
   const { pull } = resolved;
   const pullNumber = pull.number;
   const headSha = pull.head.sha;
-  const force = inputs?.force === true || inputs?.force === 'true';
+  const force = inputs.force === true || inputs.force === 'true';
 
-  const [comments, reviews, checkRuns] = await Promise.all([
+  const [comments, reviews, checkRuns, routerLogin] = await Promise.all([
     listComments(readGithub, owner, repo, pullNumber),
     listReviews(readGithub, owner, repo, pullNumber),
     listCheckRuns(readGithub, owner, repo, headSha),
+    getAuthenticatedLogin(commentGithub),
   ]);
-  const skipReason = findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force });
+  const skipReason = findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force, routerLogin });
   if (skipReason) {
     log(`Skipped PR #${pullNumber}: ${skipReason}`);
     return { status: 'skipped', pullNumber, headSha, reason: skipReason, attempts: [] };
   }
 
-  const order = providerOrder(fallbackOrder, inputs?.provider || 'auto');
-  const attempts = [];
-  for (let i = 0; i < order.length; i += 1) {
-    const provider = order[i];
-    if (i > 0) {
-      const { data: livePull } = await readGithub.rest.pulls.get({ owner, repo, pull_number: pullNumber });
-      const staleReason = validatePullRequest(livePull, { owner, repo, expectedHeadSha: headSha });
-      if (staleReason) {
-        log(`Stopping fallback chain: ${staleReason}`);
-        return { status: 'stale', pullNumber, headSha, reason: staleReason, attempts };
-      }
-    }
-    const attempt = await tryProvider({
-      readGithub,
-      commentGithub,
-      owner,
-      repo,
-      pullNumber,
-      headSha,
-      provider,
-      pollIntervalMs,
-      startTimeoutMs,
-      sleep,
-      now,
-      log,
-    });
-    attempts.push(attempt);
-    if (attempt.outcome === 'accepted') {
-      return { status: 'routed', pullNumber, headSha, provider: provider.id, attempts };
-    }
-  }
-
-  log(`No fallback reviewer accepted PR #${pullNumber}`);
-  return { status: 'exhausted', pullNumber, headSha, attempts };
+  const order = providerOrder(fallbackOrder, inputs.provider || 'auto');
+  return runFallbackChain({
+    order, readGithub, commentGithub, owner, repo, pullNumber, headSha, pollIntervalMs, startTimeoutMs, sleep, now, log,
+  });
 }
 
 module.exports = {
   PROVIDERS,
+  FALLBACK_SLUGS,
   DEFAULT_FALLBACK_ORDER,
   DEFAULT_POLL_INTERVAL_MS,
   DEFAULT_START_TIMEOUT_MS,
   isCodeRabbitRateLimited,
   providerOrder,
+  parseRouterMarker,
   parseRouterMarkers,
   formatTriggerComment,
   findAlreadyRoutedReason,

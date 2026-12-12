@@ -64,7 +64,7 @@ function makeFakeGithub({
         listReviews: 'listReviews',
       },
       checks: {
-        listForRef: async () => ({ data: { check_runs: state.checkRuns } }),
+        listForRef: 'listForRef',
       },
       issues: {
         listComments: 'listComments',
@@ -77,6 +77,7 @@ function makeFakeGithub({
       },
     },
     paginate: async (method) => {
+      if (method === 'listForRef') return state.checkRuns;
       if (method === 'listComments') return state.comments;
       if (method === 'listReviews') return state.reviews;
       if (method === 'listForIssue') return state.reactions;
@@ -85,6 +86,9 @@ function makeFakeGithub({
   };
   const commentGithub = {
     rest: {
+      users: {
+        getAuthenticated: async () => ({ data: { login: 'owner' } }),
+      },
       issues: {
         createComment: async ({ issue_number, body }) => {
           posted.push({ issue_number, body });
@@ -122,10 +126,11 @@ test('providerOrder uses fixed Cubic -> Greptile -> Codex fallback order and res
   assert.throws(() => providerOrder('cubic', 'unknown'), /Unknown review provider/);
 });
 
-test('findAlreadyRoutedReason scopes reviews to current head and prevents duplicates unless forced', () => {
-  const markerComment = { body: formatTriggerComment({ id: 'cubic', mention: '@cubic-dev-ai review this PR' }, HEAD) };
-  assert.match(findAlreadyRoutedReason({ comments: [markerComment], reviews: [], checkRuns: [], headSha: HEAD, force: false }), /already routed/);
-  assert.equal(findAlreadyRoutedReason({ comments: [markerComment], reviews: [], checkRuns: [], headSha: HEAD, force: true }), null);
+test('findAlreadyRoutedReason scopes reviews to current head and trusts only routerLogin markers', () => {
+  const body = formatTriggerComment({ id: 'cubic', mention: '@cubic-dev-ai review this PR' }, HEAD);
+  assert.equal(findAlreadyRoutedReason({ comments: [{ user: { login: 'stranger' }, body }], reviews: [], checkRuns: [], headSha: HEAD, force: false, routerLogin: 'owner' }), null);
+  assert.match(findAlreadyRoutedReason({ comments: [{ user: { login: 'owner' }, body }], reviews: [], checkRuns: [], headSha: HEAD, force: false, routerLogin: 'owner' }), /already routed/);
+  assert.equal(findAlreadyRoutedReason({ comments: [{ user: { login: 'owner' }, body }], reviews: [], checkRuns: [], headSha: HEAD, force: true, routerLogin: 'owner' }), null);
   assert.equal(findAlreadyRoutedReason({ comments: [], reviews: [{ user: { login: 'cubic-dev-ai[bot]' }, commit_id: OLD }], checkRuns: [], headSha: HEAD, force: false }), null);
   assert.match(findAlreadyRoutedReason({ comments: [], reviews: [{ user: { login: 'cubic-dev-ai[bot]' }, commit_id: HEAD }], checkRuns: [], headSha: HEAD, force: false }), /already reviewed/);
   assert.match(findAlreadyRoutedReason({ comments: [], reviews: [], checkRuns: [{ app: { slug: 'greptile-apps' }, status: 'in_progress', conclusion: null }], headSha: HEAD, force: false }), /already ran/);

@@ -98,10 +98,15 @@ Codex have auto-review disabled in their app settings:
 When CodeRabbit completes with a `neutral` rate-limit check run on an open,
 non-draft, same-repo PR targeting `main`, `.github/workflows/review-router.yml`
 requests a review in fallback order (`cubic -> greptile -> codex`, overridable
-with repo variable `REVIEW_ROUTER_ORDER`). Trigger comments are posted with
-`secrets.REVIEW_ROUTER_TOKEN` (a user PAT with `Issues: Write` and
-`Pull requests: Write`) because review apps ignore `@mention` comments posted
-by `github-actions[bot]`.
+with repo variable `REVIEW_ROUTER_ORDER`). It waits up to 3 minutes per provider
+for an acceptance signal before moving to the next provider. Trigger comments
+are posted with `secrets.REVIEW_ROUTER_TOKEN` (a user PAT with `Issues: Write`
+and `Pull requests: Write`) because review apps ignore `@mention` comments
+posted by `github-actions[bot]`. Non-CodeRabbit `check_run` completions appear
+as skipped workflow runs without allocating a runner. To re-route a PR manually,
+dispatch `Review Router` with `pr_number`, optional `provider` (`auto`, `cubic`,
+`greptile`, `codex`), and optional `force` (`true` to bypass the already-routed
+guard).
 
 The Macroscope app also posts a check run, which it skips; it opens no threads.
 

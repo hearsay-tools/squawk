@@ -5,6 +5,8 @@ name: Review Router
 # requests a review from Cubic, then Greptile, then Codex until one accepts.
 # Trigger comments use secrets.REVIEW_ROUTER_TOKEN (a user PAT) because review
 # apps ignore @mention comments posted by github-actions[bot].
+# Note: `check_run` fires for every completed check run in the repo; the job
+# `if` skips non-CodeRabbit runs immediately without allocating a runner.
 on:
   check_run:
     types: [completed]

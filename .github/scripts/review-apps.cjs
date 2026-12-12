@@ -16,6 +16,7 @@
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { listReviewThreads } = require('./review-threads.cjs');
+const { FALLBACK_SLUGS, parseRouterMarker } = require('./review-router.cjs');
 
 // An app shows its first signal seconds after a push or the PR opening.
 const START_GRACE_MS = 2 * 60 * 1000;
@@ -53,7 +54,7 @@ function suiteReviewApp({ name, slug, neutralReason }) {
 const CODERABBIT = suiteReviewApp({
   name: 'CodeRabbit',
   slug: 'coderabbitai',
-  neutralReason: 'skipped this head (rate limited or not reviewable); no review comes for it; do not request one',
+  neutralReason: 'skipped this head (rate limited or not reviewable); Review Router may request a fallback',
 });
 
 const CUBIC = suiteReviewApp({
@@ -110,18 +111,13 @@ const CODEX = {
   },
 };
 
-const ROUTER_MARKER = /<!--\s*review-router:v1\s+(\{.*?\})\s*-->/;
 // Covers the router's 3-minute per-provider start timeout plus polling margin.
 const ROUTER_STEP_WINDOW_MS = 4 * 60 * 1000;
-function parseRouterMarker(comment) {
-  const match = ROUTER_MARKER.exec(comment?.body ?? '');
-  if (!match) return null;
-  try { return JSON.parse(match[1]); } catch { return null; }
-}
+const ACCEPTED_SUITE_CONCLUSIONS = new Set(['success', 'action_required']);
 function fallbackFinishedHead({ pull, suites, comments }) {
-  const suiteDone = ['cubic-dev-ai', 'greptile-apps'].some((slug) => {
+  const suiteDone = [...FALLBACK_SLUGS].some((slug) => {
     const suite = latest(suites.filter((item) => item?.app?.slug === slug), 'created_at');
-    return suite && suite.status === 'completed' && suite.conclusion !== 'neutral';
+    return suite && suite.status === 'completed' && ACCEPTED_SUITE_CONCLUSIONS.has(suite.conclusion);
   });
   if (suiteDone) return true;
   const codex = latest(comments.filter((item) => item?.user?.login === CODEX_LOGIN && CODEX_STATE.test(item.body ?? '')), 'updated_at');
