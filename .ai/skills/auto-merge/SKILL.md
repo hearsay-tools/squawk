@@ -85,8 +85,9 @@ does not say whether a check is pending or failing: read the states with
 `gh pr checks <n>`. A pending check means the PR is not ready yet: wait, then
 attach the card again. An `unavailable` refusal that says `Could not read PR
 #<n>` means the PR could not be read or GitHub has not confirmed its state
-(mergeability still computing, rules unreadable): try once more after a
-minute; if it repeats, report it instead of retrying. Any other reason (merged,
+(mergeability still computing, rules unreadable). When its reason names the
+checks, treat it as a pending check. Otherwise try once more after a minute;
+if it repeats, report it instead of retrying. Any other reason (merged,
 closed, queued, a moved head, a failing check, a conflict, a review block)
 needs a fix or a new head first, or no card at all.
 
