@@ -2,7 +2,7 @@ import { agentToolMetadata, enabledAgentTools } from './tool-registry.ts';
 import { squawkAskRequestSchema, squawkCancelWaitRequestSchema, squawkDoneRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
 import { CARD_CONTEXT_MAX, CARD_KEY_MAX, CARD_KIND_MAX, CARD_OPEN_LIMIT, CARD_TITLE_MAX } from '@open-mercato/cezar-contract/cards';
-import { hasRegisteredWaitKind, registeredWaitKinds } from '../workflows/run/wait-kind-registry.ts';
+import { prLifecycle, hasRegisteredWaitKind, registeredWaitKinds } from '../workflows/run/wait-kind-registry.ts';
 import { cliCommandAdvertised } from '../core/cli-registry.ts';
 import { z } from 'zod';
 
@@ -15,7 +15,7 @@ export function flatWaitInputSchema() {
   const inputs = registeredWaitKinds().flatMap(row => row.inputs ?? []).sort((a, b) => a.order - b.order);
   const properties: Record<string, unknown> = {};
   for (const input of [...inputs].reverse()) Object.assign(properties, input.properties);
-  for (const input of inputs) for (const [key, description] of Object.entries(input.descriptions ?? {})) {
+  for (const input of [...inputs].reverse()) for (const [key, description] of Object.entries(input.descriptions ?? {})) {
     if (key in properties) properties[key] = { ...(properties[key] as object), description };
   }
   properties.kind = { type: 'string', enum: inputs.map(input => input.kind), description: inputs.map(input => input.description).join('; ') };
@@ -23,8 +23,9 @@ export function flatWaitInputSchema() {
 }
 
 function waitIntro(): string {
+  const guidance = prLifecycle()?.guidance;
   const requestClause = hasRegisteredWaitKind('request') ? 'the replies to requests you sent (kind "request"), ' : '';
-  return `Open a wait on something outside this turn: a pull request's checks, merge, or standing watch (kind "pr"), ${requestClause}a timer (kind "timer"), or a background command (kind "process"). End your turn after it answers; Squawk wakes you when any open wait resolves, with its result. For a PR you own, pass \`watch: { wake_on, checks?, seen? }\` to maintain one standing PR watch per PR across turns without holding conversation input or a watcher slot; call again on the same PR to update \`wake_on\` or acknowledge \`seen\`, and call \`squawk_cancel_wait\` to withdraw it. To wait on supervised tasks or peer tasks, call task_wait instead (it holds briefly and returns inline on a match so you can keep working, or parks with parked: true when unmatched — end your turn only when it parks). A human message wakes you too and closes no wait; only a message from a peer that a peer task wait names closes that wait. Several waits can be open at once; the answer lists them. To wait for the user, call squawk_ask. A checks wait waits on the checks GitHub requires for the PR (checks "required", the default; every check when none is required) or on every check (checks "all"); its result names the checks it left out that are not done. A checks wait wakes with "stuck" when it has observed a check as queued for at least 15 minutes; its result names the checks, queued minutes and recovery. It ends "startup_failure" when a workflow run on the head created no job. A checks observation is not merge approval; only a PR wait's "merged" outcome means the PR merged. Times in the answers, such as \`deadline\`, are UTC. `;
+  return `Open a wait on something outside this turn: ${guidance?.wait ?? ''}${requestClause}a timer (kind "timer"), or a background command (kind "process"). End your turn after it answers; Squawk wakes you when any open wait resolves, with its result. ${guidance?.standing ?? ''}To wait on supervised tasks or peer tasks, call task_wait instead (it holds briefly and returns inline on a match so you can keep working, or parks with parked: true when unmatched — end your turn only when it parks). A human message wakes you too and closes no wait; only a message from a peer that a peer task wait names closes that wait. Several waits can be open at once; the answer lists them. To wait for the user, call squawk_ask. ${guidance?.checks ?? ''}Times in the answers, such as \`deadline\`, are UTC. `;
 }
 // hearsay-tools/cezarion#3097: Codex ends a command's process group when the command returns,
 // so a plain `&` job dies there, and `setsid … & echo $!` prints a dead PID under Claude.
@@ -66,7 +67,7 @@ export const askToolDefinition = {
 export const cancelWaitToolDefinition = {
   name: 'squawk_cancel_wait',
   get description() {
-    const kinds = hasRegisteredWaitKind('request') ? 'PR, request, process or timer' : 'PR, process or timer';
+    const kinds = `${prLifecycle() ? 'PR, ' : ''}${hasRegisteredWaitKind('request') ? 'request, ' : ''}process or timer`;
     return `Close a wait you opened with squawk_wait (${kinds}), task_wait, or squawk_ask, by its wait_id, so it never wakes you. To withdraw a squawk_ask question, pass its card_id (or the barrier wait_id when that question is the only open blocking card); other blocking cards are cleared with squawk_action. A native question the user already sees cannot be cancelled; only their answer ends it. A wait that already resolved is delivered with your next wake anyway; the answer says so and lists the waits still open.`;
   },
   inputSchema: { ...z.toJSONSchema(squawkCancelWaitRequestSchema, { io: 'input' }), type: 'object' as const },
@@ -80,15 +81,23 @@ export const doneToolDefinition = {
   inputSchema: { ...z.toJSONSchema(squawkDoneRequestSchema, { io: 'input' }), type: 'object' as const },
 };
 
+function cardExamples(): string {
+  const kind = prLifecycle()?.guidance.cardKind;
+  return `"manual", "start_task"${kind ? `, "${kind}"` : ''}`;
+}
+
 /** Flat object schema for Anthropic API compatibility; server validates the discriminated union. */
 export const actionToolDefinition = {
   name: 'squawk_action',
-  description: `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. "manual", "start_task", "merge_pr"), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached. Attach a card whenever the user must do something themselves outside this session; text in your message does not reach the task list. A card asks the user to act now: attach it only when they can, and clear it when they no longer can. For a pull request the user must merge, wait with squawk_wait until it is ready to merge (checks passed, no conflict, not a draft), then use kind "merge_pr" with payload { "prNumber": <number>, "branch": "<pull request head branch>", "expectedHeadSha": "<full head SHA>" } and the reason as context ("prUrl" may replace "prNumber"; without "branch" the card expects this task's own branch, and without "expectedHeadSha" it does not pin the head you checked): the card gives the user a Merge button and Squawk clears it when the pull request merges. For any other step use kind "manual", with an optional payload { "url", "linkLabel" }, and clear it when the step is no longer needed.`,
+  get description() {
+    const guidance = prLifecycle()?.guidance;
+    return `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. ${cardExamples()}), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached. Attach a card whenever the user must do something themselves outside this session; text in your message does not reach the task list. A card asks the user to act now: attach it only when they can, and clear it when they no longer can. ${guidance?.action ?? 'For a manual step '}use kind "manual", with an optional payload { "url", "linkLabel" }, and clear it when the step is no longer needed.`;
+  },
   inputSchema: {
     type: 'object' as const,
     properties: {
       action: { type: 'string', enum: ['set', 'clear'], description: '"set" creates or updates a card by key; "clear" closes an open card.' },
-      kind: { type: 'string', minLength: 1, maxLength: CARD_KIND_MAX, description: 'Registered card kind (e.g. "manual", "start_task", "merge_pr"). Required for action "set".' },
+      kind: { type: 'string', minLength: 1, maxLength: CARD_KIND_MAX, get description() { return `Registered card kind (e.g. ${cardExamples()}). Required for action "set".`; } },
       title: { type: 'string', minLength: 1, maxLength: CARD_TITLE_MAX, description: 'Short card title. Required for action "set".' },
       key: { type: 'string', minLength: 1, maxLength: CARD_KEY_MAX, description: 'Optional per-run deduplication key for "set", or target key for "clear".' },
       context: { type: 'string', maxLength: CARD_CONTEXT_MAX, description: 'Optional Markdown context shown with the card.' },

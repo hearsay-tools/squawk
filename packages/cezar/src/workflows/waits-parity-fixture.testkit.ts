@@ -16,7 +16,6 @@ import { useRunners, runnersUnderTest } from '../core/runners-under-test.testkit
 import { FixtureAdapter } from '../runners/fixture/fixture-adapter.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { familyCells, SCENARIO_RUNNER } from '../core/parity-classes.testkit.ts';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
 import { ProcessWaitSupervisor } from '../process-wait/supervisor.ts';
 import { root, store, parent, until, timeline, worker, checkpoint, manager, terminal, collect, delegatingParent, spendWorkerBudget, semaphore, toolGenerationOf, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 import { fireCapturedTimer, type TimedWait } from './waits.testkit.ts';
@@ -39,11 +38,13 @@ const identity = { prUrl: pr, repository: 'acme/repo', prNumber: 12, headSha: 'a
 const passed = (): CiWaitResult => ({ outcome: 'passed', headSha: identity.headSha, observedAt: new Date().toISOString(), checks: [], totalChecks: 1, truncated: false });
 
 export function github() {
+  const resources = acquireCiResources(semaphore);
+  onTestFinished(resources.release);
   let settle!: (result: CiWaitResult) => void;
   let signal: AbortSignal | undefined;
   const result = new Promise<CiWaitResult>(resolve => { settle = resolve; });
-  vi.spyOn(CiWatcherSupervisor.prototype, 'resolve').mockResolvedValue(identity);
-  vi.spyOn(CiWatcherSupervisor.prototype, 'watch').mockImplementation((_wait, abort) => { signal = abort; return result; });
+  vi.spyOn(resources.supervisor, 'resolve').mockResolvedValue(identity);
+  vi.spyOn(resources.supervisor, 'watch').mockImplementation((_wait, abort) => { signal = abort; return result; });
   return { settle: (outcome: CiWaitResult['outcome'] = 'passed') => settle({ ...passed(), outcome }), aborted: () => signal?.aborted };
 }
 

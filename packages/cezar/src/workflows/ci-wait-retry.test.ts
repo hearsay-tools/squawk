@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
 // Register the external CI mock before loading RunManager.
 import { ciWaitOf, lastCiWaitOf, githubByPr, registerPr, acquireExternalCiResources } from './ci-wait-fixture.testkit.ts';

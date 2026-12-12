@@ -1,3 +1,5 @@
+import '../features/pull-requests/boot.testkit.ts';
+import { ciWatchRequest } from '../features/pull-requests/pr-wait-kind.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 // Register the external CI mock before loading RunManager.
 import { success, registerPr, registerTimer, waitById, settledById, inputsFor, fireTimer, flushMicrotasks, githubByPr, waitingParent, expectNoWaitHumanWait, acquireExternalCiResources } from './ci-wait-fixture.testkit.ts';
@@ -14,7 +16,7 @@ import { type Wait } from '@open-mercato/cezar-contract/waits';
 import { controlledWire, manager, parent, root, restart, store, until, useWorkerWaitFixture, work } from './worker-wait-claude.testkit.ts';
 
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
-import { ciWatchRequest, waitResultText } from './waits.ts';
+import { waitResultText } from './waits.ts';
 
 sealTestRunners();
 

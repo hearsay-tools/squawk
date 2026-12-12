@@ -1,9 +1,9 @@
 import { CiToolController } from './controller.ts';
 import { CiProgressRegistry } from './progress.ts';
-import type { CiWatcherSupervisor } from './supervisor.ts';
+import type { CiWatchPort } from './watch-port.ts';
 
 /** What a manager uses of the workspace's CI watcher. */
-export type CiSupervisorLike = Pick<CiWatcherSupervisor, 'resolve' | 'watch' | 'close'>;
+export type CiSupervisorLike = CiWatchPort;
 
 /** One manager's handle on its workspace's shared CI resources. */
 export interface CiResources<Supervisor extends CiSupervisorLike = CiSupervisorLike> {
@@ -26,7 +26,7 @@ const workspaces = new WeakMap<object, {
 }>();
 
 /** The first acquire for a workspace builds its supervisor; later acquires share it until the
- *  last release. `ci-wait/resources.ts` binds the real `CiWatcherSupervisor`. A later acquire with
+ *  last release. The registered wait kind supplies the watcher. A later acquire with
  *  another factory throws, so a test's stand-in and the real watcher never share a workspace. */
 export function acquirePooledCiResources<Supervisor extends CiSupervisorLike>(
   workspace: object,

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CiPrIdentity, CiWait } from '@open-mercato/cezar-contract';
 import { CiGithubError, GithubCiClient, type GithubCheck, type GithubChecksObservation, type GithubWorkflowRuns } from '../features/github/ci-wait/github.ts';
-import { CI_DISCOVERY_MS, CI_PROBE_MS, CiWatcherSupervisor } from './supervisor.ts';
-import { CI_QUEUED_BOUND_MS } from './queued-checks.ts';
+import { CI_DISCOVERY_MS, CI_PROBE_MS, CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
+import { CI_QUEUED_BOUND_MS } from '../features/pull-requests/queued-checks.ts';
 import { CiProgressRegistry } from './progress.ts';
 
 /**

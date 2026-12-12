@@ -1,4 +1,4 @@
-import { stripTerminal } from './text.ts';
+import { stripTerminal } from '../../ci-wait/text.ts';
 
 export const CI_QUEUED_BOUND_MS = 15 * 60_000;
 type Check = {name: string; link: string; state: string; bucket: string};

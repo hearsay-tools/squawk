@@ -1,15 +1,14 @@
+import { prLifecycle } from '../workflows/run/wait-kind-registry.ts';
 import { acquirePooledCiResources, type CiResources } from './resource-pool.ts';
-import type { CiProgressRegistry } from './progress.ts';
-import { CiWatcherSupervisor } from './supervisor.ts';
+import type { CiWatchPort } from './watch-port.ts';
 export type { CiResources, CiSupervisorLike } from './resource-pool.ts';
 
-/** The workspace's shared CI watcher and tool controller. A composition root passes this to each
- *  `RunManager`; managers on one semaphore share one supervisor and one controller. */
-export function acquireCiResources(workspace: object): CiResources<CiWatcherSupervisor> {
-  return acquirePooledCiResources(workspace, createCiWatcherSupervisor);
+/** Without a watcher the shared controller still serves the other tools. No wait can arm this port. */
+function noWatcher(): CiWatchPort {
+  const unavailable = () => { throw new Error('No CI watcher is registered.'); };
+  return { resolve: unavailable, watch: unavailable, close() {} };
 }
 
-/** One function for every acquire: the pool tells supervisor factories apart by identity. */
-function createCiWatcherSupervisor(progress: CiProgressRegistry): CiWatcherSupervisor {
-  return new CiWatcherSupervisor({ progress });
+export function acquireCiResources(workspace: object): CiResources {
+  return acquirePooledCiResources(workspace, prLifecycle()?.createSupervisor ?? noWatcher);
 }

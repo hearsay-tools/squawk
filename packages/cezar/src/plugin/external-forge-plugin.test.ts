@@ -28,10 +28,7 @@ import { loadPluginFolder } from './loader.ts';
  * serves a custom host with `/pulls/N` PR URLs and keeps its PRs in memory. Through Squawk's own
  * routes and tools it opens a draft PR, reads its state and comments, refuses a checks wait it
  * cannot serve, resolves a merge wait, and archives the task family once it reports the merge.
- *
- * The plugin loads through the real loader before the shipped forges register and the forge
- * registry seals, so the registries are imported after it (`beforeAll`). Production loads the
- * bundled GitHub forge first; the two forges match different hosts, so the order changes no match.
+ * The in-process server uses only the host forge. The CLI subprocess boots the default bundle.
  */
 
 const pkg = fileURLToPath(new URL('../..', import.meta.url));
@@ -46,7 +43,8 @@ const PR: ForgePullRequestIdentity = { host: HOST, owner: 'team', repo: 'app', n
 /** The fixture's own controls, next to the forge definition members. */
 interface FixtureForge extends ForgeDefinition {
   pullRequests(): { number: number; title: string; draft: boolean; headRef: string; headSha: string; state: string }[];
-  merge(identity: ForgePullRequestIdentity, mergedAt: string): void;
+  ready(identity: ForgePullRequestIdentity): void;
+  mergedAt(identity: ForgePullRequestIdentity): string;
 }
 
 // Hold the merge wait's 30-second poll, and keep every other timer real. Releasing a held probe
@@ -90,7 +88,7 @@ let modules: {
   request: typeof import('../server/loopback-request.testkit.ts');
   projectForge: typeof import('../server/project-forge.ts');
   archive: typeof import('../server/archive-on-merge.ts');
-  supervisor: typeof import('../ci-wait/supervisor.ts');
+  supervisor: typeof import('../features/pull-requests/supervisor.ts');
   waits: typeof import('../workflows/ci-wait-registration.testkit.ts');
 };
 
@@ -114,6 +112,27 @@ async function hsq(...args: string[]): Promise<{ code: number; stdout: string; s
 
 const api = (path: string, init?: RequestInit) => modules.request.apiRequest(app, `/api/v1${path}`, init);
 
+async function submitMergeCard() {
+  const { CardController } = await import('../workflows/run/card-controller.ts');
+  const { RunMemory } = await import('../workflows/run/run-memory.ts');
+  const { createCoreCardForgeServices } = await import('../workflows/run/card-forge.ts');
+  const { OPERATOR_ACTOR } = await import('../core/task-actor-policy.ts');
+  const run = store.createRun({ title: 'Merge', workflow: 'quick-task', task: 'merge', steps: [] });
+  setRunStatus(store, run.id, RUN_STATUS.running, { branch: BRANCH });
+  const session = { session: { open: true }, cancelled: false, finishRequested: false, ciGeneration: 'gen' };
+  const cards = new CardController({ store, disposed: () => false } as never, new RunMemory(), {
+    active: new Map([[run.id, { liveSession: session } as never]]),
+    forge: createCoreCardForgeServices(repo), deliverConversationInput: vi.fn(), continueRun: vi.fn(),
+  });
+  const created = await cards.handleAction(run.id, {
+    action: 'set', kind: 'merge_pr', title: 'Merge', payload: { prNumber: PR.number, branch: BRANCH },
+  }, 'gen');
+  if (!created.ok) throw new Error(created.message);
+  expect(created.card.pr).toEqual(PR);
+  await cards.submitCard(run.id, created.card.id, {}, OPERATOR_ACTOR);
+  expect(store.getRun(run.id)?.cards?.[0]?.phase).toBe('submitted');
+}
+
 // bound: a hang guard for the suite, whose first case starts one `hsq` process.
 describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000 }, () => {
   beforeAll(async () => {
@@ -132,8 +151,10 @@ describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000
     const report = await loadPluginFolder({ dir: home.plugins, source: 'host', warn: line => { warnings.push(line); } });
     expect(warnings).toEqual([]);
     expect(report.failed).toEqual([]);
-    // The shipped forges and wait kinds register next and seal the registries, as boot.ts does.
-    await import('../features/github/built-in-forges.testkit.ts');
+    (await import('../core/forge-registry.ts')).sealForges();
+    await import('../features/pull-requests/boot.testkit.ts');
+    await import('../features/pull-requests/merge-pr-card.testkit.ts');
+    (await import('../core/card-kind-registry.ts')).sealCardKinds();
     await import('../built-in-wait-kinds.testkit.ts');
     modules = {
       forges: await import('../core/forge-registry.ts'),
@@ -141,11 +162,11 @@ describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000
       request: await import('../server/loopback-request.testkit.ts'),
       projectForge: await import('../server/project-forge.ts'),
       archive: await import('../server/archive-on-merge.ts'),
-      supervisor: await import('../ci-wait/supervisor.ts'),
+      supervisor: await import('../features/pull-requests/supervisor.ts'),
       waits: await import('../workflows/ci-wait-registration.testkit.ts'),
     };
     forge = modules.forges.registeredForges().find(definition => definition.id === FORGE_ID) as FixtureForge;
-    expect(modules.forges.registeredForges().map(definition => definition.id)).toEqual([FORGE_ID, 'github']);
+    expect(modules.forges.registeredForges().map(definition => definition.id)).toEqual([FORGE_ID]);
 
     // The project's origin names the custom host; its push URL is a local bare repository, so the
     // Draft PR push needs no network.
@@ -219,7 +240,7 @@ describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000
     });
   });
 
-  it('refuses a checks wait with unsupported_host and resolves a merge wait as merged', async () => {
+  it('refuses unsupported checks and resolves the wait when the operator submits the merge card without GitHub', async () => {
     const f = modules.waits.waitRegistryFixture({ supervisor: new modules.supervisor.CiWatcherSupervisor() });
     const signal = new AbortController().signal;
 
@@ -232,8 +253,10 @@ describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000
     // The first read found the PR open; the wait polls again at its interval.
     await vi.waitFor(() => expect(probes.size).toBe(1), { timeout: HANG_GUARD_MS });
 
-    mergedAt = new Date().toISOString();
-    forge.merge(PR, mergedAt);
+    forge.ready(PR);
+    await submitMergeCard();
+    mergedAt = forge.mergedAt(PR);
+    expect(mergedAt).toBeTruthy();
     for (const probe of [...probes]) probe.resume();
 
     await vi.waitFor(() => expect(f.waitById(opened.wait.id)).toMatchObject({ phase: WAIT_PHASE.resolved, result: { outcome: 'merged', mergedAt } }), { timeout: HANG_GUARD_MS });

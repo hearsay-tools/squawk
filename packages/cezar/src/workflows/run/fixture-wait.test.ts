@@ -32,6 +32,7 @@ async function deployRuntime(lifecycle: Partial<WaitLifecycle> = {}) {
     duplicatePlugin: (wait, request) => wait.payload.environment === request.environment,
     lifecycle: { arm, disarm, ...lifecycle },
   };
+  await import('../../features/pull-requests/boot.testkit.ts');
   registerBuiltInWaitKinds();
   registry.registerWaitKind(deploy);
   registry.sealWaitKinds();

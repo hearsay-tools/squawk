@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 import '../features/conversations/boot.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
@@ -8,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { workerCancelWaitResultSchema, workerWaitResultSchema } from '@open-mercato/cezar-contract/delegation';
 import { RUN_STATUS, WORKER_OUTCOME_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { collect, fixtureUpdateRun, manager, store, until, useWorkerWaitFixture, worker } from './worker-wait-claude.testkit.ts';
 

@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 import '../features/conversations/boot.testkit.ts';
 import '../features/workers/task-spawn.testkit.ts';
 import '../features/automations/agent-tools.testkit.ts';

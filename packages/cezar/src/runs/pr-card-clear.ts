@@ -1,12 +1,10 @@
-import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract';
 import {
-  cardPullRequestFromRecord,
   pruneClosedCards,
   supervisorCardSchema,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import { uuidFrom } from '../core/uuid-from.ts';
-import { pullRequestKey } from './pull-requests.ts';
+import { cardSweeps } from '../core/card-kind-registry.ts';
 import type { RunRecord } from './store.ts';
 import { cardBarrierReferencedCardIds } from './wait-helpers.ts';
 
@@ -14,8 +12,6 @@ import { cardBarrierReferencedCardIds } from './wait-helpers.ts';
  * Pure store-layer Supervisor Card helpers used by `runs/outcome-commit.ts` and re-exported by
  * `workflows/run/card-helpers.ts` so `runs/` stays free of `workflows/` imports.
  */
-
-const AUTO_CLEAR_CARD_KINDS = new Set(['merge_pr', 'manual']);
 
 export function cardOutcomeNoticeId(runId: string, cardId: string): string {
   return uuidFrom(`supervisor-card-outcome:${runId}:${cardId}`);
@@ -42,22 +38,6 @@ export function stripDeliveryPending(card: SupervisorCard): SupervisorCard {
   return clean;
 }
 
-/** Extract the PR identity from an open `merge_pr` or PR-linked `manual` card (`submitting` is never touched). */
-export function extractAutoClearPr(card: SupervisorCard): ArchivePullRequestIdentity | undefined {
-  if (card.phase !== 'open' || !AUTO_CLEAR_CARD_KINDS.has(card.kind)) return undefined;
-  return card.pr
-    ?? cardPullRequestFromRecord(card.effectiveTarget)
-    ?? cardPullRequestFromRecord(card.payload);
-}
-
-/** Extract the PR identity from any `merge_pr` or PR-linked `manual` card regardless of phase. */
-function extractAnyPhasePrCard(card: SupervisorCard): ArchivePullRequestIdentity | undefined {
-  if (!AUTO_CLEAR_CARD_KINDS.has(card.kind)) return undefined;
-  return card.pr
-    ?? cardPullRequestFromRecord(card.effectiveTarget)
-    ?? cardPullRequestFromRecord(card.payload);
-}
-
 export interface PendingFinishCardClear {
   readonly changed: boolean;
   readonly cards: SupervisorCard[] | undefined;
@@ -67,7 +47,7 @@ export interface PendingFinishCardClear {
 
 /**
  * Pure core transform for `succeed-merged` (spec `.ai/specs/2026-12-09-standing-pr-watch.md` §7):
- * silently clears matching open `merge_pr` / PR-linked `manual` cards (`resolvedBy: 'auto-clear'`,
+ * silently clears matching open cards from registered sweeps (`resolvedBy: 'auto-clear'`,
  * no `deliveryPending`), strips stale `deliveryPending` on already-closed matching PR cards,
  * leaves non-PR non-blocking cards open untouched, and returns deterministic notice IDs to mark
  * consumed so no moot PR-card notice wakes a finishing run or blocks `archiveWhenDone`.
@@ -84,9 +64,9 @@ export function silentAutoClearPrCardsForPendingFinish(
   const clearedCards: SupervisorCard[] = [];
   const mootNoticeIds = new Set<string>();
   let changed = false;
+  const sweeps = cardSweeps();
   const transformed = existing.map((card) => {
-    const pr = extractAnyPhasePrCard(card);
-    if (!pr || pullRequestKey(pr) !== prKey) return card;
+    if (!sweeps.some(sweep => sweep.key(card) === prKey)) return card;
     mootNoticeIds.add(cardAutoClearNoticeId(run.id, card.id));
     mootNoticeIds.add(cardOutcomeNoticeId(run.id, card.id));
     if (card.phase === 'open') {

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { CI_QUEUED_BOUND_MS, QueuedCheckClock } from './queued-checks.ts';
+import { CI_QUEUED_BOUND_MS, QueuedCheckClock } from '../features/pull-requests/queued-checks.ts';
 const queued = {name:'build',link:'https://github.com/org/repo/actions/runs/1/job/2',state:'QUEUED',bucket:'pending'};
 afterEach(()=>vi.useRealTimers());
 it('starts at first observation and does not reset the clock on another queued snapshot', () => {

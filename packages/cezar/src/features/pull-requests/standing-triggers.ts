@@ -1,3 +1,4 @@
+import type { StandingWatchNextState } from '../../ci-wait/watch-port.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type {
   CiWaitResult,
@@ -11,7 +12,7 @@ import type {
   PrWatchSummary,
   PrWatchTrigger,
 } from '@open-mercato/cezar-contract';
-import type { ForgeCheck, ForgeMergeRequest, ForgePrLifecycle } from '../core/forge-pr-wait.ts';
+import type { ForgeCheck, ForgeMergeRequest, ForgePrLifecycle } from '../../core/forge-pr-wait.ts';
 import { encodeWatchCursor } from './standing-cursor.ts';
 
 /**
@@ -367,17 +368,6 @@ export function standingWatchNextPollMs(input: {
     delayMs = Math.max(delayMs, input.pausedUntilMs - input.nowMs);
   }
   return delayMs;
-}
-
-export interface StandingWatchNextState {
-  headSha: string;
-  seenCursor?: PrWatchCursor | undefined;
-  blockerFingerprint?: string | undefined;
-  blockerFirstSeenAt?: string | undefined;
-  lastObservedAt: string;
-  lastObservationSummary?: PrWatchSummary | undefined;
-  /** Terminal endings (merged, closed, wake_cap, watchExpiresAt deadline, fatal error) insert no successor. */
-  terminal: boolean;
 }
 
 /** Record that `trigger` fired on `headSha` so repeat deliveries on the same head charge 1 wake. */

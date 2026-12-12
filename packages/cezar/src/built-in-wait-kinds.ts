@@ -1,10 +1,8 @@
-import { registerPrWaitKind } from './ci-wait/pr-wait-kind.ts';
 import { registerCoreWaitKinds, registerSubagentWaitKind } from './workflows/run/wait-kinds.ts';
 
-/** Shell composition: the forge, the runner's subagent wait and the core kinds (including core `task`
- *  waits), in row order. `request` waits register through `features/conversations/`. */
+/** Shell composition: the runner's subagent wait and the core kinds (including core `task`
+ *  waits), in row order. Bundled features register their own waits. */
 export function registerBuiltInWaitKinds(): void {
-  registerPrWaitKind();
   registerSubagentWaitKind();
   registerCoreWaitKinds();
 }

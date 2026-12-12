@@ -4,8 +4,8 @@ import { registerForge, sealForges } from '../core/forge-registry.ts';
 import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { PrWaitError, PrWaitRefusal, type ForgeCheck } from '../core/forge-pr-wait.ts';
 import { fakeForge, type FakeForge } from '../server/forge-fixture.testkit.ts';
-import { CiWatcherSupervisor } from './supervisor.ts';
-import { prWaitCapabilityRefusal, prWaitPortOf, requireFeedbackRead, requireLifecycleRead } from './pr-wait-port.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
+import { prWaitCapabilityRefusal, prWaitPortOf, requireFeedbackRead, requireLifecycleRead } from '../features/pull-requests/pr-wait-port.ts';
 
 // real-clock: a wait's deadline is an AbortSignal.timeout, which runs on the real clock.
 

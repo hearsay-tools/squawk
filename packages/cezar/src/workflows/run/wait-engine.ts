@@ -1,3 +1,4 @@
+import { isPrWait } from '../../runs/wait-helpers.ts';
 import { waitKindForWait, registeredWaitKinds, type WaitDisarmReason, type WaitFeatureServices, type WaitLifecycle, type WaitWatchContext } from './wait-kind-registry.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
@@ -405,7 +406,7 @@ export class WaitEngine {
    *  Returns true when handled (either completed `done` or superseded by a terminal/stopping run). */
   private tryCompletePendingFinishOnMerge(runId: string, run: RunRecord, settled: Wait, resolvedAt: string): boolean {
     const pending = run.pendingFinish;
-    if (!pending || !WAIT_KINDS.pr.is(settled) || settled.result?.outcome !== 'merged' || settled.watchId !== pending.watchId) {
+    if (!pending || !isPrWait(settled) || settled.result?.outcome !== 'merged' || settled.watchId !== pending.watchId) {
       return false;
     }
     const receipt = this.context.store.commitOutcome(runId, {
@@ -535,19 +536,19 @@ export class WaitEngine {
     if (!claimed.ok) return claimed;
     const { run } = claimed;
     const matching = (run.waits ?? []).filter(
-      (wait) => WAIT_KINDS.pr.is(wait) && wait.watchId === watchId && (wait.phase === 'open' || wait.phase === 'resolved'),
+      (wait) => isPrWait(wait) && wait.watchId === watchId && (wait.phase === 'open' || wait.phase === 'resolved'),
     );
     const clearedPendingFinish = run.pendingFinish?.watchId === watchId;
     if (matching.length === 0 && !clearedPendingFinish) {
       const seenSettled = [...(run.waits ?? []), ...(run.lastWaits ?? [])].some(
-        (wait) => WAIT_KINDS.pr.is(wait) && wait.watchId === watchId,
+        (wait) => isPrWait(wait) && wait.watchId === watchId,
       );
       return seenSettled
         ? { ok: false, status: 409, code: 'watch_already_ended', error: 'Standing PR watch has already ended.' }
         : { ok: false, status: 404, code: 'watch_not_found', error: 'Standing PR watch not found.' };
     }
     const waitIds = matching.map((wait) => wait.id);
-    const pr = matching.find((wait) => WAIT_KINDS.pr.is(wait));
+    const pr = matching.find((wait) => isPrWait(wait));
     const prLabel = pr ? `${pr.repository}#${pr.prNumber}` : run.pendingFinish?.prKey ?? watchId;
     const receipt = this.context.store.commitOutcome(runId, {
       kind: 'cancelled',

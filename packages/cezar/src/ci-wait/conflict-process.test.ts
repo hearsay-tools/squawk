@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { GithubCiClient } from '../features/github/ci-wait/github.ts';
-import { CiWatcherSupervisor } from './supervisor.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 
 // Control the supervisor probe, leaving real child processes and termination clocks intact.
 const probes = vi.hoisted(() => [] as Array<() => void>);

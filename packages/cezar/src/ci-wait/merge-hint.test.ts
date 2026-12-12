@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CiWaitResult, PrWaitEntry, PrWatchSnapshot } from '@open-mercato/cezar-contract';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { PR_WAIT_ROW } from './pr-wait-kind.ts';
-import { buildStandingSuccessor } from './standing-triggers.ts';
+import { PR_WAIT_ROW } from '../features/pull-requests/pr-wait-kind.ts';
+import { buildStandingSuccessor } from '../features/pull-requests/standing-triggers.ts';
 
 /** The "can merge now" hint in a standing watch's wake text (hearsay-tools/squawk#5288). */
 const NOW = Date.parse('2026-12-09T10:00:00.000Z');

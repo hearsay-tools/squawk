@@ -1,5 +1,5 @@
 // real-clock: fixed ISO timestamps and deterministic mock forge clients only.
-import './merge-pr-card.testkit.ts';
+import '../features/pull-requests/merge-pr-card.testkit.ts';
 import '../core-registries.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +19,7 @@ import { clearBlockingCardsOnStop } from '../workflows/run/card-barrier.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import { createCardRoutes } from './card-routes.ts';
 import { normalizeMergeState } from '../features/github/github-merge-state.ts';
-import { mergePrCardKind } from './merge-pr-card.ts';
+import { mergePrCardKind } from '../features/pull-requests/merge-pr-card.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

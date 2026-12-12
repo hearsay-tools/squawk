@@ -1,3 +1,4 @@
+import '../features/pull-requests/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 // Register the external CI mock before loading RunManager.
 import { pr, identity, externalResource, success, ciWaitOf, lastCiWaitOf, parked, github, register, acquireExternalCiResources } from './ci-wait-fixture.testkit.ts';

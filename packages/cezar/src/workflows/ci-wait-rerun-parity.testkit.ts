@@ -1,5 +1,6 @@
+import { probes } from './ci-wait-rerun-probes.testkit.ts';
 import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,23 +10,6 @@ import { manager, store, root, restart, until, useWorkerWaitFixture } from './wo
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 
-// Control only the supervisor's probe boundary, retaining abort behavior and real
-// native runner processes. Releasing a probe represents its next 30-second tick.
-const probes = vi.hoisted(() => new Set<{ resume(): void }>());
-vi.mock('node:timers/promises', async importOriginal => {
- const actual = await importOriginal<typeof import('node:timers/promises')>();
- return {...actual,setTimeout: (ms: number, value: unknown, options?: {signal?: AbortSignal}) => {
-  if (ms !== 30_000) return actual.setTimeout(ms,value,options);
-  return new Promise((resolve,reject)=>{
-   const signal=options?.signal;
-   const cleanup=()=>{probes.delete(probe);signal?.removeEventListener('abort',abort);};
-   const probe={resume:()=>{cleanup();resolve(value);}};
-   const abort=()=>{cleanup();reject(signal?.reason);};
-   if(signal?.aborted){reject(signal.reason);return;}
-   probes.add(probe);signal?.addEventListener('abort',abort,{once:true});
-  });
- }};
-});
 const fixture=fileURLToPath(new URL('../ci-wait/fixtures/gh.mjs',import.meta.url));
 const ciWaitOf=(id:string)=>store.getRun(id)?.waits?.find(wait=>wait.kind==='pr');
 const lastWaitOf=(id:string)=>store.getRun(id)?.lastWaits?.find(wait=>wait.kind==='pr');

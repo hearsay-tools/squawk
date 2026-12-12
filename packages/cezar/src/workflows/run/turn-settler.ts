@@ -32,7 +32,8 @@ import type { WaitRegistry } from './wait-registry.ts';
 import { openSubagentWaitOf, type SubagentWaits } from './subagent-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import { hasOpenAgentQuestion } from './question-cards.ts';
-import { findMergeInFlightStandingWatch, PENDING_FINISH_REQUIRED_TRIGGERS, prKeyOfWait, upgradedPendingFinishWakeOn } from './pr-watch-obligation.ts';
+import { prLifecycle } from './wait-kind-registry.ts';
+import { prKeyOfWait } from './pr-watch-obligation.ts';
 import type { PendingFinishPark } from './wake-admission.ts';
 
 const PENDING_FINISH_PARK_RETRY_MS = 1_000;
@@ -429,11 +430,13 @@ export class TurnSettler {
     attempt: number,
   ): 'parked' | 'retry' | 'exhausted' | 'none' {
     const run = this.context.store.getRun(runId);
-    const mergeWatch = run ? findMergeInFlightStandingWatch(run) : undefined;
+    const policy = prLifecycle();
+    if (!policy) return 'none';
+    const mergeWatch = run ? policy.mergeInFlight(run) : undefined;
     if (!run || !mergeWatch?.watchId) return 'none';
     const pendingFinish = this.buildPendingFinishRecord(run, mergeWatch, state, stepId);
-    const supported = this.host.waitEngine.supportedStandingTriggers?.(mergeWatch.prUrl, PENDING_FINISH_REQUIRED_TRIGGERS) ?? PENDING_FINISH_REQUIRED_TRIGGERS;
-    const upgradedWakeOn = upgradedPendingFinishWakeOn(mergeWatch.wakeOn, supported);
+    const supported = this.host.waitEngine.supportedStandingTriggers?.(mergeWatch.prUrl, policy.requiredTriggers) ?? policy.requiredTriggers;
+    const upgradedWakeOn = policy.upgradeTriggers(mergeWatch.wakeOn, supported);
     const via = state.boundary.doneClose?.via ?? 'squawk_done';
     let parked: boolean;
     try {

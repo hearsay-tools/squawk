@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { CiWait, CiPrIdentity, PrWaitEntry } from '@open-mercato/cezar-contract';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { ForgePrLifecycle } from '../core/forge-pr-wait.ts';
-import { CiWatcherSupervisor } from './supervisor.ts';
+import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 import { CiGithubError, GithubCiClient, type GithubCheck, type GithubPrMergeState } from '../features/github/ci-wait/github.ts';
 import type { GithubMergeRequest } from '../features/github/ci-wait/merge-progress.ts';
 

@@ -1,3 +1,4 @@
+import '../../features/pull-requests/boot.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { describeWaitParity } from '../../workflows/waits-parity-entries-nudges-fold.testkit.ts';
 import { CodexAppServerRunner } from './codex-app-server-runner.ts';

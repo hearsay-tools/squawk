@@ -66,6 +66,17 @@ describe('CompletionObligationRegistry', () => {
     expect(() => registry.registerCompletionObligation({ id: 'bad-flag', bypassOnHumanFinish: 'yes' as unknown as boolean, evaluate: () => undefined })).toThrow(/boolean/i);
   });
 
+  it('evaluates earlier priorities first even when a feature registers later', () => {
+    registry.registerCompletionObligation({
+      id: 'later', evaluate: () => ({ code: 'requests_outstanding', message: 'later' }),
+    });
+    registry.registerCompletionObligation({
+      id: 'earlier', order: 10, evaluate: () => ({ code: 'pr_watch_active', message: 'earlier' }),
+    });
+    registry.sealCompletionObligations();
+    expect(registry.evaluateCompletionObligations(makeContext())?.message).toBe('earlier');
+  });
+
   it('evaluates obligations in registration order and stops at the first blocker', () => {
     const calls: string[] = [];
     registry.registerCompletionObligation({

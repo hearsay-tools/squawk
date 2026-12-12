@@ -213,3 +213,17 @@ export class PrWaitError extends Error {
 
 /** A failure whose message Squawk wrote for the agent, such as one that names the forge: the registration answer quotes it. */
 export class PrWaitRefusal extends PrWaitError {}
+
+/** The optional reads a port passes on from its forge unchanged. */
+type PassedReads = Pick<ForgePrWaitMethods, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress' | 'requiredContexts' | 'readLifecycle' | 'readFeedback'>;
+
+/** The reads of one forge's PR wait. `resolve` and `readPullRequest` work on every forge. */
+export interface PrWaitPort extends PassedReads {
+  /** Forge id, for refusals. */
+  readonly forge: string;
+  /** Forge display name, for diagnostics. */
+  readonly label: string;
+  resolve: NonNullable<ForgePrWaitMethods['resolvePullRequest']>;
+  /** The merge wait read. */
+  readPullRequest: NonNullable<ForgePrWaitMethods['readMergeState']>;
+}

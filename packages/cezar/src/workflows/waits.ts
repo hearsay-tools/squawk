@@ -1,10 +1,10 @@
-import { isSquawkHumanWait, waitInputId } from '../runs/wait-helpers.ts';
+import { isPrWait, isSquawkHumanWait, waitInputId } from '../runs/wait-helpers.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './run/wait-kinds.ts';
 import { prWaitEndsAt } from '@open-mercato/cezar-contract/waiting-on';
 import type { ProcessWaitResult, SubagentWaitResult } from '@open-mercato/cezar-contract/waits';
 import type { PeerWaitResult } from '@open-mercato/cezar-contract/delegation';
 import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
-import type { AgentInput, CiWait, OpenWait, PrWaitEntry, RequestWaitEntry, RunRecord, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
+import type { AgentInput, OpenWait, RequestWaitEntry, RunRecord, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
 
 /**
  * Pure wait-list readers and agent-facing text. RunManager owns registration, resolution and
@@ -67,7 +67,7 @@ export function chargesBudgetMessage(input: Pick<AgentInput, 'conversation'>): b
 
 /** The deadline the agent and the cockpit see: when the wait ends if nothing fires. */
 export function reportedDeadline(wait: Wait): string | undefined {
-  if (WAIT_KINDS.pr.is(wait)) return prWaitEndsAt(wait);
+  if (isPrWait(wait)) return prWaitEndsAt(wait);
   return 'deadline' in wait ? wait.deadline : undefined;
 }
 
@@ -76,22 +76,14 @@ export function reportedDeadline(wait: Wait): string | undefined {
 export function openWaitList(waits: readonly Wait[]): OpenWait[] {
   return waits.filter((wait) => wait.phase === 'open' && !isSquawkHumanWait(wait) && (waitPolicyForWait(wait).deadline === 'none' || waitPolicyForWait(wait).hasDeadline(wait))).map((wait): OpenWait => WAIT_KINDS.plugin.is(wait)
     ? { wait_id: wait.id, kind: 'plugin', pluginKind: wait.pluginKind, summary: wait.summary, ...(wait.deadline === undefined ? {} : { deadline: wait.deadline }) }
-    : waitPolicyForWait(wait).deadline === 'none'
+    : !isPrWait(wait) && waitPolicyForWait(wait).deadline === 'none'
     ? { wait_id: wait.id, kind: wait.kind as 'human' | 'card', summary: waitPolicyForWait(wait).summary(wait) }
     : { wait_id: wait.id, kind: wait.kind as Exclude<Wait['kind'], 'human' | 'card' | 'plugin'>, deadline: reportedDeadline(wait)!, summary: waitPolicyForWait(wait).summary(wait) });
 }
 
 export { identicalWait, identicalTaskWait, identicalRequestWait, timerWaitEntry, processWaitEntry } from './run/wait-kinds.ts';
 
-
-
 export { waitInputId };
-
-/** The CI watcher still speaks the schema-3 `CiWait`; an open entry is a parked one to it. */
-export function ciWatchRequest(wait: PrWaitEntry): CiWait {
-  const { id, prUrl, repository, prNumber, headSha, generation, turnId, timeoutSeconds, until, wakeOnConflict, checks, callerHead, registeredAt, deadline } = wait;
-  return { id, prUrl, repository, prNumber, headSha, generation, turnId, timeoutSeconds, until, wakeOnConflict, ...(checks ? { checks } : {}), ...(callerHead ? { callerHead } : {}), registeredAt, deadline, phase: 'parked' };
-}
 
 /** Whether this wait holds queued conversation input until its own admitted wake. */
 export function waitHoldsConversationInput(wait: Wait): boolean {
@@ -110,10 +102,6 @@ export function waitKeepsSlot(wait: Wait): boolean {
 export function hasPrWait(run: Pick<RunRecord, 'waits'>): boolean {
   return (run.waits ?? []).some((wait) => waitHoldsConversationInput(wait) && (wait.phase === 'open' || wait.phase === 'resolved'));
 }
-
-
-
-
 
 export type WaitResult = CiWaitResult | ProcessWaitResult | PeerWaitResult | SubagentWaitResult | Record<string, unknown>;
 

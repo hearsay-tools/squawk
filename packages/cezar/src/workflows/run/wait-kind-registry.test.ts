@@ -46,6 +46,7 @@ it('imports the tool catalog before registration, then builds its schema lazily 
   expect(() => agentToolMetadata(agentTool('squawk_wait')!)).toThrow(/unsealed/);
   expect(() => flatWaitInputSchema()).toThrow(/unsealed/);
   const { registerBuiltInWaitKinds } = await import('../../built-in-wait-kinds.ts');
+  await import('../../features/pull-requests/boot.testkit.ts');
   registerBuiltInWaitKinds();
   expect(registry.waitKindsSealed()).toBe(false);
   registry.registerWaitKind(registry.row);
@@ -63,6 +64,7 @@ it('keeps the shipped flat schema exactly equal to the pre-registry schema', asy
   const { registerBuiltInWaitKinds, sealBuiltInWaitKinds } = await import('../../built-in-wait-kinds.ts');
   const { registerWaitKind } = await import('./wait-kind-registry.ts');
   const { requestWaitKindRegistration } = await import('../../features/conversations/request-wait-kind.ts');
+  await import('../../features/pull-requests/boot.testkit.ts');
   registerBuiltInWaitKinds();
   registerWaitKind(requestWaitKindRegistration());
   sealBuiltInWaitKinds();

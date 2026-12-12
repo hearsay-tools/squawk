@@ -49,7 +49,6 @@ export { runAccountKey } from './run-scheduling.ts';
 import { type PreviewHostLike } from '../preview/registration.ts';
 import type { CiResources } from '../ci-wait/resource-pool.ts';
 import type { CiProgressRegistry } from '../ci-wait/progress.ts';
-import type { CiWatchPort } from './run/wait-kind-registry.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';
 import type { WorkerAccountBinding } from '../core/execution-identity.ts';
 import { type LaunchSessionAttachment } from './run/launch-context.ts';
@@ -143,7 +142,6 @@ export class RunManager {
   get createRunner(): RunnerFactory { return this.#context.createRunner; }
   /** #781: Squawk's own listening port, which no dev server may register. */
   readonly #squawkPort: (() => number | undefined) | undefined;
-  #ciSupervisor: CiWatchPort;
 
   #disposed = false;
 
@@ -244,7 +242,6 @@ export class RunManager {
       deliverConversationInput: (...args) => this.deliverConversationInput(...args),
       reconcileWorkerWaits: (...args) => this.reconcileWorkerWaits(...args),
       canProceedWithRun: (id, run): run is RunRecord => this.#canProceedWithRun(id, run),
-      get ciSupervisor() { return facade.#ciSupervisor; },
       executionBlockedByRootFinish: (...args) => this.#executionBlockedByRootFinish(...args),
       agentEnvForStep: (...args) => this.#agentEnvForStep(...args),
       get cockpit() { return facade.#cockpit; },
@@ -275,7 +272,6 @@ export class RunManager {
     if (taskSpawnGatesSealed()) this.#workerWorkspaces = registeredTaskSpawnWorkspaces()?.port;
     this.#modules.familyReconciler.attachRegisteredParticipants();
     this.#ciResources = options.acquireCiResources(this.#semaphore);
-    this.#ciSupervisor = this.#ciResources.supervisor;
     this.#offSemaphore = this.#semaphore.register({
       busySlots: () => this.#modules.line.busySlots(),
       oldestWakeAt: () => this.#modules.line.oldestWakeAt(),

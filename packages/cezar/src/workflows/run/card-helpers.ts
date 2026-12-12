@@ -11,13 +11,11 @@ import type { RunWrites } from '../../runs/ports.ts';
 import {
   cardAutoClearNoticeId,
   cardOutcomeNoticeId,
-  extractAutoClearPr,
   silentAutoClearPrCardsForPendingFinish,
   stripDeliveryPending,
   stripSubmitScratch,
   type PendingFinishCardClear,
 } from '../../runs/pr-card-clear.ts';
-import { pullRequestKey } from '../../runs/pull-requests.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { finishing, historyDeleting } from '../../runs/task-rights.ts';
 import { barrierReferencedCardIds } from './card-barrier.ts';
@@ -27,7 +25,6 @@ import { familyOf } from './run-guards.ts';
 export {
   cardAutoClearNoticeId,
   cardOutcomeNoticeId,
-  extractAutoClearPr,
   silentAutoClearPrCardsForPendingFinish,
   stripDeliveryPending,
   stripSubmitScratch,
@@ -148,21 +145,6 @@ export function canReceiveAutoClearNotice(run: RunRecord, card: Pick<SupervisorC
   if (card.notify !== 'while-open') return false;
   if (!AUTO_CLEAR_LIVE_STATUSES.has(run.status) || run.stopping) return false;
   return !(run.delegation?.role === 'worker' && run.delegation.destroy);
-}
-
-/** Find all open `merge_pr` or PR-linked `manual` cards whose PR key is in `mergedKeys`. */
-export function findMatchedAutoClearCards(
-  cards: readonly SupervisorCard[],
-  mergedKeys: ReadonlyMap<string, unknown> | ReadonlySet<string>,
-): AutoClearMatch[] {
-  const matched: AutoClearMatch[] = [];
-  for (const card of cards) {
-    const pr = extractAutoClearPr(card);
-    if (!pr) continue;
-    const key = pullRequestKey(pr);
-    if (mergedKeys.has(key)) matched.push({ card, prKey: key });
-  }
-  return matched;
 }
 
 /** Persist matched auto-cleared PR cards for the background `card-auto-clear` sweep. */

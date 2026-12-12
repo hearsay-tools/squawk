@@ -7,7 +7,7 @@ import { squawkActionAnswerSchema, type SquawkActionAnswer } from '@open-mercato
 import { squawkAskAnswerSchema, squawkCancelWaitAnswerSchema, squawkDoneAnswerSchema, squawkWaitAnswerSchema, type SquawkAskAnswer, type SquawkCancelWaitAnswer, type SquawkDoneAnswer, type SquawkWaitAnswer } from '@open-mercato/cezar-contract/wait-tools';
 
 const UNAVAILABLE = 'CI tool unavailable: the owning session is closed or the private IPC connection failed.';
-/** Longer than the 10 s PR lookup bound (`ci-wait/supervisor.ts`), so a normal slow lookup answers its first attempt. */
+/** Longer than the 10 s PR lookup bound, so a normal slow lookup answers its first attempt. */
 const WAIT_FIRST_ATTEMPT_MS = 12_000;
 /** The same-operation retry queues behind the first attempt on the server, so the budget covers both. */
 const WAIT_REGISTRATION_BUDGET_MS = 30_000;

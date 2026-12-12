@@ -1,15 +1,15 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type CiWaitResult, type PrWaitUntil, type PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
-import { RequestPermits } from '../core/github-request-gate.ts';
-import { PrWaitError, PrWaitRefusal, type ForgeCheck, type ForgeMergeState } from '../core/forge-pr-wait.ts';
-import type { StandingWatchHostContext } from '../workflows/run/wait-kind-registry.ts';
+import { RequestPermits } from '../../core/github-request-gate.ts';
+import { PrWaitError, PrWaitRefusal, type ForgeCheck, type ForgeMergeState } from '../../core/forge-pr-wait.ts';
+import type { StandingWatchHostContext, StandingWatchOutcome } from '../../ci-wait/watch-port.ts';
 import { armedPort, checksReads, forgePrWaitPort, prWaitRefusal, standingWatchRefusal, type PrChecksReads, type PrWaitPort } from './pr-wait-port.ts';
-import { CiProgressRegistry } from './progress.ts';
+import { CiProgressRegistry } from '../../ci-wait/progress.ts';
 import { QueuedCheckClock } from './queued-checks.ts';
 import { RequiredChecks } from './required-checks.ts';
 import { STANDING_WATCH_LIMIT } from './standing-triggers.ts';
-import { runStandingWatch, type StandingWatchOutcome } from './standing-watcher.ts';
+import { runStandingWatch } from './standing-watcher.ts';
 import {
   buildBoundedCiWaitResult,
   CI_RESULT_LIMIT,

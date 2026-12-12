@@ -1,3 +1,4 @@
+import { prCardSweep } from './card-sweep.ts';
 import { z } from 'zod';
 import {
   cardPullRequestFromRecord,
@@ -10,7 +11,6 @@ import {
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
 import {
   CardSubmitRefusalError,
-  registerCardKind,
   type CardCreateContext,
   type CardExecuteContext,
   type CardForgeServices,
@@ -21,16 +21,16 @@ import {
   type CardReconcileContext,
   type CardReconcileOutcome,
   type CardUiContext,
-} from '../core/card-kind-registry.ts';
-import { defined } from '../core/defined.ts';
+} from '../../core/card-kind-registry.ts';
+import { defined } from '../../core/defined.ts';
 import {
   pullRequestWebUrl,
   type ForgeMergeMethod,
   type ForgePrMergeState,
   type ForgeRemote,
-} from '../core/forge-registry.ts';
-import { parsePullRequestUrl, pullRequestKey } from '../runs/pull-requests.ts';
-import { projectForgeWebRoot } from './project-forge.ts';
+} from '../../core/forge-registry.ts';
+import { parsePullRequestUrl, pullRequestKey } from '../../runs/pull-requests.ts';
+import { projectForgeWebRoot } from '../../server/project-forge.ts';
 import {
   isMergeInFlight,
   isPullRequestInRepository,
@@ -43,7 +43,7 @@ import {
   selectMergeStrategy,
   type MergeStrategy,
   type ResolvedMergeDriver,
-} from './pr-merge-helpers.ts';
+} from '../../server/pr-merge-helpers.ts';
 
 /**
  * Built-in `merge_pr` operator card kind (`.ai/specs/2026-12-06-supervisor-cards.md` §1, §4, §5,
@@ -839,6 +839,7 @@ async function checkOpenMergeCard(card: SupervisorCard, forge: CardForgeServices
 
 export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSubmit> = {
   kind: 'merge_pr',
+  sweep: prCardSweep,
   authority: 'operator',
   allowBlocking: true,
   allowNonBlocking: true,
@@ -969,7 +970,3 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
     };
   },
 };
-
-export function registerMergePrCardKind(): void {
-  registerCardKind(mergePrCardKind);
-}

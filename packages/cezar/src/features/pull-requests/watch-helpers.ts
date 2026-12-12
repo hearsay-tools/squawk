@@ -1,6 +1,6 @@
 import { ciWaitResultSchema, type CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
-import { PrWaitError, type ForgeCheck, type ForgeRunFailure, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
-import { stripTerminal } from './text.ts';
+import { PrWaitError, type ForgeCheck, type ForgeRunFailure, type ForgeWorkflowRuns } from '../../core/forge-pr-wait.ts';
+import { stripTerminal } from '../../ci-wait/text.ts';
 
 /** Shared check-outcome, link sanitization, and bounded-result helpers for one-shot and standing PR watches. */
 

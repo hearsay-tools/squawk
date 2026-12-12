@@ -6,7 +6,6 @@
  * by `workflows/extension-ids.test.ts`.
  */
 export const BUILT_IN_WAIT_KINDS = [
-  'pr',
   'timer',
   'human',
   'card',
@@ -15,7 +14,7 @@ export const BUILT_IN_WAIT_KINDS = [
   'subagent',
 ] as const;
 
-export const BUNDLED_FEATURE_WAIT_KINDS = ['request'] as const;
+export const BUNDLED_FEATURE_WAIT_KINDS = ['pr', 'request'] as const;
 
 export const LEGACY_WAIT_KINDS = ['ci', 'worker', 'peer'] as const;
 

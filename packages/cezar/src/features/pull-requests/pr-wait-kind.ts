@@ -1,12 +1,15 @@
+import { guidance, prInputHelp } from './guidance.ts';
+import { findMergeInFlightStandingWatch, PENDING_FINISH_REQUIRED_TRIGGERS, upgradedPendingFinishWakeOn } from './pr-watch-obligation.ts';
 import { randomUUID } from 'node:crypto';
 import { ciWaitResultSchema, type CiPrIdentity, type CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
 import { prWaitEndsAt } from '@open-mercato/cezar-contract/waiting-on';
-import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, PrWaitEntry, Wait, WaitVia } from '@open-mercato/cezar-contract';
-import { isUserAnsweredKind, waitInputId } from '../runs/wait-helpers.ts';
-import { registerWaitKind, type WaitKindRegistration, type WaitLifecycle, type WaitRequestContext, type WaitWatchContext } from '../workflows/run/wait-kind-registry.ts';
-import { builtInWaitInputs } from '../workflows/run/wait-input-descriptors.ts';
-import { ENDS_WAITS, WAIT_KINDS, clipWaitSummary, identicalWait, waitSelectors, type BuiltInWaitKindRow } from '../workflows/run/wait-kinds.ts';
-import { ciWatchRequest } from '../workflows/waits.ts';
+import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, CiWait, PrWaitEntry, Wait, WaitVia } from '@open-mercato/cezar-contract';
+import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
+import type { WaitKindRegistration, WaitLifecycle, WaitRequestContext, WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
+import { builtInWaitInputs } from '../../workflows/run/wait-input-descriptors.ts';
+import { ENDS_WAITS, WAIT_KINDS, clipWaitSummary, identicalWait, waitSelectors, type BuiltInWaitKindRow } from '../../workflows/run/wait-kinds.ts';
+import { CiWatcherSupervisor } from './supervisor.ts';
+import { recordBranchPushed } from './head-adoption.ts';
 import { mergeSeenAck, stripCheckCursorState } from './standing-cursor.ts';
 import {
   buildStandingSuccessor,
@@ -16,10 +19,16 @@ import {
   standingChargesWake,
   standingWatchUntil,
 } from './standing-triggers.ts';
-import type { StandingWatchOutcome, StandingWatchProgressUpdate } from './standing-watcher.ts';
+import type { StandingWatchOutcome, StandingWatchProgressUpdate } from '../../ci-wait/watch-port.ts';
+
+/** The CI watcher still speaks the schema-3 `CiWait`; an open entry is a parked one to it. */
+export function ciWatchRequest(wait: PrWaitEntry): CiWait {
+  const { id, prUrl, repository, prNumber, headSha, generation, turnId, timeoutSeconds, until, wakeOnConflict, checks, callerHead, registeredAt, deadline } = wait;
+  return { id, prUrl, repository, prNumber, headSha, generation, turnId, timeoutSeconds, until, wakeOnConflict, ...(checks ? { checks } : {}), ...(callerHead ? { callerHead } : {}), registeredAt, deadline, phase: 'parked' };
+}
 
 /** The `pr` wait kind: one-shot PR waits and chained Standing PR Watches.
- *  The watcher reads each PR through the forge its URL names (`ci-wait/pr-wait-port.ts`). */
+ *  The watcher reads each PR through the forge its URL names (`pr-wait-port.ts`). */
 
 type PrRequest = Extract<SquawkWaitRequest, { kind: 'pr' }>;
 
@@ -384,10 +393,18 @@ async function registerPrWait(pr: PrRequest, context: WaitRequestContext): Promi
   );
 }
 
-let registration: WaitKindRegistration | undefined;
-/** Register the `pr` wait kind. A stable reference keeps repeated boot calls idempotent. */
-export function registerPrWaitKind(): void {
-  registration ??= { ...PR_WAIT_ROW, kind: 'pr', inputs: builtInWaitInputs('pr'), lifecycle: ciWatch,
-    registerRequest: (request, context) => registerPrWait(request as PrRequest, context) };
-  registerWaitKind(registration);
-}
+export const prWaitKind: WaitKindRegistration = {
+  ...PR_WAIT_ROW,
+  kind: 'pr',
+  inputs: builtInWaitInputs('pr', prInputHelp),
+  lifecycle: ciWatch,
+  prLifecycle: {
+    createSupervisor: progress => new CiWatcherSupervisor({ progress }),
+    branchPushed: recordBranchPushed,
+    mergeInFlight: findMergeInFlightStandingWatch,
+    requiredTriggers: PENDING_FINISH_REQUIRED_TRIGGERS,
+    upgradeTriggers: upgradedPendingFinishWakeOn,
+    guidance,
+  },
+  registerRequest: (request, context) => registerPrWait(request as PrRequest, context),
+};
