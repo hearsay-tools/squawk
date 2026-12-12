@@ -360,6 +360,42 @@ describe('attachments — attach, paste, thumbnails, caps (legacy parity)', () =
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull()
   })
 
+  it('allowAttachments off: no Attach button, and paste and drop stage no file', async () => {
+    const { textarea } = renderComposer({ allowAttachments: false })
+    expect(screen.queryByRole('button', { name: 'Attach files' })).toBeNull()
+    expect(document.querySelector('input[type="file"]')).toBeNull()
+    paste(textarea, [pngFile('shot.png')])
+    // A refused paste is left to the browser: no file is staged.
+    expect(fireEvent.drop(textarea, { dataTransfer: { files: [textFile('dropped.pdf', 'application/pdf')] } })).toBe(false)
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull()
+    expect(document.querySelector('[data-slot="composer-thumbs"]')).toBeNull()
+  })
+
+  it('allowAttachments off: a paste with a file and text keeps the default paste and stages no file', async () => {
+    const { textarea } = renderComposer({ allowAttachments: false })
+    const file = pngFile('shot.png')
+    const notPrevented = fireEvent.paste(textarea, {
+      clipboardData: {
+        items: [
+          { kind: 'string', type: 'text/plain', getAsFile: () => null },
+          { kind: 'file', type: file.type, getAsFile: () => file },
+        ],
+      },
+    })
+    expect(notPrevented).toBe(true)
+    await act(async () => {})
+    expect(document.querySelector('[data-slot="composer-thumbs"]')).toBeNull()
+  })
+
+  it('showSend off: no Send button, and the submit shortcut still sends', async () => {
+    const { textarea, onSubmit } = renderComposer({ showSend: false })
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+    type(textarea, 'Go')
+    await act(async () => { fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true }) })
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith('Go', [])
+  })
+
   it('pasted screenshots become removable thumbnails and ride the submit', async () => {
     const { onSubmit, textarea } = renderComposer()
     paste(textarea, [pngFile('shot.png', [9, 9])])

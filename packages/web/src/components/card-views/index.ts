@@ -17,4 +17,5 @@ export {
   resolveCardFields,
   type ResolvedCardView,
 } from './registry'
+export { taskLaunchView } from './task-launch-view'
 export type { CardViewDefinition, CardViewHost, CardViewProps } from './types'

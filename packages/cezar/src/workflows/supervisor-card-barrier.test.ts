@@ -313,7 +313,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     );
     if (!created.ok) throw new Error(created.message);
     const projected = withUsage(store.getRun(run.id)!);
-    expect(projected.cardUis?.[created.card.id]?.submitLabel).toBe('Start');
+    expect(projected.cardUis?.[created.card.id]?.submitLabel).toBe('Start task');
     expect(projected.cardUis?.[created.card.id]?.fields.map((f) => f.id)).toContain('task');
 
     // D3: operator provider gate refuses disabled runner and reopens the card without creating a run

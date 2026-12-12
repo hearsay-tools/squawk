@@ -9,12 +9,13 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { createQueryClient } from '@/api/query-client'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
+import { hasUnsentInput } from '@/lib/version-reload'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 import { ThreadDecisionZone } from '@/routes/task-thread/decision-zone'
 import type { ThreadAsk, ThreadState } from '@/routes/task-thread/thread-state'
 import { jsonResponse } from '@/test/fetch-routes'
 import { openQuestionWait } from '@/test/run-summary-fixture'
-import { seedRunners } from '@/test/runners.testkit'
+import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
 import {
   CARD_VIEWS,
   CardViewErrorBoundary,
@@ -180,6 +181,46 @@ describe('cardViewFor registry and fallbacks', () => {
       q_2: 'Watch latency',
       additionalComment: 'Deploy after 14:00',
     })
+  })
+})
+
+// Keep this describe above the question-view tests: the question card's draft store holds a
+// reload token for the page's life, so `hasUnsentInput()` is true for every test after one of them.
+describe('task-launch view and the upgrade reload guard', () => {
+  it('holds the reload only for an edit of the prefilled task, not for the agent\'s prefill', async () => {
+    const cardId = '00000000-0000-4000-8000-000000000081'
+    const fields: CardUiDescriptor['fields'] = [
+      { id: 'task', type: 'text', label: 'Task prompt', defaultValue: 'Coordinate phase 1', multiline: true, required: true },
+      { id: 'engine', type: 'engine', label: 'Agent', runner: 'claude' },
+    ]
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input)
+      if (path === '/api/v1/providers/status') return jsonResponse({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] })
+      if (path === RUNNERS_PATH) return jsonResponse(RUNNERS_RESPONSE)
+      if (path.endsWith('/config')) return jsonResponse({ defaultRunner: 'claude', defaultModels: {}, modelsLocked: false })
+      if (path.startsWith('/api/v1/models?runner=claude')) return jsonResponse({ runner: 'claude', models: [], source: 'unavailable', stale: false })
+      return jsonResponse({})
+    })
+    renderWithApp(
+      <SupervisorCardStack
+        run={makeRun({
+          status: RUN_STATUS.running,
+          waits: [],
+          cards: [makeCard(cardId, { kind: 'start_task', authority: 'operator', title: 'Epic phase coordinator' })],
+          cardUis: { [cardId]: { view: { id: 'task-launch' }, submitLabel: 'Start task', fields } },
+        })}
+        projectId="acme"
+      />,
+    )
+    const editor = screen.getByLabelText('Task prompt') as HTMLTextAreaElement
+    expect(editor.value).toBe('Coordinate phase 1')
+    expect(hasUnsentInput()).toBe(false)
+    fireEvent.change(editor, { target: { value: 'Coordinate phase 1, then 2' } })
+    await waitFor(() => expect(hasUnsentInput()).toBe(true))
+    fireEvent.change(editor, { target: { value: 'Coordinate phase 1' } })
+    await waitFor(() => expect(hasUnsentInput()).toBe(false))
+    cleanup()
+    expect(hasUnsentInput()).toBe(false)
   })
 })
 

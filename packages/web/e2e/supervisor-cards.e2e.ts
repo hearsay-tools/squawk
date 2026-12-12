@@ -356,7 +356,7 @@ describe('Supervisor Cards S1b', () => {
     browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.op1}"]`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.op1}"]') !== null`)
     expect(browser.evaluate(`document.querySelectorAll('[data-slot="supervisor-card"]').length`)).toBe(1)
-    expect(browser.evaluate(`document.querySelector('[data-card-id="${shown.card.op1}"] [data-action="card-submit"]')?.textContent?.trim()`)).toBe('Start & continue')
+    expect(browser.evaluate(`document.querySelector('[data-card-id="${shown.card.op1}"] [data-action="card-submit"]')?.textContent?.trim()`)).toBe('Start task & continue')
 
     snap('thread-stack-desktop-dark', '[data-slot="supervisor-card-stack"]', 'dark')
     snap('thread-stack-desktop-light', '[data-slot="supervisor-card-stack"]', 'light')
@@ -390,26 +390,32 @@ describe('Supervisor Cards S1b', () => {
     browser.setViewport(1280, 800)
   })
 
-  it('lays out the start_task card on a phone: arrives as strip only, then switch rows span the card with no overlap', () => {
+  it('lays out the start_task card on a phone: arrives as strip only, then the editor is a preview row and the switch rows span the card with no overlap', () => {
     browser.setViewport(360, 640)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`)
     // Phone arrival shows only the strip until tapped.
     browser.waitForFunction(`document.querySelector('[data-slot="card-dock-strip"]') !== null`)
     expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-panel"]') === null`)).toBe(true)
     browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.opOnly}"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.opOnly}"] [data-slot="execution-options"] > summary') !== null`)
+    // Execution settings start folded; open them so the switch rows are measured.
+    browser.click(`[data-card-id="${shown.card.opOnly}"] [data-slot="execution-options"] > summary`)
     const sample = waitForSettledSample(browser, `(() => {
       const card = document.querySelector('[data-card-id="${shown.card.opOnly}"]');
-      const fields = card?.querySelector('[data-slot="card-fields"]');
-      if (!card || !fields || !card.querySelector('[data-slot="engine-row"] [data-slot$="pill"]')) return null;
+      const launch = card?.querySelector('[data-slot="task-launch"]');
+      if (!card || !launch || !card.querySelector('[data-slot="engine-row"] [data-slot$="pill"]')) return null;
+      const settings = launch.querySelector('[data-slot="execution-options"]');
+      if (!settings?.open) return null;
       const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
       return {
         card: box(card),
-        items: [...fields.children].map((el) => box(el)),
-        rows: [...fields.querySelectorAll('[data-slot="card-toggles"] label')].map((el) => box(el)),
+        items: [...launch.children].map((el) => box(el)),
+        rows: [...launch.querySelectorAll('[data-slot="card-toggles"] label')].map((el) => box(el)),
         switches: [...card.querySelectorAll('[role="switch"]')].map((el) => box(el)),
-        switchRowRoles: [...fields.querySelectorAll('[data-slot="card-toggles"] label')].map((el) => el.getAttribute('role')),
+        switchRowRoles: [...launch.querySelectorAll('[data-slot="card-toggles"] label')].map((el) => el.getAttribute('role')),
         pills: [...card.querySelectorAll('[data-slot="engine-row"] [data-slot$="pill"]')].length,
-        inlineTask: card.querySelector('[data-field-id="task"]') !== null,
+        inlineEditor: card.querySelector('[data-slot="composer"]') !== null,
+        attach: card.querySelector('[aria-label="Attach files"]') !== null,
         preview: card.querySelector('[data-slot="card-detail-preview"]')?.textContent ?? null,
       };
     })()`) as {
@@ -419,19 +425,21 @@ describe('Supervisor Cards S1b', () => {
       switches: Box[]
       switchRowRoles: (string | null)[]
       pills: number
-      inlineTask: boolean
+      inlineEditor: boolean
+      attach: boolean
       preview: string | null
     }
     expect(sample.rows).toHaveLength(2)
     expect(sample.switches).toHaveLength(2)
     expect(sample.switchRowRoles).toEqual([null, null])
     for (const row of sample.rows) {
-      expect(row.w).toBeGreaterThanOrEqual(sample.card.w - 32)
+      expect(row.w).toBeGreaterThanOrEqual(sample.card.w - 48)
       expect(row.h).toBeGreaterThanOrEqual(44)
     }
     for (const toggle of sample.switches) expect(toggle.w).toBeLessThan(sample.card.w / 2)
     expect(sample.pills).toBeGreaterThanOrEqual(2)
-    expect(sample.inlineTask).toBe(false)
+    expect(sample.inlineEditor).toBe(false)
+    expect(sample.attach).toBe(false)
     expect(sample.preview).toContain('Task prompt')
     sample.items.forEach((a, i) => {
       for (const b of sample.items.slice(i + 1)) {
@@ -439,6 +447,14 @@ describe('Supervisor Cards S1b', () => {
         expect(apart).toBe(true)
       }
     })
+    // The preview row opens the editor in a bottom sheet: the Composer without Attach.
+    browser.click(`[data-card-id="${shown.card.opOnly}"] [data-slot="card-detail-preview"]`)
+    browser.waitForFunction(`document.querySelector('[role="dialog"] [data-slot="composer"] textarea') !== null`)
+    expect(browser.evaluate(`document.querySelector('[role="dialog"] [aria-label="Attach files"]') === null`)).toBe(true)
+    snap('start-task-sheet-mobile-dark', '[role="dialog"]', 'dark')
+    snap('start-task-sheet-mobile-light', '[role="dialog"]', 'light')
+    browser.press('Escape')
+    browser.waitForFunction(`document.querySelector('[role="dialog"]') === null`)
     // Composer stays inside the 360×640 viewport and reachable while the tall Start task form is open.
     browser.recordLayout('start-task-open-phone', {
       dock: '[data-slot="thread-dock"]',
@@ -532,6 +548,8 @@ describe('Supervisor Cards S1b', () => {
 
     // Edit start_task declarative fields on opOnly and submit to launch a top-level task with proposedByRunId provenance
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${live.run.opOnly}`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.opOnly}"] [data-slot="execution-options"] > summary') !== null`)
+    browser.click(`[data-card-id="${live.card.opOnly}"] [data-slot="execution-options"] > summary`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.opOnly}"] [data-field-id="title"] input') !== null`)
     browser.fill(`[data-card-id="${live.card.opOnly}"] [data-field-id="title"] input`, 'Operator-edited queue worker')
     browser.click(`[data-card-id="${live.card.opOnly}"] [data-action="card-submit"]`)
