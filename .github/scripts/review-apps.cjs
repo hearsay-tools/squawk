@@ -248,12 +248,17 @@ function ghReader(fullName, pullNumber) {
     reactions: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/reactions?per_page=100`),
     events: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/events?per_page=100`),
     async routerRuns(sha) {
+      let raw;
       try {
-        const data = JSON.parse(gh('api', `repos/${fullName}/actions/workflows/review-router.yml/runs?head_sha=${sha}&per_page=20`));
-        return Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
-      } catch {
-        return [];
+        raw = gh('api', `repos/${fullName}/actions/workflows/review-router.yml/runs?head_sha=${sha}&per_page=20`);
+      } catch (error) {
+        const message = String(error?.stderr || error?.message || '');
+        if (/HTTP 404|\b404\b/.test(message)) return [];
+        throw error;
       }
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data?.workflow_runs)) throw new Error('Malformed router workflow runs');
+      return data.workflow_runs;
     },
   };
 }

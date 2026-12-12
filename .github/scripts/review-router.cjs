@@ -13,6 +13,7 @@ const DEFAULT_FALLBACK_ORDER = ['cubic', 'greptile', 'codex'];
 
 const RATE_LIMIT_TEXT = /rate\s*limit|review\s+limit\s+reached|line\s+limit\s+reached|usage\s+limit|quota\s+exceeded|out\s+of\s+(?:review\s+)?credits|credit\s+limit|upgrade\s+your\s+plan/i;
 const SKIPPED_SUCCESS_TITLE = /review\s+not\s+needed/i;
+const CODEX_STATE = /codex-review-state:v1 (\{.*?\}) -->/;
 const ROUTER_MARKER = /<!--\s*review-router:v1\s+(\{.*?\})\s*-->/;
 
 const PROVIDERS = [
@@ -125,8 +126,8 @@ function findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force,
       FALLBACK_SLUGS.has(run?.app?.slug) &&
       (run.status === 'in_progress' ||
         (run.status === 'completed' &&
-          run.conclusion === 'success' &&
-          !SKIPPED_SUCCESS_TITLE.test(run.output?.title ?? ''))),
+          (run.conclusion === 'action_required' ||
+            (run.conclusion === 'success' && !SKIPPED_SUCCESS_TITLE.test(run.output?.title ?? ''))))),
   );
   if (activeRun) {
     return `fallback reviewer ${activeRun.app.slug} already ran on head ${headSha.slice(0, 9)}`;
@@ -160,6 +161,34 @@ function runSignature(run) {
 
 function commentSignature(comment) {
   return `${comment.updated_at ?? comment.created_at ?? ''}:${comment.body ?? ''}`;
+}
+
+function commentMatchesHead(body, headSha) {
+  const match = CODEX_STATE.exec(body ?? '');
+  if (!match) return false;
+  if (!headSha) return true;
+  try {
+    const state = JSON.parse(match[1]);
+    return state?.code_review?.commit_sha === headSha;
+  } catch {
+    return false;
+  }
+}
+
+function classifyFreshComment(provider, comments, before, headSha) {
+  const fresh = comments.find(
+    (comment) =>
+      comment?.user?.login === provider.botLogin &&
+      before.commentSignatures.get(comment.id) !== commentSignature(comment),
+  );
+  if (!fresh) return null;
+  if (RATE_LIMIT_TEXT.test(fresh.body ?? '')) {
+    return { outcome: 'rate_limited', detail: 'provider posted a rate-limit comment' };
+  }
+  if (provider.acceptCommentPattern?.test(fresh.body ?? '') && commentMatchesHead(fresh.body, headSha)) {
+    return { outcome: 'accepted', detail: 'provider updated review state comment' };
+  }
+  return null;
 }
 
 function inspectProviderSignals({
@@ -200,19 +229,8 @@ function inspectProviderSignals({
     }
   }
 
-  const freshComment = comments.find(
-    (comment) =>
-      comment?.user?.login === provider.botLogin &&
-      before.commentSignatures.get(comment.id) !== commentSignature(comment),
-  );
-  if (freshComment) {
-    if (RATE_LIMIT_TEXT.test(freshComment.body ?? '')) {
-      return { outcome: 'rate_limited', detail: 'provider posted a rate-limit comment' };
-    }
-    if (provider.acceptCommentPattern?.test(freshComment.body ?? '')) {
-      return { outcome: 'accepted', detail: 'provider updated review state comment' };
-    }
-  }
+  const commentVerdict = classifyFreshComment(provider, comments, before, headSha);
+  if (commentVerdict) return commentVerdict;
 
   const freshReview = reviews.find(
     (review) =>

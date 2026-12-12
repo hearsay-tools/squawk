@@ -204,6 +204,8 @@ test('classifyProviderCheckRun and inspectProviderSignals classify all provider 
   assert.equal(inspectProviderSignals({ provider: PROVIDERS[1], headSha: HEAD, checkRuns: [], comments: [{ id: 1, user: { login: 'greptile-apps[bot]' }, body: 'Cannot review this PR right now' }], reviews: [], before: empty }), null);
   assert.equal(inspectProviderSignals({ provider: PROVIDERS[0], headSha: HEAD, checkRuns: [], comments: [], reviews: [{ id: 2, user: { login: 'cubic-dev-ai[bot]' }, commit_id: OLD }], before: empty }), null);
   assert.equal(inspectProviderSignals({ provider: PROVIDERS[0], headSha: HEAD, checkRuns: [], comments: [], reviews: [{ id: 2, user: { login: 'cubic-dev-ai[bot]' }, commit_id: HEAD }], before: empty }).outcome, 'accepted');
+  assert.equal(inspectProviderSignals({ provider: PROVIDERS[2], headSha: HEAD, checkRuns: [], comments: [{ id: 3, user: { login: 'chatgpt-codex-connector[bot]' }, body: `<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${OLD}","status":"completed"}} -->` }], reviews: [], before: empty }), null);
+  assert.match(findAlreadyRoutedReason({ comments: [], reviews: [], checkRuns: [{ app: { slug: 'cubic-dev-ai' }, status: 'completed', conclusion: 'action_required' }], headSha: HEAD, force: false }), /already ran/);
 });
 
 test('routeReview skips cleanly when REVIEW_ROUTER_TOKEN is absent', async () => {
@@ -377,7 +379,21 @@ test('routeReview ignores stale heads, drafts, and fork PRs', async () => {
   assert.match(staleRes.reason, /head moved/);
 });
 
-test('routeReview stops fallback chain if PR head moves mid-routing', async () => {
+test('routeReview stops fallback chain if PR head moves before first attempt or mid-routing', async () => {
+  let getCalls = 0;
+  const firstMovePull = makePull({ number: 100 });
+  const firstFake = makeFakeGithub({ pull: firstMovePull });
+  firstFake.readGithub.rest.pulls.get = async () => {
+    getCalls += 1;
+    return { data: getCalls === 1 ? { ...firstMovePull } : { ...firstMovePull, head: { sha: OLD, repo: { full_name: `${OWNER}/${REPO}` } } } };
+  };
+  const beforeFirst = await routeReview({
+    readGithub: firstFake.readGithub, commentGithub: firstFake.commentGithub, owner: OWNER, repo: REPO,
+    eventName: 'check_run', payload: { check_run: makeCheckRun() }, pollIntervalMs: 10_000, startTimeoutMs: 20_000, ...makeClock(),
+  });
+  assert.equal(beforeFirst.status, 'stale');
+  assert.equal(firstFake.posted.length, 0);
+
   const clock = makeClock();
   const livePull = makePull({ number: 100 });
   const { readGithub, commentGithub, posted } = makeFakeGithub({
