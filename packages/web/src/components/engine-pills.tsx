@@ -201,7 +201,7 @@ export function EnginePills({
    */
   accounts?: boolean
   /**
-   * `'row'` lays the pills out like New Task and Continue (#724): Runner · Model · Effort on one
+   * `'row'` lays the pills out like New Task (#724): Runner · Model · Effort on one
    * row when the box is wide, one full-width labelled pill per line when it is narrow. Opt-in,
    * so a caller that styles the flat pills itself keeps exactly today's markup.
    */

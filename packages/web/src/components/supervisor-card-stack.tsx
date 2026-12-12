@@ -111,11 +111,14 @@ export function SupervisorCardStack({
     ...initialCardValues(fields),
     ...formValues[card.id],
   })
-  // A view that names its card follows the live form values, so the tab and the heading agree.
+  // A view that names its card follows an edited name, so the tab and the heading agree. An
+  // unedited name keeps the dock's label, which tells two cards with one name apart.
   const tabs = dock.model.tabs.map((tab): DockTab => {
-    if (tab.kind !== 'card') return tab
-    const named = tab.view.cardName?.(tab.card, getValues(tab.card, resolveCardFields(tab.card, tab.ui)))
-    return named ? { ...tab, label: truncateDockLabel(named, TAB_LABEL_MAX_CHARS) } : tab
+    if (tab.kind !== 'card' || !tab.view.cardName) return tab
+    const fields = resolveCardFields(tab.card, tab.ui)
+    const named = tab.view.cardName(tab.card, getValues(tab.card, fields))
+    if (!named || named === tab.view.cardName(tab.card, initialCardValues(fields))) return tab
+    return { ...tab, label: truncateDockLabel(named, TAB_LABEL_MAX_CHARS) }
   })
 
   const setFieldValue = (card: SupervisorCard, fieldId: string, next: unknown) => {
