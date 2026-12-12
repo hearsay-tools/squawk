@@ -168,16 +168,17 @@ function subagentAttention(waitingOn: Extract<WaitingOn, { kind: 'subagents' }>)
   return { ...attention, label: count ? `waiting for ${count} subagent${count === 1 ? '' : 's'}` : attention.label };
 }
 
-/** PR wait attention rung: Pending Finish always shows `waiting-for-merge`; standing watches derive from `wakeOn`. */
+/** PR wait attention rung (hearsay-tools/squawk#5288). Pending Finish always shows
+ *  `waiting-for-merge`. A standing watch reads its stored observation: CI while a watched check
+ *  runs, merge while a queue or auto-merge holds the pull request, feedback when it wakes on
+ *  feedback alone, and `monitoring` (`watching PR #N`) otherwise. */
 function prParkedRung(run: AttentionInput, waitingOn: Extract<WaitingOn, { kind: 'pr' }>): AttentionRung {
   if (run.pendingFinish) return 'waiting-for-merge';
   const wakeOn = waitingOn.wakeOn;
-  if (wakeOn?.length) {
-    if (wakeOn.includes('checks_settled')) return 'waiting-for-ci';
-    if (wakeOn.includes('merge_blocked')) return 'waiting-for-merge';
-    if (wakeOn.includes('feedback')) return 'waiting-for-feedback';
-  }
-  return waitingOn.until === 'checks' ? 'waiting-for-ci' : 'waiting-for-merge';
+  if (!wakeOn?.length) return waitingOn.until === 'checks' ? 'waiting-for-ci' : 'waiting-for-merge';
+  if (waitingOn.observed === 'checks-pending') return 'waiting-for-ci';
+  if (waitingOn.observed === 'merging') return 'waiting-for-merge';
+  return wakeOn.every((trigger) => trigger === 'feedback') ? 'waiting-for-feedback' : 'monitoring';
 }
 
 /** The parked portion of the ladder, after human, review and running attention. */
@@ -241,11 +242,17 @@ export function deriveAttention(run: AttentionInput): Attention {
   if (run.status === 'failed') return attentionOfRung('failed');
   const live = run.status === 'waiting' || run.status === 'queued' || run.status === 'running';
   const waitingOn = live ? resolveWaitingOn(run) : undefined;
-  const rung = attentionRung(run, waitingOn);
+  return labelledAttention(run, attentionRung(run, waitingOn), waitingOn);
+}
+
+/** The rung's presentation, with the label a worker, peer, subagent, plugin or PR wait names. */
+function labelledAttention(run: AttentionInput, rung: AttentionRung, waitingOn: WaitingOn | undefined): Attention {
   if (rung === 'waiting-on-workers' && waitingOn?.kind === 'workers') return workerAttention(run, waitingOn);
   if (rung === 'waiting-on-workers' && waitingOn?.kind === 'peers') return peerAttention(waitingOn);
   if (rung === 'waiting-on-subagents' && waitingOn?.kind === 'subagents') return subagentAttention(waitingOn);
-  if (rung === 'monitoring' && waitingOn?.kind === 'plugin') return { ...attentionOfRung('monitoring'), label: waitingOn.summary || 'waiting' };
+  if (rung !== 'monitoring') return attentionOfRung(rung);
+  if (waitingOn?.kind === 'plugin') return { ...attentionOfRung('monitoring'), label: waitingOn.summary || 'waiting' };
+  if (waitingOn?.kind === 'pr') return { ...attentionOfRung('monitoring'), label: `watching PR #${waitingOn.prNumber}` };
   return attentionOfRung(rung);
 }
 
@@ -302,7 +309,8 @@ const WEBHOOK_STATE_OF_RUNG: Record<AttentionRung, WebhookTrigger | undefined> =
  */
 export function deriveWebhookState(run: AttentionInput): WebhookTrigger | undefined {
   const { rung } = deriveAttention(run);
-  if (rung === 'monitoring' && run.status === 'waiting' && resolveWaitingOn(run)?.kind === 'plugin') return 'waiting-other';
+  // A plugin wait and a PR watch share the timer's rung but not its trigger.
+  if (rung === 'monitoring' && run.status === 'waiting' && resolveWaitingOn(run)?.kind !== 'timer') return 'waiting-other';
   // A peer wait shares the workers rung but has no option of its own (hearsay-tools/cezarion#1995).
   if (rung === 'waiting-on-workers' && run.status === 'waiting' && resolveWaitingOn(run)?.kind === 'peers') return 'waiting-other';
   if (rung === 'needs-you' && run.status === 'waiting') {

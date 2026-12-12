@@ -100,7 +100,17 @@ function prWaitingOn(pr: PrWaitEntry): Extract<WaitingOn, { kind: 'pr' }> {
     prNumber: pr.prNumber,
     deadline: prWaitEndsAt(pr),
     ...(pr.wakeOn?.length ? { wakeOn: [...pr.wakeOn] } : {}),
+    ...observedPr(pr),
   };
+}
+
+/** What the stored observation of an open pull request shows it waits on (hearsay-tools/squawk#5288).
+ *  A merge queue entry or auto-merge wins over running checks: the merge follows them on its own. */
+function observedPr(pr: PrWaitEntry): { observed?: 'checks-pending' | 'merging' } {
+  const summary = pr.wakeOn?.length ? pr.lastObservationSummary : undefined;
+  if (summary?.state !== 'OPEN') return {};
+  if (summary.isInMergeQueue || summary.autoMergeEnabled) return { observed: 'merging' };
+  return (summary.checks?.pending ?? 0) > 0 ? { observed: 'checks-pending' } : {};
 }
 
 /** Reads only `open` waits; among several of one kind the earliest deadline wins. */

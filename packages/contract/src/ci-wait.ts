@@ -160,6 +160,8 @@ export interface PrWatchCursor {
   workflowFailureFingerprint?: string | undefined;
   conflictHeadSha?: string | undefined;
   lastDeliveredMergeEvent?: string | undefined;
+  /** The head whose wake already carried the "can merge now" hint (hearsay-tools/squawk#5288). */
+  mergeHintHeadSha?: string | undefined;
 }
 const prWatchThreadFields = {
   id: z.string().min(1).max(256),
@@ -192,6 +194,7 @@ export const prWatchCursorSchema: z.ZodType<PrWatchCursor> = z.object({
   workflowFailureFingerprint: z.string().max(128).optional(),
   conflictHeadSha: sha.optional(),
   lastDeliveredMergeEvent: z.string().max(512).optional(),
+  mergeHintHeadSha: sha.optional(),
 }).strict();
 export interface PrWatchFeedbackDelta {
   reviews: Array<{ id: string; author: string; state: string; submittedAt?: string | undefined }>;

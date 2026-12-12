@@ -2,7 +2,9 @@ import type { ApiRun, Wait } from '@open-mercato/cezar-api-client'
 import { prWaitEndsAt } from '@open-mercato/cezar-api-client/contract/waiting-on'
 
 import { shortSha } from '@/components/data-primitives'
+import { deriveAttention } from '@/lib/attention'
 import { formatPrWatchSummaryFacts, PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
+import { canonicalRungLabel } from '@/lib/status-semantics'
 import { isHttpUrl } from '@/lib/utils'
 import type { TaskReference } from '@/lib/tasks-table'
 import { WithdrawWatchControl } from './standing-pr-watch'
@@ -121,11 +123,10 @@ function openPrWaitLabel(run: ApiRun, wait: CiWait, merge: boolean, noun: string
   if (wait.phase === 'resolved') return owedLabel(`${noun} result ready`, run)
   if (wait.watchId) {
     if (run.pendingFinish?.watchId === wait.watchId) return `Waiting for merge · ${PENDING_FINISH_LABEL}`
-    const wakeOn = wait.wakeOn
-    if (wakeOn?.length) {
-      if (wakeOn.includes('checks_settled')) return 'Waiting for CI'
-      if (wakeOn.includes('merge_blocked')) return 'Waiting for merge'
-      if (wakeOn.includes('feedback')) return 'Waiting for feedback'
+    // The rung the watch's stored observation gives, as the task list shows it (hearsay-tools/squawk#5288).
+    if (wait.wakeOn?.length) {
+      const attention = deriveAttention({ status: 'waiting', waits: [wait] })
+      return canonicalRungLabel(attention.rung, attention.label)
     }
   }
   return merge ? 'Waiting for merge' : 'Waiting for CI'

@@ -1,5 +1,7 @@
+// real-clock: fixed fixture dates only; no assertion compares them with the current time.
 import { describe, expect, it } from 'vitest';
-import type { RequestWaitEntry, TaskWaitEntry } from './waits.ts';
+import type { PrWaitEntry, RequestWaitEntry, TaskWaitEntry } from './waits.ts';
+import type { PrWatchSummary } from './ci-wait.ts';
 import { computeWaitingOn, type WaitingOnInput } from './waiting-on.ts';
 import { ATTENTION_RANK, ATTENTION_RUNGS, attentionOfRung, deriveAttention, deriveWebhookState, needsYou, rungNeedsYou, WEBHOOK_TRIGGERS, workerWaitLabel, workersWaitingLabel, type Attention, type AttentionInput, type AttentionRung } from './attention.ts';
 import { runStatusSchema } from './run-status.ts';
@@ -147,11 +149,14 @@ describe('rung ids', () => {
     ['waiting-on-subagents', 'waiting for 2 subagents', { status: RUN_STATUS.waiting, waitingOn: { kind: 'subagents', count: 2 } }],
     ['waiting-on-subagents', 'waiting for subagents', { status: RUN_STATUS.waiting, waitingOn: { kind: 'subagents', count: 0 } }],
     ['waiting-for-ci', 'waiting for CI', { status: RUN_STATUS.waiting, waitingOn: pr('checks') }],
-    ['waiting-for-ci', 'waiting for CI', { status: RUN_STATUS.waiting, waitingOn: { ...pr('checks'), wakeOn: ['checks_settled', 'feedback'] } }],
+    // hearsay-tools/squawk#5288: a standing watch reads its stored observation, not its wake list.
+    ['waiting-for-ci', 'waiting for CI', { status: RUN_STATUS.waiting, waitingOn: { ...pr('checks'), wakeOn: ['check_failed', 'feedback'], observed: 'checks-pending' } }],
     ['waiting-for-merge', 'waiting for merge', { status: RUN_STATUS.waiting, waitingOn: pr('merge') }],
-    ['waiting-for-merge', 'waiting for merge', { status: RUN_STATUS.waiting, waitingOn: { ...pr('merge'), wakeOn: ['merge_blocked', 'feedback'] } }],
+    ['waiting-for-merge', 'waiting for merge', { status: RUN_STATUS.waiting, waitingOn: { ...pr('merge'), wakeOn: ['check_failed', 'feedback'], observed: 'merging' } }],
     ['waiting-for-merge', 'waiting for merge', { status: RUN_STATUS.waiting, pendingFinish: true, waitingOn: { ...pr('checks'), wakeOn: ['checks_settled', 'feedback'] } }],
     ['waiting-for-feedback', 'waiting for feedback', { status: RUN_STATUS.waiting, waitingOn: { ...pr('merge'), wakeOn: ['feedback'] } }],
+    ['monitoring', 'watching PR #12', { status: RUN_STATUS.waiting, waitingOn: { ...pr('merge'), wakeOn: ['check_failed', 'feedback', 'conflict'] } }],
+    ['monitoring', 'watching PR #12', { status: RUN_STATUS.waiting, waitingOn: { ...pr('checks'), wakeOn: ['checks_settled', 'merge_blocked'] } }],
     ['waiting-for-command', 'waiting for a command', { status: RUN_STATUS.waiting, waitingOn: { kind: WAIT_KIND.process, waitId: '77777777-7777-4777-8777-777777777777', pid: 4242, deadline: '2026-10-17T15:30:00.000Z' } }],
     ['monitoring', 'monitoring', { status: RUN_STATUS.waiting, waitingOn: { kind: WAIT_KIND.timer, waitId: '22222222-2222-4222-8222-222222222222', at: '2026-10-17T15:05:00.000Z' } }],
     ['waiting-for-capacity', 'waiting for capacity', { status: RUN_STATUS.waiting, waitWakePending: true }],
@@ -343,6 +348,36 @@ describe('open waits', () => {
     kind: WAIT_KIND.timer, id: '22222222-2222-4222-8222-222222222222', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     registeredAt: '2026-10-17T15:00:00.000Z', deadline: '2026-10-17T15:05:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
     seconds: 300,
+  });
+
+  /** hearsay-tools/squawk#5288: the label follows the observation the watcher stores, with no wake. */
+  describe('a standing PR watch', () => {
+    const summary = (extra: Partial<PrWatchSummary> = {}): PrWatchSummary => ({
+      state: 'OPEN', isDraft: false, headSha: 'a'.repeat(40), baseRefName: 'main', reviewDecision: 'NONE',
+      unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: false, autoMergeEnabled: false,
+      checks: { total: 3, passed: 3, failed: 0, pending: 0, skipped: 0, cancelled: 0 }, observedAt: '2026-10-17T15:20:00.000Z', ...extra,
+    });
+    const watch = (lastObservationSummary?: PrWatchSummary, wakeOn: PrWaitEntry['wakeOn'] = ['check_failed', 'feedback', 'conflict']): AttentionInput => ({
+      status: RUN_STATUS.waiting,
+      waits: [{ ...openCi(), until: 'merge' as const, watchId: '33333333-3333-4333-8333-333333333333', wakeOn, ...(lastObservationSummary ? { lastObservationSummary } : {}) }],
+    });
+    const pending = { total: 3, passed: 2, failed: 0, pending: 1, skipped: 0, cancelled: 0 };
+
+    it.each<[string, AttentionInput, AttentionRung, string]>([
+      ['a green pull request nobody queued', watch(summary()), 'monitoring', 'watching PR #12'],
+      ['no observation yet', watch(), 'monitoring', 'watching PR #12'],
+      ['a watched check still running', watch(summary({ checks: pending })), 'waiting-for-ci', 'waiting for CI'],
+      ['a merge queue entry', watch(summary({ isInMergeQueue: true, checks: pending })), 'waiting-for-merge', 'waiting for merge'],
+      ['auto-merge on with a check running', watch(summary({ autoMergeEnabled: true, checks: pending })), 'waiting-for-merge', 'waiting for merge'],
+      ['a closed pull request with a check running', watch(summary({ state: 'CLOSED', checks: pending })), 'monitoring', 'watching PR #12'],
+      ['a feedback-only watch', watch(summary(), ['feedback']), 'waiting-for-feedback', 'waiting for feedback'],
+    ])('reads %s', (_name, input, rung, label) => {
+      expect(deriveAttention(input)).toMatchObject({ rung, label });
+    });
+
+    it('sends the catch-all webhook state, not the timer one', () => {
+      expect(deriveWebhookState(watch(summary()))).toBe('waiting-other');
+    });
   });
 
   it('reads a waiting record parked on a process wait as running, waiting for a command (hearsay-tools/cezarion#1446)', () => {

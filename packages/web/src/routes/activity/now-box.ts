@@ -185,37 +185,28 @@ function pullRequest(run: ActivityRun, wait: Extract<ActivityWait, { kind: 'pr' 
       ...checks,
     }
   }
-  if (run.rung === 'waiting-for-feedback') {
-    const facts = formatPrWatchSnapshotFacts(wait.detail, { includeChecks: true })
-    return {
-      ...base,
-      verb: 'Waiting for feedback',
-      icon: 'feedback',
-      main: `PR #${wait.detail.number}`,
-      ...(facts.length > 0 ? { watchFacts: facts } : {}),
-      ...checks,
-    }
-  }
-  if (wait.detail.target !== 'checks') {
-    const facts = formatPrWatchSnapshotFacts(wait.detail, { includeChecks: true })
-    return {
-      ...base,
-      verb: 'Waiting for merge',
-      icon: 'merge',
-      main: `PR #${wait.detail.number}`,
-      ...(facts.length > 0 ? { watchFacts: facts } : {}),
-      ...checks,
-    }
-  }
-  const facts = formatPrWatchSnapshotFacts(wait.detail, { includeChecks: false })
+  // A standing watch's verb follows the rung its stored observation gives (hearsay-tools/squawk#5288).
+  const watched = STANDING_PR_VERB[run.rung]
+  if (!watched) return wait.detail.target === 'checks'
+    ? { ...base, verb: 'Waiting for CI', icon: 'ci', main: checksLine(wait), ...checks }
+    : { ...base, verb: 'Waiting for merge', icon: 'merge', main: `PR #${wait.detail.number}`, ...checks }
+  const facts = formatPrWatchSnapshotFacts(wait.detail, { includeChecks: watched.icon !== 'ci' })
   return {
     ...base,
-    verb: 'Waiting for CI',
-    icon: 'ci',
-    main: checksLine(wait),
+    verb: watched.verb,
+    icon: watched.icon,
+    main: watched.icon === 'ci' ? checksLine(wait) : `PR #${wait.detail.number}`,
     ...(facts.length > 0 ? { watchFacts: facts } : {}),
     ...checks,
   }
+}
+
+/** The Activity verb and icon of each rung a standing PR watch can sit on. */
+const STANDING_PR_VERB: Partial<Record<ActivityRun['rung'], { verb: string, icon: NowIcon }>> = {
+  'waiting-for-ci': { verb: 'Waiting for CI', icon: 'ci' },
+  'waiting-for-merge': { verb: 'Waiting for merge', icon: 'merge' },
+  'waiting-for-feedback': { verb: 'Waiting for feedback', icon: 'feedback' },
+  monitoring: { verb: 'Watching PR', icon: 'timer' },
 }
 
 function defined<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {

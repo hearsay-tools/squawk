@@ -394,6 +394,30 @@ export function withRecordedTrigger(
   return { ...base, firedTriggersHeadSha: headSha, firedTriggers: nextTriggers };
 }
 
+/** GitHub's merge states that say the pull request cannot merge as it stands. */
+const NOT_MERGEABLE_STATES: ReadonlySet<string> = new Set(['BLOCKED', 'DIRTY']);
+
+/** The pull request can merge now and nobody is merging it (hearsay-tools/squawk#5288): open, not
+ *  a draft, no conflict or block, no change request, no queue entry and no auto-merge, and its checks passed. A wake
+ *  that read no checks (a `merge_blocked` or `feedback` watch) has GitHub's `CLEAN` as the proof. */
+export function mergeReadyUnclaimed(summary: PrWatchSummary | undefined): boolean {
+  if (!summary || summary.state !== 'OPEN' || summary.isDraft || summary.mergeable === 'CONFLICTING') return false;
+  if (summary.isInMergeQueue || summary.autoMergeEnabled || NOT_MERGEABLE_STATES.has(summary.mergeStateStatus ?? '')) return false;
+  if (summary.reviewDecision === 'CHANGES_REQUESTED') return false;
+  const checks = summary.checks;
+  if (!checks) return summary.mergeStateStatus === 'CLEAN';
+  return checks.total > 0 && checks.passed + checks.skipped === checks.total;
+}
+
+/** Whether this wake's text carries the merge hint: the snapshot shows the ready state, and no
+ *  earlier wake of the watch carried the hint for this head. */
+export function mergeHintDue(settled: Pick<PrWaitEntry, 'seenCursor'>, result: CiWaitResult | undefined): boolean {
+  const snapshot = result?.watchSnapshot;
+  // A head change (a new head or a retarget) fires before the checks are read.
+  if (result?.outcome === 'head_changed' || result?.watchTrigger === 'head_changed') return false;
+  return mergeReadyUnclaimed(snapshot) && settled.seenCursor?.mergeHintHeadSha !== snapshot!.headSha;
+}
+
 const TERMINAL_STANDING_OUTCOMES: ReadonlySet<CiWaitResult['outcome']> = new Set([
   'merged', 'closed', 'wake_cap', 'error',
 ]);
@@ -431,7 +455,10 @@ export function buildStandingSuccessor(
   if (nextWakeCount >= STANDING_WATCH_MAX_WAKES) return undefined;
 
   const trigger = result.watchTrigger ?? result.watchSnapshot?.trigger;
-  const nextCursor = withRecordedTrigger(nextState.seenCursor, result.headSha, trigger);
+  const recorded = withRecordedTrigger(nextState.seenCursor, result.headSha, trigger);
+  const nextCursor = mergeHintDue(settled, result)
+    ? { ...(recorded ?? { reviews: [], threads: [], commentIds: [] }), mergeHintHeadSha: result.watchSnapshot!.headSha }
+    : recorded;
   const rawDeadlineMs = nowMs + settled.timeoutSeconds * 1000;
   const nextDeadlineMs = Number.isFinite(expiresMs) ? Math.min(rawDeadlineMs, expiresMs) : rawDeadlineMs;
 
