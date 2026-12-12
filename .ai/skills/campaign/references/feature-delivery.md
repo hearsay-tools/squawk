@@ -75,9 +75,9 @@ draft. Read auto-merge before opening the PR; owner-merge mode
 requires owner review, and this worker leaves landing to the coordinator/owner.
 
 Review round: commit and run npm run prepr -- --static before the push and PR
-step (if lint lowers any baseline file, commit it and rerun npm run prepr --
---static so both phases report the same head SHA). Then run one review round on
-the committed head in parallel with the Squeal test wait. Run the worker spawn
+step (if lint lowers any baseline file, commit it and rerun
+npm run prepr -- --static so both phases report the same head SHA). Then run
+one review round on the committed head in parallel with the Squeal test wait. Run the worker spawn
 command of the pre-PR review rule in your prompt as it is, with a new request
 id. From a worker it starts a shared-workspace worker in this worktree. The
 task names the branch, the head SHA from git rev-parse HEAD and the base. It

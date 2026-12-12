@@ -1195,7 +1195,7 @@ test('prepr adds the browser note to its report and the note does not fail the g
   assert.match(r.report, /\n- note: 1 browser spec uses data-slot, data-action or data-testid values of the changed web files; .*a\.e2e\.ts \(1\)\. Run it: `squeal run browser packages\/web\/e2e\/a\.e2e\.ts --wait 60000`/);
 });
 
-test('parsePreprArgs selects full, static, or tests-only mode and rejects invalid arguments', () => {
+test('parsePreprArgs selects full, static, or tests-only mode and rejects invalid arguments', async () => {
   assert.deepEqual(parsePreprArgs([]), { help: false, base: undefined, waitMs: undefined, mode: 'all' });
   assert.deepEqual(parsePreprArgs(['--static', '--base', 'main']), { help: false, base: 'main', waitMs: undefined, mode: 'static' });
   assert.deepEqual(parsePreprArgs(['--tests-only', '--wait-ms', '30000']), { help: false, base: undefined, waitMs: 30_000, mode: 'tests' });
@@ -1207,6 +1207,9 @@ test('parsePreprArgs selects full, static, or tests-only mode and rejects invali
   assert.throws(() => parsePreprArgs(['--base', '--static']), /--base requires a value/);
   assert.throws(() => parsePreprArgs(['--wait-ms', '0']), /--wait-ms must be a positive number/);
   assert.throws(() => parsePreprArgs(['--wait-ms=abc']), /--wait-ms must be a positive number/);
+  const cli = await run(process.execPath, ['scripts/prepr.mjs', '--test-only']);
+  assert.equal(cli.code, 2);
+  assert.match(cli.err, /prepr: Unknown argument: --test-only/);
 });
 
 test('prepr static mode runs full lint and static checks without calling Squeal', async () => {
@@ -1236,6 +1239,7 @@ test('prepr static mode runs full lint and static checks without calling Squeal'
   assert.equal(docsResult.failed, false);
   assert.match(docsResult.report, /skipped: typecheck/);
   assert.ok(docs.calls.some(c => c.join(' ') === 'npm run --silent lint'));
+  assert.ok(!docs.calls.some(c => c.join(' ') === 'npm run --silent typecheck'));
 });
 
 test('prepr tests-only mode runs only read-only Squeal waits, ignores Squeal lint findings, and never runs npm run lint or static checks', async () => {
@@ -1260,6 +1264,11 @@ test('prepr tests-only mode runs only read-only Squeal waits, ignores Squeal lin
   const unknownExit = await prepr({ io: fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 1, out: live([], doneLint), err: '' } } }), mode: 'tests', waitMs: 1000 });
   assert.equal(unknownExit.failed, true);
   assert.match(unknownExit.report, /- FAIL: Squeal: known test failures/);
+  const unreadableIo = fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 2, out: 'not json', err: 'crashed' } } });
+  const unreadableRes = await prepr({ io: unreadableIo, mode: 'tests', waitMs: 1000 });
+  assert.equal(unreadableRes.failed, true);
+  assert.match(unreadableRes.report, /- FAIL: Squeal: `squeal status --json` exited 2 without a readable result/);
+  assert.ok(!unreadableIo.calls.some(c => c[0] === 'npm'), `unexpected npm call: ${JSON.stringify(unreadableIo.calls)}`);
 });
 
 test('prepr tests-only mode without a daemon skips npm run lint and fails on failing focused tests', async () => {
