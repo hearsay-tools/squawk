@@ -318,7 +318,8 @@ export function arrivalTabId(
  * 1. If the active tab still exists and still holds a blocking card, keep it open.
  * 2. Else if any tab holds a blocking card, open the first blocking tab in strip order.
  * 3. Else if the active tab still exists (a grouped tab with remaining items), keep it open.
- * 4. Else fold to the strip (`null`).
+ * 4. Else fold to the strip (`null`). `nextTabAfterOwnSettle` opens the next tab instead when the
+ *    user settled the open card.
  */
 export function nextTabAfterSettle(
   remainingTabs: readonly DockTab[],
@@ -331,6 +332,27 @@ export function nextTabAfterSettle(
   if (nextBlocking) return nextBlocking.id
   if (current) return current.id
   return null
+}
+
+/**
+ * After-settle rule for a card the user submitted or dismissed in this dock (Recorded Decision D3,
+ * rule 4): when the general rule would fold and the settled card's tab was the open one, open the
+ * next remaining tab in strip order, or the first tab when the settled one was last. A card that
+ * closes any other way keeps the general rule, so no card opens on its own.
+ */
+export function nextTabAfterOwnSettle(
+  tabs: readonly DockTab[],
+  cardId: string,
+  currentTabId: string | null,
+): string | null {
+  const remaining = remainingTabsWithoutCard(tabs, cardId)
+  const kept = nextTabAfterSettle(remaining, currentTabId)
+  if (kept !== null || remaining.length === 0) return kept
+  const settledIndex = tabs.findIndex((tab) => itemIdsOfTab(tab).includes(cardId))
+  if (settledIndex < 0 || tabs[settledIndex]!.id !== currentTabId) return null
+  const remainingIds = new Set(remaining.map((tab) => tab.id))
+  const following = tabs.slice(settledIndex + 1).find((tab) => remainingIds.has(tab.id))
+  return (following ?? remaining[0]!).id
 }
 
 /** Return the dock tab list with `cardId` removed (for synchronous post-submit/dismiss transition). */
@@ -466,7 +488,7 @@ export interface CardDockState {
   panelTab: DockTab | undefined
   /** Click handler for a strip tab: toggles fold on active click, or redirects to side-pane Question view when `besideQuestion`. */
   clickTab: (tab: DockTab) => void
-  /** Apply the general D3 transition right after `cardId` is submitted or dismissed. */
+  /** Apply the D3 transition right after the user submits or dismisses `cardId`. */
   settleCard: (cardId: string) => void
 }
 
@@ -525,7 +547,7 @@ export function useCardDockState(
       clearDockMemoryKey(key)
       return
     }
-    const nextId = nextTabAfterSettle(remaining, latest.resolvedId)
+    const nextId = nextTabAfterOwnSettle(latest.tabs, cardId, latest.resolvedId)
     writeDockMemory(key, buildMemoryEntry(remaining, nextId))
   }, [key])
 
