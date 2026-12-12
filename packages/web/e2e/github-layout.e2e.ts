@@ -301,9 +301,9 @@ const ENGINE_ROW_FACTS = `(() => {
     oneRow: near(runner.top, model.top) && near(model.top, effort.top),
     leftToRight: runner.right <= model.left + 2 && model.right <= effort.left + 2,
     modelWidest: model.width > runner.width && model.width > effort.width,
-    topPairShareRow: near(runner.top, effort.top),
-    modelBelow: model.top >= Math.max(runner.bottom, effort.bottom) - 2,
-    modelSpansRow: near(model.left, runner.left) && near(model.right, effort.right),
+    onePerLine: runner.bottom <= model.top + 2 && model.bottom <= effort.top + 2,
+    fullWidth: near(model.left, runner.left) && near(model.right, runner.right) && near(effort.left, runner.left) && near(effort.right, runner.right),
+    labelsShown: slots.every(slot => /^(Runner|Model|Effort) · /.test(document.querySelector('[data-slot="' + slot + '"] [data-slot="picker-label"]')?.textContent ?? '')),
     minHeight: Math.min(runner.height, model.height, effort.height),
     panelOverflow: hand.scrollWidth > hand.clientWidth,
     pageOverflow: document.documentElement.scrollWidth > innerWidth,
@@ -317,25 +317,25 @@ interface EngineRowFacts {
   oneRow: boolean
   leftToRight: boolean
   modelWidest: boolean
-  topPairShareRow: boolean
-  modelBelow: boolean
-  modelSpansRow: boolean
+  onePerLine: boolean
+  fullWidth: boolean
+  labelsShown: boolean
   minHeight: number
   panelOverflow: boolean
   pageOverflow: boolean
 }
 
 const WIDE_ORDER = ['runner-pill', 'model-pill', 'effort-pill']
-const COMPACT_ORDER = ['runner-pill', 'effort-pill', 'model-pill']
 
 // Engine pills share the default Button height: 36px from 48rem up, 44px below (Button sizes, components/ui/button.tsx).
 const pillFloor = (f: EngineRowFacts) => f.innerWidth < 768 ? 44 : 36
 const isWideRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
   f !== null && f.boxWidth >= 550 && f.domOrder.join() === WIDE_ORDER.join() && f.oneRow && f.leftToRight && f.modelWidest
   && !f.panelOverflow && !f.pageOverflow && f.minHeight >= pillFloor(f)
-const isCompactRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
-  f !== null && f.boxWidth < 550 && f.domOrder.join() === COMPACT_ORDER.join() && f.topPairShareRow && f.modelBelow && f.modelSpansRow
+const isStackedRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
+  f !== null && f.boxWidth < 550 && f.domOrder.join() === WIDE_ORDER.join() && f.onePerLine && f.fullWidth
   && !f.panelOverflow && !f.pageOverflow && f.minHeight >= pillFloor(f)
+const isCompactRow = (f: EngineRowFacts | null): f is EngineRowFacts => isStackedRow(f) && f.labelsShown
 
 async function openHandoffAt(viewport: { width: number; height: number }, theme: 'light' | 'dark') {
   const gh = await api<GithubPayload>('/api/v1/github')
@@ -350,6 +350,13 @@ async function openHandoffAt(viewport: { width: number; height: number }, theme:
 // Keep every #724 expectation, asserting it on the accepted sample.
 const settledEngineRow = (expected: (f: EngineRowFacts | null) => f is EngineRowFacts): EngineRowFacts => {
   const facts = waitForSettledSample<EngineRowFacts>(browser, ENGINE_ROW_FACTS)
+  browser.recordLayout('engine-row', {
+    hand: '[data-slot="gh-hand"]',
+    box: '[data-slot="engine-row-box"]',
+    runner: '[data-slot="runner-pill"]',
+    model: '[data-slot="model-pill"]',
+    effort: '[data-slot="effort-pill"]',
+  })
   expect(expected(facts)).toBe(true)
   return facts
 }
@@ -361,16 +368,16 @@ it.each(['light', 'dark'] as const)('puts Runner, Model and Effort on one row on
   browser.screenshot(`${artifactsDir}/github-engine-row-wide-${theme}.png`, { viewport: true })
 }, 60_000)
 
-it.each(['light', 'dark'] as const)('puts Runner and Effort over a full-width Model on a phone handoff panel, %s (#724)', async (theme) => {
+it.each(['light', 'dark'] as const)('puts Runner, Model and Effort on one labelled full-width line each on a phone handoff panel, %s (#724)', async (theme) => {
   await openHandoffAt(REVIEW_PHONE, theme)
-  // DOM order follows the visual order, so Tab goes Runner, Effort, Model (#492).
+  // DOM order is the visual order at every width, so Tab goes Runner, Model, Effort (#492).
   const facts = settledEngineRow(isCompactRow)
-  expect(facts.domOrder).toEqual(COMPACT_ORDER)
+  expect(facts.domOrder).toEqual(WIDE_ORDER)
   browser.screenshot(`${artifactsDir}/github-engine-row-phone-${theme}.png`, { viewport: true })
 }, 60_000)
 
-// A long runner · account label (one agent with a named login) took the whole top row, so Effort
-// showed only its chevron and the row ran past the card. The fixture's labels are short, so the
+// A long runner · account label (one agent with a named login) must truncate inside its own line:
+// the row stays in its box and Effort keeps its value. The fixture's labels are short, so the
 // runner label is lengthened in place; both FieldLabel spans carry the width the grid reads.
 const LONG_RUNNER_LABEL = `(() => {
   const label = 'Claude Code · claude-apptension-with-a-long-account-name';
@@ -390,19 +397,20 @@ const EFFORT_FACTS = `(() => {
   };
 })()`
 
-it.each(['light', 'dark'] as const)('keeps the Effort value whole beside a long runner label on a phone, %s', async (theme) => {
+it.each(['light', 'dark'] as const)('keeps the row in its box and the Effort value whole with a long runner label on a phone, %s', async (theme) => {
   await openHandoffAt(REVIEW_PHONE, theme)
   settledEngineRow(isCompactRow)
   expect(browser.evaluate(LONG_RUNNER_LABEL)).toBe(2)
   const facts = waitForSettledSample<{ insideBox: boolean; valueShown: boolean } | null>(browser, EFFORT_FACTS)
   expect(facts).toEqual({ insideBox: true, valueShown: true })
-  expect(settledEngineRow(isCompactRow).panelOverflow).toBe(false)
+  // The label text is the test's own from here on, so only the geometry is read.
+  expect(settledEngineRow(isStackedRow).panelOverflow).toBe(false)
   browser.screenshot(`${artifactsDir}/github-engine-row-long-runner-${theme}.png`, { viewport: true })
 }, 60_000)
 
 // The phone case cannot tell the container query from the phone media query: both give the same
 // geometry. A desktop viewport whose handoff box is under 550px can: only the container query
-// (and the JS measure behind the DOM order) applies there. The detail is a full-width page
+// applies there. The detail is a full-width page
 // (hearsay-tools/squawk#4417), so only a narrow desktop viewport beside the sidebar gets there.
 it.each(['light', 'dark'] as const)('compacts the row when the handoff box is under 550px on a desktop-sized viewport, %s (#724)', async (theme) => {
   await openHandoffAt({ width: 800, height: 900 }, theme)
@@ -424,20 +432,20 @@ it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ widt
   waitForThread(browser)
   browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.dataset.width = 'wide'; delete document.documentElement.dataset.density; document.querySelector('[data-slot="gh-hand"]').scrollIntoView({block:'start'})`)
   // #724: the engine pills share New Task's row, so the geometry depends on the row's own width
-  // (>= 550px: one row; narrower, or a phone viewport: Runner + Effort over a full-width Model).
+  // (>= 550px: one row; narrower, or a phone viewport: one labelled full-width pill per line).
   const facts = browser.waitForStable<Record<string, boolean> | null>(`(() => {
     const rect = selector => document.querySelector(selector)?.getBoundingClientRect();
-    const prompt = rect('[data-slot="gh-custom-prompt"]'), workflow = rect('[data-slot="gh-workflow-trigger"]'), model = rect('[data-slot="model-pill"]'), effort = rect('[data-slot="effort-pill"]'), account = rect('[aria-label="Account"]');
-    if (!prompt || !workflow || !model || !effort || !account) return null;
+    const prompt = rect('[data-slot="gh-custom-prompt"]'), workflow = rect('[data-slot="gh-workflow-trigger"]'), runner = rect('[data-slot="runner-pill"]'), model = rect('[data-slot="model-pill"]'), effort = rect('[data-slot="effort-pill"]'), account = rect('[aria-label="Account"]');
+    if (!prompt || !workflow || !runner || !model || !effort || !account) return null;
     const compact = innerWidth <= 767 || rect('[data-slot="engine-row-box"]').width < 550;
-    // Judged from geometry: Model sits below Effort exactly when the rule says the row is compact.
+    // Judged from geometry: Model sits below Runner exactly when the rule says the row is compact.
     return {
       promptFirst: prompt.bottom < workflow.top,
       rowBeforeAccount: Math.max(model.bottom, effort.bottom) < account.top,
       // Model takes the row's flexible track, so it is wider than every sibling pill. A fixed ratio
       // to Effort would hang on the length of Effort's label, not on the layout.
-      modelFillsRow: compact ? model.width > effort.width : model.width > Math.max(effort.width, rect('[data-slot="runner-pill"]')?.width ?? 0),
-      layoutMatchesWidth: compact === (model.top >= effort.bottom - 2),
+      modelFillsRow: compact ? model.width >= Math.max(effort.width, runner.width) - 1 : model.width > Math.max(effort.width, runner.width),
+      layoutMatchesWidth: compact === (model.top >= runner.bottom - 2),
       overflow: document.documentElement.scrollWidth > innerWidth,
     };
   })()`, {

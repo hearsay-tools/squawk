@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef, useState } from 'react'
 import { CpuIcon, GaugeIcon, TerminalIcon } from '@/components/design-icons'
 import { hasAccountChoice, useRunnerAvailability } from '@/api/agent-accounts'
 import { useConfig, useProviderStatus, useRunnerModels } from '@/api/queries'
@@ -202,44 +201,14 @@ export function EnginePills({
    */
   accounts?: boolean
   /**
-   * `'row'` lays the pills out like New Task and Continue (#724): Runner · Model · Effort on one
-   * row when the box is wide, Runner + Effort over a full-width Model when it is narrow. Opt-in,
+   * `'row'` lays the pills out like New Task (#724): Runner · Model · Effort on one
+   * row when the box is wide, one full-width labelled pill per line when it is narrow. Opt-in,
    * so a caller that styles the flat pills itself keeps exactly today's markup.
    */
   layout?: 'row'
   /** The project the run starts in, when it is not the active one (see `useResolvedEngine`). */
   projectId?: string | undefined
 }) {
-  const boxRef = useRef<HTMLDivElement>(null)
-  const focusedBeforeFlip = useRef<HTMLElement | null>(null)
-  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 767)
-  // Keep keyboard order aligned with the compact visual order, including a wide sidebar on a
-  // desktop viewport. engine-row.css uses the same 550px box-width boundary (as new-task.tsx).
-  useLayoutEffect(() => {
-    const box = boxRef.current
-    if (layout !== 'row' || !box) return
-    const measure = () => {
-      const next = window.innerWidth <= 767 || box.getBoundingClientRect().width < 550
-      // The flip reorders keyed siblings, which moves a DOM node, and Chrome blurs a moved focused
-      // node. Remember the owner so the layout effect below can hand focus back.
-      const active = document.activeElement
-      focusedBeforeFlip.current = active instanceof HTMLElement && box.contains(active) ? active : null
-      setCompact(next)
-    }
-    measure()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    observer?.observe(box)
-    window.addEventListener('resize', measure)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [layout])
-  useLayoutEffect(() => {
-    const focused = focusedBeforeFlip.current
-    focusedBeforeFlip.current = null
-    if (focused && focused.isConnected && document.activeElement !== focused) focused.focus()
-  }, [compact])
   const resolved = useResolvedEngine(pick, projectId)
   const { runner, model, effort, effortOptions, runners, canRun, modelsLocked } = resolved
   const config = useConfig(projectId)
@@ -324,10 +293,10 @@ export function EnginePills({
     return <PickerPillGroup>{runnerPill}{modelPill}{effortPill}</PickerPillGroup>
   }
   return (
-    <div ref={boxRef} data-slot="engine-row-box">
+    <div data-slot="engine-row-box">
       <div data-slot="engine-row" className="engine-row" role="group" aria-label="Agent settings">
         <PickerPillGroup fill="model-pill">
-          {compact ? [runnerPill, effortPill, modelPill] : [runnerPill, modelPill, effortPill]}
+          {[runnerPill, modelPill, effortPill]}
         </PickerPillGroup>
       </div>
     </div>

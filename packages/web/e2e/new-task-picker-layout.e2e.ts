@@ -148,6 +148,12 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
       expect(browser.text('[data-slot="runner-pill"]')).toContain(RUNNER_NAME)
       expect(browser.text('[data-slot="effort-pill"]')).toContain('medium')
       const boxes = layout()
+      browser.recordLayout(`new-task-pickers-${width}-${sidebar}-${theme}`, {
+        group: '[data-slot="agent-options"]',
+        runner: '[data-slot="runner-pill"]',
+        model: '[data-slot="model-pill"]',
+        effort: '[data-slot="effort-pill"]',
+      })
       if (theme === 'light' && ((width === 375 && sidebar === 0) || (width === 1440 && sidebar === 420))) {
         mkdirSync(join(import.meta.dirname, '../../../.ai/qa/artifacts_issue-522'), { recursive: true })
         browser.screenshot(join(import.meta.dirname, `../../../.ai/qa/artifacts_issue-522/522-new-task-long-${width}.png`), { viewport: true })
@@ -178,8 +184,8 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
           expect(boxes.model.width).toBeGreaterThan(boxes.effort.width)
         }
       } else {
-        // Narrow: one full-width pill per line, each keeping its field name, so two
-        // `Runner default` values stay told apart (hearsay-tools/squawk#4839).
+        // Narrow: one full-width pill per line, in the order Runner, Model, Effort, each keeping its
+        // field name, so two `Runner default` values stay told apart (hearsay-tools/squawk#4839).
         expect(boxes.stacked, `${width}px ${theme}: one picker per line`).toBe(true)
         expect(boxes.model.top).toBeGreaterThanOrEqual(boxes.runner.bottom)
         expect(boxes.effort.top).toBeGreaterThanOrEqual(boxes.model.bottom)
@@ -187,8 +193,10 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
           expect(pill.left).toBeCloseTo(boxes.group.left, 0)
           expect(pill.right).toBeCloseTo(boxes.group.right, 0)
         }
+        expect(browser.text('[data-slot="runner-pill"] [data-slot="picker-label"]')).toMatch(/^Runner · /)
         expect(browser.text('[data-slot="model-pill"] [data-slot="picker-label"]')).toMatch(/^Model · /)
         expect(browser.text('[data-slot="effort-pill"] [data-slot="picker-label"]')).toBe('Effort · medium')
+        expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="agent-options"] [data-slot$="-pill"]')].every((pill) => pill.querySelector('svg:first-child')?.checkVisibility() === true)`)).toBe(true)
       }
     }
   }

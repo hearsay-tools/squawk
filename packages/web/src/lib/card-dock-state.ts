@@ -7,9 +7,11 @@ import {
   hasCardCoveringHostAsk,
   matchesQuestionCardAsk,
   questionView,
+  resolveCardFields,
   type CardViewDefinition,
   type CardViewHost,
 } from '@/components/card-views'
+import { initialCardValues } from '@/lib/supervisor-cards'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 
 /**
@@ -32,7 +34,7 @@ export function standaloneAskTabId(ask: Pick<ThreadAsk, 'id' | 'askSeq'>): strin
   return `${STANDALONE_ASK_TAB_PREFIX}${suffix}`
 }
 
-const TAB_LABEL_MAX_CHARS = 24
+export const TAB_LABEL_MAX_CHARS = 24
 const DISAMBIGUATED_TITLE_MAX_CHARS = 20
 const MAX_DOCK_MEMORY = 64
 
@@ -219,7 +221,9 @@ export function truncateDockLabel(text: string, maxChars: number): string {
   return `${trimmed.slice(0, maxChars - 1).trimEnd()}…`
 }
 
-function baseCardTabLabel(card: SupervisorCard, ui: CardUiDescriptor | undefined): string {
+function baseCardTabLabel(card: SupervisorCard, ui: CardUiDescriptor | undefined, view: CardViewDefinition): string {
+  const named = view.cardName?.(card, initialCardValues(resolveCardFields(card, ui))).trim()
+  if (named) return truncateDockLabel(named, TAB_LABEL_MAX_CHARS)
   const explicit = ui?.tabLabel?.trim()
   if (explicit) return truncateDockLabel(explicit, TAB_LABEL_MAX_CHARS)
   return truncateDockLabel(card.title.trim() || 'Action', TAB_LABEL_MAX_CHARS)
@@ -289,7 +293,7 @@ export function buildDockModel(
       ui,
       view,
       viewProps,
-      label: baseCardTabLabel(card, ui),
+      label: baseCardTabLabel(card, ui, view),
       blocking: card.blocking,
       isQuestion: view.id === questionView.id,
       askIdentity,

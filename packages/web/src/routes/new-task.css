@@ -16,9 +16,7 @@
    styles/accessibility.css lifts every control to 44px (Button sizes in components/ui/button.tsx). */
 .new-task-submission [data-slot='mode-seg'] { display: flex; width: 100%; height: 36px; }
 .new-task-submission [data-slot='mode-seg'] button { flex: 1; height: 30px; }
-.new-task-agent-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .new-task-agent-options > * { min-width: 0; }
-.new-task-agent-options [data-slot='model-pill'] { grid-column: 1 / -1; grid-row: 1; min-height: 60px; }
 .new-task-agent-options button { width: 100%; justify-content: flex-start; }
 .new-task-agent-options button:not([data-button-size]) { min-height: 36px; }
 .new-task-run-settings { display: flex; flex-direction: column; gap: 0; }
@@ -72,20 +70,12 @@
 /* New task frames 1 / 23: local geometry, without changing shared picker behavior. */
 [data-route='new'] .new-task-agent-options { gap: 10px; }
 /* Size against the composer: a wide sidebar can leave a desktop viewport narrow. */
-[data-route='new'] [data-slot='composer-agent-options'] { container: new-task-agent-options / inline-size; }
-@container new-task-agent-options (min-width: 550px) {
-  [data-route='new'] .new-task-agent-options { grid-template-columns: max-content minmax(0, 1fr) max-content; }
-  [data-route='new'] .new-task-agent-options:not(:has([data-slot='runner-pill'])) { grid-template-columns: minmax(0, 1fr) max-content; }
-  [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { grid-column: auto; grid-row: auto; }
+[data-route='new'] [data-slot='composer-agent-options'] { container: engine-row / inline-size; }
+@container engine-row (min-width: 550px) {
   /* With Run on, the pills wrap to a second row and keep their field labels. */
   [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) { display: flex; flex-wrap: wrap; align-items: center; }
   [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > * { flex: 0 0 auto; width: auto; max-width: 100%; }
   [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='model-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='model-pill'])) { flex: 1 0 auto; }
-}
-/* Narrow: one pill per line in DOM order, so each keeps its field name (hearsay-tools/squawk#4839). */
-@container new-task-agent-options (max-width: 549.99px) {
-  [data-route='new'] .new-task-agent-options { grid-template-columns: minmax(0, 1fr); }
-  [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { grid-column: auto; grid-row: auto; }
 }
 [data-route='new'] .new-task-agent-options [data-slot$='pill'] { border-color: var(--border); border-radius: 9px; min-height: 36px; }
 [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { height: 36px; min-height: 36px; padding-block: 0; padding-inline: 12px; }
@@ -121,10 +111,6 @@
   [data-route='new'] .new-task-editor [data-slot='composer-footer-start'] { padding: 0; gap: 10px; }
   [data-route='new'] .new-task-composer { row-gap: 20px; }
   [data-route='new'] [data-slot='execution-options'] summary { padding: 16px; }
-}
-@media (max-width: 767px) {
-  [data-route='new'] .new-task-agent-options { grid-template-columns: minmax(0, 1fr); }
-  [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { grid-column: auto; grid-row: auto; }
 }
 
 [data-route='new'] [data-slot='composer-feedback'] > div { padding-inline: 0; }
