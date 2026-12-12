@@ -364,7 +364,7 @@ describe('RunWaitDetails', () => {
   // hearsay-tools/cezarion#1425, hearsay-tools/squawk#5189: a PR watch blocked result names the blockage without claiming a merge.
   it('names a blocked PR watch result without claiming a merge', () => {
     renderWaits(run('waiting', { waits: [ciEntry({ until: 'merge', watchId: '00000000-0000-4000-8000-000000009999', wakeOn: ['merge_blocked'] })] }))
-    expect(screen.getByText('Waiting for merge')).toBeTruthy()
+    expect(screen.getByText('Watching PR #474')).toBeTruthy()
     cleanup()
     renderWaits(run('done', { lastWaits: [ciEntry({ until: 'merge', watchId: '00000000-0000-4000-8000-000000009999', wakeOn: ['merge_blocked'], phase: WAIT_PHASE.delivered,
       result: { ...observed('blocked')!, mergeBlock: { reason: 'no_pending_merge', isInMergeQueue: false, autoMergeEnabled: false } } })] }))
@@ -433,12 +433,24 @@ describe('RunWaitDetails', () => {
     expect(document.querySelector('[data-slot="open-waits"]')).toBeNull()
   })
 
-  it('derives each open standing PR wait label from its own wakeOn and pendingFinish watchId', () => {
+  // hearsay-tools/squawk#5288: each open watch reads its own stored observation.
+  it('derives each open standing PR wait label from its own observation and wake list', () => {
+    const observation = (checks: { pending: number }, extra: { isInMergeQueue?: boolean } = {}) => ({
+      state: 'OPEN' as const, isDraft: false, headSha: 'a'.repeat(40), baseRefName: 'main', reviewDecision: 'NONE' as const,
+      unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: extra.isInMergeQueue ?? false, autoMergeEnabled: false,
+      checks: { total: 2, passed: 2 - checks.pending, failed: 0, pending: checks.pending, skipped: 0, cancelled: 0 }, observedAt: ciEntry().deadline,
+    })
+    const later = (minutes: number) => new Date(Date.parse(ciEntry().deadline) + minutes * 60_000).toISOString()
     const feedback = ciEntry({ id: 'w-fb', until: 'merge', prNumber: 101, watchId: '00000000-0000-4000-8000-000000000101', wakeOn: ['feedback'] })
-    const ci = ciEntry({ id: 'w-ci', until: 'checks', deadline: new Date(Date.parse(feedback.deadline) + 60_000).toISOString(), prNumber: 102, watchId: '00000000-0000-4000-8000-000000000102', wakeOn: ['checks_settled'] })
-    renderWaits(run('waiting', { waits: [feedback, ci] }))
+    const ci = ciEntry({ id: 'w-ci', until: 'checks', deadline: later(1), prNumber: 102, watchId: '00000000-0000-4000-8000-000000000102', wakeOn: ['checks_settled'], lastObservationSummary: observation({ pending: 1 }) })
+    const queued = ciEntry({ id: 'w-mq', until: 'merge', deadline: later(2), prNumber: 103, watchId: '00000000-0000-4000-8000-000000000103', wakeOn: ['check_failed'], lastObservationSummary: observation({ pending: 0 }, { isInMergeQueue: true }) })
+    const green = ciEntry({ id: 'w-gr', until: 'merge', deadline: later(3), prNumber: 104, watchId: '00000000-0000-4000-8000-000000000104', wakeOn: ['check_failed', 'feedback', 'conflict'], lastObservationSummary: observation({ pending: 0 }) })
+    renderWaits(run('waiting', { waits: [feedback, ci, queued, green] }))
     const labels = [...document.querySelectorAll('[data-slot="ci-wait-status"]')].map((el) => el.textContent)
-    expect(labels).toEqual([expect.stringContaining('Waiting for feedback'), expect.stringContaining('Waiting for CI')])
+    expect(labels).toEqual([
+      expect.stringContaining('Waiting for feedback'), expect.stringContaining('Waiting for CI'),
+      expect.stringContaining('Waiting for merge'), expect.stringContaining('Watching PR #104'),
+    ])
   })
 
   it('dates an open standing PR watch by its 7-day expiry, not its rolling entry deadline', () => {

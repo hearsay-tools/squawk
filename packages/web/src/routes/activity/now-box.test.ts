@@ -241,6 +241,15 @@ describe('rootNow: Standing PR Watch snapshots', () => {
     })
   })
 
+  // hearsay-tools/squawk#5288: a watch on a green pull request nobody queued is watching, not waiting.
+  it('projects a monitoring watch as Watching PR with its facts', () => {
+    const box = rootNow(waiting('monitoring', {
+      kind: ACTIVITY_WAIT_KIND.pr, since: iso(-30_000), deadline: iso(3_600_000),
+      detail: { number: 5280, target: 'merge', watchId: '00000000-0000-4000-8000-000000005280', wakeOn: ['check_failed', 'feedback', 'conflict'], counts: { pass: 3, fail: 0, pending: 0, skipping: 0, cancel: 0 } },
+    }), ctx)
+    expect(box).toMatchObject({ verb: 'Watching PR', icon: 'timer', main: 'PR #5280', watchFacts: ['3/3 checks passed'] })
+  })
+
   it('surfaces cancelled checks instead of claiming all checks passed', () => {
     const box = rootNow(waiting('waiting-for-feedback', {
       kind: ACTIVITY_WAIT_KIND.pr, since: iso(-30_000), deadline: iso(3_600_000),
