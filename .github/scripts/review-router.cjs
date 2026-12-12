@@ -21,7 +21,7 @@ const PROVIDERS = [
     name: 'Cubic',
     appSlug: 'cubic-dev-ai',
     botLogin: 'cubic-dev-ai[bot]',
-    mention: '@cubic-dev-ai review this PR',
+    mention: '@cubic-dev-ai',
     watchesReactions: false,
     acceptCommentPattern: null,
   },
@@ -100,7 +100,7 @@ function parseRouterMarkers(comments, routerLogin) {
 
 function formatTriggerComment(provider, headSha) {
   const marker = JSON.stringify({ provider: provider.id, head: headSha });
-  return `<!-- review-router:v1 ${marker} -->\n${provider.mention}`;
+  return `${provider.mention}\n<!-- review-router:v1 ${marker} -->`;
 }
 
 function attemptedProvidersForHead(comments, headSha, routerLogin) {

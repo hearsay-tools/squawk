@@ -84,7 +84,7 @@ Codex have auto-review disabled in their app settings:
   when quota is available. Its check suite on the head is in progress while it
   reviews and completes when it is done. A `neutral` conclusion with
   "Review rate limited" means it skipped the head.
-- **Cubic** (`cubic-dev-ai`) reviews on demand (`@cubic-dev-ai review this PR`)
+- **Cubic** (`cubic-dev-ai`) reviews on demand (`@cubic-dev-ai`)
   when triggered by the Review Router. Its check suite completes `success` when
   it reviews or `neutral` ("AI review line limit reached") when capped.
 - **Greptile** (`greptile-apps`) reviews on demand (`@greptileai review`) when

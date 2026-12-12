@@ -244,7 +244,7 @@ test('routeReview tries Cubic first and stops once Cubic accepts', async () => {
   assert.equal(result.status, 'routed');
   assert.equal(result.provider, 'cubic');
   assert.equal(posted.length, 1);
-  assert.match(posted[0].body, /@cubic-dev-ai review this PR/);
+  assert.match(posted[0].body, /^@cubic-dev-ai\n/);
 });
 
 test('routeReview falls back Cubic -> Greptile -> Codex and detects Codex eyes reaction', async () => {
