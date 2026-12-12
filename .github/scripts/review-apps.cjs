@@ -16,7 +16,7 @@
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { listReviewThreads } = require('./review-threads.cjs');
-const { FALLBACK_SLUGS, parseRouterMarker } = require('./review-router.cjs');
+const { PROVIDERS, FALLBACK_SLUGS, parseRouterMarker } = require('./review-router.cjs');
 
 // An app shows its first signal seconds after a push or the PR opening.
 const START_GRACE_MS = 2 * 60 * 1000;
@@ -57,17 +57,13 @@ const CODERABBIT = suiteReviewApp({
   neutralReason: 'skipped this head (rate limited or not reviewable); Review Router may request a fallback',
 });
 
-const CUBIC = suiteReviewApp({
-  name: 'Cubic',
-  slug: 'cubic-dev-ai',
-  neutralReason: 'skipped this head (rate limited or not reviewable)',
-});
-
-const GREPTILE = suiteReviewApp({
-  name: 'Greptile',
-  slug: 'greptile-apps',
-  neutralReason: 'skipped this head (rate limited or not reviewable)',
-});
+const FALLBACK_SUITE_APPS = PROVIDERS
+  .filter((provider) => provider.appSlug)
+  .map((provider) => suiteReviewApp({
+    name: provider.name,
+    slug: provider.appSlug,
+    neutralReason: 'skipped this head (rate limited or not reviewable)',
+  }));
 
 // The Codex connector reviews when a PR opens, turns ready or gets an `@codex review`
 // comment. A repository setting also makes it review each push. It reacts 👀 on the PR
@@ -114,6 +110,8 @@ const CODEX = {
 // Covers the router's 3-minute per-provider start timeout plus polling margin.
 const ROUTER_STEP_WINDOW_MS = 4 * 60 * 1000;
 const ACCEPTED_SUITE_CONCLUSIONS = new Set(['success', 'action_required']);
+const TRUSTED_ROUTER_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+const KNOWN_PROVIDER_IDS = new Set(PROVIDERS.map((provider) => provider.id));
 function fallbackFinishedHead({ pull, suites, comments }) {
   const suiteDone = [...FALLBACK_SLUGS].some((slug) => {
     const suite = latest(suites.filter((item) => item?.app?.slug === slug), 'created_at');
@@ -133,12 +131,22 @@ const REVIEW_ROUTER = {
   name: 'Review router',
   state({ pull, suites, comments, now }) {
     const routed = comments
+      .filter((comment) => TRUSTED_ROUTER_ASSOCIATIONS.has(comment?.author_association))
       .map((comment) => ({ comment, marker: parseRouterMarker(comment) }))
-      .filter(({ marker }) => marker?.head === pull.head)
+      .filter(({ marker }) => marker?.head === pull.head && KNOWN_PROVIDER_IDS.has(marker.provider))
       .map(({ comment, marker }) => ({ ...comment, provider: marker.provider }));
     const last = latest(routed, 'created_at');
-    if (!last) return settled('did not route this head');
-    if (fallbackFinishedHead({ pull, suites, comments })) return settled('fallback reviewer finished this head');
+    if (fallbackFinishedHead({ pull, suites, comments })) {
+      return settled(last ? 'fallback reviewer finished this head' : 'did not route this head');
+    }
+    if (!last) {
+      const crSuite = latest(suites.filter((item) => item?.app?.slug === 'coderabbitai'), 'created_at');
+      const crDoneAt = crSuite?.updated_at ?? crSuite?.created_at;
+      if (crSuite?.status === 'completed' && crSuite.conclusion === 'neutral' && crDoneAt && ageMs(now, crDoneAt) < START_GRACE_MS) {
+        return reviewing('may start fallback routing after CodeRabbit rate limit');
+      }
+      return settled('did not route this head');
+    }
     if (ageMs(now, last.created_at) < ROUTER_STEP_WINDOW_MS) {
       return reviewing(`is waiting on fallback ${last.provider} or advancing to the next provider`);
     }
@@ -146,7 +154,7 @@ const REVIEW_ROUTER = {
   },
 };
 
-const REVIEW_APPS = [CODERABBIT, CUBIC, GREPTILE, CODEX, REVIEW_ROUTER];
+const REVIEW_APPS = [CODERABBIT, ...FALLBACK_SUITE_APPS, CODEX, REVIEW_ROUTER];
 
 /**
  * Each review app's state for the pull request's live head. `read` reads GitHub:

@@ -184,20 +184,23 @@ test('Cubic and Greptile report check-suite state on the head', async () => {
     { reviewing: false, reason: 'never started on this head' });
 });
 
-test('Review router holds settlement pending between fallback attempts until a fallback finishes or times out', async () => {
-  const routed = (id, age = 60_000) => ({
-    user: { login: 'owner' }, created_at: ago(age),
+test('Review router holds settlement pending after CodeRabbit rate limit and between fallback attempts', async () => {
+  const routed = (id, { age = 60_000, assoc = 'OWNER' } = {}) => ({
+    user: { login: 'owner' }, author_association: assoc, created_at: ago(age),
     body: formatTriggerComment({ id, mention: `@${id}` }, HEAD),
   });
-  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral')], comments: [routed('cubic')] })).reviewing, true);
+  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: 30_000 })] })).reviewing, true);
+  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: START_GRACE_MS + 1 })] })).reviewing, false);
+  assert.equal((await appState('Review router', { comments: [routed('cubic', { assoc: 'NONE' })] })).reviewing, false);
+  assert.equal((await appState('Review router', { suites: [suite('completed', 'neutral', { age: 600_000 })], comments: [routed('cubic')] })).reviewing, true);
   assert.equal((await appState('Review router', {
-    suites: [suite('completed', 'neutral'), suite('completed', 'failure', { slug: 'cubic-dev-ai' })],
-    comments: [routed('cubic', 120_000), routed('greptile', 30_000)],
+    suites: [suite('completed', 'neutral', { age: 600_000 }), suite('completed', 'failure', { slug: 'cubic-dev-ai' })],
+    comments: [routed('cubic', { age: 120_000 }), routed('greptile', { age: 30_000 })],
   })).reviewing, true);
   assert.equal((await appState('Review router', {
     suites: [suite('completed', 'success', { slug: 'cubic-dev-ai' })], comments: [routed('cubic')],
   })).reviewing, false);
-  assert.equal((await appState('Review router', { comments: [routed('codex', ROUTER_STEP_WINDOW_MS + 1)] })).reviewing, false);
+  assert.equal((await appState('Review router', { comments: [routed('codex', { age: ROUTER_STEP_WINDOW_MS + 1 })] })).reviewing, false);
 });
 
 test('the command prints SETTLED with each app and exits 0', (t) => {

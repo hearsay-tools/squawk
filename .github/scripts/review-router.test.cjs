@@ -127,13 +127,62 @@ test('providerOrder uses fixed Cubic -> Greptile -> Codex fallback order and res
 });
 
 test('findAlreadyRoutedReason scopes reviews to current head and trusts only routerLogin markers', () => {
-  const body = formatTriggerComment({ id: 'cubic', mention: '@cubic-dev-ai review this PR' }, HEAD);
-  assert.equal(findAlreadyRoutedReason({ comments: [{ user: { login: 'stranger' }, body }], reviews: [], checkRuns: [], headSha: HEAD, force: false, routerLogin: 'owner' }), null);
-  assert.match(findAlreadyRoutedReason({ comments: [{ user: { login: 'owner' }, body }], reviews: [], checkRuns: [], headSha: HEAD, force: false, routerLogin: 'owner' }), /already routed/);
-  assert.equal(findAlreadyRoutedReason({ comments: [{ user: { login: 'owner' }, body }], reviews: [], checkRuns: [], headSha: HEAD, force: true, routerLogin: 'owner' }), null);
+  const allMarkers = PROVIDERS.map((p) => ({ user: { login: 'owner' }, body: formatTriggerComment(p, HEAD) }));
+  const oneMarker = [{ user: { login: 'owner' }, body: formatTriggerComment(PROVIDERS[0], HEAD) }];
+  assert.equal(findAlreadyRoutedReason({ comments: allMarkers.map((c) => ({ ...c, user: { login: 'stranger' } })), reviews: [], checkRuns: [], headSha: HEAD, force: false, routerLogin: 'owner' }), null);
+  assert.equal(findAlreadyRoutedReason({ comments: oneMarker, reviews: [], checkRuns: [], headSha: HEAD, force: false, routerLogin: 'owner' }), null);
+  assert.match(findAlreadyRoutedReason({ comments: allMarkers, reviews: [], checkRuns: [], headSha: HEAD, force: false, routerLogin: 'owner' }), /already attempted/);
+  assert.equal(findAlreadyRoutedReason({ comments: allMarkers, reviews: [], checkRuns: [], headSha: HEAD, force: true, routerLogin: 'owner' }), null);
   assert.equal(findAlreadyRoutedReason({ comments: [], reviews: [{ user: { login: 'cubic-dev-ai[bot]' }, commit_id: OLD }], checkRuns: [], headSha: HEAD, force: false }), null);
   assert.match(findAlreadyRoutedReason({ comments: [], reviews: [{ user: { login: 'cubic-dev-ai[bot]' }, commit_id: HEAD }], checkRuns: [], headSha: HEAD, force: false }), /already reviewed/);
   assert.match(findAlreadyRoutedReason({ comments: [], reviews: [], checkRuns: [{ app: { slug: 'greptile-apps' }, status: 'in_progress', conclusion: null }], headSha: HEAD, force: false }), /already ran/);
+});
+
+test('routeReview falls back when a capped Cubic run flips from in_progress to neutral and resumes partial runs', async () => {
+  const clock = makeClock();
+  let cubicPolls = 0;
+  const { readGithub, commentGithub, posted, state } = makeFakeGithub({
+    pull: makePull({ number: 100 }),
+    onComment: ({ body }) => {
+      if (body.includes('@cubic-dev-ai')) {
+        state.checkRuns.push({ id: 510, app: { slug: 'cubic-dev-ai' }, status: 'in_progress', conclusion: null });
+      } else if (body.includes('@greptileai')) {
+        state.checkRuns.push({ id: 511, app: { slug: 'greptile-apps' }, status: 'completed', conclusion: 'success', output: { title: 'Base review' } });
+      }
+    },
+  });
+  const basePaginate = readGithub.paginate;
+  readGithub.paginate = async (method) => {
+    if (method === 'listForRef' && state.checkRuns.some((r) => r.id === 510 && r.status === 'in_progress')) {
+      cubicPolls += 1;
+      if (cubicPolls >= 2) {
+        state.checkRuns[0] = { id: 510, app: { slug: 'cubic-dev-ai' }, status: 'completed', conclusion: 'neutral', output: { title: 'AI review line limit reached' } };
+      }
+    }
+    return basePaginate(method);
+  };
+  const result = await routeReview({
+    readGithub, commentGithub, owner: OWNER, repo: REPO, eventName: 'check_run',
+    payload: { check_run: makeCheckRun() }, pollIntervalMs: 10_000, startTimeoutMs: 60_000, inProgressConfirmMs: 30_000, ...clock,
+  });
+  assert.equal(result.status, 'routed');
+  assert.equal(result.provider, 'greptile');
+  assert.equal(posted.length, 2);
+
+  const resumeFake = makeFakeGithub({
+    pull: makePull({ number: 100 }),
+    comments: [{ id: 1, user: { login: 'owner' }, body: formatTriggerComment(PROVIDERS[0], HEAD) }],
+    onComment: ({ body, state: s }) => {
+      if (body.includes('@greptileai')) s.checkRuns.push({ id: 512, app: { slug: 'greptile-apps' }, status: 'completed', conclusion: 'success' });
+    },
+  });
+  const resumed = await routeReview({
+    readGithub: resumeFake.readGithub, commentGithub: resumeFake.commentGithub, owner: OWNER, repo: REPO,
+    eventName: 'check_run', payload: { check_run: makeCheckRun() }, pollIntervalMs: 10_000, startTimeoutMs: 60_000, ...makeClock(),
+  });
+  assert.equal(resumed.status, 'routed');
+  assert.equal(resumed.provider, 'greptile');
+  assert.equal(resumeFake.posted.length, 1);
 });
 
 test('classifyProviderCheckRun and inspectProviderSignals classify all provider outcomes', () => {
@@ -294,7 +343,7 @@ test('routeReview looks up PR by commit SHA when check_run.pull_requests is empt
     eventName: 'check_run',
     payload: { check_run: makeCheckRun({ pull_requests: [] }) },
     pollIntervalMs: 10_000,
-    startTimeoutMs: 30_000,
+    startTimeoutMs: 60_000,
     ...clock,
   });
   assert.equal(result.status, 'routed');

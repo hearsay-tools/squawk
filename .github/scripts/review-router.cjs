@@ -6,6 +6,9 @@
 
 const DEFAULT_POLL_INTERVAL_MS = 20_000;
 const DEFAULT_START_TIMEOUT_MS = 3 * 60 * 1000;
+// A capped Cubic run can stay in_progress for ~15s before completing neutral;
+// require a sustained in_progress duration before treating it as accepted.
+const DEFAULT_IN_PROGRESS_CONFIRM_MS = 30_000;
 const DEFAULT_FALLBACK_ORDER = ['cubic', 'greptile', 'codex'];
 
 const RATE_LIMIT_TEXT = /rate\s*limit|review\s+limit\s+reached|line\s+limit\s+reached|usage\s+limit|quota\s+exceeded/i;
@@ -96,11 +99,16 @@ function formatTriggerComment(provider, headSha) {
   return `<!-- review-router:v1 ${marker} -->\n${provider.mention}`;
 }
 
-function findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force, routerLogin }) {
-  if (force) return null;
+function attemptedProvidersForHead(comments, headSha, routerLogin) {
   const markers = parseRouterMarkers(comments, routerLogin);
-  if (markers.some((marker) => marker?.head === headSha)) {
-    return `already routed on head ${headSha.slice(0, 9)}`;
+  return new Set(markers.filter((marker) => marker?.head === headSha).map((marker) => marker.provider));
+}
+
+function findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force, routerLogin, order = PROVIDERS }) {
+  if (force) return null;
+  const attempted = attemptedProvidersForHead(comments, headSha, routerLogin);
+  if (order.length > 0 && order.every((provider) => attempted.has(provider.id))) {
+    return `already attempted all fallback providers on head ${headSha.slice(0, 9)}`;
   }
   const reviewedBy = reviews.find(
     (review) => FALLBACK_LOGINS.has(review?.user?.login) && review.commit_id === headSha,
@@ -119,9 +127,11 @@ function findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force,
   return null;
 }
 
-function classifyProviderCheckRun(run) {
+function classifyProviderCheckRun(run, { observedInProgressMs = Infinity, inProgressConfirmMs = DEFAULT_IN_PROGRESS_CONFIRM_MS } = {}) {
   if (run.status === 'in_progress') {
-    return { outcome: 'accepted', detail: 'check run in progress' };
+    return observedInProgressMs >= inProgressConfirmMs
+      ? { outcome: 'accepted', detail: 'check run in progress' }
+      : null;
   }
   if (run.status !== 'completed') return null;
   const label = run.output?.title || run.conclusion || 'completed';
@@ -142,13 +152,27 @@ function commentSignature(comment) {
   return `${comment.updated_at ?? comment.created_at ?? ''}:${comment.body ?? ''}`;
 }
 
-function inspectProviderSignals({ provider, checkRuns, comments, reviews, reactions = [], before }) {
+function inspectProviderSignals({
+  provider,
+  checkRuns,
+  comments,
+  reviews,
+  reactions = [],
+  before,
+  inProgressSince = new Map(),
+  nowMs = Date.now(),
+  inProgressConfirmMs = DEFAULT_IN_PROGRESS_CONFIRM_MS,
+}) {
   if (provider.appSlug) {
     const freshRuns = checkRuns
       .filter((run) => run?.app?.slug === provider.appSlug)
       .filter((run) => before.runSignatures.get(run.id) !== runSignature(run));
     for (const run of freshRuns) {
-      const verdict = classifyProviderCheckRun(run);
+      if (run.status === 'in_progress' && !inProgressSince.has(run.id)) {
+        inProgressSince.set(run.id, nowMs);
+      }
+      const observedInProgressMs = inProgressSince.has(run.id) ? nowMs - inProgressSince.get(run.id) : 0;
+      const verdict = classifyProviderCheckRun(run, { observedInProgressMs, inProgressConfirmMs });
       if (verdict) return verdict;
     }
   }
@@ -299,9 +323,13 @@ async function snapshotProviderState(readGithub, owner, repo, pullNumber, headSh
   };
 }
 
-async function pollProviderOnce({ readGithub, owner, repo, pullNumber, headSha, provider, before, since }) {
+async function pollProviderOnce({
+  readGithub, owner, repo, pullNumber, headSha, provider, before, since, inProgressSince, nowMs, inProgressConfirmMs,
+}) {
   const checkRuns = provider.appSlug ? await listCheckRuns(readGithub, owner, repo, headSha) : [];
-  const runVerdict = inspectProviderSignals({ provider, checkRuns, comments: [], reviews: [], reactions: [], before });
+  const runVerdict = inspectProviderSignals({
+    provider, checkRuns, comments: [], reviews: [], reactions: [], before, inProgressSince, nowMs, inProgressConfirmMs,
+  });
   if (runVerdict) return runVerdict;
 
   const [comments, reviews, reactions] = await Promise.all([
@@ -309,7 +337,9 @@ async function pollProviderOnce({ readGithub, owner, repo, pullNumber, headSha, 
     listReviews(readGithub, owner, repo, pullNumber),
     provider.watchesReactions ? listReactions(readGithub, owner, repo, pullNumber) : [],
   ]);
-  return inspectProviderSignals({ provider, checkRuns: [], comments, reviews, reactions, before });
+  return inspectProviderSignals({
+    provider, checkRuns: [], comments, reviews, reactions, before, inProgressSince, nowMs, inProgressConfirmMs,
+  });
 }
 
 async function tryProvider({
@@ -322,6 +352,7 @@ async function tryProvider({
   provider,
   pollIntervalMs,
   startTimeoutMs,
+  inProgressConfirmMs,
   sleep,
   now,
   log,
@@ -329,6 +360,7 @@ async function tryProvider({
   const before = await snapshotProviderState(readGithub, owner, repo, pullNumber, headSha, provider);
   const startedAt = now();
   const since = new Date(Math.max(0, startedAt - 5_000)).toISOString();
+  const inProgressSince = new Map();
   log(`Requesting ${provider.name} review on PR #${pullNumber} (${headSha.slice(0, 9)})`);
   await commentGithub.rest.issues.createComment({
     owner,
@@ -341,7 +373,9 @@ async function tryProvider({
   while (now() < deadline) {
     const remaining = deadline - now();
     await sleep(Math.min(pollIntervalMs, remaining));
-    const verdict = await pollProviderOnce({ readGithub, owner, repo, pullNumber, headSha, provider, before, since });
+    const verdict = await pollProviderOnce({
+      readGithub, owner, repo, pullNumber, headSha, provider, before, since, inProgressSince, nowMs: now(), inProgressConfirmMs,
+    });
     if (verdict) {
       log(`${provider.name}: ${verdict.outcome} (${verdict.detail})`);
       return { provider: provider.id, ...verdict };
@@ -363,6 +397,7 @@ async function runFallbackChain({
   headSha,
   pollIntervalMs,
   startTimeoutMs,
+  inProgressConfirmMs,
   sleep,
   now,
   log,
@@ -379,7 +414,7 @@ async function runFallbackChain({
     }
     const provider = order[i];
     const attempt = await tryProvider({
-      readGithub, commentGithub, owner, repo, pullNumber, headSha, provider, pollIntervalMs, startTimeoutMs, sleep, now, log,
+      readGithub, commentGithub, owner, repo, pullNumber, headSha, provider, pollIntervalMs, startTimeoutMs, inProgressConfirmMs, sleep, now, log,
     });
     attempts.push(attempt);
     if (attempt.outcome === 'accepted') {
@@ -408,6 +443,7 @@ async function routeReview(options) {
     fallbackOrder = DEFAULT_FALLBACK_ORDER,
     pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
     startTimeoutMs = DEFAULT_START_TIMEOUT_MS,
+    inProgressConfirmMs = DEFAULT_IN_PROGRESS_CONFIRM_MS,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now = () => Date.now(),
     log = () => {},
@@ -428,6 +464,7 @@ async function routeReview(options) {
   const pullNumber = pull.number;
   const headSha = pull.head.sha;
   const force = inputs.force === true || inputs.force === 'true';
+  const order = providerOrder(fallbackOrder, inputs.provider || 'auto');
 
   const [comments, reviews, checkRuns, routerLogin] = await Promise.all([
     listComments(readGithub, owner, repo, pullNumber),
@@ -435,15 +472,16 @@ async function routeReview(options) {
     listCheckRuns(readGithub, owner, repo, headSha),
     getAuthenticatedLogin(commentGithub),
   ]);
-  const skipReason = findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force, routerLogin });
+  const skipReason = findAlreadyRoutedReason({ comments, reviews, checkRuns, headSha, force, routerLogin, order });
   if (skipReason) {
     log(`Skipped PR #${pullNumber}: ${skipReason}`);
     return { status: 'skipped', pullNumber, headSha, reason: skipReason, attempts: [] };
   }
 
-  const order = providerOrder(fallbackOrder, inputs.provider || 'auto');
+  const attempted = force ? new Set() : attemptedProvidersForHead(comments, headSha, routerLogin);
+  const remainingOrder = order.filter((provider) => !attempted.has(provider.id));
   return runFallbackChain({
-    order, readGithub, commentGithub, owner, repo, pullNumber, headSha, pollIntervalMs, startTimeoutMs, sleep, now, log,
+    order: remainingOrder, readGithub, commentGithub, owner, repo, pullNumber, headSha, pollIntervalMs, startTimeoutMs, inProgressConfirmMs, sleep, now, log,
   });
 }
 
