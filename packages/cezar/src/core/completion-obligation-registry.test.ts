@@ -66,6 +66,13 @@ describe('CompletionObligationRegistry', () => {
     expect(() => registry.registerCompletionObligation({ id: 'bad-flag', bypassOnHumanFinish: 'yes' as unknown as boolean, evaluate: () => undefined })).toThrow(/boolean/i);
   });
 
+  it.each([NaN, Infinity, -Infinity])('rejects non-finite order %s without registering the obligation', order => {
+    const obligation = { id: 'invalid-order', order, evaluate: () => undefined };
+    expect(() => registry.registerCompletionObligation(obligation)).toThrow(/order must be a finite number/);
+    registry.sealCompletionObligations();
+    expect(registry.registeredCompletionObligations()).toEqual([]);
+  });
+
   it('evaluates earlier priorities first even when a feature registers later', () => {
     registry.registerCompletionObligation({
       id: 'later', evaluate: () => ({ code: 'requests_outstanding', message: 'later' }),
