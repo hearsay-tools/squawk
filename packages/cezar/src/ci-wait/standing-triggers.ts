@@ -413,8 +413,8 @@ export function mergeReadyUnclaimed(summary: PrWatchSummary | undefined): boolea
  *  earlier wake of the watch carried the hint for this head. */
 export function mergeHintDue(settled: Pick<PrWaitEntry, 'seenCursor'>, result: CiWaitResult | undefined): boolean {
   const snapshot = result?.watchSnapshot;
-  // A head change reports the old head's state: the new head's checks are not read yet.
-  if (result?.observedHeadSha && result.observedHeadSha.toLowerCase() !== snapshot?.headSha.toLowerCase()) return false;
+  // A head change (a new head or a retarget) fires before the checks are read.
+  if (result?.outcome === 'head_changed' || result?.watchTrigger === 'head_changed') return false;
   return mergeReadyUnclaimed(snapshot) && settled.seenCursor?.mergeHintHeadSha !== snapshot!.headSha;
 }
 

@@ -66,10 +66,13 @@ describe('the merge hint in a standing watch wake', () => {
     expect(resultText(resolvedWake(snapshot({ checks: undefined, trigger: 'merge_blocked' }), { wakeOn: ['merge_blocked', 'feedback', 'conflict'] }))).toContain(HINT)
   })
 
-  it('leaves it out of a head change wake, which reports the old head', () => {
+  // A head change fires before the checks are read: a new head, or a retarget with no new head.
+  it.each([['a new head', HEAD_2], ['a retarget', undefined]])('leaves it out of a head change wake on %s', (_name, observedHeadSha) => {
     const wake = resolvedWake(snapshot({ checks: undefined, trigger: 'head_changed' }))
-    const headChanged = { ...wake, result: { ...wake.result!, outcome: 'head_changed' as const, observedHeadSha: HEAD_2 } }
+    const headChanged = { ...wake, result: { ...wake.result!, outcome: 'head_changed' as const, ...(observedHeadSha ? { observedHeadSha } : {}) } }
     expect(resultText(headChanged)).not.toContain(HINT)
+    const successor = buildStandingSuccessor(headChanged, headChanged.result, { headSha: HEAD_1, lastObservedAt: AT, terminal: false }, NOW)!
+    expect(successor.seenCursor?.mergeHintHeadSha).toBeUndefined()
   })
 
   it('shows it once per head across the watch chain', () => {
