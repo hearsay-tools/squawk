@@ -257,6 +257,36 @@ describe('After the user settles the open card (nextTabAfterOwnSettle)', () => {
     hook.rerender({ cards: [s3] })
     expect(hook.result.current.activeTab).toBeUndefined()
   })
+
+  it('opens the next card when the run refresh removes the settled card before settleCard runs', () => {
+    const uis = { 'c-s1': startUi, 'c-s2': startUi, 'c-s3': startUi }
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-late', cards, uis), 'thread', false), {
+      initialProps: { cards: [s1, s2, s3] },
+    })
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[1]!))
+    expect(hook.result.current.activeTab?.id).toBe('c-s2')
+
+    // The refreshed run arrives first: the dock folds, as for a card that closed without the user.
+    hook.rerender({ cards: [s1, s3] })
+    expect(hook.result.current.activeTab).toBeUndefined()
+
+    // A settle of another card changes nothing; the settle of the closed card opens the next tab.
+    act(() => hook.result.current.settleCard('c-s9'))
+    expect(hook.result.current.activeTab).toBeUndefined()
+    act(() => hook.result.current.settleCard('c-s2'))
+    expect(hook.result.current.activeTab?.id).toBe('c-s3')
+  })
+
+  it('keeps the dock folded when the user folded it before a late settle', () => {
+    const uis = { 'c-s1': startUi, 'c-s2': startUi }
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-folded', cards, uis), 'thread', false), {
+      initialProps: { cards: [s1, s2] },
+    })
+    act(() => hook.result.current.clickTab(hook.result.current.activeTab!))
+    hook.rerender({ cards: [s2] })
+    act(() => hook.result.current.settleCard('c-s1'))
+    expect(hook.result.current.activeTab).toBeUndefined()
+  })
 })
 
 describe('State restore cases (useCardDockState)', () => {

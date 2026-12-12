@@ -92,6 +92,17 @@ interface DockMemoryEntry {
   knownItemIds?: readonly string[]
   activeWasBlocking?: boolean
   activeAskIdentity?: string | undefined
+  /** The open tab that left the run and folded the dock, kept until the tabs or the open tab change. */
+  closedActive?: ClosedActiveTab | undefined
+}
+
+/** What `settleCard` needs when the run refresh removed the settled card before it ran. */
+interface ClosedActiveTab {
+  tabId: string
+  /** Strip order while the tab was open. */
+  order: readonly string[]
+  /** The items that left the run with the tab. */
+  itemIds: readonly string[]
 }
 
 function itemIdsOfTab(tab: DockTab): string[] {
@@ -126,6 +137,34 @@ function sameMemoryEntry(a: DockMemoryEntry | undefined, b: DockMemoryEntry): bo
     && b.knownItemIds !== undefined
     && sameIds(a.knownItemIds, b.knownItemIds)
   )
+}
+
+/** The open tab of `previous` when it is no longer in `tabs`. */
+function closedActiveOf(previous: DockMemoryEntry | undefined, tabs: readonly DockTab[]): ClosedActiveTab | undefined {
+  const tabId = previous?.activeTabId
+  if (!previous || !tabId || tabs.some((tab) => tab.id === tabId)) return undefined
+  const present = new Set(itemIdsOfTabs(tabs))
+  return {
+    tabId,
+    order: previous.knownTabIds,
+    itemIds: (previous.knownItemIds ?? []).filter((id) => !present.has(id)),
+  }
+}
+
+/**
+ * The tab to open when the user settled `cardId` and the run refresh removed it first, so the
+ * dock already folded: the tab after the closed one in its old strip order, else the first tab.
+ * `undefined` leaves the dock as it is.
+ */
+function tabAfterClosedActive(
+  closed: ClosedActiveTab | undefined,
+  tabs: readonly DockTab[],
+  cardId: string,
+): string | undefined {
+  if (!closed?.itemIds.includes(cardId)) return undefined
+  const present = new Set(tabs.map((tab) => tab.id))
+  const following = closed.order.slice(closed.order.indexOf(closed.tabId) + 1).find((id) => present.has(id))
+  return following ?? tabs[0]?.id
 }
 
 const dockMemory = new Map<string, DockMemoryEntry>()
@@ -516,9 +555,11 @@ export function useCardDockState(
 
   useEffect(() => {
     if (model.tabs.length === 0) return
-    if (sameMemoryEntry(dockMemory.get(key), nextMemoryEntry)) return
-    writeDockMemory(key, nextMemoryEntry)
-  }, [key, model.tabs.length, nextMemoryEntry])
+    const previous = dockMemory.get(key)
+    if (sameMemoryEntry(previous, nextMemoryEntry)) return
+    const closedActive = resolvedId === null ? closedActiveOf(previous, model.tabs) : undefined
+    writeDockMemory(key, closedActive ? { ...nextMemoryEntry, closedActive } : nextMemoryEntry)
+  }, [key, model.tabs, resolvedId, nextMemoryEntry])
 
   const activeTab = resolvedId ? model.tabs.find((tab) => tab.id === resolvedId) : undefined
   const suppressedBesideQuestion = host?.besideQuestion === true && activeTab?.isQuestion === true
@@ -547,8 +588,16 @@ export function useCardDockState(
       clearDockMemoryKey(key)
       return
     }
-    const nextId = nextTabAfterOwnSettle(latest.tabs, cardId, latest.resolvedId)
-    writeDockMemory(key, buildMemoryEntry(remaining, nextId))
+    if (itemIdsOfTabs(latest.tabs).includes(cardId)) {
+      const nextId = nextTabAfterOwnSettle(latest.tabs, cardId, latest.resolvedId)
+      writeDockMemory(key, buildMemoryEntry(remaining, nextId))
+      return
+    }
+    // The run refresh removed the card before this call, so the dock already applied the general rule.
+    if (latest.resolvedId !== null) return
+    const memory = dockMemory.get(key)
+    const nextId = tabAfterClosedActive(memory?.closedActive ?? closedActiveOf(memory, remaining), remaining, cardId)
+    if (nextId !== undefined) writeDockMemory(key, buildMemoryEntry(remaining, nextId))
   }, [key])
 
   return { model, activeTab, panelTab, clickTab, settleCard }
