@@ -272,16 +272,35 @@ not a final gate. `.ai/agentic.config.json` records CI's complete final command 
 <a id="squeal-wait-bound"></a>
 
 **A wait for a verdict has a bound.** Squeal's skill says to wait again when
-`squeal status --wait` returns on timeout. In this repo, do not wait again. `npm run prepr`
-waits at most 2 minutes, with the two outcomes [§ Before the PR](#before-the-pr) names.
+`squeal status --wait` returns on timeout. In this repo, do not loop timed-out
+`squeal status --wait` calls. `npm run prepr` waits at most 2 minutes, with the
+two outcomes [§ Before the PR](#before-the-pr) names.
 
-When it fails on files with no result, get their verdicts, then run `npm run prepr` again before
-the push. To get one test file's verdict
-now, run `squeal run tests <file> --wait 60000`;
-for one test in it, `squeal status --wait 60000 <file> --check '<name>'`, and confirm it
-lists passed tests, not only skipped ones. With no daemon, run `squeal start` first.
-This also covers a file Squeal re-runs only because the change edited
-a document it reads, for example `AGENT_PROTOCOL.md` prose, which re-runs
+- **Check edited or failing test files before `npm run prepr`.** On a wide
+  refactor, verify edited or failing test files first with a targeted
+  `squeal status --wait 60000 <files>` before running `npm run prepr`. The
+  no-loop rule forbids repeating a timed-out wait; do not avoid targeted
+  `--wait` checks.
+- **Never substitute long blind timers for Squeal waits.** Never replace a
+  Squeal wait with long blind `squawk_wait` (`kind: "timer"`) sleeps
+  (hearsay-tools/squawk#5302): a blind timer sleeps past real failures Squeal
+  has already found. To break through a running batch for a specific test, run
+  `squeal status --wait 60000 <file> --check '<name>'`, and confirm it lists
+  passed tests, not only skipped ones (a focused pass is not the file's
+  verdict). If draining a running batch is unavoidable, use a bounded process
+  wait (`hsq job start` and `squawk_wait` with `kind: "process"`) instead of a
+  blind timer.
+- **Know the `squeal run tests <file>` batch limitation.** When `npm run prepr`
+  fails on files with no result, get their verdicts, then run `npm run prepr`
+  again before the push. `squeal run tests <file> --wait 60000` runs a file on
+  demand, but it does not jump ahead of an existing batch that already contains
+  `<file>`, such as a batch `npm run prepr` started (hearsay-tools/squeal#376).
+  Until that lands, only `squeal status --wait 60000 <file> --check '<name>'`
+  breaks through an active batch for that file. <!-- until: hearsay-tools/squeal#376 -->
+
+With no daemon, run `squeal start` first. This also covers a file Squeal
+re-runs only because the change edited a document it reads, for example
+`AGENT_PROTOCOL.md` prose, which re-runs
 `packages/cezar/src/core/harness-parity.test.ts`.
 
 #### Temp directories in tasks
