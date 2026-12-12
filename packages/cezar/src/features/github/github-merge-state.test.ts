@@ -168,6 +168,9 @@ describe('normalizeMergeState', () => {
     // A later cancel is not replaced by an earlier pass, and another workflow's run replaces nothing.
     expect(checksOf([run('SUCCESS', '2026-12-12T09:00:00Z'), run('CANCELLED', '2026-12-12T09:01:00Z')])).toEqual(['passing', 'failing']);
     expect(checksOf([run('CANCELLED', '2026-12-12T09:00:00Z'), run('SUCCESS', '2026-12-12T09:01:00Z', 'Other')])).toEqual(['failing', 'passing']);
+    // Without a workflow name on both runs nothing says they are the same check.
+    const unnamed = (conclusion: string, startedAt: string) => ({ ...run(conclusion, startedAt), workflowName: undefined });
+    expect(checksOf([unnamed('CANCELLED', '2026-12-12T09:00:00Z'), unnamed('SUCCESS', '2026-12-12T09:01:00Z')])).toEqual(['failing', 'passing']);
   });
 
   it('gives a malformed rollup entry without a name or context a placeholder name', () => {

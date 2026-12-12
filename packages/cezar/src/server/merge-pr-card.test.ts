@@ -254,6 +254,40 @@ describe('merge_pr operator card kind', () => {
     const submitted = await controller.submitCard(run.id, created.card.id, { expectedHeadRef: '' }, OPERATOR_ACTOR);
     expect(submitted.card.phase).toBe('submitted');
     expect(mergePR).toHaveBeenCalledWith(42, expect.objectContaining({ expectedHeadRef: 'feature/other', expectedHeadSha: SHA_B }));
+
+    // The branch read at submit fails, the live read then shows the task's branch with a head the
+    // local branch does not have: Merge refuses instead of merging without the local-head pin.
+    currentForge = makeForge();
+    const own = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #43', payload: { prNumber: 43 } }, gen);
+    if (!own.ok) throw new Error(own.message);
+    const ownMerge = vi.fn();
+    currentForge = makeForge({
+      prMergeState: vi.fn()
+        .mockResolvedValueOnce({ available: false as const, reason: 'GitHub 502' })
+        .mockResolvedValue({ available: true as const, mergeState: makeMergeState({ number: 43, url: PR_URL(43), headSha: SHA_B }) }),
+      mergePR: ownMerge,
+    });
+    await expect(controller.submitCard(run.id, own.card.id, {}, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'merge_unavailable' });
+    expect(ownMerge).not.toHaveBeenCalled();
+  });
+
+  it('reads unreadable branch rules as unknown, not as a blocker', async () => {
+    const forge: CardForgeServices = {
+      resolveProjectForge: async () => makeForge({
+        prMergeState: vi.fn(async () => ({
+          available: true as const,
+          mergeState: makeMergeState({ canMerge: false, eligibility: 'unknown', blockers: [{ code: 'rules-unknown', message: 'GitHub could not confirm review and branch-protection requirements.' }] }),
+        })),
+      }),
+      getBranchHead: async () => SHA_A,
+      lookupMergedPullRequests: async () => [],
+    };
+    const card: SupervisorCard = {
+      id: UUID(900), kind: 'merge_pr', authority: 'operator', blocking: false, notify: 'while-open', phase: CARD_OPEN,
+      title: 'Merge #42', payload: { prNumber: 42 }, pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 },
+      createdAt: '2026-12-07T10:00:00.000Z', updatedAt: '2026-12-07T10:00:00.000Z', createdByRunId: UUID(901),
+    };
+    expect(await mergePrCardKind.checkOpen!(card, { forge })).toEqual({ state: 'unknown', readFailed: true });
   });
 
   it('reuses CompletionActionCoordinator safety checks: ownership, CI checks, draft promotion, methods, and already-merged', async () => {
@@ -466,7 +500,7 @@ describe('merge_pr operator card kind', () => {
       }),
     });
     lookupMergedMock.mockRejectedValueOnce(new Error('network down'));
-    await expect(controller.submitCard(numRun.id, createdNum.card.id, { prNumber: 99 }, OPERATOR_ACTOR)).rejects.toThrow(CardActionError);
+    await expect(controller.submitCard(numRun.id, createdNum.card.id, { prNumber: 99, expectedHeadRef: 'cez/abc12345' }, OPERATOR_ACTOR)).rejects.toThrow(CardActionError);
     expect(midSubmitCard).toMatchObject({
       phase: 'submitting',
       pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 },

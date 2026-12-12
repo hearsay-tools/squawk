@@ -778,7 +778,7 @@ type MergeReadiness =
   | { readonly state: 'ready' }
   | { readonly state: 'blocked'; readonly reason: string }
   | { readonly state: 'merged' }
-  | { readonly state: 'unknown'; readonly reason: string };
+  | { readonly state: 'unknown'; readonly reason: string; readonly readFailed: boolean };
 
 function blockedOnLiveState(state: ForgePrMergeState, input: MergePrCardInput, resolved: ResolvedMergeDriver): string | undefined {
   if (state.state !== 'open') return `PR #${state.number} is closed.`;
@@ -801,9 +801,9 @@ async function readMergeReadiness(
   try {
     read = await resolved.driver.prMergeState(pr.number, { refresh: true });
   } catch (error) {
-    return { state: 'unknown', reason: error instanceof Error ? error.message : String(error) };
+    return { state: 'unknown', reason: error instanceof Error ? error.message : String(error), readFailed: true };
   }
-  if (!read.available) return { state: 'unknown', reason: read.reason };
+  if (!read.available) return { state: 'unknown', reason: read.reason, readFailed: true };
   const state = read.mergeState;
   const expected = { expectedHeadRef: payloadHeadRef(input), expectedHeadSha: optionalSha(input.expectedHeadSha) };
   if (!prMatchesExpectedTarget(state, pr, resolved.repository, expected)) {
@@ -811,7 +811,11 @@ async function readMergeReadiness(
   }
   if (state.state === 'merged') return { state: 'merged' };
   const blocker = blockedOnLiveState(state, input, resolved);
-  return blocker ? { state: 'blocked', reason: blocker } : { state: 'ready' };
+  if (!blocker) return { state: 'ready' };
+  // GitHub could not read the branch rules: the PR may well be mergeable, so this is no blocker.
+  const rulesUnknown = state.blockers.find((entry) => entry.code === 'rules-unknown');
+  if (rulesUnknown) return { state: 'unknown', reason: rulesUnknown.message, readFailed: true };
+  return { state: 'blocked', reason: blocker };
 }
 
 async function checkOpenMergeCard(card: SupervisorCard, forge: CardForgeServices): Promise<CardOpenCheck> {
@@ -823,9 +827,12 @@ async function checkOpenMergeCard(card: SupervisorCard, forge: CardForgeServices
   const pr = card.pr ?? resolveInputPrIdentity(input.data, projectForge!.remote);
   if (!pr) return { state: 'unknown' };
   const readiness = await readMergeReadiness(resolved, pr, input.data);
-  return readiness.state === 'blocked'
-    ? { state: 'blocked', reason: readiness.reason }
-    : { state: readiness.state === 'ready' ? 'ok' : 'unknown' };
+  switch (readiness.state) {
+    case 'ready': return { state: 'ok' };
+    case 'blocked': return { state: 'blocked', reason: readiness.reason };
+    case 'merged': return { state: 'unknown' };
+    case 'unknown': return readiness.readFailed ? { state: 'unknown', readFailed: true } : { state: 'unknown' };
+  }
 }
 
 export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSubmit> = {
@@ -905,6 +912,10 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
       throw new CardSubmitRefusalError('invalid_request', 'Could not resolve a pull request target.', { mutated: false });
     }
     assertMergeTargetGuards(target, resolved.repository, ctx.run?.branch);
+    if (!target.expectedHeadRef) {
+      // The branch read at submit failed: without it the local-head pin cannot apply.
+      throw new CardSubmitRefusalError('merge_unavailable', `Could not read the branch of PR #${target.number}; try Merge again.`, { mutated: false });
+    }
 
     const live = await resolveLiveMergeState(resolved, target, ctx.canProceed);
     if ('alreadyMerged' in live) return live.alreadyMerged;

@@ -112,10 +112,10 @@ function isCancelled(check: MergeCheck): boolean {
 /** A cancelled run that a later run of the same check in the same workflow replaced, such as a
  *  `cancel-in-progress` run; GitHub keeps both on the head (hearsay-tools/squawk#5289). */
 function isSupersededCancel(check: MergeCheck, rollup: readonly MergeCheck[]): boolean {
-  if (!isCancelled(check) || !check.name || !check.startedAt) return false;
+  if (!isCancelled(check) || !check.name || !check.workflowName || !check.startedAt) return false;
   return rollup.some((other) => other !== check
     && other.name === check.name
-    && (other.workflowName ?? null) === (check.workflowName ?? null)
+    && other.workflowName === check.workflowName
     && !isCancelled(other)
     && Boolean(other.startedAt && other.startedAt > check.startedAt!));
 }

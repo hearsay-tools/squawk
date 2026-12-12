@@ -4,7 +4,7 @@ import {
   pruneClosedCards,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
-import { cardKind, type CardForgeServices } from '../core/card-kind-registry.ts';
+import { cardKind, type CardForgeServices, type CardOpenCheck } from '../core/card-kind-registry.ts';
 import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { mergedPullRequestsByHost } from '../core/merged-pull-requests.ts';
 import { INBOX_LIMIT } from '../core/uuid-from.ts';
@@ -43,8 +43,8 @@ export { extractAutoClearPr };
 const PAGE_LIMIT = 64;
 const MAX_PRS_PER_PROJECT_TICK = 64;
 const BLOCKED_READS_TO_CLEAR = 2;
-/** A streak not read for this long belongs to a card that left the sweep. */
-const STREAK_TTL_MS = 60 * 60_000;
+/** Each re-check is a refreshed merge-state read (several GitHub calls), so a round reads at most this many cards. */
+const MAX_OPEN_CHECKS_PER_TICK = 8;
 
 export interface AutoClearManagerHandle {
   deliverConversationInput(runId: string): void;
@@ -71,9 +71,13 @@ interface OpenCheckTarget {
 }
 
 interface BlockedStreak {
-  count: number;
-  updatedAt: string;
-  readAt: number;
+  readonly projectId: string;
+  readonly count: number;
+  readonly updatedAt: string;
+}
+
+function streakKey(target: Pick<OpenCheckTarget, 'runId' | 'card'>): string {
+  return `${target.runId}:${target.card.id}`;
 }
 
 interface CandidateCollection {
@@ -251,11 +255,15 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
 
   protected async tickProject(project: ArchiveProject, signal: AbortSignal, current: () => boolean): Promise<void> {
     if (this.isBackedOff(project.id) || !current()) return;
+    // Any round that does not end with its re-checks done breaks every streak in the project, so
+    // "two blocked reads in a row" never spans an outage, a rate limit or a cut-short tick.
+    let finished = false;
     try {
       const collected = await this.collectCandidates(project, current);
       if (!collected || !current()) return;
       if (collected.pullRequests.length === 0) {
         this.setCursor(project.id, collected.nextCursor);
+        finished = true;
         return;
       }
       const lookup = this.deps.lookup ?? ((identities, sig) => mergedPullRequestsByHost(identities, sig));
@@ -264,14 +272,18 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
       this.clearFailure(project.id);
       this.setCursor(project.id, collected.nextCursor);
       if (observed.length > 0) await this.clearMerged(project, collected.runIds, observed, current);
-      await this.recheckOpenCards(project, collected.runIds, current);
+      finished = await this.recheckOpenCards(project, collected.runIds, current);
     } catch (error) {
       if (error instanceof ForgeRateLimitedError) return;
       this.recordFailure(project.id);
+    } finally {
+      if (!finished) this.breakStreaks(project.id);
     }
   }
 
   private readonly streaks = new Map<string, BlockedStreak>();
+  /** When each re-checked card was last read, so a capped round reads the oldest first. */
+  private readonly lastReads = new Map<string, { projectId: string; at: number }>();
 
   private async clearMerged(
     project: ArchiveProject,
@@ -290,50 +302,82 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     });
   }
 
-  /** Read each open card's `checkOpen`; clear those blocked `BLOCKED_READS_TO_CLEAR` reads in a row. */
-  private async recheckOpenCards(project: ArchiveProject, runIds: readonly string[], current: () => boolean): Promise<void> {
-    const forge = this.deps.forge?.(project);
-    if (!forge || runIds.length === 0) return;
-    const targets = await this.deps.withStore(project, async (store, valid) =>
-      (current() && valid() ? openCheckTargets(store, runIds) : []));
-    const now = Date.now();
-    const toClear: (OpenCheckTarget & { reason: string })[] = [];
-    for (const target of targets ?? []) {
-      if (!current()) return;
-      const check = await cardKind(target.card.kind)!.checkOpen!(target.card, { forge })
-        .catch(() => ({ state: 'unknown' as const }));
-      if (this.recordRead(target, check.state === 'blocked', now) && check.state === 'blocked') {
-        toClear.push({ ...target, reason: check.reason });
-      }
-    }
-    this.pruneStreaks(now);
-    if (toClear.length === 0 || !current()) return;
-    await this.deps.withStore(project, async (store, valid) => {
-      if (!current() || !valid()) return;
-      const manager = this.deps.activeManager?.(project);
-      for (const runId of new Set(toClear.map((entry) => entry.runId))) {
-        applyBlockedClearToRun(store, runId, toClear.filter((entry) => entry.runId === runId), manager);
-      }
-    });
-    for (const entry of toClear) this.streaks.delete(`${entry.runId}:${entry.card.id}`);
+  /** Streak-holding cards first, then the least recently read; at most `MAX_OPEN_CHECKS_PER_TICK`. */
+  private pickTargets(targets: readonly OpenCheckTarget[]): OpenCheckTarget[] {
+    const rank = (target: OpenCheckTarget): [number, number] => {
+      const key = streakKey(target);
+      return [this.streaks.has(key) ? 0 : 1, this.lastReads.get(key)?.at ?? 0];
+    };
+    return [...targets]
+      .sort((a, b) => {
+        const [ra, rb] = [rank(a), rank(b)];
+        return ra[0] - rb[0] || ra[1] - rb[1];
+      })
+      .slice(0, MAX_OPEN_CHECKS_PER_TICK);
   }
 
-  /** Count one read; true when the card reached the clear threshold. `ok` and `unknown` reset the streak. */
-  private recordRead(target: OpenCheckTarget, blocked: boolean, now: number): boolean {
-    const key = `${target.runId}:${target.card.id}`;
-    if (!blocked) {
-      this.streaks.delete(key);
-      return false;
+  /**
+   * Read open cards' `checkOpen`; clear a card at once when it has `BLOCKED_READS_TO_CLEAR` blocked
+   * reads in a row. Returns false when the round stopped early (a failed read or a stale tick).
+   */
+  private async recheckOpenCards(project: ArchiveProject, runIds: readonly string[], current: () => boolean): Promise<boolean> {
+    const forge = this.deps.forge?.(project);
+    if (!forge || runIds.length === 0) return true;
+    const targets = await this.deps.withStore(project, async (store, valid) =>
+      (current() && valid() ? openCheckTargets(store, runIds) : undefined));
+    if (!targets) return false;
+    this.forgetMissing(project.id, runIds, targets);
+    for (const target of this.pickTargets(targets)) {
+      if (!current()) return false;
+      const check = await cardKind(target.card.kind)!.checkOpen!(target.card, { forge })
+        .catch((): CardOpenCheck => ({ state: 'unknown', readFailed: true }));
+      if (!current()) return false;
+      this.lastReads.set(streakKey(target), { projectId: project.id, at: Date.now() });
+      if (check.state === 'unknown' && check.readFailed) return false;
+      if (check.state !== 'blocked') {
+        this.streaks.delete(streakKey(target));
+        continue;
+      }
+      if (this.countBlocked(project.id, target)) await this.clearBlocked(project, { ...target, reason: check.reason }, current);
     }
+    return true;
+  }
+
+  private async clearBlocked(
+    project: ArchiveProject,
+    entry: OpenCheckTarget & { readonly reason: string },
+    current: () => boolean,
+  ): Promise<void> {
+    await this.deps.withStore(project, async (store, valid) => {
+      if (!current() || !valid()) return;
+      applyBlockedClearToRun(store, entry.runId, [entry], this.deps.activeManager?.(project));
+    });
+    this.streaks.delete(streakKey(entry));
+  }
+
+  /** Count one blocked read; true when the card reached the clear threshold. An updated card restarts. */
+  private countBlocked(projectId: string, target: OpenCheckTarget): boolean {
+    const key = streakKey(target);
     const previous = this.streaks.get(key);
     const count = previous && previous.updatedAt === target.card.updatedAt ? previous.count + 1 : 1;
-    this.streaks.set(key, { count, updatedAt: target.card.updatedAt, readAt: now });
+    this.streaks.set(key, { projectId, count, updatedAt: target.card.updatedAt });
     return count >= BLOCKED_READS_TO_CLEAR;
   }
 
-  private pruneStreaks(now: number): void {
+  private breakStreaks(projectId: string): void {
     for (const [key, streak] of this.streaks) {
-      if (now - streak.readAt > STREAK_TTL_MS) this.streaks.delete(key);
+      if (streak.projectId === projectId) this.streaks.delete(key);
+    }
+  }
+
+  /** Drop the state of cards on visited runs that are no longer re-checked (closed, submitting, gone). */
+  private forgetMissing(projectId: string, runIds: readonly string[], targets: readonly OpenCheckTarget[]): void {
+    const visited = new Set(runIds);
+    const live = new Set(targets.map(streakKey));
+    for (const map of [this.streaks, this.lastReads] as const) {
+      for (const [key, value] of map) {
+        if (value.projectId === projectId && visited.has(key.slice(0, key.indexOf(':'))) && !live.has(key)) map.delete(key);
+      }
     }
   }
 

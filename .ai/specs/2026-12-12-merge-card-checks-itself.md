@@ -46,7 +46,7 @@ new one).
 | `ready` | Every check below passes. |
 | `blocked` + reason | Foreign repository; the PR's branch or head differs from the payload's `branch`/`expectedHeadRef`/`expectedHeadSha`; closed; already in the merge queue or auto-merge armed; `selectMergeStrategy` fails; `mergeBlocker` returns a blocker (draft, missing/pending/failing checks under `requirePassingChecks`, conflict, review or rule blocker, no permitted method). |
 | `merged` | The PR is merged. |
-| `unknown` + reason | The read threw or returned `available: false`. |
+| `unknown` + reason | The read threw or returned `available: false`, or the only way to tell is a `rules-unknown` blocker (GitHub could not read the branch rules). |
 
 Draft is a blocker at create even when `markReady` is true: the owner cannot
 merge it now.
@@ -54,8 +54,8 @@ merge it now.
 A cancelled check run that a later run replaced does not count. GitHub keeps
 both runs on the head, for example when `cancel-in-progress` cancels an older
 `signal` run. `normalizeMergeState` drops a `CANCELLED` run when the rollup holds
-a run of the same check name and workflow that is not cancelled and started
-later. A cancelled run with no later run stays `failing`. This applies to every
+a run of the same check name and the same, known workflow name that is not
+cancelled and started later. A cancelled run with no later run stays `failing`. This applies to every
 reader of the merge state, Merge included. Merge (`execute`) keeps its own checks unchanged; it still runs
 them on submit.
 
@@ -77,7 +77,9 @@ them on submit.
 When neither the payload nor the submitted form names a branch, Merge expects
 the PR's current head branch (read at submit), not the task's branch. A card for
 a PR on another branch therefore opens and merges. When that head branch is the
-task's own branch, Merge still pins the local branch head as before. The form's
+task's own branch, Merge still pins the local branch head as before. When that
+read fails, Merge refuses with `merge_unavailable` instead of merging without
+the pin. The form's
 `Expected branch` field defaults to the payload's branch, else empty (placeholder
 `PR branch`).
 
@@ -89,18 +91,23 @@ with a reason, or `unknown`. `merge_pr` maps the readiness read: `ready` → `ok
 a merged PR with its own notice).
 
 `CardAutoClearCoordinator`, after its merged-PR pass on a tick, calls
-`checkOpen` on each open card of the collected runs whose kind defines it,
-except cards whose PR is the run's Pending Finish PR. It keeps an in-memory
-streak per card (run id, card id, card `updatedAt`):
+`checkOpen` on open cards of the collected runs whose kind defines it, except
+cards whose PR is the run's Pending Finish PR. Each read is a refreshed merge
+state (several GitHub calls), so a tick reads at most 8 cards: cards that hold
+a streak first, then the least recently read. It keeps an in-memory streak per
+card (run id, card id, card `updatedAt`):
 
-| Read | Streak |
+| Read or round | Streak |
 | --- | --- |
-| `blocked` | +1. At 2, clear the card. |
-| `ok` | Reset to 0. |
-| `unknown` | Reset to 0. A GitHub outage never clears a card. |
+| `blocked` | +1. At 2, clear the card at once, before the next read. |
+| `ok`, or `unknown` without a failed read | Reset to 0. |
+| A failed forge read (`unknown` with `readFailed`, including `rules-unknown`) | The round stops; every streak in the project resets. |
+| A round that does not finish its re-checks: the merged lookup fails or is rate-limited, or the tick goes stale | Every streak in the project resets. |
 | Card updated (`updatedAt` changed) | Restart at this read. |
 
-A restart loses the streaks: the first round after a restart cannot clear.
+So "two in a row" never spans an outage, a rate limit or a cut-short tick, and
+a clear already earned in a round is written even when a later read fails. A
+restart loses the streaks: the first round after a restart cannot clear.
 
 Clearing reuses the merged-clear write: `phase: 'cleared'`,
 `resolvedBy: 'auto-clear'`, `outcomeSummary: <reason>`, the same barrier
@@ -128,6 +135,11 @@ A delayed redelivery reads the reason from `outcomeSummary`.
 | Open card, two blocked rounds in a row | Cleared at round 2 with one notice. |
 | Open card, blocked then ok (flap) | Stays open; streak resets. |
 | Open card, blocked then GitHub error, then blocked | Stays open after round 3 (streak 1). |
+| Open card, blocked, then a round whose merged lookup fails, then blocked | Stays open (streak 1). |
+| Two cards at streak 1; the first reaches 2, the second's read fails | The first is cleared; the round stops. |
+| More than 8 open merge cards in a project | 8 reads per tick; streak holders and the least recently read first. |
+| PR with unreadable branch rules (`rules-unknown`) | Create: `unavailable`. Sweep: failed read, never counts. |
+| Submit without a branch; the branch read fails | `merge_unavailable`; no merge. |
 | Open card in `submitting` | Not read, not counted, never cleared by the sweep. |
 | Card turns `submitting` during the read | Clear is skipped: the write re-reads the card under the family claim and requires `phase: 'open'` and the same `updatedAt`. |
 | Agent updates the card (same key) between rounds | Streak restarts. |

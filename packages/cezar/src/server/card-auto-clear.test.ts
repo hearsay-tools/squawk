@@ -18,7 +18,7 @@ import { CardController } from '../workflows/run/card-controller.ts';
 import { cardAutoClearNoticeId } from '../workflows/run/card-helpers.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
-import { CardAutoClearCoordinator } from './card-auto-clear.ts';
+import { applyBlockedClearToRun, CardAutoClearCoordinator } from './card-auto-clear.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CARD_OPEN: SupervisorCard['phase'] = 'open';
@@ -256,6 +256,74 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
       cardAutoClearNoticeId(run.id, UUID(401)),
       cardAutoClearNoticeId(run.id, UUID(404)),
     ]);
+  });
+
+  it('writes a clear before a later failed read, breaks streaks on any failed round, and caps reads per tick', async () => {
+    const run = store.createRun({ title: 'recheck-rounds', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    store.updateRun(run.id, { cards: [makeCard(601), makeCard(602)] });
+    const failing = mergeState(0, { checks: [{ name: 'ci', state: 'failing', required: true }] });
+    const script: Record<number, Array<'blocked' | 'error'>> = {
+      601: ['blocked', 'blocked'],
+      602: ['blocked', 'error', 'blocked', 'blocked', 'blocked', 'blocked'],
+    };
+    let round = 0;
+    const forge = scriptedForge((number) => {
+      if ((script[number]?.[round] ?? 'blocked') === 'error') throw new Error('GitHub 502');
+      return { available: true, mergeState: { ...failing, number, url: PR_URL(number) } };
+    });
+    const lookup = vi.fn(async (): Promise<MergedPullRequest[]> => []);
+    const coordinator = new CardAutoClearCoordinator({
+      projects: async () => [{ id: 'p1', root: rootDir, status: 'ok' }],
+      withStore: async (_project, work) => work(store, () => true),
+      lookup,
+      forge: () => forge.services,
+    });
+    const card = (n: number) => store.getRun(run.id)?.cards?.find((c) => c.id === UUID(n));
+
+    await coordinator.tick();
+    round = 1;
+    await coordinator.tick();
+    // 601 (read first: both hold a streak, 601 was read first) clears before 602's read fails.
+    expect(card(601)?.phase).toBe('cleared');
+    expect(card(602)?.phase).toBe('open');
+    round = 2;
+    await coordinator.tick();
+    expect(card(602)?.phase).toBe('open');
+    // A failed merged-PR lookup breaks the streak too (a rate limit, so no time-based back-off skips the next ticks).
+    lookup.mockRejectedValueOnce(new ForgeRateLimitedError('rate limited'));
+    round = 3;
+    await coordinator.tick();
+    round = 4;
+    await coordinator.tick();
+    expect(card(602)?.phase).toBe('open');
+    round = 5;
+    await coordinator.tick();
+    expect(card(602)?.phase).toBe('cleared');
+
+    // Ten open merge cards: one round reads eight.
+    const many = store.createRun({ title: 'many', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, many.id, RUN_STATUS.running);
+    store.updateRun(many.id, { cards: Array.from({ length: 4 }, (_, i) => makeCard(610 + i)) });
+    const more = store.createRun({ title: 'more', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, more.id, RUN_STATUS.running);
+    store.updateRun(more.id, { cards: Array.from({ length: 4 }, (_, i) => makeCard(620 + i)) });
+    const third = store.createRun({ title: 'third', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, third.id, RUN_STATUS.running);
+    store.updateRun(third.id, { cards: [makeCard(630), makeCard(631)] });
+    forge.calls.length = 0;
+    await coordinator.tick();
+    expect(forge.calls).toHaveLength(8);
+  });
+
+  it('does not clear a card that left open or changed after its read', () => {
+    const run = store.createRun({ title: 'guard', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    const read = makeCard(701);
+    store.updateRun(run.id, { cards: [{ ...read, updatedAt: '2026-12-07T11:00:00.000Z' }, makeCard(702, { phase: 'submitting', submitToken: UUID(720) })] });
+    const blocked = (card: SupervisorCard) => ({ runId: run.id, card, prKey: `hearsay-tools/squawk#${card.pr!.number}`, reason: 'Checks failed.' });
+    expect(applyBlockedClearToRun(store, run.id, [blocked(read), blocked(makeCard(702))])).toBe(0);
+    expect(store.getRun(run.id)?.cards?.map((c) => c.phase)).toEqual(['open', 'submitting']);
   });
 
   it('retains deliveryPending on full inbox, delivers when drained, and clears silently on done without Continue', async () => {

@@ -62,7 +62,6 @@ export function supervisorCardNoticeId(workerRunId: string, cardId: string): str
   return uuidFrom(`supervisor-card:${workerRunId}:${cardId}`);
 }
 
-/** Deterministic ID of the outcome notice delivered to a run after a card submits. */
 /** `reason` is set when the card was cleared because its PR can no longer merge, not because it merged. */
 export function formatAutoClearCardNotice(card: SupervisorCard, prKey?: string, reason?: string): string {
   const subject = prKey ? `Pull request ${prKey}` : 'The linked pull request';
