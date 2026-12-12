@@ -55,7 +55,11 @@ list. A `merge_pr` card does. A card is a request to act now, so attach it only
 when the owner can merge:
 
 - No check on the head is pending or failing, optional checks included: the
-  card's Merge is refused while one is.
+  card's Merge is refused while one is. A cancelled run counts as failing, also
+  one that a newer run of the same workflow replaced. When the only checks that
+  do not pass are optional and you read each one and it does not matter, add
+  `"requirePassingChecks": false` to the payload and name those checks in
+  `context`: Merge then follows the checks GitHub requires.
 - The reviewer round on that head has no blocking finding.
 - `node .github/scripts/review-apps.cjs --pr <n>` prints `SETTLED <head>`.
 - The PR is not a draft and has no conflict.
