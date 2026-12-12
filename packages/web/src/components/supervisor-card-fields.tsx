@@ -28,7 +28,6 @@ export function CardFieldControl({
   field,
   value,
   disabled,
-  multilineRows = 2,
   projectId,
   engineDraftKey,
   onChange,
@@ -43,8 +42,6 @@ export function CardFieldControl({
   engineDraftKey?: string | undefined
   /** An `engine` field reports false until its form value is what its pills show. */
   onReadyChange?: ((ready: boolean) => void) | undefined
-  /** Rows of a multiline text field; the phone sheet gives it more room. */
-  multilineRows?: number | undefined
   onChange: (next: unknown) => void
 }) {
   const inputId = useId()
@@ -97,7 +94,7 @@ export function CardFieldControl({
         {field.multiline ? (
           <Textarea
             {...textControlProps}
-            rows={multilineRows}
+            rows={2}
             className="min-h-tap bg-background text-base md:text-[13px]"
           />
         ) : (
@@ -153,7 +150,7 @@ export function CardFieldControl({
  * Runner, model and effort pickers: the shared `EnginePills`. The pick starts from the field's
  * proposed defaults; once the provider data settles, the form value is what the pills show.
  */
-function CardEngineField({
+export function CardEngineField({
   field,
   value,
   disabled,

@@ -50,7 +50,7 @@ describe('supervisor-cards helpers', () => {
   it('enforces Decision D1 button copy safety for notify: always on settled runs only', () => {
     const always = (kind: string) => ({ kind, notify: 'always' as const })
     expect(submitButtonLabel(always('manual'), 'done')).toBe('Done & continue')
-    expect(submitButtonLabel(always('start_task'), 'review')).toBe('Start & continue')
+    expect(submitButtonLabel(always('start_task'), 'review')).toBe('Start task & continue')
     expect(submitButtonLabel(always('merge_pr'), 'failed')).toBe('Merge & continue')
     expect(submitButtonLabel(always('merge_pr'), 'done', { fields: [], submitLabel: 'Merge & continue' })).toBe('Merge & continue')
     expect(submitButtonLabel(always('question'), 'done')).toBe('Answer & continue')
@@ -98,19 +98,15 @@ describe('supervisor-cards helpers', () => {
     expect(sameEngineValue(undefined, {})).toBe(true)
   })
 
-  it('lays out detail fields as one item on a phone and groups consecutive toggles', () => {
+  it('groups consecutive toggle fields into one item', () => {
     const fields: CardField[] = [
-      { id: 'task', type: 'text', label: 'Task', detail: true },
-      { id: 'note', type: 'text', label: 'Note' },
-      { id: 'title', type: 'text', label: 'Title', detail: true },
+      { id: 'task', type: 'text', label: 'Task' },
       { id: 'engine', type: 'engine', label: 'Agent' },
       { id: 'a', type: 'toggle', label: 'A' },
       { id: 'b', type: 'toggle', label: 'B' },
     ]
-    expect(layoutCardFields(fields, false).map((item) => item.kind)).toEqual(['field', 'field', 'field', 'field', 'toggles'])
-    const phone = layoutCardFields(fields, true)
-    expect(phone.map((item) => item.kind)).toEqual(['detail', 'field', 'field', 'toggles'])
-    expect(phone[0]).toEqual({ kind: 'detail', fields: [fields[0], fields[2]] })
-    expect(phone[3]).toMatchObject({ kind: 'toggles', fields: [{ id: 'a' }, { id: 'b' }] })
+    const items = layoutCardFields(fields)
+    expect(items.map((item) => item.kind)).toEqual(['field', 'field', 'toggles'])
+    expect(items[2]).toMatchObject({ kind: 'toggles', fields: [{ id: 'a' }, { id: 'b' }] })
   })
 })

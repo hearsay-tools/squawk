@@ -169,7 +169,7 @@ Every card with the `fields` view renders inside one shared cockpit card shell (
 
 ```ts
 export type CardField =
-  | { id: string; type: 'text'; label: string; defaultValue?: string; placeholder?: string; multiline?: boolean; detail?: boolean; required?: boolean }
+  | { id: string; type: 'text'; label: string; defaultValue?: string; placeholder?: string; multiline?: boolean; required?: boolean }
   | { id: string; type: 'single_select'; label: string; header?: string; options: { value: string; label: string; description?: string }[]; defaultValue?: string; allowFreeText?: boolean }
   | { id: string; type: 'multi_select'; label: string; header?: string; options: { value: string; label: string; description?: string }[]; defaultValues?: string[]; allowFreeText?: boolean }
   | { id: string; type: 'toggle'; label: string; description?: string; defaultValue?: boolean }
@@ -179,13 +179,12 @@ export type CardField =
 
 - `header` on `single_select` / `multi_select` keeps the 12-character chip limit (`ASK_LIMITS.header`).
 - **`engine`:** The agent pickers (runner, model, effort), drawn with the shared `EnginePills` in the row layout. `runner`, `model` and `effort` are the proposed defaults. The submitted value is `{ runner?, model?, effort? }` under the field id; a missing key means "use the default". The form value is always what the pills show.
-- **`detail` on `text`:** On a phone a detail field is not drawn inline. The card shows one preview row (the first detail field's label and value, two lines) at the position of the first detail field, and the detail fields are edited in a bottom sheet. On desktop a detail field is an ordinary inline text field.
 - **`toggle`:** Drawn with the shared `SwitchRow` (a `<label>` row whose `Switch` is the only element with `role="switch"`). Consecutive toggle fields read as one divided list.
 - **Phone context:** For every card drawn in the shared dock shell (every view except `frame: 'own'`), a `context` longer than three lines shows three lines on a phone and expands on tap.
 - **`question`:** Agent dynamically supplies 1–4 questions (preserving `ASK_LIMITS` and `ask-schema.ts`). An ask-linked card names the `question` view (see [Supervisor Card Views](2026-12-09-supervisor-card-views.md) §2); a `question` card without a linked ask draws the `fields` view.
 - **`manual`:** Zero input fields (optional `display` link pill if `url` is given). Compact checkable row.
-- **`start_task` / `merge_pr` / plugins:** The kind owns the fixed `fields` list (`start_task`: `task`, `title`, `workflow` as detail text fields, one `engine` field, the `worktree` and `autonomous` toggles); the agent supplies prefilled values validated by `inputSchema`, editable by the human before submit.
-- **Button copy safety:** Whenever submitting a card can trigger `Continue` on a settled task (`notify: 'always'` and `run.status` is `'done'`, `'review'`, or `'failed'`), the cockpit renders an explicit resume label (`Done & continue`, `Start & continue`, `Merge & continue`, `Answer & continue`), matching Recorded Decision D1.
+- **`start_task` / `merge_pr` / plugins:** The kind owns the fixed `fields` list (`start_task`: `task`, `title` and `workflow` text fields, one `engine` field, the `worktree` and `autonomous` toggles); the agent supplies prefilled values validated by `inputSchema`, editable by the human before submit. `start_task` names the `task-launch` view (the New Task editor, the pickers and one **Execution settings** disclosure; on a phone the editor opens in a bottom sheet behind one preview row, see [Supervisor Card Views](2026-12-09-supervisor-card-views.md) §2).
+- **Button copy safety:** Whenever submitting a card can trigger `Continue` on a settled task (`notify: 'always'` and `run.status` is `'done'`, `'review'`, or `'failed'`), the cockpit renders an explicit resume label (`Done & continue`, `Start task & continue`, `Merge & continue`, `Answer & continue`), matching Recorded Decision D1.
 - **Card dock:** One task renders its open cards in the card dock above the composer and in the Activity drawer (one strip with a link per card with a form, one **To do** link for grouped checklist items, desktop barrier text when 2+ blocking items are open, and at most one open card at a time — see [Supervisor Card Views](2026-12-09-supervisor-card-views.md) §3).
 
 ### 6. Attention, lifecycle events, notifications, Activity, and archive rules

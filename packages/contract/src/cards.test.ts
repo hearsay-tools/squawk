@@ -58,7 +58,6 @@ describe('Supervisor Cards contract', () => {
     expect(validateCardPolicy({ blocking: true, notify: 'while-open' }, { allowBlocking: false }).ok).toBe(false);
     for (const field of [
       { id: 't', type: 'text', label: 'Note', multiline: true },
-      { id: 'dt', type: 'text', label: 'Detail', multiline: true, detail: true },
       { id: 'e', type: 'engine', label: 'Agent', runner: 'claude', model: 'opus', effort: 'high' },
       { id: 'e2', type: 'engine', label: 'Agent' },
       { id: 's', type: 'single_select', label: 'Pick', header: 'Short', options: [{ value: 'a', label: 'A' }] },
