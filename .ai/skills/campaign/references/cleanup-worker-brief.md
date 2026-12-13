@@ -75,7 +75,10 @@ Before the PR, in this order:
    change no file, and to send the full report to its parent and then call
    squawk_done.
    While the reviewer runs, run npm run prepr -- --tests-only (read-only Squeal
-   test wait, or prepr's no-daemon test fallback). Do not edit the worktree
+   test wait; if it reports no daemon, run squeal start and rerun
+   npm run prepr -- --tests-only before accepting the gate, and do not export
+   snapshot-update variables such as UPDATE_RELEASE_SNAPSHOTS=1 during the
+   round). Do not edit the worktree
    while the round runs: if --tests-only fails only on a missing test verdict or
    a load timeout outside the change, run squeal status --wait 60000 <files>
    once or squeal retry <files> --reason load without looping a timed-out wait
