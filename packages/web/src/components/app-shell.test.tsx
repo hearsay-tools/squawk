@@ -117,6 +117,8 @@ describe('AppShell', () => {
     renderShell('/p/acme/activity', { activityAvailable: false })
     expect(within(nav()).queryByRole('link', { name: 'Activity' })).toBeNull()
     expect(nav().querySelector('[aria-current="page"]')).toBeNull()
+    // The active item is cleared, not only hidden: no phone title names the absent view.
+    expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
   })
 
   it('names a direct /activity mount Not found, not Activity, when activityAvailable is false (hearsay-tools/squawk#5313)', () => {

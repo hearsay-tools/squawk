@@ -23,7 +23,8 @@ import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { pushedRouteList, visibleNavItems, type NavItem } from '@/components/nav-items'
-import { isTaskSessionPathname, isToolsPathname, shellRoute } from '@/lib/app-shell-route'
+import { isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
+import { globalRouteFallbackLabel, mobileWorkspaceScope, type MobileWorkspaceScopeInfo } from '@/components/app-shell-workspace-scope'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { ShellGestures } from '@/components/shell-gestures'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
@@ -807,36 +808,6 @@ function VersionChip({ version, latestVersion }: { version: string; latestVersio
       <span className="truncate">v{version}</span>
     </span>
   )
-}
-
-type MobileWorkspaceScopeInfo = {
-  scope: string
-  page: string
-}
-
-/** Fallback page labels for direct `<AppShell>` mounts on global routes without `breadcrumb`. */
-function globalRouteFallbackLabel(pathname: string): string | null {
-  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  if (clean === '/tasks') return 'All tasks'
-  if (clean === '/activity') return 'Activity'
-  if (isToolsPathname(clean)) return 'Tools'
-  if (clean === '/settings/global' || clean.startsWith('/settings/global/')) return 'Settings'
-  return null
-}
-
-/** Resolve the mobile top bar's workspace scope on global routes (`currentProjectId === null`). */
-function mobileWorkspaceScope(
-  pathname: string,
-  currentProjectId: string | null,
-  breadcrumb: AppShellProps['breadcrumb'],
-  activity = true,
-): MobileWorkspaceScopeInfo | null {
-  if (currentProjectId !== null) return null
-  if (breadcrumb?.project) return { scope: breadcrumb.project, page: breadcrumb.page }
-  const fallback = globalRouteFallbackLabel(pathname)
-  if (!fallback) return null
-  // Without the Activity feature `/activity` renders Not Found, as the container's breadcrumb says.
-  return { scope: 'Workspace', page: fallback === 'Activity' && !activity ? 'Not found' : fallback }
 }
 
 /** Workspace scope trigger for global routes in `MobileTopBar`: opens `MobileNavDrawer` like the project picker. */
