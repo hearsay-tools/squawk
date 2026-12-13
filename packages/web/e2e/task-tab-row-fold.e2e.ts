@@ -269,31 +269,42 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
   })
 
   it('keeps each linked tab\'s width and the +N count when a problem status arrives (hearsay-tools/squawk#5065)', () => {
-    browser.setViewport(1024, 800)
-    /** The row once every pull request shows `statuses`: each inline linked tab's width, and "+N". */
-    const settledWidths = (statuses: Record<number, string>) => browser.waitForValue<{ widths: Record<string, number>, more: string | null, problems: number }>(`(() => {
+    /** The row once every inline pull request tab shows `statuses`: each linked tab's width, and "+N". */
+    type Widths = { statuses: Record<string, string | null>, widths: Record<string, number>, more: string | null, problems: number }
+    const settledWidths = (statuses: Record<number, string>) => browser.waitForValue<Widths | null>(`(() => {
       const row = document.querySelector(${JSON.stringify(TABS)});
       if (!row || document.fonts.status !== 'loaded' || window.__cezIdle !== true) return null;
-      const items = [...row.querySelectorAll('[data-slot="reference-inline"]')];
-      const want = ${JSON.stringify(statuses)};
-      if (!items.length || !items.every((item) => { const n = item.closest('a')?.getAttribute('href')?.match(/\\/pr\\/(\\d+)$/)?.[1]; return !n || item.dataset.status === want[n] })) return null;
       const tabs = [...row.querySelectorAll(':scope > a')].filter((a) => a.querySelector('[data-slot="reference-inline"]'));
+      const label = (a) => a.getAttribute('aria-label') ?? a.textContent.replace(/\\s+/g, ' ').trim();
       return {
-        widths: Object.fromEntries(tabs.map((a) => [a.getAttribute('aria-label') ?? a.textContent.replace(/\\s+/g, ' ').trim(), a.getBoundingClientRect().width])),
+        statuses: Object.fromEntries(tabs.map((a) => [label(a), a.querySelector('[data-slot="reference-inline"]').dataset.status ?? null])),
+        widths: Object.fromEntries(tabs.map((a) => [label(a), a.getBoundingClientRect().width])),
         more: row.querySelector('[data-slot="run-tabs-more"]')?.textContent ?? null,
         problems: row.querySelectorAll('[data-slot="reference-problem"]').length,
       };
-    })()`, undefined, { failure: `the tab row never showed ${JSON.stringify(statuses)}` })
+    })()`, (sample): sample is Widths => !!sample && Object.keys(sample.statuses).length > 0 && Object.entries(statuses).every(([n, status]) =>
+      !(`Pull request #${n}` in sample.statuses) || sample.statuses[`Pull request #${n}`] === status),
+    { failure: `the tab row never showed ${JSON.stringify(statuses)}` }) as Widths
+    // A width where the row shows some linked items and folds the rest: there, a wider tab would
+    // push one more item into "+N".
     open(THREE, '')
-    sampleRow(3)
+    const width = [1400, 1360, 1320, 1280, 1240, 1200, 1160, 1120].find((candidate) => {
+      browser.setViewport(candidate, 900)
+      const inline = linked(browser.waitForValue<RowSample | null>(rowSample, (sample): sample is RowSample =>
+        !!sample && linked(sample).length + Number(sample.more?.slice(1) ?? 0) === 3) as RowSample).length
+      return inline > 0 && inline < 3
+    })
+    expect(width).toBeDefined()
     const healthy = settledWidths({ 128: 'ready' })
     expect(healthy.problems).toBe(0)
+    expect(healthy.statuses['Pull request #128']).toBe('ready')
     // The same row, with failing checks on one pull request and a conflict on the other.
     browser.routeJson('*/github/ref-status*', { available: true, prs: { 128: 'checks-failing', 129: 'ready' }, issues: { 142: 'open' }, conflicts: [129], recheckAfterMs: null })
     try {
       browser.goto(`${baseUrl}${path(THREE)}`)
       sampleRow(3)
       const problem = settledWidths({ 128: 'checks-failing', 129: 'ready' })
+      expect(problem.statuses['Pull request #128']).toBe('checks-failing')
       expect(problem.problems).toBeGreaterThan(0)
       expect(problem.more).toBe(healthy.more)
       expect(Object.keys(problem.widths)).toEqual(Object.keys(healthy.widths))
