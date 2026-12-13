@@ -155,6 +155,34 @@ retiring any additional rule, add its paragraph and disposition here.
 | Roadmap step 5: autosave and config classification | Moved to the six-decision ADR. |
 | Roadmap step 5: misplaced install imports | Moved to the six-decision ADR. |
 | Roadmap step 5: delete the baseline | Enforced by strict lint and the integrated scan. |
+| Core layer map spec, Product decision 1: temporary `delegation/` and `worker-scope/` placement | Dropped because task supervision split them into core primitives, workers and conversations (ADR 0078). |
+| Core layer map spec, Product decision 2: `pr` in forge, `worker` and `peer` in workers, the engine's listed supervisor import and worker branch pending a core task wait | Dropped because the sealed registry, bundled PR watcher and core `task` wait supersede that arrangement. The engine stays in core. |
+| Core layer map spec, Layers: core paths and exclusions | Moved to `layers.json`, including launch configuration, task files and scope. |
+| Core layer map spec, Layers: shell paths and forge exclusion | Moved to `layers.json`, including shell migration and the runner install route override. |
+| Core layer map spec, Layers: workers row | Moved to the map and ADR 0078. |
+| Core layer map spec, Layers: forge row | Moved to the map under GitHub and pull requests. |
+| Core layer map spec, Layers: skills row | Moved to the roadmap inventory. |
+| Core layer map spec, Layers: webhooks row | Moved to the bundled folder in the map (ADR 0075). |
+| Core layer map spec, Layers: server install row | Moved to the runner and server install rows of the roadmap inventory. |
+| Core layer map spec, Layers: migration row | Moved to the roadmap inventory. |
+| Core layer map spec, Layers: other root files | Moved to the roadmap inventory for the surviving paths. |
+| Core layer map spec: split `ci-wait/` paragraph | Dropped because the PR watcher moved out; the directory is core. Keep the original measurement as history. |
+| Core layer map spec, Plan: stale-entry gate | Dropped because S5 deletes the list. Map checks stay. |
+| Core layer map spec, Plan: 145 reasoned entries | Moved to historical Evidence. |
+| Core layer map spec, Plan: lint guide and baseline maintenance | Dropped because ADR 0079 replaces that procedure. |
+| Core layer map spec, Plan: future reduction and follow-ups | Moved to the roadmap and the spec's Enforcement section. |
+| ADR 0065: core tool names and example layers | Moved to the current layer examples. Both import rules and all three binding rules remain. |
+| Roadmap rule 3: name deletions from the layer list or another shrinking list | Dropped the layer option because no entries remain. Keep the requirement for remaining lists. |
+| Roadmap step 5: rollout order | Moved to the completed step and the epic histories. |
+| Roadmap step 5: launch imports | Moved to historical context for the first epic. |
+| Roadmap step 5: remaining feature examples | Moved to the final map inventory. |
+| Roadmap step 5: future Preview split | Moved to After step 5. Keep step 6 and installation open. |
+| Empty baseline spec, Done when: plan exits | Moved to the integrated acceptance evidence and executable scan. |
+| Empty baseline spec, Plan: implementation link | Dropped because delivery ends at S5. Keep the spec, decision and roadmap links. |
+| Delivery sequence and individual slice instructions | Dropped because the procedures apply only to this delivery. Results stay in the epic and roadmap. |
+| Measurement instructions | Moved to the roadmap report. |
+| Integrated acceptance | Moved to the epic and spec. The coordinator still verifies the merged SHA and all five completed children before closing the epic. |
+| Rollback | Moved to the PR. |
 
 ## Measurements, final acceptance and rollback
 

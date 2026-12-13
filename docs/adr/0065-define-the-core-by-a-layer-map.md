@@ -10,14 +10,14 @@ core is. It puts every non-test source file under `packages/cezar/src` in one la
 
 | Layer | What it holds |
 | --- | --- |
-| `core` | The run engine and what every task needs: runs, workflows, the wait engine, the agent tools `cezar_ask`, `cezar_done` and `cezar_wait`, home and workspace state, git and worktrees, paths, config and the handoff journal |
+| `core` | The run engine and what every task needs: runs, workflows, the wait engine, the agent tools `squawk_ask`, `squawk_done` and `squawk_wait`, home and workspace state, git, worktrees and autosave, paths, launch config and the handoff journal |
 | `runner` | Each runner's folder `runners/<id>/`: its definition, adapter and data ([ADR 0067](0067-register-each-runner-as-one-definition.md)) |
-| `feature:<name>` | One feature that the core could run without: workers, forge, preview, automations, skills, autosave and the others the map names |
+| `feature:<name>` | One feature that the core could run without: workers, GitHub, Preview, Activity, automations, skills and the others the map names |
 | `shell` | The process and transport around the core: the HTTP server, CLI entry and dispatch, and `serve` |
 | `tooling` | The repository's own lint rules |
 
 The layers stay inside one package (`packages/cezar/src/lint/layers.json`). The
-[spec](../../.ai/specs/2026-11-16-core-layer-map.md) lists each layer's paths and the owner's
+[spec](../../.ai/specs/2026-11-16-core-layer-map.md) explains the paths and the owner's
 layer calls.
 
 `cez/layer-import` holds two import rules:
@@ -28,10 +28,10 @@ layer calls.
   (`core/runner-registry.ts`), which boot fills by loading each runner folder's plugin entry
   (spec 2026-11-18-runner-definitions; spec 2026-11-24-plugin-loader-and-runner-kit § 5).
 
-A source file with no layer fails `npm run lint`, so each new file gets a deliberate place. The
-imports that exist today are in `layer-import.baseline.json`, each with a reason. The list only
-shrinks: each later step of the [plugin plan](../../.ai/specs/2026-11-18-plugin-core-roadmap.md)
-removes entries.
+A source file with no layer fails `npm run lint`, so each new file gets a deliberate place.
+[ADR 0079](0079-enforce-the-core-layer-without-exceptions.md) amends this decision:
+step 5 of the [plugin plan](../../.ai/specs/2026-11-18-plugin-core-roadmap.md) removed the
+last allowed imports. Both rules apply without exceptions, starting with the first import.
 
 Three rules bind the later steps:
 
@@ -59,8 +59,8 @@ Three rules bind the later steps:
 
 - A change that adds a core-to-feature import fails lint. It moves the shared code into core, or
   inverts the dependency: the core declares a slot, and the feature fills it.
-- `workflows/run/compose.ts` wires features into the run engine. Its entries carry the reason
-  "wiring; becomes registration": they go when features register through the API.
+- Bundled features register through the plugin API. The run engine no longer needs
+  private Preview or Activity wiring in `workflows/run/compose.ts`.
 - Rules between two features, rules for `shell` files and layers for the other three packages
   are not part of this record. Follow-up issues add them.
 - The map is data. Moving a file to another layer is a reviewed one-line change, not a rename.
