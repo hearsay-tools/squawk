@@ -505,7 +505,7 @@ function DiffFileBody({
     return out
   }, [parsed.hunks, expanded])
   const lineIndex = useMemo(() => new Map(lineList.map((line, index) => [line, index])), [lineList])
-  const tokens = useFileTokens(file.path, lineList)
+  const { tokens, pending } = useFileTokens(file.path, lineList)
 
   const rows = useMemo(
     () => (mode === 'unified' ? buildUnifiedRows(parsed.hunks, gaps, expanded) : null),
@@ -553,16 +553,15 @@ function DiffFileBody({
       data-wrap={wrap || undefined}
       className={cn('py-1 font-mono text-xs leading-[1.7]', !wrap && 'overflow-x-auto', notes && '@container')}
     >
-      {/* Every row gets `content-visibility: auto` — the tier that bounds the cost of ONE
-          enormous file, which card-level virtualization cannot (its rows are a single item).
-          Applied through a child selector rather than a wrapper element per row: an extra
-          node per line is the very cost this is here to remove. The intrinsic-size hint is
-          DIFF_ROW_ESTIMATE_PX; `auto` lets a once-rendered row remember its real height.
-          `min-inline-size` is the horizontal-scroll floor — see `widestLineChars`. */}
+      {/* Chrome can stall reading the accessibility tree if highlighting rewrites skipped
+          rows. Start skipping with the tokens, not before. Until a cold grammar settles,
+          a visible card can lay out up to HIGHLIGHT_MAX_LINES lines. Larger files skip
+          rows immediately: card virtualization alone cannot bound a single huge file.
+          Keep the DIFF_ROW_ESTIMATE_PX hint and the width floor from the first render. */}
       <div
         data-slot="diff-rows"
         style={widthFloor}
-        className="[&>*]:[contain-intrinsic-block-size:auto_20px] [&>*]:[content-visibility:auto]"
+        className={cn('[&>*]:[contain-intrinsic-block-size:auto_20px]', !pending && '[&>*]:[content-visibility:auto]')}
       >
         {rows
           ? rows.map((row, index) => (
@@ -587,7 +586,7 @@ function DiffFileBody({
 }
 
 /** Load-and-cache this file's syntax tokens through the shared singleton (never rejects). */
-function useFileTokens(path: string, lineList: HunkLine[]): SynToken[][] | null {
+function useFileTokens(path: string, lineList: HunkLine[]): { tokens: SynToken[][] | null; pending: boolean } {
   const text = useMemo(
     () => (lineList.length > HIGHLIGHT_MAX_LINES ? null : lineList.map((line) => line.text).join('\n')),
     [lineList],
@@ -604,9 +603,9 @@ function useFileTokens(path: string, lineList: HunkLine[]): SynToken[][] | null 
       cancelled = true
     }
   }, [text, lang])
-  if (text === null || lang === null) return null
-  if (loaded?.text === text) return loaded.tokens
-  return highlightSync(text, lang)?.tokens ?? null
+  if (text === null || lang === null) return { tokens: null, pending: false }
+  const tokens = loaded?.text === text ? loaded.tokens : (highlightSync(text, lang)?.tokens ?? null)
+  return { tokens, pending: tokens === null }
 }
 
 function Note({ children }: { children: React.ReactNode }) {
@@ -623,9 +622,8 @@ const LINE_BG: Record<HunkLine['kind'], string | undefined> = {
 const MARKER: Record<HunkLine['kind'], string> = { add: '+', del: '−', context: ' ' }
 
 /** The hunk's `@@ … @@` line: a band with a hairline above and below, legible in both themes.
- *  Each row paints inside `content-visibility: auto`, which clips overflow, so the header
- *  never runs past the card edge: it wraps with the body lines, or ends in an ellipsis
- *  (full text in the tooltip) when wrap is off. */
+ *  Row containment clips overflow once active. Wrap the header with the body lines or
+ *  truncate it with an ellipsis (full text in the tooltip) when wrap is off. */
 function HunkHeaderRow({ hunk, wrap, onNote }: { hunk: Hunk; wrap: boolean; onNote?: (() => void) | undefined }) {
   const className = cn(
     'border-y border-border/70 bg-muted/60 px-4 py-0.5 text-muted-foreground max-sm:px-2',

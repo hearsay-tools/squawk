@@ -88,7 +88,8 @@ describe('the flat tier (small changesets)', () => {
 
     const rows = document.querySelector<HTMLElement>('[data-slot="diff-rows"]')!
     expect(rows.style.minInlineSize).toMatch(/^calc\(\d+ch \+ 7rem\)$/)
-    expect(rows.className).toContain('[content-visibility:auto]')
+    // A cold grammar defers row containment, never the width floor.
+    await waitFor(() => expect(rows.className).toContain('[content-visibility:auto]'))
   })
 
   // Rule: docs/adr/0034-bound-large-view-rendering-and-scroll-ownership.md.
