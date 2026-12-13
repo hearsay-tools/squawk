@@ -200,8 +200,9 @@ function urlOnlyWaitIndices(source: string, lineOf: LineLookup): number[] {
   for (const match of source.matchAll(/\b(?:const|let)\s+([\w$]+)\s*=\s*(`[^`]*`|'[^'\n]*'|"[^"\n]*")/g)) {
     aliases.set(match[1] as string, firstArgumentCode(match[2] as string))
   }
-  return callSpans(source, /\b(waitForFunction|waitForValue|waitForStable)(?:<[^()]*?>)?\(/g)
-    .map(call => ({ call, expression: firstArgumentCode(call.text) }))
+  return callSpans(source, /\b(waitForFunction|waitForValue|waitForStable|waitForSettledSample)(?:<[^()]*?>)?\(/g)
+    // `waitForSettledSample(browser, expression, …)` takes the browser first.
+    .map(call => ({ call, expression: call.name === 'waitForSettledSample' ? firstArgumentCode(call.text.slice(firstArgument(call.text).end + 1)) : firstArgumentCode(call.text) }))
     .map(({ call, expression }) => ({ call, expression: aliases.get(expression.trim()) ?? expression }))
     .filter(({ expression }) => urlRead.test(expression) && !pageRead.test(expression))
     .map(({ call }) => lineOf(call.start))
@@ -210,10 +211,16 @@ function urlOnlyWaitIndices(source: string, lineOf: LineLookup): number[] {
 /** The browser expression a wait evaluates: its first argument, without comments, so a failure
  *  message or a comment that names `document.querySelector` does not count as a page read. */
 function firstArgumentCode(text: string): string {
+  return firstArgument(text).code
+}
+
+/** The first argument's code without comments, and the offset of the comma that ends it. */
+function firstArgument(text: string): { code: string; end: number } {
   let depth = 0
   let quote: string | null = null
   let code = ''
-  for (let i = 0; i < text.length; i += 1) {
+  let i = 0
+  for (; i < text.length; i += 1) {
     const ch = text[i] ?? ''
     // Template text holds the in-page code, so comments are dropped there as well as outside.
     if (quote !== "'" && quote !== '"' && ch === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
@@ -226,7 +233,7 @@ function firstArgumentCode(text: string): string {
     if (escaped) i += 1
     else [quote, depth] = stepArgument(ch, quote, depth)
   }
-  return code
+  return { code, end: i }
 }
 
 /** What one unescaped character does to the argument scan: it opens or closes a quote, or, outside

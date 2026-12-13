@@ -364,9 +364,11 @@ describe('a wait on the URL alone', () => {
       "browser.waitForStable(`location.pathname + location.search`, { holdMs: 1 })",
       "browser.waitForFunction(`location.href.endsWith('/files')`)",
       "expect(browser.waitForValue<string>('location.pathname')).toBe('/p/demo/activity')",
+      "waitForSettledSample(browser, 'location.pathname', value => value === '/p/demo/')",
+      "waitForSettledSample(browser, SHOWN_URL, value => value === '/p/demo/')",
     ].join('\n')
     const sites = scanSource('x.e2e.ts', src).filter(site => site.rule === 'url-only-wait')
-    expect(sites.map(site => site.line)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(sites.map(site => site.line)).toEqual([1, 2, 3, 4, 5, 6, 7])
   })
 
   it('accepts a URL wait that also reads the rendered route, and the shared pathShown helper', () => {
