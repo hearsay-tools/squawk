@@ -24,6 +24,8 @@ export function projectActivityPublisher(service: ActivityService, start: Projec
     demand: service.demand,
     publisher: service.publisher,
     resolve: (id) => service.projects.resolveLive(id),
+    peek: (id) => service.projects.peek(id) ?? (service.projects.boot?.id === id ? service.projects.boot : undefined),
+    stopped: () => service.stopped(),
     failure: (error, id) => unavailableOf(service.projects.failure(error, id)),
     removedError: (id) => unavailableOf(service.projects.removedFailure(id)),
     onProjectEvent: service.onProjectEvent,

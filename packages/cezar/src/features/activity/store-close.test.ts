@@ -64,18 +64,20 @@ function wire(docs: LoadedProject & { store: RunStore }) {
     return () => { gate = undefined; release(); };
   };
   const listeners = new Set<(event: string, data: unknown) => void>();
+  /** Resolution may build a context and recover its runs: the tests count every call. */
+  const resolves = vi.fn(async (id: string) => {
+    if (id === 'boot') return boot;
+    const found = live.get(id);
+    if (!found) throw new ProjectContextError('unknown-project', id);
+    return found;
+  });
   const removedFailure = (id: string) => ({ error: `unknown project ${id}`, status: 404 as const });
   const projects = {
     boot,
     peek: (id: string) => live.get(id),
     list: async () => { listed(); await gate; return [{ id: 'boot', name: 'Boot', root: boot.root, status: 'ok' }, { id: 'docs', name: 'Docs', root: docs.root, status: 'ok' }]; },
     bootId: async () => 'boot',
-    resolveLive: async (id: string) => {
-      if (id === 'boot') return boot;
-      const found = live.get(id);
-      if (!found) throw new ProjectContextError('unknown-project', id);
-      return found;
-    },
+    resolveLive: resolves,
     failure: (error: unknown, id: string) => (error instanceof ProjectContextError ? removedFailure(id) : { error: 'unavailable', status: 503 as const }),
     removedFailure,
   } as unknown as ActivityProjects;
@@ -95,7 +97,7 @@ function wire(docs: LoadedProject & { store: RunStore }) {
     current?.store.close();
     if (announce) emit('removed', 'docs');
   };
-  return { service, live, hold, reached, emit, removeDocs, app: createActivityRoutes(service) };
+  return { service, live, hold, reached, emit, removeDocs, resolves, boot, app: createActivityRoutes(service) };
 }
 
 /** A subscriber's frames; `until` resolves on the first frame that reads `expected`, when the
@@ -182,6 +184,7 @@ describe('activity and a store that closes', () => {
 
     removeDocs(false); // the store closes before the registry event
     await until(['docs:404']);
+    docs.store.close(); // a repeated close publishes again; it finds no binding
     expect(frames.map(titles)).toEqual([['docs:404']]);
     expect(service.demand.has('docs')).toBe(false);
     removeDocs();
@@ -241,5 +244,28 @@ describe('activity and a store that closes', () => {
     expect(titles(await publisher.snapshot())).toEqual(['Boot task', 'docs:404']);
     expect(subscribe).not.toHaveBeenCalled();
     stop();
+  });
+
+  it('resolves and builds no project during server stop: release, store close, unsubscribe', async () => {
+    const docs = project('docs', 'Docs task');
+    const { service, resolves, boot } = wire(docs);
+    const publisher = projectActivityPublisher(service, { project: docs });
+    const { frames, publish } = subscriber();
+    const stop = publisher.start(publish);
+    await publisher.snapshot();
+    const before = resolves.mock.calls.length;
+
+    // The order of `start-server.ts` stop: the server hooks (service release), then every
+    // project context's disposal (store close), then the socket hub (unsubscribe).
+    service.release();
+    docs.store.close();
+    docs.store.close();
+    boot.store.close();
+    expect(titles(await publisher.snapshot())).toEqual(['docs:404']);
+    stop();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(resolves.mock.calls.length).toBe(before);
+    expect(frames).toEqual([]);
+    expect(service.demand.has('docs')).toBe(false);
   });
 });

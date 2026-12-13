@@ -71,6 +71,8 @@ export interface ActivityService {
   onProjectEvent(listener: (event: ProjectEvent, projectId: string) => void): () => void;
   /** The server stopped: release what the service plugged into the CI registries. */
   release(): void;
+  /** True from `release` on: the topics resolve no project context any more. */
+  stopped(): boolean;
 }
 
 /**
@@ -107,6 +109,7 @@ export function createActivityService(deps: ActivityServiceDeps): ActivityServic
       if (change) listener(change.event, change.projectId);
     }) ?? (() => undefined),
     release: ci.release,
+    stopped: ci.closed,
   };
 }
 

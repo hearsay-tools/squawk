@@ -35,8 +35,13 @@ export interface ProjectTopicDeps {
   sources: ReturnType<typeof createActivitySources>;
   demand: ActivityDemand;
   publisher: ActivityPublisherDeps;
-  /** The current context of a project id; rejects when the workspace cannot resolve it. */
+  /** The current context of a project id; rejects when the workspace cannot resolve it. It may
+   *  build the context, so a store close never calls it. */
   resolve(projectId: string): Promise<LoadedProject>;
+  /** The context this process already holds for a project id, without building one. */
+  peek(projectId: string): LoadedProject | undefined;
+  /** True once the server stopped: the topic resolves nothing more. */
+  stopped(): boolean;
   /** The failure the project routes answer for `error`: 404 for a removed project, 409 or 503
    *  for a context that cannot build now (`projectFailure`). */
   failure(error: unknown, projectId: string): Unavailable;
@@ -135,14 +140,39 @@ export function createProjectTopicPublisher(start: ProjectTopicStart, deps: Proj
     current.generation++;
     unbind(current, deps.removedError(projectId));
   };
-  /** The bound store closed: release the binding now, then look for the project's current context. */
+  /**
+   * The bound store closed: release the binding now. A close never builds a context: an open
+   * replacement this process already holds binds, otherwise the project reads as removed until the
+   * registry adds it or builds its context (`added`, `ready`). During server stop it only releases.
+   * Repeated close events find no binding and do nothing.
+   */
   const onClosed = (current: Session): void => {
     stopBinding(current);
     bound = undefined;
-    void rebind(current).catch(() => undefined);
+    current.generation++;
+    if (deps.stopped()) {
+      unavailable = deps.removedError(projectId);
+      return;
+    }
+    const replacement = deps.peek(projectId);
+    if (replacement && !replacement.store.isClosed) void bindProject(current, replacement, () => session === current).catch(() => undefined);
+    else unbind(current, deps.removedError(projectId));
+  };
+  /** Bind the session to `project` and send its snapshot, unless superseded meanwhile. */
+  const bindProject = async (current: Session, project: LoadedProject, live: () => boolean): Promise<void> => {
+    stopBinding(current);
+    const next = bindTo(project);
+    bound = next;
+    unavailable = undefined;
+    activate(current, next);
+    const snapshot = await next.publisher.snapshot();
+    // A removal while the first snapshot was read has sent its frame: this snapshot is stale.
+    if (live() && bound === next) current.publish(remember(snapshot));
   };
   /** Resolve the id again; every await re-checks that no later event or binding superseded it. */
   const rebind = async (current: Session): Promise<void> => {
+    // A stopped server builds no context: shutdown is terminal for the topic.
+    if (deps.stopped()) return;
     const generation = ++current.generation;
     const live = () => session === current && current.generation === generation;
     let project: LoadedProject;
@@ -159,14 +189,7 @@ export function createProjectTopicPublisher(start: ProjectTopicStart, deps: Proj
       unbind(current, deps.removedError(projectId));
       return;
     }
-    stopBinding(current);
-    const next = bindTo(project);
-    bound = next;
-    unavailable = undefined;
-    activate(current, next);
-    const snapshot = await next.publisher.snapshot();
-    // A removal while the first snapshot was read has sent its frame: this snapshot is stale.
-    if (live() && bound === next) current.publish(remember(snapshot));
+    await bindProject(current, project, live);
   };
 
   return {
