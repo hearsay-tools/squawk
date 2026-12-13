@@ -1,5 +1,5 @@
 # Empty the layer-import baseline
-Status: active
+Status: done
 
 ## Goal
 
@@ -18,14 +18,14 @@ cockpit until step 6. Keep opening old homes, runs, transcripts and profiles.
 ## Done when
 
 - Outcome: core imports no feature or runner. Tasks finish with both plugins absent. A default install offers Preview and Activity and preserves other launch instructions, routes, autosaves and agent settings.
-- Proof: the integrated scan, absent-folder browser test, live runner session through settlement, saved-data checks and per-file selection report pass the plan's exits on `main`.
+- Proof: the integrated scan, absent-folder browser test, live runner session through settlement, saved-data checks and per-file selection report meet the acceptance criteria of hearsay-tools/squawk#5014 on `main`.
 - Failure: even a type-only core import of a feature fails lint. Preview cannot stop an adopted server, including at settlement.
 
 ## Decisions
 
 Approved 2026-12-12, **Extends**. Paths below start at `packages/cezar/src/`.
-Count by target in `lint/layers.json`, not baseline reason text: the two
-`managed-install/` entries say server install but target runner install.
+The original counts below follow the target in `lint/layers.json`. The two
+`managed-install/` entries named server install but targeted runner install.
 
 | Target (exceptions) | Decision | Why |
 | --- | --- | --- |
@@ -161,11 +161,11 @@ changes to them.
 
 ## Evidence
 
-At `99fd6cf23` after hearsay-tools/squawk#5302 the whole-source scan matches
-17 entries of count one. It does not by itself prove removability: e.g.
-`core/harness-parity-session.cells.testkit.ts` imports Preview twice and
-`server/project-context.ts` imports both features. Structural injection through
-`workspaces/task-cleanup.ts` also leaves no import of the feature to count.
+At `99fd6cf23` after hearsay-tools/squawk#5302 the whole-source scan matched
+17 entries of count one. That alone did not prove removability: at that revision
+`core/harness-parity-session.cells.testkit.ts` imported Preview twice and
+`server/project-context.ts` imported both features. Structural injection through
+`workspaces/task-cleanup.ts` also left no import of the feature to count.
 
 Before counts from Squeal `status --json` at
 `9ddcaf454477460d00b83710231a991277f227a2` (`selection.complete: true`):
@@ -186,9 +186,25 @@ Before counts from Squeal `status --json` at
 
 Counts are per path, overlap and are **not test verdicts**. No reduction target.
 
+### Integrated acceptance
+
+[ADR 0079](../../docs/adr/0079-enforce-the-core-layer-without-exceptions.md) records the six
+decisions. The [roadmap](2026-11-18-plugin-core-roadmap.md#squeal-selections-for-the-final-epic)
+records the per-file measurements. See hearsay-tools/squawk#5014 for the acceptance
+record on `main`. Reuse prior evidence only for unchanged inputs.
+
+| Check | Evidence |
+| --- | --- |
+| Live Preview and launch parity | hearsay-tools/squawk#5324: Claude tasks `3aabde68` (unset) and `aee51ce0` (`HSQ_PREVIEW=1`) served HTTP 200 while waiting. After Done the browser exited, the owned port was free and the adopted server still answered. Automated cases cover the other final states, opt-out and tool grants. |
+| Activity and actual folder omission | hearsay-tools/squawk#5334: both live views updated. `packages/web/e2e/activity-preview-absent.e2e.ts` exercises each folder absent and both absent. Tasks complete without the plugins, Activity routes show Not Found without Activity traffic, and stale Preview links show Session without controls. |
+| Saved work and configuration | hearsay-tools/squawk#5335: `workflows/core-launch-autosave.test.ts` compares both plugins present and absent, including Continue, restart, draft push, cleanup, settings and seed ownership. The saved-runs fixture checks old data independently. |
+| Home upgrade | hearsay-tools/squawk#5336: boot, staged and interrupted migrations, rollback, restart and group health failures passed with shell-supplied install operations. |
+| Strict imports | `lint/layer-import.test.ts` checks the scanner and oxlint visitors. The scan below requires an exact empty set and no list file. `cez/bundled-feature-import` independently guards outside imports, including shared testkits. |
+
 ## Structural check
 
-From the repository root, set `stage` to the completed slice (0–5). Each
+Run this from the repository root at stage 5. For a historical checkout,
+set `stage` to its completed slice (0–4) before running the command. Each
 group lists the exact **one-count** pairs removed by that slice. Compare
 both source and remaining exceptions to the list, not just to each other.
 Check every layered source and include shared testkits for outside imports.
@@ -201,7 +217,7 @@ node --input-type=module <<'JS'
 import { deepStrictEqual as same, ok } from 'node:assert'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { isLayeredSource, layerCrossings, layerImports, layerMapProblems, layerOf, readLayerMap } from './packages/cezar/src/lint/layer-import.ts'
-const stage = 0
+const stage = 5
 const root = 'packages/cezar/src/', file = root + 'lint/layer-import.baseline.json'
 const map = readLayerMap(), actual = [], outside = [], wiring = []
 const read = p => readFileSync(p, 'utf8')
@@ -252,8 +268,3 @@ if (stage === 5) ok(!existsSync(file))
 else same(JSON.parse(read(file)).entries.map(e => { same(e.count,1); return [e.file,e.target] }).sort(), expected)
 JS
 ```
-
-## Plan
-
-Deliver Preview, Activity, core reclassification, shell migration adapters and
-strict lint in order. See the [implementation plan](2026-12-12-empty-layer-baseline-plan.md).

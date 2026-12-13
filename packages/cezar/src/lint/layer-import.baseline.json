@@ -1,4 +1,0 @@
-{
-  "$comment": "Imports from a core file into a feature or runner file that exist today, each with its count in that file and a reason (cez/layer-import, ADR 0065). The list only shrinks: npm run lint refuses a stale entry and CI refuses a new one.",
-  "entries": []
-}

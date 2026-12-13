@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { parse } from '@babel/parser';
 import type { Node } from '@babel/types';
@@ -22,13 +22,10 @@ import { child, stringOf, type AstRule, type EsNode, type Report, type Visitors 
  * that imports a core file that imports a feature is not reported at the first file. Imports from
  * `shell`, `tooling`, `runner` and `feature` files are out of its scope.
  *
- * `layer-import.baseline.json` lists the imports the rule lets pass, each by importing file,
- * imported file, count and reason. It only shrinks: `npm run lint` fails a stale entry, and CI's
- * baseline-growth gate refuses a new one. `layerMapProblems` fails a source file with no layer,
- * a map path that matches no file, and a path listed twice.
+ * Every crossing fails, including repeated imports (ADR 0079). `layerMapProblems` checks
+ * the map itself, including missing, stale, duplicate and ambiguous paths.
  */
 export const layerMapFile = 'packages/cezar/src/lint/layers.json';
-export const layerImportBaselineFile = 'packages/cezar/src/lint/layer-import.baseline.json';
 const SRC = 'packages/cezar/src/';
 const LAYER_NAME = /^(?:core|runner|shell|tooling|feature:[a-z][a-z0-9-]*)$/;
 
@@ -141,26 +138,12 @@ export function layerCrossings(file: string, source: string, map: readonly Layer
   });
 }
 
-/** Imports the rule lets pass `count` times from `file` to `target`, both repository paths. */
-export interface LayerImportException { file: string; target: string; count: number; reason: string }
-
-export function readLayerImportExceptions(path = join(repoRoot, layerImportBaselineFile)): LayerImportException[] {
-  return (JSON.parse(readFileSync(path, 'utf8')) as { entries: LayerImportException[] }).entries;
-}
-
 let loadedMap: LayerPath[] | undefined;
-let listed: LayerImportException[] | undefined;
 
-/** The crossings beyond what the baseline allows: of each target, the ones after its allowed count. */
-export function scanLayerImports(file: string, source: string, map = (loadedMap ??= readLayerMap()), exceptions = (listed ??= readLayerImportExceptions())): LayerCrossing[] {
+/** All crossings in a file named by its repository path. */
+export function scanLayerImports(file: string, source: string, map = (loadedMap ??= readLayerMap())): LayerCrossing[] {
   if (!file.startsWith(SRC)) return [];
-  const local = file.slice(SRC.length);
-  const seen = new Map<string, number>();
-  return layerCrossings(local, source, map).filter(({ target }) => {
-    const count = (seen.get(target) ?? 0) + 1;
-    seen.set(target, count);
-    return count > (exceptions.find(entry => entry.file === file && entry.target === `${SRC}${target}`)?.count ?? 0);
-  });
+  return layerCrossings(file.slice(SRC.length), source, map);
 }
 
 const noLayer = (file: string): string => `${file} has no layer. Add it to ${layerMapFile} (ADR 0065)`;
@@ -212,25 +195,6 @@ export function layerMapProblems(root = repoRoot, perFile = true): string[] {
   return problems;
 }
 
-/** Baseline entries that allow more than the file still has, repeat another entry, or give no reason. */
-export function staleLayerImports(root = repoRoot): string[] {
-  const map = readLayerMap(join(root, layerMapFile));
-  const seen = new Set<string>();
-  return readLayerImportExceptions(join(root, layerImportBaselineFile)).flatMap((entry) => {
-    const path = join(root, entry.file);
-    const local = entry.file.slice(SRC.length);
-    const actual = entry.file.startsWith(SRC) && existsSync(path)
-      ? layerCrossings(local, readFileSync(path, 'utf8'), map).filter(({ target }) => `${SRC}${target}` === entry.target).length
-      : 0;
-    const key = `${entry.file}\n${entry.target}`;
-    const valid = applies(entry.file) && Number.isInteger(entry.count) && entry.count > 0 && entry.reason.trim() !== '' && !seen.has(key);
-    seen.add(key);
-    return valid && actual === entry.count ? [] : [
-      `${layerImportBaselineFile} cez/layer-import: stale or invalid entry ${entry.file} → ${entry.target} (lists ${entry.count}, the file has ${actual}); lower the count or remove the entry`,
-    ];
-  });
-}
-
 /** The import node types whose literal specifier `importSpecifier` reads. */
 export const IMPORT_NODE_TYPES = ['ImportDeclaration', 'ExportAllDeclaration', 'ExportNamedDeclaration', 'ImportExpression', 'TSImportType', 'TSImportEqualsDeclaration'] as const;
 
@@ -244,11 +208,10 @@ export function importSpecifier(node: EsNode): string | undefined {
   return source?.type === 'Literal' ? stringOf(source) : undefined;
 }
 
-/** The same layer map and count allowances, fed by oxlint's import visitors. */
-export function layerImportVisitors(report: Report, file: string, map = (loadedMap ??= readLayerMap()), exceptions = (listed ??= readLayerImportExceptions())): Visitors {
+/** Report every crossing through oxlint's import visitors. */
+export function layerImportVisitors(report: Report, file: string, map = (loadedMap ??= readLayerMap())): Visitors {
   const local = file.slice(SRC.length);
   if (layerOf(local, map) !== 'core') return {};
-  const seen = new Map<string, number>();
   const inspect = (node: EsNode) => {
     const specifier = importSpecifier(node);
     if (!specifier?.startsWith('.')) return;
@@ -256,9 +219,6 @@ export function layerImportVisitors(report: Report, file: string, map = (loadedM
     if (target.startsWith('../')) return;
     const reason = crossing(local, target, map);
     if (reason === undefined) return;
-    const count = (seen.get(target) ?? 0) + 1;
-    seen.set(target, count);
-    if (count <= (exceptions.find(entry => entry.file === file && entry.target === `${SRC}${target}`)?.count ?? 0)) return;
     report(node, `${reason}. The core does not depend on a feature or a runner (ADR 0065, hearsay-tools/squawk#3706). Move the shared code into core, or invert the dependency; see ${layerMapFile}.`);
   };
   return Object.fromEntries(IMPORT_NODE_TYPES.map(type => [type, inspect]));

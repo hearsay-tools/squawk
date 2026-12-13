@@ -34,7 +34,7 @@ an interface in the source, and the set is closed there. No step is a rewrite.
    git (ADR 0065 rule 3 as amended on 2026-11-24); until then the plugin API and runner kit are
    unstable.
 3. **Each step shrinks a list.** A step's acceptance names the entries it removes from
-   `packages/cezar/src/lint/layer-import.baseline.json` or from another shrink-only baseline.
+   a shrink-only baseline. The layer list ended at step 5; do not recreate it.
 4. **`main` stays usable after each slice**, at shipped defaults.
 5. **Each step reports what Squeal selects.** A step that adds a port or moves a feature behind
    registration counts, before and after, the test files that Squeal selects for the files it
@@ -49,14 +49,14 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 
 ## Steps
 
-| Step | What | State on 2026-12-06 |
+| Step | What | State on 2026-12-13 |
 | --- | --- | --- |
 | 0 | Draw the line: define the core, add the layer map and `cez/layer-import` | Done: hearsay-tools/squawk#3706, ADR 0065 |
 | 1 | Runners become definitions that register themselves | Done: epic hearsay-tools/squawk#3824, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-18-runner-definitions.md), [ADR 0067](../../docs/adr/0067-register-each-runner-as-one-definition.md) |
 | 2 | A typed run lifecycle, and a narrower run store | Done: epic hearsay-tools/squawk#4007, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md), [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md) |
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
-| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Last epic filed: hearsay-tools/squawk#5014, empty `layer-import.baseline.json` (preview and activity as bundled feature plugins; autosave and the launch part of agent config in the core) |
+| 5 | Move features out of the core, smallest first | Done. First epic: hearsay-tools/squawk#4309 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Final epic done: hearsay-tools/squawk#5014 ([spec](2026-12-12-empty-layer-baseline.md), [ADR 0079](../../docs/adr/0079-enforce-the-core-layer-without-exceptions.md)), no layer exceptions |
 | 6 | Cockpit slots | Not filed |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
@@ -84,7 +84,7 @@ branch at the end of a turn, when the task finishes and before a draft PR is pus
 install without it can lose work. A hook that lets a plugin act when a turn ends is a later
 option, added when a second feature needs it. Agent config is split (owner decision,
 2026-12-06): the model settings and the seed that every launch reads are core, and the service
-behind Settings → Agent config stays a feature. Epic hearsay-tools/squawk#5014 does both.
+behind Settings → Agent config stays a feature. Epic hearsay-tools/squawk#5014 delivered both.
 
 Remote execution is on the roadmap (owner decision, 2026-11-27): the agent of a task runs on
 another host than the cockpit. It is a track beside the steps, not a numbered step.
@@ -225,16 +225,17 @@ stay bundled, import `z` from `@hearsay-tools/squawk/plugin`, resolve native moc
 
 ### Step 5: move features out
 
-Each feature becomes a built-in plugin and takes its routes out of `server/server.ts`. The
-order is by size and by how deep the feature reaches into the run store and the server.
-`feature:workers` is the deepest. It does not move as one feature:
-[Track: task supervision](#track-task-supervision) splits it into core primitives and two thin
-features.
+**Done.** The core imports no feature or runner. Built-in plugins register their own
+contributions. Step 5 moved the features that the core depended on, not every file with a
+feature label. The [task supervision track](#track-task-supervision) split the deepest one
+into core primitives and two thin features.
 
-The first slice is a launch slot: a registration through which a feature adds environment
+Each epic below records its own starting conditions and results.
+
+The first slice added a launch slot: a registration through which a feature adds environment
 variables or prompt text to an agent launch. `workflows/run/launch-context.ts` and
-`workflows/run/session-events.ts` import automations, webhooks, artifacts and jobs code for
-exactly that today, and a plugin that sets a provider base URL would need the same slot.
+`workflows/run/session-events.ts` imported automations, webhooks, artifacts and jobs code for
+that purpose. A plugin that sets a provider base URL would need the same slot.
 
 The first epic (hearsay-tools/squawk#4309) adds that slot and loads jobs through the plugin
 loader, as bundled runners load. A measurement at `265976e09` on 2026-11-26 chose jobs: it has
@@ -455,29 +456,264 @@ and `.selection.complete`):
 | `packages/cezar/src/core/server-hook-registry.ts` | 655 | `true` | 660 | `true` | +5 |
 | `packages/cezar/src/features/automations/index.ts` (floor of a feature folder) | 149 | `true` | 153 | `true` | +4 |
 
-The last epic (hearsay-tools/squawk#5014, filed on 2026-12-06) empties the baseline. At
-`6fdd5bd20` it holds 17 entries; the first baseline, on 2026-11-16, held 145. By the layer of
-each entry's target they are preview (5), autosave (4), activity (2), agent config (2), runner
-install (2) and server install (2). They are three cases:
+#### Final epic: no exceptions
 
-- **A feature that can be absent.** Preview (21 files; on by default since hearsay-tools/squawk#5312) and activity
-  (7 files) become bundled feature plugins. The run engine holds a preview host and a tool
-  activity feed today; both features subscribe instead.
-- **Core code in a feature layer.** Autosave, and the two agent config files that a launch
-  reads, move to the core layer.
-- **An import in the wrong place.** `home/migrate.ts` and `home/migration-boot.ts`, the
-  one-time home migration, import from four modules of the install code (five functions and two
-  constants).
+The first list held 145 file pairs on 2026-11-16. At `6fdd5bd20` on 2026-12-06,
+17 remained. [ADR 0079](../../docs/adr/0079-enforce-the-core-layer-without-exceptions.md)
+records all six decisions in hearsay-tools/squawk#5014:
 
-The epic then deletes the baseline file and its support in `cez/layer-import`, so a core
-import of a feature fails with no exception. Step 5 ends with it. The feature layers that only
-the CLI entry, the server or another feature imports stay outside `features/`: the task CLI,
-the project migration, the install code, release, discovery and similar command tooling. One
-moves only when a reason appears.
+| Slice | Result | Remaining pairs |
+| --- | --- | ---: |
+| S1 · hearsay-tools/squawk#5324 | Preview registers tools, launch, transport and cleanup. It is on by default and can be absent. | 12 |
+| S2 · hearsay-tools/squawk#5334 | Activity reads store events. Tasks finish with both feature folders absent. | 10 |
+| S3 · hearsay-tools/squawk#5335 | Autosave and launch configuration are core. The Settings editor stays optional. | 4 |
+| S4 · hearsay-tools/squawk#5336 | The shell supplies runner and server install operations to home migration. | 0 |
+| S5 · hearsay-tools/squawk#5316 | `cez/layer-import` rejects every crossing, including type imports. The [scan](2026-12-12-empty-layer-baseline.md#structural-check) checks the map and both plugin boundaries. | List deleted |
 
-Preview later becomes two features (owner direction, 2026-12-06): the browser, and the part
-that starts the dev server and drives the browser. `preview/host.ts` owns both today. The
-epic moves preview as one folder and must not make that split harder.
+#### Feature layers outside `features/`
+
+The [map](../../packages/cezar/src/lint/layers.json) still places these files outside
+bundled folders. A later move needs a reason. Paths start at `packages/cezar/src/`.
+
+| Feature layer (after `feature:`) | Outside paths |
+| --- | --- |
+| `agent-config` | `agent-config/` except the six core paths in [ADR 0079](../../docs/adr/0079-enforce-the-core-layer-without-exceptions.md) |
+| `archive-on-merge` | `archive-on-merge-setting.ts` |
+| `discovery` | `discovery/` |
+| `hosts` (partial) | `host-server-store.ts` |
+| `install-as-command` | `install-as-command.ts` |
+| `mcp` (partial) | `mcp-tokens.ts` |
+| `migration` | `project-migration/` |
+| `open-url` | `open-url.ts` |
+| `pack-check` | `pack-check.ts` |
+| `planner` | `planner.ts` |
+| `release` | `release/` |
+| `remote-settings` | `remote-settings.ts`, `remote-settings-cli.ts` |
+| `runner-install` | `managed-install/`, `server/runner-install-routes.ts` |
+| `server-install` | `server-install/` |
+| `skills` | `skills*` |
+| `task-cli` | `task-cli/` |
+| `update-check` | `update-check.ts` |
+
+#### Squeal selections for the final epic
+
+The [original reference](2026-12-12-empty-layer-baseline.md#evidence) is `9ddcaf454`.
+Each table instead compares the measured commits of that slice. `squeal status --json <paths>`
+reported `selection.complete: true`; counts are `selection.paths[].selects`, **not** tests
+run or passed. Paths start at `packages/cezar/src/` unless marked otherwise. “Same” means
+no path change. A split compares each destination separately with its source. New files
+without a predecessor have no delta. Counts overlap; do not add them.
+
+Δ is after minus before, including changes to test coverage. The last column shows the
+same destination at `688a74690`, the last implementation commit (S4, 130 browser files).
+It is not a second estimate of the effect of the move. S5 changes lint and documentation
+only; its PR records the final head check.
+
+<details><summary>S1 · Preview · c8fc15871 → 41923cc7f</summary>
+
+Both selections included 129 browser files. The host helpers compare with the former
+host, including new ownership logic. The launch part takes over the CDP grant from
+`agent-address.ts`. The plugin entry, lifecycle, runtime and extra fixture modules are
+new. The new parity fixture supplies Preview to the shared cells in
+`core/harness-parity-session.cells.testkit.ts`; it did not replace that file.
+
+| Source | Destination | Before | After | Δ | At S4 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `preview/agent-address.ts` | `features/preview/agent-address.ts` | 700 | 186 | -514 | 187 |
+| `preview/agent-marker.ts` | `features/preview/agent-marker.ts` | 360 | 207 | -153 | 208 |
+| `preview/agent-tools.ts` | `features/preview/agent-tools.ts` | 394 | 194 | -200 | 195 |
+| `preview/browser-launch.ts` | `features/preview/browser-launch.ts` | 189 | 207 | +18 | 208 |
+| `preview/cdp-proxy.ts` | `features/preview/cdp-proxy.ts` | 189 | 207 | +18 | 208 |
+| `preview/cdp.ts` | `features/preview/cdp.ts` | 368 | 213 | -155 | 214 |
+| `preview/chromium-launch-progress.ts` | `features/preview/chromium-launch-progress.ts` | 363 | 213 | -150 | 214 |
+| `preview/chromium.ts` | `features/preview/chromium.ts` | 368 | 213 | -155 | 214 |
+| `preview/density.ts` | `features/preview/density.ts` | 191 | 209 | +18 | 210 |
+| `preview/dev-server.ts` | `features/preview/dev-server.ts` | 363 | 208 | -155 | 209 |
+| `preview/host.testkit.ts` | `features/preview/host.testkit.ts` | 162 | 160 | -2 | 161 |
+| `preview/host.ts` | `features/preview/host.ts` | 190 | 206 | +16 | 207 |
+| `preview/preview.testkit.ts` | `features/preview/preview.testkit.ts` | 169 | 166 | -3 | 167 |
+| `preview/registration.ts` | `features/preview/registration.ts` | 702 | 207 | -495 | 208 |
+| `preview/run-tools.ts` | `features/preview/run-tools.ts` | 575 | 194 | -381 | 195 |
+| `preview/session.ts` | `features/preview/session.ts` | 192 | 208 | +16 | 209 |
+| `preview/tool-catalog.ts` | `features/preview/tool-catalog.ts` | 394 | 194 | -200 | 195 |
+| `preview/tool-client.ts` | `features/preview/tool-client.ts` | 394 | 194 | -200 | 195 |
+| `preview/tool-env.ts` | `features/preview/tool-env.ts` | 699 | 195 | -504 | 196 |
+| `preview/tool-errors.ts` | `features/preview/tool-errors.ts` | 698 | 208 | -490 | 209 |
+| `preview/tool-session.ts` | `features/preview/tool-session.ts` | 687 | 194 | -493 | 195 |
+| `preview/tools.ts` | `features/preview/tools.ts` | 394 | 194 | -200 | 195 |
+| `preview/url.ts` | `features/preview/url.ts` | 193 | 209 | +16 | 210 |
+| `server/preview-socket.ts` | `features/preview/preview-socket.ts` | 191 | 179 | -12 | 180 |
+| `server/preview-cdp-socket.ts` | `features/preview/preview-cdp-socket.ts` | 189 | 179 | -10 | 180 |
+| `server/preview-sockets.ts` | `features/preview/preview-sockets.ts` | 188 | 178 | -10 | 179 |
+| `features/jobs/command.ts` | Same | 180 | 180 | 0 | 181 |
+| New | `features/preview/index.ts` | — | 189 | — | 191 |
+| New | `features/preview/lifecycle.ts` | — | 179 | — | 180 |
+| New | `features/preview/runtime.ts` | — | 194 | — | 195 |
+| `preview/agent-address.ts` | `features/preview/launch-part.ts` (split) | 700 | 185 | -515 | 186 |
+| `preview/host.ts` | `features/preview/host-pages.ts` (split) | 190 | 205 | +15 | 206 |
+| `preview/host.ts` | `features/preview/host-types.ts` (split) | 190 | 148 | -42 | 149 |
+| `preview/host.ts` | `features/preview/host-download.ts` (split) | 190 | 205 | +15 | 206 |
+| `preview/host.ts` | `features/preview/host-entry.ts` (split) | 190 | 206 | +16 | 207 |
+| `preview/host.ts` | `features/preview/host-ownership.ts` (split) | 190 | 205 | +15 | 206 |
+| New | `features/preview/agent-tools.testkit.ts` | — | 173 | — | 174 |
+| New | `features/preview/boot.testkit.ts` | — | 158 | — | 159 |
+| New | `features/preview/capability.testkit.ts` | — | 152 | — | 153 |
+| New | `features/preview/harness-parity.testkit.ts` | — | 156 | — | 157 |
+| New | `features/preview/launch-part.testkit.ts` | — | 158 | — | 159 |
+| New | `runs/removal-release-probe.testkit.ts` | — | 152 | — | 153 |
+
+</details>
+
+<details><summary>S2 · Activity · 41923cc7f → c17e1feac</summary>
+
+The last three rows use `a660cdf09` as their before commit. Jobs measured
+180 on both bases. Browser coverage rose from 129 to 130 files with
+`activity-preview-absent.e2e.ts`. These are **raw** deltas, not a like-for-like
+comparison. The omission test accounts for the jobs control increase; do not assign
+other changes to code alone. The service took CI progress handling from routes.
+`CountedLifecycle` moved out of the feature testkit. The plugin entry, tracker access
+and HTTP registration fixture are new.
+
+| Source | Destination | Before | After | Δ | At S4 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `activity/activity.testkit.ts` | `features/activity/activity.testkit.ts` | 159 | 157 | -2 | 157 |
+| `activity/activity.testkit.ts` | `runs/counted-lifecycle.testkit.ts` (split) | 159 | 160 | +1 | 160 |
+| `activity/demand.ts` | `features/activity/demand.ts` | 325 | 176 | -149 | 176 |
+| `activity/publisher.ts` | `features/activity/publisher.ts` | 324 | 175 | -149 | 175 |
+| `activity/read-model.ts` | `features/activity/read-model.ts` | 328 | 179 | -149 | 179 |
+| `activity/requests.ts` | `features/activity/requests.ts` | 330 | 182 | -148 | 182 |
+| `activity/text.ts` | `features/activity/text.ts` | 329 | 179 | -150 | 179 |
+| `activity/tool-activity.ts` | `features/activity/tool-activity.ts` | 172 | 179 | +7 | 179 |
+| `activity/wait.ts` | `features/activity/wait.ts` | 329 | 180 | -149 | 180 |
+| `features/jobs/command.ts` | Same | 180 | 181 | +1 | 181 |
+| `server/activity-project-topic.ts` | `features/activity/project-topic.ts` | 323 | 174 | -149 | 174 |
+| `server/activity-routes.ts` | `features/activity/routes.ts` | 322 | 172 | -150 | 172 |
+| `server/activity-routes.ts` | `features/activity/service.ts` (split) | 322 | 174 | -148 | 174 |
+| `server/activity-sources.ts` | `features/activity/sources.ts` | 323 | 174 | -149 | 174 |
+| `server/activity-topic.ts` | `features/activity/topic.ts` | 323 | 172 | -151 | 172 |
+| New | `features/activity/index.ts` | — | 186 | — | 187 |
+| New | `features/activity/register-http-routes.testkit.ts` | — | 152 | — | 152 |
+| New | `features/activity/tracker.ts` | — | 174 | — | 174 |
+| `workflows/run/session-events.ts` | Same | 584 | 585 | +1 | 586 |
+| `workflows/run/cut-off-work.ts` | Same | 807 | 809 | +2 | 810 |
+| `core/live-topic-registry.ts` | Same | 757 | 759 | +2 | 760 |
+
+</details>
+
+<details><summary>S3 · Autosave and launch configuration · c17e1feac → 64437412e</summary>
+
+Both selections included 130 browser files. These are the final integrated counts,
+including the two shared helpers extracted from the Settings modules.
+
+| Source | Destination | Before | After | Δ | At S4 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `agent-config/catalog.ts` | Same | 898 | 899 | +1 | 899 |
+| `agent-config/files.ts` | Same | 839 | 334 | -505 | 334 |
+| `agent-config/files.ts` | `agent-config/read.ts` (split) | 839 | 832 | -7 | 832 |
+| `agent-config/model-settings/shared.ts` | Same | 781 | 781 | 0 | 781 |
+| `agent-config/models.ts` | Same | 825 | 826 | +1 | 826 |
+| `agent-config/seed.ts` | Same | 580 | 581 | +1 | 581 |
+| `agent-config/service.ts` | Same | 327 | 327 | 0 | 327 |
+| `agent-config/validate.ts` | Same | 840 | 335 | -505 | 335 |
+| `agent-config/validate.ts` | `agent-config/jsonc.ts` (split) | 840 | 833 | -7 | 833 |
+| `autosave-cleanup.ts` | Same | 837 | 838 | +1 | 838 |
+| `autosave-commit.ts` | Same | 782 | 783 | +1 | 783 |
+| `autosave-git.ts` | Same | 790 | 791 | +1 | 791 |
+| `autosave-group.ts` | Same | 850 | 851 | +1 | 851 |
+| `autosave-holders.ts` | Same | 790 | 791 | +1 | 791 |
+| `autosave-removal-slots.ts` | Same | 590 | 591 | +1 | 591 |
+| `autosave-windows.ts` | Same | 850 | 851 | +1 | 851 |
+| `core/runner-config-files.ts` | Same | 838 | 838 | 0 | 838 |
+| `core/runner-model-settings.ts` | Same | 150 | 150 | 0 | 150 |
+| `features/jobs/command.ts` | Same | 181 | 181 | 0 | 181 |
+| `plugin/model-settings.ts` | Same | 770 | 770 | 0 | 770 |
+| `plugin/runner-kit.ts` | Same | 838 | 838 | 0 | 838 |
+| `runners/antigravity/model-settings.ts` | Same | 345 | 345 | 0 | 345 |
+| `runners/claude/model-settings.ts` | Same | 698 | 698 | 0 | 698 |
+| `runners/codex/model-settings.ts` | Same | 411 | 411 | 0 | 411 |
+| `runners/opencode/model-settings.ts` | Same | 369 | 369 | 0 | 369 |
+| `runners/pi/model-settings.ts` | Same | 356 | 356 | 0 | 356 |
+| `workflows/run/continuation-session.ts` | Same | 580 | 581 | +1 | 581 |
+| `workflows/run/launch-read-resolver.ts` | Same | 810 | 811 | +1 | 811 |
+| `workflows/run/run-settlement.ts` | Same | 587 | 588 | +1 | 588 |
+| `workflows/run/step-loop.ts` | Same | 581 | 582 | +1 | 582 |
+| `workflows/run/worktree-autosave.ts` | Same | 634 | 635 | +1 | 635 |
+| `worktree-manifest.ts` | Same | 584 | 585 | +1 | 585 |
+
+</details>
+
+<details><summary>S4 · Home migration · 64437412e → 688a74690</summary>
+
+Both selections included 130 browser files. Compare the new shell adapter with each
+of the three paths it wraps. The after and S4 columns refer to the same commit.
+
+| Source | Destination | Before | After | Δ | At S4 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `boot.ts` | Same | 360 | 360 | 0 | 360 |
+| `built-in-cli-commands.ts` | Same | 360 | 360 | 0 | 360 |
+| `cli-dispatch.ts` | Same | 183 | 183 | 0 | 183 |
+| `core/cli-registry.ts` | Same | 980 | 980 | 0 | 980 |
+| `features/jobs/command.ts` | Same | 181 | 181 | 0 | 181 |
+| `home/command.ts` | Same | 997 | 997 | 0 | 997 |
+| `home/entry-authorization.ts` | Same | 1084 | 1084 | 0 | 1084 |
+| `home/entry.ts` | Same | 359 | 359 | 0 | 359 |
+| `home/install-marker.ts` | Same | 1085 | 1085 | 0 | 1085 |
+| `home/leases.ts` | Same | 526 | 526 | 0 | 526 |
+| `home/migrate.ts` | Same | 371 | 371 | 0 | 371 |
+| `home/migration-account-source.ts` | Same | 504 | 504 | 0 | 504 |
+| `home/migration-accounts.ts` | Same | 370 | 370 | 0 | 370 |
+| `home/migration-boot.ts` | Same | 371 | 371 | 0 | 371 |
+| `home/migration-claim.ts` | Same | 369 | 369 | 0 | 369 |
+| `home/migration-cli.ts` | Same | 369 | 369 | 0 | 369 |
+| `home/migration-files.ts` | Same | 505 | 505 | 0 | 505 |
+| `home/migration-guard.ts` | Same | 1084 | 1084 | 0 | 1084 |
+| `home/migration-plan.ts` | Same | 370 | 370 | 0 | 370 |
+| `home/migration-process.fixture.testkit.ts` | Same | 152 | 152 | 0 | 152 |
+| `home/migration-record.ts` | Same | 503 | 503 | 0 | 503 |
+| `home/migration.testkit.ts` | Same | 165 | 165 | 0 | 165 |
+| `home/private-files.ts` | Same | 1154 | 1154 | 0 | 1154 |
+| `home/write-lock.ts` | Same | 1151 | 1151 | 0 | 1151 |
+| `managed-install/launcher.ts` | Same | 372 | 372 | 0 | 372 |
+| `managed-install/layout.ts` | Same | 373 | 373 | 0 | 373 |
+| `packages/web/e2e/home-recovery-fixture.ts` | Same | 138 | 138 | 0 | 138 |
+| `serve-boot.ts` | Same | 173 | 173 | 0 | 173 |
+| `serve-command.ts` | Same | 167 | 167 | 0 | 167 |
+| `server-install/group-migrate.ts` | Same | 352 | 352 | 0 | 352 |
+| `server-install/migrate-cli.ts` | Same | 348 | 348 | 0 | 348 |
+| `server-install/migrate-journal.ts` | Same | 352 | 352 | 0 | 352 |
+| `server-install/migration-report.ts` | Same | 364 | 364 | 0 | 364 |
+| `server-install/server-migrate.testkit.ts` | Same | 156 | 156 | 0 | 156 |
+| `server-install/state.ts` | Same | 383 | 383 | 0 | 383 |
+| `server-install/strategies.ts` | Same | 365 | 365 | 0 | 365 |
+| `server-install/types.ts` | Same | 394 | 394 | 0 | 394 |
+| `server/start-server.ts` | Same | 186 | 186 | 0 | 186 |
+| `home/migrate.ts` | `home-migration.ts` (split) | 371 | 369 | -2 | 369 |
+| `home/migration-boot.ts` | `home-migration.ts` (split) | 371 | 369 | -2 | 369 |
+| `home/migration-cli.ts` | `home-migration.ts` (split) | 369 | 369 | 0 | 369 |
+
+</details>
+
+<details><summary>Additional reference paths · c8fc15871 → 688a74690</summary>
+
+These paths did not move. The same browser coverage change (129 → 130) applies;
+the deltas describe the whole period, not individual slices.
+
+| Source | Destination | Before | After | Δ | At S4 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `workflows/run.ts` | Same | 583 | 585 | +2 | 585 |
+| `workflows/run/compose.ts` | Same | 578 | 580 | +2 | 580 |
+| `server/project-context.ts` | Same | 343 | 346 | +3 | 346 |
+| `plugin/api.ts` | Same | 486 | 490 | +4 | 490 |
+| `lint/layer-import.ts` | Same | 160 | 161 | +1 | 161 |
+| `core/server-hook-registry.ts` | Same | 768 | 773 | +5 | 773 |
+| `runs/removal-slots.ts` | Same | 940 | 951 | +11 | 951 |
+
+</details>
+
+#### After step 5
+
+Preview remains one plugin. The later split into a browser and the part that starts the
+dev server and drives the browser is still open (owner direction, 2026-12-06).
 
 After step 5 the next direction is open (owner, 2026-12-06: decide later). Two candidates
 exist. One is plugins that someone can install: first a proof that one bundled feature loads

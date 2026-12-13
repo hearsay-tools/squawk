@@ -449,7 +449,6 @@ describe('stale entries', () => {
     'packages/cezar/src/lint/runner-roster-literal.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/test-unpinned-clock-date.baseline.json': JSON.stringify({ files: { 'packages/web/src/gone.test.ts': 2 } }),
     'packages/cezar/src/lint/layers.json': JSON.stringify({ layers: {} }),
-    'packages/cezar/src/lint/layer-import.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/runner-core-import.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json': JSON.stringify({
       entries: [{ file: 'packages/cezar/src/runners/pi/gone.ts', kind: 'package', target: 'zod', count: 1 }],
