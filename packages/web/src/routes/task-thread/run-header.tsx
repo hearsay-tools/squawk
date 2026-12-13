@@ -99,7 +99,7 @@ export type RunTab = 'session' | 'overview' | 'changes' | 'commits' | 'files' | 
 
 const itemTabPath = (runId: string, tab: ItemTab) => `/tasks/${runId}/${tab.kind}/${tab.kind === 'report' ? encodeURIComponent(tab.id) : tab.number}`
 
-/** An item tab's content: the shared reference grammar (mark, `#n`, problem mark) in the state
+/** An item tab's content: the shared reference grammar (mark with its problem badge, `#n`) in the state
  *  colour. The kind word is screen-reader text, so the accessible name is "Pull request #801"
  *  while the row stays as short as the design draws.
  *  A report shows its title, cut to a short width so the row keeps its height. */

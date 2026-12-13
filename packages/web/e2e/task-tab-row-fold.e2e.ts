@@ -268,6 +268,41 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
     expect(page.hidden).toEqual([])
   })
 
+  it('keeps each linked tab\'s width and the +N count when a problem status arrives (hearsay-tools/squawk#5065)', () => {
+    browser.setViewport(1024, 800)
+    /** The row once every pull request shows `statuses`: each inline linked tab's width, and "+N". */
+    const settledWidths = (statuses: Record<number, string>) => waitForSettledSample<{ widths: Record<string, number>, more: string | null, problems: number }>(browser, `(() => {
+      const row = document.querySelector(${JSON.stringify(TABS)});
+      if (!row || document.fonts.status !== 'loaded' || window.__cezIdle !== true) return null;
+      const items = [...row.querySelectorAll('[data-slot="reference-inline"]')];
+      const want = ${JSON.stringify(statuses)};
+      if (!items.length || !items.every((item) => { const n = item.closest('a')?.getAttribute('href')?.match(/\\/pr\\/(\\d+)$/)?.[1]; return !n || item.dataset.status === want[n] })) return null;
+      const tabs = [...row.querySelectorAll(':scope > a')].filter((a) => a.querySelector('[data-slot="reference-inline"]'));
+      return {
+        widths: Object.fromEntries(tabs.map((a) => [a.getAttribute('aria-label') ?? a.textContent.replace(/\\s+/g, ' ').trim(), a.getBoundingClientRect().width])),
+        more: row.querySelector('[data-slot="run-tabs-more"]')?.textContent ?? null,
+        problems: row.querySelectorAll('[data-slot="reference-problem"]').length,
+      };
+    })()`, () => true, TABS)
+    open(THREE, '')
+    sampleRow(3)
+    const healthy = settledWidths({ 128: 'ready' })
+    expect(healthy.problems).toBe(0)
+    // The same row, with failing checks on one pull request and a conflict on the other.
+    browser.routeJson('*/github/ref-status*', { available: true, prs: { 128: 'checks-failing', 129: 'ready' }, issues: { 142: 'open' }, conflicts: [129], recheckAfterMs: null })
+    try {
+      browser.goto(`${baseUrl}${path(THREE)}`)
+      sampleRow(3)
+      const problem = settledWidths({ 128: 'checks-failing', 129: 'ready' })
+      expect(problem.problems).toBeGreaterThan(0)
+      expect(problem.more).toBe(healthy.more)
+      expect(Object.keys(problem.widths)).toEqual(Object.keys(healthy.widths))
+      for (const [name, width] of Object.entries(healthy.widths)) expect(problem.widths[name]).toBeCloseTo(width, 1)
+    } finally {
+      browser.unroute('*/github/ref-status*')
+    }
+  })
+
   it('keeps at most three linked items inline at 1440 px', () => {
     browser.setViewport(1440, 900)
     open(FIVE, '')

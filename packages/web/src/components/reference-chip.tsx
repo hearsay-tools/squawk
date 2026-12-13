@@ -13,7 +13,7 @@ import {
   type ReferenceStatusPresentation,
   type ReferenceStatusTone,
 } from '@/lib/reference-status'
-import { ReferenceMark, ReferenceProblemMark, REFERENCE_TONE_TEXT } from '@/components/reference-mark'
+import { ReferenceMark, REFERENCE_TONE_TEXT } from '@/components/reference-mark'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 /** Border per status tone; the text colour is `REFERENCE_TONE_TEXT`, shared with every other
@@ -126,7 +126,7 @@ function chipIsUnlinked(to: string | undefined, url: string | undefined): boolea
   return !to && (!url || !isHttpUrl(url))
 }
 
-/** Mark, number, problem mark: the one order, on every surface (see `reference-mark.tsx`). */
+/** Mark (with its problem badge), number: the one order, on every surface (see `reference-mark.tsx`). */
 function ReferenceChipBody({
   conflicting,
   status,
@@ -148,11 +148,10 @@ function ReferenceChipBody({
 }) {
   return (
     <>
-      <ReferenceMark kind={kind} status={status} named={named} />
+      <ReferenceMark kind={kind} status={status} conflicting={conflicting} named={named} />
       {plain ? (
         <span className={inert ? undefined : 'underline-offset-2 group-hover/reference:underline group-focus-visible/reference:underline'}>{label}</span>
       ) : label}
-      <ReferenceProblemMark status={status} conflicting={conflicting} />
     </>
   )
 }
@@ -266,7 +265,7 @@ export function ReferenceChip({
   fullPage?: boolean
   className?: string | undefined
   /**
-   * The sidebar row's meta line (#617): the reference as plain text — mark, `#594`, problem mark, in the
+   * The sidebar row's meta line (#617): the reference as plain text — mark with its problem badge, `#594`, in the
    * state colour — with no border or background. The label underlines on hover and focus; the status panel and accessible name
    * stay the same as the full chip.
    */
@@ -624,8 +623,9 @@ function lowerFirst(text: string): string {
 }
 
 /**
- * The reference grammar around a label the caller draws: mark, label, problem mark, in the state
- * colour. For a surface that is itself the link and names the reference in its own words, such as
+ * The reference grammar around a label the caller draws: mark (with its problem badge) and label,
+ * in the state colour. Its width never depends on the status, so a row of item tabs and its "+N"
+ * fold stay put when a status arrives after paint (hearsay-tools/squawk#5065). For a surface that is itself the link and names the reference in its own words, such as
  * the task page's item tabs (#692). Reads the same provider the chips do, so it adds no request;
  * with nothing known it draws the kind's mark in the surface's own colour.
  */
@@ -648,13 +648,11 @@ export function ReferenceInline({
     <span
       data-slot="reference-inline"
       data-status={entry.status}
-      data-state={entry.state}
       {...chipConflictingProps(conflicting)}
       className={cn('inline-flex items-center gap-1', presentation && REFERENCE_TONE_TEXT[presentation.tone], className)}
     >
-      <ReferenceMark kind={kind} status={statusPresentation ? entry.status : undefined} />
+      <ReferenceMark kind={kind} status={statusPresentation ? entry.status : undefined} conflicting={conflicting} />
       {children}
-      <ReferenceProblemMark status={statusPresentation ? entry.status : undefined} conflicting={conflicting} />
     </span>
   )
 }
