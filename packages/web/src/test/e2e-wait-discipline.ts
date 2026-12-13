@@ -196,8 +196,41 @@ const pageRead = /document\.|querySelector|dataset\./
  *  committed route in one snapshot. Typed calls (`waitForValue<string>(`) count too. */
 function urlOnlyWaitIndices(source: string, lineOf: LineLookup): number[] {
   return callSpans(source, /\b(waitForFunction|waitForValue|waitForStable)(?:<[^()]*?>)?\(/g)
-    .filter(call => urlRead.test(call.text) && !pageRead.test(call.text))
-    .map(call => lineOf(call.start))
+    .map(call => ({ call, expression: firstArgumentCode(call.text) }))
+    .filter(({ expression }) => urlRead.test(expression) && !pageRead.test(expression))
+    .map(({ call }) => lineOf(call.start))
+}
+
+/** The browser expression a wait evaluates: its first argument, without comments, so a failure
+ *  message or a comment that names `document.querySelector` does not count as a page read. */
+function firstArgumentCode(text: string): string {
+  let depth = 0
+  let quote: string | null = null
+  let code = ''
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] ?? ''
+    // Template text holds the in-page code, so comments are dropped there as well as outside.
+    if (quote !== "'" && quote !== '"' && ch === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
+      i = commentEnd(text, i)
+      continue
+    }
+    if (quote === null && ch === ',' && depth === 0) break
+    const escaped = quote !== null && ch === '\\'
+    code += escaped ? ch + (text[i + 1] ?? '') : ch
+    if (escaped) i += 1
+    else [quote, depth] = stepArgument(ch, quote, depth)
+  }
+  return code
+}
+
+/** What one unescaped character does to the argument scan: it opens or closes a quote, or, outside
+ *  quotes, steps the bracket depth. */
+function stepArgument(ch: string, quote: string | null, depth: number): [string | null, number] {
+  if (quote !== null) return [ch === quote ? null : quote, depth]
+  if (ch === "'" || ch === '"' || ch === '`') return [ch, depth]
+  if ('([{'.includes(ch)) return [null, depth + 1]
+  if (')]}'.includes(ch)) return [null, depth - 1]
+  return [null, depth]
 }
 
 /** Rules 2 and 3 — what a wait's argument contains. */
