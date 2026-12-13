@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ChromiumMissingError, type PreviewHostDeps } from './host.ts';
-import { fakeAgentClient, fakeViewer } from './preview.testkit.ts';
+import { ChromiumMissingError, type BrowserExit, type PreviewHostDeps } from './host.ts';
+import { fakeAgentClient, fakeCdp, fakeConnection, fakeViewer } from './preview.testkit.ts';
 import { flush, stages, useHostFixture } from './host.testkit.ts';
 
 /** A download the test finishes, with Chromium missing until it does. */
@@ -20,6 +20,24 @@ function heldDownload() {
     finish: (path = '/cache/chrome') => finish(path),
     progress: (received: number, total: number) => progress(received, total),
   };
+}
+
+/** A first browser whose page setup fails and whose exit the test holds; later ones start and exit normally. */
+function heldFailedBrowser() {
+  let exitFirst!: () => void;
+  const launchBrowser = vi.fn(async () => {
+    const cdp = fakeCdp();
+    let exit!: (info: BrowserExit) => void;
+    const exited = new Promise<BrowserExit>(resolve => (exit = resolve));
+    const first = launchBrowser.mock.calls.length === 1;
+    if (first) {
+      vi.mocked(cdp.cdp.send).mockRejectedValue(new Error('page setup refused'));
+      exitFirst = () => exit({ signal: 'SIGTERM', stderrTail: '' });
+    }
+    const close = vi.fn(() => { if (!first) exit({ signal: 'SIGTERM', stderrTail: '' }); });
+    return { cdp: cdp.cdp, connection: fakeConnection().connection, pageTargetId: 'PANE', close, exited };
+  });
+  return { launchBrowser, exitFirst: () => exitFirst() };
 }
 
 describe('PreviewHost demand after awaits (review round 3)', () => {
@@ -118,6 +136,64 @@ describe('PreviewHost duplicate settlement ends (review round 3)', () => {
     browsers[0]!.exit({ stderrTail: '' });
     await Promise.all([first, duplicate]);
     expect(viewer.messages.filter(message => message.t === 'state' && message.stage === 'settled')).toHaveLength(1);
+  });
+});
+
+describe('PreviewHost relaunch and re-registration after awaits (review round 4)', () => {
+  const make = useHostFixture();
+
+  it('Retry waits for the failed browser to exit before it launches on the same profile', async () => {
+    const held = heldFailedBrowser();
+    const { host, ctx } = make(undefined, undefined, undefined, { launchBrowser: held.launchBrowser });
+    const viewer = fakeViewer();
+    await host.open(ctx, viewer, { url: 'http://localhost:5173/' });
+    expect(stages(viewer).at(-1)).toBe('browser-exited');
+    const retrying = host.handle(ctx, viewer, { t: 'retryBrowser' });
+    await flush();
+    expect(held.launchBrowser).toHaveBeenCalledTimes(1);
+    held.exitFirst();
+    await retrying;
+    expect(held.launchBrowser).toHaveBeenCalledTimes(2);
+    expect(host.ownsBrowser(ctx.runId)).toBe(true);
+  });
+
+  it('a Retry whose wait outlives the release or the checkout launches nothing', async () => {
+    for (const invalidate of ['release', 'checkout'] as const) {
+      const held = heldFailedBrowser();
+      const { host, ctx } = make(undefined, undefined, undefined, { launchBrowser: held.launchBrowser });
+      const viewer = fakeViewer();
+      await host.open(ctx, viewer, { url: 'http://localhost:5173/' });
+      const retrying = host.handle(ctx, viewer, { t: 'retryBrowser' });
+      await flush();
+      const releasing = invalidate === 'release' ? host.release(ctx.runId) : undefined;
+      if (invalidate === 'checkout') rmSync(ctx.worktreePath, { recursive: true, force: true });
+      held.exitFirst();
+      await Promise.all([retrying, releasing]);
+      expect(held.launchBrowser).toHaveBeenCalledTimes(1);
+      expect(host.ownsBrowser(ctx.runId)).toBe(false);
+    }
+  });
+
+  it('a re-registration whose stop outlives the checkout tells the pane worktree-removed, not needs-approval', async () => {
+    const { host, ctx, devServers } = make();
+    const viewer = fakeViewer();
+    await host.open(ctx, viewer, { port: 5173 });
+    await host.run(ctx.runId, 5173);
+    let finish!: () => void;
+    devServers[0]!.stop.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      devServers[0]!.set('stopped');
+    });
+    const replacing = host.replaced(ctx.runId, 5173);
+    await flush();
+    // The checkout goes with no release: the run and its registration stay in the store.
+    rmSync(ctx.worktreePath, { recursive: true, force: true });
+    const before = viewer.messages.length;
+    finish();
+    await replacing;
+    const after = stages({ ...viewer, messages: viewer.messages.slice(before) });
+    expect(after).not.toContain('needs-approval');
+    expect(after.at(-1)).toBe('worktree-removed');
   });
 });
 

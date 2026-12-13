@@ -11,7 +11,8 @@ export interface ServeParts {
   sessionController?: Pick<CoreSessionController, 'close'>;
   /** What `onServeBoot` started (Preview's host); closed before the session controller. */
   serveHooks?: { close(): Promise<void> } | undefined;
-  /** Set once `startServer` returned: its own shutdown then stops every part above. */
+  /** Set once `startServer` returned (its own shutdown then stops every part above), or to the
+   *  partial shutdown a failed boot runs, so a signal during it joins that shutdown. */
   server?: StoppableServer;
 }
 

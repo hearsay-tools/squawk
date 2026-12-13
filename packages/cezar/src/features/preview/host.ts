@@ -17,7 +17,7 @@ import { previewStopResult, type PreviewHostLike } from './registration.ts';
 import { PreviewSession, type Viewer } from './session.ts';
 import { openPageSession } from './host-pages.ts';
 import { normalizePreviewUrl } from './url.ts';
-import { browserExitState, heldByAnotherTab, launchFailureState, live, serverPage, owned, sameOrigin, serverUrl, TEARDOWN_RANK, type DevServerLike, type RunEntry, type ServerEntry, type Teardown, type TeardownReason } from './host-entry.ts';
+import { browserExitState, heldByAnotherTab, launchFailureState, live, serverPage, serverUp, owned, sameOrigin, serverUrl, TEARDOWN_RANK, type DevServerLike, type RunEntry, type ServerEntry, type Teardown, type TeardownReason } from './host-entry.ts';
 export type { DevServerLike } from './host-entry.ts';
 /**
  * The workspace-wide preview host (#781, spec 2026-10-02-live-preview-v1): one per server process,
@@ -223,12 +223,13 @@ export class PreviewHost implements PreviewHostLike {
     entry.approvals.delete(port);
     // Keep the old process reachable until teardown finishes: release must await it too.
     if (owned(current)) await this.stopServer(current, 'release');
-    if (entry.released) return;
+    if (entry.released || entry.teardown) return;
     if (entry.servers.get(port) === current) entry.servers.delete(port);
+    if (!entry.viewer || entry.port !== port) return;
+    // The checkout went during the stop, with no release yet: the pane hears that, not a prompt.
+    if (!this.admits(entry.ctx)) return this.tell(entry, { t: 'state', stage: 'worktree-removed' });
     const server = this.registration(entry, port);
-    if (server && entry.viewer && entry.port === port) {
-      this.tell(entry, { t: 'state', stage: 'needs-approval', server, wasRunning: false });
-    }
+    if (server) this.tell(entry, { t: 'state', stage: 'needs-approval', server, wasRunning: false });
   }
 
   /** Stops a cezar-owned server. An adopted one is not Squawk's to stop: refused with `false`. */
@@ -819,6 +820,12 @@ export class PreviewHost implements PreviewHostLike {
 
   private async launch(entry: RunEntry): Promise<PreviewSession | undefined> {
     const generation = entry.browserGen;
+    if (entry.exits.size > 0) {
+      // An earlier browser of this run still exiting holds the profile: the next one waits for it.
+      // The demand is checked again after the wait: an idle close bumps the generation.
+      await Promise.allSettled([...entry.exits]);
+      if (entry.released || entry.browserGen !== generation || !this.admits(entry.ctx)) return undefined;
+    }
     this.tell(entry, { t: 'state', stage: 'loading', step: 'browser' });
     let browser: BrowserHandle;
     try {
@@ -857,7 +864,7 @@ export class PreviewHost implements PreviewHostLike {
     if (error instanceof ChromiumMissingError || (error instanceof ChromiumError && error.kind === 'not-installed')) {
       return this.tell(entry, this.missingState());
     }
-    entry.browserFailure = launchFailureState(error, this.serverUp(entry));
+    entry.browserFailure = launchFailureState(error, serverUp(entry));
     this.tell(entry, entry.browserFailure);
   }
 
@@ -868,7 +875,7 @@ export class PreviewHost implements PreviewHostLike {
     this.forgetPages(entry);
     entry.session = entry.browser = undefined;
     this.closeAgents(entry, 1011, 'The preview browser exited');
-    entry.browserFailure = browserExitState(exit, this.serverUp(entry));
+    entry.browserFailure = browserExitState(exit, serverUp(entry));
     this.tell(entry, entry.browserFailure);
   }
 
@@ -876,11 +883,6 @@ export class PreviewHost implements PreviewHostLike {
     entry.browserFailure = undefined;
     if (entry.lastUrl) return this.show(entry, entry.lastUrl, entry.adopted);
     await this.ensureSession(entry);
-  }
-
-  private serverUp(entry: RunEntry): boolean {
-    const server = entry.port === undefined ? undefined : entry.servers.get(entry.port);
-    return server === 'adopted' || server?.state === 'up';
   }
 
   private missingState(): PreviewServerMessage {

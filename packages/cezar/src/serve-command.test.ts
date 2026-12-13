@@ -325,10 +325,13 @@ describe('serveCommand', () => {
     const f = fixture();
     f.effects.recoverServeProject.mockRejectedValue(new Error('recovery failed'));
     f.effects.stopServe.mockImplementation(async (server) => server.shutdownForRestart());
+    // Only the first close is held; any later one resolves at once, so a broken join fails on the
+    // counts below instead of hanging on a close nobody releases.
     let finishHooks!: () => void;
     let closing!: () => void;
     const closeStarted = new Promise<void>(resolve => (closing = resolve));
     f.serveHooks.close.mockImplementation(() => {
+      if (f.serveHooks.close.mock.calls.length > 1) return Promise.resolve();
       f.processStub.emit('SIGTERM');
       closing();
       return new Promise<void>(resolve => (finishHooks = resolve));
@@ -338,6 +341,8 @@ describe('serveCommand', () => {
     await closeStarted;
     finishHooks();
     await expect(serving).rejects.toThrow('recovery failed');
+    await f.effects.stopServe.mock.results[0]!.value;
+    expect(f.processStub.exit).toHaveBeenCalledWith(0);
     expect(f.effects.stopServe).toHaveBeenCalledOnce();
     expect(f.serveHooks.close).toHaveBeenCalledOnce();
     expect(f.sessionController.close).toHaveBeenCalledOnce();
