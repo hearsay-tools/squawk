@@ -17,7 +17,7 @@ import { previewStopResult, type PreviewHostLike } from './registration.ts';
 import { PreviewSession, type Viewer } from './session.ts';
 import { openPageSession } from './host-pages.ts';
 import { normalizePreviewUrl } from './url.ts';
-import { browserExitState, heldByAnotherTab, launchFailureState, live, recordState, serverPage, serverUp, owned, sameOrigin, serverUrl, TEARDOWN_RANK, type DevServerLike, type RunEntry, type ServerEntry, type Teardown, type TeardownReason } from './host-entry.ts';
+import { browserExitState, heldByAnotherTab, launchFailureState, live, recordState, serverPage, streamFrom, forgetPages, clearIdle, serverUp, owned, sameOrigin, serverUrl, TEARDOWN_RANK, type DevServerLike, type RunEntry, type ServerEntry, type Teardown, type TeardownReason } from './host-entry.ts';
 export type { DevServerLike } from './host-entry.ts';
 /**
  * The workspace-wide preview host (#781, spec 2026-10-02-live-preview-v1): one per server process,
@@ -308,7 +308,7 @@ export class PreviewHost implements PreviewHostLike {
     if (!entry || entry.viewer !== viewer) return;
     entry.viewer = undefined;
     entry.session?.detach(viewer);
-    this.clearIdle(entry);
+    clearIdle(entry);
     // A teardown owns every resource now: no idle timer arms while it runs.
     if (entry.released) return;
     // An agent still driving the browser keeps it, and the servers it drives, open.
@@ -383,8 +383,8 @@ export class PreviewHost implements PreviewHostLike {
     if (!this.admits(ctx)) return { refused: "This task's worktree is gone or being removed" };
     const entry = this.entries.get(ctx.runId)?.teardown ? undefined : this.entryFor(ctx);
     if (!entry) return { refused: 'The preview of this task was released' };
-    if (entry.browserFailure) return { refused: 'The preview browser failed; the owner can retry it from the preview pane' };
-    this.clearIdle(entry);
+    if (entry.browserFailure) return { refused: this.failureRefusal(entry) ?? 'The preview browser failed; the owner can retry it from the preview pane' };
+    clearIdle(entry);
     const session = await this.ensureSession(entry, 'agent');
     const browser = entry.browser;
     const stillValid = () => this.grants.get(token) === grant && this.entries.get(ctx.runId) === entry && !entry.released && entry.browser === browser && this.admits(ctx);
@@ -412,7 +412,7 @@ export class PreviewHost implements PreviewHostLike {
     grant.links.add(link);
     entry.agents.add(link);
     // The last agent may have left during this handshake and started the idle timers.
-    this.clearIdle(entry);
+    clearIdle(entry);
     if (entry.agents.size === 1) recordAgentBrowser(entry.ctx, 'connected');
     return link;
   }
@@ -572,6 +572,14 @@ export class PreviewHost implements PreviewHostLike {
   }
 
 
+  /**
+   * A stored failure with a pane open, which may show it or not (a server needing approval hides it):
+   * opening a URL shows it with Retry. Fits the 123-byte WebSocket close reason.
+   */
+  private failureRefusal(entry: RunEntry): string | undefined {
+    return entry.viewer ? 'Preview browser failed. Ask the owner to open a URL in Preview, then choose Retry.' : undefined;
+  }
+
   /** The pane asked for the agent's page: shown as it is, never navigated. */
   private async showAgentPage(entry: RunEntry): Promise<void> {
     if (entry.browserFailure) return this.tell(entry, entry.browserFailure);
@@ -603,7 +611,7 @@ export class PreviewHost implements PreviewHostLike {
     const target = entry.agentTarget;
     if (!browser || !entry.followAgent) return;
     if (!target || target === browser.pageTargetId) return this.showHome(entry);
-    if (entry.followed?.targetId === target) return this.streamFrom(entry, entry.followed.session);
+    if (entry.followed?.targetId === target) return streamFrom(entry, entry.followed.session);
     const opened = await openPageSession(entry, browser, target);
     if (!opened) return this.agentPageGone(entry, browser, target);
     const { session, sessionId } = opened;
@@ -617,7 +625,7 @@ export class PreviewHost implements PreviewHostLike {
       if (msg.method === 'Target.detachedFromTarget' && msg.sessionId === undefined && detached === sessionId) this.followedGone(entry, session);
     });
     entry.followed = { targetId: target, session, off };
-    this.streamFrom(entry, session);
+    streamFrom(entry, session);
   }
 
   /** The pane shows Squawk's own page. It cleared its stage for this open, so an unchanged stream restarts to announce itself. */
@@ -625,7 +633,7 @@ export class PreviewHost implements PreviewHostLike {
     const shown = entry.session === entry.home;
     this.dropFollowed(entry);
     if (!entry.home) return;
-    this.streamFrom(entry, entry.home);
+    streamFrom(entry, entry.home);
     if (shown && entry.viewer) entry.home.attach(entry.viewer, entry.viewerDpr);
   }
 
@@ -647,25 +655,8 @@ export class PreviewHost implements PreviewHostLike {
     entry.followed = undefined;
     if (!followed) return;
     followed.off();
-    if (entry.session === followed.session && entry.home) this.streamFrom(entry, entry.home);
+    if (entry.session === followed.session && entry.home) streamFrom(entry, entry.home);
     followed.session.close();
-  }
-
-  /**
-   * Makes `session` the one the pane streams, with its URL. The viewer is attached only on a change:
-   * `claim` already attached it to the current session, and a second attach restarts its screencast.
-   */
-  private streamFrom(entry: RunEntry, session: PreviewSession): void {
-    const viewer = entry.viewer;
-    const changed = entry.session !== session;
-    if (changed) {
-      if (viewer) entry.session?.detach(viewer);
-      entry.session = session;
-    }
-    entry.lastUrl = session.url ?? entry.lastUrl;
-    if (!viewer) return;
-    if (session.url) viewer.send({ t: 'url', url: session.url });
-    if (changed) session.attach(viewer, entry.viewerDpr);
   }
 
   /**
@@ -687,7 +678,7 @@ export class PreviewHost implements PreviewHostLike {
 
   /** One viewer per run: a second one takes over, and the first is told by whom. */
   private claim(entry: RunEntry, viewer: Viewer): void {
-    this.clearIdle(entry);
+    clearIdle(entry);
     const previous = entry.viewer;
     if (previous === viewer) {
       void entry.session?.refreshPixelRatio(entry.viewerDpr).catch(() => {});
@@ -792,7 +783,15 @@ export class PreviewHost implements PreviewHostLike {
   }
 
   private ensureSession(entry: RunEntry, by: 'pane' | 'agent' = 'pane'): Promise<PreviewSession | undefined> {
-    if (entry.released || !this.admits(entry.ctx)) return Promise.resolve(undefined);
+    if (entry.released) return Promise.resolve(undefined);
+    if (!this.admits(entry.ctx)) {
+      if (by === 'agent') return Promise.resolve(undefined);
+      // A pane target asking after the checkout went hears that now, and the launch in flight no longer
+      // answers any pane target: a later admitted request joins it again.
+      entry.launchFor = undefined;
+      this.tell(entry, { t: 'state', stage: 'worktree-removed' });
+      return Promise.resolve(undefined);
+    }
     if (entry.session) return Promise.resolve(entry.session);
     if (entry.browserFailure) {
       this.tell(entry, entry.browserFailure);
@@ -877,7 +876,7 @@ export class PreviewHost implements PreviewHostLike {
   private browserExited(entry: RunEntry, browser: BrowserHandle, exit: BrowserExit): void {
     if (entry.browser !== browser) return;
     entry.lastUrl = entry.session?.url ?? entry.lastUrl;
-    this.forgetPages(entry);
+    forgetPages(entry);
     entry.session = entry.browser = undefined;
     this.closeAgents(entry, 1011, 'The preview browser exited');
     entry.browserFailure = browserExitState(exit, serverUp(entry));
@@ -896,6 +895,8 @@ export class PreviewHost implements PreviewHostLike {
    * result and no browser; other watchers carry on.
    */
   private async startDownload(entry: RunEntry): Promise<void> {
+    // Refused before any progress or shared download: a checkout that went has nothing to download for.
+    if (!this.admits(entry.ctx)) return this.tell(entry, { t: 'state', stage: 'worktree-removed' });
     const demand: DownloadDemand = { viewer: entry.viewer, generation: entry.targetGen };
     this.tell(entry, { t: 'state', stage: 'downloading', received: 0, total: 0 });
     const outcome = await this.downloads.join(entry, demand);
@@ -927,7 +928,7 @@ export class PreviewHost implements PreviewHostLike {
     // The page the owner was on outlives the browser: 5.9 shows it, and Start again reopens it.
     entry.lastUrl = session?.url ?? entry.lastUrl;
     const followed = entry.followed?.session;
-    this.forgetPages(entry);
+    forgetPages(entry);
     entry.browser = entry.session = undefined;
     this.closeAgents(entry, 1001, 'The preview browser closed');
     followed?.close();
@@ -945,18 +946,6 @@ export class PreviewHost implements PreviewHostLike {
     return exited;
   }
 
-  /** The browser is going: no page of it is home, followed or the agent's any more. */
-  private forgetPages(entry: RunEntry): void {
-    entry.followed?.off();
-    entry.followed = entry.home = entry.agentTarget = undefined;
-  }
-
-  private clearIdle(entry: RunEntry): void {
-    clearTimeout(entry.idleTimers.server);
-    clearTimeout(entry.idleTimers.browser);
-    entry.idleTimers = {};
-  }
-
   /**
    * Fence the entry before any await, then stop what it owns. Every later end joins this teardown:
    * no stop is signalled twice and the viewer hears once, with the strongest reason that joined.
@@ -969,7 +958,7 @@ export class PreviewHost implements PreviewHostLike {
       return existing.done.then(() => existing);
     }
     entry.released = true;
-    this.clearIdle(entry);
+    clearIdle(entry);
     this.downloads.forget(entry);
     // A launch in flight has no browser on the entry yet; it sees `released` and closes its own.
     const launching = entry.launching;

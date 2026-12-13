@@ -6,7 +6,7 @@ import type { DevServer, DevServerState } from './dev-server.ts';
 import type { RunContext } from './host.ts';
 import type { PreviewSession, Viewer } from './session.ts';
 
-/** The host's per-run state and the small helpers that read it (moved verbatim from `host.ts`). */
+/** The host's per-run state and the small helpers that read or update it (moved verbatim from `host.ts`). */
 
 /** What the host uses of a `DevServer`: its state, its controls and its two events. */
 export type DevServerLike = Pick<DevServer, 'state' | 'attempts' | 'exitCode' | 'stopReason' | 'start' | 'stop' | 'keepWaiting' | 'logTail'> & {
@@ -157,4 +157,33 @@ export function recordState(entry: RunEntry, port: number, state: DevServerState
     ...(state === 'exited' && dev.exitCode !== undefined ? { exitCode: dev.exitCode } : {}),
     ...(state === 'stopped' && (reason === 'user' || reason === 'idle') ? { reason } : {}),
   });
+}
+
+/**
+ * Makes `session` the one the pane streams, with its URL. The viewer is attached only on a change:
+ * `claim` already attached it to the current session, and a second attach restarts its screencast.
+ */
+export function streamFrom(entry: RunEntry, session: PreviewSession): void {
+  const viewer = entry.viewer;
+  const changed = entry.session !== session;
+  if (changed) {
+    if (viewer) entry.session?.detach(viewer);
+    entry.session = session;
+  }
+  entry.lastUrl = session.url ?? entry.lastUrl;
+  if (!viewer) return;
+  if (session.url) viewer.send({ t: 'url', url: session.url });
+  if (changed) session.attach(viewer, entry.viewerDpr);
+}
+
+/** The browser is going: no page of it is home, followed or the agent's any more. */
+export function forgetPages(entry: RunEntry): void {
+  entry.followed?.off();
+  entry.followed = entry.home = entry.agentTarget = undefined;
+}
+
+export function clearIdle(entry: RunEntry): void {
+  clearTimeout(entry.idleTimers.server);
+  clearTimeout(entry.idleTimers.browser);
+  entry.idleTimers = {};
 }

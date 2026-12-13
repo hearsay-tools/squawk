@@ -526,7 +526,9 @@ describe('PreviewHost checkout lost while Chromium launches or downloads (review
     }
     const next = fakeViewer();
     await host.open(ctx, next, { url: 'http://localhost:3000/a' });
-    expect(stages(next)).not.toContain('browser-failed');
+    // The stored-failure stages a launch failure produces: neither reaches the next pane.
+    expect(stages(next).filter(stage => stage === 'browser-exited' || stage === 'sandbox-failed')).toEqual([]);
+    expect(stages(next)).toContain('loading');
     expect(launches).toBe(2);
     expect(browsers).toHaveLength(1);
     expect(host.ownsBrowser(ctx.runId)).toBe(true);
@@ -566,5 +568,206 @@ describe('PreviewHost checkout lost while Chromium launches or downloads (review
     await downloading;
     expect(viewer.messages.slice(before)).toEqual([]);
     expect(browsers).toHaveLength(0);
+  });
+});
+
+describe('PreviewHost entrances after a lost checkout (review round 6)', () => {
+  const make = useHostFixture();
+  const after = (viewer: ReturnType<typeof fakeViewer>, from: number) => stages({ ...viewer, messages: viewer.messages.slice(from) });
+
+  /** A pane on port 5173 whose first launch fails; the Retry's launch waits for `held`. */
+  async function retryInFlight() {
+    const held = gate();
+    let launches = 0;
+    const env = make(undefined, () => (launches === 1 ? new Error('spawn failed') : undefined), () => (++launches === 2 ? held.wait() : Promise.resolve()));
+    const viewer = fakeViewer();
+    await env.host.open(env.ctx, viewer, { port: 5173 });
+    await env.host.run(env.ctx.runId, 5173);
+    env.devServers[0]!.set('up');
+    await flush();
+    expect(stages(viewer).at(-1)).toBe('browser-exited');
+    const retrying = env.host.handle(env.ctx, viewer, { t: 'retryBrowser' });
+    await flush();
+    expect(launches).toBe(2);
+    return { ...env, held, viewer, retrying };
+  }
+
+  it('a server up while a Retry launches after the checkout went tells the pane worktree-removed at once, and not again', async () => {
+    const { held, viewer, retrying, ctx, devServers, host } = await retryInFlight();
+    let before = 0;
+    let atOnce: string[] = [];
+    try {
+      rmSync(ctx.worktreePath, { recursive: true, force: true });
+      before = viewer.messages.length;
+      devServers[0]!.set('up');
+      await flush();
+      atOnce = after(viewer, before);
+      held.open();
+      await retrying;
+      await flush();
+    } finally {
+      held.open();
+    }
+    expect(atOnce).toEqual(['worktree-removed']);
+    expect(after(viewer, before)).toEqual(['worktree-removed']);
+    expect(host.ownsBrowser(ctx.runId)).toBe(false);
+  });
+
+  it('a refused entrance does not navigate when the checkout comes back before the launch ends', async () => {
+    const { held, viewer, retrying, ctx, devServers, browsers } = await retryInFlight();
+    try {
+      rmSync(ctx.worktreePath, { recursive: true, force: true });
+      devServers[0]!.set('up');
+      await flush();
+      mkdirSync(ctx.worktreePath);
+      held.open();
+      await retrying;
+      await flush();
+    } finally {
+      held.open();
+    }
+    expect(browsers.flatMap(browser => browser.cdpFake.sent('Page.navigate'))).toEqual([]);
+    expect(stages(viewer)).toContain('worktree-removed');
+  });
+
+  it('the same entrance tells only the pane that replaced the viewer, and nothing after a release beyond its own notice', async () => {
+    for (const end of ['replaced', 'released'] as const) {
+      const { held, viewer, retrying, ctx, devServers, host } = await retryInFlight();
+      const newer = fakeViewer();
+      let before = 0;
+      let newerBefore = 0;
+      let releasing: Promise<void> | undefined;
+      try {
+        if (end === 'replaced') {
+          await host.open(ctx, newer, { port: 5173 });
+          await flush();
+        }
+        rmSync(ctx.worktreePath, { recursive: true, force: true });
+        if (end === 'released') releasing = host.release(ctx.runId);
+        before = viewer.messages.length;
+        newerBefore = newer.messages.length;
+        devServers[0]!.set('up');
+        held.open();
+        await Promise.all([retrying, releasing]);
+        await flush();
+      } finally {
+        held.open();
+      }
+      if (end === 'replaced') {
+        expect(after(newer, newerBefore)).toEqual(['worktree-removed']);
+        expect(viewer.messages.slice(before)).toEqual([]);
+      } else {
+        // The release's own teardown notice, and nothing from the server up or the launch.
+        expect(stages(viewer).filter(stage => stage === 'worktree-removed')).toHaveLength(1);
+      }
+      expect(host.ownsBrowser(ctx.runId)).toBe(false);
+    }
+  });
+
+  it('a server up after the checkout went, with no launch in flight, tells the pane at once', async () => {
+    const { host, ctx, devServers } = make();
+    const viewer = fakeViewer();
+    await host.open(ctx, viewer, { port: 5173 });
+    await host.run(ctx.runId, 5173);
+    devServers[0]!.set('up');
+    await flush();
+    expect(host.ownsBrowser(ctx.runId)).toBe(true);
+    rmSync(ctx.worktreePath, { recursive: true, force: true });
+    const before = viewer.messages.length;
+    devServers[0]!.set('up');
+    await flush();
+    expect(after(viewer, before)).toEqual(['worktree-removed']);
+  });
+
+  it('a Download after the checkout went is refused before any progress or download; a valid watcher goes on', async () => {
+    const held = heldDownload();
+    const { host, ctx, store, browsers } = make(undefined, held.missing, undefined, { download: held.download });
+    const viewer = fakeViewer();
+    const other = fakeViewer();
+    const otherCtx = { ...ctx, runId: 'run-2' };
+    await host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+    await host.open(otherCtx, other, { url: 'http://localhost:3000/b' });
+    const watching = host.handle(otherCtx, other, { t: 'download' });
+    await flush();
+    // run-1 is no longer admitted (its run left the store); run-2 is.
+    store.deleteRun('run-1');
+    const before = viewer.messages.length;
+    let refused: Promise<void> | undefined;
+    let heard: unknown[] = [];
+    try {
+      refused = host.handle(ctx, viewer, { t: 'download' });
+      await flush();
+      heard = viewer.messages.slice(before);
+      held.progress(10, 10);
+    } finally {
+      held.finish();
+      await Promise.all([watching, refused]);
+    }
+    expect(heard).toEqual([{ t: 'state', stage: 'worktree-removed' }]);
+    expect(held.download).toHaveBeenCalledOnce();
+    expect(other.messages).toContainEqual({ t: 'downloadProgress', received: 10, total: 10 });
+    expect(browsers).toHaveLength(1);
+    expect(browsers[0]!.profileDir).toContain('run-2');
+  });
+
+  it('a Download after the checkout went starts no download', async () => {
+    const held = heldDownload();
+    const { host, ctx } = make(undefined, held.missing, undefined, { download: held.download });
+    const viewer = fakeViewer();
+    await host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+    rmSync(ctx.worktreePath, { recursive: true, force: true });
+    const before = viewer.messages.length;
+    let refused: Promise<void> | undefined;
+    let heard: unknown[] = [];
+    try {
+      refused = host.handle(ctx, viewer, { t: 'download' });
+      await flush();
+      heard = viewer.messages.slice(before);
+    } finally {
+      if (held.download.mock.calls.length > 0) held.finish();
+      await refused;
+    }
+    expect(heard).toEqual([{ t: 'state', stage: 'worktree-removed' }]);
+    expect(held.download).not.toHaveBeenCalled();
+  });
+
+  it("an agent's stored failure with a pane open asks for a URL and Retry, shown or not, within a WebSocket close reason", async () => {
+    const held = gate();
+    const { host, ctx } = make(undefined, () => new Error('spawn failed'), held.wait);
+    const viewer = fakeViewer();
+    const refusal = async () => {
+      const result = await host.connectAgent(host.grantAgent(ctx.runId, () => ctx).token, fakeAgentClient());
+      return 'refused' in result ? result.refused : '';
+    };
+    let first: Awaited<ReturnType<typeof host.connectAgent>>;
+    try {
+      const opening = host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+      await flush();
+      await host.open(ctx, viewer, { port: 5173 });
+      const connecting = host.connectAgent(host.grantAgent(ctx.runId, () => ctx).token, fakeAgentClient());
+      await flush();
+      held.open();
+      [first] = await Promise.all([connecting, opening]);
+    } finally {
+      held.open();
+    }
+    // The agent's own failed launch keeps its refusal; later connections get the guidance.
+    expect(first).toEqual({ refused: 'The preview browser could not start' });
+    const refusals: string[] = [];
+    // Hidden: the pane is on a server needing approval.
+    expect(stages(viewer).at(-1)).toBe('needs-approval');
+    refusals.push(await refusal());
+    // Shown: opening a URL shows the stored failure with Retry, and launches nothing.
+    await host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+    expect(stages(viewer).at(-1)).toBe('browser-exited');
+    refusals.push(await refusal());
+    // The same viewer leaves the failure for a server needing approval: hidden again.
+    await host.open(ctx, viewer, { port: 5173 });
+    expect(stages(viewer).at(-1)).toBe('needs-approval');
+    refusals.push(await refusal());
+    for (const text of refusals) {
+      expect(text).toContain('open a URL in Preview, then choose Retry');
+      expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(123);
+    }
   });
 });
