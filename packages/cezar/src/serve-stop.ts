@@ -30,16 +30,19 @@ export interface ServeStop {
   readonly stopped: Promise<void> | undefined;
 }
 
-/** The shutdown of a serve that has not started its server yet: the parts that exist, store last. */
+/** The shutdown of a serve that has not started its server yet: the parts that exist, store last.
+ *  A second call joins the first. */
 export function partialServe(parts: ServeParts): StoppableServer {
+  let shutdown: Promise<void> | undefined;
   return {
-    shutdownForRestart: async () => {
+    // The body starts a microtask later, so a call it causes (a signal's stop) finds this one.
+    shutdownForRestart: () => shutdown ??= Promise.resolve().then(async () => {
       await parts.serveHooks?.close().catch(() => undefined);
       await parts.sessionController?.close().catch(() => undefined);
       parts.listener?.close();
       parts.listener?.closeAllConnections();
       parts.store?.close();
-    },
+    }),
   };
 }
 

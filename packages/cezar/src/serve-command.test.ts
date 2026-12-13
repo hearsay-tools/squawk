@@ -316,6 +316,31 @@ describe('serveCommand', () => {
     await expect(f.run()).rejects.toThrow('recovery failed');
     expect(f.effects.stopServe).not.toHaveBeenCalled();
     expect(f.serveHooks.close).toHaveBeenCalledOnce();
+    expect(f.sessionController.close).toHaveBeenCalledOnce();
+    expect(f.listener.close).toHaveBeenCalledOnce();
+    expect(f.store.close).toHaveBeenCalledOnce();
+  });
+
+  it('a signal during a failed boot shutdown joins it: each part closes once', async () => {
+    const f = fixture();
+    f.effects.recoverServeProject.mockRejectedValue(new Error('recovery failed'));
+    f.effects.stopServe.mockImplementation(async (server) => server.shutdownForRestart());
+    let finishHooks!: () => void;
+    let closing!: () => void;
+    const closeStarted = new Promise<void>(resolve => (closing = resolve));
+    f.serveHooks.close.mockImplementation(() => {
+      f.processStub.emit('SIGTERM');
+      closing();
+      return new Promise<void>(resolve => (finishHooks = resolve));
+    });
+    const serving = f.run();
+    serving.catch(() => undefined);
+    await closeStarted;
+    finishHooks();
+    await expect(serving).rejects.toThrow('recovery failed');
+    expect(f.effects.stopServe).toHaveBeenCalledOnce();
+    expect(f.serveHooks.close).toHaveBeenCalledOnce();
+    expect(f.sessionController.close).toHaveBeenCalledOnce();
     expect(f.listener.close).toHaveBeenCalledOnce();
     expect(f.store.close).toHaveBeenCalledOnce();
   });

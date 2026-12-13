@@ -100,7 +100,12 @@ export async function serveCommand(
       // part that exists (a failed `onServeBoot`'s rollback joined), after it what `onServeBoot`
       // started (the server's own stop already ran where a step stopped it).
       if (stop.parts.server) await stop.parts.serveHooks?.close().catch(() => undefined);
-      else await partialServe(stop.parts).shutdownForRestart().catch(() => undefined);
+      else {
+        // A signal during this shutdown stops `parts.server`: it joins this shutdown instead of repeating it.
+        const partial = partialServe(stop.parts);
+        stop.parts.server = partial;
+        await partial.shutdownForRestart().catch(() => undefined);
+      }
       throw error;
     }
   }
