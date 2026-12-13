@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readInstallMarker } from '../home/install-marker.ts';
-import { migrateLegacyHome } from '../home/migrate.ts';
+import { migrateLegacyHome } from '../home-migration.ts';
 import { cleanStoreRoots } from '../home/store.testkit.ts';
 import { readServerMigrateJournal, serverMigrateJournalPath, writeServerMigrateJournal } from './migrate-journal.ts';
 import { loadServerState } from './state.ts';

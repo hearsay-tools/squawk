@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { Home } from './home.ts';
-import { migrateLegacyHome } from './migrate.ts';
+import { migrateLegacyHome } from '../home-migration.ts';
 import { getHomeRecovery, importHomeRecovery } from './recovery.ts';
 import { cleanStoreRoots, storeRoot } from './store.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';

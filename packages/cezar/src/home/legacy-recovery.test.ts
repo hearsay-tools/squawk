@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from './home.ts';
 import { HomeStore } from './store.ts';
-import { migrateLegacyHome } from './migrate.ts';
+import { migrateLegacyHome } from '../home-migration.ts';
 import { readMigrationRecord, writeMigrationRecord } from './migration-record.ts';
 import { writeMigrationMarker } from './install-marker.ts';
 import { acceptHomeRecovery, getHomeRecovery, importHomeRecovery } from './recovery.ts';

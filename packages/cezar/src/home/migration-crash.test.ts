@@ -4,15 +4,14 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as privateFiles from './private-files.ts';
-import { migrateLegacyHome, type MigrationStep } from './migrate.ts';
+import { migrateLegacyHome, prepareMigrationHome, runMigrationCommand } from '../home-migration.ts';
+import type { MigrationStep } from './migrate.ts';
 import { readInstallMarker } from './install-marker.ts';
 import { migrationFixture, rawJson, json } from './migration.testkit.ts';
 import { cleanStoreRoots, childEnv } from './store.testkit.ts';
 import { getHomeRecovery } from './recovery.ts';
 import { HomeStore } from './store.ts';
 import { runCrashMigration } from './migration-process.fixture.testkit.ts';
-import { prepareMigrationHome } from './migration-boot.ts';
-import { runMigrationCommand } from './migration-cli.ts';
 
 afterEach(() => { vi.restoreAllMocks(); cleanStoreRoots(); });
 const fixture = fileURLToPath(new URL('./migration-process.fixture.testkit.ts', import.meta.url));

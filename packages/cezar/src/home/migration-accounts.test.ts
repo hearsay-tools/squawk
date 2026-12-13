@@ -5,9 +5,8 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from './home.ts';
 import { BINARY_NAMES } from './identity.ts';
-import { migrateLegacyHome } from './migrate.ts';
+import { migrateLegacyHome, prepareMigrationHome } from '../home-migration.ts';
 import { readMigrationRecord } from './migration-record.ts';
-import { prepareMigrationHome } from './migration-boot.ts';
 import { HomeStore } from './store.ts';
 import { getHomeRecovery } from './recovery.ts';
 import { resolveHome } from './resolve.ts'; // test-home-read: injected CEZ_HOME selects only the sandbox.

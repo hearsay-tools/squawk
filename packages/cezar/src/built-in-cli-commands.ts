@@ -105,7 +105,7 @@ const builtIns: readonly CliCommandDefinition[] = [
   },
   { name: 'migrate', usage: ["  hsq migrate [--dry-run]  migrate the legacy home into the split layout", "  hsq migrate --resolve-legacy <file> restore|accept  resolve legacy recovery first"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'always',
-    load: async () => (await import('./home/migration-cli.ts')).runMigrationCommand,
+    load: async () => (await import('./home-migration.ts')).runMigrationCommand,
   },
   { name: 'migrate-project', usage: ["  hsq migrate-project [--dry-run] move this project's state from .ai/cezar/ to .ai/squawk/, offline"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'always',
