@@ -123,15 +123,15 @@ export function browserExitState(exit: BrowserExit, serverUp: boolean): PreviewS
 }
 
 /** A resumed pane whose run another tab took since: that tab keeps it. */
+export function heldByAnotherTab(entry: RunEntry, viewer: Viewer, viewerId: string | undefined): boolean {
+  if (entry.viewerId !== undefined && entry.viewerId !== viewerId) return true;
+  return !!entry.viewer && entry.viewer !== viewer && (!viewerId || entry.viewerId !== viewerId);
+}
+
 /** The server the pane shows is up or adopted. */
 export function serverUp(entry: RunEntry): boolean {
   const server = entry.port === undefined ? undefined : entry.servers.get(entry.port);
   return server === 'adopted' || server?.state === 'up';
-}
-
-export function heldByAnotherTab(entry: RunEntry, viewer: Viewer, viewerId: string | undefined): boolean {
-  if (entry.viewerId !== undefined && entry.viewerId !== viewerId) return true;
-  return !!entry.viewer && entry.viewer !== viewer && (!viewerId || entry.viewerId !== viewerId);
 }
 
 /** Where a server's page reopens: the page the owner was last on when it is this server's, else the registered root. */

@@ -1,9 +1,21 @@
+import type { PreviewServerMessage } from '@open-mercato/cezar-contract';
+import { downloadTarget, installCommand } from './chromium.ts';
 import type { DownloadDemand } from './host-types.ts';
 
 const PROGRESS_EVERY_MS = 250;
 
 type Download = (opts: { signal: AbortSignal; onProgress(received: number, total: number): void }) => Promise<string>;
 type Current<W> = { controller: AbortController; promise: Promise<string>; watchers: Map<W, DownloadDemand> };
+
+/** The pane's state when no Chromium is found: the install command, and whether a download exists. */
+export function chromiumMissingState(platform: string, arch: string, osRelease: () => string): PreviewServerMessage {
+  return {
+    t: 'state',
+    stage: 'chromium-missing',
+    installCommand: installCommand(platform, osRelease()),
+    canDownload: downloadTarget(platform, arch) !== undefined,
+  };
+}
 
 /** How one watcher's wait for the shared download ended. */
 export type DownloadOutcome = { ok: true } | { ok: false; aborted: boolean; error: unknown };

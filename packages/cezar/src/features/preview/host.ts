@@ -11,7 +11,7 @@ import type { RunLookup } from '../../runs/ports.ts';
 import { recordAgentBrowser } from './agent-marker.ts';
 import { ChromiumMissingError, launchBrowser, readOsRelease, waitForExit, type BrowserExit, type BrowserHandle } from './browser-launch.ts';
 import { AgentCdpLink, type AgentClient } from './cdp-proxy.ts';
-import { ChromiumError, downloadChromium, downloadTarget, installCommand } from './chromium.ts';
+import { ChromiumError, downloadChromium, installCommand } from './chromium.ts';
 import { DevServer, probePort, type DevServerState } from './dev-server.ts';
 import { previewStopResult, type PreviewHostLike } from './registration.ts';
 import { PreviewSession, type Viewer } from './session.ts';
@@ -31,7 +31,7 @@ export const PREVIEW_BROWSER_IDLE_MS = 2 * 60_000;
 
 export { ChromiumMissingError, type BrowserExit, type BrowserHandle };
 export type { AgentGrant, AgentRefusal, PreviewHostDeps, PreviewTarget, RunContext } from './host-types.ts';
-import { SharedDownload } from './host-download.ts';
+import { chromiumMissingState, SharedDownload } from './host-download.ts';
 import type { AgentGrant, AgentRefusal, DownloadDemand, GrantEntry, OpenOptions, PreviewHostDeps, PreviewTarget, RunContext } from './host-types.ts';
 
 export class PreviewHost implements PreviewHostLike {
@@ -223,7 +223,7 @@ export class PreviewHost implements PreviewHostLike {
     entry.approvals.delete(port);
     // Keep the old process reachable until teardown finishes: release must await it too.
     if (owned(current)) await this.stopServer(current, 'release');
-    if (entry.released || entry.teardown) return;
+    if (entry.released) return;
     if (entry.servers.get(port) === current) entry.servers.delete(port);
     if (!entry.viewer || entry.port !== port) return;
     // The checkout went during the stop, with no release yet: the pane hears that, not a prompt.
@@ -820,13 +820,18 @@ export class PreviewHost implements PreviewHostLike {
 
   private async launch(entry: RunEntry): Promise<PreviewSession | undefined> {
     const generation = entry.browserGen;
+    this.tell(entry, { t: 'state', stage: 'loading', step: 'browser' });
     if (entry.exits.size > 0) {
       // An earlier browser of this run still exiting holds the profile: the next one waits for it.
       // The demand is checked again after the wait: an idle close bumps the generation.
       await Promise.allSettled([...entry.exits]);
-      if (entry.released || entry.browserGen !== generation || !this.admits(entry.ctx)) return undefined;
+      if (entry.released || entry.browserGen !== generation) return undefined;
+      // The pane heard `loading`: a checkout lost during the wait is the state it is left with.
+      if (!this.admits(entry.ctx)) {
+        this.tell(entry, { t: 'state', stage: 'worktree-removed' });
+        return undefined;
+      }
     }
-    this.tell(entry, { t: 'state', stage: 'loading', step: 'browser' });
     let browser: BrowserHandle;
     try {
       browser = await this.deps.launchBrowser(join(this.runDir(entry.ctx), 'profile'));
@@ -862,7 +867,7 @@ export class PreviewHost implements PreviewHostLike {
   private launchFailed(entry: RunEntry, error: unknown): void {
     // `not-installed`: the binary vanished between resolution and spawn. Same pane as none at all.
     if (error instanceof ChromiumMissingError || (error instanceof ChromiumError && error.kind === 'not-installed')) {
-      return this.tell(entry, this.missingState());
+      return this.tell(entry, chromiumMissingState(this.deps.platform, this.deps.arch, this.deps.osRelease));
     }
     entry.browserFailure = launchFailureState(error, serverUp(entry));
     this.tell(entry, entry.browserFailure);
@@ -885,15 +890,6 @@ export class PreviewHost implements PreviewHostLike {
     await this.ensureSession(entry);
   }
 
-  private missingState(): PreviewServerMessage {
-    return {
-      t: 'state',
-      stage: 'chromium-missing',
-      installCommand: installCommand(this.deps.platform, this.deps.osRelease()),
-      canDownload: downloadTarget(this.deps.platform, this.deps.arch) !== undefined,
-    };
-  }
-
   /**
    * The download is shared; what follows it is the requesting viewer's alone, for the target it
    * asked on. A viewer that left, a newer target or a checkout that went gets no progress, no
@@ -907,7 +903,7 @@ export class PreviewHost implements PreviewHostLike {
     if (!outcome.ok) {
       const { error } = outcome;
       return this.tell(entry, outcome.aborted
-        ? this.missingState()
+        ? chromiumMissingState(this.deps.platform, this.deps.arch, this.deps.osRelease)
         : { t: 'state', stage: 'download-failed', error: error instanceof Error ? error.message : String(error), installCommand: installCommand(this.deps.platform, this.deps.osRelease()) });
     }
     if (entry.lastUrl) await this.show(entry, entry.lastUrl, entry.adopted);

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ChromiumMissingError, type BrowserExit, type PreviewHostDeps } from './host.ts';
+import { ChromiumMissingError, PREVIEW_BROWSER_IDLE_MS, type BrowserExit, type PreviewHostDeps } from './host.ts';
 import { fakeAgentClient, fakeCdp, fakeConnection, fakeViewer } from './preview.testkit.ts';
 import { flush, stages, useHostFixture } from './host.testkit.ts';
 
@@ -24,7 +24,7 @@ function heldDownload() {
 
 /** A first browser whose page setup fails and whose exit the test holds; later ones start and exit normally. */
 function heldFailedBrowser() {
-  let exitFirst!: () => void;
+  let exitFirst: (() => void) | undefined;
   const launchBrowser = vi.fn(async () => {
     const cdp = fakeCdp();
     let exit!: (info: BrowserExit) => void;
@@ -37,7 +37,7 @@ function heldFailedBrowser() {
     const close = vi.fn(() => { if (!first) exit({ signal: 'SIGTERM', stderrTail: '' }); });
     return { cdp: cdp.cdp, connection: fakeConnection().connection, pageTargetId: 'PANE', close, exited };
   });
-  return { launchBrowser, exitFirst: () => exitFirst() };
+  return { launchBrowser, exitFirst: () => exitFirst?.() };
 }
 
 describe('PreviewHost demand after awaits (review round 3)', () => {
@@ -146,13 +146,23 @@ describe('PreviewHost relaunch and re-registration after awaits (review round 4)
     const held = heldFailedBrowser();
     const { host, ctx } = make(undefined, undefined, undefined, { launchBrowser: held.launchBrowser });
     const viewer = fakeViewer();
-    await host.open(ctx, viewer, { url: 'http://localhost:5173/' });
-    expect(stages(viewer).at(-1)).toBe('browser-exited');
-    const retrying = host.handle(ctx, viewer, { t: 'retryBrowser' });
-    await flush();
-    expect(held.launchBrowser).toHaveBeenCalledTimes(1);
-    held.exitFirst();
-    await retrying;
+    let launchesWhileHeld: number;
+    let stageWhileHeld: string | undefined;
+    try {
+      await host.open(ctx, viewer, { url: 'http://localhost:5173/' });
+      expect(stages(viewer).at(-1)).toBe('browser-exited');
+      const retrying = host.handle(ctx, viewer, { t: 'retryBrowser' });
+      await flush();
+      launchesWhileHeld = held.launchBrowser.mock.calls.length;
+      stageWhileHeld = stages(viewer).at(-1);
+      held.exitFirst();
+      await retrying;
+    } finally {
+      held.exitFirst();
+    }
+    expect(launchesWhileHeld).toBe(1);
+    // The pane hears the Retry at once, not after the wait.
+    expect(stageWhileHeld).toBe('loading');
     expect(held.launchBrowser).toHaveBeenCalledTimes(2);
     expect(host.ownsBrowser(ctx.runId)).toBe(true);
   });
@@ -162,16 +172,52 @@ describe('PreviewHost relaunch and re-registration after awaits (review round 4)
       const held = heldFailedBrowser();
       const { host, ctx } = make(undefined, undefined, undefined, { launchBrowser: held.launchBrowser });
       const viewer = fakeViewer();
-      await host.open(ctx, viewer, { url: 'http://localhost:5173/' });
-      const retrying = host.handle(ctx, viewer, { t: 'retryBrowser' });
-      await flush();
-      const releasing = invalidate === 'release' ? host.release(ctx.runId) : undefined;
-      if (invalidate === 'checkout') rmSync(ctx.worktreePath, { recursive: true, force: true });
-      held.exitFirst();
-      await Promise.all([retrying, releasing]);
+      let launchesWhileHeld: number;
+      try {
+        await host.open(ctx, viewer, { url: 'http://localhost:5173/' });
+        const retrying = host.handle(ctx, viewer, { t: 'retryBrowser' });
+        await flush();
+        launchesWhileHeld = held.launchBrowser.mock.calls.length;
+        const releasing = invalidate === 'release' ? host.release(ctx.runId) : undefined;
+        if (invalidate === 'checkout') rmSync(ctx.worktreePath, { recursive: true, force: true });
+        held.exitFirst();
+        await Promise.all([retrying, releasing]);
+      } finally {
+        held.exitFirst();
+      }
+      expect(launchesWhileHeld).toBe(1);
       expect(held.launchBrowser).toHaveBeenCalledTimes(1);
       expect(host.ownsBrowser(ctx.runId)).toBe(false);
+      // A lost checkout leaves the pane on worktree-removed, not loading; a release says it once.
+      expect(stages(viewer).at(-1)).toBe('worktree-removed');
+      expect(stages(viewer).filter(stage => stage === 'worktree-removed')).toHaveLength(1);
     }
+  });
+
+  it('an agent connecting while an idle-closed browser still exits launches only after the exit', async () => {
+    const { host, ctx, browsers, exitOnClose } = make();
+    const viewer = fakeViewer();
+    await host.open(ctx, viewer, { url: 'http://localhost:5173/' });
+    exitOnClose.value = false;
+    host.detach(ctx.runId, viewer);
+    await vi.advanceTimersByTimeAsync(PREVIEW_BROWSER_IDLE_MS);
+    expect(browsers[0]!.close).toHaveBeenCalledOnce();
+    const grant = host.grantAgent(ctx.runId, () => ctx);
+    const exitFirst = () => browsers[0]!.exit({ signal: 'SIGTERM', stderrTail: '' });
+    let launchesWhileHeld: number;
+    let link: Awaited<ReturnType<typeof host.connectAgent>>;
+    try {
+      const connecting = host.connectAgent(grant.token, fakeAgentClient());
+      await flush();
+      launchesWhileHeld = browsers.length;
+      exitFirst();
+      link = await connecting;
+    } finally {
+      exitFirst();
+    }
+    expect(launchesWhileHeld).toBe(1);
+    expect(browsers).toHaveLength(2);
+    expect(link).not.toHaveProperty('refused');
   });
 
   it('a re-registration whose stop outlives the checkout tells the pane worktree-removed, not needs-approval', async () => {
@@ -179,18 +225,23 @@ describe('PreviewHost relaunch and re-registration after awaits (review round 4)
     const viewer = fakeViewer();
     await host.open(ctx, viewer, { port: 5173 });
     await host.run(ctx.runId, 5173);
-    let finish!: () => void;
+    let finish: (() => void) | undefined;
     devServers[0]!.stop.mockImplementationOnce(async () => {
       await new Promise<void>(resolve => { finish = resolve; });
       devServers[0]!.set('stopped');
     });
-    const replacing = host.replaced(ctx.runId, 5173);
-    await flush();
-    // The checkout goes with no release: the run and its registration stay in the store.
-    rmSync(ctx.worktreePath, { recursive: true, force: true });
-    const before = viewer.messages.length;
-    finish();
-    await replacing;
+    let before = 0;
+    try {
+      const replacing = host.replaced(ctx.runId, 5173);
+      await flush();
+      // The checkout goes with no release: the run and its registration stay in the store.
+      rmSync(ctx.worktreePath, { recursive: true, force: true });
+      before = viewer.messages.length;
+      finish?.();
+      await replacing;
+    } finally {
+      finish?.();
+    }
     const after = stages({ ...viewer, messages: viewer.messages.slice(before) });
     expect(after).not.toContain('needs-approval');
     expect(after.at(-1)).toBe('worktree-removed');
