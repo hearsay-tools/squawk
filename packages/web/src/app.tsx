@@ -59,15 +59,16 @@ export function App() {
                     notifications when the tab is hidden (R6 1.7). Renders nothing. */}
                 <RunNotifications />
                 <BrowserRouter {...(routerBasename ? { basename: routerBasename } : {})}>
-                  <LastLocationController />
                   {/* At the root for the same reason the event stream is: the sidebar, the task table
                       and an open run header all paint PR/issue chips, often the SAME ones, and each
                       asking for itself was several round trips and a staggered wave of colour. They
                       register what they are painting here instead, and it goes out as one request per
                       project. */}
-                  {/* The project switch (rail, ⌘K) matches remembered pages against the router's own
-                      table; it gets the matcher here so it does not import the route tree. */}
+                  {/* The project switch (rail, ⌘K) and the location memory match remembered pages
+                      against the router's own table; they get the matcher here so they do not
+                      import the route tree. */}
                   <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
+                    <LastLocationController />
                     <ReferenceStatusRegistry>
                       <AppShellContainer>
                         <AppRoutes />

@@ -3,6 +3,7 @@ import type { HealthResponse } from '@open-mercato/cezar-api-client'
 
 import { useHealth } from '@/api/queries'
 import { isHostPrefixed } from './host-context'
+import type { ProjectRouteMatcher } from './project-route-matcher'
 
 type HealthCapabilities = { capabilities?: Partial<HealthResponse['capabilities']> | undefined } | null | undefined
 
@@ -106,6 +107,22 @@ export function activityAvailable(health: HealthCapabilities): boolean {
 /** Activity availability from the last committed health payload. */
 export function useActivityAvailability(): FeatureAvailability {
   return activityAvailability(useLastKnownHealth())
+}
+
+/**
+ * Whether a remembered project page can render, judged by the bundled feature that serves it. A
+ * remembered location (the bare-root restore, the rail and the palette) is usable only while this
+ * is `available`: `absent` would land on Not Found, and `unknown` cannot promise anything else.
+ * The router's own matcher decides which page it is, so every spelling it routes (`Activity`, a
+ * trailing slash) is judged alike. A page no bundled feature serves and an unrouted path are
+ * `available` here; their own checks decide them.
+ */
+export function rememberedPageAvailability(
+  pathname: string,
+  matchRoute: ProjectRouteMatcher,
+  activity: FeatureAvailability,
+): FeatureAvailability {
+  return matchRoute(pathname)?.pattern === '/activity' ? activity : 'available'
 }
 
 /**

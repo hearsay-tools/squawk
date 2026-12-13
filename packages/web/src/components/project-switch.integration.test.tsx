@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
 import { createQueryClient } from '@/api/query-client'
-import { workspaceQueryKeys } from '@/api/queries'
+import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { LastLocationController } from '@/components/last-location-controller'
 import { ProjectRail } from '@/components/project-rail'
@@ -81,9 +81,11 @@ function PaletteLike() {
   )
 }
 
-function mount(path: string) {
+/** `activity` seeds a health payload with that Activity capability; omitted, health stays pending. */
+function mount(path: string, { activity }: { activity?: boolean } = {}) {
   const client = createQueryClient()
   client.setQueryData(workspaceQueryKeys.projects, REGISTRY)
+  if (activity !== undefined) client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: { activity } })
   return render(
     <QueryClientProvider client={client}>
       <ThemeProvider>
@@ -121,6 +123,22 @@ describe('rail + controller', () => {
     fireEvent.click(screen.getByRole('button', { name: 'go git' }))
 
     expect(href('boot')).toBe('/p/boot/git?view=repo#top')
+  })
+
+  // hearsay-tools/squawk#5313: the QA path. Without the Activity feature, an Activity page an
+  // explicit URL opened is Not Found, so neither the rail nor the palette may send a user back.
+  it('never links or switches back to an Activity page without the Activity feature', async () => {
+    localStorage.setItem(
+      PROJECT_LOCATIONS_STORAGE_KEY,
+      JSON.stringify({ third: { projectId: 'third', pathname: '/p/third/activity' } }),
+    )
+    mount('/p/other/activity', { activity: false })
+    fireEvent.click(screen.getByRole('button', { name: 'go git' }))
+
+    expect(href('other')).toBe('/p/other/')
+    expect(href('third')).toBe('/p/third/')
+    fireEvent.click(screen.getByRole('button', { name: 'palette third' }))
+    await waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/p/third/'))
   })
 
   it('links an inactive project to its remembered page, fresh after A-B-A', () => {

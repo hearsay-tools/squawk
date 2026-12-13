@@ -45,10 +45,11 @@ function HostsProjectsProbe() {
   const q = useMainHostsProjects()
   return <div data-testid="hosts-count">{q.isError ? 'err' : q.data ? q.data.hosts.length : 'loading'}</div>
 }
-function renderHostRoutes(opts: { pathname: string; basename?: string; projects: ProjectListEntry[]; bootProject: string | null }) {
+function renderHostRoutes(opts: { pathname: string; basename?: string; projects: ProjectListEntry[]; bootProject: string | null; activity?: boolean }) {
   initHostContext({ pathname: opts.pathname })
   const client = createQueryClient()
-  client.setQueryData(queryKeys.health, makeHealthResponse(opts.bootProject))
+  const health = makeHealthResponse(opts.bootProject)
+  client.setQueryData(queryKeys.health, { ...health, capabilities: { ...health.capabilities, activity: opts.activity ?? true } })
   client.setQueryData(workspaceQueryKeys.projects, makeProjectsResponse(opts.projects, opts.bootProject))
   vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
   return render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter {...(opts.basename ? { basename: opts.basename } : {})} initialEntries={[opts.pathname]}><SidebarOriginProvider><AppRoutes /><LocationProbe /></SidebarOriginProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
@@ -85,6 +86,13 @@ describe('State restore table (spec § State restore cases)', () => {
     expect(screen.getByTestId('loc').textContent).toBe('/p/removed-repo/')
     expect(screen.getByText(/“removed-repo” isn’t registered here/)).toBeTruthy()
     expect(screen.getByRole('link', { name: /Alive Repo/ }).getAttribute('href')).toBe('/h/b/p/alive-repo/')
+  })
+
+  it('row 4 without the Activity feature: a removed project\'s remembered Activity page still shows the not-registered notice', () => {
+    initHostContext({ pathname: '/h/b/' }); writeStoredLastLocation({ projectId: 'removed-repo', pathname: '/p/removed-repo/activity' })
+    renderHostRoutes({ pathname: '/h/b/', basename: '/h/b', projects: [makeProject('alive-repo', 'Alive Repo')], bootProject: null, activity: false })
+    expect(screen.getByTestId('loc').textContent).toBe('/p/removed-repo/activity')
+    expect(screen.getByText(/“removed-repo” isn’t registered here/)).toBeTruthy()
   })
 
   it('row 5 & HostBoundary resilience: unknown host lists saved hosts; failed refetch keeps mounted; failed first read shows retryable error', async () => {

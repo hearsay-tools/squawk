@@ -30,7 +30,7 @@ const registry = {
     status: 'ok',
   })),
 } as ProjectsResponse
-const ctx = { registry, matchRoute: matchProjectRoute }
+const ctx = { registry, matchRoute: matchProjectRoute, activity: 'available' as const }
 const saved = (pathname: string, extra: object = {}) => ({ projectId: 'other', pathname, ...extra })
 const apiError = (status: number, message = `HTTP ${status}`) => new client.ApiError(status, message)
 
@@ -88,6 +88,24 @@ describe('projectSwitchTarget', () => {
 
   it('keeps the project path of a moved global section', () => {
     expect(projectSwitchTarget('other', saved('/p/other/settings/projects'), ctx).href).toBe('/p/other/settings/projects')
+  })
+
+  // hearsay-tools/squawk#5313: a remembered Activity page renders Not Found without the feature.
+  it.each(['/p/other/activity', '/p/other/activity/', '/p/other/Activity'])(
+    'sends a remembered %s home unless Activity is available',
+    (pathname) => {
+      const memory = saved(pathname, { search: '?x=1', hash: '#h' })
+      expect(projectSwitchTarget('other', memory, ctx)).toEqual({ href: `${pathname}?x=1#h`, verify: false })
+      for (const activity of ['absent', 'unknown'] as const) {
+        expect(projectSwitchTarget('other', memory, { ...ctx, activity })).toEqual({ href: '/p/other/', verify: false })
+      }
+    },
+  )
+
+  it('keeps every other remembered page while Activity is absent', () => {
+    const absent = { ...ctx, activity: 'absent' as const }
+    expect(projectSwitchTarget('other', saved('/p/other/git', { search: '?q=x' }), absent).href).toBe('/p/other/git?q=x')
+    expect(projectSwitchTarget('other', saved('/p/other/tasks/run-1'), absent)).toEqual({ href: '/p/other/tasks/run-1', verify: true })
   })
 
   it('never throws on a malformed percent escape', () => {
