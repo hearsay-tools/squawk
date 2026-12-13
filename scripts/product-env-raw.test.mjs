@@ -36,17 +36,19 @@ test('the live question probe clears dry-run under both names and pins naming of
 });
 
 
-test('project-probe benchmark isolates its child home despite an inherited preferred home', {skip: process.platform !== 'linux'}, async () => {
+test('project-probe benchmark isolates its child home despite an inherited preferred home and refreshes probes at expiry', {skip: process.platform !== 'linux'}, async () => {
   const { execFile } = await import('node:child_process');
   const { promisify } = await import('node:util');
   const root = mkdtempSync(join(tmpdir(), 'project-probe-env-'));
   try {
-    // bound: one repeat includes nine real five-second cache expirations plus fixture setup.
-    await promisify(execFile)(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../packages/cezar/scripts/benchmark-project-probes.mjs', import.meta.url)), '--repeats', '1', '--out', join(root, 'results.json')], {
+    // bound: setup, child boot and all 36 HTTP workloads; advance the fixture clock instead of sleeping.
+    await promisify(execFile)(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../packages/cezar/scripts/benchmark-project-probes.mjs', import.meta.url)), '--repeats', '1', '--test-clock', '--out', join(root, 'results.json')], {
       timeout: 120_000, env: {...process.env, HSQ_HOME: join(root, 'wrong-inherited-home')},
     });
     const results = JSON.parse(readFileSync(join(root, 'results.json'), 'utf8'));
+    assert.equal(results.testClock, true);
     assert.equal(results.rows.length, 36);
+    assert.equal(results.rows.filter(row => row.phase === 'expired').length, 9);
     assert.ok(results.rows.every(row => row.requests === row.concurrency));
     const { existsSync } = await import('node:fs');
     assert.equal(existsSync(join(root, 'wrong-inherited-home')), false);
