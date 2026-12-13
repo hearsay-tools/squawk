@@ -123,9 +123,10 @@ function activate(id: number, toastEl: Element | null, action: ToastAction): voi
 }
 
 /** Show a transient message. `danger` tone for failures — the message should be the server's
- *  own words wherever one exists (see ApiError). An `action` adds a button that runs
- *  `onAction` and dismisses the toast; such a toast lives longer and pauses while hovered or
- *  focused. */
+ *  own words wherever one exists (see ApiError) — and multiline/long toasts scroll inside a
+ *  keyboard-focusable region that pauses while hovered or focused so paths can be read or copied.
+ *  An `action` adds a button that runs `onAction` and dismisses the toast; such a toast lives
+ *  longer and pauses while hovered or focused. */
 export function toast(
   message: string,
   opts: { tone?: ToastTone; action?: ToastAction } = {},
@@ -178,6 +179,7 @@ export function Toaster() {
     >
       {current.map((item) => {
         const action = item.action
+        const scrollable = item.tone === 'danger' || item.message.includes('\n') || item.message.length > 200
         return (
           <div
             key={item.id}
@@ -185,7 +187,7 @@ export function Toaster() {
             data-slot="toast"
             data-tone={item.tone}
             data-state={item.exiting ? 'closed' : 'open'}
-            {...(item.action
+            {...(action || scrollable
               ? {
                   onPointerEnter: () => hold(item.id, 'hover', true),
                   onPointerLeave: () => hold(item.id, 'hover', false),
@@ -212,10 +214,19 @@ export function Toaster() {
               item.tone === 'danger'
                 ? 'bg-danger text-danger-foreground'
                 : 'border border-control-border/70 bg-card-2 text-foreground [.light_&]:border-transparent [.light_&]:bg-contrast [.light_&]:text-contrast-foreground',
-              item.action && 'flex items-center',
+              action && (scrollable ? 'flex items-start' : 'flex items-center'),
             )}
           >
-            <span className="min-w-0 break-words">{item.message}</span>
+            <span
+              {...(scrollable ? { role: 'region', 'aria-label': 'Notification details', tabIndex: 0 } : {})}
+              className={cn(
+                'min-w-0 break-words whitespace-pre-line',
+                scrollable &&
+                  'block flex-1 max-h-[min(60vh,360px)] overflow-y-auto overscroll-contain rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
+              )}
+            >
+              {item.message}
+            </span>
             {action ? (
               <button
                 type="button"

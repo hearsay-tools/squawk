@@ -223,7 +223,7 @@ function parked(run: ActivityRun, wait: ActivityWait, ctx: NowContext): NowBox |
     case 'peers': return { verb: 'Waiting for a peer', tone, icon: 'peer', since: wait.since, main: namesLine('For', wait.detail.peerRunIds, ctx), detail: `Deadline ${clockOf(wait.deadline)}` }
     case 'subagents': return { verb: 'Waiting for subagents', tone, icon: 'subagents', since: wait.since, main: plural(wait.detail.running, 'native subagent'), detail: `Deadline ${clockOf(wait.deadline)}` }
     case 'pr': return pullRequest(run, wait)
-    case 'process': return { verb: 'Waiting for command', tone, icon: 'command', since: wait.since, main: wait.detail.note ?? `Process ${wait.detail.pid}`, detail: `Running ${counter(since(wait.since, ctx.now))} · deadline ${clockOf(wait.deadline)}` }
+    case 'process': return { verb: 'Waiting for command', tone, icon: 'command', since: wait.since, main: wait.detail.note ?? `Process ${wait.detail.pid}`, detail: `Deadline ${clockOf(wait.deadline)}` }
     case 'plugin': return { verb: 'Waiting', tone, icon: 'timer', since: wait.since, main: wait.detail.summary, ...defined('detail', deadlineDetail(wait.deadline)) }
     case 'timer': return { verb: TIMER_VERB, tone, icon: 'timer', since: wait.since, main: wait.detail.note ?? 'Timer', detail: `Wakes ${clockOf(wait.detail.wakeAt)} · in ${counter(-since(wait.detail.wakeAt, ctx.now))}` }
     case 'usage-limit': return paused(run, wait.detail.resumeAt, ctx)
@@ -238,9 +238,9 @@ function paused(run: ActivityRun, resumeAt: string, ctx: NowContext): NowBox {
   return { verb: 'Usage limit', tone: toneOf(run), icon: 'pause', main: 'Paused until reset', detail }
 }
 
-function queued(run: ActivityRun, ctx: NowContext): NowBox {
+function queued(run: ActivityRun): NowBox {
   const start = run.wait && 'since' in run.wait ? run.wait.since : run.startedAt
-  return { verb: 'Queued', tone: toneOf(run), icon: 'queued', main: 'Waiting for a free slot', ...(start ? { since: start, detail: `Waiting ${span(since(start, ctx.now))}` } : {}) }
+  return { verb: 'Queued', tone: toneOf(run), icon: 'queued', main: 'Waiting for a free slot', ...(start ? { since: start } : {}) }
 }
 
 function settledBox(run: ActivityRun | ActivityWorker, main: string): NowBox {
@@ -261,8 +261,8 @@ function liveNow(run: ActivityRun, ctx: NowContext): NowBox {
     case 'needs-you': return needsYou(run, wait?.kind === 'human' || wait?.kind === 'card' ? wait : undefined)
     case 'usage-limit': return wait?.kind === 'usage-limit' ? paused(run, wait.detail.resumeAt, ctx) : { verb: 'Usage limit', tone: toneOf(run), icon: 'pause', main: 'Paused until reset' }
     case 'queued':
-    case 'waiting-for-capacity': return queued(run, ctx)
-    default: return (wait && parked(run, wait, ctx)) ?? queued(run, ctx)
+    case 'waiting-for-capacity': return queued(run)
+    default: return (wait && parked(run, wait, ctx)) ?? queued(run)
   }
 }
 

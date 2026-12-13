@@ -1,10 +1,13 @@
 # CI failure reporting
 
-`Report Release and Nightly Failures` creates `area-ci` issues after failed Release or Nightly attempts. It starts working when `.github/workflows/report-workflow-failure.yml` reaches the default branch. It does not retry publishing or change the original run's conclusion.
+`Report Main CI, Release and Nightly Failures` reports failures in CI pushes to `main`,
+Release and Nightly. See [Main CI failure reporting and repair](sdlc/main-ci-repair.md)
+for the main branch procedure. The reporter does not retry publishing or change
+the original run's conclusion.
 
 These reports hold per-step evidence. The Release and Nightly workflows also file their own `release-blocker` issue for a failed release candidate, a failed install after promotion or a failed rehearsal; that issue stops the next stable release ([release gates](publishing.md#release-gates)).
 
-Release runs on `main` and `release/*` qualify; Nightly runs on `main` qualify. Both workflow name and file path must match, and the source repository must match. Success, intentional skips, and other workflows produce no reports. The reporter fetches the event's exact attempt, including when a later attempt has already started. Failed or timed-out jobs contribute reports; skipped dependent jobs do not. A job that Actions stops at its `timeout-minutes` ends `cancelled`, and so does its run, exactly like a job a person or a concurrency group cancelled. The reporter therefore also reads cancelled runs and reports a cancelled job only when its check-run annotation says it exceeded the maximum execution time. A run cancelled any other way produces no report (hearsay-tools/cezarion#1272). A failed job with no recorded failing step still produces a metadata report.
+CI qualifies only for pushes to `main`, not PRs or manual runs. Release runs on `main` and `release/*` qualify; Nightly runs on `main` qualify. Both workflow name and file path must match, and the source repository must match. Success, intentional skips, and other workflows produce no reports. The reporter fetches the event's exact attempt, including when a later attempt has already started. Failed or timed-out jobs contribute reports; skipped dependent jobs do not. A job that Actions stops at its `timeout-minutes` ends `cancelled`, and so does its run, exactly like a job a person or a concurrency group cancelled. The reporter therefore also reads cancelled runs and reports a cancelled job only when its check-run annotation says it exceeded the maximum execution time. A run cancelled any other way produces no report (hearsay-tools/cezarion#1272). A failed job with no recorded failing step still produces a metadata report.
 
 ## What an issue contains
 
@@ -42,7 +45,7 @@ The reporter and the sweep end with the line `GitHub API calls: N (core remainin
 
 Missing logs produce a visible summary note and a useful issue. Metadata or issue API failures fail the reporter with a fixed error message, without dumping API error objects or request headers. There is no issue about the reporter itself. Its Actions job and summary are the monitoring surface. The 10-minute timeout bounds an attempt; a large repository or API throttling can require a rerun.
 
-To recover, open **Actions → Report Release and Nightly Failures**, select the failed or cancelled reporting run, and rerun the reporting job. This replays the original event and does not rerun Release or Nightly. Check repository Actions token policy if issue writes return permission failures. Preserve markers when editing reports; removing them removes the deduplication record. Deleting a report also deletes that record.
+To recover, open **Actions → Report Main CI, Release and Nightly Failures**, select the failed or cancelled reporting run, and rerun the reporting job. This replays the original event without rerunning CI, Release or Nightly. Check repository Actions token policy if issue writes return permission failures. Preserve markers when editing reports; removing them removes the deduplication record. Deleting a report also deletes that record.
 
 ## Refining matches
 

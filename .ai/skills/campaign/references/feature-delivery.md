@@ -77,32 +77,34 @@ requires owner review, and this worker leaves landing to the coordinator/owner.
 Review round: commit and run npm run prepr -- --static before the push and PR
 step (if lint lowers any baseline file, commit it and rerun
 npm run prepr -- --static so both phases report the same head SHA). Then run
-one review round on the committed head in parallel with the Squeal test wait. Run the worker spawn
-command of the pre-PR review rule in your prompt as it is, with a new request
-id. From a worker it starts a shared-workspace worker in this worktree. The
-task names the branch, the head SHA from git rev-parse HEAD and the base. It
-names the PR when one exists; else it says that none exists yet. It says to
-read commits with git show and never check out, to change no file, and to send
-the full report to its parent and then call squawk_done. While the reviewer
-runs, run npm run prepr -- --tests-only (read-only Squeal test wait, or prepr's
-no-daemon test fallback). Do not edit the worktree while the round runs: if
---tests-only fails only on a missing test verdict or a load timeout outside the
-change, run squeal status --wait 60000 <files> once or squeal retry <files>
---reason load without looping a timed-out wait (docs/sdlc/ci.md § Squeal wait
-bound), then rerun npm run prepr -- --tests-only with the reviewer still
-running; if fixing the failure requires editing the worktree, run worker stop
-<id> and worker destroy <id> before editing, then repeat from --static.
-Otherwise register worker wait <id> and end your turn. One round has a total
-time limit of one hour, counted from the spawn;
-the limit is this brief's rule, not a Squawk timeout. Within it, register the
-wait again after a wake on a message or a deadline, with a --timeout-seconds
-of at most the time left. When the hour has passed and the reviewer has not
-settled: run worker stop <id>, then worker destroy <id>, and count a failed
-round.
+one review round on the committed head in parallel with the Squeal test wait.
+Run the worker spawn command of the pre-PR review rule in your prompt as it is,
+with a new request id. From a worker it starts a shared-workspace worker in
+this worktree. The task names the branch, the head SHA from git rev-parse HEAD
+and the base. It names the PR when one exists; else it says that none exists
+yet. It says to read commits with git show and never check out, to change no
+file, and to send the full report to its parent and then call squawk_done.
+While the reviewer runs, run npm run prepr -- --tests-only (read-only Squeal
+test wait, or prepr's no-daemon test fallback). Do not edit the worktree while
+the round runs: if --tests-only fails only on a missing test verdict or a load
+timeout outside the change, run squeal status --wait 60000 <files> once or
+squeal retry <files> --reason load without looping a timed-out wait
+(docs/sdlc/ci.md § Squeal wait bound), then rerun
+npm run prepr -- --tests-only with the reviewer still running; if fixing the
+failure requires editing the worktree, run worker stop <id>, wait for
+settlement, collect the result and destroy it before editing, then repeat from
+--static. Otherwise run worker wait <id>.
+End the turn only on parked: true. On done: true, collect the result.
+Allow one hour from spawn. After a deadline or message, wait again if
+needed, with --timeout-seconds no greater than the time left. If the hour
+expires before settlement, count a failed round. Run worker stop <id>,
+wait for settlement, collect the result and only then run worker destroy <id>.
+Follow docs/sdlc/worker-delivery.md § Run a review round from a worker
+for cancellation and retries.
 A round is valid only when all three hold: worker collect <id> says settled
 true and partial false; the reviewer's full report has arrived as a message
 (the collected summary is not the report); and the collected result's changes
-field is unchanged (docs/workers.md § Run a review round from a worker). A
+field is unchanged (docs/sdlc/worker-delivery.md § Run a review round from a worker). A
 reviewer that failed, was cancelled, or settled with no report, and a round
 whose changes field is changed or unavailable, is a failed round: run worker
 destroy <id> and run the round again. Run worker destroy <id> before every next spawn: you
@@ -119,7 +121,7 @@ new case; after a single-case patch, there is no widening. Record each round's
 mechanism and case in your handoff. campaign/references/feature-delivery.md
 § Class-fix escalation has the detail. When the
 spawn is refused or after two failed rounds, run the same prompt in a native
-subagent of your runner and say so in the PR body. docs/workers.md § Run a
+subagent of your runner and say so in the PR body. docs/sdlc/worker-delivery.md § Run a
 review round from a worker has the commands and the detail. git rev-parse
 HEAD must still print the head SHA that the round's task named; else run the
 round on the new commits. Then send the release request for that SHA; push and
@@ -160,7 +162,7 @@ limitations and friction. Fix in-scope CI/review findings; report inherited
 failures with evidence. Register a PR wait. Rebase only when the coordinator
 requests it, push with --force-with-lease, then refresh affected evidence. If
 your baseline was another PR's head and that PR was squash-merged, restack with
-npm run restack -- <that PR> (docs/workers.md § Stacked and
+npm run restack -- <that PR> (docs/sdlc/worker-delivery.md § Stacked and
 overlapping branches), never a plain merge or rebase of origin/main.
 
 When checks and review are clear, report readiness at the exact head and

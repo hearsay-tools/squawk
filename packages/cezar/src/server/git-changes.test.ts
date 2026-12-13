@@ -1416,6 +1416,24 @@ describe('createOrSwitchBranch — dash-guard on both operands (#431)', () => {
     const res = await createOrSwitchBranch(dir, 'feature', 'main');
     expect(res).toEqual({ ok: true, branch: 'feature', created: true });
   });
+
+  it('lists affected files when switching branches would overwrite local changes', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'main\n');
+    g(dir, 'add', 'a.txt');
+    g(dir, 'commit', '-m', 'add a');
+    g(dir, 'checkout', '-b', 'other');
+    writeFileSync(join(dir, 'a.txt'), 'other\n');
+    g(dir, 'add', 'a.txt');
+    g(dir, 'commit', '-m', 'edit a on other');
+    writeFileSync(join(dir, 'a.txt'), 'dirty edit\n');
+
+    const res = await createOrSwitchBranch(dir, 'main');
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error).toMatch(/would be overwritten by checkout/i);
+      expect(res.error).toContain('a.txt');
+    }
+  });
 });
 
 describe('commitAll / pushCurrentBranch — direct degradation paths', () => {

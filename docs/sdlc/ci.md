@@ -55,7 +55,7 @@ CI runs no automated reviewer. Agents run a local pre-PR review before they open
 PR, and CI cannot prove that it ran. A
 root task starts a worker for it. A worker starts one too, in its own worktree, and
 reads the change report of that round
-([Run a review round from a worker](../workers.md#run-a-review-round-from-a-worker)).
+([Run a review round from a worker](worker-delivery.md#run-a-review-round-from-a-worker)).
 GitHub apps also review PRs, outside CI ([Review apps](#review-apps)). The
 `Protect main` ruleset requires every review thread resolved, so GitHub refuses
 queue entry while a thread is open.
@@ -185,7 +185,7 @@ or an open PR over +400 net test lines whose body has no `## Test budget` sectio
 To overlap the local pre-PR review with the Squeal test wait, run the gate in two phases on the committed head:
 
 1. `npm run prepr -- --static` runs full `npm run lint` (oxlint, repository checks and shrink-only baseline lowering), typecheck, citations, clones, spec statuses, Markdown links, policy and anchor guards, complexity, patch limits, test budget and the browser-spec note without waiting on Squeal. If `lint` lowered any baseline file, commit it and rerun `npm run prepr -- --static` so both modes report the same head SHA.
-2. Start the pre-PR reviewer on that clean committed head, then run `npm run prepr -- --tests-only` while the reviewer runs. `--tests-only` runs only the read-only Squeal test wait (ignoring Squeal lint, or running focused tests and `node:test` readers without `npm run lint` when no daemon runs) and modifies no file in the worktree, so it keeps a shared-workspace reviewer's `changes` check unchanged. If `--tests-only` fails only on a missing test verdict or a load timeout outside the change, run `squeal status --wait 60000 <files>` once for those files, or `squeal retry <files> --reason load` for a load timeout, without looping a timed-out wait ([wait bound](#squeal-wait-bound)), then rerun `npm run prepr -- --tests-only` while the reviewer stays running; if fixing the failure requires editing the worktree, stop and destroy a shared-workspace reviewer before editing. Passing both `--static` and `--tests-only` on the same head SHA satisfies the local gate.
+2. Start the pre-PR reviewer on that clean committed head, then run `npm run prepr -- --tests-only` while the reviewer runs. `--tests-only` runs only the read-only Squeal test wait (ignoring Squeal lint, or running focused tests and `node:test` readers without `npm run lint` when no daemon runs) and modifies no file in the worktree, so it keeps a shared-workspace reviewer's `changes` check unchanged. If `--tests-only` fails only on a missing test verdict or a load timeout outside the change, run `squeal status --wait 60000 <files>` once for those files, or `squeal retry <files> --reason load` for a load timeout, without looping a timed-out wait ([wait bound](#squeal-wait-bound)), then rerun `npm run prepr -- --tests-only` while the reviewer stays running; if fixing the failure requires editing the worktree, stop, wait for settlement, collect and destroy a shared-workspace reviewer before editing ([Run a review round from a worker](worker-delivery.md#run-a-review-round-from-a-worker)). Passing both `--static` and `--tests-only` on the same head SHA satisfies the local gate.
 
 - The Squeal wait is bounded at 2 minutes (`--wait-ms`). The gate waits first for the edited test
   files and the test files that import or name a changed file directly, then for the rest of

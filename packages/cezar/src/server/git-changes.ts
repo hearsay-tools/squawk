@@ -9,6 +9,7 @@ import { join, resolve, sep } from 'node:path';
 import { resolveTaskDiffBase, type RepointedHead } from '../git-diff-base.ts';
 import { withPrivateIndex, type LiveIndexCheck } from '../git-private-index.ts';
 import { isSafeGitRef } from '../git-refs.ts';
+import { formatGitFailure } from './git-failure.ts';
 
 /**
  * Session git plumbing for the cockpit's Changes & Files tabs (redesign spec
@@ -665,7 +666,9 @@ export async function createOrSwitchBranch(
   const exists = await git(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]);
   if (exists.ok) {
     const sw = await git(dir, ['checkout', name]);
-    if (!sw.ok) return { ok: false, error: gitReason(sw, `git checkout ${name} failed`) };
+    if (!sw.ok) {
+      return { ok: false, error: sw.overflow ? GIT_OVERFLOW_REASON : formatGitFailure(sw, { fallback: `git checkout ${name} failed` }) };
+    }
     return { ok: true, branch: name, created: false };
   }
 
@@ -677,7 +680,9 @@ export async function createOrSwitchBranch(
     if (!start.ok) return { ok: false, error: `unknown start point: ${from}` };
   }
   const create = await git(dir, from ? ['checkout', '-b', name, from] : ['checkout', '-b', name]);
-  if (!create.ok) return { ok: false, error: gitReason(create, `git checkout -b ${name} failed`) };
+  if (!create.ok) {
+    return { ok: false, error: create.overflow ? GIT_OVERFLOW_REASON : formatGitFailure(create, { fallback: `git checkout -b ${name} failed` }) };
+  }
   return { ok: true, branch: name, created: true };
 }
 
