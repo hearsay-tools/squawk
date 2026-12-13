@@ -17,7 +17,7 @@ import { previewStopResult, type PreviewHostLike } from './registration.ts';
 import { PreviewSession, type Viewer } from './session.ts';
 import { openPageSession } from './host-pages.ts';
 import { normalizePreviewUrl } from './url.ts';
-import { browserExitState, heldByAnotherTab, launchFailureState, live, serverPage, serverUp, owned, sameOrigin, serverUrl, TEARDOWN_RANK, type DevServerLike, type RunEntry, type ServerEntry, type Teardown, type TeardownReason } from './host-entry.ts';
+import { browserExitState, heldByAnotherTab, launchFailureState, live, recordState, serverPage, serverUp, owned, sameOrigin, serverUrl, TEARDOWN_RANK, type DevServerLike, type RunEntry, type ServerEntry, type Teardown, type TeardownReason } from './host-entry.ts';
 export type { DevServerLike } from './host-entry.ts';
 /**
  * The workspace-wide preview host (#781, spec 2026-10-02-live-preview-v1): one per server process,
@@ -195,7 +195,7 @@ export class PreviewHost implements PreviewHostLike {
     const dev = this.deps.createServer({ server, worktreePath: entry.ctx.worktreePath, dir: this.runDir(entry.ctx), scope });
     // A DevServer is born `starting` without emitting it, so the host records that transition, before
     // it reserves the port: a refused record write leaves no live entry and no held port behind.
-    try { this.recordState(entry, port, 'starting', dev); }
+    try { recordState(entry, port, 'starting', dev); }
     catch (error) { return this.tell(entry, { t: 'state', stage: 'server-exited', server, exitCode: null, logTail: error instanceof Error ? error.message : String(error) }); }
     entry.servers.set(port, dev);
     entry.approvals.set(port, { ...server });
@@ -385,7 +385,7 @@ export class PreviewHost implements PreviewHostLike {
     if (!entry) return { refused: 'The preview of this task was released' };
     if (entry.browserFailure) return { refused: 'The preview browser failed; the owner can retry it from the preview pane' };
     this.clearIdle(entry);
-    const session = await this.ensureSession(entry);
+    const session = await this.ensureSession(entry, 'agent');
     const browser = entry.browser;
     const stillValid = () => this.grants.get(token) === grant && this.entries.get(ctx.runId) === entry && !entry.released && entry.browser === browser && this.admits(ctx);
     if (!session || !browser || !stillValid()) {
@@ -721,7 +721,7 @@ export class PreviewHost implements PreviewHostLike {
 
   private onServerState(entry: RunEntry, port: number, dev: DevServerLike, state: DevServerState): void {
     if (entry.servers.get(port) !== dev) return;
-    this.recordState(entry, port, state, dev);
+    recordState(entry, port, state, dev);
     if (entry.port !== port || entry.released) return;
     const server = this.registration(entry, port);
     // Chromium starts for a pane that is open, never for nobody.
@@ -731,20 +731,6 @@ export class PreviewHost implements PreviewHostLike {
     } else {
       this.report(entry, port, dev);
     }
-  }
-
-  /** `preview.server-state`, on transitions only. A run already deleted takes no events. */
-  private recordState(entry: RunEntry, port: number, state: DevServerState, dev: DevServerLike): void {
-    const { runId, store } = entry.ctx;
-    if (!store.getRun(runId)) return;
-    const reason = dev.stopReason;
-    store.eventLog.appendEvent(runId, {
-      type: 'preview.server-state',
-      port,
-      state,
-      ...(state === 'exited' && dev.exitCode !== undefined ? { exitCode: dev.exitCode } : {}),
-      ...(state === 'stopped' && (reason === 'user' || reason === 'idle') ? { reason } : {}),
-    });
   }
 
   /** The pane's view of a cezar-owned server that is not streaming. */
@@ -805,15 +791,19 @@ export class PreviewHost implements PreviewHostLike {
     this.tell(entry, { t: 'state', stage: 'loading', step: 'frame' });
   }
 
-  private ensureSession(entry: RunEntry): Promise<PreviewSession | undefined> {
+  private ensureSession(entry: RunEntry, by: 'pane' | 'agent' = 'pane'): Promise<PreviewSession | undefined> {
     if (entry.released || !this.admits(entry.ctx)) return Promise.resolve(undefined);
     if (entry.session) return Promise.resolve(entry.session);
     if (entry.browserFailure) {
       this.tell(entry, entry.browserFailure);
       return Promise.resolve(undefined);
     }
+    // The pane's target that asks, or that hears a new launch's `loading`, waits on it and hears how it
+    // ends; an agent joining a launch only needs the browser.
+    if (by === 'pane' || !entry.launching) entry.launchFor = entry.targetGen;
+    if (by === 'agent') entry.agentAwaitsLaunch = true;
     entry.launching ??= this.launch(entry).finally(() => {
-      entry.launching = undefined;
+      entry.launching = entry.agentAwaitsLaunch = undefined;
     });
     return entry.launching;
   }
@@ -825,18 +815,13 @@ export class PreviewHost implements PreviewHostLike {
       // An earlier browser of this run still exiting holds the profile: the next one waits for it.
       // The demand is checked again after the wait: an idle close bumps the generation.
       await Promise.allSettled([...entry.exits]);
-      if (entry.released || entry.browserGen !== generation) return undefined;
-      // The pane heard `loading`: a checkout lost during the wait is the state it is left with.
-      if (!this.admits(entry.ctx)) {
-        this.tell(entry, { t: 'state', stage: 'worktree-removed' });
-        return undefined;
-      }
+      if (this.launchEnded(entry, generation)) return undefined;
     }
     let browser: BrowserHandle;
     try {
       browser = await this.deps.launchBrowser(join(this.runDir(entry.ctx), 'profile'));
     } catch (error) {
-      this.launchFailed(entry, error);
+      if (!this.launchEnded(entry, generation)) this.launchFailed(entry, error);
       return undefined;
     }
     let session: PreviewSession;
@@ -847,10 +832,10 @@ export class PreviewHost implements PreviewHostLike {
       });
     } catch (error) {
       this.closeHandle(entry, browser);
-      this.launchFailed(entry, error);
+      if (!this.launchEnded(entry, generation)) this.launchFailed(entry, error);
       return undefined;
     }
-    if (entry.released || entry.browserGen !== generation || !this.admits(entry.ctx)) {
+    if (this.launchEnded(entry, generation)) {
       session.close();
       const exited = this.closeHandle(entry, browser);
       // A release waiting on this launch deletes the profile next: the browser must be gone first.
@@ -864,13 +849,28 @@ export class PreviewHost implements PreviewHostLike {
     return session;
   }
 
+  /**
+   * After a launch's await: a release or a browser close ends it in silence (the teardown speaks).
+   * A checkout lost with neither ends it too; a pane target waiting on it hears that once.
+   */
+  private launchEnded(entry: RunEntry, generation: number): boolean {
+    if (entry.released || entry.browserGen !== generation) return true;
+    if (this.admits(entry.ctx)) return false;
+    if (entry.launchFor === entry.targetGen) this.tell(entry, { t: 'state', stage: 'worktree-removed' });
+    return true;
+  }
+
+  /** A failure stays for a pane target or an agent waiting on the launch; only that pane target hears it. */
   private launchFailed(entry: RunEntry, error: unknown): void {
+    const paneWaits = entry.launchFor === entry.targetGen;
+    if (!paneWaits && !entry.agentAwaitsLaunch) return;
     // `not-installed`: the binary vanished between resolution and spawn. Same pane as none at all.
     if (error instanceof ChromiumMissingError || (error instanceof ChromiumError && error.kind === 'not-installed')) {
-      return this.tell(entry, chromiumMissingState(this.deps.platform, this.deps.arch, this.deps.osRelease));
+      if (paneWaits) this.tell(entry, chromiumMissingState(this.deps.platform, this.deps.arch, this.deps.osRelease));
+      return;
     }
     entry.browserFailure = launchFailureState(error, serverUp(entry));
-    this.tell(entry, entry.browserFailure);
+    if (paneWaits) this.tell(entry, entry.browserFailure);
   }
 
   /** Chromium died under us: say so with the server's state, and wait for the owner's Retry. */
@@ -899,7 +899,9 @@ export class PreviewHost implements PreviewHostLike {
     const demand: DownloadDemand = { viewer: entry.viewer, generation: entry.targetGen };
     this.tell(entry, { t: 'state', stage: 'downloading', received: 0, total: 0 });
     const outcome = await this.downloads.join(entry, demand);
-    if (!this.stillWanted(entry, demand)) return;
+    // Only this pane's latest request on its current target acts on the result.
+    if (!outcome.latest || !this.ownsDemand(entry, demand)) return;
+    if (!this.admits(entry.ctx)) return this.tell(entry, { t: 'state', stage: 'worktree-removed' });
     if (!outcome.ok) {
       const { error } = outcome;
       return this.tell(entry, outcome.aborted
@@ -912,7 +914,11 @@ export class PreviewHost implements PreviewHostLike {
 
   /** The viewer that asked is still the entry's, on the same target, and the run is still admitted. */
   private stillWanted(entry: RunEntry, demand: DownloadDemand): boolean {
-    return !entry.released && demand.viewer !== undefined && entry.viewer === demand.viewer && entry.targetGen === demand.generation && this.admits(entry.ctx);
+    return this.ownsDemand(entry, demand) && this.admits(entry.ctx);
+  }
+
+  private ownsDemand(entry: RunEntry, demand: DownloadDemand): boolean {
+    return !entry.released && demand.viewer !== undefined && entry.viewer === demand.viewer && entry.targetGen === demand.generation;
   }
 
   private closeBrowser(entry: RunEntry): BrowserHandle | undefined {

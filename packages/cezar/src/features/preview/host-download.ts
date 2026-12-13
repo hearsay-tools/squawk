@@ -17,8 +17,8 @@ export function chromiumMissingState(platform: string, arch: string, osRelease: 
   };
 }
 
-/** How one watcher's wait for the shared download ended. */
-export type DownloadOutcome = { ok: true } | { ok: false; aborted: boolean; error: unknown };
+/** How one watcher's wait for the shared download ended; `latest` when no later join of it replaced this demand. */
+export type DownloadOutcome = ({ ok: true } | { ok: false; aborted: boolean; error: unknown }) & { latest: boolean };
 
 /**
  * One Chromium download at a time, shared by every pane that asked. Each watcher keeps the demand
@@ -39,9 +39,9 @@ export class SharedDownload<W> {
     download.watchers.set(watcher, demand);
     try {
       await download.promise;
-      return { ok: true };
+      return { ok: true, latest: download.watchers.get(watcher) === demand };
     } catch (error) {
-      return { ok: false, aborted: download.controller.signal.aborted, error };
+      return { ok: false, aborted: download.controller.signal.aborted, error, latest: download.watchers.get(watcher) === demand };
     }
   }
 

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ChromiumMissingError, PREVIEW_BROWSER_IDLE_MS, type BrowserExit, type PreviewHostDeps } from './host.ts';
+import { ChromiumMissingError, PREVIEW_BROWSER_IDLE_MS, type BrowserExit, type BrowserHandle, type PreviewHostDeps } from './host.ts';
 import { fakeAgentClient, fakeCdp, fakeConnection, fakeViewer } from './preview.testkit.ts';
 import { flush, stages, useHostFixture } from './host.testkit.ts';
 
@@ -9,15 +9,17 @@ import { flush, stages, useHostFixture } from './host.testkit.ts';
 function heldDownload() {
   let installed = false;
   let finish!: (path: string) => void;
+  let fail!: (error: Error) => void;
   let progress!: (received: number, total: number) => void;
   const download = vi.fn(({ onProgress }: Parameters<NonNullable<PreviewHostDeps['download']>>[0]) => {
     progress = onProgress;
-    return new Promise<string>(resolve => { finish = path => { installed = true; resolve(path); }; });
+    return new Promise<string>((resolve, reject) => { finish = path => { installed = true; resolve(path); }; fail = reject; });
   });
   return {
     download,
     missing: () => (installed ? undefined : new ChromiumMissingError('none')),
     finish: (path = '/cache/chrome') => finish(path),
+    fail: (error = new Error('connection reset')) => fail(error),
     progress: (received: number, total: number) => progress(received, total),
   };
 }
@@ -38,6 +40,33 @@ function heldFailedBrowser() {
     return { cdp: cdp.cdp, connection: fakeConnection().connection, pageTargetId: 'PANE', close, exited };
   });
   return { launchBrowser, exitFirst: () => exitFirst?.() };
+}
+
+/** A promise the test opens. */
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>(resolve => { open = resolve; });
+  return { wait: () => opened, open: () => open() };
+}
+
+/** Browsers whose first page-session command waits for the gate, then fails when `fail` is set. */
+function heldSessionBrowser(fail: boolean) {
+  const held = gate();
+  const handles: Array<BrowserHandle & { close: ReturnType<typeof vi.fn> }> = [];
+  const launchBrowser = vi.fn(async () => {
+    const cdp = fakeCdp();
+    vi.mocked(cdp.cdp.send).mockImplementationOnce(async () => {
+      await held.wait();
+      if (fail) throw new Error('page setup refused');
+      return {};
+    });
+    let exit!: (info: BrowserExit) => void;
+    const exited = new Promise<BrowserExit>(resolve => (exit = resolve));
+    const handle = { cdp: cdp.cdp, connection: fakeConnection().connection, pageTargetId: 'PANE', exited, close: vi.fn(() => exit({ signal: 'SIGTERM', stderrTail: '' })) };
+    handles.push(handle);
+    return handle;
+  });
+  return { launchBrowser, handles, open: held.open };
 }
 
 describe('PreviewHost demand after awaits (review round 3)', () => {
@@ -298,5 +327,244 @@ describe('PreviewHost profile deletion across stores (review round 3)', () => {
     expect(existsSync(sentinel)).toBe(true);
     expect(browsers).toHaveLength(2);
     expect(host.ownsBrowser('run-1')).toBe(true);
+  });
+});
+
+describe('PreviewHost checkout lost while Chromium launches or downloads (review round 5, H4)', () => {
+  const make = useHostFixture();
+  const after = (viewer: ReturnType<typeof fakeViewer>, from: number) => stages({ ...viewer, messages: viewer.messages.slice(from) });
+
+  it('a launch that outlives the checkout tells the pane worktree-removed once, on success and on failure', async () => {
+    for (const fails of [false, true]) {
+      const held = gate();
+      const { host, ctx, browsers } = make(undefined, () => (fails ? new Error('spawn failed') : undefined), held.wait);
+      const viewer = fakeViewer();
+      let before = 0;
+      try {
+        const opening = host.open(ctx, viewer, { url: 'http://localhost:5173/' });
+        await flush();
+        expect(stages(viewer).at(-1)).toBe('loading');
+        rmSync(ctx.worktreePath, { recursive: true, force: true });
+        before = viewer.messages.length;
+        held.open();
+        await opening;
+      } finally {
+        held.open();
+      }
+      expect(after(viewer, before)).toEqual(['worktree-removed']);
+      expect(host.ownsBrowser(ctx.runId)).toBe(false);
+      expect(browsers.every(browser => vi.mocked(browser.close).mock.calls.length > 0)).toBe(true);
+    }
+  });
+
+  it('a page session that outlives the checkout tells worktree-removed once and closes its browser, on success and on failure', async () => {
+    for (const fails of [false, true]) {
+      const held = heldSessionBrowser(fails);
+      const { host, ctx } = make(undefined, undefined, undefined, { launchBrowser: held.launchBrowser });
+      const viewer = fakeViewer();
+      let before = 0;
+      try {
+        const opening = host.open(ctx, viewer, { url: 'http://localhost:5173/' });
+        await flush();
+        expect(held.handles).toHaveLength(1);
+        rmSync(ctx.worktreePath, { recursive: true, force: true });
+        before = viewer.messages.length;
+        held.open();
+        await opening;
+      } finally {
+        held.open();
+      }
+      expect(after(viewer, before)).toEqual(['worktree-removed']);
+      expect(host.ownsBrowser(ctx.runId)).toBe(false);
+      expect(held.handles[0]!.close).toHaveBeenCalled();
+    }
+  });
+
+  it('two targets sharing one launch hear worktree-removed once and the page is never loaded', async () => {
+    const held = gate();
+    const { host, ctx, browsers } = make(undefined, undefined, held.wait);
+    const viewer = fakeViewer();
+    let before = 0;
+    try {
+      const first = host.open(ctx, viewer, { url: 'http://localhost:5173/a' });
+      await flush();
+      const second = host.open(ctx, viewer, { url: 'http://localhost:5173/b' });
+      await flush();
+      rmSync(ctx.worktreePath, { recursive: true, force: true });
+      before = viewer.messages.length;
+      held.open();
+      await Promise.all([first, second]);
+    } finally {
+      held.open();
+    }
+    expect(after(viewer, before)).toEqual(['worktree-removed']);
+    expect(browsers).toHaveLength(1);
+    expect(browsers[0]!.cdpFake.sent('Page.navigate')).toHaveLength(0);
+  });
+
+  it('a pane that replaced the viewer during the launch hears the outcome; the replaced viewer does not', async () => {
+    const held = gate();
+    const { host, ctx } = make(undefined, undefined, held.wait);
+    const older = fakeViewer();
+    const newer = fakeViewer();
+    let olderBefore = 0;
+    let newerBefore = 0;
+    try {
+      const first = host.open(ctx, older, { url: 'http://localhost:5173/' });
+      await flush();
+      const second = host.open(ctx, newer, { url: 'http://localhost:5173/' });
+      await flush();
+      rmSync(ctx.worktreePath, { recursive: true, force: true });
+      olderBefore = older.messages.length;
+      newerBefore = newer.messages.length;
+      held.open();
+      await Promise.all([first, second]);
+    } finally {
+      held.open();
+    }
+    expect(after(newer, newerBefore)).toEqual(['worktree-removed']);
+    expect(older.messages.slice(olderBefore)).toEqual([]);
+  });
+
+  it('a launch the pane left for a port needing approval or the agent page tells that target nothing, on success and on failure', async () => {
+    for (const fails of [false, true]) {
+      for (const target of [{ port: 5173 }, { agent: true as const }]) {
+        const held = gate();
+        const { host, ctx, browsers } = make(undefined, () => (fails ? new Error('spawn failed') : undefined), held.wait);
+        const viewer = fakeViewer();
+        let before = 0;
+        try {
+          const first = host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+          await flush();
+          await host.open(ctx, viewer, target);
+          expect(stages(viewer).at(-1)).toBe('port' in target ? 'needs-approval' : 'agent-idle');
+          rmSync(ctx.worktreePath, { recursive: true, force: true });
+          before = viewer.messages.length;
+          held.open();
+          await first;
+        } finally {
+          held.open();
+        }
+        expect(viewer.messages.slice(before)).toEqual([]);
+        expect(host.ownsBrowser(ctx.runId)).toBe(false);
+        expect(browsers.every(browser => vi.mocked(browser.close).mock.calls.length > 0)).toBe(true);
+      }
+    }
+  });
+
+  it('an agent joining a launch the pane left is no pane request: the pane hears nothing, an agent failure is kept', async () => {
+    for (const ending of ['checkout', 'failure'] as const) {
+      const held = gate();
+      const { host, ctx } = make(undefined, () => (ending === 'failure' ? new Error('spawn failed') : undefined), held.wait);
+      const viewer = fakeViewer();
+      let before = 0;
+      let link: Awaited<ReturnType<typeof host.connectAgent>>;
+      try {
+        const first = host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+        await flush();
+        await host.open(ctx, viewer, { port: 5173 });
+        const grant = host.grantAgent(ctx.runId, () => ctx);
+        const connecting = host.connectAgent(grant.token, fakeAgentClient());
+        await flush();
+        if (ending === 'checkout') rmSync(ctx.worktreePath, { recursive: true, force: true });
+        before = viewer.messages.length;
+        held.open();
+        [link] = await Promise.all([connecting, first]);
+      } finally {
+        held.open();
+      }
+      expect(viewer.messages.slice(before)).toEqual([]);
+      expect(link).toMatchObject({ refused: expect.any(String) });
+      if (ending === 'failure') {
+        // The agent's failure stays: its next connection is refused, and the pane's Retry clears it.
+        const again = host.grantAgent(ctx.runId, () => ctx);
+        expect(await host.connectAgent(again.token, fakeAgentClient())).toMatchObject({ refused: expect.stringContaining('failed') });
+      }
+    }
+  });
+
+  it('a launch that ends while the pane probes another port leaves the probe the only worktree-removed', async () => {
+    const held = gate();
+    const { host, ctx, probe } = make(undefined, undefined, held.wait);
+    let answer: ((answering: boolean) => void) | undefined;
+    probe.mockImplementationOnce(() => new Promise<boolean>(resolve => { answer = resolve; }));
+    const viewer = fakeViewer();
+    let before = 0;
+    try {
+      const first = host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+      await flush();
+      const probing = host.open(ctx, viewer, { port: 5173 });
+      await flush();
+      rmSync(ctx.worktreePath, { recursive: true, force: true });
+      before = viewer.messages.length;
+      held.open();
+      await first;
+      expect(viewer.messages.slice(before)).toEqual([]);
+      answer?.(false);
+      await probing;
+    } finally {
+      held.open();
+      answer?.(false);
+    }
+    expect(after(viewer, before)).toEqual(['worktree-removed']);
+  });
+
+  it('a launch failing after an idle close stores no failure: the next pane launches again', async () => {
+    const held = gate();
+    let launches = 0;
+    const { host, ctx, browsers } = make(undefined, () => (++launches === 1 ? new Error('spawn failed') : undefined), () => (launches === 0 ? held.wait() : Promise.resolve()));
+    const viewer = fakeViewer();
+    try {
+      const first = host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+      await flush();
+      host.detach(ctx.runId, viewer);
+      await vi.advanceTimersByTimeAsync(PREVIEW_BROWSER_IDLE_MS);
+      held.open();
+      await first;
+    } finally {
+      held.open();
+    }
+    const next = fakeViewer();
+    await host.open(ctx, next, { url: 'http://localhost:3000/a' });
+    expect(stages(next)).not.toContain('browser-failed');
+    expect(launches).toBe(2);
+    expect(browsers).toHaveLength(1);
+    expect(host.ownsBrowser(ctx.runId)).toBe(true);
+  });
+
+  it('a download that ends after the checkout went tells the pane worktree-removed once, on success and on failure', async () => {
+    for (const fails of [false, true]) {
+      const held = heldDownload();
+      const { host, ctx, browsers } = make(undefined, held.missing, undefined, { download: held.download });
+      const viewer = fakeViewer();
+      await host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+      // A double click: two requests of the same pane on the same target share one result.
+      const downloading = [host.handle(ctx, viewer, { t: 'download' }), host.handle(ctx, viewer, { t: 'download' })];
+      await flush();
+      rmSync(ctx.worktreePath, { recursive: true, force: true });
+      const before = viewer.messages.length;
+      held.progress(10, 10);
+      if (fails) held.fail();
+      else held.finish();
+      await Promise.all(downloading);
+      expect(viewer.messages.slice(before).filter(message => message.t !== 'state')).toEqual([]);
+      expect(after(viewer, before)).toEqual(['worktree-removed']);
+      expect(browsers).toHaveLength(0);
+    }
+  });
+
+  it('a download whose pane moved to a newer target tells that target nothing when the checkout went', async () => {
+    const held = heldDownload();
+    const { host, ctx, browsers } = make(undefined, held.missing, undefined, { download: held.download });
+    const viewer = fakeViewer();
+    await host.open(ctx, viewer, { url: 'http://localhost:3000/a' });
+    const downloading = host.handle(ctx, viewer, { t: 'download' });
+    await host.open(ctx, viewer, { agent: true });
+    rmSync(ctx.worktreePath, { recursive: true, force: true });
+    const before = viewer.messages.length;
+    held.finish();
+    await downloading;
+    expect(viewer.messages.slice(before)).toEqual([]);
+    expect(browsers).toHaveLength(0);
   });
 });

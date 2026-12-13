@@ -47,6 +47,10 @@ export type RunEntry = {
   /** Bumped by every open and every show: a show still waiting for Chromium navigates only if
    *  nothing newer asked for the pane since. */
   targetGen: number;
+  /** The `targetGen` that last asked for the launch in flight: only that target hears its end. */
+  launchFor?: number | undefined;
+  /** An agent connection waits on the launch in flight: its failure stays for the agent's next ask. */
+  agentAwaitsLaunch?: true | undefined;
   /** Chromium died or would not start: shown until `retryBrowser`, never relaunched on its own. */
   browserFailure?: PreviewStateMessage | undefined;
   viewer?: Viewer | undefined;
@@ -139,4 +143,18 @@ export function serverPage(entry: RunEntry, server: PreviewServer): string {
   const root = serverUrl(server);
   const last = entry.session?.url ?? entry.lastUrl;
   return last && sameOrigin(last, root) ? last : root;
+}
+
+/** `preview.server-state`, on transitions only. A run already deleted takes no events. */
+export function recordState(entry: RunEntry, port: number, state: DevServerState, dev: DevServerLike): void {
+  const { runId, store } = entry.ctx;
+  if (!store.getRun(runId)) return;
+  const reason = dev.stopReason;
+  store.eventLog.appendEvent(runId, {
+    type: 'preview.server-state',
+    port,
+    state,
+    ...(state === 'exited' && dev.exitCode !== undefined ? { exitCode: dev.exitCode } : {}),
+    ...(state === 'stopped' && (reason === 'user' || reason === 'idle') ? { reason } : {}),
+  });
 }
