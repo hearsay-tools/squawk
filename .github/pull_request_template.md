@@ -10,6 +10,11 @@ Closes hearsay-tools/squawk#<number>
 
 <!-- What changed and why, in at most three sentences. Add a compact visual when useful. -->
 
+## System diff
+
+<!-- Map affected features or areas. Describe the change to each under Parts.
+     In a collapsed Files list, group paths and name Contracts and Migrations (or none). -->
+
 ## Evidence
 
 <!-- Concrete before/after behavior, output, test results or screenshots. -->
@@ -32,14 +37,16 @@ Closes hearsay-tools/squawk#<number>
      covers it. N/A does not apply: the section exists only over +400, and CI's test budget check
      fails without it. Rules: docs/sdlc/ci.md § Test line budget. -->
 
+## Merge danger & rollback
+
+- **Tier:** <!-- Choose one: Composes, Extends or One-way door. Give the reason. -->
+- **Danger:** <!-- What could break with green checks? Who or what is affected? -->
+- **Rollback:** <!-- What does a revert leave behind? For a one-way door: Undo, Cannot be undone, Signal, Who acts. -->
+
+<!-- Campaign PRs only: add **Merge authority:** with the exact grant or “The owner merges”. -->
+
 ## Left undone
 
 <!-- Deferred/out-of-scope work and findings, including deferred minors and findings not filed.
      Add Filed: <qualified issue reference or full ticket URL> for each approved filing.
      Write Nothing only when true. -->
-
-## Merge Danger
-
-**Door:** <!-- one-way or two-way; brief rationale when needed. -->
-
-**Blast Radius:** <!-- One-word scope; brief ramifications when needed. -->

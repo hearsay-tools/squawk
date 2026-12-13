@@ -25,9 +25,15 @@ only before the PR opens. For an open PR, run the decision on its head:
 `node .ai/skills/auto-merge/check.mjs --title "<PR title>" --head <headRefOid>`
 ([`references/follow.md`](references/follow.md)).
 
-The script checks the title type, the size (at most 10 files and 400 lines) and
-the never-lists of paths and diff content. Its constants are the rules. Then
-confirm the rules the script cannot see:
+The [SDLC overlay](../../sdlc/overlay.yaml) sets the size limits, blocked title
+types and static paths. `protected` needs owner approval; `auto_merge.never`
+blocks auto-merge without requiring approval to edit. Use `check.mjs --paths`
+for planned edits: it also checks aliases and conditional paths. Keep the
+quoted path layout for the dependency-free CI reader. `check.mjs` adds the
+breaking-title, diff and conditional rules. The `Auto-merge` binding disables
+only SDLC's own arming loop. Use this skill for Squawk's queue.
+
+Then confirm the rules the script cannot see:
 
 - The owner has not paused auto-merge:
   `gh api repos/hearsay-tools/squawk --jq .allow_auto_merge` prints `true`.

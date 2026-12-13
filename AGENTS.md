@@ -29,7 +29,8 @@ Enforced by `cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, 
 | Verification | Full gate in CI: `npm run typecheck`, `npm test -- --shard=N/8 --maxWorkers=4` (N=1..8), `npm run test:unit`, `npm run build`, `npm run test:package`, `npm run test:e2e` |
 | Commit convention | Conventional Commits |
 | Board | **Cezarion**, org `hearsay-tools`, project #1. Open ready PRs without waiting for review. |
-| Auto-merge | `.ai/skills/auto-merge/check.mjs` & `arm-check.mjs` (every merge is a squash). |
+| Auto-merge | `off` |
+| Squawk merge queue | Use our `auto-merge` skill. Squash only. |
 | Code quality | `.ai/skills/check-code-quality/scripts/complexity-gate.mjs` |
 | SDLC feedback | `apptension/toolkit-dev` |
 | Friction inbox | Post, never file or ask: `node .github/scripts/friction-inbox.cjs post <file>` ([format](docs/sdlc/friction.md#friction-inbox)) |

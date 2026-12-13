@@ -385,7 +385,11 @@ jobs:
               return;
             }
             const dir = path.join(process.env.RUNNER_TEMP, 'auto-merge-check');
-            for (const file of ['.github/scripts/baseline-growth.cjs', '.github/scripts/auto-merge-check.cjs', '.ai/skills/auto-merge/check.mjs']) {
+            // This workflow can run against a base that still embeds the policy.
+            const overlay = '.ai/sdlc/overlay.yaml';
+            const files = ['.github/scripts/baseline-growth.cjs', '.github/scripts/auto-merge-check.cjs', '.ai/skills/auto-merge/check.mjs'];
+            if (execFileSync('git', ['ls-tree', '--name-only', trusted, '--', overlay], { encoding: 'utf8' }).trim()) files.push(overlay);
+            for (const file of files) {
               const dest = path.join(dir, file);
               fs.mkdirSync(path.dirname(dest), { recursive: true });
               fs.writeFileSync(dest, execFileSync('git', ['show', `${trusted}:${file}`]));

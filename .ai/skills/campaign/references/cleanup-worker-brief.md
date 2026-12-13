@@ -141,16 +141,18 @@ PR, after the coordinator's release: git push, then gh pr create --base main
 (ready, not draft). Title in Conventional Commits, for example
 refactor(<area>): <what moved>. Write the body in
 .ai/qa/<N>/pr-body.md from .github/pull_request_template.md: Closes
-hearsay-tools/squawk#<N>, then its seven sections with their exact headings,
-in its order. Summary: at most 3 sentences. Evidence: Changed names (against
+hearsay-tools/squawk#<N>, then all template sections in order with their exact
+headings. Summary: at most 3 sentences. System diff: map affected areas,
+describe changes to each and list files, contracts and migrations as the
+template directs. Evidence: Changed names (against
 the issue's list, and the reason for every extra), Seams kept (each with the
 test that needs it), Orders preserved (for any non-verbatim change). Design
 decision: behavior-neutral cleanup under this brief, and the issue's plan.
 Experience: N/A — no user-facing UI. Verification: command and result lines,
 then the Review round (the reviewed head, how the round ran, and each finding
-that does not block). Left undone: the deferred work, or "Nothing". Merge
-Danger: Door and Blast Radius, then the Merge authority (copy the authority
-above).
+that does not block). Merge danger & rollback: Tier, Danger and Rollback,
+then the Merge authority (copy the authority above). Left undone: the
+deferred work, or "Nothing".
 
 After the PR: send the coordinator a progress message (PR, head SHA, changed
 names, length pins, out-of-scope findings) and register one PR wait. Fix a red
