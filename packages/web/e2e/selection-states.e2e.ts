@@ -383,9 +383,9 @@ describe('selection and control states (#171)', () => {
       }
       browser.press('Enter')
       browser.waitForFunction(`document.querySelector('[role="menuitemradio"][aria-checked="true"]') !== null`)
-      expect(colorSample(`document.querySelector('[role="menuitemradio"][aria-checked="true"] svg') !== null`)).toBe(true)
-      const checked = '[role="menuitemradio"][aria-checked="true"] svg'
-      const indicator = colorSample(contrastSampleExpression(checked, 'fill')) as ContrastSample
+      const checked = '[role="menuitemradio"][aria-checked="true"] [data-slot="dropdown-menu-radio-indicator"]'
+      expect(colorSample(`document.querySelector('${checked}')?.getBoundingClientRect().width > 0`)).toBe(true)
+      const indicator = colorSample(contrastSampleExpression(checked, 'background-color', 'parent')) as ContrastSample
       samples.push({ variant: variantId, target: checked, state: 'selected radio', ...indicator })
       expect(indicator.ratio, JSON.stringify(indicator)).toBeGreaterThanOrEqual(3)
       browser.press('ArrowDown')
