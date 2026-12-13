@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BROWSER_COMMAND_SPECS, browserSpecLines, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
+import { BROWSER_COMMAND_SPECS, browserSpecLines, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
 
 const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../.github/scripts/missing-patches.cjs');
 
@@ -1193,4 +1193,100 @@ test('prepr adds the browser note to its report and the note does not fail the g
   const r = await prepr({ io, waitMs: 1000 });
   assert.equal(r.failed, false);
   assert.match(r.report, /\n- note: 1 browser spec uses data-slot, data-action or data-testid values of the changed web files; .*a\.e2e\.ts \(1\)\. Run it: `squeal run browser packages\/web\/e2e\/a\.e2e\.ts --wait 60000`/);
+});
+
+test('parsePreprArgs selects full, static, or tests-only mode and rejects invalid arguments', async () => {
+  assert.deepEqual(parsePreprArgs([]), { help: false, base: undefined, waitMs: undefined, mode: 'all' });
+  assert.deepEqual(parsePreprArgs(['--static', '--base', 'main']), { help: false, base: 'main', waitMs: undefined, mode: 'static' });
+  assert.deepEqual(parsePreprArgs(['--tests-only', '--wait-ms', '30000']), { help: false, base: undefined, waitMs: 30_000, mode: 'tests' });
+  assert.deepEqual(parsePreprArgs(['--base=origin/main', '--wait-ms=5000']), { help: false, base: 'origin/main', waitMs: 5000, mode: 'all' });
+  assert.equal(parsePreprArgs(['--help']).help, true);
+  assert.throws(() => parsePreprArgs(['--static', '--tests-only']), /Cannot combine --static and --tests-only/);
+  assert.throws(() => parsePreprArgs(['--test-only']), /Unknown argument: --test-only/);
+  assert.throws(() => parsePreprArgs(['--base']), /--base requires a value/);
+  assert.throws(() => parsePreprArgs(['--base', '--static']), /--base requires a value/);
+  assert.throws(() => parsePreprArgs(['--wait-ms', '0']), /--wait-ms must be a positive number/);
+  assert.throws(() => parsePreprArgs(['--wait-ms=abc']), /--wait-ms must be a positive number/);
+  const cli = await run(process.execPath, ['scripts/prepr.mjs', '--test-only']);
+  assert.equal(cli.code, 2);
+  assert.match(cli.err, /prepr: Unknown argument: --test-only/);
+});
+
+test('prepr static mode runs full lint and static checks without calling Squeal', async () => {
+  const lowered = 'lowered: packages/cezar/src/file-length.baseline: a.ts: pinned at 1100, now 1080\n';
+  const io = fakeIo({
+    files: 'packages/a/src/x.ts\0',
+    responses: { npm: args => (args[2] === 'lint' ? ok(lowered) : ok('')) },
+  });
+  const r = await prepr({ io, mode: 'static', waitMs: 1000 });
+  assert.equal(r.failed, false, r.report);
+  assert.match(r.report, /^prepr \(--static\): PASS\n\n### Local gate \(`npm run prepr -- --static`\)/);
+  assert.match(r.report, /- pass: lint\n  - lowered: packages\/cezar\/src\/file-length\.baseline: a\.ts/);
+  for (const command of [
+    'npm run --silent lint',
+    'npm run --silent typecheck',
+    'node .github/scripts/check-citations.cjs --base origin/main',
+    'node .github/scripts/check-clones.cjs --base origin/main --head HEAD',
+    'node .github/scripts/check-spec-status.cjs',
+    'node .github/scripts/check-markdown-links.cjs',
+    `node --import ./scripts/test-home-env.mjs --test ${POLICY_GUARDS.join(' ')}`,
+    `node ${GATE} --base origin/main --head HEAD`,
+  ]) assert.ok(io.calls.some(c => c.join(' ') === command), `missing ${command}`);
+  assert.ok(!io.calls.some(c => c[0] === 'squeal'));
+  assert.ok(!io.calls.some(c => c.includes('--repository-only')));
+  const docs = fakeIo({ files: 'docs/x.md\0' });
+  const docsResult = await prepr({ io: docs, mode: 'static', waitMs: 1000 });
+  assert.equal(docsResult.failed, false);
+  assert.match(docsResult.report, /skipped: typecheck/);
+  assert.ok(docs.calls.some(c => c.join(' ') === 'npm run --silent lint'));
+  assert.ok(!docs.calls.some(c => c.join(' ') === 'npm run --silent typecheck'));
+});
+
+test('prepr tests-only mode runs only read-only Squeal waits, ignores Squeal lint findings, and never runs npm run lint or static checks', async () => {
+  const failingLint = { failing: 2, pending: 0, stale: 0, unknown: 0 };
+  const io = fakeIo({
+    files: 'packages/a/src/x.ts\0',
+    responses: { squeal: { code: 1, out: live([file('packages/a/src/x.test.ts', 'current', 'pass')], failingLint), err: '' } },
+  });
+  const r = await prepr({ io, mode: 'tests', waitMs: 1000 });
+  assert.equal(r.failed, false, r.report);
+  assert.match(r.report, /^prepr \(--tests-only\): PASS\n\n### Local gate \(`npm run prepr -- --tests-only`\)/);
+  assert.match(r.report, /- pass: Squeal: 1 affected test file\(s\) current and passing$/m);
+  assert.doesNotMatch(r.report, /lint clean/);
+  assert.ok(io.calls.length > 0);
+  assert.ok(io.calls.every(c => c[0] === 'squeal' && c[1] === 'status' && c.includes('--json')), `unexpected calls: ${JSON.stringify(io.calls)}`);
+  const empty = await prepr({ io: fakeIo({ files: '' }), mode: 'tests', waitMs: 1000 });
+  assert.equal(empty.failed, false);
+  assert.doesNotMatch(empty.report, /lint clean/);
+  const red = await prepr({ io: fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 1, out: live([file('packages/a/src/x.test.ts', 'current', 'fail')], failingLint), err: '' } } }), mode: 'tests', waitMs: 1000 });
+  assert.equal(red.failed, true);
+  assert.match(red.report, /- FAIL: Squeal: failing test files: packages\/a\/src\/x\.test\.ts/);
+  const unknownExit = await prepr({ io: fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 1, out: live([], doneLint), err: '' } } }), mode: 'tests', waitMs: 1000 });
+  assert.equal(unknownExit.failed, true);
+  assert.match(unknownExit.report, /- FAIL: Squeal: known test failures/);
+  const unreadableIo = fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 2, out: 'not json', err: 'crashed' } } });
+  const unreadableRes = await prepr({ io: unreadableIo, mode: 'tests', waitMs: 1000 });
+  assert.equal(unreadableRes.failed, true);
+  assert.match(unreadableRes.report, /- FAIL: Squeal: `squeal status --json` exited 2 without a readable result/);
+  assert.ok(!unreadableIo.calls.some(c => c[0] === 'npm'), `unexpected npm call: ${JSON.stringify(unreadableIo.calls)}`);
+});
+
+test('prepr tests-only mode without a daemon skips npm run lint and fails on failing focused tests', async () => {
+  const io = fakeIo({
+    files: 'packages/a/src/x.ts\0',
+    responses: {
+      squeal: { code: 127, out: '', err: '' },
+      node: args => (args.includes('--plan') ? ok('{"mode":"changed"}') : { code: 1, out: 'FAIL a.test.ts', err: '' }),
+    },
+  });
+  const r = await prepr({ io, mode: 'tests', waitMs: 1000 });
+  assert.equal(r.failed, true);
+  assert.match(r.report, /ran the focused test checks \(`npm run test:changed`, node:test readers\)\./);
+  assert.match(r.report, /- FAIL: focused tests \(`npm run test:changed`\)\nFAIL a\.test\.ts/);
+  assert.deepEqual(io.calls, [
+    ['squeal', 'status', '--json', 'packages/a/src/x.ts'],
+    ['node', 'scripts/test-changed.mjs', '--base=origin/main', '--plan'],
+    ['node', 'scripts/test-changed.mjs', '--base=origin/main'],
+  ]);
+  await assert.rejects(prepr({ io, mode: 'unknown' }), /Unknown prepr mode/);
 });

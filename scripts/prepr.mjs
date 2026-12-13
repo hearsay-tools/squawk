@@ -35,13 +35,16 @@ export const POLICY_GUARDS = ['.github/scripts/auto-merge-gates.test.cjs', 'scri
 const isFailedFile = f => f.verdict === 'fail' || (f.state === 'current' && !['pass', 'skip'].includes(f.verdict));
 const hasSelectionFailures = failures => Boolean(failures?.tests || failures?.testFiles || failures?.setups);
 
+// With checkLint false (--tests-only), an exit 1 that Squeal lint findings alone explain is not a test failure.
+const isExitFailure = (exitCode, status, checkLint) => exitCode === 1 && (checkLint || !(status?.lint?.failing > 0));
+
 /**
  * Judge one `squeal status --wait <ms> <paths> --json` result (exit code and parsed stdout). A
  * file with no result is missing when `isDirect` holds for it, and pending otherwise. An unmatched
  * path that `isDeleted` names (deleted, or the old side of a rename) is `deleted`, not unmatched:
  * no test can read a file that is gone (hearsay-tools/squawk#5276).
  */
-export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpected = false, isDirect = () => true, isDeleted = () => false) {
+export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpected = false, isDirect = () => true, isDeleted = () => false, checkLint = true) {
   const selection = status?.selection ?? {};
   // Browser specs are CI's: Squeal runs them only on request.
   const files = (selection.testFiles ?? []).filter(f => !f.path.endsWith('.e2e.ts'));
@@ -53,9 +56,9 @@ export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpe
   const notCurrent = files.filter(f => f.state !== 'current');
   const missing = [...discoveryMissing(selection), ...notCurrent.filter(f => isDirect(f.path)).map(f => f.path)];
   const pending = notCurrent.filter(f => !isDirect(f.path)).map(f => ({ path: f.path, reason: f.reason }));
-  const lint = lintOf(status, lintExpected);
+  const lint = checkLint ? lintOf(status, lintExpected) : { failing: 0, unfinished: 0, ignored: true };
   // A failure keeps the files with no result and the unmatched paths, so the report names them too.
-  if (exitCode === 1 || failed.length || hasSelectionFailures(selection.verdict?.failures) || lint.failing) {
+  if (isExitFailure(exitCode, status, checkLint) || failed.length || hasSelectionFailures(selection.verdict?.failures) || lint.failing) {
     return { state: 'fail', failed, missing, pending, unmatched, deleted, lint };
   }
   // Lint that has not finished is not judged here: prepr runs `npm run lint` for it.
@@ -216,8 +219,8 @@ async function loadRetries(failed, changed, direct, io) {
 
 const chunksOf = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
-function batchFailed(res, ignore) {
-  if (res.code === 1) return true;
+function batchFailed(res, ignore, checkLint = true) {
+  if (isExitFailure(res.code, res.status, checkLint)) return true;
   const selection = res.status?.selection ?? {};
   const files = (selection.testFiles ?? []).filter(f => !ignore(f.path));
   return hasSelectionFailures(selection.verdict?.failures) || files.some(isFailedFile);
@@ -228,7 +231,7 @@ function batchFailed(res, ignore) {
  * chunks, stopping on daemon stop, an unanswered/lapsed daemon, timeout/on-hold, failure, or
  * deadline expiry.
  */
-async function waitDirectBatches(batches, deadline, ignore, io) {
+async function waitDirectBatches(batches, deadline, ignore, io, checkLint = true) {
   for (const batch of batches) {
     const left = deadline - io.now();
     if (left <= 0) return { doneEarly: true };
@@ -238,7 +241,7 @@ async function waitDirectBatches(batches, deadline, ignore, io) {
     const outcome = res.status?.selection?.outcome;
     if (outcome === 'on-hold') return { doneEarly: true, stoppedBy: 'on-hold' };
     if (outcome === 'timeout') return { doneEarly: true };
-    if (batchFailed(res, ignore)) return { doneEarly: true, stoppedBy: 'failed' };
+    if (batchFailed(res, ignore, checkLint)) return { doneEarly: true, stoppedBy: 'failed' };
   }
   return {};
 }
@@ -249,8 +252,8 @@ async function waitDirectBatches(batches, deadline, ignore, io) {
  * selection with the time left. `deleted` names the changed paths git reports as deleted: they go
  * to Squeal too, so the tests that read them stay selected, but they are never unmatched.
  */
-export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
-  const lintExpected = paths.some(p => LINTED.test(p));
+export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { checkLint = true } = {}) {
+  const lintExpected = checkLint && paths.some(p => LINTED.test(p));
   const ignore = p => p.endsWith('.e2e.ts') || isDocsPath(p);
   const deadline = io.now() + waitMs;
   // The first read does not wait, but under load it can be slow: it may use the whole wait.
@@ -266,7 +269,7 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
   const pending = early.selected.filter(f => f.state !== 'current');
   const editedWaiting = pending.filter(f => changed.has(f.path)).map(f => f.path);
   const importerWaiting = pending.filter(f => !changed.has(f.path) && early.direct.has(f.path)).map(f => f.path);
-  const promoted = await waitDirectBatches([...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK), ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK)], deadline, ignore, io);
+  const promoted = await waitDirectBatches([...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK), ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK)], deadline, ignore, io, checkLint);
   if (promoted.stop) return promoted.stop;
   const remaining = Math.max(0, deadline - io.now());
   const last = await squealStatus(paths, promoted.doneEarly ? 0 : remaining, io, remaining + KILL_GRACE_MS);
@@ -275,7 +278,7 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = []) {
   // The first snapshot may come before discovery lists every test file: the final selection decides what is direct.
   const { direct } = directOf(last.status);
   const gone = new Set(deleted);
-  const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p));
+  const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p), checkLint);
   const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io) : [];
   return { daemon: true, load: io.load(), ...verdict, retry, ...(promoted.stoppedBy ? { stoppedBy: promoted.stoppedBy } : {}) };
 }
@@ -322,7 +325,7 @@ function missingDirectLine(squeal, waitMs) {
 /** Report lines for a Squeal result: an array of { ok, text }. */
 export function squealLines(squeal, waitMs) {
   if (squeal.state === 'pass') {
-    const lint = lintUnfinished(squeal.lint) ? '' : '; lint clean';
+    const lint = squeal.lint?.ignored || lintUnfinished(squeal.lint) ? '' : '; lint clean';
     return [entry(true, `Squeal: ${squeal.count} affected test file(s) current and passing${lint}`), ...noteLines(squeal)];
   }
   if (squeal.state === 'unreadable') {
@@ -385,16 +388,23 @@ async function nodeReaderLine(files, io) {
   return entry(r.code === 0, `node:test readers of the changed paths (${tests.length} file(s))${detail(r)}`);
 }
 
-/** Report lines when no Squeal daemon runs: the focused tests, the node:test readers and lint. */
-export async function fallbackLines(base, files, io = realIo) {
-  const [tests, nodeReaders, lint] = await Promise.all([focusedTests(base, io), nodeReaderLine(files, io), io.run('npm', ['run', '--silent', 'lint'])]);
+/** Report lines when no Squeal daemon runs: the focused tests, the node:test readers and optionally lint. */
+export async function fallbackLines(base, files, io = realIo, { withLint = true } = {}) {
+  const [tests, nodeReaders, lint] = await Promise.all([
+    focusedTests(base, io),
+    nodeReaderLine(files, io),
+    withLint ? io.run('npm', ['run', '--silent', 'lint']) : undefined,
+  ]);
+  const note = withLint
+    ? '- No Squeal daemon for this worktree: ran the focused checks (`npm run test:changed`, node:test readers, `npm run lint`).'
+    : '- No Squeal daemon for this worktree: ran the focused test checks (`npm run test:changed`, node:test readers).';
   return [
-    { ok: true, text: '- No Squeal daemon for this worktree: ran the focused checks (`npm run test:changed`, node:test readers, `npm run lint`).' },
+    { ok: true, text: note },
     tests.skipped ? { ok: true, text: `- skipped: focused tests: ${tests.skipped}` }
       : tests.timedOut ? entry(false, `focused tests (\`npm run test:changed\`): incomplete, CI runs these: stopped at the ${FALLBACK_TEST_MS / 60_000}-minute bound (${loadText(io.load())})`)
         : entry(tests.code === 0, `focused tests (\`npm run test:changed\`)${detail(tests)}`),
     nodeReaders,
-    entry(lint.code === 0, `lint (\`npm run lint\`)${detail(lint)}${loweredNotes(lint.out)}`),
+    ...(lint ? [entry(lint.code === 0, `lint (\`npm run lint\`)${detail(lint)}${loweredNotes(lint.out)}`)] : []),
   ];
 }
 
@@ -579,11 +589,56 @@ export function changedFiles(base, io) {
   return { files: [...new Set([...tracked, ...untracked])], deleted: gone.filter(p => !untracked.includes(p)) };
 }
 
-export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, io = realIo } = {}) {
-  const { files, deleted } = changedFiles(base, io);
-  const docsOnly = files.every(isDocsPath);
-  const direct = [
-    ['repository lint', 'node', ['packages/cezar/src/lint/run.ts', '--repository-only']],
+export const PREPR_MODES = new Set(['all', 'static', 'tests']);
+
+const MODE_META = {
+  all: { label: 'prepr', command: 'npm run prepr' },
+  static: { label: 'prepr (--static)', command: 'npm run prepr -- --static' },
+  tests: { label: 'prepr (--tests-only)', command: 'npm run prepr -- --tests-only' },
+};
+
+function requireValue(value, flag) {
+  if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value`);
+  return value;
+}
+
+function parseWaitMs(raw) {
+  const ms = Number(raw);
+  if (!Number.isFinite(ms) || ms <= 0) throw new Error(`--wait-ms must be a positive number: ${raw}`);
+  return ms;
+}
+
+/** Parse `scripts/prepr.mjs` CLI arguments into `{ help, base, waitMs, mode }`. */
+export function parsePreprArgs(argv) {
+  const flags = new Set();
+  const values = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--help' || arg === '--static' || arg === '--tests-only') {
+      flags.add(arg);
+    } else if (arg === '--base' || arg === '--wait-ms') {
+      values[arg] = requireValue(argv[++i], arg);
+    } else if (arg.startsWith('--base=') || arg.startsWith('--wait-ms=')) {
+      const [name, ...rest] = arg.split('=');
+      values[name] = requireValue(rest.join('='), name);
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  if (flags.has('--static') && flags.has('--tests-only')) {
+    throw new Error('Cannot combine --static and --tests-only; omit both to run the full gate.');
+  }
+  return {
+    help: flags.has('--help'),
+    base: values['--base'],
+    waitMs: values['--wait-ms'] === undefined ? undefined : parseWaitMs(values['--wait-ms']),
+    mode: flags.has('--static') ? 'static' : flags.has('--tests-only') ? 'tests' : 'all',
+  };
+}
+
+function staticDirectChecks(base, docsOnly, fullLint) {
+  return [
+    fullLint ? ['lint', 'npm', ['run', '--silent', 'lint']] : ['repository lint', 'node', ['packages/cezar/src/lint/run.ts', '--repository-only']],
     ...(docsOnly ? [] : [['typecheck', 'npm', ['run', '--silent', 'typecheck']]]),
     ['citations', 'node', ['.github/scripts/check-citations.cjs', '--base', base]],
     ['clones', 'node', ['.github/scripts/check-clones.cjs', '--base', base, '--head', 'HEAD']],
@@ -591,33 +646,53 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, io 
     ['markdown links', 'node', ['.github/scripts/check-markdown-links.cjs']],
     ['policy guards (auto-merge never-list, squeal.config.json inputs, readers.mjs anchors)', 'node', ['--import', './scripts/test-home-env.mjs', '--test', ...POLICY_GUARDS]],
   ];
-  const directRuns = [...direct.map(([name, cmd, args]) => io.run(cmd, args).then(r => ({ ...r, name }))), complexityRun(base, io)];
-  const squeal = files.length ? await squealChecks(files, waitMs, io, deleted) : NO_SQUEAL;
-  const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io);
-  if (squeal.daemon && lintUnfinished(squeal.lint)) entries.push(lintFallbackLine(squeal.lint, await io.run('npm', ['run', '--silent', 'lint'])));
-  entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io), ...browserSpecLines(files, base, io));
-  for (const r of await Promise.all(directRuns)) entries.push(entry(r.code === 0, `${r.name}${detail(r)}${loweredNotes(r.out)}`));
-  if (docsOnly) entries.push({ ok: true, text: '- skipped: typecheck (docs-only change)' });
+}
+
+async function testEntries(base, files, deleted, waitMs, checkLint, io) {
+  const emptySqueal = checkLint ? NO_SQUEAL : { ...NO_SQUEAL, lint: { failing: 0, unfinished: 0, ignored: true } };
+  const squeal = files.length ? await squealChecks(files, waitMs, io, deleted, { checkLint }) : emptySqueal;
+  const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io, { withLint: checkLint });
+  if (checkLint && squeal.daemon && lintUnfinished(squeal.lint)) {
+    entries.push(lintFallbackLine(squeal.lint, await io.run('npm', ['run', '--silent', 'lint'])));
+  }
+  return entries;
+}
+
+export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, mode = 'all', io = realIo } = {}) {
+  if (!PREPR_MODES.has(mode)) throw new Error(`Unknown prepr mode: ${mode}`);
+  const { files, deleted } = changedFiles(base, io);
+  const runStatic = mode !== 'tests';
+  const runTests = mode !== 'static';
+  const docsOnly = files.every(isDocsPath);
+  const directRuns = runStatic
+    ? [...staticDirectChecks(base, docsOnly, mode === 'static').map(([name, cmd, args]) => io.run(cmd, args).then(r => ({ ...r, name }))), complexityRun(base, io)]
+    : [];
+  const entries = runTests ? await testEntries(base, files, deleted, waitMs, mode === 'all', io) : [];
+  if (runStatic) {
+    entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io), ...browserSpecLines(files, base, io));
+    for (const r of await Promise.all(directRuns)) entries.push(entry(r.code === 0, `${r.name}${detail(r)}${loweredNotes(r.out)}`));
+    if (docsOnly) entries.push({ ok: true, text: '- skipped: typecheck (docs-only change)' });
+  }
   const failed = entries.some(e => !e.ok);
   const head = io.git('rev-parse', '--short', 'HEAD').trim();
   const dirty = io.git('status', '--porcelain').trim() !== '';
-  const report = [`prepr: ${failed ? 'FAIL' : 'PASS'}`, '', '### Local gate (`npm run prepr`)', '', `Head ${head}${dirty ? ' (uncommitted changes present)' : ''}, base ${base}, ${files.length} changed file(s).`, '', ...entries.map(e => e.text)].join('\n');
+  const { label, command } = MODE_META[mode];
+  const report = [`${label}: ${failed ? 'FAIL' : 'PASS'}`, '', `### Local gate (\`${command}\`)`, '', `Head ${head}${dirty ? ' (uncommitted changes present)' : ''}, base ${base}, ${files.length} changed file(s).`, '', ...entries.map(e => e.text)].join('\n');
   return { failed, report };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const opt = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
-  if (args.includes('--help')) {
-    console.log('Usage: npm run prepr -- [--base <ref>] [--wait-ms <ms>]\nOne verdict and the PR-body evidence block. Squeal wait bound: 120000 ms.');
-  } else {
-    try {
-      const { failed, report } = await prepr({ base: opt('--base'), waitMs: Number(opt('--wait-ms')) || undefined });
+  try {
+    const { help, base, waitMs, mode } = parsePreprArgs(process.argv.slice(2));
+    if (help) {
+      console.log('Usage: npm run prepr -- [--base <ref>] [--wait-ms <ms>] [--static | --tests-only]\nOne verdict and the PR-body evidence block. --static runs lint, typecheck and repository checks without waiting on Squeal; --tests-only runs only the read-only Squeal test wait (or focused test fallback). Squeal wait bound: 120000 ms.');
+    } else {
+      const { failed, report } = await prepr({ base, waitMs, mode });
       console.log(report);
       process.exitCode = failed ? 1 : 0;
-    } catch (error) {
-      console.error(`prepr: ${error.message}`);
-      process.exitCode = 2;
     }
+  } catch (error) {
+    console.error(`prepr: ${error.message}`);
+    process.exitCode = 2;
   }
 }
