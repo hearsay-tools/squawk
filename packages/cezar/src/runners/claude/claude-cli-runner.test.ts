@@ -18,6 +18,7 @@ import type { UiEvent } from '../../core/ui-events.ts';
 import { UNSET_TOOL_GRANT } from '../../core/tool-grant.testkit.ts';
 import { TOOL_GRANT_CASES } from '../../core/tool-grant-parity-cells.testkit.ts';
 import { claudeRunner } from './definition.ts';
+import { agentEventLog } from './agent-event-log.testkit.ts';
 
 import './claude-runner.testkit.ts';
 
@@ -777,21 +778,21 @@ describe('Claude auto-end with a prompt turn still pending (#146)', () => {
 
 describe('agent input steering (#505)', () => {
   const mockBin = fileURLToPath(new URL('../../../scripts/mock-claude.mjs', import.meta.url));
-  const waitUntil = async (cond: () => boolean) => {
-    const start = Date.now();
-    while (!cond()) { if (Date.now() - start > 10_000) throw new Error('waitUntil timed out'); await new Promise(r => setTimeout(r, 10)); }
-  };
   const start = (opts: Parameters<ClaudeCliRunner['startSession']>[2] = {}) => {
-    const events: AgentEvent[] = [];
+    const log = agentEventLog();
     const session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
       { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:steer-tool', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_NOTES: '0' } },
-      event => events.push(event), opts);
-    return { session, events };
+      log.push, opts);
+    void session.result.catch(() => undefined).finally(log.settle);
+    const { events } = log;
+    const toolCall = () => log.until(() => events.some(e => e.type === 'tool-call'), 'the tool call');
+    const turnEnd = () => log.until(() => events.some(e => e.type === 'turn-end'), 'the turn end');
+    return { session, events, toolCall, turnEnd };
   };
 
   it('holdsHumanInput is true while a human line is unsettled and false after its result (#486)', async () => {
-    const { session, events } = start();
-    await waitUntil(() => events.some(e => e.type === 'tool-call'));
+    const { session, toolCall, turnEnd } = start();
+    await toolCall();
     // The opening prompt is replayed as soon as the mock starts the turn; only
     // later human stdin lines are still unread at the tool-call.
     expect(session.sendMessage([{ type: 'text', text: 'human-unsettled-1' }])).toBe(true);
@@ -799,7 +800,7 @@ describe('agent input steering (#505)', () => {
     expect(session.heldHumanInputCount?.()).toBe(2);
     expect(session.holdsHumanInput()).toBe(true);
     expect(session.holdsHumanInput()).toBe((session.heldHumanInputCount?.() ?? 0) > 0);
-    await waitUntil(() => events.some(e => e.type === 'turn-end'));
+    await turnEnd();
     expect(session.holdsHumanInput()).toBe(false);
     expect(session.heldHumanInputCount?.()).toBe(0);
     expect(session.holdsHumanInput()).toBe((session.heldHumanInputCount?.() ?? 0) > 0);
@@ -808,13 +809,13 @@ describe('agent input steering (#505)', () => {
 
   it('steers agent input into the running turn and reports consumption by uuid', async () => {
     const consumed: string[][] = []; const ui: UiEvent[] = [];
-    const { session, events } = start({ onAgentInputConsumed: ids => consumed.push([...ids]), onUiEvent: event => ui.push(event) });
-    await waitUntil(() => events.some(e => e.type === 'tool-call'));
+    const { session, events, toolCall, turnEnd } = start({ onAgentInputConsumed: ids => consumed.push([...ids]), onUiEvent: event => ui.push(event) });
+    await toolCall();
     const ack = session.sendAgentMessage([{ type: 'text', text: 'mid-turn update' }], ['in-1']);
     expect(ack).not.toBe(false);
     await ack;
     expect(consumed).toEqual([]); // the pipe write is not consumption
-    await waitUntil(() => events.some(e => e.type === 'turn-end'));
+    await turnEnd();
     expect(consumed).toEqual([['in-1']]);
     expect(events.filter(e => e.type === 'turn-end')).toHaveLength(1);
     expect(ui.filter(e => e.type === 'turn.started')).toHaveLength(1);
@@ -826,10 +827,10 @@ describe('agent input steering (#505)', () => {
 
   it('keeps accepting agent input after a human follow-up merged into the turn', async () => {
     // Pre-#505 pendingPromptTurns counted 2 here and agentInputReady stayed false.
-    const { session, events } = start();
-    await waitUntil(() => events.some(e => e.type === 'tool-call'));
+    const { session, toolCall, turnEnd } = start();
+    await toolCall();
     expect(session.sendMessage([{ type: 'text', text: 'human follow-up' }])).toBe(true);
-    await waitUntil(() => events.some(e => e.type === 'turn-end'));
+    await turnEnd();
     expect(session.sendAgentMessage([{ type: 'text', text: 'after' }], ['in-3'])).not.toBe(false);
     session.end(); await session.result;
   });
@@ -842,16 +843,16 @@ describe('agent input steering (#505)', () => {
 describe('agent input written after the last model call (#505)', () => {
   const mockBin = fileURLToPath(new URL('../../../scripts/mock-claude.mjs', import.meta.url));
   it('reports a line the CLI ran as its next queued turn as consumed then', async () => {
-    const events: AgentEvent[] = []; const consumed: string[][] = []; const ui: UiEvent[] = [];
+    const log = agentEventLog(); const { events } = log; const consumed: string[][] = []; const ui: UiEvent[] = [];
     const session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
       { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:hold', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_NOTES: '0' } },
-      event => events.push(event), { onAgentInputConsumed: ids => consumed.push([...ids]), onUiEvent: event => ui.push(event) });
+      log.push, { onAgentInputConsumed: ids => consumed.push([...ids]), onUiEvent: event => ui.push(event) });
+    void session.result.catch(() => undefined).finally(log.settle);
     // The mock answers each stdin line as its own queued turn outside mock:steer-tool.
     // bound: the native turn-start marks the mock's opening turn before the late stdin line.
     await vi.waitFor(() => expect(ui.some(event => event.type === 'turn.started')).toBe(true), { timeout: 10_000 });
     await session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo late line' }], ['late-1']);
-    const start = Date.now();
-    while (events.filter(e => e.type === 'turn-end').length < 2) { if (Date.now() - start > 10_000) throw new Error('no second turn-end'); await new Promise(r => setTimeout(r, 10)); }
+    await log.until(() => events.filter(e => e.type === 'turn-end').length === 2, 'the queued turn end');
     const firstEnd = events.findIndex(e => e.type === 'turn-end');
     expect(consumed).toEqual([['late-1']]);
     expect(events.slice(firstEnd).some(e => e.type === 'text' && e.text.includes('late line'))).toBe(true);
@@ -984,14 +985,14 @@ describe('Claude result coverage prefers the lines it names (#505 review)', () =
 describe('Claude failed result (#505 review)', () => {
   const mockBin = fileURLToPath(new URL('../../../scripts/mock-claude.mjs', import.meta.url));
   it('never marks a line read by an error result', async () => {
-    const events: AgentEvent[] = []; const consumed: string[][] = [];
+    const log = agentEventLog(); const { events } = log; const consumed: string[][] = [];
     const session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
       { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_NOTES: '0', CEZ_MOCK_CLAUDE_NO_REPLAY: '1' } },
-      event => events.push(event), { onAgentInputConsumed: ids => consumed.push([...ids]) });
-    const start = Date.now();
-    while (!events.some(e => e.type === 'turn-end')) { if (Date.now() - start > 10_000) throw new Error('no turn-end'); await new Promise(r => setTimeout(r, 10)); }
+      log.push, { onAgentInputConsumed: ids => consumed.push([...ids]) });
+    void session.result.catch(() => undefined).finally(log.settle);
+    await log.until(() => events.some(e => e.type === 'turn-end'), 'the opening turn end');
     await session.sendAgentMessage([{ type: 'text', text: 'mock:auth-error guidance' }], ['in-failed']);
-    while (!events.some(e => e.type === 'error') && events.filter(e => e.type === 'turn-end').length < 2) { if (Date.now() - start > 10_000) throw new Error('no second turn'); await new Promise(r => setTimeout(r, 10)); }
+    await log.until(() => events.some(e => e.type === 'error') || events.filter(e => e.type === 'turn-end').length === 2, 'the failed turn');
     // The session's result settles only after the mock's stdout drained: no late frame remains.
     session.end(); await session.result.catch(() => undefined);
     expect(consumed).toEqual([]);
@@ -1040,14 +1041,15 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'ok', u
 describe('Claude queued-turn announcement with a synchronous follow-up (#505 local review)', () => {
   const mockBin = fileURLToPath(new URL('../../../scripts/mock-claude.mjs', import.meta.url));
   it('announces a turn submitted from the turn-end callback exactly once', async () => {
-    const ui: UiEvent[] = []; let ends = 0;
+    const ui: UiEvent[] = []; const log = agentEventLog();
+    const ends = () => log.events.filter(e => e.type === 'turn-end').length;
     let session!: ReturnType<ClaudeCliRunner['startSession']>;
     session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
       { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_NOTES: '0' } },
-      event => { if (event.type === 'turn-end' && ++ends === 1) session.sendMessage([{ type: 'text', text: 'mock:agent-echo nudge' }]); },
+      event => { log.push(event); if (event.type === 'turn-end' && ends() === 1) session.sendMessage([{ type: 'text', text: 'mock:agent-echo nudge' }]); },
       { onUiEvent: event => ui.push(event) });
-    const start = Date.now();
-    while (ends < 2) { if (Date.now() - start > 10_000) throw new Error('no second turn-end'); await new Promise(r => setTimeout(r, 10)); }
+    void session.result.catch(() => undefined).finally(log.settle);
+    await log.until(() => ends() === 2, 'the follow-up turn end');
     // The session's result settles only after the mock's stdout drained: no late frame remains.
     session.end(); await session.result;
     expect(ui.filter(e => e.type === 'turn.started')).toHaveLength(ui.filter(e => e.type === 'turn.completed').length);
