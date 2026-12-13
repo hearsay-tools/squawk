@@ -23,7 +23,8 @@ import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { pushedRouteList, visibleNavItems, type NavItem } from '@/components/nav-items'
-import { isTaskSessionPathname, isToolsPathname, shellRoute } from '@/lib/app-shell-route'
+import { isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
+import { globalRouteFallbackLabel, mobileWorkspaceScope, type MobileWorkspaceScopeInfo } from '@/components/app-shell-workspace-scope'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { ShellGestures } from '@/components/shell-gestures'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
@@ -84,6 +85,9 @@ export type AppShellProps = {
    *  bundled reports feature is absent. Defaults to shown so presentational mounts and loading
    *  states match a default install. */
   reportsAvailable?: boolean
+  /** Activity gating (hearsay-tools/squawk#5313): `false` drops the Activity nav item and tab when
+   *  the bundled Activity feature is absent. Defaults to shown, as `reportsAvailable`. */
+  activityAvailable?: boolean
   /** True until the server has said which views exist (see `SidebarViewTabs`): the view rows, the
    *  phone tab bar and the sidebar list below the rows wait, so they commit together. */
   navPending?: boolean
@@ -129,6 +133,12 @@ export function scrollArrivalKey(pathname: string, desktop: boolean): string {
   return list.endsWith('/git/commits') ? list.slice(0, -'/commits'.length) : list
 }
 
+/** The nav item that owns the route, unless its feature is absent: an absent feature's route
+ *  renders Not Found, which no nav item owns. */
+function gatedActiveItem(current: NavItem | null, items: readonly NavItem[]): NavItem | null {
+  return current && (current.reports || current.activity) && !items.includes(current) ? null : current
+}
+
 /**
  * The cockpit's app shell: a fixed sidebar plus a single scrolling main region.
  *
@@ -163,6 +173,7 @@ export function AppShell({
   forgeAvailable = true,
   automationsAvailable = true,
   reportsAvailable = true,
+  activityAvailable = true,
   navPending = false,
   banner,
   mobileProjects,
@@ -239,12 +250,13 @@ export function AppShell({
     forge: forgeAvailable,
     automations: automationsAvailable,
     reports: reportsAvailable,
+    activity: activityAvailable,
   })
-  const activeItem = current?.to === '/reports' && !reportsAvailable ? null : current
+  const activeItem = gatedActiveItem(current, items)
   // The running and newest versions, as the footer chip and the drawer identity row show them.
   const release: ReleaseInfo = { version, latestVersion }
   const scopedRepo = currentProjectId === null ? null : repo
-  const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb)
+  const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb, activityAvailable)
   const sidebarWorkspace = isDesktopWorkspaceRoute(pathname, currentProjectId)
 
   return (
@@ -713,7 +725,7 @@ function SidebarContent({
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
           {/* A global route lists the workspace pages, never one project's tasks (hearsay-tools/squawk#4913). */}
-          {views === 'pending' ? null : sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
+          {views === 'pending' ? null : sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} activity={items.some((item) => item.to === '/activity')} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
             <div data-slot="sidebar-empty-projects" className="px-2 py-4 text-xs text-soft-foreground">
               Add a repository from the main view or project rail to see its tasks here.
             </div>
@@ -796,33 +808,6 @@ function VersionChip({ version, latestVersion }: { version: string; latestVersio
       <span className="truncate">v{version}</span>
     </span>
   )
-}
-
-type MobileWorkspaceScopeInfo = {
-  scope: string
-  page: string
-}
-
-/** Fallback page labels for direct `<AppShell>` mounts on global routes without `breadcrumb`. */
-function globalRouteFallbackLabel(pathname: string): string | null {
-  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  if (clean === '/tasks') return 'All tasks'
-  if (clean === '/activity') return 'Activity'
-  if (isToolsPathname(clean)) return 'Tools'
-  if (clean === '/settings/global' || clean.startsWith('/settings/global/')) return 'Settings'
-  return null
-}
-
-/** Resolve the mobile top bar's workspace scope on global routes (`currentProjectId === null`). */
-function mobileWorkspaceScope(
-  pathname: string,
-  currentProjectId: string | null,
-  breadcrumb: AppShellProps['breadcrumb'],
-): MobileWorkspaceScopeInfo | null {
-  if (currentProjectId !== null) return null
-  if (breadcrumb?.project) return { scope: breadcrumb.project, page: breadcrumb.page }
-  const fallback = globalRouteFallbackLabel(pathname)
-  return fallback ? { scope: 'Workspace', page: fallback } : null
 }
 
 /** Workspace scope trigger for global routes in `MobileTopBar`: opens `MobileNavDrawer` like the project picker. */

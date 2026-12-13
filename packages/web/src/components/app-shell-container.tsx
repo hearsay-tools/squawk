@@ -13,7 +13,7 @@ import type { HostSignalsSnapshot } from '@/lib/host-signals'
 import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
-import { automationsAvailable, reportsAvailability } from '@/lib/capabilities'
+import { activityAvailability, automationsAvailable, reportsAvailability } from '@/lib/capabilities'
 import { isToolsPathname } from '@/lib/app-shell-route'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ProviderBannerContainer } from '@/components/provider-banner-container'
@@ -219,6 +219,7 @@ function shellProjectRail(
   projectsPending: boolean,
   version: string | null,
   hostsData: RailHostsData | undefined,
+  activity: boolean,
 ) {
   if (workspace) {
     return (
@@ -228,6 +229,7 @@ function shellProjectRail(
         projectTarget={projectSwitch.target}
         onSwitchProject={(id) => void projectSwitch.go(id)}
         version={version}
+        activityAvailable={activity}
       />
     )
   }
@@ -238,6 +240,7 @@ function shellProjectRail(
         signals={null}
         hostsData={hostsData}
         version={version}
+        activityAvailable={activity}
       />
     )
   }
@@ -283,6 +286,8 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   // Reports ships on a default install: keep its page title while health is loading (`unknown`),
   // and hide it once health confirms the bundled feature is absent.
   const reports = reportsAvailability(shellHealth) !== 'absent'
+  // Activity likewise (hearsay-tools/squawk#5313).
+  const activity = activityAvailability(shellHealth) !== 'absent'
   // Unread done items (#unread-done-items) for the Tasks badge. Reads the same active-scope run
   // list the sidebar quick-list and Tasks table already hold — one cache entry, no extra fetch.
   const projectsQuery = useProjects()
@@ -307,7 +312,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   )
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
-  const titleContext = pageTitleContext(pathname, { reports })
+  const titleContext = pageTitleContext(pathname, { reports, activity })
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)
@@ -375,6 +380,8 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         automationsAvailable={automations}
         // Hidden when health confirms the bundled reports feature is absent (hearsay-tools/squawk#4570).
         reportsAvailable={reports}
+        // Hidden when health confirms the bundled Activity feature is absent (hearsay-tools/squawk#5313).
+        activityAvailable={activity}
         navPending={navPending}
         hostLive={hostOffline ? 'false' : undefined}
         {...projectSlots}
@@ -384,7 +391,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         needsYou={needsYou}
         toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}
         toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
-        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData)}
+        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, activity)}
       >
         {children}
       </AppShell>

@@ -4,9 +4,9 @@ import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { hasOpenCard, openCardsOf } from '@open-mercato/cezar-contract/cards';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 import { runningStandingPrWatchNumber } from '@open-mercato/cezar-contract/waiting-on';
-import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
-import type { RunRecord } from '../runs/store.ts';
-import type { ConversationLedger, RunFamilyReads, RunQueries } from '../runs/ports.ts';
+import { workerRevision } from '../../workflows/run/supervisor-readiness.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import type { ConversationLedger, RunFamilyReads, RunQueries } from '../../runs/ports.ts';
 import { readActivityRequests, type ActivityRequestStore } from './requests.ts';
 import { firstLine } from './text.ts';
 import { activityWait, type CiProgressSource } from './wait.ts';
@@ -20,7 +20,9 @@ export interface ToolActivitySource {
 
 /** What the read model needs from a project's run store. It reads; it never writes a run. */
 export type ActivityStore = ActivityRequestStore & { readonly queries: Pick<RunQueries, 'listRunSummaries' | 'withReadCache'> & Pick<RunFamilyReads, 'listOwnedWorkers'> } &
-  { readonly conversations: Pick<ConversationLedger, 'findMessage'> };
+  { readonly conversations: Pick<ConversationLedger, 'findMessage'> } &
+  /** True once the store was disposed (`RunStore.isClosed`); a test double may omit it. */
+  { readonly isClosed?: boolean | undefined };
 
 /** One project to read: its store and run manager when this process has loaded it. `ci` is the
  *  check progress of that project's own CI watchers; without it, `ActivityDeps.ci` is read. */

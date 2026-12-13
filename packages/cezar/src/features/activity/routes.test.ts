@@ -1,9 +1,9 @@
-import '../built-in-wait-kinds.testkit.ts';
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
-import { Home } from '../home/home.ts';
-import { useTestHome } from '../home/test-home.testkit.ts';
-import { testHome } from '../home/test-home.testkit.ts';
+import '../../built-in-wait-kinds.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { Home } from '../../home/home.ts';
+import { useTestHome } from '../../home/test-home.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -11,21 +11,29 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { activitySnapshotSchema, activityToolSchema } from '@open-mercato/cezar-contract/activity';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makePrWait, WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { ActivityDemand } from '../activity/demand.ts';
-import { ToolActivityTracker } from '../activity/tool-activity.ts';
-import { CiProgressRegistry } from '../ci-wait/progress.ts';
-import { RUNS_DB_FILE } from '../runs/run-database.ts';
-import { seedWaits, setRunStatus } from '../runs/run-store.testkit.ts';
-import { RunStoreOpenError } from '../runs/store-open-error.ts';
-import { RunStore } from '../runs/store.ts';
-import type { RunManager } from '../workflows/run.ts';
-import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
-import { createActivityRoutes } from './activity-routes.ts';
-import { apiRequest } from './loopback-request.testkit.ts';
-import { ProjectContexts } from './project-context.ts';
-import { createApp } from './server.ts';
-import type { WorkspaceProjects } from './workspace-projects.ts';
-import { createRunner } from '../core/runner-registry.ts';
+import { ActivityDemand } from './demand.ts';
+import { activityServerHook } from './index.ts';
+import { CiProgressRegistry } from '../../ci-wait/progress.ts';
+import { RUNS_DB_FILE } from '../../runs/run-database.ts';
+import { seedWaits, setRunStatus } from '../../runs/run-store.testkit.ts';
+import { RunStoreOpenError } from '../../runs/store-open-error.ts';
+import { RunStore } from '../../runs/store.ts';
+import type { RunManager } from '../../workflows/run.ts';
+import { clearProjectProbeCache, listProjects, registerProject } from '../../workspace/projects.ts';
+import { activityHttpRoute, createActivityRoutes } from './routes.ts';
+import { createActivityService } from './service.ts';
+import type { ActivityProjects } from './sources.ts';
+import { apiRequest } from '../../server/loopback-request.testkit.ts';
+import { ProjectContexts } from '../../server/project-context.ts';
+import { createApp } from '../../server/server.ts';
+import { createRunner } from '../../core/runner-registry.ts';
+
+/** The routes over a hand-made workspace: the boot project, the registry and the failure answer. */
+const routesOver = (projects: Partial<ActivityProjects> & Pick<ActivityProjects, 'list' | 'bootId' | 'resolveLive' | 'failure'>, demand?: ActivityDemand) =>
+  createActivityRoutes(createActivityService({
+    projects: { peek: () => undefined, removedFailure: () => ({ error: 'unknown project', status: 404 }), boot: undefined, ...projects },
+    ...(demand ? { demand } : {}),
+  }));
 
 sealTestRunners(claudeRunner);
 
@@ -60,8 +68,10 @@ describe('workspace activity API', () => {
 
   const ciProgress = new CiProgressRegistry();
   const manager = { finishBlockedReason: () => 'no open session', isActive: () => false, ciProgress } as unknown as RunManager;
-  const get = async (path: string, contexts?: ProjectContexts) =>
-    apiRequest(createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', ...(contexts ? { contexts } : {}) }), path);
+  /** The app with the bundled Activity feature's route and store hook, as boot registers them. */
+  const app = (contexts?: ProjectContexts) => createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test',
+    httpRoutes: [activityHttpRoute], serverHooks: [activityServerHook], ...(contexts ? { contexts } : {}) });
+  const get = async (path: string, contexts?: ProjectContexts) => apiRequest(app(contexts), path);
 
   it('reads every visible project, and never builds a context for one this process has not loaded', async () => {
     const boot = await registerProject(repoRoot, undefined, testHome());
@@ -91,13 +101,14 @@ describe('workspace activity API', () => {
     }
   });
 
-  it('reads each run’s latest tool and rate from the process’s tool activity tracker', async () => {
+  it('reads each run’s latest tool and rate from the store events the store hook feeds the tracker', async () => {
     await registerProject(repoRoot, undefined, testHome());
     const run = store.createRun({ title: 'Boot task', workflow: 'build', task: 't', steps: [] });
-    const toolActivity = new ToolActivityTracker();
-    toolActivity.observe(run.id, { type: 'item.started', item: { kind: 'tool', id: 'a', name: 'Bash', toolKind: 'execute', title: 'Ran npm test', status: TOOL_STATUS.running } }, (text) => text);
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    const served = app();
+    store.eventLog.appendEvent(run.id, { type: 'item.started', item: { kind: 'tool', id: 'a', name: 'Bash', toolKind: 'execute', title: 'Ran npm test', status: TOOL_STATUS.running } });
 
-    const res = await apiRequest(createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', toolActivity }), '/api/v1/workspace/activity?project=default');
+    const res = await apiRequest(served, '/api/v1/workspace/activity?project=default');
 
     const task = activitySnapshotSchema.parse(await res.json()).projects[0]!.tasks[0]!;
     expect(task.tool).toMatchObject({ title: 'Ran npm test', toolKind: 'execute', status: TOOL_STATUS.running });
@@ -151,12 +162,13 @@ describe('workspace activity API', () => {
     const run = store.createRun({ title: 'Boot task', workflow: 'build', task: 't', steps: [] });
     const unavailable = { status: 409 as const, error: 'runs.db is damaged' };
     const boot = (over: object) => ({ id: 'default', root: '/repo/shop', manager, ...over }) as never;
-    const routesWith = (bootContext: never) => createActivityRoutes({ bootContext, contexts: { peek: () => undefined }, workspaceProjects: {
-      listProjects: async () => { throw new Error('config.json is not JSON'); },
-      resolveBootProject: async () => 'shop',
-      resolveLiveProject: async () => bootContext,
-      projectFailure: () => unavailable,
-    } as unknown as WorkspaceProjects });
+    const routesWith = (boot: never) => routesOver({
+      boot,
+      list: async () => { throw new Error('config.json is not JSON'); },
+      bootId: async () => 'shop',
+      resolveLive: async () => boot,
+      failure: () => unavailable,
+    });
 
     const loaded = activitySnapshotSchema.parse(await (await routesWith(boot({ store })).request('/workspace/activity')).json());
     expect(loaded.projects.map((project) => [project.projectId, project.name, project.loaded, project.tasks.map((task) => task.runId)]))
@@ -171,14 +183,14 @@ describe('workspace activity API', () => {
   it('marks each loaded project it read as watched', async () => {
     const demand = new ActivityDemand();
     const loaded = { id: 'shop', root: '/repo/shop', store, manager } as never;
-    const projects = [{ id: 'shop', name: 'Shop', root: '/repo/shop' }, { id: 'docs', name: 'Docs', root: '/repo/docs' }];
-    const workspaceProjects = {
-      listProjects: async () => projects,
-      resolveBootProject: async () => 'shop',
-      resolveLiveProject: async () => loaded,
-      projectFailure: () => ({ error: 'unknown project', status: 404 as const }),
-    } as unknown as WorkspaceProjects;
-    const routes = createActivityRoutes({ bootContext: loaded, contexts: { peek: () => undefined }, workspaceProjects, demand });
+    const projects = [{ id: 'shop', name: 'Shop', root: '/repo/shop', status: 'ok' as const }, { id: 'docs', name: 'Docs', root: '/repo/docs', status: 'ok' as const }];
+    const routes = routesOver({
+      boot: loaded,
+      list: async () => projects,
+      bootId: async () => 'shop',
+      resolveLive: async () => loaded,
+      failure: () => ({ error: 'unknown project', status: 404 }),
+    }, demand);
     const res = await routes.request('/workspace/activity');
     expect(res.status).toBe(200);
     expect(demand.has('shop')).toBe(true);
@@ -226,13 +238,14 @@ describe('workspace activity API', () => {
       const otherWait = seeded(otherStore, 'Docs task');
       boot.registry.publish(bootWait.id, pending);
       other.registry.publish(otherWait.id, pending);
-      const workspaceProjects = {
-        listProjects: async () => [{ id: 'shop', name: 'Shop', root: repoRoot }, { id: 'docs', name: 'Docs', root: otherRoot }],
-        resolveBootProject: async () => 'shop',
-        resolveLiveProject: async () => boot.owned,
-        projectFailure: () => ({ error: 'unknown project', status: 404 as const }),
-      } as unknown as WorkspaceProjects;
-      const routes = createActivityRoutes({ bootContext: boot.owned, contexts: { peek: (id) => (id === 'docs' ? other.owned : undefined) }, workspaceProjects, demand });
+      const routes = routesOver({
+        boot: boot.owned,
+        peek: (id) => (id === 'docs' ? other.owned : undefined),
+        list: async () => [{ id: 'shop', name: 'Shop', root: repoRoot, status: 'ok' as const }, { id: 'docs', name: 'Docs', root: otherRoot, status: 'ok' as const }],
+        bootId: async () => 'shop',
+        resolveLive: async () => boot.owned,
+        failure: () => ({ error: 'unknown project', status: 404 }),
+      }, demand);
 
       const res = await routes.request('/workspace/activity');
 

@@ -1,9 +1,11 @@
-import { useEffect } from 'react'
+import { useContext, useEffect } from 'react'
 import { useLocation } from 'react-router'
 
 import { useSwitchHost } from '@/components/use-project-switch'
 
 import { useProjects } from '@/api/queries'
+import { rememberedPageAvailability, useActivityAvailability } from '@/lib/capabilities'
+import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import {
   locationToSave,
   readStoredLastLocation,
@@ -25,6 +27,10 @@ import {
  * Each project also keeps its own latest page (`cez-project-locations`), which the rail and the
  * palette read when switching projects.
  *
+ * A page whose bundled feature is not known to be available (Activity before health answers, or
+ * without the feature) is not filed: it would send the next launch or switch to Not Found, and it
+ * must not replace the good page already remembered.
+ *
  * The write is synchronous and local, so there is no debounce and no in-flight ordering to
  * protect: a redirect chain simply overwrites its own intermediate values, and the last
  * navigation wins because it runs last.
@@ -32,6 +38,9 @@ import {
 export function LastLocationController(): null {
   const location = useLocation()
   const projects = useProjects()
+  const matchRoute = useContext(ProjectRouteMatcherContext)
+  if (matchRoute === null) throw new Error('LastLocationController needs a ProjectRouteMatcherContext provider (App provides matchProjectRoute)')
+  const activity = useActivityAvailability()
   // Lives as long as the app, so a project switch still pending after the palette unmounts is
   // cancelled by the next navigation.
   useSwitchHost()
@@ -39,6 +48,7 @@ export function LastLocationController(): null {
   useEffect(() => {
     const next = locationToSave(location, projects.data)
     if (next === null) return
+    if (rememberedPageAvailability(matchRoute(next.pathname), activity) !== 'available') return
     // Cheap, but not free: skipping the equal write keeps a re-render storm off the disk-backed
     // storage, and keeps the stored JSON byte-identical across a reload.
     if (!sameLastLocation(readStoredLastLocation(), next)) writeStoredLastLocation(next)
@@ -49,6 +59,8 @@ export function LastLocationController(): null {
     location.pathname,
     location.search,
     projects.data,
+    matchRoute,
+    activity,
   ])
 
   return null

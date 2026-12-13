@@ -14,6 +14,8 @@ import { apiRequest } from './loopback-request.testkit.ts';
 import { disableRemoteSettings, enableRemoteSettings } from '../remote-settings.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
+import { activityProjectTopic, activityWorkspaceTopic } from '../features/activity/topic.ts';
+import { reportsLiveTopic } from '../features/reports/live-topic.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 
@@ -160,10 +162,13 @@ describe('health topic + cache (live-server path)', () => {
     return ((await res.json()) as { defaultRunner?: string }).defaultRunner;
   };
 
-  it('registers the health, activity, reports and home recovery topics', () => {
+  it('registers the health, reports and home recovery topics; the activity topics only with the Activity feature', () => {
     const { topics, families } = build();
-    expect([...topics.keys()]).toEqual(['health', 'home:recovery', 'activity:workspace']);
-    expect(families).toEqual(['reports:project:', 'activity:project:']);
+    expect([...topics.keys()]).toEqual(['health', 'home:recovery']);
+    expect(families).toEqual(['reports:project:']);
+    const withActivity = build({ liveTopics: [reportsLiveTopic, activityWorkspaceTopic, activityProjectTopic] });
+    expect([...withActivity.topics.keys()]).toEqual(['health', 'home:recovery', 'activity:workspace']);
+    expect(withActivity.families).toEqual(['reports:project:', 'activity:project:']);
   });
 
   it('pre-warms the cache at boot so the first GET is already warm', async () => {

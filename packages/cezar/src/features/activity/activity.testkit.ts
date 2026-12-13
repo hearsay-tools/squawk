@@ -3,9 +3,9 @@ import type { ConversationMessage, DelegationState, RequestOutcome } from '@open
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { RunLifecycle, snapshotRun, type RunLifecycleHandlers } from '../runs/lifecycle.ts';
-import type { RunRecord } from '../runs/store.ts';
-import { StoredConversationLedger } from '../runs/conversation-ledger.ts';
+import { CountedLifecycle } from '../../runs/counted-lifecycle.testkit.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import { StoredConversationLedger } from '../../runs/conversation-ledger.ts';
 import type { ActivityStore } from './read-model.ts';
 
 /** The read clock of every activity test: one minute after the factories' `registeredAt`. */
@@ -50,27 +50,6 @@ export function addRequest(ledger: RunRecord, sender: RunRecord, recipient: RunR
 
 export function addOutcome(ledger: RunRecord, outcome: Pick<RequestOutcome, 'requestId' | 'status'> & Partial<RequestOutcome>): void {
   rootOf(ledger).conversation!.outcomes.push({ observedAt: iso(-1_000), ...outcome });
-}
-
-/** A lifecycle that counts its live subscriptions, so a test checks that each one is removed. */
-export class CountedLifecycle extends RunLifecycle {
-  subscriptions = 0;
-
-  override subscribe(handlers: RunLifecycleHandlers): () => void {
-    const off = super.subscribe(handlers);
-    this.subscriptions++;
-    let live = true;
-    return () => {
-      if (live) this.subscriptions--;
-      live = false;
-      off();
-    };
-  }
-
-  /** Publish one write of `run` that changed nothing the test reads: `before` holds `run` itself. */
-  changed(run: RunRecord): void {
-    this.publish('run.updated', { run, before: snapshotRun(run) });
-  }
 }
 
 export interface FakeStoreOptions {

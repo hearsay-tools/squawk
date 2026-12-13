@@ -1,4 +1,4 @@
-import '../features/conversations/activity-requests.testkit.ts';
+import '../conversations/activity-requests.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { AttentionRung } from '@open-mercato/cezar-contract';
@@ -25,8 +25,9 @@ import {
   WAIT_VIA,
 } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
-import type { RunRecord } from '../runs/store.ts';
-import { addRequest, CountedLifecycle, fakeStore, iso, makeRoot, makeWorker, NOW, rootOf, type FakeStoreOptions } from './activity.testkit.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import { CountedLifecycle } from '../../runs/counted-lifecycle.testkit.ts';
+import { addRequest, fakeStore, iso, makeRoot, makeWorker, NOW, rootOf, type FakeStoreOptions } from './activity.testkit.ts';
 import { buildActivityProject, buildActivitySnapshot, unreadableLogger, type ActivityDeps } from './read-model.ts';
 import { ToolActivityTracker } from './tool-activity.ts';
 
@@ -228,13 +229,15 @@ describe('tool activity and check progress providers', () => {
     const root = makeRoot();
     const worker = makeWorker(root, { status: RUN_STATUS.cancelled });
     const tracker = new ToolActivityTracker({ now: () => NOW });
-    const store = { lifecycle: new CountedLifecycle(), redaction: { redactText: (text: string) => text }, getRun: (id: string) => [root, worker].find((run) => run.id === id) };
-    const feed = tracker.attach(store);
+    const store = { lifecycle: new CountedLifecycle(), getRun: (id: string) => [root, worker].find((run) => run.id === id) };
+    tracker.attach(store);
+    let seq = 0;
+    const emit = (runId: string, item: typeof late) => store.lifecycle.publish('run.event', { runId, event: { type: 'item.started', item, seq: ++seq, ts: new Date(NOW).toISOString() } });
     // Cancelled before its first tool; the session's late tool start still reaches the tracker.
     store.lifecycle.changed(worker);
     const late = { kind: 'tool' as const, id: 'late', name: 'Bash', toolKind: 'execute' as const, title: 'Ran npm test', status: activityToolSchema.shape.status.enum.running };
-    feed.observe(worker.id, { type: 'item.started', item: late });
-    feed.observe(root.id, { type: 'item.started', item: { ...late, id: 'root-tool', title: 'Ran ls' } });
+    emit(worker.id, late);
+    emit(root.id, { ...late, id: 'root-tool', title: 'Ran ls' });
 
     const shown = card([root, worker], root.id, { deps: { tools: tracker } });
     expect(shown.tool?.title).toBe('Ran ls');

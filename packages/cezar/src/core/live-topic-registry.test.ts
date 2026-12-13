@@ -1,15 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { LiveTopicDefinition } from './live-topic-registry.ts';
+import type { LiveTopicDefinition, ProjectLiveTopicDefinition, WorkspaceLiveTopicDefinition } from './live-topic-registry.ts';
 
 async function fresh() {
   vi.resetModules();
   return import('./live-topic-registry.ts');
 }
 
-const topic = (id: string, over: Partial<LiveTopicDefinition> = {}): LiveTopicDefinition => ({
+const publisher = () => ({ snapshot: async () => ({}), start: () => () => undefined });
+const topic = (id: string, over: Partial<ProjectLiveTopicDefinition> = {}): ProjectLiveTopicDefinition => ({
   id,
   scope: 'project',
-  publisher: () => ({ snapshot: async () => ({}), start: () => () => undefined }),
+  publisher,
+  ...over,
+});
+const workspaceTopic = (id: string, over: Partial<WorkspaceLiveTopicDefinition> = {}): WorkspaceLiveTopicDefinition => ({
+  id,
+  scope: 'workspace',
+  publisher,
   ...over,
 });
 
@@ -61,21 +68,45 @@ describe('live-topic-registry', () => {
     expect(() => reg.registerLiveTopic(topic(maxId))).not.toThrow();
   });
 
-  it.each(['activity', 'health', 'home'])('refuses reserved core topic prefix %s', async (reserved) => {
+  it.each(['health', 'home'])('refuses reserved core topic prefix %s', async (reserved) => {
     const reg = await fresh();
     expect(() => reg.registerLiveTopic(topic(reserved))).toThrow(/reserved for core/);
+    expect(() => reg.registerLiveTopic(workspaceTopic(reserved))).toThrow(/reserved for core/);
   });
 
-  it('refuses a duplicate id with a different definition', async () => {
+  it('leaves the activity id to the bundled Activity feature', async () => {
     const reg = await fresh();
-    reg.registerLiveTopic(topic('reports'));
-    expect(() => reg.registerLiveTopic(topic('reports'))).toThrow(/conflicting registration for 'reports'/);
+    expect(() => reg.registerLiveTopic(topic('activity'))).not.toThrow();
+  });
+
+  it('holds one id under both scopes and reads each by its scope', async () => {
+    const reg = await fresh();
+    const project = topic('activity');
+    const workspace = workspaceTopic('activity');
+    reg.registerLiveTopic(workspace);
+    reg.registerLiveTopic(project);
+    reg.sealLiveTopics();
+    expect(reg.registeredLiveTopics()).toEqual([workspace, project]);
+    expect(reg.liveTopic('activity')).toBe(project);
+    expect(reg.liveTopic('activity', 'workspace')).toBe(workspace);
+  });
+
+  it.each([
+    ['project', () => topic('reports')],
+    ['workspace', () => workspaceTopic('reports')],
+  ])('refuses a second %s topic under one id', async (scope, make) => {
+    const reg = await fresh();
+    reg.registerLiveTopic(make());
+    expect(() => reg.checkLiveTopicRegistration(make())).toThrow(new RegExp(`conflicting registration for 'reports:${scope}'`));
+    expect(() => reg.registerLiveTopic(make())).toThrow(new RegExp(`conflicting registration for 'reports:${scope}'`));
   });
 
   it('refuses invalid shapes', async () => {
     const reg = await fresh();
     expect(() => reg.registerLiveTopic(null as unknown as LiveTopicDefinition)).toThrow(/must be an object/);
-    expect(() => reg.registerLiveTopic({ ...topic('bad-scope'), scope: 'workspace' as never })).toThrow(/unsupported scope/);
+    expect(() => reg.registerLiveTopic({ ...topic('bad-scope'), scope: 'global' as never })).toThrow(/unsupported scope/);
+    expect(() => reg.registerLiveTopic({ ...topic('bad-unavailable'), unavailable: 'yes' as never })).toThrow(/unavailable must be a function/);
+    expect(() => reg.registerLiveTopic(workspaceTopic('async-pub', { publisher: (async () => publisher()) as never }))).toThrow(/must be synchronous/);
     expect(() => reg.registerLiveTopic({ ...topic('bad-flag'), loopbackReadable: 'yes' as never })).toThrow(/loopbackReadable must be a boolean/);
     expect(() => reg.registerLiveTopic({ id: 'no-pub', scope: 'project' } as unknown as LiveTopicDefinition)).toThrow(/needs a publisher function/);
   });

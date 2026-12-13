@@ -169,12 +169,15 @@ ruleCases(capabilityReadOutsideOwner, {
   valid: [
     "const ok = useReportsAvailability() === 'available';",
     'const ok = webhooksAvailable(health);',
+    "const ok = useActivityAvailability() === 'absent';",
     'const x = other.reports;',
+    'const x = run.activity;',
   ],
   invalid: [
     'const ok = health.capabilities.reports;',
     'const ok = health?.capabilities?.webhooks;',
     'const ok = capabilities.reports;',
+    'const ok = health.data?.capabilities?.activity === true;',
   ],
 });
 

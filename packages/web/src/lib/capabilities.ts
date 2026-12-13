@@ -3,6 +3,7 @@ import type { HealthResponse } from '@open-mercato/cezar-api-client'
 
 import { useHealth } from '@/api/queries'
 import { isHostPrefixed } from './host-context'
+import type { ProjectRouteMatcher } from './project-route-matcher'
 
 type HealthCapabilities = { capabilities?: Partial<HealthResponse['capabilities']> | undefined } | null | undefined
 
@@ -85,6 +86,43 @@ export function reportsAvailable(health: HealthCapabilities): boolean {
 /** Reports availability from the last committed health payload. */
 export function useReportsAvailability(): FeatureAvailability {
   return reportsAvailability(useLastKnownHealth())
+}
+
+/**
+ * The one browser-side reading of `capabilities.activity` (hearsay-tools/squawk#5313).
+ * Activity has no off switch: a health payload with `activity: true` is `available`, any other
+ * health payload is `absent`, and no payload yet is `unknown`. An Activity view waits on `unknown`
+ * before it reads `/workspace/activity` or subscribes to an `activity:` topic.
+ */
+export function activityAvailability(health: HealthCapabilities): FeatureAvailability {
+  if (!health) return 'unknown'
+  return health.capabilities?.activity === true ? 'available' : 'absent'
+}
+
+/** True only when a health payload explicitly says `capabilities.activity === true`. */
+export function activityAvailable(health: HealthCapabilities): boolean {
+  return activityAvailability(health) === 'available'
+}
+
+/** Activity availability from the last committed health payload. */
+export function useActivityAvailability(): FeatureAvailability {
+  return activityAvailability(useLastKnownHealth())
+}
+
+/**
+ * Whether a remembered project page can render, judged by the bundled feature that serves it. A
+ * remembered location (the bare-root restore, the rail and the palette) is usable only while this
+ * is `available`: `absent` would land on Not Found, and `unknown` cannot promise anything else.
+ * `route` is the router's own match (`matchProjectRoute`), so every spelling it routes
+ * (`Activity`, a trailing slash) is judged alike; the caller matches once and passes it in. A page
+ * no bundled feature serves and an unrouted path (`null`) are `available` here; their own checks
+ * decide them.
+ */
+export function rememberedPageAvailability(
+  route: ReturnType<ProjectRouteMatcher>,
+  activity: FeatureAvailability,
+): FeatureAvailability {
+  return route?.pattern === '/activity' ? activity : 'available'
 }
 
 /**

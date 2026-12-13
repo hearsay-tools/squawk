@@ -63,6 +63,8 @@ export type {
   LiveTopicDefinition,
   LiveTopicPublisher,
   LiveTopicScope,
+  ProjectLiveTopicDefinition,
+  WorkspaceLiveTopicDefinition,
 } from '../core/live-topic-registry.ts';
 export type {
   ProjectPluginState,
@@ -72,6 +74,7 @@ export type {
   ServerHookDefinition,
   ServerPluginContext,
   ServerProjectEntry,
+  ServerProjectFailure,
   ServerProjectHandle,
   ServerProjectManagerPort,
   ServerProjectStoreHandle,

@@ -12,7 +12,7 @@ import type { ProviderCommandResult } from './provider-auth.ts';
 export interface RunnerGolden {
   /** The take-over command for session id `s1` (`test/fixtures/resume-commands.ts`). */
   resumeCommand: string | null;
-  /** The golden whose events the tool tracker sees, and what it must show after them (`activity/tool-activity-runners.test.ts`). */
+  /** The golden whose events the tool tracker sees, and what it must show after them (`features/activity/tool-activity-runners.test.ts`). */
   toolActivity: { fixture: string; calls: number; latest: Omit<ActivityTool, 'startedAt' | 'endedAt'> };
   /** The status probe command, and what that command prints when the account is connected (recorded
    *  from the real CLI) and when it is not. */

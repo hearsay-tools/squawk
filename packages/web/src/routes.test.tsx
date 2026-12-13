@@ -50,7 +50,7 @@ const HEALTH = {
   checks: [],
   defaultRunner: 'claude',
   forge: null,
-  capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, automations: false },
+  capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, automations: false, activity: true },
   projects: [{ id: BOOT, name: 'cezar' }],
   bootProject: BOOT,
 }
@@ -617,6 +617,55 @@ describe('legacy flat URLs redirect to the boot project', () => {
 
     expect(currentPathname()).toBe('/p/other/')
     expect(routeName()).toBe('tasks')
+  })
+
+  // hearsay-tools/squawk#5313: without the Activity feature, a remembered Activity page is
+  // Not Found, so the bare root falls back to the boot project like any unusable location.
+  const NO_ACTIVITY_HEALTH = { ...HEALTH, capabilities: { ...HEALTH.capabilities, activity: false } }
+  it.each(['/p/other/activity', '/p/other/activity/', '/p/other/Activity'])(
+    'falls back to the boot project for a remembered %s without the Activity feature',
+    (pathname) => {
+      rememberLocation({ projectId: 'other', pathname, search: '?x=1', hash: '#h' })
+      renderAt('/', { health: NO_ACTIVITY_HEALTH })
+
+      expect(currentPathname()).toBe('/p/boot/')
+      expect(routeName()).toBe('tasks')
+    },
+  )
+
+  it('restores a remembered Activity page with query and hash while Activity is available', () => {
+    rememberLocation({ projectId: 'other', pathname: '/p/other/activity', search: '?x=1', hash: '#h' })
+    renderAt('/')
+
+    expect(currentPathname()).toBe('/p/other/activity')
+    expect(currentSearch()).toBe('?x=1')
+    expect(currentHash()).toBe('#h')
+    expect(routeName()).toBe('activity')
+  })
+
+  it('waits for health before restoring a remembered Activity page, then falls back when it fails', async () => {
+    let failHealth: () => void = () => {}
+    const healthFailed = new Promise<void>((resolve) => { failHealth = resolve })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).startsWith('/api/v1/health')) {
+          await healthFailed
+          return new Response(JSON.stringify({ error: 'down' }), {
+            status: 500,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        return new Promise<never>(() => {})
+      }),
+    )
+    rememberLocation({ projectId: 'other', pathname: '/p/other/activity' })
+    renderAt('/', { health: null })
+
+    expect(routeName()).toBe('scope-resolving')
+    expect(currentPathname()).toBe('/')
+    failHealth()
+    await waitFor(() => expect(currentPathname()).toBe('/p/boot/'), { timeout: 4_000 })
   })
 
   it.each([

@@ -109,9 +109,9 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   expect(browser.count('[data-slot="view-tabs"] a[href$="/reports"]')).toBe(0)
   expect(browser.count(`[data-run-id="${seededRunId}"] [data-slot="task-row-notify"]`)).toBe(0)
 
-  // With forge, automations and reports all absent, the six remaining views are each a labeled row.
+  // With forge, automations, reports and activity all absent, the five remaining views are each a labeled row.
   expect(browser.count('[data-slot="view-tabs"] a[href$="/workflows"]')).toBe(1)
-  expect(browser.count('[data-slot="view-tabs"] a[data-view-tab]')).toBe(6)
+  expect(browser.count('[data-slot="view-tabs"] a[data-view-tab]')).toBe(5)
 
   browser.click('[data-slot="command-palette-hint"]')
   browser.waitForFunction(`document.querySelector('[role="dialog"] [data-nav-to="/workflows"]') !== null`)

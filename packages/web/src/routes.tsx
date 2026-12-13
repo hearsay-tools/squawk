@@ -13,9 +13,11 @@ import {
 
 import { useHealth, useProjects, useRunsIndex, useRunsSearch } from './api/queries'
 import { ProjectScopeProvider } from './api/project-scope-context'
+import { rememberedPageAvailability, useActivityAvailability, type FeatureAvailability } from './lib/capabilities'
 import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
-import { Navigate as ScopedNavigate } from './lib/project-router'
+import { Navigate as ScopedNavigate, pathnameProjectId } from './lib/project-router'
+import { ActivityGate } from './routes/activity/activity-gate'
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
 import { NewTaskRoute } from './routes/new-task'
@@ -271,10 +273,35 @@ function firstUsableRegisteredProject(projects: ReturnType<typeof useProjects>):
   return list.find((project) => project.status !== 'missing')?.id ?? list[0]?.id ?? null
 }
 
+/**
+ * Whether the restored page can render, by the bundled feature that serves it: `wait` while health
+ * has not answered for a page that needs it. A project this host no longer registers keeps its
+ * path: the gate renders the "not registered here" notice, never the page.
+ */
+function restoredPageState(
+  restored: string,
+  projects: ReturnType<typeof useProjects>,
+  health: { activity: FeatureAvailability; failed: boolean },
+): 'restore' | 'wait' | 'skip' {
+  const pathname = restored.replace(/[?#].*$/, '')
+  const projectId = pathnameProjectId(pathname)
+  const registry = projects.data
+  const removed =
+    registry !== undefined &&
+    registry.bootProject !== projectId &&
+    !registry.projects.some((project) => project.id === projectId)
+  if (removed) return 'restore'
+  const availability = rememberedPageAvailability(matchProjectRoute(pathname), health.activity)
+  if (availability === 'available') return 'restore'
+  // A failed health request never answers; the page is not known to render, so boot wins.
+  return availability === 'unknown' && !health.failed ? 'wait' : 'skip'
+}
+
 function legacyBareRootRedirect(
   location: { pathname: string; search: string; hash: string },
   projects: ReturnType<typeof useProjects>,
   resolvedBoot: string | null | undefined,
+  health: { activity: FeatureAvailability; failed: boolean },
 ) {
   const isBareRoot =
     location.pathname === '/' && location.search === '' && location.hash === ''
@@ -289,8 +316,10 @@ function legacyBareRootRedirect(
     resolvedBoot ?? undefined,
     { preserveRemovedProject: isHostPrefixed() },
   )
-  if (restored !== null) return <Navigate to={restored} replace />
-  return undefined
+  if (restored === null) return undefined
+  const state = restoredPageState(restored, projects, health)
+  if (state === 'wait') return <ScopeResolving />
+  return state === 'restore' ? <Navigate to={restored} replace /> : undefined
 }
 
 function legacyFlatRunOwner(
@@ -335,6 +364,7 @@ function legacyScopedNavigate(
  * The exact bare root is the sole exception: once health and the registry settle, it may restore
  * the last valid project-scoped page THIS browser was on (localStorage, so a second client never
  * decides where this one lands). Any query/hash makes `/` explicit, so pasted links always win.
+ * A remembered page whose bundled feature is absent (Activity) is not restored; boot wins.
  * `replace` keeps Back from bouncing off either startup redirect.
  *
  * One flat shape gets better than boot (#925): `/tasks/<run-id>/…`, the link `taskFileHref` and
@@ -351,6 +381,7 @@ function legacyScopedNavigate(
 function LegacyPathRedirect() {
   const location = useLocation()
   const health = useHealth()
+  const activity = useActivityAvailability()
   const projects = useProjects()
   // Only a run-id-shaped task link pays for the index; every other flat (`/new`,
   // `/git`, moved settings) has nothing to resolve and must not fetch anything new.
@@ -364,7 +395,10 @@ function LegacyPathRedirect() {
   const { resolved: resolvedBoot, settled: bootSourcesSettled, boot } = legacyBootProject(health, projects)
   if (resolvedBoot === undefined && !bootSourcesSettled) return <ScopeResolving />
 
-  const restored = legacyBareRootRedirect(location, projects, resolvedBoot)
+  const restored = legacyBareRootRedirect(location, projects, resolvedBoot, {
+    activity,
+    failed: health.isError && !health.isFetching,
+  })
   if (restored !== undefined) return restored
 
   if (boot === null && projects.data === undefined && !projects.isError) return <ScopeResolving />
@@ -397,9 +431,11 @@ function projectScopeRoute() {
       <Route
         path="activity"
         element={
-          <Suspense fallback={<ActivityLoading />}>
-            <ProjectActivityRoute />
-          </Suspense>
+          <ActivityGate>
+            <Suspense fallback={<ActivityLoading />}>
+              <ProjectActivityRoute />
+            </Suspense>
+          </ActivityGate>
         }
       />
       {/* Every task tab shares one layout (hearsay-tools/squawk#4695): it renders the run header,
@@ -718,9 +754,11 @@ export function AppRoutes() {
       <Route
         path="/activity"
         element={
-          <Suspense fallback={<ActivityLoading />}>
-            <GlobalActivityRoute />
-          </Suspense>
+          <ActivityGate>
+            <Suspense fallback={<ActivityLoading />}>
+              <GlobalActivityRoute />
+            </Suspense>
+          </ActivityGate>
         }
       />
 

@@ -1,4 +1,4 @@
-import '../features/conversations/activity-requests.testkit.ts';
+import '../conversations/activity-requests.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,15 +6,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationMessage } from '@open-mercato/cezar-contract';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { seedRuns } from '../runs/run-store.testkit.ts';
-import { RunStore } from '../runs/store.ts';
+import { seedRuns } from '../../runs/run-store.testkit.ts';
+import { RunStore } from '../../runs/store.ts';
 import { iso, NOW } from './activity.testkit.ts';
 import { buildActivityProject } from './read-model.ts';
 
 /** Successful `decodeRunRow` calls, by run id: the store calls `collectRawExtras` once per decode. */
 const decodes = vi.hoisted(() => new Map<string, number>());
-vi.mock('../runs/raw-record.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../runs/raw-record.ts')>();
+vi.mock('../../runs/raw-record.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../runs/raw-record.ts')>();
   return { ...actual, collectRawExtras: (raw: unknown, parsed: unknown) => {
     const id = (parsed as { id?: unknown } | undefined)?.id;
     if (typeof id === 'string') decodes.set(id, (decodes.get(id) ?? 0) + 1);

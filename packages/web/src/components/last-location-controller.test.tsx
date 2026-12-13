@@ -1,12 +1,14 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
-import { workspaceQueryKeys } from '@/api/queries'
+import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import type { ProjectsResponse, WorkspaceLastLocation } from '@open-mercato/cezar-api-client'
 import { LAST_LOCATION_STORAGE_KEY, PROJECT_LOCATIONS_STORAGE_KEY } from '@/lib/last-location'
+import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
+import { matchProjectRoute } from '@/routes'
 import { LastLocationController } from './last-location-controller'
 
 const REGISTRY: ProjectsResponse = {
@@ -55,14 +57,18 @@ function NavigationControls() {
   )
 }
 
-function mount(entry: string) {
+/** `activity` seeds a health payload with that Activity capability; omitted, health stays pending. */
+function mount(entry: string, { activity }: { activity?: boolean } = {}) {
   const client = createQueryClient()
   clients.push(client)
   client.setQueryData(workspaceQueryKeys.projects, REGISTRY)
+  if (activity !== undefined) client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: { activity } })
   const rendered = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
-        <LastLocationController />
+        <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
+          <LastLocationController />
+        </ProjectRouteMatcherContext.Provider>
         <NavigationControls />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -190,11 +196,54 @@ describe('LastLocationController', () => {
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/p/boot/tasks/run-1']}>
-          <LastLocationController />
+          <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
+            <LastLocationController />
+          </ProjectRouteMatcherContext.Provider>
         </MemoryRouter>
       </QueryClientProvider>,
     )
 
     expect(stored()).toBeNull()
+  })
+
+  // hearsay-tools/squawk#5313: an Activity page renders Not Found without the Activity feature, so
+  // it must not become where the next bare-root launch or project switch lands.
+  it.each(['/p/other/activity', '/p/other/activity/', '/p/other/Activity?x=1#h'])(
+    'keeps the remembered pages when %s is visited without the Activity feature',
+    (entry) => {
+      const kept: WorkspaceLastLocation = { projectId: 'other', pathname: '/p/other/git' }
+      localStorage.setItem(LAST_LOCATION_STORAGE_KEY, JSON.stringify(kept))
+      localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: kept }))
+
+      mount(entry, { activity: false })
+
+      expect(stored()).toEqual(kept)
+      expect(projectMemories()).toEqual({ other: kept })
+    },
+  )
+
+  it('files an Activity page only once health says Activity is available', async () => {
+    const { client } = mount('/p/other/activity?x=1#h')
+    expect(stored()).toBeNull()
+    expect(projectMemories()).toBeNull()
+
+    act(() => client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: { activity: true } }))
+
+    const page = { projectId: 'other', pathname: '/p/other/activity', search: '?x=1', hash: '#h' }
+    await waitFor(() => expect(stored()).toEqual(page))
+    expect(projectMemories()).toEqual({ other: page })
+  })
+
+  it('needs the router matcher', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() =>
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter initialEntries={['/p/boot/']}>
+            <LastLocationController />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      ),
+    ).toThrow('LastLocationController needs a ProjectRouteMatcherContext provider')
   })
 })

@@ -165,6 +165,30 @@ describe('a topic family', () => {
     client.ws.close();
   });
 
+  it('starts nothing for a publisher that resolves after the hub closed', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const family = makeFamily(['shop']);
+    let resolving!: () => void;
+    const asked = new Promise<void>((resolve) => { resolving = resolve; });
+    const url = await boot(async (suffix) => {
+      resolving();
+      await gate;
+      return family.resolve(suffix);
+    });
+    const client = await connect(url);
+    client.send({ type: 'subscribe', topic: 'activity:project:shop' });
+    await asked;
+    hubs.at(-1)!.close();
+    release();
+    await gate;
+    // One macrotask: the resolution's continuation has run by now.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(family.started.size).toBe(0);
+    expect(client.frames.filter((frame) => (frame as { type?: string }).type === 'event')).toEqual([]);
+    client.ws.close();
+  });
+
   it('calls the resolver again after one that threw synchronously', async () => {
     const family = makeFamily(['shop']);
     let calls = 0;

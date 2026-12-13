@@ -1,9 +1,9 @@
 {
   "$comment": "Test files that built calendar dates without a pinned clock when cez/test-unpinned-clock-date landed (hearsay-tools/squawk#4194), with their site count. Counts only shrink: lower a count when a file loses sites, and remove the entry when it pins the clock or gives a // real-clock: reason. CI refuses a new or raised entry.",
   "files": {
-    "packages/cezar/src/activity/read-model.test.ts": 8,
-    "packages/cezar/src/activity/tool-activity-runners.test.ts": 1,
-    "packages/cezar/src/activity/tool-activity.test.ts": 1,
+    "packages/cezar/src/features/activity/read-model.test.ts": 8,
+    "packages/cezar/src/features/activity/tool-activity-runners.test.ts": 1,
+    "packages/cezar/src/features/activity/tool-activity.test.ts": 1,
     "packages/cezar/src/artifacts/contract.test.ts": 1,
     "packages/cezar/src/ci-wait/automation.test.ts": 2,
     "packages/cezar/src/features/github/ci-wait/checks-observation.test.ts": 1,

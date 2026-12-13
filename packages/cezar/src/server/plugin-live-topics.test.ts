@@ -6,7 +6,7 @@ import type { LiveTopicDefinition } from '../core/live-topic-registry.ts';
 import type { ServerPluginContext, ServerProjectHandle } from '../core/server-hook-registry.ts';
 import { mountPluginLiveTopics } from './plugin-live-topics.ts';
 import { ProjectContextError } from './project-context.ts';
-import { createSocketHub, WS_PATH } from './ws.ts';
+import { createSocketHub, WS_PATH, type TopicFamilyResolver } from './ws.ts';
 
 function fakeProject(id: string): ServerProjectHandle {
   return {
@@ -323,5 +323,102 @@ describe('mountPluginLiveTopics', () => {
     } finally {
       process.off('unhandledRejection', onUnhandled);
     }
+  });
+});
+
+describe('mountPluginLiveTopics: workspace and unavailable topics', () => {
+  const closers: Array<() => Promise<void>> = [];
+  afterEach(async () => {
+    while (closers.length > 0) await closers.pop()!();
+  });
+  const publisher = (value: unknown) => ({ snapshot: async () => value, start: () => () => undefined });
+
+  it('mounts <id>:workspace beside <id>:project: under one id, building the workspace publisher once', async () => {
+    const built = vi.fn(() => publisher({ scope: 'workspace' }));
+    const srv = await startHubServer(
+      [
+        { id: 'pulse', scope: 'workspace', publisher: built },
+        { id: 'pulse', scope: 'project', publisher: (project) => publisher({ scope: 'project', project: project.id }) },
+      ],
+      async (id) => fakeProject(id),
+      () => undefined,
+    );
+    closers.push(srv.close);
+    expect(built).toHaveBeenCalledOnce();
+    expect(built).toHaveBeenCalledWith(fakeServer);
+    const client = await srv.connect(true);
+    client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'pulse:workspace' }));
+    expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'pulse:workspace', data: { scope: 'workspace' } });
+    client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'pulse:project:demo' }));
+    expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'pulse:project:demo', data: { scope: 'project', project: 'demo' } });
+    const untrusted = await srv.connect(false);
+    untrusted.ws.send(JSON.stringify({ type: 'subscribe', topic: 'pulse:workspace' }));
+    expect(await untrusted.nextFrame()).toEqual({ type: 'error', topic: 'pulse:workspace', error: 'forbidden topic' });
+    client.ws.close();
+    untrusted.ws.close();
+  });
+
+  it('refuses a non-async workspace factory that returns a rejected promise, with no unhandled rejection, and keeps a healthy topic', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const warnings: string[] = [];
+      const srv = await startHubServer(
+        [
+          { id: 'rejects', scope: 'workspace', publisher: (() => Promise.reject(new Error('late boom'))) as never },
+          { id: 'healthy', scope: 'workspace', publisher: () => publisher({ ok: true }) },
+        ],
+        async (id) => fakeProject(id),
+        (line) => warnings.push(line),
+      );
+      closers.push(srv.close);
+      const client = await srv.connect(true);
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'rejects:workspace' }));
+      expect(await client.nextFrame()).toEqual({ type: 'error', topic: 'rejects:workspace', error: 'unknown topic' });
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'healthy:workspace' }));
+      expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'healthy:workspace', data: { ok: true } });
+      client.ws.close();
+      // Let the rejection settle: an unconsumed one would reach the process handler by now.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect(warnings).toEqual([expect.stringContaining('"rejects"')]);
+      expect(warnings[0]).toContain('not a promise');
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('answers a missing project the unknown-topic error and a known one that cannot open the unavailable publisher', async () => {
+    const unavailable = vi.fn((projectId: string, failure: { status: number; error: string }) => publisher({ projectId, failure }));
+    const server = {
+      ...fakeServer,
+      projects: {
+        failure: (error: unknown) => error instanceof ProjectContextError && error.reason === 'unknown-project'
+          ? { error: 'unknown project', status: 404 }
+          : { error: 'store busy', status: 503 },
+      },
+    } as unknown as ServerPluginContext;
+    const hub = createSocketHub({ heartbeatMs: 60_000 });
+    const families = new Map<string, TopicFamilyResolver>();
+    mountPluginLiveTopics({
+      socketHub: { ...hub, registerTopicFamily: (prefix, resolve) => { families.set(prefix, resolve); } },
+      workspaceProjects: {
+        resolveLiveProject: (async (id: string) => {
+          if (id === 'cold') throw new Error('store cannot open');
+          throw new ProjectContextError('unknown-project', id);
+        }) as never,
+      },
+      server,
+      liveTopics: [{ id: 'pulse', scope: 'project', publisher: () => publisher({}), unavailable }],
+      warn: () => undefined,
+    });
+    hub.close();
+    const resolve = families.get('pulse:project:')!;
+    expect(await resolve('missing')).toBeUndefined();
+    expect(unavailable).not.toHaveBeenCalled();
+    const cold = await resolve('cold') as { snapshot(): Promise<unknown> };
+    expect(await cold.snapshot()).toEqual({ projectId: 'cold', failure: { error: 'store busy', status: 503 } });
+    expect(unavailable).toHaveBeenCalledOnce();
   });
 });

@@ -158,7 +158,7 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
 `src/core/session-route-registry.ts` (`registerSessionRoute`), and
 `src/core/family-reconcile-registry.ts` (`registerFamilyReconcileParticipant`), alongside E5's
 `src/core/completion-obligation-registry.ts` (`registerCompletionObligation`). Session routes
-(`src/core/session-controller.ts`), Activity request readers (`src/activity/requests.ts`), and
+(`src/core/session-controller.ts`), Activity request readers (`src/features/activity/requests.ts`), and
 family reconcile participants (`src/workflows/run/family-reconciler.ts`) run behind one
 secret-redacting error boundary (`runPluginSeam` in `src/core/registry.ts`), while task-spawn
 gates and completion obligations evaluate directly; both features share `prepareWorkerResume`

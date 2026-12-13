@@ -251,7 +251,7 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
     "ignores": [
       "packages/cezar/src/**/*.test.ts",
       "packages/cezar/src/**/*.testkit.ts",
-      "packages/cezar/src/activity/wait.ts",
+      "packages/cezar/src/features/activity/wait.ts",
       "packages/cezar/src/features/pull-requests/pr-wait-kind.ts",
       "packages/cezar/src/features/conversations/request-wait-kind.ts",
       "packages/cezar/src/runs/legacy-waits.ts",

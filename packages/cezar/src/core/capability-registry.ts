@@ -18,11 +18,11 @@ export const CORE_CAPABILITY_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Capabilities a bundled feature owns, by capability name → feature folder id. Health answers
- * `false` while the feature is absent, and only that bundled folder may register the name, so an
- * unrelated plugin cannot turn the feature's UI on.
+ * Capabilities a bundled feature owns, by capability name → feature folder id. Only that bundled
+ * folder may register the name, so an unrelated plugin cannot turn the feature's UI on. While the
+ * feature is absent health answers `preview: false` and omits `activity`.
  */
-export const FEATURE_CAPABILITY_OWNERS: ReadonlyMap<string, string> = new Map([['preview', 'preview']]);
+export const FEATURE_CAPABILITY_OWNERS: ReadonlyMap<string, string> = new Map([['preview', 'preview'], ['activity', 'activity']]);
 
 /**
  * The env suffix that carries a reserved feature capability to every agent child, as the effective

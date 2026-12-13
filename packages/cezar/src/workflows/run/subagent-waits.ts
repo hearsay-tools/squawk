@@ -300,7 +300,8 @@ export class SubagentWaits {
    * Every background child the transcript still shows running ends as `declined`, so the activity
    * view stops showing it running. The transcript, not the wait's bounded snapshot, names them.
    * The ending event copies the child's last recorded item and its step, because a reader
-   * replaces an item by its step and id.
+   * replaces an item by its step and id. Squawk writes the end, not the session: it is published
+   * as `synthetic`.
    */
   private endStoppedChildren(runId: string): boolean {
     const last = new Map<string, { item: UiToolItem; stepId: string | undefined }>();
@@ -313,7 +314,7 @@ export class SubagentWaits {
     let written = true;
     for (const { item, stepId } of last.values()) {
       if (item.status !== 'running' && item.status !== 'pending') continue;
-      try { this.context.store.eventLog.appendEvent(runId, { type: 'item.completed', ...(stepId ? { stepId } : {}), item: { ...item, background: true, status: 'declined' } }); }
+      try { this.context.store.eventLog.appendEvent(runId, { type: 'item.completed', ...(stepId ? { stepId } : {}), item: { ...item, background: true, status: 'declined' } }, { synthetic: true }); }
       catch (error) { written = false; console.warn(`[hsq] subagent end write failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
     return written;

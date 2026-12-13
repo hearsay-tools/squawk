@@ -127,3 +127,20 @@ Each addition extends `registerServerHook` (ADR 0073 section 3) for a concrete f
   user; moving Reports and webhook cockpit views into plugins waits for Step 6; webhooks retains
   its `src/task-cli/` dependency until `task-cli` moves; the plugin API remains unstable until
   Squawk installs plugin packages from npm or git (ADR 0070 section 7).
+
+## Amendment (2026-12-13): Activity is the first workspace-scoped topic user
+
+hearsay-tools/squawk#5313, slice S2 of the
+[empty layer baseline](../../.ai/specs/2026-12-12-empty-layer-baseline.md) (hearsay-tools/squawk#5014).
+The decisions above stand as recorded; this amendment changes three of them.
+
+- **Workspace scope ships.** `registerLiveTopic` accepts `scope: 'workspace'` beside
+  `scope: 'project'`. One id may hold one topic per scope: the bundled Activity feature registers
+  `activity:workspace` and the `activity:project:` family under the id `activity`. A second
+  registration for the same id and scope is refused. A workspace publisher factory must return a
+  publisher, not a promise.
+- **`activity` is no longer reserved.** Core keeps only `health` and `home`. Activity moved from
+  core into the bundled feature `src/features/activity/`, which registers the topics, its store
+  hook, its HTTP route and `capabilities.activity`.
+- **Deferred work, updated.** The "workspace-scoped live topics wait for their first feature user"
+  item above is done. The other deferred items stay as written.

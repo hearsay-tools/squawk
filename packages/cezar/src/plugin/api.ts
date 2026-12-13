@@ -14,7 +14,7 @@ import { checkFamilyReconcileParticipantRegistration, registerFamilyReconcilePar
 import { checkForgeRegistration, registerForge, type ForgeDefinition } from '../core/forge-registry.ts';
 import { checkHttpRouteRegistration, isHttpBundleRoute, registerHttpRoute, type HttpRouteDefinition } from '../core/http-route-registry.ts';
 import { checkLaunchPartRegistration, registerLaunchPart, type LaunchPartDefinition } from '../core/launch-registry.ts';
-import { checkLiveTopicRegistration, registerLiveTopic, type LiveTopicDefinition } from '../core/live-topic-registry.ts';
+import { checkLiveTopicRegistration, liveTopicKey, registerLiveTopic, type LiveTopicDefinition } from '../core/live-topic-registry.ts';
 import { checkServerHookRegistration, registerServerHook, type ServerHookDefinition } from '../core/server-hook-registry.ts';
 import { checkSessionRouteRegistration, registerSessionRoute, type SessionRouteDefinition } from '../core/session-route-registry.ts';
 import { checkTaskSpawnGateRegistration, registerTaskSpawnGate, type TaskSpawnGateDefinition } from '../core/task-spawn-registry.ts';
@@ -99,7 +99,8 @@ const httpRoutes: KeyedTable<HttpRouteDefinition> = {
   name: 'HTTP routes', key: value => value.id, check: checkHttpRouteRegistration, commit: registerHttpRoute,
 };
 const liveTopics: KeyedTable<LiveTopicDefinition> = {
-  name: 'Live topics', key: value => value.id, check: checkLiveTopicRegistration, commit: registerLiveTopic,
+  // One id may hold one topic per scope.
+  name: 'Live topics', key: value => liveTopicKey(value), check: checkLiveTopicRegistration, commit: registerLiveTopic,
 };
 const serverHooks: KeyedTable<ServerHookDefinition> = {
   name: 'Server hooks', key: value => value.id, check: checkServerHookRegistration, commit: registerServerHook,
@@ -318,7 +319,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     stepKinds: staged.stepKinds.map(value => value.kind),
     cliCommands: staged.cliCommands.map(value => value.name),
     httpRoutes: staged.httpRoutes.map(value => value.id),
-    liveTopics: staged.liveTopics.map(value => value.id),
+    liveTopics: [...new Set(staged.liveTopics.map(value => value.id))],
     serverHooks: staged.serverHooks.map(value => value.id),
     capabilities: staged.capabilities.map(value => value.name),
     forges: staged.forges.map(value => value.id),

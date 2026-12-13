@@ -8,7 +8,7 @@ import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-contract';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { RETENTION_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { buildActivityProject } from '../activity/read-model.ts';
+import { buildActivityProject } from '../features/activity/read-model.ts';
 import { TaskWebhook } from '../features/webhooks/webhook.ts';
 import { projectListRow, projectStatus } from '../task-cli/projections.ts';
 import { matchTaskWait } from '../workflows/run/task-wait-match.ts';

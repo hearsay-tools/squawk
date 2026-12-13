@@ -9,6 +9,7 @@ import type { Duplex } from 'node:stream';
 import type { NoBootProjectErrorCode } from '@open-mercato/cezar-contract/projects';
 import type { ProviderStatusResponse } from '@open-mercato/cezar-contract/workspace';
 import type { Home } from '../home/home.ts';
+import type { CiProgressRegistry } from '../ci-wait/progress.ts';
 import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { WorkspaceProject } from '../workspace/config.ts';
@@ -36,6 +37,10 @@ export interface ServerProjectManagerPort {
   startRun: RunManager['startRun'];
   cockpitAddress: RunManager['cockpitAddress'];
   setToolService?: (key: string, service: unknown) => void;
+  /** Whether a session of the run is live in this manager. */
+  isActive?: RunManager['isActive'];
+  /** The check progress of this manager's CI watchers, read on demand. A test double may have none. */
+  readonly ciProgress?: CiProgressRegistry | undefined;
 }
 
 /** Project store handle passed to `onProjectStoreOpened`, after the store opens and before recovery. */
@@ -61,8 +66,18 @@ export type ResolvedProjectId =
 /** Registered project summary for server-wide background services. */
 export interface ServerProjectEntry {
   readonly id: string;
+  /** The registry's display name. */
+  readonly name?: string | undefined;
   readonly root: string;
   readonly status: 'ok' | 'missing' | 'not-git';
+}
+
+/** What the project routes answer for a project whose context cannot build now. */
+export interface ServerProjectFailure {
+  readonly error: string;
+  /** 404 for an id the registry does not know; 409 or 503 for a known project that cannot open now. */
+  readonly status: 404 | 409 | 503;
+  readonly code?: NoBootProjectErrorCode | undefined;
 }
 
 /** Structural port over the cockpit's workspace event bus. */
@@ -117,6 +132,18 @@ export interface ServerPluginContext {
     peek(projectId: string): ServerProjectHandle | undefined;
     ids(): string[];
     resolve(projectId: string): Promise<ServerProjectHandle>;
+    /**
+     * A live feed's project: `default` and the boot id name the boot project under its registry id,
+     * and a project under a migration fence rejects. Rejects when the context cannot build now;
+     * `failure` says what the project routes answer for that.
+     */
+    resolveLive(projectId: string): Promise<ServerProjectHandle>;
+    /** The answer of the project routes for a rejection of `resolve` or `resolveLive`. */
+    failure(error: unknown, projectId: string): ServerProjectFailure;
+    /** The failure for a project the registry no longer has (404). */
+    removedFailure(projectId: string): ServerProjectFailure;
+    /** The boot project's registry id, `null` without a boot project. `projects` spares a second registry read. */
+    bootId(projects?: readonly ServerProjectEntry[]): Promise<string | null>;
     resolveId(raw: string): Promise<ResolvedProjectId>;
     registryEntry(raw: string): Promise<WorkspaceProject | undefined>;
   };

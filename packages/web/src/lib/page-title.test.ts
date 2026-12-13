@@ -29,6 +29,13 @@ describe('pageTitleContext for Git sections', () => {
 })
 
 describe('pageTitleContext for Reports', () => {
+  it('labels both /activity routes unless the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
+    expect(pageTitleContext('/activity')).toEqual({ pageLabel: 'Activity', taskId: null })
+    expect(pageTitleContext('/p/acme-api/activity', { activity: true })).toEqual({ pageLabel: 'Activity', taskId: null })
+    expect(pageTitleContext('/activity', { activity: false })).toEqual({ pageLabel: null, taskId: null })
+    expect(pageTitleContext('/p/acme-api/activity', { activity: false })).toEqual({ pageLabel: null, taskId: null })
+  })
+
   it('labels /reports unless the reports plugin is absent', () => {
     expect(pageTitleContext('/p/acme-api/reports')).toEqual({ pageLabel: 'Reports', taskId: null })
     expect(pageTitleContext('/p/acme-api/reports', { reports: true })).toEqual({ pageLabel: 'Reports', taskId: null })

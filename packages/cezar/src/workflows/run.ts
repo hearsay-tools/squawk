@@ -70,7 +70,6 @@ import {
 import { type PastedContent, type PersistedAttachment } from './pasted-content.ts';
 export { contentBlocksOf, highestImageSeq, mediaTypeFor, pastedAttachmentsNote, pastedAttachmentsText, toPastedContent, type FileBlock, type PastedContent, type PersistedAttachment } from './pasted-content.ts';
 import type { ContentBlock } from '../core/agent-runner.ts';
-import type { ToolActivityFeed, ToolActivityTracker } from '../activity/tool-activity.ts';
 import * as queuedRevival from './run/queued-revival.ts';
 import { isTerminalStatus } from './run/task-execution-ended.ts';
 import type { RunStatusCause, RunUpdateSource } from '../runs/lifecycle.ts';
@@ -175,9 +174,6 @@ export class RunManager {
    *  by dispose() so a torn-down manager stops receiving sampler ticks. */
   readonly #offUsage: () => void;
 
-  /** This manager's feed into the process's tool activity tracker; dispose detaches it. */
-  readonly #toolActivity: ToolActivityFeed | undefined;
-
   /** The stalled-queue watchdog (see `rescueStalledQueue`). */
   readonly #queueWatchdog: ReturnType<typeof setInterval>;
   /** The missing-repository re-probe (see `RunLine.rediscoverRepo`). */
@@ -195,7 +191,7 @@ export class RunManager {
   constructor(
     store: RunStore,
     repoRoot: string,
-    options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; toolActivity?: ToolActivityTracker | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined; cardForge?: CardForgeServices | undefined },
+    options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined; cardForge?: CardForgeServices | undefined },
   ) {
     this.#store = store;
     this.#repoRoot = repoRoot;
@@ -203,8 +199,7 @@ export class RunManager {
     /** Quiet window before unread input is resubmitted or left unconfirmed (#505). */
     const unreadInputGraceMs = options.unreadInputGraceMs ?? UNREAD_INPUT_GRACE_MS;
     this.#semaphore = options.semaphore ?? new WorkspaceSemaphore({ home: options.home });
-    this.#toolActivity = options.toolActivity?.attach(store);
-    this.#context = { skillCatalog: options.skillCatalog, home: options.home, createRunner: options.createRunner, timings: options.timings, store, repoRoot, dataDir: this.#dataDir, semaphore: this.#semaphore, disposed: () => this.#disposed, work: options.work ?? new TrackedWork(), sweepBranches: options.sweepBranches, toolActivity: this.#toolActivity };
+    this.#context = { skillCatalog: options.skillCatalog, home: options.home, createRunner: options.createRunner, timings: options.timings, store, repoRoot, dataDir: this.#dataDir, semaphore: this.#semaphore, disposed: () => this.#disposed, work: options.work ?? new TrackedWork(), sweepBranches: options.sweepBranches };
     const facade = this;
     this.#modules = composeRunModules(this.#context, {
       cardForge: options.cardForge ?? createCoreCardForgeServices(repoRoot),
@@ -341,7 +336,6 @@ export class RunManager {
     this.#modules.orphans.dispose();
     this.#modules.workerExecutions.dispose();
     for (const unsubscribe of this.#unsubscribeLifecycle.splice(0)) unsubscribe();
-    this.#toolActivity?.detach();
     this.#modules.familyReconciler.dispose();
     this.#modules.inboxClaims.dispose();
     this.#offUsage();

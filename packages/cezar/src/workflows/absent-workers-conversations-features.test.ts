@@ -157,7 +157,7 @@ describe('boot, HTTP, session routes, CLI and task execution with workers/conver
     const { formatPluginReport } = await import('../plugin/cli.ts');
     const { registeredAgentTools } = await import('../ci-wait/tool-registry.ts');
     const { flatWaitInputSchema } = await import('../ci-wait/tool-catalog.ts');
-    const { readActivityRequests } = await import('../activity/requests.ts');
+    const { readActivityRequests } = await import('../features/activity/requests.ts');
 
     const report = pluginLoadReport();
     expect(report.failed).toEqual([]);
@@ -288,7 +288,7 @@ describe('boot, HTTP, session routes, CLI and task execution with workers/conver
     const { pluginLoadReport } = await import('../plugin/loader.ts');
     const { registeredAgentTools } = await import('../ci-wait/tool-registry.ts');
     const { flatWaitInputSchema } = await import('../ci-wait/tool-catalog.ts');
-    const { readActivityRequests } = await import('../activity/requests.ts');
+    const { readActivityRequests } = await import('../features/activity/requests.ts');
 
     const loaded = pluginLoadReport().loaded.map(plugin => plugin.name);
     expect(loaded).toContain('workers');

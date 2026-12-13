@@ -15,7 +15,7 @@ import { hostTaskHref } from '@/lib/host-context'
 import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
 import type { ProjectListEntry, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems } from '@/components/nav-items'
-import { automationsAvailable, useReportsAvailability } from '@/lib/capabilities'
+import { automationsAvailable, useActivityAvailability, useReportsAvailability } from '@/lib/capabilities'
 import { RelativeTime } from '@/components/data-primitives'
 import { StatusDot } from '@/components/status-dot'
 import { NEXT_THEME } from '@/components/theme-toggle'
@@ -466,7 +466,7 @@ type PaletteView = {
 
 /** The Views rows: the one GLOBAL view first (multi-project only — with one project it would be
  *  that project's own Tasks page under another name), then the health-gated nav items. */
-function paletteViews({ multiProject, hasProjectScope, health, reports }: { multiProject: boolean; hasProjectScope: boolean; health: ReturnType<typeof useHealth>; reports: boolean }): PaletteView[] {
+function paletteViews({ multiProject, hasProjectScope, health, reports, activity }: { multiProject: boolean; hasProjectScope: boolean; health: ReturnType<typeof useHealth>; reports: boolean; activity: boolean }): PaletteView[] {
   return [
     ...(multiProject ? [{ label: 'All tasks', to: '/tasks', icon: LayersIcon, global: true }] : []),
     ...(hasProjectScope
@@ -474,6 +474,7 @@ function paletteViews({ multiProject, hasProjectScope, health, reports }: { mult
           forge: health.data?.forge?.available === true,
           automations: automationsAvailable(health.data),
           reports,
+          activity,
         }).map((item) => ({ label: item.label, to: item.to, icon: item.icon, global: false }))
       : []),
   ]
@@ -892,8 +893,9 @@ function PaletteContent({
   }
   const nextTheme = NEXT_THEME[theme]
   const reports = useReportsAvailability() !== 'absent'
+  const activity = useActivityAvailability() !== 'absent'
 
-  const views = paletteViews({ multiProject: multiProject || remoteSearch.hasHosts, hasProjectScope, health, reports })
+  const views = paletteViews({ multiProject: multiProject || remoteSearch.hasHosts, hasProjectScope, health, reports, activity })
   const groups = paletteGroups({
     views,
     go,

@@ -18,7 +18,6 @@ import { RunStore } from '../runs/store.ts';
 import { RunDatabase, RUNS_DB_FILE, RUNS_IMPORT_COMPLETE_KEY } from '../runs/run-database.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import type { RunManager } from '../workflows/run.ts';
-import type { ToolActivityTracker } from '../activity/tool-activity.ts';
 import { getRepoInfo } from '../core/git.ts';
 import { assertProjectAdmitted, ownedByAnotherCockpit, projectAdmissionRefusal, withProjectAdmission, CockpitOwnership } from './cockpit-ownership.ts';
 import { prepareProject } from '../project-migration/auto.ts';
@@ -107,8 +106,6 @@ export interface ProjectContextDeps {
    *  When omitted, the map still shares one private instance across the
    *  managers it builds (workspace defaults, never refreshed). */
   semaphore?: WorkspaceSemaphore | undefined;
-  /** The ONE tool activity tracker of the process: every project's manager feeds it. */
-  toolActivity?: ToolActivityTracker | undefined;
   /** Builds each manager's runners: the entry point's choice (hearsay-tools/cezarion#2939). */
   createRunner: RunnerFactory;
   /** Builds each project's manager. A caller that omits it cannot build a context (hearsay-tools/cezarion#3373). */
@@ -485,7 +482,7 @@ export class ProjectContexts {
     const manager: ProjectRunManager = createManager(store, project.root, {
       home: this.deps.home,
       createRunner: this.deps.createRunner,
-      semaphore: this.semaphore, toolActivity: this.deps.toolActivity,
+      semaphore: this.semaphore,
       cardForge: createCoreCardForgeServices(project.root, this.deps.projectForge ?? resolveProjectForge),
       sweepBranches: (keep) => this.sweep(store, { root: project.root, store, manager, home: this.deps.home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
     });

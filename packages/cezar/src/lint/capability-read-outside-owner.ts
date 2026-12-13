@@ -52,18 +52,18 @@ export function createCapabilityReadRule(options: {
 }
 
 /**
- * Companion to `automations-capability-read-outside-owner`: `capabilities.reports` and
- * `capabilities.webhooks` must be read only through `packages/web/src/lib/capabilities.ts`
- * (hearsay-tools/squawk#4570).
+ * Companion to `automations-capability-read-outside-owner`: `capabilities.reports`,
+ * `capabilities.webhooks` and `capabilities.activity` must be read only through
+ * `packages/web/src/lib/capabilities.ts` (hearsay-tools/squawk#4570, hearsay-tools/squawk#5313).
  */
 export const capabilityReadOutsideOwner: AstRule = createCapabilityReadRule({
   name: 'capability-read-outside-owner',
-  description: 'Ask packages/web/src/lib/capabilities.ts for reports/webhooks availability (hearsay-tools/squawk#4570)',
-  capabilities: ['reports', 'webhooks'],
+  description: 'Ask packages/web/src/lib/capabilities.ts for reports/webhooks/activity availability (hearsay-tools/squawk#4570)',
+  capabilities: ['reports', 'webhooks', 'activity'],
   message:
     'Ask the capability availability owner, packages/web/src/lib/capabilities.ts, instead of reading ' +
-    '`capabilities.reports` or `capabilities.webhooks` directly. Use `useReportsAvailability()` or ' +
-    '`useWebhooksAvailability()` and handle `unknown`, `available`, and `absent`; compare with `available` for a boolean. ' +
-    'With a health payload, use `reportsAvailable(health)` or `webhooksAvailable(health)` ' +
+    '`capabilities.reports`, `capabilities.webhooks` or `capabilities.activity` directly. Use `useReportsAvailability()`, ' +
+    '`useWebhooksAvailability()` or `useActivityAvailability()` and handle `unknown`, `available`, and `absent`; compare with `available` for a boolean. ' +
+    'With a health payload, use `reportsAvailable(health)`, `webhooksAvailable(health)` or `activityAvailable(health)` ' +
     '(hearsay-tools/squawk#4570).',
 });

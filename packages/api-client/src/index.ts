@@ -30,6 +30,7 @@
  */
 
 export * from './client.ts'
+export type { ActivityAppType, ActivityRoutesSchema } from './activity-routes.ts'
 export type { AutomationsAppType, AutomationsRoutesSchema } from './automations-routes.ts'
 export type { HostsAppType, HostsRoutesSchema } from './hosts-routes.ts'
 export type { ReportsAppType, ReportsRoutesSchema } from './reports-routes.ts'

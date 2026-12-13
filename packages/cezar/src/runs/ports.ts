@@ -96,9 +96,15 @@ export interface RunWrites {
   publishExecutionEnded: RunStore['publishExecutionEnded'];
 }
 
+/** How `appendEvent` publishes an event. `synthetic`: Squawk wrote it for the run, not the agent
+ *  session (`run.event`'s `synthetic`); the saved line is the same. */
+export interface RunEventAppendOptions {
+  synthetic?: true | undefined;
+}
+
 /** One run's event log (`runs/event-log.ts`, `store.eventLog`). */
 export interface RunEventLog {
-  appendEvent(runId: string, event: { type: string; stepId?: string | undefined; [key: string]: unknown }): RunEvent;
+  appendEvent(runId: string, event: { type: string; stepId?: string | undefined; [key: string]: unknown }, options?: RunEventAppendOptions): RunEvent;
   emitEphemeral(runId: string, event: { type: string; stepId?: string; [key: string]: unknown }): RunEvent;
   readEvents(runId: string): RunEvent[];
   readEventsAsync(runId: string): Promise<RunEvent[]>;

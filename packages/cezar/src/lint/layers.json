@@ -79,7 +79,7 @@
     "tooling": [
       "lint/"
     ],
-    "feature:activity": ["activity/"],
+    "feature:activity": ["features/activity/"],
     "feature:agent-config": ["agent-config/"],
     "feature:archive-on-merge": ["archive-on-merge-setting.ts"],
     "feature:automations": ["features/automations/"],

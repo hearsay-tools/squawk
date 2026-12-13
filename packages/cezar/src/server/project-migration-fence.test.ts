@@ -54,6 +54,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 import { ProjectContexts, projectLiveTasks } from './project-context.ts';
 import { sweepRegisteredPreviewLeftovers } from '../features/preview/lifecycle.ts';
 import { createApp } from './server.ts';
+import { activityHttpRoute } from '../features/activity/routes.ts';
 import { createWorkspaceProjects } from './workspace-projects.ts';
 import { createRunManager } from './engine-run-manager.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
@@ -682,7 +683,7 @@ describe('admission sweep', () => {
     cockpit.publishUrl('http://127.0.0.1:4321');
     const contexts = contextsFor(cockpit, { id: ownedId!, root: owned.root });
     const ctx = await contexts.context(ownedId!);
-    const app = createApp({ home: testHome(), repoRoot: owned.root, store: ctx.store, manager: ctx.manager, createManager: createRunManager, ownership: cockpit, version: '0.0.0-test' });
+    const app = createApp({ home: testHome(), repoRoot: owned.root, store: ctx.store, manager: ctx.manager, createManager: createRunManager, ownership: cockpit, version: '0.0.0-test', httpRoutes: [activityHttpRoute] });
     const migrator = owner();
     const fences = [await cockpit.fenceProject(ctx.dataDir, { liveTasks: () => projectLiveTasks(ctx.store) }), await migrator.fenceProject(cold.dataDir, none)];
     const leftover = join(cold.dataDir, 'preview', 'run-x', '3000.pid.json');

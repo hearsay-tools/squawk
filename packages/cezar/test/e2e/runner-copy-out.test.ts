@@ -137,7 +137,7 @@ test('every copied dist/runners folder loads and runs without bundled runners', 
   try {
     const packageRoot = await installTarball(root);
     const installedRunnersDir = join(packageRoot, 'dist/runners');
-    const expectedFeatures = ['automations', 'conversations', 'github', 'hosts', 'jobs', 'mcp', 'preview', 'pull-requests', 'reports', 'webhooks', 'workers'];
+    const expectedFeatures = ['activity', 'automations', 'conversations', 'github', 'hosts', 'jobs', 'mcp', 'preview', 'pull-requests', 'reports', 'webhooks', 'workers'];
     const expectedRunnerIds = bundledRunnerIds();
     assert.ok(expectedRunnerIds.length > 0, 'checkout should ship bundled runners');
     const runnerIds = bundledRunnerIds(installedRunnersDir);

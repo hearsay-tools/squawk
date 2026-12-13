@@ -1,11 +1,11 @@
 import type { ActivityTool } from '@open-mercato/cezar-contract';
 import { ACTIVITY_RATE_SECONDS, ACTIVITY_TOOL_TITLE_MAX } from '@open-mercato/cezar-contract/activity';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
-import type { ToolStatus, UiEvent, UiToolItem } from '../core/ui-events.ts';
-import type { RunRecord } from '../runs/store.ts';
-import type { RunLifecycleSource, RunLookup, RunRedaction } from '../runs/ports.ts';
+import type { ToolStatus, UiEvent, UiToolItem } from '../../core/ui-events.ts';
+import type { RunEvent, RunRecord } from '../../runs/store.ts';
+import type { RunLifecycleSource, RunLookup } from '../../runs/ports.ts';
 import type { ToolActivitySource } from './read-model.ts';
-import { clampText } from '../core/clamp-text.ts';
+import { clampText } from '../../core/clamp-text.ts';
 
 const TERMINAL: ReadonlySet<ToolStatus> = new Set(['completed', 'failed', 'declined']);
 /** How many completed tool item ids an entry remembers. */
@@ -14,23 +14,14 @@ export const TOOL_ACTIVITY_COMPLETED_IDS = 64;
 export const TOOL_ACTIVITY_IDLE_MS = 60_000;
 
 /**
- * What a feed needs from a run store: the lifecycle whose run changes it drops runs on, the store's
- * redactor, and a run's current record, read once when an event would create the run's entry.
+ * What the tracker needs from a run store: the lifecycle whose redacted events and run changes it
+ * follows, and a run's current record, read once when an event would create the run's entry.
  */
 export interface ToolActivityStore extends RunLookup {
   readonly lifecycle: RunLifecycleSource;
-  readonly redaction: Pick<RunRedaction, 'redactText'>;
 }
 
-/** One run manager's way into the tracker: the UI event sinks of its runs feed it. */
-export interface ToolActivityFeed {
-  /** One UI event of a run of this store, redacted with the store's own redactor. */
-  observe(runId: string, event: UiEvent): void;
-  /** The manager is disposed: stop listening, drop this feed's entries, and ignore later events. */
-  detach(): void;
-}
-
-/** A feed, as the entries it made name it. */
+/** A store's attachment, as the entries it made name it. */
 interface FeedOwner {
   /** Whether the run is not live right now: an entry it creates starts marked stopped. */
   stopped(runId: string): boolean;
@@ -55,14 +46,15 @@ interface RunActivity {
   lastEventAt: number;
   /** The run left the live set: the entry holds no tool from before, only late events after. */
   stopped?: true;
-  /** The feed that made the entry; its detach drops it. */
+  /** The store attachment that made the entry; its detach drops it. */
   owner?: FeedOwner;
 }
 
 /**
- * The latest tool call and the tool-call rate of every run this process runs (spec
+ * The latest tool call and the tool-call rate of every run this process serves (spec
  * 2026-11-05-live-activity-view, Tool activity tracker). It lives in memory only (D6): a restart
- * starts it empty. It stores the title the task thread shows, never a tool's input or output.
+ * starts it empty, and it never reads a run's saved history. It stores the title the task thread
+ * shows, clamped from the store's redacted event, never a tool's input or output.
  */
 export class ToolActivityTracker implements ToolActivitySource {
   private readonly runs = new Map<string, RunActivity>();
@@ -73,16 +65,6 @@ export class ToolActivityTracker implements ToolActivitySource {
 
   constructor(options: { now?: () => number } = {}) {
     this.now = options.now ?? Date.now;
-  }
-
-  /**
-   * One UI event of `runId`, as its UI event sink handles it. Only tool items count. The sink sees
-   * the event before the run store redacts it, so `redact` is the run store's own redactor (the
-   * transcript's policy): a title is redacted first and clamped after, and no part of a secret
-   * that the clamp would cut can stay.
-   */
-  observe(runId: string, event: UiEvent, redact: (text: string) => string): void {
-    this.record(undefined, runId, event, redact);
   }
 
   /** Call `listener` after any change of the latest tool a read shows: a new call, its status, its
@@ -96,18 +78,22 @@ export class ToolActivityTracker implements ToolActivitySource {
     for (const listener of [...this.listeners]) listener();
   }
 
-  private record(owner: FeedOwner | undefined, runId: string, event: UiEvent, redact: (text: string) => string): void {
-    if (event.type !== 'item.started' && event.type !== 'item.updated' && event.type !== 'item.completed') return;
-    if (event.item.kind !== 'tool') return;
+  /**
+   * One event of `runId`, as its store published it: persisted or live-only, already redacted by
+   * the store (the transcript's policy), so a title is redacted first and clamped after and no part
+   * of a secret that the clamp would cut can stay. Only tool items count.
+   */
+  private record(owner: FeedOwner, runId: string, event: RunEvent): void {
+    const tool = toolEvent(event);
+    if (!tool) return;
     // Every change of what read() shows replaces the latest tool object: a new call, a status, an
     // end, a title (also of a completed or backgrounded call). One comparison signals them all.
     const before = this.runs.get(runId)?.latest?.tool;
-    this.apply(owner, runId, event.type, event.item, redact);
+    this.apply(owner, runId, tool.type, tool.item);
     if (this.runs.get(runId)?.latest?.tool !== before) this.changed();
   }
 
-  private apply(owner: FeedOwner | undefined, runId: string, type: 'item.started' | 'item.updated' | 'item.completed', item: UiToolItem,
-    redact: (text: string) => string): void {
+  private apply(owner: FeedOwner, runId: string, type: 'item.started' | 'item.updated' | 'item.completed', item: UiToolItem): void {
     const at = this.now();
     this.sweep(at);
     // Only the completion closes an item: an update to a terminal status may still be followed by it.
@@ -119,9 +105,9 @@ export class ToolActivityTracker implements ToolActivitySource {
       this.backgrounded(runId, item, at);
       return;
     }
-    if (run && repeated(run, item, redact)) return;
+    if (run && repeated(run, item)) return;
     if (!run?.open.has(item.id)) {
-      this.started(runId, item, at, { terminal, closes, owner, title: toolTitle(item, redact) });
+      this.started(runId, item, at, { terminal, closes, owner, title: toolTitle(item) });
       return;
     }
     if (closes) {
@@ -131,7 +117,7 @@ export class ToolActivityTracker implements ToolActivitySource {
     const latest = run.latest;
     if (latest?.itemId !== item.id) return;
     // A mapper replaces a placeholder title, or sets the final one only at completion.
-    const title = item.title ? { title: toolTitle(item, redact) } : {};
+    const title = item.title ? { title: toolTitle(item) } : {};
     latest.tool = terminal
       ? { ...latest.tool, ...title, status: item.status, endedAt: latest.tool.endedAt ?? iso(at) }
       : { ...latest.tool, ...title, status: item.status };
@@ -159,16 +145,20 @@ export class ToolActivityTracker implements ToolActivitySource {
   }
 
   /**
-   * The feed of one run manager over its `store`. A run change out of the live set drops the run's
+   * Follow one served `store` (attached once, when it opens and before recovery): its redacted
+   * `run.event` for tool items, persisted and live-only. An event Squawk wrote for a run
+   * (`synthetic`: the `declined` end a restart or a stopped wait gives a tool the dead session left
+   * open) is no call and never counts. A run change out of the live set drops the run's
    * tool activity and leaves a stop marker in its place; a deletion drops the entry. A session can
    * still emit events after the stop (a worker is cancelled before its session shuts down): they
    * land in the marked entry, which read() never shows, and the read model shows tool activity
    * only for a live run anyway. A run change back into the live set (a resume) clears a marked
    * entry, so a resumed run starts empty. A marker with no tool in flight is pruned like any idle
    * entry, after 60 s; an event that would then create a new entry for a run that is still not
-   * live creates it marked stopped again, so a resume clears it however late it came.
+   * live creates it marked stopped again, so a resume clears it however late it came. The store's
+   * close detaches it: its entries go and its later events are ignored. Returns the detach.
    */
-  attach(store: ToolActivityStore): ToolActivityFeed {
+  attach(store: ToolActivityStore): () => void {
     const owner: FeedOwner = {
       // The held record for a live run: one read, only when an event would create an entry.
       stopped: (runId) => {
@@ -187,23 +177,20 @@ export class ToolActivityTracker implements ToolActivitySource {
         this.stop(run.id, owner);
       }
     };
-    const unsubscribe = store.lifecycle.subscribe({
-      'run.created': ({ run }) => onRun(store.getRun(run.id) ?? run),
-      'run.updated': ({ run, source }) => onRun(source === 'conflict' ? run : store.getRun(run.id) ?? run),
-      'run.deleted': ({ runId }) => this.drop(runId),
-    });
-    const redact = (text: string) => store.redaction.redactText(text);
-    return {
-      observe: (runId, event) => {
-        if (attached) this.record(owner, runId, event, redact);
-      },
-      detach: () => {
-        if (!attached) return;
-        attached = false;
-        unsubscribe();
-        for (const [runId, run] of this.runs) if (run.owner === owner) this.runs.delete(runId);
-      },
+    const detach = () => {
+      if (!attached) return;
+      attached = false;
+      unsubscribe();
+      for (const [runId, run] of this.runs) if (run.owner === owner) this.runs.delete(runId);
     };
+    const unsubscribe = store.lifecycle.subscribe({
+      'run.created': ({ run }) => { if (attached) onRun(store.getRun(run.id) ?? run); },
+      'run.updated': ({ run, source }) => { if (attached) onRun(source === 'conflict' ? run : store.getRun(run.id) ?? run); },
+      'run.deleted': ({ runId }) => { if (attached) this.drop(runId); },
+      'run.event': ({ runId, event, synthetic }) => { if (attached && !synthetic) this.record(owner, runId, event); },
+      'store.closed': detach,
+    });
+    return detach;
   }
 
   /** Replace the run's entry with an empty, marked one: the run left the live set. */
@@ -222,12 +209,12 @@ export class ToolActivityTracker implements ToolActivitySource {
   }
 
   /** The first event of a tool item: one call, and the latest tool. A tool first seen at its end counts once. */
-  private started(runId: string, item: UiToolItem, at: number, { terminal, closes, owner, title }: { terminal: boolean; closes: boolean; owner: FeedOwner | undefined; title: string }): void {
+  private started(runId: string, item: UiToolItem, at: number, { terminal, closes, owner, title }: { terminal: boolean; closes: boolean; owner: FeedOwner; title: string }): void {
     let run = this.runs.get(runId);
     if (!run) {
       // A late event of a run that is no longer live (its stop marker already idled out) creates an
       // entry marked stopped, so the run's next live transition clears it.
-      run = { open: new Set(), completed: [], buckets: zeros(), second: secondOf(at), lastEventAt: at, ...(owner ? { owner } : {}), ...(owner?.stopped(runId) ? { stopped: true as const } : {}) };
+      run = { open: new Set(), completed: [], buckets: zeros(), second: secondOf(at), lastEventAt: at, owner, ...(owner.stopped(runId) ? { stopped: true as const } : {}) };
       this.runs.set(runId, run);
     }
     shift(run, secondOf(at));
@@ -262,9 +249,9 @@ export class ToolActivityTracker implements ToolActivitySource {
  * A later event of a tool item that already completed: it is not a new call. Only a new title of
  * the latest tool counts; its status and times stay as they ended. True when the item was known.
  */
-function repeated(run: RunActivity, item: UiToolItem, redact: (text: string) => string): boolean {
+function repeated(run: RunActivity, item: UiToolItem): boolean {
   if (!run.completed.includes(item.id)) return false;
-  if (run.latest?.itemId === item.id && item.title) run.latest.tool = { ...run.latest.tool, title: toolTitle(item, redact) };
+  if (run.latest?.itemId === item.id && item.title) run.latest.tool = { ...run.latest.tool, title: toolTitle(item) };
   return true;
 }
 
@@ -297,4 +284,13 @@ const idle = (run: RunActivity, now: number): boolean =>
 const secondOf = (ms: number): number => Math.floor(ms / 1000);
 const zeros = (): number[] => Array.from({ length: ACTIVITY_RATE_SECONDS }, () => 0);
 const iso = (ms: number): string => new Date(ms).toISOString();
-const toolTitle = (item: UiToolItem, redact: (text: string) => string): string => clampText(redact(item.title), ACTIVITY_TOOL_TITLE_MAX);
+/** The store redacted the whole event before it published it: only the clamp is left. */
+const toolTitle = (item: UiToolItem): string => clampText(item.title, ACTIVITY_TOOL_TITLE_MAX);
+
+/** A tool item's start, update or end, from a store event; undefined for every other event. */
+function toolEvent(event: RunEvent): { type: 'item.started' | 'item.updated' | 'item.completed'; item: UiToolItem } | undefined {
+  if (event.type !== 'item.started' && event.type !== 'item.updated' && event.type !== 'item.completed') return undefined;
+  const item = (event as Partial<Pick<UiEvent & { type: 'item.started' }, 'item'>>).item;
+  if (typeof item !== 'object' || item === null || item.kind !== 'tool') return undefined;
+  return { type: event.type, item };
+}

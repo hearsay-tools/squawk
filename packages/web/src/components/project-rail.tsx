@@ -373,6 +373,9 @@ export type ProjectRailProps = {
   canReorder?: boolean
   /** Persist a new order. Absent, the rail is not sortable. */
   onReorder?: (ids: readonly string[]) => void
+  /** False once health says the Activity feature is absent: the rail drops All activity
+   *  (hearsay-tools/squawk#5313). Defaults to shown, as the shell's nav. */
+  activityAvailable?: boolean | undefined
   /** Local and saved remote hosts from `GET /api/v1/hosts/projects` on the main server. */
   hostsData?: RailHostsData | undefined
 }
@@ -449,8 +452,10 @@ export function railWorkspacePage(pathname: string): WorkspacePage {
 
 /** The pinned bottom group: the expand toggle, All projects, All activity, global settings and
  *  the theme toggle. */
-function RailBottom({ roomToExpand, expanded, toggle, railId, page }: {
+function RailBottom({ roomToExpand, expanded, toggle, railId, page, activity }: {
   roomToExpand: boolean
+  /** False once health says the Activity feature is absent: All activity leaves (hearsay-tools/squawk#5313). */
+  activity: boolean
   expanded: boolean
   toggle: () => void
   railId: string
@@ -482,11 +487,13 @@ function RailBottom({ roomToExpand, expanded, toggle, railId, page }: {
           <LayersIcon className="size-4 shrink-0" aria-hidden="true" />
         </RailLink>
       </RailTip>
-      <RailTip label="All activity" expanded={expanded}>
-        <RailLink to="/activity" label="All activity" slot="rail-all-activity" active={page === 'activity'} expanded={expanded}>
-          <ActivityIcon className="size-4 shrink-0" aria-hidden="true" />
-        </RailLink>
-      </RailTip>
+      {activity ? (
+        <RailTip label="All activity" expanded={expanded}>
+          <RailLink to="/activity" label="All activity" slot="rail-all-activity" active={page === 'activity'} expanded={expanded}>
+            <ActivityIcon className="size-4 shrink-0" aria-hidden="true" />
+          </RailLink>
+        </RailTip>
+      ) : null}
       <RailTip label="Global settings" expanded={expanded}>
         <RailLink to="/settings/global/appearance" label="Global settings" slot="rail-global-settings" active={page === 'settings'} expanded={expanded}>
           <Settings2Icon className="size-4 shrink-0" aria-hidden="true" />
@@ -514,7 +521,7 @@ function StaticRailProjects({ children, rememberFocus, restoreFocus }: {
   return <>{children}</>
 }
 
-export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData }: ProjectRailProps) {
+export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData, activityAvailable = true }: ProjectRailProps) {
   const { pathname } = useLocation()
   const { resolvedTheme } = useTheme()
   const sidebarWidth = React.useContext(ShellSidebarWidthContext)
@@ -612,7 +619,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
         )}
       </div>
 
-      <RailBottom roomToExpand={roomToExpand} expanded={expanded} toggle={toggle} railId={railId} page={workspacePage} />
+      <RailBottom roomToExpand={roomToExpand} expanded={expanded} toggle={toggle} railId={railId} page={workspacePage} activity={activityAvailable} />
     </nav>
   )
 }

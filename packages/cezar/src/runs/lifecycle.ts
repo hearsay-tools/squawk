@@ -70,7 +70,12 @@ export interface RunLifecycleEvents {
     generation?: string | undefined;
   };
   'run.deleted': { runId: string };
-  'run.event': { runId: string; event: RunEvent };
+  /**
+   * One persisted or live-only event, as the store redacted it. `synthetic` marks an event Squawk
+   * wrote for the run, not one its agent session emitted: the `declined` end a restart or a stopped
+   * wait gives a tool the dead session left open. The saved event carries no such mark.
+   */
+  'run.event': { runId: string; event: RunEvent; synthetic?: true | undefined };
   'store.closed': Record<string, never>;
 }
 export type RunLifecycleEventType = keyof RunLifecycleEvents;

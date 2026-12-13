@@ -113,6 +113,24 @@ describe('AppShell', () => {
     expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
   })
 
+  it('drops the Activity view and clears its active state when activityAvailable is false (hearsay-tools/squawk#5313)', () => {
+    renderShell('/p/acme/activity', { activityAvailable: false })
+    expect(within(nav()).queryByRole('link', { name: 'Activity' })).toBeNull()
+    expect(nav().querySelector('[aria-current="page"]')).toBeNull()
+    // The active item is cleared, not only hidden: no phone title names the absent view.
+    expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
+  })
+
+  it('names a direct /activity mount Not found, not Activity, when activityAvailable is false (hearsay-tools/squawk#5313)', () => {
+    renderShell('/activity', { activityAvailable: false })
+    const scope = document.querySelector('[data-slot="mobile-workspace-scope"]') as HTMLElement
+    expect(scope.querySelector('[data-slot="mobile-route-title"]')?.textContent).toBe('Not found')
+    // The route still sits in the workspace: the sidebar lists the workspace pages, without All activity.
+    const workspace = sidebar().querySelector('[data-slot="sidebar-workspace-nav"]') as HTMLElement
+    expect(within(workspace).getByRole('link', { name: 'All tasks' })).toBeTruthy()
+    expect(within(workspace).queryByRole('link', { name: 'All activity' })).toBeNull()
+  })
+
   it('keeps the Reports row without optional views and keeps version in footer', () => {
     renderShell('/', { automationsAvailable: false, forgeAvailable: false, version: '1.2.3' })
     expect(within(nav()).getByRole('link', { name: 'Reports' })).not.toBeNull()

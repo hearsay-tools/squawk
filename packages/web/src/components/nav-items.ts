@@ -26,6 +26,9 @@ export type NavItem = {
   /** Reports-gated (hearsay-tools/squawk#4570): the item hides when `/api/health` omits
    *  `capabilities.reports: true` (reports bundled feature absent). See `visibleNavItems`. */
   reports?: boolean
+  /** Activity-gated (hearsay-tools/squawk#5313): the item hides when `/api/health` omits
+   *  `capabilities.activity: true` (Activity bundled feature absent). See `visibleNavItems`. */
+  activity?: boolean
 }
 
 /** The sidebar nav from the spec's "App shell & navigation" section, in mockup order.
@@ -35,7 +38,7 @@ export type NavItem = {
  */
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Tasks', icon: ListTodoIcon, match: ['/', '/tasks'], badge: 'tasks-unread' },
-  { to: '/activity', label: 'Activity', icon: ActivityIcon, match: ['/activity'] },
+  { to: '/activity', label: 'Activity', icon: ActivityIcon, match: ['/activity'], activity: true },
   { to: '/git', label: 'Git', icon: GitBranchIcon, match: ['/git'] },
   { to: '/github', label: 'GitHub', icon: GithubIcon, match: ['/github'], forge: true },
   { to: '/automations', label: 'Automations', icon: ZapIcon, match: ['/automations'], automations: true },
@@ -45,8 +48,8 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/settings', label: 'Settings', icon: SettingsIcon, match: ['/settings'] },
 ]
 
-/** What `/api/health` says exists. Forge and automations default to `false`; reports defaults to
- *  `true` so a default install keeps its Reports item while health is loading. */
+/** What `/api/health` says exists. Forge and automations default to `false`; reports and activity
+ *  default to `true` so a default install keeps those items while health is loading. */
 export type NavAvailability = {
   /** `forge.available` (spec §"GitHub tab (forge tab)"). */
   forge?: boolean
@@ -54,6 +57,8 @@ export type NavAvailability = {
   automations?: boolean
   /** `reportsAvailability(health) !== 'absent'` from `lib/capabilities.ts`. */
   reports?: boolean
+  /** `activityAvailability(health) !== 'absent'` from `lib/capabilities.ts`. */
+  activity?: boolean
 }
 
 /**
@@ -61,12 +66,13 @@ export type NavAvailability = {
  * unless the health payload says its feature is there. The forge-gated GitHub item needs the
  * forge driver (spec §"GitHub tab (forge tab)"); the Automations item needs
  * `capabilities.automations`, which is on unless `CEZ_AUTOMATIONS=0`, and no forge; the Reports
- * item stays visible while health is loading and drops out when `capabilities.reports` is absent.
+ * and Activity items stay visible while health is loading and drop out when `capabilities.reports`
+ * or `capabilities.activity` is absent.
  *
  * Gates are ANDed per item, never ORed, so an item may carry more than one of them.
  *
  * Forge and automations default to absent while health is still unknown, on the shell's honesty
- * rule; reports defaults to shown so a default install does not flash on load. The sidebar, the
+ * rule; reports and activity default to shown so a default install does not flash on load. The sidebar, the
  * More sheet, the mobile tab bar and the ⌘K palette's Views group all render through this, so they
  * can never disagree.
  */
@@ -74,11 +80,13 @@ export function visibleNavItems({
   forge = false,
   automations = false,
   reports = true,
+  activity = true,
 }: NavAvailability = {}): NavItem[] {
   return NAV_ITEMS.filter((item) =>
     (item.forge ? forge : true)
     && (item.automations ? automations : true)
-    && (item.reports ? reports : true))
+    && (item.reports ? reports : true)
+    && (item.activity ? activity : true))
 }
 
 /** Does `pathname` sit inside the area rooted at `prefix`?

@@ -1,9 +1,9 @@
-import '../features/conversations/activity-requests.testkit.ts';
+import '../conversations/activity-requests.testkit.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivitySnapshot } from '@open-mercato/cezar-contract';
 import { ACTIVITY_RATE_SECONDS } from '@open-mercato/cezar-contract/activity';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import type { RunRecord } from '../runs/store.ts';
+import type { RunRecord } from '../../runs/store.ts';
 import { addOutcome, addRequest, fakeStore, makeRoot, NOW } from './activity.testkit.ts';
 import { ActivityDemand } from './demand.ts';
 import {
@@ -14,7 +14,7 @@ import type { ToolActivitySource } from './read-model.ts';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CockpitOwnership } from '../server/cockpit-ownership.ts';
+import { CockpitOwnership } from '../../server/cockpit-ownership.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();

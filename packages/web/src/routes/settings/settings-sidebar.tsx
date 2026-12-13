@@ -4,6 +4,7 @@ import {
   SIDEBAR_LIST_BODY_CLASS, SIDEBAR_LIST_GROUP_CLASS, SIDEBAR_LIST_GROUP_LABEL_CLASS, SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_SELECTED_CLASS,
 } from '@/components/nav-row-styles'
 import { LayersIcon, SettingsIcon, WrenchIcon } from '@/components/design-icons'
+import { useActivityAvailability } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 import { visibleSettingsSections, type SettingsScope } from './registry'
 
@@ -68,10 +69,13 @@ export function SettingsSidebar({ projectId, projectName }: {
 
 /** Links back to the workspace pages, below a hairline divider. */
 function SettingsWorkspaceNav() {
+  // All activity leaves once health says the Activity feature is absent (hearsay-tools/squawk#5313).
+  const activityAbsent = useActivityAvailability() === 'absent'
+  const links = activityAbsent ? WORKSPACE_LINKS.filter(({ to }) => to !== '/activity') : WORKSPACE_LINKS
   return (
     <nav aria-label="Workspace" data-slot="settings-workspace-nav" className={cn(SIDEBAR_LIST_GROUP_CLASS, 'mt-[6px] border-t border-border pt-[12px]')}>
       <h3 className={SIDEBAR_LIST_GROUP_LABEL_CLASS}>Workspace</h3>
-      {WORKSPACE_LINKS.map(({ to, label, icon: Icon }) => (
+      {links.map(({ to, label, icon: Icon }) => (
         <Link key={to} to={to} className={cn(SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS)}>
           <Icon aria-hidden="true" className={SIDEBAR_LIST_ICON_CLASS} />
           <span className="truncate">{label}</span>

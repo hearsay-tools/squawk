@@ -57,20 +57,21 @@ export function cutOffWork(events: Iterable<unknown>): CutOffWork | undefined {
 export interface CutOffLog {
   readonly eventLog: {
     readEvents(runId: string): Iterable<unknown>;
-    appendEvent(runId: string, event: { type: string; stepId?: string | undefined; [key: string]: unknown }): unknown;
+    appendEvent(runId: string, event: { type: string; stepId?: string | undefined; [key: string]: unknown }, options?: { synthetic?: true }): unknown;
   };
 }
 
 /**
  * Names the work a restart cut off, then ends each of those items as `declined`: their process is
  * gone, so the activity view stops showing them running and a later restart does not name them
- * again. A log that cannot be read or written names what it found and closes what it can.
+ * again. Each end is published as `synthetic`: no session declined it, and Activity, which starts
+ * empty after a restart, never counts it as a tool call. A log that cannot be read or written names what it found and closes what it can.
  */
 export function recordCutOffWork(log: CutOffLog, runId: string): CutOffWork | undefined {
   let found: { tools: Snapshot[]; subagents: Snapshot[] };
   try { found = openItems(log.eventLog.readEvents(runId)); } catch { return undefined; }
   for (const { item, stepId } of [...found.tools, ...found.subagents]) {
-    try { log.eventLog.appendEvent(runId, { type: 'item.completed', ...(stepId ? { stepId } : {}), item: { ...item, status: 'declined' } }); }
+    try { log.eventLog.appendEvent(runId, { type: 'item.completed', ...(stepId ? { stepId } : {}), item: { ...item, status: 'declined' } }, { synthetic: true }); }
     catch { /* the names still reach the resume */ }
   }
   return namesOf(found);
