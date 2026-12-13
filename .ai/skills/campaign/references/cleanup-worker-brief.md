@@ -148,9 +148,9 @@ test that needs it), Orders preserved (for any non-verbatim change). Design
 decision: behavior-neutral cleanup under this brief, and the issue's plan.
 Experience: N/A — no user-facing UI. Verification: command and result lines,
 then the Review round (the reviewed head, how the round ran, and each finding
-that does not block). Left undone: the deferred work, or "Nothing". Merge
-Danger: Door and Blast Radius, then the Merge authority (copy the authority
-above).
+that does not block). Merge danger & rollback: Tier, Danger and Rollback,
+then the Merge authority (copy the authority above). Left undone: the
+deferred work, or "Nothing".
 
 After the PR: send the coordinator a progress message (PR, head SHA, changed
 names, length pins, out-of-scope findings) and register one PR wait. Fix a red

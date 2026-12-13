@@ -901,7 +901,7 @@ test('the auto-merge qualification gate runs next to the test line budget from t
   assert.equal(evalIf('pull_request', '', 'success', 'failure'), false);
   assert.equal(evalIf('pull_request', '', 'success', 'success', true), false);
 
-  const runScript = async (eventName, { hasGate = true, validCommit = true } = {}) => {
+  const runScript = async (eventName, { hasGate = true, validCommit = true, hasOverlay = true } = {}) => {
     const shown = [];
     let checkedWith = null;
     const infos = [];
@@ -914,6 +914,7 @@ test('the auto-merge qualification gate runs next to the test line budget from t
             if (!validCommit) throw new Error('bad commit');
             return '';
           }
+          if (args[0] === 'ls-tree') return hasOverlay ? '.ai/sdlc/overlay.yaml' : '';
           if (args[0] === 'cat-file') {
             if (!hasGate) throw new Error('missing');
             return '';
@@ -936,6 +937,9 @@ test('the auto-merge qualification gate runs next to the test line budget from t
   };
 
   const sources = ['.github/scripts/baseline-growth.cjs', '.github/scripts/auto-merge-check.cjs', '.ai/skills/auto-merge/check.mjs'];
+  const embedded = await runScript('pull_request', { hasOverlay: false });
+  assert.deepEqual(embedded.shown, sources.map(s => `refs/remotes/origin/main:${s}`));
+  sources.push('.ai/sdlc/overlay.yaml');
   const prRun = await runScript('pull_request');
   assert.deepEqual(prRun.shown, sources.map(s => `refs/remotes/origin/main:${s}`));
   assert.ok(prRun.checkedWith.script.endsWith(path.join('.ai', 'skills', 'auto-merge', 'check.mjs')));

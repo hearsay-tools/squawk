@@ -293,6 +293,23 @@ async function discover() {
   return found;
 }
 
+test('the dependency-free trusted gate reads the same paths and limits as the SDLC overlay', async () => {
+  const { readPolicy, needsOwnerApproval } = await policy;
+  const text = read('.ai/sdlc/overlay.yaml');
+  const { protected: protectedPaths, auto_merge: merge } = yaml.parse(text);
+  const { rules, maxFiles, maxLines, blockedTypes } = readPolicy(text);
+  const paths = owner => rules.filter(rule => rule.owner === owner).flatMap(rule => rule.globs);
+  assert.deepEqual(paths(true), protectedPaths.map(entry => entry.path));
+  assert.deepEqual(paths(false), merge.never.map(entry => entry.path));
+  assert.deepEqual([maxFiles, maxLines, blockedTypes], [merge.max_files, merge.max_lines, merge.blocked_types]);
+  assert.equal(needsOwnerApproval('.ai/sdlc/overlay.yaml'), true);
+  assert.equal(needsOwnerApproval('.hidden/AGENTS.md'), true);
+  assert.equal(needsOwnerApproval('xai/sdlc/overlay.yaml'), false);
+  assert.equal(needsOwnerApproval('packages/cezar/src/paths.ts'), false);
+  assert.throws(() => readPolicy(text.replace('  - path:', '  - typo:')));
+  assert.throws(() => readPolicy(text.replace('max_lines:', 'line_limit:')));
+});
+
 test('every gate file a workflow or npm script runs is on the auto-merge never-list', async () => {
   const { neverRule } = await policy;
   const found = await discover();
@@ -304,7 +321,7 @@ test('every gate file a workflow or npm script runs is on the auto-merge never-l
   const unguarded = [...found.refs]
     .filter(([file]) => !neverRule(file) && !TEST_ONLY.test(file) && !notAGate(file))
     .map(([file, sources]) => `${file} (run by ${[...sources].join(', ')})`);
-  assert.deepEqual(unguarded, [], 'add each file to NEVER in check.mjs, or to NOT_A_GATE here with a reason');
+  assert.deepEqual(unguarded, [], 'add each file to protected in .ai/sdlc/overlay.yaml, or to NOT_A_GATE here with a reason');
   assert.deepEqual(found.unresolved, [], 'a gate file imports a path the scan cannot resolve');
 });
 

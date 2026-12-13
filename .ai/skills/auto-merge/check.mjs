@@ -11,19 +11,56 @@
 // file on the never-list. Exit 1 when a file needs explicit owner approval even under a
 // merge grant (land-pr's owner paths); exit 0 otherwise.
 //
-// The constants below are the policy; the rules a script cannot check are in
+// The SDLC overlay and conditional rules below are the policy; the rules a script cannot check are in
 // SKILL.md. Tighten either by editing it. A rule change never auto-merges, because
 // .ai/skills/** is on the never-list. check-history.mjs shows which merged PRs a
 // changed rule would have admitted.
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, matchesGlob, parse, relative, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
 
-const MAX_FILES = 10
-const MAX_LINES = 400
-const BLOCKED_TYPES = new Set(['feat'])
+// The trusted CI checkout has no installed dependencies. Accept only the overlay
+// layout below; auto-merge-gates.test.cjs compares this projection with YAML.
+function pathGroups(block, indent, owner) {
+  const groups = []
+  for (const line of block.split('\n')) {
+    if (!line.startsWith(indent)) throw new Error(`Invalid overlay indentation: ${line}`)
+    const text = line.slice(indent.length)
+    if (text.startsWith('# ')) groups.push({ why: text.slice(2), owner, overlay: true, globs: [] })
+    else {
+      const match = /^- path: "([a-zA-Z0-9_.*?/@-]+)"$/.exec(text)
+      if (!match || !groups.length) throw new Error(`Invalid overlay path: ${line}`)
+      groups.at(-1).globs.push(match[1])
+    }
+  }
+  if (!groups.length || groups.some(group => !group.globs.length)) throw new Error('Empty overlay path group')
+  return groups
+}
+
+export function readPolicy(text) {
+  const body = text.replaceAll('\r\n', '\n').replace(/^(?:#[^\n]*\n)*/, '').trimEnd()
+  const match = /^version: 1\nprotected:\n(.+)\nauto_merge:\n  max_files: ([1-9]\d*)\n  max_lines: ([1-9]\d*)\n  blocked_types: \[([a-z]+(?:, [a-z]+)*)\]\n  never:\n(.+)$/s.exec(body)
+  if (!match) throw new Error('Unsupported .ai/sdlc/overlay.yaml layout')
+  const [, protectedPaths, files, lines, types, never] = match
+  return {
+    maxFiles: Number(files), maxLines: Number(lines), blockedTypes: types.split(', '),
+    rules: [...pathGroups(protectedPaths, '  ', true), ...pathGroups(never, '    ', false)],
+  }
+}
+
+function loadPolicy() {
+  try {
+    return readPolicy(readFileSync(new URL('../../sdlc/overlay.yaml', import.meta.url), 'utf8'))
+  } catch (error) {
+    if (!import.meta.main) throw error
+    console.log(`DOES NOT QUALIFY\n- cannot read auto-merge policy: ${error.message}`)
+    process.exit(2)
+  }
+}
+
+const policy = loadPolicy()
 
 // Lint scanners whose cases may grow without owner review.
 const LINT_CASES = 'packages/cezar/src/lint/{blank,server-wait-*,test-wait-discipline,unit-wait-*,wait-babel-tree,wait-baseline,wait-discipline-runner,wait-oxlint,wait-source}.ts'
@@ -34,20 +71,8 @@ const LINT_CASES = 'packages/cezar/src/lint/{blank,server-wait-*,test-wait-disci
 // or dropped entries and kept its $comment ('lowers'). In a pin directory, deleting a
 // pin file drops an entry; adding one is never a lowering.
 export const NEVER = [
-  { why: 'gate or test harness', globs: [
-    '.github/workflows/**', '.github/codex/**', '.github/schemas/**', '.github/actionlint.yaml',
-    '.github/scripts/{auto-merge-check,baseline-growth*,test-budget*,rerun-label-gates*,change-surface,change-surface-readers,queue-ci-proof,pr-test-proof,pr-test-input,review-threads,review-signal,review-apps,review-router,pr-readiness,pre-pr-review,require-e2e-passed,release-*,pr-snapshot,ci-test-sequencer,cockpit-test-sequencer,vitest-rerun-reset,merge-queue-admission,merge-recommendation*}.*',
-    '.github/scripts/{check-clones,check-spec-status,check-citations,check-markdown-links,range-notes,squeal-e2e-coverage,change-coupling,api-budget,missing-patches,merge-vitest-coverage,failure-diagnostics,vitest-worker-count,vitest-coverage-tests,vitest-file-duration,repeat-e2e-inputs}.*',
-    '.github/scripts/{*.workflow,auto-merge-gates,auto-merge-admission,auto-merge-arm}.test.cjs', '.github/actions/**',
-    '**/vitest.config.ts', '**/vitest.setup.ts',
-    'squeal.config.json',
-    'scripts/{test-changed,test-inputs,test-git-env,prepr,direct-importers,check-typecheck-coverage,test-home-env,test-browser-home-env,test-home-setup,test-install-marker,test-sandbox,test-package,ci-test-selection,check-workspace-resolution}.mjs',
-    '.ai/scripts/**', '**/tsconfig*.json',
-    'packages/cezar/src/{test-outbound-guard,test-launch-guard,home/test-home-selector,stubborn-child,core/built-in-runner-ids}.testkit.ts',
-    // The lint rule cez/stubborn-test-child exempts the helper and its cockpit copy (hearsay-tools/squawk#3941).
-    'packages/web/src/test/stubborn-child.ts',
-  ] },
-  { why: 'gate or test harness', source: true, globs: ['packages/web/e2e/*.{ts,mjs}'] },
+  ...policy.rules,
+  { why: 'gate or test harness', owner: true, source: true, globs: ['packages/web/e2e/*.{ts,mjs}'] },
   { why: 'lint gate', source: true, except: [LINT_CASES, '**/*.baseline.json'], globs: ['packages/cezar/src/lint/**', '.oxlintrc.json'] },
   // npm run lint lowers these on its own; baseline-growth.cjs refuses a raise.
   { why: 'lint gate', unless: 'lowers', globs: [
@@ -65,43 +90,8 @@ export const NEVER = [
     'packages/web/src/test/{api-client-subpaths,e2e-wait-discipline}.test.ts', 'packages/web/src/design-guardian.test.ts',
     'packages/web/src/test/wait-baseline.ts',
   ] },
-  { why: 'agent instructions or contracts', globs: [
-    '**/AGENTS.md', '**/CLAUDE.md', 'VISION.md', 'CONVENTIONS.md', 'CODE_REVIEW.md', 'SDLC.md', 'AGENT_PROTOCOL.md',
-    '.ai/specs/2026-09-04-harness-parity-matrix.md', '.ai/skills/**', '.ai/agentic.config.json', '.ai/trackers/**',
-    '.ai/browsers/**', 'docs/sdlc/**', 'packages/web/e2e/README.md', 'packages/web/docs/**',
-    '{.agents,.claude,.codex,.cursor,.opencode}/**',
-  ] },
-  { why: 'prompt text that ships', source: true, globs: [
-    'packages/cezar/src/{handoff,planner}.ts', 'packages/cezar/src/features/{workers,conversations}/launch-part.ts',
-    'packages/cezar/src/features/automations/prompts.ts', 'packages/cezar/src/task-files/lifecycle.ts',
-    'packages/cezar/src/runs/auto-name.ts', 'packages/cezar/src/ci-wait/tools.ts',
-  ] },
-  { why: 'dependencies, build or release', globs: [
-    '**/package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '**/package-lock.json', 'alias-cezarion/**',
-    '**/.npmrc', '**/.gitattributes', '**/.gitmodules', 'CHANGELOG.md', '**/LICENSE*',
-  ] },
-  { why: 'build or release source', source: true, globs: [
-    'scripts/release*.mjs', 'packages/cezar/src/release/**',
-    'packages/cezar/scripts/{check-pack,copy-runner-assets,inline-contract,sync-readme,install-as-command}.mjs',
-    'packages/cezar/src/pack-check.ts', 'packages/web/vite.config.ts', 'packages/web/index.html',
-    'packages/web/{product-identity.ts,src/lib/build-env.ts}', 'packages/cezar/scripts/product-identity.mjs',
-  ] },
-  { why: 'security', source: true, globs: [
-    'packages/cezar/src/server/{capabilities,validators,upgrade-router,ws,provider-auth-runtime,provider-action-gate,fs-browse,open-in-app,open-in-terminal,wsl}.ts',
-    'packages/cezar/src/agent-config/**',
-    'packages/cezar/src/core/{secret-redaction,agent-env,shell-env,provider-auth,agent-profiles,codex-permissions,opencode-permissions,codex-approvals}.ts',
-    'packages/cezar/src/workspace/{agent-accounts,agent-profiles}.ts',
-    'packages/cezar/src/core/{session-credentials,execution-identity,task-actor-policy}.ts', 'packages/cezar/src/workflows/types.ts',
-    'packages/cezar/src/server-install/**',
-    'packages/cezar/src/{skills-remote,install-as-command}.ts',
-    'packages/web/src/api/agent-accounts.ts',
-    'packages/web/src/routes/task-thread/{link-safety-dialog,task-link}.tsx',
-  ] },
-  { why: 'stored state or deletion', source: true, globs: [
-    'packages/cezar/src/runs/{run-database,run-row,raw-record,legacy-index,store-open-error,run-claims,retention,agent-tmpdir-removal}.ts',
-    'packages/cezar/src/workspace/{migrations,config}.ts', 'packages/cezar/src/paths.ts',
-    'packages/cezar/src/{git-worktree-release,autosave-cleanup}.ts', 'packages/cezar/src/runs/scratch-cleanup.ts', 'packages/cezar/src/workspaces/workspace.ts',
-  ] },
+  { why: 'build or release source', source: true, globs: ['scripts/release*.mjs', 'packages/cezar/src/release/**'] },
+  { why: 'security', source: true, globs: ['packages/cezar/src/agent-config/**', 'packages/cezar/src/server-install/**'] },
 ]
 
 export const TEST_FILE = /\.(test|spec|e2e|testkit)\.[cm]?[jt]sx?$/
@@ -233,14 +223,17 @@ function parseDiff(base, head) {
   }
 }
 
+// SDLC wildcards include hidden entries. Node skips them. Git paths cannot
+// contain NUL, so use it for a leading dot on both sides of overlay matches.
+const includeHidden = path => path.replace(/(^|\/)\./g, '$1\0')
 const guards = (rule, path) => !(rule.source && TEST_FILE.test(path)) && !rule.except?.some((g) => matchesGlob(path, g))
-  && rule.globs.some((g) => matchesGlob(path, g))
+  && rule.globs.some((g) => rule.overlay ? matchesGlob(includeHidden(path), includeHidden(g)) : matchesGlob(path, g))
 
 /** The first NEVER rule that guards a path, or undefined. */
 export const neverRule = (path) => NEVER.find((rule) => guards(rule, path))
 
 /** Whether a planned edit to a path needs explicit owner approval, as land-pr's owner paths say: a gate, or an AGENTS.md (or CLAUDE.md) at any depth. */
-export const needsOwnerApproval = (path) => /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/.test(path) || neverRule(path)?.why === 'gate or test harness'
+export const needsOwnerApproval = (path) => NEVER.some(rule => rule.owner && guards(rule, path))
 
 /** The name of the entry in `dir` that `name` opens: its own spelling on a case-insensitive file system. */
 export function entrySpelling(dir, name, readdir = readdirSync) {
@@ -309,14 +302,14 @@ function check({ title, base, head }) {
   const reasons = []
   const type = /^(\w+)(\([^)]*\))?(!)?: \S/.exec(title ?? '')
   if (!type) reasons.push('the title is not a Conventional Commits title')
-  else if (BLOCKED_TYPES.has(type[1])) reasons.push(`the title type is ${type[1]}`)
+  else if (policy.blockedTypes.includes(type[1])) reasons.push(`the title type is ${type[1]}`)
   else if (type[3]) reasons.push('the title marks a breaking change (!)')
 
   // -M counts a rename once, as GitHub does. A binary file shows '-' for its counts.
   const numstat = git('diff', '--numstat', '-M', base, head).split('\n').filter(Boolean).map((l) => l.split('\t'))
   const lines = numstat.reduce((sum, [a, d]) => sum + (Number(a) || 0) + (Number(d) || 0), 0)
-  if (numstat.length > MAX_FILES) reasons.push(`changes ${numstat.length} files (limit ${MAX_FILES})`)
-  if (lines > MAX_LINES) reasons.push(`changes ${lines} lines (limit ${MAX_LINES})`)
+  if (numstat.length > policy.maxFiles) reasons.push(`changes ${numstat.length} files (limit ${policy.maxFiles})`)
+  if (lines > policy.maxLines) reasons.push(`changes ${lines} lines (limit ${policy.maxLines})`)
   for (const [a, , path] of numstat) if (a === '-') reasons.push(`binary file: ${path}`)
 
   reasons.push(...checkBaselineGrowth({ base, head }).map(reason => `ratchet baseline growth: ${reason}`))
