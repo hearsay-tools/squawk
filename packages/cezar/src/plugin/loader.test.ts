@@ -134,7 +134,7 @@ describe('loadPluginFolder', () => {
   it('skips and reports a host plugin whose live topic id is reserved or collides', async () => {
     plugin('a-reserved', `export default function setup(api) {
       api.registerCliCommand({ name: 'never-committed', usage: [], parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none', load: async () => async () => 0 });
-      api.registerLiveTopic({ id: 'activity', scope: 'project', publisher: () => undefined });
+      api.registerLiveTopic({ id: 'home', scope: 'project', publisher: () => undefined });
     }`);
     plugin('b-owner', `export default function setup(api) {
       api.registerLiveTopic({ id: 'custom-feed', scope: 'project', publisher: () => undefined });
@@ -147,7 +147,7 @@ describe('loadPluginFolder', () => {
     expect(report.loaded[0]!.contributions.liveTopics).toEqual(['custom-feed']);
     expect(report.failed.map(entry => entry.name)).toEqual(['a-reserved', 'c-dupe']);
     expect(report.failed[0]!.error).toContain("reserved for core");
-    expect(report.failed[1]!.error).toContain("conflicting registration for 'custom-feed'");
+    expect(report.failed[1]!.error).toContain("conflicting registration for 'custom-feed:project'");
     expect(warnings).toHaveLength(2);
     expect(cli.hasCliCommand('never-committed')).toBe(false);
   });
