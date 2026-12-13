@@ -13,6 +13,7 @@ function hasInstalledServer(legacy: Home): boolean {
     state.installed && !state.dryRun && MIGRATABLE_PLATFORM_IDS.some((id) => id === state.platform));
 }
 
+// Forward at call time so spies such as the writeLaunchers crash injection see the live binding.
 const install: boot.MigrationInstall = {
   hasInstalledServer,
   PACKAGE_NAME,
