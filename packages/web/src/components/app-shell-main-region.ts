@@ -15,11 +15,20 @@ import { getRouterBasename } from '@/lib/host-context'
 export function mainRegionProps(pathname: string, search: string, sessionLayoutOwned: boolean) {
   const locked = isTaskPathname(pathname) && sessionLayoutOwned
   return {
-    'data-route-path': `${getRouterBasename() ?? ''}${pathname}`,
+    'data-route-path': documentPath(pathname),
     'data-route-search': search,
     'data-session-layout': locked ? '' : undefined,
     className: locked
       ? 'col-start-1 row-start-3 min-h-0 min-w-0 overflow-hidden'
       : 'col-start-1 row-start-3 min-h-0 overflow-y-auto overscroll-contain',
   }
+}
+
+/** The document path of a router path: the host basename joined to it. The host root is both
+ *  `/h/<id>` and `/h/<id>/`, and the router names both `/`, so the root keeps the URL's own form. */
+function documentPath(pathname: string): string {
+  const basename = getRouterBasename()
+  if (basename === undefined) return pathname
+  if (pathname === '/' && window.location.pathname === basename) return basename
+  return `${basename}${pathname}`
 }

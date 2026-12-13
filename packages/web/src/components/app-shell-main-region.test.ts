@@ -21,6 +21,18 @@ describe('mainRegionProps', () => {
     expect(mainRegionProps('/p/demo/new', '', false)['data-route-path']).toBe('/h/remote-b/p/demo/new')
   })
 
+  it('keeps the slashless form of a remote host root', () => {
+    basename.value = '/h/remote-b'
+    window.history.replaceState(null, '', '/h/remote-b')
+    try {
+      expect(mainRegionProps('/', '', false)['data-route-path']).toBe('/h/remote-b')
+      window.history.replaceState(null, '', '/h/remote-b/')
+      expect(mainRegionProps('/', '', false)['data-route-path']).toBe('/h/remote-b/')
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
   it('locks <main> only on a task path the session layout owns', () => {
     expect(mainRegionProps('/p/demo/tasks/run-1', '', true)['data-session-layout']).toBe('')
     expect(mainRegionProps('/p/demo/tasks/run-1', '', false)['data-session-layout']).toBeUndefined()
