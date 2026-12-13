@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv, getJson } from './agent-browser'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -277,7 +278,7 @@ describe('plan mode against a live dry-run server', () => {
     )
 
     browser.click('[data-slot="plan-start"]')
-    browser.waitForFunction(`location.pathname.startsWith('${scoped('/tasks/')}')`)
+    pathShown(browser, path => path.startsWith(scoped('/tasks/')))
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null && document.querySelector('[data-route="new"]') === null`)
 
     const runId = (browser.evaluate(`location.pathname.split('/').pop()`) as string) ?? ''

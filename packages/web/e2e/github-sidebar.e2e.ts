@@ -12,6 +12,7 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent
 import { focusWithKeyboard } from './contrast'
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { searchShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -513,7 +514,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     browser.waitForFunction(`document.querySelector('${TAB_BAR} a[data-tab="/github"]') !== null`)
     browser.click(`${TAB_BAR} a[data-tab="/github"]`)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/github'))} && document.querySelector(${JSON.stringify(PILLS)}) !== null`)
-    expect(browser.waitForValue(`location.search`, (value) => value === '')).toBe('')
+    searchShown(browser, '')
     expect(browser.waitForValue(`document.querySelector(${JSON.stringify(SIDEBAR)})?.checkVisibility() ?? false`, (value) => value === false)).toBe(false)
     expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
     expect(browser.waitForValue(currentJs(PILLS), sameJson(['all']))).toEqual(['all'])

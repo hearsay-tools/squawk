@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { pathShown } from './route-shown'
 
 /**
  * The ⌘K command palette (Step 4.3) against the shared dev env, driven the way a user drives
@@ -55,7 +56,7 @@ describe('command palette', () => {
     browser.screenshot(`${artifactsDir}/command-palette-filtered.png`)
 
     browser.press('Enter')
-    browser.waitForFunction(`location.pathname === '/p/${bootProject}/workflows'`)
+    pathShown(browser, `/p/${bootProject}/workflows`)
     browser.waitForFunction(`document.querySelector('[data-route="workflows"]') !== null`)
     browser.waitForFunction(`document.querySelector('${ROOT}') === null`)
     expect(browser.url()).toContain('/workflows')

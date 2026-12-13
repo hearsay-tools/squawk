@@ -16,6 +16,7 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent
 import { seedTranscript } from './seed-transcript'
 import { largeThreadEvents } from './fixtures/make-large-thread'
 import { writeMockSkills } from './runner-skills-fixture'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -196,7 +197,7 @@ for (const [width, height] of [[1440, 900], [360, 640]]) for (const theme of ['l
     browser.waitForFunction(`location.pathname === '${route(parentId)}/overview/task/${ids[0]!}' && document.querySelector('[data-slot="activity-open-task"]') !== null`)
     browser.click('[data-slot="activity-open-task"]')
     // Parent navigation is available without opening either activity disclosure.
-    browser.waitForFunction(`location.pathname === '${route(ids[0]!)}'`)
+    pathShown(browser, `${route(ids[0]!)}`)
     reveal(`Owned worker 1`)
     const parentLink = '[data-slot="parent-task-link"]'
     browser.waitForFunction(`document.querySelector('${parentLink}')?.textContent.includes('Relationship parent')`)
@@ -212,7 +213,7 @@ for (const [width, height] of [[1440, 900], [360, 640]]) for (const theme of ['l
     expect(parentFacts.visible).toBe(true)
     browser.screenshot(join(artifacts, `worker-parent-${width}-${theme}.png`), { viewport: true })
     browser.click(parentLink)
-    browser.waitForFunction(`location.pathname === '${route(parentId)}'`)
+    pathShown(browser, `${route(parentId)}`)
     reveal('Relationship parent with 32 workers')
     browser.waitForFunction(`document.querySelector('[data-slot="run-activity-workers"]') !== null`)
   }, 120_000)

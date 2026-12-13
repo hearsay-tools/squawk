@@ -9,6 +9,7 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
+import { searchShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -90,7 +91,7 @@ describe('task status groups and origin filter', () => {
 
       browser.click(chip('automations'))
       expect(browser.waitForValue(`document.querySelectorAll('[data-slot="task-status-group"]').length`, (count: number) => count === 1)).toBe(1)
-      expect(browser.waitForValue('location.search', (search: string) => search.includes('origin=automations'))).toContain('origin=automations')
+      searchShown(browser, search => search.includes('origin=automations'))
       expect(browser.text(group('Finished'))).toContain('Groups nightly')
       expect(browser.text(group('Finished'))).not.toContain('Groups done')
 
@@ -112,7 +113,7 @@ describe('task status groups and origin filter', () => {
       browser.press('Enter')
       expect(browser.waitForValue(`document.querySelector('${group('Finished')}').dataset.folded`, (folded: string) => folded === 'false')).toBe('false')
       browser.click(chip('all'))
-      browser.waitForFunction(`!location.search.includes('origin=')`)
+      searchShown(browser, search => !search.includes('origin='))
     })
   }
 

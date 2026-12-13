@@ -23,7 +23,7 @@ import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { pushedRouteList, visibleNavItems, type NavItem } from '@/components/nav-items'
-import { isTaskPathname, isTaskSessionPathname, isToolsPathname, shellRoute } from '@/lib/app-shell-route'
+import { isTaskSessionPathname, isToolsPathname, shellRoute } from '@/lib/app-shell-route'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { ShellGestures } from '@/components/shell-gestures'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
@@ -38,6 +38,7 @@ import {
   writeStoredSidebarWidth,
 } from '@/lib/sidebar-width'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { mainRegionProps } from '@/components/app-shell-main-region'
 import { scopedSignal, tasksTabScope } from '@/lib/signal-scope'
 import { cn } from '@/lib/utils'
 /** Tailwind's `md`. The drawer is the `<md` affordance, so this must stay in step with the
@@ -114,20 +115,6 @@ export type AppShellProps = {
 /** The main transcript owns cached/tail arrival; every other routed surface uses shell-top. */
 export function routeOwnsScrollArrival(pathname: string): boolean {
   return isTaskSessionPathname(pathname)
-}
-
-/** Lock `<main>` only while BOTH the URL is a task tab AND `TaskPreviewLayout` claims it: Session
- *  shows (alone or beside the side tab), or a whole-page Preview (hearsay-tools/squawk#4695). This
- *  avoids `:has([data-route='task-thread'])` WebKit invalidation bugs across `display: contents`
- *  while leaving recovery screens like `UnknownProjectRoute` scrollable. */
-function mainRegionProps(taskRoute: boolean, sessionLayoutOwned: boolean) {
-  const locked = taskRoute && sessionLayoutOwned
-  return {
-    'data-session-layout': locked ? '' : undefined,
-    className: locked
-      ? 'col-start-1 row-start-3 min-h-0 min-w-0 overflow-hidden'
-      : 'col-start-1 row-start-3 min-h-0 overflow-y-auto overscroll-contain',
-  }
 }
 
 /**
@@ -313,7 +300,7 @@ export function AppShell({
           <main
             ref={mainRef}
             data-slot="main"
-            {...mainRegionProps(isTaskPathname(pathname), sessionLayoutOwned)}
+            {...mainRegionProps(pathname, search, sessionLayoutOwned)}
           >
             <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
               <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>

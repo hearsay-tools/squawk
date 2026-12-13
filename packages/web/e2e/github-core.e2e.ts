@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { clickInView, waitForSettledSample } from './visual-ready'
 import { artifactsDir, createGitHubFixture, DESKTOP, openWorkflowMenu, waitForThread } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
+import { pathShown } from './route-shown'
 
 /**
  * The GitHub tab (R6 Step 1.1) end-to-end against the shared dry-run environment.
@@ -245,7 +246,7 @@ describe('the GitHub tab against the live dry-run server', () => {
       expect(browser.count('[data-slot="mobile-tab-bar"]')).toBe(0)
       browser.screenshot(`${artifactsDir}/github-iphone.png`)
       browser.click('[data-slot="mobile-back"]')
-      browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/github'))}`)
+      pathShown(browser, scoped('/github'))
       browser.waitForFunction(`document.querySelector('[data-slot="gh-row"][data-number="${first.number}"]') !== null`)
     } finally {
       browser.setViewport(DESKTOP.width, DESKTOP.height)

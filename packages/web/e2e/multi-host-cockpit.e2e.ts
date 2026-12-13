@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, withHostNetworkTrace, writeFakeSshBinary } from './multi-host.testkit'
+import { pathShown } from './route-shown'
 // fixture-server starts: 2
 
 let root: string
@@ -127,7 +128,7 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
     await withHostNetworkTrace(browser, async (net) => {
       // 2. Follow the cross-host link (full page load into /h/remote-b/p/<remoteProjectId>/).
       browser.click(`[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] a`)
-      browser.waitForFunction(`location.pathname.startsWith('/h/remote-b/p/${remoteProjectId}/')`)
+      pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/`))
       browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]') !== null`)
 
       // Appearance comes from main server (compact), not remote server (ultra).
@@ -136,12 +137,12 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
 
       // 3. Start a task on the remote host (mock:cezar-ask + mock:resume-cezar-done), answer the question, open Changes diff.
       browser.click('[data-slot="sidebar"] a[href$="/new"]')
-      browser.waitForFunction(`location.pathname === '/h/remote-b/p/${remoteProjectId}/new'`)
+      pathShown(browser, `/h/remote-b/p/${remoteProjectId}/new`)
       browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Choose a skill or workflow"]'); return b !== null && !b.hasAttribute('disabled') && !b.textContent?.includes('…'); })()`)
       browser.click('[data-slot="composer"] textarea')
       browser.fill('[data-slot="composer"] textarea', 'mock:cezar-ask mock:resume-cezar-done')
       browser.click('[aria-label="Start task"]')
-      browser.waitForFunction(`location.pathname.startsWith('/h/remote-b/p/${remoteProjectId}/tasks/')`)
+      pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/tasks/`))
 
       const runId = (browser.evaluate(`location.pathname.split('/').pop()`) as string) ?? ''
       expect(runId).not.toBe('')

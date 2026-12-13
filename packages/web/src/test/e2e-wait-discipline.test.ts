@@ -355,6 +355,32 @@ describe('a focus-dependent step after a bare Escape', () => {
   })
 })
 
+describe('a wait on the URL alone', () => {
+  it('flags a pathname, href or search wait that reads nothing the page renders', () => {
+    const src = [
+      "browser.waitForFunction(`location.pathname === '/p/demo/new'`)",
+      "expect(browser.waitForValue('location.pathname')).toBe('/p/demo/')",
+      "browser.waitForValue(`location.pathname.startsWith('/tasks/')`, Boolean)",
+      "browser.waitForStable(`location.pathname + location.search`, { holdMs: 1 })",
+      "browser.waitForFunction(`location.href.endsWith('/files')`)",
+      "expect(browser.waitForValue<string>('location.pathname')).toBe('/p/demo/activity')",
+    ].join('\n')
+    const sites = scanSource('x.e2e.ts', src).filter(site => site.rule === 'url-only-wait')
+    expect(sites.map(site => site.line)).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  it('accepts a URL wait that also reads the rendered route, and the shared pathShown helper', () => {
+    const src = [
+      "browser.waitForFunction(`location.pathname === '/p/demo/new' && document.querySelector('[data-route=\"new\"]') !== null`)",
+      "browser.waitForValue(`document.querySelector('[data-slot=\"main\"]')?.dataset.routePath === location.pathname`)",
+      "pathShown(browser, '/p/demo/new')",
+      "browser.waitForValue(SHOWN_URL, value => value === '/p/demo/new')",
+      "browser.evaluate('location.pathname')",
+    ].join('\n')
+    expect(scanSource('x.e2e.ts', src).filter(site => site.rule === 'url-only-wait')).toEqual([])
+  })
+})
+
 describe('the baseline', () => {
   it('tallies sites by file, rule and site text, sorted', () => {
     const sites: Site[] = [

@@ -10,6 +10,7 @@ import { seedRuns } from './seed-runs'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { settleVisual } from './visual-ready'
+import { SHOWN_URL } from './route-shown'
 // fixture-server starts: 1
 
 /** hearsay-tools/squawk#4801: the link `artifact publish` prints, `/tasks/:id/files?artifact=<id>`,
@@ -94,7 +95,7 @@ describe('a pasted publication link into Files', () => {
     browser.goto(`${baseUrl}${task()}/files?artifact=${notes}`)
     const text = browser.waitForValue<string>(`document.querySelector('[data-slot="file-preview"]')?.textContent`, value => typeof value === 'string' && value.includes('Published notes body.'))
     expect(text).toContain('notes.md')
-    const stays = browser.waitForStable<string>(`location.pathname + location.search`, { holdMs: 1_000, matcher: (value): value is string => typeof value === 'string' })
+    const stays = browser.waitForStable<string>(SHOWN_URL, { holdMs: 1_000, matcher: (value): value is string => typeof value === 'string' })
     expect(stays).toBe(`${task()}/files?artifact=${notes}`)
     browser.screenshot(join(evidenceDir, 'notes-in-files.png'))
   }, 60_000)

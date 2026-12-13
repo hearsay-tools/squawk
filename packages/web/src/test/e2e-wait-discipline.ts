@@ -24,6 +24,7 @@ export type Rule =
   | 'product-dom-write'
   | 'positional-row-index'
   | 'focus-after-bare-escape'
+  | 'url-only-wait'
 
 export interface Site {
   file: string
@@ -80,6 +81,7 @@ export function scanSource(file: string, source: string): Site[] {
   for (const index of staleElementIndices(source, lineOf)) sites.push(at('stale-element-handle', index))
   // Rules 2 and 3 — what a wait's argument contains.
   for (const site of waitPredicateSites(waitCalls, lineOf)) sites.push(at(site.rule, site.line))
+  for (const index of urlOnlyWaitIndices(source, lineOf)) sites.push(at('url-only-wait', index))
   // Rule 4 — a sleep.
   for (const site of sleepSites(source, file, lines, lineOf)) sites.push(at(site.rule, site.line))
   // Rule 7 — a keyboard step, or a read of where focus is, after an Escape nobody waited out.
@@ -181,6 +183,21 @@ function staleElementIndices(source: string, lineOf: LineLookup): number[] {
     }
   }
   return [...found]
+}
+
+/** A read of the address bar. */
+const urlRead = /\blocation\s*\.\s*(?:pathname|href|search|hash)\b/
+/** A read of what the page renders. */
+const pageRead = /document\.|querySelector|dataset\./
+
+/** A wait on the URL alone is no route-ready signal: `BrowserRouter` commits a navigation inside
+ *  a React transition, after the URL has changed, so the old route can still render under the new
+ *  URL (hearsay-tools/squawk#5271). `pathShown` in `e2e/route-shown.ts` reads the URL and the
+ *  committed route in one snapshot. Typed calls (`waitForValue<string>(`) count too. */
+function urlOnlyWaitIndices(source: string, lineOf: LineLookup): number[] {
+  return callSpans(source, /\b(waitForFunction|waitForValue|waitForStable)(?:<[^()]*?>)?\(/g)
+    .filter(call => urlRead.test(call.text) && !pageRead.test(call.text))
+    .map(call => lineOf(call.start))
 }
 
 /** Rules 2 and 3 — what a wait's argument contains. */

@@ -11,6 +11,7 @@ import { seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, HOVER_POINTER_ARGS, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
+import { pathShown } from './route-shown'
 import {
   applyContrastQaVariant,
   contrastQaVariants,
@@ -349,7 +350,7 @@ describe('task quick-list', () => {
     // A LEGACY flat deep link, on purpose: pre-multi-project bookmarks must still land, and the
     // cockpit rewrites them onto the boot project's scoped twin.
     browser.goto(`${baseUrl}/tasks/fix-done`)
-    browser.waitForFunction(`location.pathname === '${scoped('/tasks/fix-done')}'`)
+    pathShown(browser, scoped('/tasks/fix-done'))
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null`)
     browser.waitForFunction(`document.querySelector('${ROW}[data-active]') !== null`)
 
@@ -503,7 +504,7 @@ describe('tasks table overview', () => {
 
   it('opens the task from a row click', () => {
     browser.click(`${TABLE_ROW}[data-run-id="fix-done"] a[href*='/tasks/']`)
-    browser.waitForFunction(`location.pathname === '${scoped('/tasks/fix-done')}'`)
+    pathShown(browser, scoped('/tasks/fix-done'))
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null`)
     expect(browser.url()).toContain(scoped('/tasks/fix-done'))
     browser.goto(`${baseUrl}${scoped('/')}`)

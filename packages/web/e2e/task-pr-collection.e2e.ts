@@ -10,6 +10,7 @@ import { AgentBrowser, HOVER_POINTER_ARGS, bootProjectId, squawkCli, fixtureServ
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { dismissWithEscape, hoverVisiblePoint } from './contrast'
 import { waitForSettledSample } from './visual-ready'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 // hearsay-tools/cezarion#922: real persistence, summaries, routing and browser layout.
@@ -132,7 +133,7 @@ describe('complete task PR collection', () => {
           undefined, { failure: `the "+N" press did not open the linked-items menu for PR ${number}` })
       }
       browser.click(available ? direct : `[role="menuitem"][href$="/pr/${number}"]`)
-      expect(browser.waitForValue(`location.pathname.endsWith('/pr/${number}')`)).toBe(true)
+      pathShown(browser, path => path.endsWith(`/pr/${number}`))
       expect(browser.waitForValue(`(() => { const text = document.querySelector('[data-slot="run-tabs"] [aria-current="page"]')?.textContent; return text?.includes('#${number}') ? text : null })()`)).toContain(`#${number}`)
     }
   })
@@ -209,11 +210,11 @@ describe('complete task PR collection', () => {
         const trigger = `${globalRow} [data-slot="reference-overflow"]`
         await nativeTap(trigger, `document.querySelector('${panel}') !== null`)
         assertDestinations()
-        expect(browser.waitForValue(`location.pathname`)).toBe('/tasks')
+        pathShown(browser, '/tasks')
         dismissWithEscape(browser, { content: panel, focus: trigger })
         await nativeTap(trigger, `document.querySelector('${panel}') !== null`)
         await nativeTap(`${panel} a[href$="/pr/132"]`, `location.pathname === '${taskPath(132)}'`)
-        expect(browser.waitForValue(`location.pathname === '${taskPath(132)}'`)).toBe(true)
+        pathShown(browser, taskPath(132))
         browser.screenshot(join(artifacts, `mobile-${width}.png`), { viewport: true })
       }
     })
@@ -235,7 +236,7 @@ describe('complete task PR collection', () => {
     expect(sizes.scroll).toBeGreaterThan(sizes.client)
     browser.evaluate(`document.querySelector('${panel} a[href$="/pr/324"]').scrollIntoView({ block: 'nearest' })`)
     await nativeTap(`${panel} a[href$="/pr/324"]`, `location.pathname.endsWith('/tasks/long/pr/324')`)
-    expect(browser.waitForValue(`location.pathname.endsWith('/tasks/long/pr/324')`)).toBe(true)
+    pathShown(browser, path => path.endsWith('/tasks/long/pr/324'))
   })
 
   it('touch overflow opens without navigating', async () => {

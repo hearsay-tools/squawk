@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
+import { pathShown, urlShown } from './route-shown'
 // fixture-server starts: 2
 
 let root: string
@@ -170,7 +171,7 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
 
     // Choose the connected host -> full page load into /h/remote-b/p/<remoteProjectId>/new with no query string.
     browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
-    browser.waitForFunction(`location.pathname === '/h/remote-b/p/${remoteProjectId}/new' && location.search === ''`)
+    urlShown(browser, `/h/remote-b/p/${remoteProjectId}/new`)
     const arrival = browser.waitForValue(`(() => {
       const value = document.querySelector('[data-slot="composer"] textarea')?.value;
       if (!value) return null;
@@ -187,8 +188,7 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
         && b !== null && !b.hasAttribute('disabled');
     })()`)
     browser.click('[aria-label="Start task"]')
-    browser.waitForFunction(`location.pathname.startsWith('/h/remote-b/p/${remoteProjectId}/tasks/')`)
-    const runId = browser.waitForValue(`location.pathname.split('/').pop() || null`) as string
+    const runId = pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/tasks/`)).split('/').pop() ?? ''
     expect(runId).not.toBe('')
 
     // Task exists on remote host and NOT on main server.
@@ -227,7 +227,7 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
     browser.click('[data-slot="run-on-pill"]')
     browser.waitForFunction(`document.querySelector('[data-testid="run-on-pill-menu"]') !== null`)
     browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
-    browser.waitForFunction(`location.pathname === '/h/remote-b/p/${remoteProjectId}/new'`)
+    pathShown(browser, `/h/remote-b/p/${remoteProjectId}/new`)
 
     // Arrival dialog opens with focus on Cancel.
     const dialogCheck = browser.waitForValue(`(() => {
@@ -241,7 +241,7 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
 
     // Cancel discards handoff and returns to root with root draft intact.
     browser.click('[data-slot="run-on-cancel"]')
-    browser.waitForFunction(`location.pathname === '/p/${mainProjectId}/new'`)
+    pathShown(browser, `/p/${mainProjectId}/new`)
     const keptRoot = browser.waitForValue(`(() => {
       const t = document.querySelector('[data-slot="composer"] textarea');
       return t && !t.disabled ? t.value : null;

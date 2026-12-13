@@ -13,6 +13,7 @@ import { AgentBrowser, HOVER_POINTER_ARGS, bootProjectId, readTestEnv } from './
 import { servedRoot } from './served-project'
 import { contrastSampleExpression, focusWithKeyboard, hoverVisiblePoint, type ContrastSample } from './contrast'
 import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
+import { pathShown, urlShown } from './route-shown'
 /**
  * The project rail (#618), end to end: a needs-you run in a project you are NOT standing in lights
  * that project's mark, its attention badge carries the most urgent count at the top-right and the
@@ -156,7 +157,7 @@ describe('project rail', () => {
     gotoRail()
     const header = '[data-slot="sidebar"] [data-slot="project-header-name"]'
     const assertProject = () => {
-      expect(browser.waitForValue(`location.pathname`, value => value === `/p/${OTHER.id}/`)).toBe(`/p/${OTHER.id}/`)
+      pathShown(browser, `/p/${OTHER.id}/`)
       expect(browser.waitForValue(`document.querySelector('${header}')?.textContent`, value => value === OTHER.name)).toBe(OTHER.name)
       expect(browser.waitForValue(`document.querySelector('[data-slot="project-task-navigation"] [data-run-id="rail-review"]') !== null`)).toBe(true)
       expect(browser.count('[data-slot="project-groups"]')).toBe(0)
@@ -177,7 +178,7 @@ describe('project rail', () => {
   it('returns to each project\'s last page when switching, and keeps it across a reload (#728)', () => {
     browser.goto(baseUrl + `/p/${bootProject}/`)
     browser.evaluate(`localStorage.removeItem('cez-project-locations')`)
-    const pathIs = (path: string) => browser.waitForValue(`location.pathname + location.search`, value => value === path)
+    const pathIs = (path: string) => urlShown(browser, path)
     // The controller files a page once the registry has validated its project, so a test that
     // navigates away at once would be racing the write it is about to depend on.
     const remembered = (id: string, path: string) =>
@@ -198,7 +199,7 @@ describe('project rail', () => {
     remembered(OTHER.id, `/p/${OTHER.id}/workflows`)
     // Global pages must not overwrite either memory.
     browser.goto(baseUrl + '/settings/global/appearance')
-    browser.waitForValue(`location.pathname`, value => value === '/settings/global/appearance')
+    pathShown(browser, '/settings/global/appearance')
     browser.waitForFunction(`document.querySelector('${mark(bootProject)} a') !== null`)
     switchTo(bootProject)
     pathIs(`/p/${bootProject}/skills`)

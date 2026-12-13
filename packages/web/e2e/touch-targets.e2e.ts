@@ -14,6 +14,7 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent
 import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from './contrast'
 import { clearWithKeyboard } from './clear-field'
 import { openSessionActivityRow } from './session-activity'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 // Real layout regression: jsdom cannot resolve density, clipping, or hit testing.
@@ -589,7 +590,7 @@ describe('references on a device that cannot hover (#617 01b)', () => {
       let failed = true
       try {
         browser.click(`${row} [data-slot="task-row-meta"] [data-slot="pr-chip"]`)
-        browser.waitForFunction(`location.pathname.endsWith('/tasks/${runId}')`)
+        pathShown(browser, path => path.endsWith(`/tasks/${runId}`))
         failed = false
       } finally {
         finishTrace(failed)

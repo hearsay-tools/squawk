@@ -15,6 +15,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { seedTranscript } from './seed-transcript'
 import { focusWithKeyboard, contrastSampleExpression } from './contrast'
 import { settleVisual, waitForSettledSample } from './visual-ready'
+import { pathShown } from './route-shown'
 // fixture-server starts: 2
 
 let root: string, baseUrl: string, server: ChildProcess, browser: AgentBrowser
@@ -81,7 +82,7 @@ it('lists same-name reports, searches source tasks, opens the report tab and res
   browser.click(selector)
   // The report opens in its own tab on its task's page (hearsay-tools/squawk#4744).
   browser.waitForFunction(`document.querySelector('[data-slot="task-main"] ${FRAME}') !== null`)
-  expect(browser.waitForValue('location.pathname')).toBe(`/p/shelf/tasks/${runIds[14]}/report/${ids[14]}`)
+  pathShown(browser, `/p/shelf/tasks/${runIds[14]}/report/${ids[14]}`)
   expect(browser.waitForValue(`document.querySelector('[data-slot="run-tabs"] > a[href="/p/shelf/tasks/${runIds[14]}/report/${ids[14]}"]')?.getAttribute('aria-current') ?? null`)).toBe('page')
   browser.evaluate('history.back()')
   const restored = browser.waitForValue<{ scroll: number; focused: string }>(`(() => {
@@ -93,7 +94,7 @@ it('lists same-name reports, searches source tasks, opens the report tab and res
   browser.fill('input[aria-label="Search reports"]', 'Source task nine')
   browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 1`)
   browser.click(`${ROW} a[href$="/tasks/${runIds[9]}"]`)
-  expect(browser.waitForValue('location.pathname')).toBe(`/p/shelf/tasks/${runIds[9]}`)
+  pathShown(browser, `/p/shelf/tasks/${runIds[9]}`)
 })
 
 it.each(['light', 'dark'])('supports phone keyboard reading, contrast and 44 px targets in %s', theme => {
@@ -202,7 +203,7 @@ it('sends a deleted snapshot\'s row to its task and drops reports after snapshot
     browser.click(`[data-report-id="${ids[0]}"]`)
     // The task's report list no longer has it: its tab is unknown, so the page goes to the task and
     // replaces the entry (hearsay-tools/squawk#4744). Back returns to the Reports page.
-    browser.waitForFunction(`location.pathname === ${JSON.stringify(`/p/shelf/tasks/${runIds[0]}`)}`)
+    pathShown(browser, `/p/shelf/tasks/${runIds[0]}`)
     browser.evaluate('history.back()')
     browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 24`)
     const response = await fetch(`${baseUrl}/api/v1/p/shelf/runs/${runIds[1]}`, { method: 'DELETE' })
