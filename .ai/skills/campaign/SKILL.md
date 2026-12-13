@@ -27,7 +27,7 @@ Use the prompt's controls, with these defaults:
 | Control | Default |
 |---|---|
 | Source | Required: a label, issue list or epic |
-| Worker | Pick runner, model and (when advertised) effort per item from task complexity and available discovered models (`hsq discover runners`, `hsq discover models --runner=<name>`); do not guess when discovery is unavailable |
+| Worker | Inherit the coordinator's runner, account, model and effort unless the [worker model policy](#worker-model-policy) specifies an override |
 | Live workers | 4; start one minute apart to avoid startup rate limits |
 | Hot file | Every ready branch needs coordinator PR-opening release from actual patch and semantic evidence; see [release check](references/hot-file-release.md) |
 | Integration | Independent PRs into `main`, as the repo's branching binding requires |
@@ -49,6 +49,26 @@ each transition there, including the plan revision, worker baseline, reviewed
 head, landing result and acceptance evidence. Reconcile it against Squawk, Git
 and GitHub before resuming work.
 
+### Worker model policy
+
+For each implementation worker, check the campaign prompt first. If it has
+no matching rule, check the project instructions. A rule can specify `inherit`
+or a runner, model and optional effort for all items or for one role:
+
+- **Design:** complex work, including every design-first slice.
+- **Economy:** mechanical cleanup.
+- **Standard:** other work.
+
+If nothing matches or the choice is `inherit`, omit `--runner`, `--model`
+and `--effort`. The project's pre-PR reviewer rule is separate.
+
+Before an override, run `hsq discover runners` and
+`hsq discover models --runner=<name>`. Discovery reports availability for
+default accounts, not a capability ranking. Follow the session's account and
+effort rules. If you cannot verify a requested setting, check any fallback
+the owner specified the same way. If none works, block that item and report
+the missing setting.
+
 ### Worker skills
 
 Each runner account loads its own skills: repository skills from the tracked
@@ -65,8 +85,9 @@ curl -s "$HSQ_COCKPIT_URL/api/v1/p/$HSQ_PROJECT_ID/runner-skills?runner=<runner>
 describes the response. `source: unavailable` counts as missing. Name each skill
 by the id the list returns.
 
-When a skill is missing, prefer a runner and account that lists it. Otherwise
-give the worker your own installed copy: put its `SKILL.md` path in the brief,
+When a skill is missing, prefer an account that lists it if the worker model
+policy permits the switch. Otherwise give the worker your own installed copy:
+put its `SKILL.md` path in the brief,
 and tell the worker to read and follow it and to find the skills it names in
 the sibling folders. Say in the brief that a skill read from that folder counts
 as installed and listed in the session: skills stop when a skill they need is
@@ -141,10 +162,9 @@ For each free slot:
    mandatory PR-opening release check. Name each skill by the id or path
    that [worker skills](#worker-skills) found for the worker's account.
 4. Use `hsq worker spawn --baseline parent-head --request-id <UUID>
-   --context-file <brief> '<task>'` with the runner, model and (when
-   advertised) effort chosen for the item's complexity from discovered
-   available models, or the prompt's worker control. Reuse the request id
-   only for an exact retry.
+   --context-file <brief> '<task>'` with any overrides from the
+   [worker model policy](#worker-model-policy). Reuse the request id only
+   for an exact retry.
 5. Record the accepted worker id and register a wait covering every live worker.
 
 Done when the accepted worker and its baseline are recorded and a wait covers

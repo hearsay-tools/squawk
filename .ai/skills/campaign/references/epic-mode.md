@@ -102,8 +102,9 @@ Phase exit: <integrated checks, evidence owner and acceptance criteria>.
 Structural checks: <per criterion: command and known-gap list; run each on
 main at the phase exit and report new and remaining gaps, or none>.
 
-Controls: <worker model policy or runner/model/effort>, at most <k> live workers, hot-file control
-<value>. Merge authority: <owner's explicit grant and source, or "The owner
+Controls: <carry forward the owner's worker policy and any fallbacks; omit
+when unspecified>, at most <k> live workers, hot-file control <value>.
+Merge authority: <owner's explicit grant and source, or "The owner
 merges each PR">. Product decisions stay with the owner.
 Phase exceptions: <owner-approved exceptions and dates, or none>.
 Previous handoff/state: <paths, if present>.

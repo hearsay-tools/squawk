@@ -34,9 +34,9 @@ for example a detached process, an orphan reprobe, a keeper or lease release,
 or crash or restart recovery. Before dispatch, its approved plan carries the
 state model that [Class-fix escalation](#class-fix-escalation) defines and
 the applicable case tables. The brief carries the state model in full, and
-its `Deliver` and `Preserve` lines name the case tables. Give the slice to
-the most capable model that discovery lists, a Claude Opus model when one is
-available, from its first dispatch.
+its `Deliver` and `Preserve` lines name the case tables. Apply the **Design**
+role in the [worker model policy](../SKILL.md#worker-model-policy) from
+the first dispatch.
 
 Preserve zero config: a default-off replacement does not preserve an existing
 working path.
