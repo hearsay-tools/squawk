@@ -721,10 +721,11 @@ did for runners. Installation with a trust decision, and step 6, stay open after
 
 The core imports no feature, but features import the core by relative path. A text search at
 `f0df132e9` on 2026-12-14 finds 473 imports, from the non-test files of the 12 feature
-folders, of 143 modules outside the importing folder; 107 of those modules are imported for
-a value. The counts are approximate. Reports has the fewest (15 imports) and conversations the
-most (79). Five modules are imported for a value by four or more features, so a feature kit
-has no single obvious content and grows feature by feature.
+folders, of 143 modules outside the importing folder; more than 100 of those modules are
+imported for a value. The counts are approximate. Jobs has the fewest imports (13), reports
+the next (15) and conversations the most (79). Reports imports the fewest modules for a value
+(4). Five modules are imported for a value by four or more features, so a feature kit has no
+single obvious content and grows feature by feature.
 
 A feature kit is the part of the public plugin entry (`@hearsay-tools/squawk/plugin`) that
 gives a feature the core code it needs, in place of a relative import. The runner kit is the
