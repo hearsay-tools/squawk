@@ -241,7 +241,12 @@ it.each(['projects', 'serve'])('%s keeps an installed default server home and pr
   } finally { cleanStoreRoots(); }
 });
 
-it.each([{ installed: false }, { installed: true, dryRun: true }])('does migrate a home with only an incomplete server record %j', record => {
+it.each([
+  { installed: false }, { installed: true, dryRun: true },
+  { installed: false, platform: 'ubuntu-vps' },
+  { installed: true, dryRun: true, platform: 'ubuntu-vps' },
+  { installed: true, platform: 'future-platform' },
+])('does migrate a home with only an incomplete or unsupported server record %j', record => {
   const f = serverFixture();
   try {
     Home.seed(f.legacy, f.legacy.serverState(), { schema: 1, primaryPort: 4321, steps: {}, ...record });

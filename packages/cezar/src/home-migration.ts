@@ -4,8 +4,17 @@ import * as boot from './home/migration-boot.ts';
 import * as cli from './home/migration-cli.ts';
 import { launcherFile, pathHook, writeLaunchers } from './managed-install/launcher.ts';
 import { readManifest, PACKAGE_NAME } from './managed-install/layout.ts';
+import { listServerInstances } from './server-install/state.ts';
+import { MIGRATABLE_PLATFORM_IDS } from './server-install/types.ts';
 
-const install: migration.ManagedInstall = {
+/** Only a completed server install needs the explicit group migration command. */
+function hasInstalledServer(legacy: Home): boolean {
+  return listServerInstances(legacy).some(({ state }) =>
+    state.installed && !state.dryRun && MIGRATABLE_PLATFORM_IDS.some((id) => id === state.platform));
+}
+
+const install: boot.MigrationInstall = {
+  hasInstalledServer,
   PACKAGE_NAME,
   readManifest: (id, env, home) => readManifest(id, env, home),
   writeLaunchers: (env, home) => writeLaunchers(env, home),
