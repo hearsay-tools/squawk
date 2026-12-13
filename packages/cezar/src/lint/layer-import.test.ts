@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  covers, layerImport, layerImportBaselineFile, layerImportVisitors, layerImports, layerMapFile, layerMapProblems, layerOf, readLayerImportExceptions,
-  readLayerMap, scanLayerImports, staleLayerImports, type LayerImportException, type LayerPath,
+  covers, layerImport, layerImportVisitors, layerImports, layerMapFile, layerMapProblems, layerOf,
+  readLayerMap, scanLayerImports, type LayerPath,
 } from './layer-import.ts';
 
 import { checkRule } from './ast-rule.testkit.ts';
@@ -22,9 +22,9 @@ const MAP: LayerPath[] = [
   { layer: 'feature:github', path: 'features/github/' },
 ];
 const file = 'packages/cezar/src/workflows/run/steps.ts';
-const scan = (source: string, path = file, exceptions: LayerImportException[] = []) => {
-  const expected = scanLayerImports(path, source, MAP, exceptions);
-  const findings = checkRule({ ...layerImport, create: report => layerImportVisitors(report, path, MAP, exceptions) }, path, source);
+const scan = (source: string, path = file) => {
+  const expected = scanLayerImports(path, source, MAP);
+  const findings = checkRule({ ...layerImport, create: report => layerImportVisitors(report, path, MAP) }, path, source);
   expect(findings).toHaveLength(expected.length);
   for (const [index, finding] of findings.entries()) expect(finding.message).toContain(expected[index]!.reason);
   return expected.map(({ target, reason }) => `${target}: ${reason}`);
@@ -33,14 +33,13 @@ const scan = (source: string, path = file, exceptions: LayerImportException[] = 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-/** A repository root holding `files`, a layer map and a baseline. */
-function tree(files: Record<string, string>, layers: Record<string, string[]>, entries: LayerImportException[] = []): string {
+/** A repository root holding `files` and a layer map. */
+function tree(files: Record<string, string>, layers: Record<string, string[]>): string {
   const root = mkdtempSync(join(tmpdir(), 'cez-layer-'));
   roots.push(root);
   const all = {
     ...files,
     [layerMapFile]: JSON.stringify({ layers }),
-    [layerImportBaselineFile]: JSON.stringify({ entries }),
   };
   for (const [path, text] of Object.entries(all)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -83,10 +82,11 @@ describe('layer-import (hearsay-tools/squawk#3706)', () => {
   });
 
   it.each(['core/runner-cli.ts', 'core/runner-registry.ts'])('refuses a core import of a runner file, from %s too', (from) => {
-    const source = "import { PiRunner } from './pi-runner.ts';";
-    expect(scan(source, `packages/cezar/src/${from}`)).toEqual([
-      'core/pi-runner.ts: a core file imports the runner file core/pi-runner.ts; the core builds runners only through core/runner-registry.ts',
-    ]);
+    for (const source of ["import { PiRunner } from './pi-runner.ts';", "import type { PiRunner } from './pi-runner.ts';"]) {
+      expect(scan(source, `packages/cezar/src/${from}`)).toEqual([
+        'core/pi-runner.ts: a core file imports the runner file core/pi-runner.ts; the core builds runners only through core/runner-registry.ts',
+      ]);
+    }
     expect(scan("import { piRunner } from '../runners/pi/definition.ts';", `packages/cezar/src/${from}`)).toEqual([
       'runners/pi/definition.ts: a core file imports the runner file runners/pi/definition.ts; the core builds runners only through core/runner-registry.ts',
     ]);
@@ -106,11 +106,10 @@ describe('layer-import (hearsay-tools/squawk#3706)', () => {
     expect(scan(source, path)).toEqual([]);
   });
 
-  it('lets the baseline count pass and reports the next import', () => {
-    const source = "import { a } from '../../delegation/workers.ts';\nimport type { B } from '../../delegation/workers.ts';\n";
-    const entry = { file, target: 'packages/cezar/src/delegation/workers.ts', count: 1, reason: 'feature:workers: wiring' };
-    expect(scan(source, file, [entry])).toHaveLength(1);
-    expect(scan(source, file, [{ ...entry, count: 2 }])).toEqual([]);
+  it('reports the first import and every repeat of the same target', () => {
+    const source = "import type { A } from '../../delegation/workers.js';\nexport { b } from '../../delegation/workers.ts';\n";
+    const finding = 'delegation/workers.ts: a core file imports feature:workers (delegation/workers.ts)';
+    expect(scan(source)).toEqual([finding, finding]);
   });
 
   it('reports each finding on its import line', () => {
@@ -158,33 +157,8 @@ describe('layer-import (hearsay-tools/squawk#3706)', () => {
     ]);
   });
 
-  it('fails a stale, repeated, reasonless or out-of-scope baseline entry', () => {
-    const importing = 'packages/cezar/src/core/a.ts';
-    const target = 'packages/cezar/src/delegation/w.ts';
-    const root = tree({
-      [importing]: "import { w } from '../delegation/w.ts';\nimport { v } from '../delegation/w.ts';\n",
-      [target]: '',
-      'packages/cezar/src/server/s.ts': "import { w } from '../delegation/w.ts';\n",
-    }, { core: ['core/'], shell: ['server/'], 'feature:workers': ['delegation/'] }, [
-      { file: importing, target, count: 2, reason: 'feature:workers: wiring' },
-      { file: importing, target, count: 2, reason: 'feature:workers: wiring' },
-      { file: importing, target: 'packages/cezar/src/delegation/gone.ts', count: 1, reason: 'gone' },
-      { file: 'packages/cezar/src/server/s.ts', target, count: 1, reason: 'shell' },
-    ]);
-    expect(staleLayerImports(root)).toEqual([
-      `${layerImportBaselineFile} cez/layer-import: stale or invalid entry ${importing} → ${target} (lists 2, the file has 2); lower the count or remove the entry`,
-      `${layerImportBaselineFile} cez/layer-import: stale or invalid entry ${importing} → packages/cezar/src/delegation/gone.ts (lists 1, the file has 0); lower the count or remove the entry`,
-      `${layerImportBaselineFile} cez/layer-import: stale or invalid entry packages/cezar/src/server/s.ts → ${target} (lists 1, the file has 0); lower the count or remove the entry`,
-    ]);
-    const exact = tree({ [importing]: "import { w } from '../delegation/w.ts';\n", [target]: '' },
-      { core: ['core/'], 'feature:workers': ['delegation/'] }, [{ file: importing, target, count: 1, reason: ' ' }]);
-    expect(staleLayerImports(exact)).toHaveLength(1);
-  });
-
-  it('holds the repository: a placed file for each source, and a reasoned entry for each existing import', () => {
-    // Repository-wide map and stale-entry scans belong to npm run lint; fixture trees above pin them.
+  it('loads the repository layer map', () => {
     expect(readLayerMap().length).toBeGreaterThan(0);
-    for (const entry of readLayerImportExceptions()) expect(entry.reason).toMatch(/^(?:feature:[a-z-]+|runner): /);
   });
 });
 

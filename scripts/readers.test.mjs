@@ -122,7 +122,7 @@ test('a moved-file sweep lists every JSON pin that names the old path, and its r
     '.github/mutants/targets.json': JSON.stringify({ [old]: { tier: 'logic', guards: ['computeWaitingOn'] } }, null, 2),
     [`.github/mutants/equivalent/${old}.json`]: JSON.stringify([{ function: 'workersOwed' }], null, 2),
     'packages/cezar/src/lint/home-readers.baseline.json': JSON.stringify({ files: { [old]: 2 } }, null, 2),
-    'packages/cezar/src/lint/layer-import.baseline.json': JSON.stringify({ entries: [{ file: 'packages/cezar/src/a.ts', target: old, count: 1 }] }, null, 2),
+    'packages/cezar/src/lint/runner-core-import.baseline.json': JSON.stringify({ entries: [{ file: 'packages/cezar/src/runners/pi/a.ts', target: old, count: 1 }] }, null, 2),
     'packages/cezar/src/lint/resume-time-readers.json': JSON.stringify({ files: { [old]: 'reads the time' } }, null, 2),
     'packages/cezar/src/lint/other.json': JSON.stringify({ files: { 'packages/contract/src/runs.ts': 'x' } }),
     'packages/cezar/src/reader.ts': "import { computeWaitingOn } from '../../contract/src/waits';\n",
@@ -131,8 +131,8 @@ test('a moved-file sweep lists every JSON pin that names the old path, and its r
     '.github/mutants/equivalent/packages/contract/src/waits.ts.json',
     '.github/mutants/targets.json',
     'packages/cezar/src/lint/home-readers.baseline.json',
-    'packages/cezar/src/lint/layer-import.baseline.json',
     'packages/cezar/src/lint/resume-time-readers.json',
+    'packages/cezar/src/lint/runner-core-import.baseline.json',
   ]);
   const options = parseArgs(['--moved', old, 'packages/contract/src/waiting-on.ts']);
   assert.deepEqual(options.moved, { from: old, to: 'packages/contract/src/waiting-on.ts' });
