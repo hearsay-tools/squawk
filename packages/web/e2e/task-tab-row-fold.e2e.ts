@@ -271,7 +271,7 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
   it('keeps each linked tab\'s width and the +N count when a problem status arrives (hearsay-tools/squawk#5065)', () => {
     browser.setViewport(1024, 800)
     /** The row once every pull request shows `statuses`: each inline linked tab's width, and "+N". */
-    const settledWidths = (statuses: Record<number, string>) => waitForSettledSample<{ widths: Record<string, number>, more: string | null, problems: number }>(browser, `(() => {
+    const settledWidths = (statuses: Record<number, string>) => browser.waitForValue<{ widths: Record<string, number>, more: string | null, problems: number }>(`(() => {
       const row = document.querySelector(${JSON.stringify(TABS)});
       if (!row || document.fonts.status !== 'loaded' || window.__cezIdle !== true) return null;
       const items = [...row.querySelectorAll('[data-slot="reference-inline"]')];
@@ -283,7 +283,7 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
         more: row.querySelector('[data-slot="run-tabs-more"]')?.textContent ?? null,
         problems: row.querySelectorAll('[data-slot="reference-problem"]').length,
       };
-    })()`, () => true, TABS)
+    })()`, undefined, { failure: `the tab row never showed ${JSON.stringify(statuses)}` })
     open(THREE, '')
     sampleRow(3)
     const healthy = settledWidths({ 128: 'ready' })
