@@ -57,7 +57,6 @@ import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
 import { worktreeDiff } from '../git-worktree.ts';
 import { readHandoff, renderHandoffRecords } from '../handoff.ts';
 import type { Home } from '../home/home.ts';
-import type { PreviewHost } from '../preview/host.ts';
 import { fallbackProjectWriteError } from '../project-paths.ts';
 import { deriveRunContextEvents, HistoryCursorError, readRunHistoryPage } from '../runs/event-history.ts';
 import { ownPullRequestNumbers } from '../runs/pull-requests.ts';
@@ -146,7 +145,6 @@ export interface RunsRouteDeps {
   sessionController?: CoreSessionController | undefined;
   workerCleanup?: TaskCleanupFactory | undefined;
   conversationsAvailable?: boolean | undefined;
-  previewHost?: PreviewHost | undefined;
   capabilities: ServerCapabilitiesFn;
   modelCatalog: Pick<RunnerModelCatalog, 'get'>;
   providerStatus: ProviderStatusBundle['providerStatus'];
@@ -164,7 +162,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
   const {
     home,
     projectForge = resolveProjectForge,
-    previewHost,
     capabilities,
     modelCatalog,
     providerStatus,
@@ -970,7 +967,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { release } = checkout;
       try {
-        const outcome = await removeOperatorWorkspace(project, id, home, previewHost, { captureResult: true, recordSurvives: true });
+        const outcome = await removeOperatorWorkspace(project, id, home, { captureResult: true, recordSurvives: true });
         if (outcome.state !== 'complete') {
           return c.json({ error: outcome.error ?? 'the worktree directory could not be removed' }, 409);
         }
@@ -989,7 +986,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           return removed.status === 200 ? c.json(removed.body, 200) : c.json(removed.body, 409);
         } catch (error) { return taskFailure(c, error); }
       }
-      const deleted = await deleteOperatorRun(project, id, discardParam ?? true, home, previewHost, resolveCleanup(c, project));
+      const deleted = await deleteOperatorRun(project, id, discardParam ?? true, home, resolveCleanup(c, project));
       return deleted.status === 200 ? c.json(deleted.body, 200) : c.json(deleted.body, deleted.status);
     });
 }

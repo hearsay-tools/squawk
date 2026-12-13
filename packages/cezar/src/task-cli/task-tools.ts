@@ -2,7 +2,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { z } from 'zod';
 import { invokeRemoteTool } from '../ci-wait/client.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';
-import type { AgentToolDefinition, AgentToolResult, JsonObject } from '../ci-wait/tool-registry.ts';
+import { SESSION_TASK_AGENT_TOOL_ORDER, type AgentToolDefinition, type AgentToolResult, type JsonObject } from '../ci-wait/tool-registry.ts';
 import { hasTaskSpawnGate, taskSpawnGatesSealed } from '../core/task-spawn-registry.ts';
 import {
   hasTaskSessionCredential,
@@ -756,4 +756,5 @@ export function createSessionTaskTools(options: SessionTaskToolOptions = {}): Ag
 }
 
 export const sessionTaskAgentTools: AgentToolDefinition[] = createSessionTaskTools();
+for (const tool of sessionTaskAgentTools) tool.order = SESSION_TASK_AGENT_TOOL_ORDER;
 export const sessionTaskStartAgentTool: AgentToolDefinition = createSessionTaskStartTool();

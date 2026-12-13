@@ -10,6 +10,7 @@ import { Home } from './home/home.ts';
 import { HostServerStoreError, claimHostServerStart, hostServerDbPath, markHostServerRunning } from './host-server-store.ts';
 import { testHome } from './home/test-home.testkit.ts';
 import type { TaskCleanupFactory as WorkerCleanupFactory } from './workspaces/task-cleanup.ts';
+import type { ServeBootContext } from './core/server-hook-registry.ts';
 
 type ManagerOptions = ConstructorParameters<ServeDeps['RunManager']>[2];
 
@@ -21,7 +22,7 @@ function fixture() {
   const manager = {};
   const sessionController = { attachProject: vi.fn(), armDestroyRetries: vi.fn(), close: vi.fn().mockResolvedValue(undefined) };
   const discovery = { models: {} };
-  const preview = { close: vi.fn().mockResolvedValue(undefined) };
+  const serveHooks = { close: vi.fn().mockResolvedValue(undefined) };
   const events = { emit: vi.fn() };
   const listener = { address: vi.fn(() => ({ address: '127.0.0.1', port: 4322 })), close: vi.fn(), closeAllConnections: vi.fn() };
   const server = Object.assign(new EventEmitter(), {
@@ -49,8 +50,10 @@ function fixture() {
     WorkspaceSemaphore: vi.fn(function () { return semaphore; }),
     openBootStore: vi.fn(() => store),
     notifyProjectStoreOpened: vi.fn(),
-    previewToolEnabled: vi.fn(() => false),
-    PreviewHost: vi.fn(function () { return preview; }),
+    bootServeHooks: vi.fn((_context: ServeBootContext, options?: { onHandle?: ((hooks: typeof serveHooks) => void) | undefined }) => {
+      options?.onHandle?.(serveHooks);
+      return serveHooks;
+    }),
     ToolActivityTracker: vi.fn(function () { return {}; }),
     RunManager: vi.fn(function (_store: unknown, _root: string, _opts: ManagerOptions) { return manager; }),
     CoreSessionController: { start: vi.fn(async () => sessionController) },
@@ -85,7 +88,7 @@ function fixture() {
   const run = (openBrowser = false, bindHost: string | undefined = undefined) => {
     return serveCommand(home, '/repo', 0, openBrowser, bindHost, deps);
   };
-  return { home, ownership, semaphore, store, manager, sessionController, discovery, preview, events, listener, server, processStub, effects, deps, run };
+  return { home, ownership, semaphore, store, manager, sessionController, discovery, serveHooks, events, listener, server, processStub, effects, deps, run };
 }
 
 describe('serveCommand', () => {
@@ -127,17 +130,32 @@ describe('serveCommand', () => {
     expect(f.effects.startServer).not.toHaveBeenCalled();
   });
 
-  it('gives recovery the held cockpit address and shares the later bound-port closure', async () => {
+  it('closes what the serve hooks started when a later boot step fails, then surfaces the failure', async () => {
+    const f = fixture();
+    f.effects.startServer.mockImplementation(() => { throw new Error('upgrade route overlaps'); });
+    await expect(f.run()).rejects.toThrow('upgrade route overlaps');
+    expect(f.serveHooks.close).toHaveBeenCalledOnce();
+  });
+
+  it('boots the serve hooks once before the boot store opens, with the held listener port', async () => {
     const f = fixture();
     let portAtRecovery: number | undefined;
     f.effects.recoverServeProject.mockImplementation(async () => {
-      portAtRecovery = f.effects.RunManager.mock.calls[0]![2]!.squawkPort?.();
+      portAtRecovery = f.effects.bootServeHooks.mock.calls[0]![0].cockpitPort();
     });
+    await f.run();
+    expect(f.effects.bootServeHooks).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ home: f.home, env: process.env }), { onHandle: expect.any(Function) });
+    expect(f.effects.bootServeHooks).toHaveBeenCalledBefore(f.effects.openBootStore);
+    // The listener is bound before recovery, so a recovered session already knows the cockpit port.
+    expect(portAtRecovery).toBe(4322);
+    expect(f.effects.startServer).toHaveBeenCalledWith(expect.objectContaining({ serveHooks: f.serveHooks }), 0, f.listener);
+  });
+
+  it('gives recovery the held cockpit address', async () => {
+    const f = fixture();
     await f.run();
     const options = f.effects.RunManager.mock.calls[0]![2]!;
     expect(options.cockpit).toEqual({ origin: 'http://127.0.0.1:4322', projectId: 'boot-id' });
-    expect(portAtRecovery).toBeUndefined();
-    expect(options.squawkPort?.()).toBe(4322);
     expect(f.sessionController.attachProject).toHaveBeenCalledWith({ id: 'boot-id', root: '/repo', dataDir: projectPaths('/repo').write, store: f.store, manager: f.manager, home: f.home });
     options.sweepBranches?.(7);
     expect(f.effects.sweepMergedBranches).toHaveBeenCalledWith(
@@ -161,15 +179,12 @@ describe('serveCommand', () => {
     expect(f.sessionController.attachProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'default' }));
   });
 
-  it('keeps preview optional and publishes runtime provider changes', async () => {
+  it('publishes runtime provider changes', async () => {
     const f = fixture();
-    f.effects.previewToolEnabled.mockReturnValue(true);
     await f.run();
     const notify = f.effects.ProviderRuntimeAuthObserver.mock.calls[0]![1];
     notify({ provider: 'codex' });
     expect(f.events.emit).toHaveBeenCalledWith('provider-status', { provider: 'codex' });
-    expect(f.effects.PreviewHost).toHaveBeenCalledWith({ home: f.home });
-    expect(f.effects.startServer).toHaveBeenCalledWith(expect.objectContaining({ previewHost: expect.any(Object) }), 0, f.listener);
   });
 
   it.each([true, false])('opens the browser only after health succeeds: %s', async (healthy) => {
@@ -247,7 +262,6 @@ describe('serveCommand', () => {
 
   it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('stops the parts boot built when %s arrives during recovery, and serves nothing', async (signal) => {
     const f = fixture();
-    f.effects.previewToolEnabled.mockReturnValue(true);
     f.effects.recoverServeProject.mockImplementation(async () => { f.processStub.emit(signal); });
     await f.run();
     expect(f.effects.stopServe).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ shutdownForRestart: expect.any(Function) }), signal, { store: f.store });
@@ -256,7 +270,7 @@ describe('serveCommand', () => {
     expect(f.effects.printServeBanner).not.toHaveBeenCalled();
     expect(f.processStub.exit).toHaveBeenCalledWith(0);
     await f.effects.stopServe.mock.calls[0]![0].shutdownForRestart();
-    expect(f.preview.close).toHaveBeenCalledBefore(f.sessionController.close);
+    expect(f.serveHooks.close).toHaveBeenCalledBefore(f.sessionController.close);
     expect(f.sessionController.close).toHaveBeenCalledBefore(f.listener.close);
     expect(f.listener.closeAllConnections).toHaveBeenCalledOnce();
     expect(f.listener.close).toHaveBeenCalledBefore(f.store.close);
@@ -296,11 +310,74 @@ describe('serveCommand', () => {
     expect(f.processStub.exit).toHaveBeenCalledWith(0);
   });
 
-  it('still fails a boot step that fails with no stop', async () => {
+  it('still fails a boot step that fails with no stop, after closing each part it built once', async () => {
     const f = fixture();
     f.effects.recoverServeProject.mockRejectedValue(new Error('recovery failed'));
     await expect(f.run()).rejects.toThrow('recovery failed');
     expect(f.effects.stopServe).not.toHaveBeenCalled();
+    expect(f.serveHooks.close).toHaveBeenCalledOnce();
+    expect(f.sessionController.close).toHaveBeenCalledOnce();
+    expect(f.listener.close).toHaveBeenCalledOnce();
+    expect(f.store.close).toHaveBeenCalledOnce();
+  });
+
+  it('a signal during a failed boot shutdown joins it: each part closes once', async () => {
+    const f = fixture();
+    f.effects.recoverServeProject.mockRejectedValue(new Error('recovery failed'));
+    f.effects.stopServe.mockImplementation(async (server) => server.shutdownForRestart());
+    // Only the first close is held; any later one resolves at once, so a broken join fails on the
+    // counts below instead of hanging on a close nobody releases.
+    let finishHooks!: () => void;
+    let closing!: () => void;
+    const closeStarted = new Promise<void>(resolve => (closing = resolve));
+    f.serveHooks.close.mockImplementation(() => {
+      if (f.serveHooks.close.mock.calls.length > 1) return Promise.resolve();
+      f.processStub.emit('SIGTERM');
+      closing();
+      return new Promise<void>(resolve => (finishHooks = resolve));
+    });
+    const serving = f.run();
+    serving.catch(() => undefined);
+    await closeStarted;
+    finishHooks();
+    await expect(serving).rejects.toThrow('recovery failed');
+    await f.effects.stopServe.mock.results[0]!.value;
+    expect(f.processStub.exit).toHaveBeenCalledWith(0);
+    expect(f.effects.stopServe).toHaveBeenCalledOnce();
+    expect(f.serveHooks.close).toHaveBeenCalledOnce();
+    expect(f.sessionController.close).toHaveBeenCalledOnce();
+    expect(f.listener.close).toHaveBeenCalledOnce();
+    expect(f.store.close).toHaveBeenCalledOnce();
+  });
+
+  it("awaits a failed onServeBoot's rollback and releases the listener before the original failure surfaces", async () => {
+    const f = fixture();
+    let finishRollback!: () => void;
+    let joined!: () => void;
+    const serveJoined = new Promise<void>(resolve => (joined = resolve));
+    const rollback = new Promise<void>((_resolve, reject) => { finishRollback = () => reject(new Error('rollback failed')); });
+    rollback.catch(() => undefined);
+    // The hook's own close starts the rollback; serve's later close joins that same rollback.
+    const held = { close: vi.fn(() => { if (held.close.mock.calls.length === 2) joined(); return rollback; }) };
+    f.effects.bootServeHooks.mockImplementation((_context, options) => {
+      options?.onHandle?.(held);
+      void held.close();
+      throw new Error('preview boot failed');
+    });
+    let settled = false;
+    const serving = f.run().finally(() => { settled = true; });
+    serving.catch(() => undefined);
+    await serveJoined;
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(f.listener.close).not.toHaveBeenCalled();
+    finishRollback();
+    await expect(serving).rejects.toThrow('preview boot failed');
+    expect(f.listener.close).toHaveBeenCalledOnce();
+    expect(f.listener.closeAllConnections).toHaveBeenCalledOnce();
+    expect(f.effects.openBootStore).not.toHaveBeenCalled();
+    expect(f.effects.stopServe).not.toHaveBeenCalled();
+    expect(f.processStub.exit).not.toHaveBeenCalled();
   });
 
   it('ignores off-terminal hangups', async () => {

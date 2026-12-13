@@ -1,4 +1,5 @@
 // real-clock: tests drive real git worktrees and child processes without clock-dependent calendar math.
+import { onRemovalRelease } from '../runs/removal-release-probe.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../runners/claude/claude-runner.testkit.ts';
@@ -536,13 +537,14 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     // Successful remove-worktree clears workspaceRemoval so later scoped starts stay unblocked.
     expect(store.getRun(rec.id)?.workspaceRemoval).toBeUndefined();
 
-    // Absent legacy path skips global prune when a receipt-owned checkout exists (even if moved) and ignores preview release errors.
+    // Absent legacy path skips global prune when a receipt-owned checkout exists (even if moved) and ignores removal release errors.
     const movedOwned = await seedOwnedTask();
     const ownedGitDir = (await liveGitDir(root, movedOwned.workspace))!;
     rmSync(movedOwned.workspace.path, { recursive: true, force: true });
     const absentRec = store.createRun({ title: 'absent-moved', workflow: 'quick-task', task: 't', steps: [] });
     setRunStatus(store, absentRec.id, RUN_STATUS.done, { worktreePath: join('/nonexistent-moved', absentRec.id), workspace: undefined });
-    const absentRes = await removeTaskWorkspace(root, store, absentRec.id, removeOpts({ previewHost: { release: async () => { throw new Error('preview stop failed'); } } }));
+    const reset = onRemovalRelease(async () => { throw new Error('release failed'); });
+    const absentRes = await removeTaskWorkspace(root, store, absentRec.id, removeOpts()).finally(reset);
     expect(absentRes).toMatchObject({ state: 'complete', remaining: [] });
     expect(existsSync(join(ownedGitDir, 'cezar-owned-resource'))).toBe(true);
   });

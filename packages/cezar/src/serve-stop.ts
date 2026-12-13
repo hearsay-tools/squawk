@@ -1,6 +1,5 @@
 import type { Server } from 'node:http';
 import type { CoreSessionController } from './core/session-controller.ts';
-import type { PreviewHost } from './preview/host.ts';
 
 import type { StoreHandle } from './runs/ports.ts';
 import type { StoppableServer, StopServeOptions } from './serve-boot.ts';
@@ -10,8 +9,10 @@ export interface ServeParts {
   listener?: Pick<Server, 'close' | 'closeAllConnections'>;
   store?: Pick<StoreHandle, 'close'>;
   sessionController?: Pick<CoreSessionController, 'close'>;
-  previewHost?: Pick<PreviewHost, 'close'> | undefined;
-  /** Set once `startServer` returned: its own shutdown then stops every part above. */
+  /** What `onServeBoot` started (Preview's host); closed before the session controller. */
+  serveHooks?: { close(): Promise<void> } | undefined;
+  /** Set once `startServer` returned (its own shutdown then stops every part above), or to the
+   *  partial shutdown a failed boot runs, so a signal during it joins that shutdown. */
   server?: StoppableServer;
 }
 
@@ -30,16 +31,19 @@ export interface ServeStop {
   readonly stopped: Promise<void> | undefined;
 }
 
-/** The shutdown of a serve that has not started its server yet: the parts that exist, store last. */
+/** The shutdown of a serve that has not started its server yet: the parts that exist, store last.
+ *  A second call joins the first. */
 export function partialServe(parts: ServeParts): StoppableServer {
+  let shutdown: Promise<void> | undefined;
   return {
-    shutdownForRestart: async () => {
-      await parts.previewHost?.close().catch(() => undefined);
+    // The body starts a microtask later, so a call it causes (a signal's stop) finds this one.
+    shutdownForRestart: () => shutdown ??= Promise.resolve().then(async () => {
+      await parts.serveHooks?.close().catch(() => undefined);
       await parts.sessionController?.close().catch(() => undefined);
       parts.listener?.close();
       parts.listener?.closeAllConnections();
       parts.store?.close();
-    },
+    }),
   };
 }
 

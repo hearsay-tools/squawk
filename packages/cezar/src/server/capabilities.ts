@@ -130,7 +130,7 @@ export function isLoopbackHostHeader(host: string | null | undefined): boolean {
 
 /** `CEZ_REMOTE=1` or a non-loopback bind host ⇒ hosted mode (no local handoff).
  *  `CEZ_AUTOMATIONS=0` ⇒ automations are disabled.
- *  `CEZ_PREVIEW=1` ⇒ live preview exists (#781); same boot-time-flag caveat as `automations`.
+ *  `preview` is the bundled Preview feature's registration (#781); `false` while it is absent.
  *
  *  Read per request. The automations flag is a boot-time setting: the workspace scheduler is
  *  started once, on the server's `listening` event, so flipping the flag on afterwards gates
@@ -177,14 +177,14 @@ export function resolveCapabilities(env: NodeJS.ProcessEnv = process.env, bindHo
   const hideAllUsage = productEnv('HIDE_TOKEN_METRICS', env) === '1';
   const tokenUsageMetrics = !hideAllUsage && productEnv('HIDE_TOKEN_USAGE', env) !== '1';
   const costMetrics = !hideAllUsage && productEnv('HIDE_COST', env) !== '1';
-  const { automations, ...otherPluginCapabilities } = evaluatePluginCapabilities({ env, bindHost, port, home });
+  const { automations, preview, ...otherPluginCapabilities } = evaluatePluginCapabilities({ env, bindHost, port, home });
   return {
     ...otherPluginCapabilities,
     localHandoff,
     settingsAdmin: localHandoff || remoteSettingsAdmin,
     remoteSettingsAdmin,
     ...(automations !== undefined ? { automations } : {}),
-    preview: productEnv('PREVIEW', env) === '1',
+    preview: preview ?? false,
     tokenMetrics: tokenUsageMetrics && costMetrics,
     tokenUsageMetrics,
     costMetrics,

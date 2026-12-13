@@ -18,7 +18,7 @@ import { waitForSettledSample } from './visual-ready'
  * The desktop task tab row stays on one line (hearsay-tools/squawk#4799): a task with the fixed
  * tabs, Preview, the Question tab and three linked items folds the linked items that do not fit
  * into "+N", keeps the active one inline, and shows them all where they fit. jsdom has no layout,
- * so the row's tops, ends and the fold are measured here. `CEZ_PREVIEW=1` shows Preview; the
+ * so the row's tops, ends and the fold are measured here. Preview is on by default (the boot pins `CEZ_PREVIEW=1`); the
  * seeded open question shows Question; the github.com `origin` makes the PRs and the issue own-repo
  * tabs, and `CEZ_DRY_RUN` (the fixture default) answers their reads from the mock.
  */

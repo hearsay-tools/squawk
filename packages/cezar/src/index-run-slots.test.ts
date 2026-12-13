@@ -6,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 async function freshCliBoot(): Promise<void> {
   vi.resetModules();
   await import('./features/automations/boot.testkit.ts');
+  await import('./features/preview/boot.testkit.ts');
   await import('./features/conversations/boot.testkit.ts');
   await import('./features/github/boot.testkit.ts');
   await import('./features/pull-requests/boot.testkit.ts');

@@ -98,14 +98,13 @@ describe('the isolated workspace kind', () => {
 
   it('tears down and removes through the teardown and release helpers', async () => {
     expect(await isolated.teardown('/repo', ['stop'], workspace)).toBe('teardown failed');
-    const previewHost = { release: async () => {} };
     const assertCurrent = () => {};
     const assertUnheld = () => {};
-    const removed = await isolated.remove('/repo', workspace, { previewHost, assertCurrent, assertUnheld }) as unknown as { state: string; args: unknown[] };
+    const removed = await isolated.remove('/repo', workspace, { assertCurrent, assertUnheld }) as unknown as { state: string; args: unknown[] };
     expect(removed.state).toBe('complete');
-    expect(removed.args).toStrictEqual([{ previewHost }, '/repo', workspace, assertCurrent, assertUnheld, {}]);
+    expect(removed.args).toStrictEqual(['/repo', workspace, assertCurrent, assertUnheld, {}]);
     const waited = await isolated.remove('/repo', workspace, { waitMs: 250 }) as unknown as { args: unknown[] };
-    expect(waited.args).toStrictEqual([{ previewHost: undefined }, '/repo', workspace, undefined, undefined, { waitMs: 250 }]);
+    expect(waited.args).toStrictEqual(['/repo', workspace, undefined, undefined, { waitMs: 250 }]);
     expect(calls).toEqual([`teardown ${JSON.stringify(['/repo', ['stop'], workspace])}`, 'remove', 'remove']);
   });
 });

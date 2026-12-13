@@ -8,6 +8,7 @@
 import { coreSessionCredentialLaunchPart } from './core/session-credential-launch-part.ts';
 import { artifactInstructions, provisionArtifactDirectory } from './task-files/lifecycle.ts';
 import { productEnvEntries } from './core/product-env.ts';
+import { featureCapabilityEnv } from './core/capability-registry.ts';
 import { registerLaunchPart, sealLaunchParts, type LaunchPartDefinition } from './core/launch-registry.ts';
 
 export { coreSessionCredentialLaunchPart };
@@ -22,8 +23,22 @@ export const artifactsLaunchPart: LaunchPartDefinition = {
   },
 };
 
+/**
+ * Every reserved feature's effective bit (`HSQ_PREVIEW`/`CEZ_PREVIEW`), from the registered
+ * capability, so a profile env cannot contradict the served bit and an absent feature reads `0`.
+ */
+export const featureBitsLaunchPart: LaunchPartDefinition = {
+  id: 'core:feature-bits',
+  order: 2,
+  contribute() {
+    const env = featureCapabilityEnv({ env: process.env });
+    return Object.keys(env).length > 0 ? { env } : undefined;
+  },
+};
+
 export const BUILT_IN_LAUNCH_PARTS: readonly LaunchPartDefinition[] = [
   coreSessionCredentialLaunchPart,
+  featureBitsLaunchPart,
   artifactsLaunchPart,
 ];
 

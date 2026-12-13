@@ -223,7 +223,7 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
     const host: LaunchPreambleHost = {
       launchParts: async (_runId, _env, _runner, cleanup) => {
         cleanup.add(revokePreviousLaunch);
-        return { env: {}, prompts: [], restrictCrossSessionMessaging: false, revokeAll: cleanup.revokeAll };
+        return { env: {}, prompts: [], restrictCrossSessionMessaging: false, revokeAll: cleanup.revokeAll, revokeSession: () => {} };
       },
       provisionCiSession: async () => { toolsEntered(); await toolsGate; return ciTools; },
       launchStale: (...args) => launchStale(context, helper, ...args),

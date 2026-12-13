@@ -1,15 +1,20 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RemovalTarget } from './runs/removal-slots.ts';
+import { sealTestRunSlots } from './runs/removal-slots.testkit.ts';
 
 const order: string[] = [];
 /** Whether the fake removal declines (a dirty tree under `onlyClean`, a protected path). */
 let declines = false;
+/** Whether git fails after the release ran. */
+let fails = false;
 
 vi.mock('./workspaces/workspace-removal.ts', () => ({
   removeOwnedWorkspace: vi.fn(async (repoRoot: string, value: { ownerRunId: string; path: string }, _assert?: unknown, beforeRemove?: () => Promise<void>) => {
     if (declines) return { workerId: value.ownerRunId, state: 'incomplete', remaining: ['worktree', 'branch'] };
     await beforeRemove?.();
+    if (fails) throw new Error('git refused');
     order.push(`remove owned ${JSON.stringify([repoRoot, value.path])}`);
     return { workerId: value.ownerRunId, state: 'complete', remaining: [] };
   }),
@@ -19,6 +24,7 @@ vi.mock('./git-worktree.ts', () => ({
   removeWorktree: vi.fn(async (repoRoot: string, path: string, branch?: string, opts?: { onlyClean?: boolean; beforeRemove?: () => Promise<void> }) => {
     if (declines) return;
     await opts?.beforeRemove?.();
+    if (fails) throw new Error('git refused');
     order.push(`remove ${JSON.stringify([repoRoot, path, branch ?? null, opts?.onlyClean ?? null])}`);
   }),
 }));
@@ -26,35 +32,56 @@ vi.mock('./git-worktree.ts', () => ({
 const { releaseThenRemoveWorktree } = await import('./git-worktree-release.ts');
 const { releaseThenRemoveOwnedWorkspace } = await import('./workspaces/owned-workspace-release.ts');
 
+/** The body of the one registered removal release; each test sets it. */
+let release: (target: RemovalTarget) => Promise<void | (() => void)> = async () => undefined;
+sealTestRunSlots({ releases: [{ name: 'probe', beforeRemove: target => release(target) }] });
+
 /**
- * Worktree removal releases the task's preview (#781, spec 2026-10-02-live-preview-v1 "Exit
- * triggers"): a dev server must not keep running from a directory that is gone, so every removal
- * goes through one helper, and a scan keeps it that way. The release waits for the removal to go
- * ahead: a declined removal keeps the directory, so it keeps the preview too.
+ * Worktree removal runs every registered removal release first (#781, spec
+ * 2026-10-02-live-preview-v1 "Exit triggers"; Preview registers one): a dev server must not keep
+ * running from a directory that is gone, so every removal goes through one helper, and a scan keeps
+ * it that way. The release waits for the removal to go ahead: a declined removal keeps the
+ * directory, so it keeps the feature's processes too.
  */
 describe('releaseThenRemoveWorktree', () => {
   beforeEach(() => {
     order.length = 0;
     declines = false;
+    fails = false;
+    release = async ({ runId }) => { order.push(`release ${runId}`); };
   });
 
-  it('releases the preview before removing the worktree', async () => {
-    const previewHost = { release: vi.fn(async (runId: string) => { order.push(`release ${runId}`); }) };
-    await releaseThenRemoveWorktree({ previewHost }, 'run-1', '/repo', '/repo/.ai/cezar/worktrees/run-1', 'cez/run-1', { onlyClean: true });
+  it('runs the removal releases before removing the worktree', async () => {
+    await releaseThenRemoveWorktree('run-1', '/repo', '/repo/.ai/cezar/worktrees/run-1', 'cez/run-1', { onlyClean: true });
     expect(order).toEqual(['release run-1', `remove ${JSON.stringify(['/repo', '/repo/.ai/cezar/worktrees/run-1', 'cez/run-1', true])}`]);
   });
 
   it('releases nothing when the removal declines', async () => {
     declines = true;
-    const previewHost = { release: vi.fn(async () => undefined) };
-    await releaseThenRemoveWorktree({ previewHost }, 'run-1', '/repo', '/wt', undefined, { onlyClean: true });
-    expect(previewHost.release).not.toHaveBeenCalled();
+    await releaseThenRemoveWorktree('run-1', '/repo', '/wt', undefined, { onlyClean: true });
+    expect(order).toEqual([]);
   });
 
-  it('still removes the worktree when no preview host runs or its release fails', async () => {
-    await releaseThenRemoveWorktree({}, 'run-1', '/repo', '/wt');
-    await releaseThenRemoveWorktree({ previewHost: { release: async () => { throw new Error('boom'); } } }, 'run-2', '/repo', '/wt2');
-    expect(order).toEqual([`remove ${JSON.stringify(['/repo', '/wt', null, null])}`, `remove ${JSON.stringify(['/repo', '/wt2', null, null])}`]);
+  it('still removes the worktree when a release fails', async () => {
+    release = async () => { throw new Error('boom'); };
+    await releaseThenRemoveWorktree('run-2', '/repo', '/wt2');
+    expect(order).toEqual([`remove ${JSON.stringify(['/repo', '/wt2', null, null])}`]);
+  });
+
+  it('passes the verified checkout and ends each release after git removed it, or failed to', async () => {
+    const targets: RemovalTarget[] = [];
+    release = async target => {
+      targets.push(target);
+      order.push('release');
+      return () => { order.push('end'); };
+    };
+    await releaseThenRemoveWorktree('run-3', '/repo', '/wt3');
+    expect(targets).toEqual([{ runId: 'run-3', worktreePath: '/wt3' }]);
+    expect(order).toEqual(['release', `remove ${JSON.stringify(['/repo', '/wt3', null, null])}`, 'end']);
+    order.length = 0;
+    fails = true;
+    await expect(releaseThenRemoveWorktree('run-3', '/repo', '/wt3')).rejects.toThrow('git refused');
+    expect(order).toEqual(['release', 'end']);
   });
 });
 
@@ -62,23 +89,37 @@ describe('releaseThenRemoveOwnedWorkspace (#781 final review: a destroyed worker
   beforeEach(() => {
     order.length = 0;
     declines = false;
+    fails = false;
+    release = async ({ runId }) => { order.push(`release ${runId}`); };
   });
-  const workspace = { ownerRunId: 'worker-1', path: '/repo/.ai/cezar/worktrees/worker-1' } as Parameters<typeof releaseThenRemoveOwnedWorkspace>[2];
+  const workspace = { ownerRunId: 'worker-1', path: '/repo/.ai/cezar/worktrees/worker-1' } as Parameters<typeof releaseThenRemoveOwnedWorkspace>[1];
 
-  it("releases the worker's preview before git removes its checkout", async () => {
-    const previewHost = { release: vi.fn(async (runId: string) => { order.push(`release ${runId}`); }) };
-    expect(await releaseThenRemoveOwnedWorkspace({ previewHost }, '/repo', workspace)).toMatchObject({ state: 'complete' });
+  it("releases the worker's processes before git removes its checkout", async () => {
+    expect(await releaseThenRemoveOwnedWorkspace('/repo', workspace)).toMatchObject({ state: 'complete' });
     expect(order).toEqual(['release worker-1', `remove owned ${JSON.stringify(['/repo', workspace.path])}`]);
   });
 
   it('releases nothing when the cleanup declines, and a failed release never blocks the removal', async () => {
     declines = true;
-    const previewHost = { release: vi.fn(async () => undefined) };
-    await releaseThenRemoveOwnedWorkspace({ previewHost }, '/repo', workspace);
-    expect(previewHost.release).not.toHaveBeenCalled();
+    await releaseThenRemoveOwnedWorkspace('/repo', workspace);
+    expect(order).toEqual([]);
     declines = false;
-    await releaseThenRemoveOwnedWorkspace({ previewHost: { release: async () => { throw new Error('boom'); } } }, '/repo', workspace);
+    release = async () => { throw new Error('boom'); };
+    await releaseThenRemoveOwnedWorkspace('/repo', workspace);
     expect(order).toEqual([`remove owned ${JSON.stringify(['/repo', workspace.path])}`]);
+  });
+
+  it("fences the worker's own checkout and ends the fence after the removal, failed or not", async () => {
+    release = async target => {
+      order.push(`release ${target.runId} ${target.worktreePath}`);
+      return () => { order.push('end'); };
+    };
+    await releaseThenRemoveOwnedWorkspace('/repo', workspace);
+    expect(order).toEqual([`release worker-1 ${workspace.path}`, `remove owned ${JSON.stringify(['/repo', workspace.path])}`, 'end']);
+    order.length = 0;
+    fails = true;
+    await expect(releaseThenRemoveOwnedWorkspace('/repo', workspace)).rejects.toThrow('git refused');
+    expect(order).toEqual([`release worker-1 ${workspace.path}`, 'end']);
   });
 });
 

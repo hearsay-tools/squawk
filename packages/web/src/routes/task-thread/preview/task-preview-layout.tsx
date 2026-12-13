@@ -73,8 +73,8 @@ const CommitsView = lazy(() => import('../../task-git/task-commits').then(module
 const FilesView = lazy(() => import('../../task-git/task-files').then(module => ({ default: module.TaskFilesRoute })))
 /** The Activity tab's view, from the thread chunk: the side pane shows it beside Session. */
 const ActivityPane = lazy(() => import('../activity-tab').then(module => ({ default: () => <module.TaskActivityView placement="side" /> })))
-/** Lazy ON PURPOSE: live preview is experimental and off by default, so the pane (toolbar, states,
- *  menus) is a chunk only an owner who opens it pays for. */
+/** Lazy ON PURPOSE: the pane (toolbar, states, menus) is a chunk only an owner who opens Preview
+ *  pays for. */
 const PreviewPane = lazy(() => import('./preview-pane-connected').then(module => ({ default: module.ConnectedPreviewPane })))
 
 type RevealRef = { current: ((path: string) => boolean) | null }

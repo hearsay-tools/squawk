@@ -13,7 +13,7 @@ import { notifyProjectStoreOpened } from './plugin-server-hooks.ts';
 import type { ServerDeps } from './server.ts';
 import { NO_BOOT_PROJECT_ERROR, ProjectContextError, ProjectContexts, type ProjectContext, type ProjectContextDeps } from './project-context.ts';
 
-type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRunner' | 'semaphore' | 'previewHost' | 'projectForge' | 'toolActivity' | 'home' | 'serverHooks'> & {
+type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRunner' | 'semaphore' | 'projectForge' | 'toolActivity' | 'home' | 'serverHooks'> & {
   /** Every project's manager builds runners the way the boot manager does, when a boot manager exists. */
   manager?: Pick<NonNullable<ServerDeps['manager']>, 'createRunner'> | undefined;
   sessionController?: Pick<NonNullable<ServerDeps['sessionController']>, 'attachProject' | 'armDestroyRetries'> | undefined;
@@ -22,7 +22,7 @@ type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRu
 /** Assemble the shared lazy-context wiring once; entry points supply only their differences. */
 export function createWorkspaceProjectContexts(
   deps: ContextServices,
-  options: Pick<ProjectContextDeps, 'listProjects' | 'ownership' | 'squawkPort'> & {
+  options: Pick<ProjectContextDeps, 'listProjects' | 'ownership'> & {
     addressManager?: (project: Parameters<NonNullable<ProjectContextDeps['prepareManager']>>[0]) => void;
   },
 ): ProjectContexts {
@@ -34,7 +34,6 @@ export function createWorkspaceProjectContexts(
     projectForge: deps.projectForge,
     ...options,
     semaphore: deps.semaphore,
-    preview: deps.previewHost,
     toolActivity: deps.toolActivity,
     prepareManager: (project) => {
       notifyProjectStoreOpened({

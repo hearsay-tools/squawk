@@ -120,6 +120,8 @@ export const previewClientMessageSchema = z.discriminatedUnion('t', [
     /** Automatic reconnects may reclaim only this pane's last ownership. */
     viewerId: z.string().min(1).max(128).optional(),
     resume: z.boolean().optional(),
+    /** A remounted pane reopening its saved target on its own: never starts Preview on a settled run, never carries an approval to run. */
+    restored: z.literal(true).optional(),
     /** `agent`: the page an agent drives through Squawk's CDP proxy, shown as it is, never navigated (hearsay-tools/cezarion#784). */
     target: z.union([z.object({ port }), z.object({ url: z.string().min(1).max(2048) }), z.object({ agent: z.literal(true) })]),
     /** Absent from an older cockpit, which streams `normal`. */
@@ -225,6 +227,9 @@ export const previewStateMessageSchema = z.discriminatedUnion('stage', [
     lastUrl: z.string(),
   }),
   z.object({ t: z.literal('state'), stage: z.literal('worktree-removed'), server: previewServerSchema.optional() }),
+  /** The task's execution settled (Review, Done, Failed, Cancelled): Squawk closed the browser and stopped the servers it
+   *  started. Registrations stay; only an explicit open starts Preview again. */
+  z.object({ t: z.literal('state'), stage: z.literal('settled') }),
   z.object({ t: z.literal('state'), stage: z.literal('loading'), step: z.enum(['browser', 'page', 'frame']) }),
   z.object({ t: z.literal('state'), stage: z.literal('streaming'), adopted: z.boolean() }),
   /** The pane asked for the agent's page, and no agent is connected to the browser now (hearsay-tools/cezarion#784). */

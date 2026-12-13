@@ -1,4 +1,6 @@
 import '../built-in-wait-kinds.testkit.ts';
+import '../features/preview/capability.testkit.ts';
+import '../features/automations/capability.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +11,7 @@ import { resolveGlobalArchiveOnMerge } from '../archive-on-merge-setting.ts';
 import { agentModelsLocked } from './agent-model-policy.ts';
 import { providerAuthChecksDisabled } from './provider-auth.ts';
 import { workspaceConfigSchema } from '../workspace/config.ts';
-import { previewToolEnabled } from '../preview/tool-env.ts';
+import { previewToolEnabled } from '../features/preview/tool-env.ts';
 import { automationsToolEnabled } from '../features/automations/tool-env.ts';
 
 const roots: string[] = [];
@@ -18,8 +20,12 @@ afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync
 it.each([
   [{ HSQ_PREVIEW: '1', CEZ_PREVIEW: '0' }, true],
   [{ HSQ_PREVIEW: '', CEZ_PREVIEW: '1' }, false],
+  [{ HSQ_PREVIEW: '0', CEZ_PREVIEW: '1' }, false],
+  [{ HSQ_PREVIEW: ' 1' }, false],
   [{ CEZ_PREVIEW: '1' }, true],
-  [{}, false],
+  [{ CEZ_PREVIEW: '0' }, false],
+  [{ CEZ_PREVIEW: 'true' }, false],
+  [{}, true],
 ])('capabilities and native tools share preview precedence: %j', (env, expected) => {
   expect(resolveCapabilities(env).preview).toBe(expected);
   expect(previewToolEnabled(env)).toBe(expected);

@@ -7,7 +7,7 @@
       "reason": "Expand user-authored tilde paths and locate vendor config beneath the OS user home."
     },
     {
-      "file": "packages/cezar/src/preview/chromium.ts",
+      "file": "packages/cezar/src/features/preview/chromium.ts",
       "kind": "homedir",
       "calls": 1,
       "reason": "Read OS-user browser caches and Applications paths."

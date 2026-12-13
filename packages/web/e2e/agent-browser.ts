@@ -209,10 +209,10 @@ export function readTestEnv(): EnvDescriptor {
  * (`.ai/scripts/test-env-up.sh`); this is that rule for the specs that boot their own server.
  *
  * No ambient `CEZ_*` variable reaches the fixture (hearsay-tools/cezarion#1045). An agent's shell
- * inherits the live cockpit's feature overrides (`CEZ_PREVIEW=1`, `CEZ_AUTOMATIONS=0`, …) and its per-task
- * plumbing (`CEZ_TASK_ID`, `CEZ_DELEGATION_*`, …); spreading them turned features on that CI never
- * enables, and with preview on the task view rebuilt when health arrived and closed the hand-off
- * dialog. A spec that needs a flag passes it in `extra`, which is applied after the scrub.
+ * inherits the live cockpit's feature overrides (`HSQ_PREVIEW=0`, `CEZ_AUTOMATIONS=0`, …) and its per-task
+ * plumbing (`CEZ_TASK_ID`, `CEZ_DELEGATION_*`, …); spreading them set features differently from CI,
+ * which boots every feature at its default. A spec that needs a flag passes it in `extra`, which is
+ * applied after the scrub.
  */
 export function fixtureServeEnv(
   dataRoot: string,

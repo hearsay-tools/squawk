@@ -460,7 +460,7 @@ The last epic (hearsay-tools/squawk#5014, filed on 2026-12-06) empties the basel
 each entry's target they are preview (5), autosave (4), activity (2), agent config (2), runner
 install (2) and server install (2). They are three cases:
 
-- **A feature that can be absent.** Preview (21 files, on with `HSQ_PREVIEW=1`) and activity
+- **A feature that can be absent.** Preview (21 files; on by default since hearsay-tools/squawk#5312) and activity
   (7 files) become bundled feature plugins. The run engine holds a preview host and a tool
   activity feed today; both features subscribe instead.
 - **Core code in a feature layer.** Autosave, and the two agent config files that a launch

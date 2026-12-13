@@ -56,7 +56,6 @@ export class FakeRunManager implements ProjectRunManager {
 
   get disposed(): boolean { return this.#disposed; }
   get createRunner(): RunManager['createRunner'] { return this.#options.createRunner; }
-  get previewHost(): RunManager['previewHost'] { return this.#options.preview; }
 
   async recover(): Promise<void> {}
   dispose(): void { this.#disposed = true; this.#queued.clear(); }

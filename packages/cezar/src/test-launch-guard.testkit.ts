@@ -4,10 +4,10 @@ import { syncBuiltinESMExports } from 'node:module'
 /**
  * Process-launch isolation for the server unit suite (hearsay-tools/squawk#2369). A Stryker
  * mutant that turns an injected preview dependency into the real one
- * (`deps.launchBrowser ?? launchBrowser` → `&&` in `preview/host.ts`) starts a real Chromium,
+ * (`deps.launchBrowser ?? launchBrowser` → `&&` in `features/preview/host.ts`) starts a real Chromium,
  * or runs the fixture's `npm run dev` as a real dev server. This guard sits outside every mutated
  * source: it refuses a `child_process.spawn` made by the preview's two launch modules,
- * `preview/chromium.ts` (every Chromium launch) and `preview/dev-server.ts` (every dev server),
+ * `features/preview/chromium.ts` (every Chromium launch) and `features/preview/dev-server.ts` (every dev server),
  * and records the refusal so the test fails even when the code under test swallowed the error.
  *
  * A test file that launches one on purpose calls `allowLaunches(kind)` at its top level; the
@@ -27,8 +27,8 @@ const REFUSED = 'ERR_TEST_LAUNCH_REFUSED'
 const STACK_FRAMES = 30
 
 const LAUNCH_MODULES: ReadonlyArray<{ kind: LaunchKind; frame: RegExp }> = [
-  { kind: 'browser', frame: /[\\/]src[\\/]preview[\\/]chromium\.[cm]?[jt]s:\d/ },
-  { kind: 'dev-server', frame: /[\\/]src[\\/]preview[\\/]dev-server\.[cm]?[jt]s:\d/ },
+  { kind: 'browser', frame: /[\\/]src[\\/]features[\\/]preview[\\/]chromium\.[cm]?[jt]s:\d/ },
+  { kind: 'dev-server', frame: /[\\/]src[\\/]features[\\/]preview[\\/]dev-server\.[cm]?[jt]s:\d/ },
 ]
 
 /** One record per process: module isolation re-imports this file, but `child_process` is shared. */

@@ -363,3 +363,37 @@ it.each([
   expect(focus).toHaveBeenCalledTimes(focused ? 1 : 0)
   hook.unmount()
 })
+
+it('marks only the first open of a restored server as restored and never carries its approval', () => {
+  const hook = mount({ request: { port: 5173, run: true, restored: true } })
+  transport('open')
+  const viewerId = last().send.mock.calls[0]![0].viewerId
+  expect(last().send).toHaveBeenLastCalledWith({ t: 'open', target: { port: 5173 }, viewerId, resume: false, restored: true, quality: 'normal', dpr: 1 })
+  message({ t: 'state', stage: 'needs-approval', server, wasRunning: false })
+  expect(last().send).not.toHaveBeenCalledWith({ t: 'run', port: 5173 })
+  // A reconnect of the same pane is a resume, not a restore.
+  transport('reconnecting')
+  transport('open')
+  expect(last().send).toHaveBeenLastCalledWith({ t: 'open', target: { port: 5173 }, viewerId, resume: true, quality: 'normal', dpr: 1 })
+  // The explicit Reopen after a settlement is the owner asking: no restore flag.
+  message({ t: 'state', stage: 'settled' })
+  act(() => hook.result.current.actions.reopen())
+  expect(last().send).toHaveBeenLastCalledWith({ t: 'open', target: { port: 5173 }, viewerId, quality: 'normal', dpr: 1 })
+})
+
+it('marks a restored URL sent on an open socket, and a remounted pane opens with a new viewer', () => {
+  const first = mount()
+  transport('open')
+  first.rerender({ run: { id: 'run' } as PreviewPaneProps['run'], servers: [server], onClose: vi.fn(), request: { url: 'https://example.com', restored: true } })
+  const sent = last().send.mock.calls.at(-1)![0]
+  expect(sent).toMatchObject({ t: 'open', target: { url: 'https://example.com' }, restored: true })
+  // A target the owner picks afterwards is not a restore.
+  act(() => first.result.current.openServer(5173))
+  expect(last().send.mock.calls.at(-1)![0]).not.toHaveProperty('restored')
+  first.unmount()
+  mount({ request: { port: 5173, restored: true } })
+  transport('open')
+  const remounted = last().send.mock.calls[0]![0]
+  expect(remounted).toMatchObject({ t: 'open', target: { port: 5173 }, resume: false, restored: true })
+  expect(remounted.viewerId).not.toBe(sent.viewerId)
+})

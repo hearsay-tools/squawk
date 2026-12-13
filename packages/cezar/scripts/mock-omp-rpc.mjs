@@ -62,7 +62,7 @@ if (unknownFlags.length > 0) {
 let tools = flags.has('--no-tools') ? [] : DEFAULT_TOOLS;
 if (typeof flags.get('--tools') === 'string') {
   tools = flags.get('--tools').split(',');
-  // The CI extension registers Squawk's tools (the preview tools only under CEZ_PREVIEW=1, the schedule tools unless CEZ_AUTOMATIONS=0); an MCP name needs a configured server, which the mock
+  // The CI extension registers Squawk's tools (the preview tools unless Preview is off: unset or exactly 1 is on; the schedule tools unless CEZ_AUTOMATIONS=0); an MCP name needs a configured server, which the mock
   // takes from CEZ_MOCK_OMP_MCP_TOOLS (none by default, like a home without .omp/mcp.json).
   const mcpTools = (process.env.CEZ_MOCK_OMP_MCP_TOOLS ?? '').split(',').filter(Boolean);
   // Tools a user setting disabled (`todo.enabled: false`, `lsp.enabled: false`, ...) are built-ins
@@ -85,7 +85,7 @@ if (typeof flags.get('--tools') === 'string') {
   const TASK_SESSION_TOOLS = ['task_wait', 'task_status', 'task_log', 'task_diff', 'task_result', 'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start'];
   const registered = (name) => (BUILTIN_TOOLS.includes(name) && !GATED_TOOLS.has(name) && !disabled.includes(name))
     || mcpTools.includes(name)
-    || (extensions.length > 0 && (['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action'].includes(name) || ((name === 'squawk_preview_serve' || name === 'squawk_preview_stop') && productEnv('PREVIEW') === '1')
+    || (extensions.length > 0 && (['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action'].includes(name) || ((name === 'squawk_preview_serve' || name === 'squawk_preview_stop') && [undefined, '1'].includes(productEnv('PREVIEW')))
       || ((name === 'squawk_schedule_task' || name === 'squawk_scheduled_tasks' || name === 'squawk_automation') && productEnv('AUTOMATIONS') !== '0')
       || (hasTaskSession && TASK_SESSION_TOOLS.includes(name))));
   // Mirrors v18.4.11 `emt()`: every missing name in ONE error, unknown names first, then the

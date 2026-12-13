@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { Home } from '../../cezar/src/home/home.ts'
-import { launchBrowser, waitForExit, type BrowserHandle } from '../../cezar/src/preview/browser-launch.ts'
-import { PreviewSession, type Viewer } from '../../cezar/src/preview/session.ts'
+import { launchBrowser, waitForExit, type BrowserHandle } from '../../cezar/src/features/preview/browser-launch.ts'
+import { PreviewSession, type Viewer } from '../../cezar/src/features/preview/session.ts'
 
 /**
  * Ultra against a real Chromium (hearsay-tools/cezarion#2069): the frames are the viewport times

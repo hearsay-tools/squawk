@@ -19,7 +19,7 @@ const schedulePolicy = {
   envNames: () => ['CEZ_AUTOMATIONS'],
 };
 export const automationAgentTools: AgentToolDefinition[] = [
-  { ...metadata(SCHEDULE_TASK_TOOL, scheduleTaskAnswerSchema, formatScheduleTaskTool), ...schedulePolicy, sessionHandlers: (_runId, host) => automationSessionHandlers(host), ...bind(scheduleTaskRequestSchema, async (h, input, signal) => h.scheduleTask ? scheduleTaskAnswerSchema.parse(await h.scheduleTask(input, signal)) : scheduleRefusal('unavailable')) },
+  { ...metadata(SCHEDULE_TASK_TOOL, scheduleTaskAnswerSchema, formatScheduleTaskTool), ...schedulePolicy, sessionHandlers: session => automationSessionHandlers(session), ...bind(scheduleTaskRequestSchema, async (h, input, signal) => h.scheduleTask ? scheduleTaskAnswerSchema.parse(await h.scheduleTask(input, signal)) : scheduleRefusal('unavailable')) },
   { ...metadata(AUTOMATION_TOOL, automationToolAnswerSchema, formatAutomationTool), ...schedulePolicy, timeoutMs: AUTOMATION_TOOL_CLIENT_TIMEOUT_MS, runnerFields: { ids: ['definition.task.runner', 'definition.task.steps.*.runner'] },
     ...bind(automationToolRequestSchema, async (h, input, signal) => h.automation ? automationToolAnswerSchema.parse(await h.automation(input, signal)) : scheduleRefusal('unavailable')) },
   { ...metadata(SCHEDULED_TASKS_TOOL, scheduledTasksAnswerSchema, formatScheduledTasksTool), ...schedulePolicy, ...bind(scheduledTasksRequestSchema, async (h, input, signal) => h.scheduledTasks ? scheduledTasksAnswerSchema.parse(await h.scheduledTasks(input, signal)) : scheduleRefusal('unavailable')) },

@@ -210,9 +210,6 @@ export interface ReclaimOptions {
    *  the forced removal is about to delete. The run manager's `claimWorktreeReclaim` is the one
    *  that also blocks admission; startup sweeps run before any run can start and omit it. */
   claim?: (run: RunRecord) => (() => void) | null;
-  /** The workspace preview host (#781): the default reclaimer releases the run's preview once the
-   *  removal goes ahead. */
-  previewHost?: { release(runId: string): Promise<void> } | undefined;
   /** Discard uncommitted changes, detached-HEAD commits, or broken non-owned directories when
    *  explicitly requested by the user. Never set by automatic retention; the branch is still kept. */
   discardWork?: boolean | undefined;
@@ -330,7 +327,6 @@ export async function reclaimWorktree(
       removeBranch: false,
       captureResult: true,
       recordSurvives: true,
-      previewHost: opts.previewHost,
       now,
       ...(opts.remove ? { legacyRemove: opts.remove } : {}),
       assertCurrent: assertSafe,

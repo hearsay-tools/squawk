@@ -1,3 +1,4 @@
+import '../features/preview/agent-tools.testkit.ts';
 import '../ci-wait/tools.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { fakeRunnerFactory } from '../core/fake-runner-factory.testkit.ts';
@@ -13,7 +14,9 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PreviewServeRequest, PreviewServeResult } from '@open-mercato/cezar-contract';
 import { CiToolController } from '../ci-wait/controller.ts';
-import type { PreviewHostLike } from '../preview/registration.ts';
+import type { PreviewHost } from '../features/preview/host.ts';
+import type { PreviewHostLike } from '../features/preview/registration.ts';
+import { closePreviewRuntime, startPreviewRuntime } from '../features/preview/runtime.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from './run.ts';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
@@ -44,30 +47,36 @@ type PreviewCallback = (request: PreviewServeRequest, signal?: AbortSignal) => P
 /**
  * The preview capability rides the CI tool session, so every start, Continue and recovered launch
  * must hand the controller the same callback (#811's class: `ActiveRun` has two construction sites).
+ * The bundled feature's handlers act with the serve process's one Preview runtime.
  */
 describe('preview registration (open-mercato/cezar#781)', { timeout: 30_000 }, () => {
   let repoRoot: string;
   let store: RunStore;
   let manager: RunManager | undefined;
   let preview: PreviewHostLike;
+  /** Start the serve process's runtime with the fake host, in `env`, with the cockpit on `port()`. */
+  const serve = (port: () => number | undefined = () => 4321, env: NodeJS.ProcessEnv = {}) =>
+    startPreviewRuntime({ home: testHome(), env, cockpitPort: port }, () => preview as unknown as PreviewHost);
 
   beforeEach(async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
     sessions.release.length = 0;
     preview = { stopPreview: vi.fn(async () => ({ ok: true, code: 'stopped' as const, message: 'Stopped', hint: 'Continue.' })), portOwner: () => undefined, probe: async () => false, release: async () => undefined, replaced: vi.fn(async () => undefined) };
+    Object.assign(preview, { close: async () => undefined });
+    serve();
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-preview-reg-'));
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    manager = createFixtureManager(store, repoRoot, { acquireCiResources: acquireInertCiResources, home: testHome(), preview, squawkPort: () => 4321 });
+    manager = createFixtureManager(store, repoRoot, { acquireCiResources: acquireInertCiResources, home: testHome() });
   });
 
   afterEach(async () => {
     for (const release of sessions.release) release();
     manager?.dispose();
     manager = undefined;
+    await closePreviewRuntime();
     store.persistence.flush();
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
@@ -181,10 +190,10 @@ describe('preview registration (open-mercato/cezar#781)', { timeout: 30_000 }, (
   it('answers unavailable until the cockpit knows its own port, so cezar_port cannot be skipped', async () => {
     // Recovered runs launch before `startServer` binds: `squawkPort()` is undefined in that window.
     let boundPort: number | undefined;
-    manager!.dispose();
-    manager = createFixtureManager(store, repoRoot, { acquireCiResources: acquireInertCiResources, home: testHome(), preview, squawkPort: () => boundPort });
+    await closePreviewRuntime();
+    serve(() => boundPort);
     const provision = vi.spyOn(CiToolController.prototype, 'provision');
-    const record = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'build the members page' });
+    const record = manager!.startRun(QUICK_TASK_WORKFLOW, { task: 'build the members page' });
     const register = await callbackAt(provision, 0);
 
     const early = await register({ command: 'npm run dev', port: 4321 });
@@ -196,13 +205,24 @@ describe('preview registration (open-mercato/cezar#781)', { timeout: 30_000 }, (
     expect(await register({ command: 'npm run dev', port: 5173 })).toMatchObject({ ok: true, code: 'registered' });
   });
 
-  it('answers headless without a preview host', async () => {
-    manager!.dispose();
-    manager = createFixtureManager(store, repoRoot, { acquireCiResources: acquireInertCiResources, home: testHome() });
+  it('answers headless outside a serve process, where no Preview runtime runs', async () => {
+    await closePreviewRuntime();
     const provision = vi.spyOn(CiToolController.prototype, 'provision');
-    const record = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'build the members page' });
+    const record = manager!.startRun(QUICK_TASK_WORKFLOW, { task: 'build the members page' });
     const register = await callbackAt(provision, 0);
     expect(await register({ command: 'npm run dev', port: 5173 })).toMatchObject({ ok: false, code: 'headless' });
+    expect(store.getRun(record.id)?.previewServers).toBeUndefined();
+  });
+
+  it.each([['0'], ['false'], ['']])('answers preview_disabled and starts no host when the served HSQ_PREVIEW is %j', async (value) => {
+    await closePreviewRuntime();
+    const create = vi.fn();
+    startPreviewRuntime({ home: testHome(), env: { HSQ_PREVIEW: value, CEZ_PREVIEW: '1' }, cockpitPort: () => 4321 }, create);
+    const provision = vi.spyOn(CiToolController.prototype, 'provision');
+    const record = manager!.startRun(QUICK_TASK_WORKFLOW, { task: 'build the members page' });
+    const register = await callbackAt(provision, 0);
+    expect(await register({ command: 'npm run dev', port: 5173 })).toMatchObject({ ok: false, code: 'preview_disabled' });
+    expect(create).not.toHaveBeenCalled();
     expect(store.getRun(record.id)?.previewServers).toBeUndefined();
   });
 

@@ -125,7 +125,7 @@ E2E_BUILD_MARKER="$REPO_ROOT/$E2E_BUILD_ROOT/web/dist/.cez-e2e-build"
 BUILD_INPUT_PATHS="packages/contract/src packages/contract/package.json packages/cezar/src packages/cezar/package.json packages/cezar/tsconfig.json packages/api-client/src packages/api-client/package.json packages/cezar/scripts/inline-contract.mjs packages/cezar/scripts/copy-runner-assets.mjs packages/web/src packages/web/public packages/web/index.html packages/web/vite.config.ts packages/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml .ai/scripts/test-env-up.sh .ai/scripts/build-e2e.sh"
 
 # No ambient CEZ_* reaches the server (hearsay-tools/cezarion#1045). An agent's shell inherits
-# the live cockpit's feature overrides (CEZ_PREVIEW=1, CEZ_AUTOMATIONS=0, …) and its per-task plumbing
+# the live cockpit's feature overrides (CEZ_PREVIEW=0, CEZ_AUTOMATIONS=0, …) and its per-task plumbing
 # (CEZ_TASK_ID, CEZ_DELEGATION_*, …), so a local boot differed from CI in ways nobody chose.
 # Every CEZ_* goes rather than a list of known opt-ins: a list is one new flag away from the
 # same leak. A run that wants a flag asks for it with --server-env=CEZ_NAME=value below.

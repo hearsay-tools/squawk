@@ -31,7 +31,7 @@ export const MANUAL_DESTROY_LOCK_WAIT_MS = 30_000;
 export const MANUAL_DESTROY_ANSWER_BY_MS = 40_000;
 
 export type TaskCleanupManager = Pick<RunManager,
-  | 'awaitRunTermination' | 'claimWorkerCleanup' | 'previewHost' | 'reconcileWorkerWaits'
+  | 'awaitRunTermination' | 'claimWorkerCleanup' | 'reconcileWorkerWaits'
   | 'recoverWorkerCleanup' | 'requestWorkerStop' | 'takeWorkerTerminationBlocker'>;
 
 export type TaskCleanupProject = { home: Home; id: string; root: string; store: RunStore; manager: TaskCleanupManager };
@@ -472,7 +472,6 @@ export class TaskCleanup implements TaskCleanupPort {
         captureResult: true,
         landedContent: true,
         recordSurvives: true,
-        previewHost: project.manager.previewHost,
         ...(mode === 'manual' ? { waitMs: () => this.manualLockWait(startedAt) } : {}),
         terminationTimeoutMs: this.terminationTimeoutMs,
         skipPreWorkCheck: true,

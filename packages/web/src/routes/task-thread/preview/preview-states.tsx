@@ -59,6 +59,8 @@ export interface PreviewStateActions {
   keepWaiting(port: number): void
   close(): void
   useHere(): void
+  /** Open the same target again after the task settled. */
+  reopen(): void
   copy(text: string): void
 }
 
@@ -94,6 +96,7 @@ export function PreviewStates({
     case 'server-stopped': return <ServerStopped state={state} actions={actions} />
     case 'loading': return <Loading step={state.step} url={url} />
     case 'worktree-removed': return <WorktreeRemoved state={state} actions={actions} worktree={worktree} />
+    case 'settled': return <Settled actions={actions} />
     case 'proxy-blocked': return <ProxyBlocked actions={actions} />
     case 'taken-over': return <TakenOver state={state} actions={actions} />
   }
@@ -490,6 +493,18 @@ function WorktreeRemoved({ state, actions, worktree }: StageProps<'worktree-remo
         <PreviewServerCard entry={{ kind: 'preview-server', id: `preview-server:${state.server.port}`, server: state.server, state: 'unavailable' }} inPreview={false} />
       ) : null}
       <Actions>
+        <Button variant="outline" onClick={actions.close}>Close preview</Button>
+      </Actions>
+    </Shell>
+  )
+}
+
+function Settled({ actions }: { actions: PreviewStateActions }) {
+  return (
+    <Shell state="settled" icon={<CircleCheckIcon />} title="Task settled. Preview stopped.">
+      <Body>The task finished, so Squawk closed its browser and stopped the dev servers it started. Servers it did not start keep running.</Body>
+      <Actions>
+        <Button variant="contrast" onClick={actions.reopen}>Reopen preview</Button>
         <Button variant="outline" onClick={actions.close}>Close preview</Button>
       </Actions>
     </Shell>

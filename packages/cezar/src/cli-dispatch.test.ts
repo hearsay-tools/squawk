@@ -1,4 +1,5 @@
 import './features/automations/boot.testkit.ts';
+import './features/preview/boot.testkit.ts';
 import './features/conversations/boot.testkit.ts';
 import './features/github/boot.testkit.ts';
 import './features/pull-requests/boot.testkit.ts';

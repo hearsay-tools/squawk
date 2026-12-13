@@ -9,7 +9,7 @@ import { IMPORT_NODE_TYPES, importSpecifier } from './layer-import.ts';
  * and works with the folder absent.
  *
  * Scope: every non-test source file, every shared testkit (`*.testkit.*`), and a feature file
- * that imports another feature's folder. Tests (`*.test.*`), specs (`*.spec.*`), `.d.ts` files
+ * that imports another feature's folder. Tests (`*.test.*`, `*.e2e.*` inside an `e2e/` folder), specs (`*.spec.*`), `.d.ts` files
  * and `__fixtures__/` stay out: a test may exercise a feature directly, and a feature-specific
  * testkit lives inside its own `features/<id>/` folder (hearsay-tools/squawk#4501). The rule
  * reads the specifier of each `import` and `export … from` declaration (type-only ones included),
@@ -32,13 +32,15 @@ export function featureFolder(path: string): string | undefined {
 }
 
 const TEST_FILE = /\.(?:test|spec|d)\.[cm]?[jt]sx?$/;
+/** A browser test: an `*.e2e.*` file inside an `e2e/` folder. Helpers there stay in scope. */
+const E2E_TEST_FILE = /(?:^|\/)e2e\/(?:[^/]+\/)*[^/]+\.e2e\.[cm]?[jt]sx?$/;
 const TESTKIT_FILE = /\.testkit\.[cm]?[jt]sx?$/;
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 
 export const isTestkit = (file: string): boolean => TESTKIT_FILE.test(file);
 
 export const applies = (file: string): boolean =>
-  SOURCE_FILE.test(file) && !TEST_FILE.test(file) && !/(?:^|\/)__fixtures__\//.test(file);
+  SOURCE_FILE.test(file) && !TEST_FILE.test(file) && !E2E_TEST_FILE.test(file) && !/(?:^|\/)__fixtures__\//.test(file);
 
 /** The repository path that `specifier`, written in `file`, names inside a feature folder that does not hold `file`. */
 export function featureTarget(file: string, specifier: string | undefined): string | undefined {

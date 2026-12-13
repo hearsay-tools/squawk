@@ -1,3 +1,4 @@
+import '../features/preview/capability.testkit.ts';
 import '../features/automations/capability.testkit.ts';
 import { Home } from '../home/home.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -221,8 +222,8 @@ describe('resolveCapabilities — automations', () => {
 
   // The capabilities are independent switches; turning one on must never
   // imply another, or a user enabling automations would silently get the inbox too.
-  it('does not turn on any other opt-in capability', () => {
-    const resolved = resolveCapabilities({ CEZ_AUTOMATIONS: '1' });
+  it('does not turn on any other capability', () => {
+    const resolved = resolveCapabilities({ CEZ_AUTOMATIONS: '1', HSQ_PREVIEW: '0' });
     expect(resolved).toMatchObject({
       automations: true,
       preview: false,
@@ -276,13 +277,22 @@ describe('resolveCapabilities — usage presentation', () => {
   });
 });
 
-describe('resolveCapabilities — preview (#781)', () => {
-  it('is on only for the exact value 1', () => {
-    expect(resolveCapabilities({ CEZ_PREVIEW: '1' }).preview).toBe(true);
+describe('resolveCapabilities — preview (#781, hearsay-tools/squawk#5312)', () => {
+  it.each([undefined, '1'])('is on by default and for the exact value 1: CEZ_PREVIEW=%j', (value) => {
+    expect(resolveCapabilities(value === undefined ? {} : { CEZ_PREVIEW: value }).preview).toBe(true);
   });
 
-  it.each([undefined, '', '0', 'true', 'yes', ' 1'])('is off for CEZ_PREVIEW=%j', (value) => {
-    expect(resolveCapabilities(value === undefined ? {} : { CEZ_PREVIEW: value }).preview).toBe(false);
+  it.each(['', '0', 'true', 'yes', ' 1'])('is off for CEZ_PREVIEW=%j', (value) => {
+    expect(resolveCapabilities({ CEZ_PREVIEW: value }).preview).toBe(false);
+  });
+
+  it('is false without the bundled feature, whatever the environment', async () => {
+    vi.resetModules();
+    const reg = await import('../core/capability-registry.ts');
+    const caps = await import('./capabilities.ts');
+    reg.sealCapabilities();
+    expect(caps.resolveCapabilities({ HSQ_PREVIEW: '1' }).preview).toBe(false);
+    expect(caps.resolveCapabilities({}).preview).toBe(false);
   });
 });
 

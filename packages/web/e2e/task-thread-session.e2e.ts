@@ -203,7 +203,7 @@ describe('task thread', () => {
     }
   })
 
-  it('tabs point at the routed Session/Activity/Changes/Commits/Files surfaces; Open in… keeps the take-over command', () => {
+  it('tabs point at the routed Session/Activity/Changes/Commits/Files/Preview surfaces; Open in… keeps the take-over command', () => {
     const tabs = browser.evaluate(`[...document.querySelectorAll('[data-slot="run-tabs"] a')].map((a) => ({
       text: a.textContent,
       href: a.getAttribute('href'),
@@ -217,6 +217,8 @@ describe('task thread', () => {
       { text: 'Changes1', href: scoped(`/tasks/${RUN_ID}/changes`), current: null },
       { text: 'Commits', href: scoped(`/tasks/${RUN_ID}/commits`), current: null },
       { text: 'Files', href: scoped(`/tasks/${RUN_ID}/files`), current: null },
+      // Preview is on by default (hearsay-tools/squawk#5312) and the run has a worktree.
+      { text: 'Preview', href: scoped(`/tasks/${RUN_ID}/preview`), current: null },
     ])
 
     browser.click('[aria-label="Run actions"]')

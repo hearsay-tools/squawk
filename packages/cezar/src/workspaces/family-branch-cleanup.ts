@@ -87,7 +87,7 @@ async function reclaimOrphanDirectory(repoRoot: string, store: FamilyEndStore, w
     if (store.getRun(workspace.ownerRunId) || store.isUnreadable?.(workspace.ownerRunId)) throw new Error('The receipt has a run');
   };
   try { assertOrphan(); } catch { return false; }
-  await releaseThenRemoveWorktree({}, workspace.ownerRunId, repoRoot, workspace.path, undefined,
+  await releaseThenRemoveWorktree(workspace.ownerRunId, repoRoot, workspace.path, undefined,
     { reclaimOwnedDirectory: true, onlyClean: true, assertCurrent: assertOrphan });
   return !existsSync(workspace.path);
 }
@@ -105,7 +105,7 @@ async function releaseBranch(repoRoot: string, store: FamilyEndStore, workspace:
       safe();
     };
     const { releaseThenRemoveOwnedWorkspace } = await import('./owned-workspace-release.ts');
-    const result = await releaseThenRemoveOwnedWorkspace({}, repoRoot, workspace, assertCurrent, assertCurrent);
+    const result = await releaseThenRemoveOwnedWorkspace(repoRoot, workspace, assertCurrent, assertCurrent);
     if (result.state !== 'complete') return false;
     const current = run && store.getRun(run.id);
     if (current?.delegation?.role === 'worker' && !current.delegation.destroy) {

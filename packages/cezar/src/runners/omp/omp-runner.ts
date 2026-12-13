@@ -72,7 +72,7 @@ export function ompTools(
   grant: ToolGrant,
   opts: {
     squawkTools?: boolean;
-    /** Env the extension will read: `CEZ_PREVIEW=1` there decides which Squawk tools it registers. */
+    /** Env the extension will read: its Preview and automations flags decide which Squawk tools it registers. */
     env?: NodeJS.ProcessEnv | undefined;
     /** OMP names the user's settings disabled (Ruling 13), removed from the list; never added to it. */
     exclude?: readonly string[] | undefined;

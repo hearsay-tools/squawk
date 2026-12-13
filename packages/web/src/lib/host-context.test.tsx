@@ -117,6 +117,10 @@ describe('sockets, preview, CLI copy, and router basename links under a host pre
     const wsCtor = vi.fn()
     vi.stubGlobal('WebSocket', wsCtor)
     expect(previewAvailable({ capabilities: { preview: true } })).toBe(true)
+    // hearsay-tools/squawk#5312: Preview off or the feature absent hides it like a missing health.
+    expect(previewAvailable({ capabilities: { preview: false } })).toBe(false)
+    expect(previewAvailable({ capabilities: {} })).toBe(false)
+    expect(previewAvailable(undefined)).toBe(false)
 
     setApiBaseUrl('/api/v1/hosts/remote-b')
     expect(previewAvailable({ capabilities: { preview: true } })).toBe(false)

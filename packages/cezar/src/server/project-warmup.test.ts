@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
-import { ProjectContexts, sweepRegisteredPreviewLeftovers } from './project-context.ts';
+import { prepareProjects } from '../project-migration/auto.ts';
+import { ProjectContexts } from './project-context.ts';
 import { startServer } from './start-server.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { createFakeRunManager } from './fake-run-manager.testkit.ts';
@@ -17,12 +18,20 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 
 sealTestRunners(claudeRunner);
 
-// The post-listen chain reads the registry, then sweeps preview leftovers, then decides on the
-// warm-up: the sweep call is the test's signal that the chain reached that decision.
-vi.mock('./project-context.ts', async (original) => {
-  const actual = await original<typeof import('./project-context.ts')>();
-  return { ...actual, sweepRegisteredPreviewLeftovers: vi.fn(actual.sweepRegisteredPreviewLeftovers) };
+// The post-listen chain reads the registry, prepares the projects, then decides on the warm-up
+// in the same continuation: the settled preparation is the test's signal that it decided.
+vi.mock('../project-migration/auto.ts', async (original) => {
+  const actual = await original<typeof import('../project-migration/auto.ts')>();
+  return { ...actual, prepareProjects: vi.fn(actual.prepareProjects) };
 });
+
+/** Resolves once the background start's warm-up decision has run. */
+async function warmupDecided(): Promise<void> {
+  // bound: hang guard; the registry read and the preparation answer at once on a sandbox home.
+  await vi.waitFor(() => expect(prepareProjects).toHaveBeenCalled(), { timeout: 10_000, interval: 20 });
+  // The chain awaited this promise first, so its continuation runs before ours.
+  await vi.mocked(prepareProjects).mock.results[0]!.value;
+}
 
 /**
  * Boot warm-up (#667), asserted at `startServer` because that is where it is wired: once the
@@ -45,7 +54,7 @@ describe('startServer project warm-up', () => {
     process.env.CEZ_DRY_RUN = '1';
     delete process.env.CEZ_PROJECT_WARMUP;
     clearProjectProbeCache();
-    vi.mocked(sweepRegisteredPreviewLeftovers).mockClear();
+    vi.mocked(prepareProjects).mockClear();
   });
 
   afterEach(() => {
@@ -99,8 +108,8 @@ describe('startServer project warm-up', () => {
     const warmAll = vi.spyOn(ProjectContexts.prototype, 'warmAll');
     const { contexts, otherId, close } = await boot();
     try {
-      // The background services started (the preview sweep sits beside the warm-up) ...
-      await vi.waitFor(() => expect(sweepRegisteredPreviewLeftovers).toHaveBeenCalled(), { timeout: 10_000, interval: 20 });
+      // The background services started ...
+      await warmupDecided();
       // ... and skipped the warm-up.
       expect(warmAll).not.toHaveBeenCalled();
       expect(contexts.peek(otherId)).toBeUndefined();
@@ -127,7 +136,7 @@ describe('startServer project warm-up', () => {
     // registry, and the server closes in the same tick, before that read can answer.
     await new Promise<void>((resolve) => server.once('listening', () => { server.close(); resolve(); }));
     try {
-      await vi.waitFor(() => expect(sweepRegisteredPreviewLeftovers).toHaveBeenCalled(), { timeout: 10_000, interval: 20 });
+      await warmupDecided();
       expect(warmAll).not.toHaveBeenCalled();
       expect(contexts.peek(otherId)).toBeUndefined();
     } finally {

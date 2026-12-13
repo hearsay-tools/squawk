@@ -12,7 +12,7 @@ import { HOME_LOCATING_ENV } from '../core/agent-env.ts';
 import { workspaceConfigPath, workspaceUiStatePath, agentAccountsPath, serverInstancesDir, serverStatePath, serverLockPath, agentHomePaths, expandTilde, claudeStateFilePath } from '../paths.ts';
 import { remoteSettingsPath } from '../remote-settings.ts';
 import { binDir, versionsDir } from '../managed-install/layout.ts';
-import { cezCacheDir, resolveChromium } from '../preview/chromium.ts';
+import { cezCacheDir, resolveChromium } from '../features/preview/chromium.ts';
 import { resolveHome } from './resolve.ts'; // test-home-read: import for the annotated sandbox and refusal probes
 for (const runner of [claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner]) registerRunner(runner);
 sealTestRunners();

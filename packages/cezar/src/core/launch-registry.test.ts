@@ -61,6 +61,23 @@ it('warns once per failing part, names it and launches with the others without l
   expect(earlierRevoke).toHaveBeenCalledTimes(1);
 });
 
+it('revokes a part that ends with the session at session end, once, and leaves the other revokers to cleanup', async () => {
+  const grant = vi.fn();
+  const launchOnly = vi.fn();
+  registry.registerLaunchPart({ id: 'grant', order: 1, contribute: () => ({ env: { URL: 'u' }, revoke: grant, endsWithSession: true }) });
+  registry.registerLaunchPart({ id: 'launch-only', order: 2, contribute: () => ({ revoke: launchOnly }) });
+  registry.sealLaunchParts();
+  const resolved = await registry.resolveLaunchParts(context);
+  resolved.revokeSession();
+  resolved.revokeSession();
+  expect(grant).toHaveBeenCalledTimes(1);
+  expect(launchOnly).not.toHaveBeenCalled();
+  // A failed or cancelled launch after the session ended revokes nothing twice.
+  resolved.revokeAll();
+  expect(grant).toHaveBeenCalledTimes(1);
+  expect(launchOnly).toHaveBeenCalledTimes(1);
+});
+
 it('folds restrictCrossSessionMessaging from any contributing part', async () => {
   registry.registerLaunchPart({ id: 'a', order: 1, contribute: () => ({ env: { A: '1' } }) });
   registry.registerLaunchPart({ id: 'b', order: 2, contribute: () => ({ restrictCrossSessionMessaging: true }) });

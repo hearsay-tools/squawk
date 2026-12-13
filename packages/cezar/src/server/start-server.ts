@@ -14,17 +14,16 @@ import type { RunManager } from '../workflows/run.ts';
 import { getBranchHead } from '../core/git.ts';
 import { loadConfig } from '../config.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
-import { armPreview, projectWarmupEnabled, sweepRegisteredPreviewLeftovers } from './project-context.ts';
+import { projectWarmupEnabled } from './project-context.ts';
 import { createLiveTrace } from './live-trace.ts';
-import { createSocketHub, socketHubRoute } from './ws.ts';
+import { createSocketHub, socketHubRoute, WS_PATH } from './ws.ts';
 import { attachUpgradeRouter } from './upgrade-router.ts';
-import { createPreviewSockets } from './preview-sockets.ts';
 import { mergedPullRequestsByHost } from './archive-on-merge.ts';
 import { projectForgeWebRoot, resolveProjectForge as resolveRegistryForge } from './project-forge.ts';
 import { withProjectAdmission } from './cockpit-ownership.ts';
 import { closingSignal, prepareBeforeTicks, prepareProjects } from '../project-migration/auto.ts';
 import { cockpitOriginFor } from './server-deps.ts';
-import { serverAppLifecycle } from './plugin-server-hooks.ts';
+import { bootServeHooks, collectUpgradeRoutes, serverAppLifecycle } from './plugin-server-hooks.ts';
 import { createApp, WorkspaceEventBus, verifyWsUpgrade, type ServerDeps } from './server.ts';
 
 export function startServer(deps: ServerDeps, port: number, listener?: Server): ServerType & { shutdownForRestart: () => Promise<void> } {
@@ -33,17 +32,51 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   // The subscription hub rides the same HTTP server (one port, zero config):
   // createApp registers the topics, the `upgrade` hook below owns the socket.
   const socketHub = deps.socketHub ?? createSocketHub({ trace: createLiveTrace() });
-  // `squawk_preview_serve` refuses the cockpit's own port: the one the listener BOUND (`--port 0`).
+  // The port the listener BOUND (`--port 0`), which plugins may need to refuse.
   let listeningPort: number | undefined;
   const squawkPort = deps.squawkPort ?? (() => listeningPort);
+  // Early shared startup, before any store this server opens: the serve entry boots it before its
+  // boot project's recovery and passes it in; a direct caller gets its own.
+  const serveHooks = deps.serveHooks ?? bootServeHooks({
+    home: deps.home,
+    env: process.env,
+    cockpitPort: () => {
+      const address = listener?.address();
+      return address && typeof address === 'object' ? address.port : squawkPort();
+    },
+  }, { serverHooks: deps.serverHooks });
   const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId: deps.bootProjectId, home: deps.home });
+  // #774: the bound origin every agent env carries (`CEZ_COCKPIT_URL`), so `cez automation` calls
+  // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
+  // addressed in `prepareManager`, before its recovery resumes anything. Declared before the plugin
+  // sockets, which may read it while they are collected.
+  let cockpitOrigin: string | undefined;
+  // Plugin sockets are collected before the app, the projects or any background service exist, so
+  // a refused or failing set leaves nothing running; this call's own serve hooks close with it.
+  let pluginSockets: ReturnType<typeof collectUpgradeRoutes>;
+  try {
+    pluginSockets = collectUpgradeRoutes({
+      cockpitOrigin: () => cockpitOrigin,
+      verify: (req) => verifyWsUpgrade(req, deps.bindHost),
+      resolveProject: (projectId) => workspaceProjects.lookupProject(projectId),
+    }, { serverHooks: deps.serverHooks, reserved: [WS_PATH] });
+  } catch (error) {
+    if (!deps.serveHooks) void serveHooks.close();
+    throw error;
+  }
+  /** A setup step before the server serves: its failure closes the collected sockets and this call's serve hooks. */
+  const setupStep = <T>(step: () => T): T => {
+    try {
+      return step();
+    } catch (error) {
+      pluginSockets.close();
+      if (!deps.serveHooks) void serveHooks.close();
+      throw error;
+    }
+  };
   const registeredProjects = () => workspaceProjects.listProjects();
   const hasBootProject = deps.repoRoot !== undefined;
   const bootProjectId = hasBootProject ? (deps.bootProjectId ?? 'default') : undefined;
-  // #774: the bound origin every agent env carries (`CEZ_COCKPIT_URL`), so `cez automation` calls
-  // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
-  // addressed in `prepareManager`, before its recovery resumes anything.
-  let cockpitOrigin: string | undefined;
   let resolveCockpitOrigin!: (origin: string) => void;
   const cockpitOriginPromise = new Promise<string>((resolve) => { resolveCockpitOrigin = resolve; });
   const addressManager = (project: { id: string; manager: Pick<RunManager, 'setCockpitAddress'> }) => {
@@ -52,7 +85,6 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   const sharedContexts = createWorkspaceProjectContexts(deps, {
     ownership: deps.ownership,
     listProjects: registeredProjects,
-    squawkPort,
     addressManager,
   });
   const projectForge = deps.projectForge ?? resolveRegistryForge;
@@ -98,7 +130,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   });
   // Injected contexts (tests) skip `prepareManager`.
   sharedContexts.onContextBuilt(addressManager);
-  const app = createApp({
+  const app = setupStep(() => createApp({
     ...deps,
     contexts: sharedContexts,
     workspaceEvents,
@@ -107,7 +139,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     cockpitOrigin: cockpitOriginPromise,
     workspaceProjects,
     archiveOnMergeChanged: () => archiveOnMerge.invalidate(),
-  });
+  }));
   // SECURITY: default to loopback. This server executes agents locally and its endpoints are
   // same-origin-trusted (only /api/health is CORS-open); binding to a non-loopback host would
   // expose an agent-executing box to the network. `bindHost` exists only for a deliberate
@@ -124,7 +156,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     listener.removeAllListeners('request');
     listener.on('request', getRequestListener(serverOptions.fetch, defined({ hostname: serverOptions.hostname })));
   }
-  const server = listener ?? serve(serverOptions);
+  const server = listener ?? setupStep(() => serve(serverOptions));
   attachHomeLifecycle(server);
   const lifecycle = closingSignal(server);
   let resolveProjectsReady!: (projects: readonly ServerProjectEntry[]) => void;
@@ -141,8 +173,6 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
         ? projects : [{ id: bootProjectId ?? 'default', root: deps.repoRoot, status: 'ok' as const }, ...projects];
       await prepareProjects(all, { ownership: deps.ownership, homes: [deps.home], stopped: lifecycle.stopped }); // before any touch below
       if (!lifecycle.stopped()) { archiveOnMerge.start(); completionActions.start(); cardAutoClear.start(); }
-      // #781: every registered project's preview leftovers, not only the boot project's.
-      void sweepRegisteredPreviewLeftovers(all, deps.previewHost).catch(() => 0);
       // #667: build every other project's context now, so the first click on one does not pay
       // its store open, worktree sweeps and recovery. The boot project is built already.
       // Not after a close that landed while the registry was being read: `disposeAll` has run, and
@@ -158,31 +188,25 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   };
   if (server.listening) startBackgroundServices();
   else server.once('listening', startBackgroundServices);
-  if (deps.store && deps.repoRoot !== undefined) armPreview(deps.store, projectPaths(deps.repoRoot).write, deps.previewHost);
-  const previewSockets = createPreviewSockets({
-    host: deps.previewHost, cockpitOrigin: () => cockpitOrigin,
-    verify: (req) => verifyWsUpgrade(req, deps.bindHost),
-    resolveProject: (projectId) => workspaceProjects.lookupProject(projectId),
-  });
   server.once('close', () => {
     resolveCockpitOrigin('');
     resolveProjectsReady([]);
     archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.sessionController?.close()).catch(() => undefined);
     socketHub.close();
-    previewSockets.close();
-    void deps.previewHost?.close().catch(() => undefined);
+    pluginSockets.close();
+    void serveHooks.close();
   });
-  // The one `upgrade` listener: the subscription bus and the preview's sockets (hearsay-tools/cezarion#781).
-  attachUpgradeRouter(server, [socketHubRoute(socketHub, (req) => verifyWsUpgrade(req, deps.bindHost)), ...previewSockets.routes]);
+  // The one `upgrade` listener: the subscription bus and plugin sockets (hearsay-tools/cezarion#781).
+  attachUpgradeRouter(server, [socketHubRoute(socketHub, (req) => verifyWsUpgrade(req, deps.bindHost)), ...pluginSockets.routes]);
   const shutdownForRestart = async (): Promise<void> => {
     lifecycle.stop(); resolveCockpitOrigin(''); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); appLifecycle?.onServerStop();
     void sharedContexts.disposeAll(); // close every built secondary project before old process exits
     deps.store?.persistence.flush();
     socketHub.close();
-    // Dev servers run in their own process groups: they outlive Squawk unless stopped here.
-    // A failed release must not abort the restart halfway, with the store flushed and the port still bound.
-    await deps.previewHost?.close().catch(() => undefined);
-    previewSockets.close();
+    // A plugin's processes (Preview dev servers) run in their own process groups: they outlive
+    // Squawk unless stopped here. A failed close never aborts the restart halfway.
+    await serveHooks.close();
+    pluginSockets.close();
     await deps.sessionController?.close();
     await new Promise<void>((resolve) => {
       server.close(() => resolve());

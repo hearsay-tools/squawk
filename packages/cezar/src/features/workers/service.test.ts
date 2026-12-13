@@ -1,3 +1,4 @@
+import { onRemovalRelease } from '../../runs/removal-release-probe.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 import { codexRunner } from '../../runners/codex/definition.ts';
@@ -418,16 +419,19 @@ describe('delegation service durable authority', () => {
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete', remaining: ['process', 'worktree', 'branch'] });
     expect(f.store.getRun(workerId)?.delegation).toMatchObject({ destroy: { phase: 'incomplete', remaining: ['process', 'worktree', 'branch'] } });
   });
-  it("releases a destroyed worker's preview before its checkout is removed (#781 final review)", async () => {
+  it("runs the removal releases of a destroyed worker before its checkout is removed (#781 final review)", async () => {
     const { workerId } = await f.service.spawn(f.caller, input());
     f.store.workerExecutions.commitWorkerExecutionStart(workerId);
     const workspace = await ensureOwnedWorkspace(f.root, f.store.getRun(workerId)!);
     setRunStatus(f.store, workerId, RUN_STATUS.review, { worktreePath: workspace.path, branch: workspace.branch });
     expect(f.store.workerExecutions.commitWorkerExecutionComplete(workerId, f.store.workerExecutions.readWorkerExecution(workerId)!.generation)).toBe(true);
     const released: Array<{ runId: string; checkoutExisted: boolean }> = [];
-    const host = { stopPreview: async () => ({ ok: false, code: 'unavailable' as const, message: 'Unavailable', hint: 'Retry.' }), portOwner: () => undefined, probe: async () => false, release: async (runId: string) => { released.push({ runId, checkoutExisted: existsSync(workspace.path) }); }, replaced: async () => undefined };
-    vi.spyOn(f.manager, 'previewHost', 'get').mockReturnValue(host);
-    expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'complete', remaining: [] });
+    const reset = onRemovalRelease(async ({ runId }) => { released.push({ runId, checkoutExisted: existsSync(workspace.path) }); });
+    try {
+      expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'complete', remaining: [] });
+    } finally {
+      reset();
+    }
     expect(released).toEqual([{ runId: workerId, checkoutExisted: true }]);
     expect(existsSync(workspace.path)).toBe(false);
   });

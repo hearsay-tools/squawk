@@ -94,7 +94,7 @@ const pinSandboxHome = testHome.pinHome
 const pinSandboxUserHome = testHome.pinUserHome
 
 // Squawk tasks inherit host wrappers, deployment mode and feature flags. Suites
-// assume default executables, local mode and opt-in features off — clear the
+// assume default executables, local mode and default feature flags — clear the
 // host values so a suite run inside a task worktree matches CI. Cases that set
 // an override themselves still win: this hook runs before theirs.
 const HOST_BIN_AND_MODE_KEYS = [
@@ -105,7 +105,8 @@ const HOST_BIN_AND_MODE_KEYS = [
   'CEZ_OMP_BIN', // Use the default OMP executable, not the host wrapper.
   'CEZ_REMOTE', // Keep local-mode capabilities unless the test opts into hosted mode.
   'CEZ_AUTOMATIONS', // Restore default-on automations unless the test opts out.
-  'CEZ_PREVIEW', // Keep preview capabilities and tool registration opt-in for each test.
+  'HSQ_PREVIEW', // Restore default-on Preview unless the test opts out; HSQ_ wins over CEZ_.
+  'CEZ_PREVIEW',
   'CEZ_HIDE_TOKEN_METRICS', // Keep token and cost metrics shown unless the test hides them.
   'CEZ_HIDE_TOKEN_USAGE',
   'CEZ_HIDE_COST',

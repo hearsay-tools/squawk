@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
-import { attachUpgradeRouter, matchPath, type UpgradeRoute } from './upgrade-router.ts';
+import { attachUpgradeRouter, matchPath, upgradePathsOverlap, upgradeRouteCollision, type UpgradeRoute } from './upgrade-router.ts';
 import { createSocketHub, socketHubRoute, WS_PATH, type SocketHub } from './ws.ts';
 
 /**
@@ -31,7 +31,7 @@ async function boot() {
   const seen: Array<Record<string, string>> = [];
   const echo = new WebSocketServer({ noServer: true });
   const preview: UpgradeRoute = {
-    match: matchPath(PREVIEW_PATTERNS),
+    paths: PREVIEW_PATTERNS,
     handle(req, socket, head, params) {
       seen.push(params);
       echo.handleUpgrade(req, socket, head, ws => ws.send(JSON.stringify(params)));
@@ -96,6 +96,32 @@ describe('attachUpgradeRouter', () => {
     expect(await refusal(`${base}/api/v1/other`)).toMatch(/^error /);
     expect(await refusal(`${base}/api/v1/runs/abc/preview/ws/extra`)).toMatch(/^error /);
     expect(seen).toEqual([]);
+  });
+
+  it('refuses routes whose patterns can match one path, before listening', () => {
+    const server = createServer();
+    const handle = () => undefined;
+    expect(() => attachUpgradeRouter(server, [{ paths: ['/api/v1/runs/:id/preview/ws'], handle }, { paths: ['/api/v1/runs/abc/preview/ws'], handle }]))
+      .toThrow('Upgrade route /api/v1/runs/abc/preview/ws overlaps /api/v1/runs/:id/preview/ws.');
+    expect(server.listenerCount('upgrade')).toBe(0);
+  });
+});
+
+describe('upgrade route overlap', () => {
+  it.each([
+    ['/api/v1/ws', '/api/v1/ws', true],
+    ['/api/v1/:x', '/api/v1/ws', true],
+    ['/api/v1/runs/:id/preview/ws', '/api/v1/runs/:run/preview/ws', true],
+    ['/api/v1/runs/:id/preview/ws', '/api/v1/p/:projectId/runs/:id/preview/ws', false],
+    ['/api/v1/preview/cdp/:token', '/api/v1/runs/:id/preview/ws', false],
+    ['/api/v1/ws', '/api/v1/wss', false],
+  ])('%s and %s overlap: %s', (a, b, overlap) => {
+    expect(upgradePathsOverlap(a, b)).toBe(overlap);
+    expect(upgradePathsOverlap(b, a)).toBe(overlap);
+  });
+
+  it('accepts the shipped core and Preview paths together', () => {
+    expect(upgradeRouteCollision([{ paths: PREVIEW_PATTERNS }, { paths: ['/api/v1/preview/cdp/:token'] }], [WS_PATH])).toBeUndefined();
   });
 });
 

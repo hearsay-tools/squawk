@@ -124,12 +124,12 @@ async function loadOne(path: string): Promise<PluginContributions> {
 }
 
 /** Import `entry`, the entry file of the plugin folder `path`, and run its setup. */
-async function loadEntry(path: string, entry: string): Promise<PluginContributions> {
+async function loadEntry(path: string, entry: string, bundledFeature?: string): Promise<PluginContributions> {
   const entryModule = await import(pathToFileURL(entry).href).catch((error: unknown) => {
     throw new PluginLoadFailure('import', errorText(error));
   }) as { default?: unknown };
   if (typeof entryModule.default !== 'function') throw new PluginLoadFailure('no-setup', `${entry.slice(path.length + 1)} has no default-exported setup function`);
-  return runPluginSetup(entryModule.default as SquawkPlugin).catch((error: unknown) => {
+  return runPluginSetup(entryModule.default as SquawkPlugin, { bundledFeature }).catch((error: unknown) => {
     throw new PluginLoadFailure('setup', errorText(error));
   });
 }
@@ -188,7 +188,7 @@ async function loadBundledEntries(
   const loaded: LoadedPlugin[] = [];
   for (const { id, path, entry } of folders) {
     try {
-      loaded.push(Object.freeze({ name: id, source: 'bundled' as const, path, contributions: await loadEntry(path, entry) }));
+      loaded.push(Object.freeze({ name: id, source: 'bundled' as const, path, contributions: await loadEntry(path, entry, kind === 'feature' ? id : undefined) }));
     } catch (error) {
       throw new Error(`Bundled ${kind} "${id}" failed to load: ${errorText(error)}`, { cause: error });
     }

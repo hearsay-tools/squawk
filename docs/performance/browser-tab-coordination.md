@@ -1,6 +1,6 @@
 # Browser tab coordination: HTTP/1.1 measurements
 
-This report accompanies [hearsay-tools/cezarion#924](https://github.com/hearsay-tools/cezarion/issues/924). The unchanged cockpit exhausted Chrome's six ordinary HTTP/1.1 connections with workspace/task SSEs. Local coordination bounds live traffic to one workspace SSE, one multiplexed task SSE and one topic WebSocket per same-origin coordination group. A preview pane retains its separate opt-in binary socket.
+This report accompanies [hearsay-tools/cezarion#924](https://github.com/hearsay-tools/cezarion/issues/924). The unchanged cockpit exhausted Chrome's six ordinary HTTP/1.1 connections with workspace/task SSEs. Local coordination bounds live traffic to one workspace SSE, one multiplexed task SSE and one topic WebSocket per same-origin coordination group. A preview pane retains its separate binary socket.
 
 The full tab matrix missed 72 of 130 ordinary GET deadlines before the change and 0 of 175 afterward. Current local cases kept at most two SSE streams and one topic socket across all tested tab counts.
 

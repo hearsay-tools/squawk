@@ -113,9 +113,18 @@ describe('bundled-feature-import (hearsay-tools/squawk#4314)', () => {
     for (const path of [
       'packages/cezar/src/runs/store.test.ts',
       'packages/web/e2e/jobs.spec.ts',
+      'packages/web/e2e/preview-density.e2e.ts',
       'packages/cezar/src/types.d.ts',
       'packages/cezar/src/lint/__fixtures__/reach.ts',
       'packages/cezar/src/features/jobs/README.md',
     ]) expect(bundledFeatureImport.applies(path)).toBe(false);
+  });
+
+  it('keeps e2e helpers and an e2e-named file outside an e2e folder in scope', () => {
+    const source = "import { PreviewHost } from '../../cezar/src/features/preview/host.ts';\n";
+    for (const path of ['packages/web/e2e/agent-browser.ts', 'packages/web/e2e/preview.testkit.ts', 'packages/cezar/src/server/preview.e2e.ts']) {
+      expect(bundledFeatureImport.applies(path)).toBe(true);
+    }
+    expect(checkRule(bundledFeatureImport, 'packages/web/e2e/agent-browser.ts', source)).toHaveLength(1);
   });
 });

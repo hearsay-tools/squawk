@@ -32,7 +32,7 @@
       "count": 2
     },
     {
-      "file": "preview/dev-server.test.ts",
+      "file": "features/preview/dev-server.test.ts",
       "rule": "poll-deadline",
       "site": "while (await probePort(fixturePort(supervisor))) {",
       "count": 1

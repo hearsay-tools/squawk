@@ -10,10 +10,8 @@ import { ProviderAuthService } from './core/provider-auth.ts';
 import { detectEnvironment } from './core/backend-detect.ts';
 import { getRepoInfo } from './core/git.ts';
 import { SWEEP_MIN_INTERVAL_MS, sweepMergedBranches } from './server/repo-branch-sweep.ts';
-import { previewToolEnabled } from './preview/tool-env.ts';
-import { PreviewHost } from './preview/host.ts';
 import { ToolActivityTracker } from './activity/tool-activity.ts';
-import { notifyProjectStoreOpened } from './server/plugin-server-hooks.ts';
+import { bootServeHooks, notifyProjectStoreOpened } from './server/plugin-server-hooks.ts';
 import type { RunStore } from './runs/store.ts';
 import type { Home } from './home/home.ts';
 import { RunManager } from './workflows/run.ts';
@@ -31,7 +29,7 @@ import { createSessionRunsRouter, sessionRunsDepsFromDiscovery } from './server/
 import { recoverProjectMigration } from './project-migration/recovery.ts';
 import { moveProjectWhenIdle } from './project-migration/auto.ts';
 import { acquireServeListener, onTerminal, ignoreHangupOffTerminal, waitForHealth } from './serve-listener.ts';
-import { installServeStop, type ServeStop } from './serve-stop.ts';
+import { installServeStop, partialServe, type ServeStop } from './serve-stop.ts';
 import { claimHostServerStart, markHostServerRunning } from './host-server-store.ts';
 import { ownProcessStartToken } from './home/process-identity.ts';
 
@@ -47,7 +45,7 @@ function restartCommand(pkgName: string): string {
 }
 
 export const defaultServeDeps = {
-  CockpitOwnership, recoverProjectMigration, moveProjectWhenIdle, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, previewToolEnabled, PreviewHost,
+  CockpitOwnership, recoverProjectMigration, moveProjectWhenIdle, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, bootServeHooks,
   cockpitOriginFor, ToolActivityTracker, RunManager, createRunner, sweepMergedBranches, CoreSessionController,
   ProviderAuthService, createHostDiscovery, WorkspaceEventBus, ProviderRuntimeAuthObserver, detectEnvironment,
   getRepoInfo, reconcileServeWorktrees, recoverServeProject, checkForUpdate, warnServeBind, startServer, once, printServeBanner, stopServe, onTerminal, ignoreHangupOffTerminal,
@@ -97,7 +95,19 @@ export async function serveCommand(
     await bootServe(home, repoRoot, preferredPort, openBrowser, bindHost, deps, ownership, stop, startClaim, startToken);
   } catch (error) {
     // A stop closes the store under a boot step; that step's failure is not the boot's.
-    if (!stop.stopping) throw error;
+    if (!stop.stopping) {
+      // A failed boot ends what it built before the error surfaces: before the server handoff every
+      // part that exists (a failed `onServeBoot`'s rollback joined), after it what `onServeBoot`
+      // started (the server's own stop already ran where a step stopped it).
+      if (stop.parts.server) await stop.parts.serveHooks?.close().catch(() => undefined);
+      else {
+        // A signal during this shutdown stops `parts.server`: it joins this shutdown instead of repeating it.
+        const partial = partialServe(stop.parts);
+        stop.parts.server = partial;
+        await partial.shutdownForRestart().catch(() => undefined);
+      }
+      throw error;
+    }
   }
   // The stop ends the process; returning earlier would let the CLI exit before the agents hear it.
   await stop.stopped;
@@ -131,14 +141,12 @@ function openBootProject(input: {
   bindHost: string | undefined;
   listener: Awaited<ReturnType<ServeDeps['acquireServeListener']>>;
   semaphore: InstanceType<ServeDeps['WorkspaceSemaphore']>;
-  previewHost: InstanceType<ServeDeps['PreviewHost']> | undefined;
-  squawkPort: () => number | undefined;
   toolActivity: InstanceType<ServeDeps['ToolActivityTracker']>;
   skillCatalog: RunnerSkillCatalog;
   deps: ServeDeps;
   stop: ServeStop;
 }): Pick<BootProjectState, 'store' | 'manager'> {
-  const { home, repoRoot, bootProjectId, bindHost, listener, semaphore, previewHost, squawkPort, toolActivity, skillCatalog, deps, stop } = input;
+  const { home, repoRoot, bootProjectId, bindHost, listener, semaphore, toolActivity, skillCatalog, deps, stop } = input;
   // keepLive + recover() (#367): runs that were queued/running/waiting when
   // the previous process exited are re-queued or resumed instead of failed.
   const store = deps.openBootStore(repoRoot);
@@ -159,7 +167,7 @@ function openBootProject(input: {
     ? { origin: deps.cockpitOriginFor(bindHost, listenerAddress.port), projectId: bootProjectId ?? 'default' }
     : undefined;
   const manager: RunManager = new deps.RunManager(store, repoRoot, {
-    skillCatalog, home, createRunner: deps.createRunner, semaphore, preview: previewHost, squawkPort, cockpit, toolActivity, acquireCiResources,
+    skillCatalog, home, createRunner: deps.createRunner, semaphore, cockpit, toolActivity, acquireCiResources,
     sweepBranches: (keep) => void deps.sweepMergedBranches({ root: repoRoot, store, manager, home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
   });
   return { store, manager };
@@ -232,20 +240,22 @@ async function bootServe(
   // cache hook's first call; PUT /api/workspace/config (step 2.7) re-fires it.
   const semaphore = new deps.WorkspaceSemaphore({ home });
   await semaphore.refresh();
-  // ONE preview host for the whole process (#781), like the semaphore: ports are host-global, so
-  // `port_held` must see every project's servers. Off unless `CEZ_PREVIEW=1`.
-  const previewHost = deps.previewToolEnabled() ? new deps.PreviewHost({ home }) : undefined;
-  parts.previewHost = previewHost;
-  // The port the cockpit bound, once `startServer` listens; the preview tool refuses it.
+  // The port the cockpit bound, once `startServer` listens.
   let boundPort: number | undefined;
   const squawkPort = () => boundPort;
+  // Early shared startup, before the boot store opens or recovers (one Preview host for the whole
+  // process: ports are host-global). The listener is bound already, so its port is known.
+  const listenerAddress = listener.address();
+  const listenerPort = listenerAddress && typeof listenerAddress === 'object' ? listenerAddress.port : undefined;
+  // The handle is the stop's before any hook boots, so a failed boot's rollback is awaited.
+  const serveHooks = deps.bootServeHooks({ home, env: process.env, cockpitPort: () => boundPort ?? listenerPort }, { onHandle: (hooks) => { parts.serveHooks = hooks; } });
   // ONE tool activity tracker for the whole process (live activity view): run ids are unique
   // across projects, and the activity route reads every project's runs from it.
   const toolActivity = new deps.ToolActivityTracker();
   const skillCatalog = new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() });
   const bootProject = repoRoot === undefined
     ? undefined
-    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, previewHost, squawkPort, toolActivity, skillCatalog, deps, stop });
+    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, toolActivity, skillCatalog, deps, stop });
   const providerAuth = new deps.ProviderAuthService();
   const discovery = deps.createHostDiscovery(repoRoot ?? deps.process.cwd(), providerAuth, home);
   const sessionController = await deps.CoreSessionController.start({
@@ -276,7 +286,7 @@ async function bootServe(
   const repo = repoRoot === undefined ? null : await deps.getRepoInfo(repoRoot);
 
   if (repoRoot !== undefined && bootProject) {
-    await deps.reconcileServeWorktrees(repoRoot, repo, bootProject.store, bootProject.manager, previewHost, undefined, home);
+    await deps.reconcileServeWorktrees(repoRoot, repo, bootProject.store, bootProject.manager, undefined, home);
     // A stopping boot starts no agent and serves nothing: the stop closes what boot built so far.
     if (stop.stopping) return;
     await deps.recoverServeProject(bootProject.store, bootProject.manager, providerRuntimeAuth, sessionController, bootProjectId);
@@ -313,7 +323,7 @@ async function bootServe(
     modelCatalog: discovery.models,
     providerRuntimeAuth,
     workspaceEvents,
-    previewHost,
+    serveHooks,
     squawkPort,
     toolActivity,
   }, port, listener);

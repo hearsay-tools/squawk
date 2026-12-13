@@ -34,7 +34,6 @@ import { InboxClaims } from './inbox-claims.ts';
 import { TaskExecutions } from './task-executions.ts';
 import { TurnBookkeeper } from './turn-bookkeeping.ts';
 import { PluginToolServicesSlot, provisionCiSession, type ToolHost, type CiSessionHost } from './squawk-tools.ts';
-import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from '../../preview/run-tools.ts';
 import { AttachmentWriter } from './attachment-writer.ts';
 import { CardController } from './card-controller.ts';
 import { QuestionCards } from './question-card-actions.ts';
@@ -58,7 +57,6 @@ import type { RunModuleContext } from './types.ts';
 import * as launchContext from './launch-context.ts';
 import { clearUnreadInputTimer, clearHeldHumanInputTimer } from './input-timers.ts';
 import type { RunExitId, ExitCall } from '../../runs/run-exits.ts';
-import { type PreviewHostLike } from '../../preview/registration.ts';
 import type { CiResources } from '../../ci-wait/resource-pool.ts';
 import type { SquawkToolHandlers } from '../../ci-wait/controller.ts';
 import { type WorkerAccountBinding } from '../../core/execution-identity.ts';
@@ -174,8 +172,6 @@ export interface FacadeHost {
   registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry>;
   cancelWait(runId: string, waitId: string, generation: string): ReturnType<WaitRegistry['cancelWait']>;
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
-  preview?: PreviewHostLike | undefined;
-  squawkPort?: (() => number | undefined) | undefined;
 }
 
 /** Build modules in dependency order; callbacks read the facade at use time. */
@@ -216,7 +212,6 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   };
   modules.ciSessionHost = {
     active: host.active, ciResources: () => host.ciResources, squawkToolHandlers: (...args) => host.squawkToolHandlers(...args),
-    decorateSession: (session, runId) => decoratePreviewSession(session, context.store, context.dataDir, runId, host.preview, host.cockpit?.origin),
   };
   modules.launchSettingsHost = {
     active: host.active, setCockpit: address => { host.cockpit = address; },
@@ -537,7 +532,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       releaseSlot: () => modules.line.releaseSlot(),
       workerScratchCleanup: modules.workerScratchCleanup, hasClaim: id => modules.claims.has(id),
       autosaveCleanupBlocker: id => host.autosaveCleanupBlocker(id),
-      claimWorktreeReclaim: id => host.claimWorktreeReclaim(id), preview: host.preview,
+      claimWorktreeReclaim: id => host.claimWorktreeReclaim(id),
       forgetExecutionMemory: id => modules.memory.forgetExecution(id), releaseRunMemory,
       demoteNativeCards: id => { demoteRecoveredNativeCards(context.store, modules.waitEngine, id); },
     }, WAKE_SESSION_CLOSED_ERROR, WAKE_DELIVERY_CAP_NOTE);
@@ -649,11 +644,10 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
     ...questionCallbacks,
   });
-  modules.squawkToolsHost = { store: context.store,
+  modules.squawkToolsHost = { store: context.store, dataDir: context.dataDir, disposed: () => context.disposed(),
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),
     cancelWait: (...args) => host.cancelWait(...args), acceptDone: (...args) => host.acceptDone(...args),
     handleCardAction: (...args) => modules.cardController.handleAction(...args),
-    registerPreviewServer: (...args) => registerPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args), stopPreviewServer: (...args) => stopPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args),
     awaitToolService: (key, signal) => modules.toolServicesSlot.awaitToolService(key, signal) };
   return modules;
 }

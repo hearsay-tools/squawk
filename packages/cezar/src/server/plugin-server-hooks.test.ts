@@ -15,7 +15,7 @@ import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
 import { createFakeRunManager } from './fake-run-manager.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
-import { notifyProjectStoreOpened, serverAppLifecycle } from './plugin-server-hooks.ts';
+import { bootServeHooks, collectUpgradeRoutes, notifyProjectStoreOpened, serverAppLifecycle } from './plugin-server-hooks.ts';
 import { ProjectContexts } from './project-context.ts';
 import { createApp } from './server.ts';
 import '../built-in-run-slots.testkit.ts';
@@ -258,5 +258,119 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     expect((await capturedProjects!.registryEntry('default'))?.id).toBe(boot.id);
     expect((await capturedProjects!.registryEntry(boot.id))?.id).toBe(boot.id);
     expect(await capturedProjects!.registryEntry('../bad')).toBeUndefined();
+  });
+});
+
+describe('serve-process hooks: early startup and routed upgrades (hearsay-tools/squawk#5312)', () => {
+  const boot = { home: {} as Home, env: {}, cockpitPort: () => 4321 };
+  const upgrade = { verify: () => ({ trusted: true }), resolveProject: async () => undefined, cockpitOrigin: () => 'http://127.0.0.1:4321' };
+
+  it('boots each hook once in order, closes every booted hook once, and a failed close skips none', async () => {
+    const calls: string[] = [];
+    const hooks: ServerHookDefinition[] = [
+      { id: 'a', onServeBoot: context => { calls.push(`boot a ${context.cockpitPort()}`); }, onServeClose: async () => { calls.push('close a'); throw new Error('a would not stop'); } },
+      { id: 'b', onServeClose: async () => { calls.push('close b'); } },
+      { id: 'c', onAppCreated: () => { calls.push('app c'); } },
+    ];
+    const serve = bootServeHooks(boot, { serverHooks: hooks });
+    expect(calls).toEqual(['boot a 4321']);
+    await Promise.all([serve.close(), serve.close()]);
+    expect(calls).toEqual(['boot a 4321', 'close a', 'close b']);
+  });
+
+  it('warns and skips a host plugin whose boot throws, and never closes it', () => {
+    const warn = vi.fn();
+    const closed = vi.fn();
+    const serve = bootServeHooks(boot, { serverHooks: [{ id: 'host-plugin', onServeBoot: () => { throw new Error('boom'); }, onServeClose: async () => { closed(); } }], warn });
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/"host-plugin" failed in onServeBoot: boom/));
+    return serve.close().then(() => expect(closed).not.toHaveBeenCalled());
+  });
+
+  it('collects every hook\'s upgrade routes for the one router and closes every set', () => {
+    const closeA = vi.fn(() => { throw new Error('a'); });
+    const closeB = vi.fn();
+    const routeA = { paths: ['/a'], handle: () => undefined };
+    const routeB = { paths: ['/b/:id'], handle: () => undefined };
+    const seen: unknown[] = [];
+    const collected = collectUpgradeRoutes(upgrade, { serverHooks: [
+      { id: 'a', upgradeRoutes: context => { seen.push(context); return { routes: [routeA], close: closeA }; } },
+      { id: 'none', upgradeRoutes: () => undefined },
+      { id: 'b', upgradeRoutes: () => ({ routes: [routeB], close: closeB }) },
+    ] });
+    expect(collected.routes).toEqual([routeA, routeB]);
+    expect(seen).toEqual([upgrade]);
+    collected.close();
+    // A restart closes the routes, then the server's 'close' closes them again.
+    collected.close();
+    expect(closeA).toHaveBeenCalledOnce();
+    expect(closeB).toHaveBeenCalledOnce();
+  });
+
+  it('hands the caller the handle before any hook boots, so it can await a failed boot rollback', async () => {
+    let finish!: () => void;
+    const hooks: ServerHookDefinition[] = [
+      { id: 'bundled', onServeBoot: () => { throw new Error('host would not start'); }, onServeClose: () => new Promise<void>(resolve => (finish = resolve)) },
+    ];
+    let handle: { close(): Promise<void> } | undefined;
+    expect(() => bootServeHooks(boot, { serverHooks: hooks, bundledIds: new Set(['bundled']), onHandle: hooks => { handle = hooks; } })).toThrow('host would not start');
+    let closed = false;
+    const rollback = handle!.close().then(() => { closed = true; });
+    await Promise.resolve();
+    expect(closed).toBe(false);
+    finish();
+    await rollback;
+    expect(closed).toBe(true);
+  });
+
+  it('closes every booted hook and the failing one when a bundled boot throws, then rethrows', async () => {
+    const closed: string[] = [];
+    const hooks: ServerHookDefinition[] = [
+      { id: 'early', onServeBoot: () => undefined, onServeClose: async () => { closed.push('early'); } },
+      { id: 'bundled', onServeBoot: () => { throw new Error('host would not start'); }, onServeClose: async () => { closed.push('bundled'); } },
+      { id: 'late', onServeBoot: () => { closed.push('late booted'); }, onServeClose: async () => { closed.push('late'); } },
+    ];
+    expect(() => bootServeHooks(boot, { serverHooks: hooks, bundledIds: new Set(['bundled']) })).toThrow('host would not start');
+    // The rollback has started before the error surfaced: a retry never finds the failed state live.
+    expect(closed).toEqual(['early', 'bundled']);
+  });
+
+  it('refuses a bundled set that overlaps a reserved or earlier path, after closing every set', () => {
+    const closeA = vi.fn();
+    const closeB = vi.fn();
+    const hooks: ServerHookDefinition[] = [
+      { id: 'a', upgradeRoutes: () => ({ routes: [{ paths: ['/api/v1/runs/:id/preview/ws'], handle: () => undefined }], close: closeA }) },
+      { id: 'b', upgradeRoutes: () => ({ routes: [{ paths: ['/api/v1/runs/x/preview/ws'], handle: () => undefined }], close: closeB }) },
+    ];
+    expect(() => collectUpgradeRoutes(upgrade, { serverHooks: hooks, bundledIds: new Set(['a', 'b']) }))
+      .toThrow('Upgrade route /api/v1/runs/x/preview/ws overlaps /api/v1/runs/:id/preview/ws.');
+    expect(closeA).toHaveBeenCalledOnce();
+    expect(closeB).toHaveBeenCalledOnce();
+    const closeReserved = vi.fn();
+    expect(() => collectUpgradeRoutes(upgrade, { reserved: ['/api/v1/ws'], bundledIds: new Set(['ws']), serverHooks: [
+      { id: 'ws', upgradeRoutes: () => ({ routes: [{ paths: ['/api/v1/:topic'], handle: () => undefined }], close: closeReserved }) },
+    ] })).toThrow('overlaps /api/v1/ws');
+    expect(closeReserved).toHaveBeenCalledOnce();
+  });
+
+  it('skips and closes a host set that overlaps, keeping the others', () => {
+    const warn = vi.fn();
+    const closeHost = vi.fn();
+    const kept = { paths: ['/api/v1/runs/:id/preview/ws'], handle: () => undefined };
+    const collected = collectUpgradeRoutes(upgrade, { warn, bundledIds: new Set(['preview']), serverHooks: [
+      { id: 'preview', upgradeRoutes: () => ({ routes: [kept], close: () => undefined }) },
+      { id: 'host', upgradeRoutes: () => ({ routes: [{ paths: ['/api/v1/runs/:x/preview/ws'], handle: () => undefined }], close: closeHost }) },
+    ] });
+    expect(collected.routes).toEqual([kept]);
+    expect(closeHost).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/"host" failed in upgradeRoutes: Upgrade route/));
+  });
+
+  it('closes every set already built when a later bundled hook throws', () => {
+    const closeA = vi.fn();
+    expect(() => collectUpgradeRoutes(upgrade, { bundledIds: new Set(['b']), serverHooks: [
+      { id: 'a', upgradeRoutes: () => ({ routes: [{ paths: ['/a'], handle: () => undefined }], close: closeA }) },
+      { id: 'b', upgradeRoutes: () => { throw new Error('no sockets'); } },
+    ] })).toThrow('no sockets');
+    expect(closeA).toHaveBeenCalledOnce();
   });
 });

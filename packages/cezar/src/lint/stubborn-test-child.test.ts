@@ -39,7 +39,7 @@ describe('cez/stubborn-test-child scope', () => {
     ['packages/cezar/src/linux-zombie.testkit.ts', true],
     ['packages/web/src/test/fixture-server-stop.test.ts', true],
     ['packages/cezar/src/ci-wait/fixtures/gh.mjs', true],
-    ['packages/cezar/src/preview/__fixtures__/fake-dev-server.mjs', true],
+    ['packages/cezar/src/features/preview/__fixtures__/fake-dev-server.mjs', true],
     ['packages/cezar/scripts/mock-omp-rpc.mjs', true],
     ['scripts/qa-fixture.test.mjs', true],
     ['packages/cezar/src/stubborn-child.testkit.ts', false],

@@ -65,7 +65,6 @@ export function fakeManager(store: RunStore, root: string): DelegationManager {
     requestWorkerStop: workerId => ({ workerId, state: 'terminated' }),
     awaitRunTermination: async workerId => store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete',
     claimWorkerCleanup: () => () => {},
-    previewHost: undefined,
   });
 }
 

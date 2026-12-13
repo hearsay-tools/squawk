@@ -11,7 +11,8 @@ import { AutomationStore } from '../features/automations/store.ts';
 import { WorkspaceAutomationScheduler } from '../features/automations/scheduler.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { ProjectContexts, sweepRegisteredPreviewLeftovers } from './project-context.ts';
+import { prepareProjects } from '../project-migration/auto.ts';
+import { ProjectContexts } from './project-context.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
 import { CompletionActionCoordinator } from './completion-actions.ts';
 import { startServer } from './start-server.ts';
@@ -20,11 +21,11 @@ import { createApp, type ServerDeps } from './server.ts';
 import * as git from '../core/git.ts';
 import { createWorkspaceProjects } from './workspace-projects.ts';
 
-// The post-listen chain reads the registry, then sweeps preview leftovers, then decides on the
-// warm-up: the sweep call is the test's signal that the chain reached that decision.
-vi.mock('./project-context.ts', async (original) => {
-  const actual = await original<typeof import('./project-context.ts')>();
-  return { ...actual, sweepRegisteredPreviewLeftovers: vi.fn(actual.sweepRegisteredPreviewLeftovers) };
+// The post-listen chain reads the registry, prepares the projects, then decides on the warm-up
+// in the same continuation: the settled preparation is the test's signal that it decided.
+vi.mock('../project-migration/auto.ts', async (original) => {
+  const actual = await original<typeof import('../project-migration/auto.ts')>();
+  return { ...actual, prepareProjects: vi.fn(actual.prepareProjects) };
 });
 import { apiRequest } from './loopback-request.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
@@ -220,14 +221,15 @@ describe('automations gate (#801)', () => {
     /** Boot on an ephemeral port, wait until warmup has started or skipped the scheduler, then close. */
     const boot = async (warmupHoldMs = 0): Promise<void> => {
       const started = vi.spyOn(WorkspaceAutomationScheduler.prototype, 'start');
-      const sweep = vi.mocked(sweepRegisteredPreviewLeftovers);
-      const { sweepRegisteredPreviewLeftovers: originalSweep } = await vi.importActual<typeof import('./project-context.ts')>('./project-context.ts');
-      sweep.mockClear();
-      sweep.mockImplementation((...args) => {
+      const prepare = vi.mocked(prepareProjects);
+      const { prepareProjects: originalPrepare } = await vi.importActual<typeof import('../project-migration/auto.ts')>('../project-migration/auto.ts');
+      prepare.mockClear();
+      prepare.mockImplementation(async (...args) => {
+        const prepared = await originalPrepare(...args);
         if (warmupHoldMs > 0) {
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, warmupHoldMs);
         }
-        return originalSweep(...args);
+        return prepared;
       });
       const server = startServer(
         { home: testHome(), repoRoot, store, manager: { isActive: () => false } as unknown as RunManager, version: '0.0.0-test' },
@@ -241,11 +243,12 @@ describe('automations gate (#801)', () => {
             interval: 10,
           });
         } else {
-          await vi.waitFor(() => expect(sweep).toHaveBeenCalled(), {
+          await vi.waitFor(() => expect(prepare).toHaveBeenCalled(), {
             timeout: WARMUP_MS,
             interval: 10,
           });
-          // The gate runs in the same turn as the sweep. Past it, the chain to `start()` is
+          await prepare.mock.results[0]!.value;
+          // The gate runs in the continuation of the preparation. Past it, the chain to `start()` is
           // microtasks and synchronous store opens once Git inspection answers at once, so one
           // real event-loop turn would let an ungated chain reach `start()`.
           await setImmediate();

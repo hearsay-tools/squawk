@@ -9,6 +9,7 @@ import { branchesInUse, ownedCleanupProtection } from '../git-worktree.ts';
 import { withWorktreeMutation } from '../git-worktree-lock.ts';
 import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
 import { projectPaths, runDataDir } from '../project-paths.ts';
+import { withRemovalRelease } from '../runs/removal-slots.ts';
 import { checkedGit, gitCommonDir, workspaceGit, worktreeEntries } from './workspace-git.ts';
 
 export type LegacyRemovalResource = 'process' | 'worktree' | 'branch';
@@ -22,7 +23,6 @@ export interface LegacyRemovalTarget {
 export interface LegacyRemovalOptions {
   readonly mode: TaskWorkspaceRemovalMode;
   readonly discardWork?: boolean | undefined;
-  readonly previewHost?: { release(runId: string): Promise<void> } | undefined;
   readonly legacyRemove?: ((repoRoot: string, worktreePath: string) => Promise<void>) | undefined;
 }
 
@@ -262,7 +262,6 @@ async function removeLegacyWorktreeAndBranch(
   const branch = removeBranch ? target.branch : undefined;
   if (target.path && !pathAbsent) {
     await releaseThenRemoveWorktree(
-      { previewHost: options.previewHost },
       runId,
       repoRoot,
       target.path,
@@ -278,8 +277,12 @@ async function removeLegacyWorktreeAndBranch(
     }
     return undefined;
   }
-  if (target.path) await options.previewHost?.release(runId).catch(() => undefined);
-  return pruneAndDeleteLegacyBranch(repoRoot, branch, Boolean(target.path), assertCurrent, preserveWork);
+  const path = target.path;
+  if (!path) return pruneAndDeleteLegacyBranch(repoRoot, branch, false, assertCurrent, preserveWork);
+  return withRemovalRelease({ runId, worktreePath: path }, async begin => {
+    await begin();
+    return pruneAndDeleteLegacyBranch(repoRoot, branch, true, assertCurrent, preserveWork);
+  });
 }
 
 export async function removeLegacyOwned(

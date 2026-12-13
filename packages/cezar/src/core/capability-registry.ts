@@ -4,6 +4,7 @@
  * evaluated per request in `server/capabilities.ts` and exposed under `/api/v1/health`.
  */
 import type { Home } from '../home/home.ts';
+import { productEnvEntries } from './product-env.ts';
 import { createKeyedRegistry } from './registry.ts';
 
 /** Core capability keys owned by `server/capabilities.ts`; plugins may not shadow them. */
@@ -11,11 +12,24 @@ export const CORE_CAPABILITY_NAMES: ReadonlySet<string> = new Set([
   'localHandoff',
   'settingsAdmin',
   'remoteSettingsAdmin',
-  'preview',
   'tokenMetrics',
   'tokenUsageMetrics',
   'costMetrics',
 ]);
+
+/**
+ * Capabilities a bundled feature owns, by capability name → feature folder id. Health answers
+ * `false` while the feature is absent, and only that bundled folder may register the name, so an
+ * unrelated plugin cannot turn the feature's UI on.
+ */
+export const FEATURE_CAPABILITY_OWNERS: ReadonlyMap<string, string> = new Map([['preview', 'preview']]);
+
+/**
+ * The env suffix that carries a reserved feature capability to every agent child, as the effective
+ * `1` or `0` under both prefixes. An absent feature is `0`: an omitted bit would turn the feature
+ * back on in a default-on child.
+ */
+export const FEATURE_CAPABILITY_ENV: ReadonlyMap<string, string> = new Map([['preview', 'PREVIEW']]);
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -61,14 +75,23 @@ function checkShape(capability: CapabilityDefinition): void {
   }
 }
 
-/** Throws what `registerCapability` would throw, without writing. */
-export function checkCapabilityRegistration(capability: CapabilityDefinition): void {
+function checkOwner(capability: CapabilityDefinition, bundledFeature: string | undefined): void {
+  const owner = FEATURE_CAPABILITY_OWNERS.get(capability.name);
+  if (owner !== undefined && owner !== bundledFeature) {
+    throw new Error(`Capabilities: '${capability.name}' is reserved for the bundled ${owner} feature.`);
+  }
+}
+
+/** Throws what `registerCapability` would throw, without writing. `bundledFeature` names the
+ *  bundled feature folder that registers it, if any. */
+export function checkCapabilityRegistration(capability: CapabilityDefinition, bundledFeature?: string): void {
   checkShape(capability);
+  checkOwner(capability, bundledFeature);
   capabilities.check(capability.name, capability);
 }
 
-export function registerCapability(capability: CapabilityDefinition): void {
-  checkCapabilityRegistration(capability);
+export function registerCapability(capability: CapabilityDefinition, bundledFeature?: string): void {
+  checkCapabilityRegistration(capability, bundledFeature);
   capabilities.register(capability.name, capability);
 }
 
@@ -76,6 +99,22 @@ export function sealCapabilities(): void { capabilities.seal(); }
 
 /** Whether the registry is sealed. Never throws. */
 export function capabilitiesSealed(): boolean { return capabilities.isSealed(); }
+
+/**
+ * Each reserved feature capability's effective bit for a child env (`FEATURE_CAPABILITY_ENV`).
+ * A capability that is absent or fails to evaluate is `0`. Empty until the registry is sealed:
+ * before boot nothing knows which features are present.
+ */
+export function featureCapabilityEnv(context: CapabilityContext): Record<string, string> {
+  if (!capabilities.isSealed()) return {};
+  const env: Record<string, string> = {};
+  for (const [name, suffix] of FEATURE_CAPABILITY_ENV) {
+    let on = false;
+    try { on = capabilities.get(name)?.evaluate(context) === true; } catch { on = false; }
+    Object.assign(env, productEnvEntries(suffix, on ? '1' : '0'));
+  }
+  return env;
+}
 
 /** Registered capabilities in registration order. Throws until sealed. */
 export function registeredCapabilities(): CapabilityDefinition[] {

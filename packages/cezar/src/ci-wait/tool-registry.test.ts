@@ -33,4 +33,22 @@ describe('agent tool registry lifecycle', () => {
     expect(() => registry.registerAgentTool({ ...tool, name: 'late_tool' })).toThrow(/sealed/);
     expect(() => registry.registerAgentTool({ ...tool })).toThrow(/conflicting registration/);
   });
+
+  // S1 review note H7: a bundled feature's tools take a stable catalog slot, whatever order the
+  // features register in: core, Preview, session task tools, then every other tool in registration order.
+  it('lists tools by catalog slot, then registration order, whatever order they register in', async () => {
+    const registry = await import('./tool-registry.ts');
+    const tool = (name: string, order?: number): AgentToolDefinition => ({ ...fixture(), name, ...(order === undefined ? {} : { order }) });
+    const later = tool('automation_tool');
+    const task = tool('task_tool', registry.SESSION_TASK_AGENT_TOOL_ORDER);
+    const preview = tool('preview_tool', 20);
+    const core = tool('core_tool', registry.CORE_AGENT_TOOL_ORDER);
+    const last = tool('host_tool', registry.DEFAULT_AGENT_TOOL_ORDER);
+    for (const entry of [later, task, preview, core, last]) registry.registerAgentTool(entry);
+    registry.sealAgentTools();
+    expect(registry.registeredAgentTools().map(entry => entry.name)).toEqual(['core_tool', 'preview_tool', 'task_tool', 'automation_tool', 'host_tool']);
+    expect(registry.CORE_AGENT_TOOL_ORDER).toBeLessThan(20);
+    expect(20).toBeLessThan(registry.SESSION_TASK_AGENT_TOOL_ORDER);
+    expect(registry.SESSION_TASK_AGENT_TOOL_ORDER).toBeLessThan(registry.DEFAULT_AGENT_TOOL_ORDER);
+  });
 });

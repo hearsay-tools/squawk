@@ -1,4 +1,5 @@
 import '../features/automations/agent-tools.testkit.ts';
+import '../features/preview/agent-tools.testkit.ts';
 import '../ci-wait/tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from './runner-registry.testkit.ts';
@@ -12,7 +13,10 @@ import { Home } from '../home/home.ts';
 import { agentEnv } from '../workflows/run/launch-context.ts';
 import { artifactsLaunchPart } from '../built-in-launch-parts.ts';
 import { worktreeSetupEnv } from '../worktree-setup.ts';
-import { withPreviewCdp } from '../preview/agent-address.ts';
+import type { PreviewHost } from '../features/preview/host.ts';
+import { previewLaunchPart } from '../features/preview/launch-part.ts';
+import { closePreviewRuntime, startPreviewRuntime } from '../features/preview/runtime.ts';
+import { testHome } from '../home/test-home.testkit.ts';
 import { buildChildEnv } from './agent-env.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 
@@ -54,18 +58,33 @@ it('worktree setup owns both aliases and keeps command auth curated', () => {
   expect(env.GITHUB_TOKEN).toBeUndefined(); expect(env.HSQ_HOME).toBeUndefined();
 });
 
-it('preview capability binds matching aliases and revokes both resources', () => {
-  const session = {env: {CEZ_TOOL_TOKEN: 'tool'} as Record<string, string>, revoke: vi.fn()};
+it('preview CDP address binds matching aliases and its grant ends with the session', async () => {
   const grant = {token: 'preview-token', revoke: vi.fn()};
-  const decorated = withPreviewCdp(session, grant, 'https://cockpit.example');
-  expect(decorated.env.CEZ_PREVIEW_CDP_URL).toBe('wss://cockpit.example/api/v1/preview/cdp/preview-token');
-  expect(decorated.env.HSQ_PREVIEW_CDP_URL).toBe(decorated.env.CEZ_PREVIEW_CDP_URL);
-  decorated.revoke(); expect(session.revoke).toHaveBeenCalledOnce(); expect(grant.revoke).toHaveBeenCalledOnce();
+  let usable = true;
+  const host = {grantAgent: vi.fn(() => grant), admits: vi.fn(() => usable), close: async () => undefined};
+  startPreviewRuntime({home: testHome(), env: {}, cockpitPort: () => undefined}, () => host as unknown as PreviewHost);
+  try {
+    const part = await previewLaunchPart.contribute({runId: 'task', dataDir: '/data', repoRoot: '/repo', home: testHome(), env: {},
+      store: {getRun: () => ({worktreePath: '/wt'})} as never, cockpit: {origin: 'https://cockpit.example', projectId: 'p'}});
+    expect(part?.env?.CEZ_PREVIEW_CDP_URL).toBe('wss://cockpit.example/api/v1/preview/cdp/preview-token');
+    expect(part?.env?.HSQ_PREVIEW_CDP_URL).toBe(part?.env?.CEZ_PREVIEW_CDP_URL);
+    expect(part?.endsWithSession).toBe(true);
+    part?.revoke?.(); expect(grant.revoke).toHaveBeenCalledOnce();
+    // A checkout that is gone or under removal gets no address and no grant.
+    usable = false;
+    host.grantAgent.mockClear();
+    expect(await previewLaunchPart.contribute({runId: 'task', dataDir: '/data', repoRoot: '/repo', home: testHome(), env: {},
+      store: {getRun: () => ({worktreePath: '/wt'})} as never, cockpit: {origin: 'https://cockpit.example', projectId: 'p'}})).toBeUndefined();
+    expect(host.admits).toHaveBeenLastCalledWith(expect.objectContaining({ worktreePath: '/wt' }));
+    expect(host.grantAgent).not.toHaveBeenCalled();
+  } finally {
+    await closePreviewRuntime();
+  }
 });
 
 it('generated intentional clears and native adapter allowlists preserve preferred empty values', () => {
   expect(squawkToolEnvNames({CEZ_AUTOMATIONS: '0', HSQ_AUTOMATIONS: '', HSQ_TOOL_TOKEN: 'token'})).toEqual([
-    'CEZ_TOOL_TOKEN', 'HSQ_TOOL_TOKEN', 'CEZ_TOOL_SOCKET', 'CEZ_AUTOMATIONS', 'HSQ_AUTOMATIONS',
+    'CEZ_TOOL_TOKEN', 'HSQ_TOOL_TOKEN', 'CEZ_TOOL_SOCKET', 'CEZ_AUTOMATIONS', 'HSQ_AUTOMATIONS', 'CEZ_PREVIEW',
   ]);
 });
 

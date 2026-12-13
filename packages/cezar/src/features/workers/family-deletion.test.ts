@@ -28,7 +28,7 @@ describe('operator Delete of a task removes its worker family first', { timeout:
   });
   const project = (): ProjectContext => ({ home: testHome(), id: 'project', root: f.root, dataDir: projectPaths(f.root).write,
     store: f.store, manager: f.manager as unknown as RunManager, state: createProjectPluginState() });
-  const deleteRoot = (discardWork: boolean) => deleteOperatorRun(project(), f.parent.id, discardWork, testHome(), undefined, f.service.cleanups()[0]);
+  const deleteRoot = (discardWork: boolean) => deleteOperatorRun(project(), f.parent.id, discardWork, testHome(), f.service.cleanups()[0]);
   /** The root stopped by the operator: cancelled, with no worktree of its own. */
   const stopRoot = () => setRunStatus(f.store, f.parent.id, RUN_STATUS.cancelled, { worktreePath: undefined });
 
