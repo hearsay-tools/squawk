@@ -622,9 +622,8 @@ const LINE_BG: Record<HunkLine['kind'], string | undefined> = {
 const MARKER: Record<HunkLine['kind'], string> = { add: '+', del: '−', context: ' ' }
 
 /** The hunk's `@@ … @@` line: a band with a hairline above and below, legible in both themes.
- *  Each row paints inside `content-visibility: auto`, which clips overflow, so the header
- *  never runs past the card edge: it wraps with the body lines, or ends in an ellipsis
- *  (full text in the tooltip) when wrap is off. */
+ *  Row containment clips overflow once active. Wrap the header with the body lines or
+ *  truncate it with an ellipsis (full text in the tooltip) when wrap is off. */
 function HunkHeaderRow({ hunk, wrap, onNote }: { hunk: Hunk; wrap: boolean; onNote?: (() => void) | undefined }) {
   const className = cn(
     'border-y border-border/70 bg-muted/60 px-4 py-0.5 text-muted-foreground max-sm:px-2',
