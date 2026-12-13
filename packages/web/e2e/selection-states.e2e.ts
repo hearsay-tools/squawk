@@ -383,9 +383,14 @@ describe('selection and control states (#171)', () => {
       }
       browser.press('Enter')
       browser.waitForFunction(`document.querySelector('[role="menuitemradio"][aria-checked="true"]') !== null`)
-      expect(colorSample(`document.querySelector('[role="menuitemradio"][aria-checked="true"] svg') !== null`)).toBe(true)
-      const checked = '[role="menuitemradio"][aria-checked="true"] svg'
-      const indicator = colorSample(contrastSampleExpression(checked, 'fill')) as ContrastSample
+      const checked = '[role="menuitemradio"][aria-checked="true"] [data-slot="dropdown-menu-radio-indicator"]'
+      // size-2 follows density. Layout dimensions ignore the menu's opening transform.
+      const diameter = variant.density === 'ultra' ? 6 : 8
+      expect(colorSample(`(() => {
+        const dot = document.querySelector('${checked}')
+        return [dot?.offsetWidth, dot?.offsetHeight]
+      })()`)).toEqual([diameter, diameter])
+      const indicator = colorSample(contrastSampleExpression(checked, 'background-color', 'parent')) as ContrastSample
       samples.push({ variant: variantId, target: checked, state: 'selected radio', ...indicator })
       expect(indicator.ratio, JSON.stringify(indicator)).toBeGreaterThanOrEqual(3)
       browser.press('ArrowDown')

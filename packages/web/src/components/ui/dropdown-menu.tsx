@@ -2,7 +2,7 @@
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 
 import * as React from "react"
-import { CheckIcon, ChevronRightIcon, CircleIcon } from "@/components/design-icons"
+import { CheckIcon, ChevronRightIcon } from "@/components/design-icons"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
@@ -135,9 +135,10 @@ function DropdownMenuRadioItem({
       {...props}
     >
       <span className="pointer-events-none absolute start-2 flex size-3.5 items-center justify-center">
-        <DropdownMenuPrimitive.ItemIndicator>
-          <CircleIcon className="size-2 fill-current" />
-        </DropdownMenuPrimitive.ItemIndicator>
+        <DropdownMenuPrimitive.ItemIndicator
+          data-slot="dropdown-menu-radio-indicator"
+          className="size-2 rounded-full bg-current"
+        />
       </span>
       {children}
     </DropdownMenuPrimitive.RadioItem>
