@@ -7,7 +7,7 @@
  */
 import childProcess, { fork } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +20,7 @@ import { benchmarkHome } from './benchmark-home.ts';
 const { values } = parseArgs({ options: {
   out: { type: 'string' }, repeats: { type: 'string', default: '5' },
   'fixture-server': { type: 'boolean' },
+  'test-clock': { type: 'boolean' },
 } });
 
 async function serveFixture() {
@@ -73,6 +74,10 @@ async function serveFixture() {
         }));
       }, home);
     }
+    if (message.kind === 'test-clock') {
+      const now = Date.now() + message.advanceMs;
+      Date.now = () => now;
+    }
     if (message.kind === 'clear') clearProjectProbeCache();
     if (message.kind === 'begin') { commands = {}; cpu = process.cpuUsage(); childCpu = gitCpuMs(); }
     if (message.kind !== 'end') return { url };
@@ -99,6 +104,21 @@ function control(child, message) {
   });
 }
 
+// Only the isolation test moves the fixture process's clock. A root created after the
+// cold read must stay missing just before expiry and become visible at the TTL.
+async function preparePhase(child, phase, missing) {
+  if (phase === 'cold' || phase === 'concurrent') await control(child, { kind: 'clear' });
+  if (!values['test-clock']) {
+    if (phase === 'expired') await sleep(5001);
+    return 'missing';
+  }
+  if (phase === 'warm') mkdirSync(missing);
+  if (phase === 'concurrent') rmdirSync(missing);
+  const advanceMs = { cold: 0, warm: 4999, expired: 1, concurrent: 0 }[phase];
+  await control(child, { kind: 'test-clock', advanceMs });
+  return phase === 'expired' ? 'not-git' : 'missing';
+}
+
 async function benchmark() {
   const repeats = Number(values.repeats);
   if (!Number.isInteger(repeats) || repeats < 1) throw new Error('--repeats must be positive');
@@ -120,14 +140,13 @@ async function benchmark() {
     child = fork(fileURLToPath(import.meta.url), ['--fixture-server'], {
       env: { ...process.env, CEZ_HOME: join(fixture, 'home'), HSQ_HOME: join(fixture, 'home') }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
     });
+    const missing = join(fixture, 'missing');
     for (let repeat = 0; repeat < repeats; repeat++) {
       for (const count of [1, 10, 40]) {
-        const { url } = await control(child, { kind: 'configure', roots: [...roots.slice(0, count), plain, join(fixture, 'missing')] });
+        const { url } = await control(child, { kind: 'configure', roots: [...roots.slice(0, count), plain, missing] });
         for (const concurrency of [1, 4, 16]) {
           for (const phase of ['cold', 'warm', 'expired', 'concurrent']) {
-            if (phase === 'cold' || phase === 'concurrent') await control(child, { kind: 'clear' });
-            // Use real expiry; never change the product's five-second TTL.
-            if (phase === 'expired') await sleep(5001);
+            const expected = await preparePhase(child, phase, missing);
             const loadBefore = loadavg();
             await control(child, { kind: 'begin' });
             const latencies = await Promise.all(Array.from({ length: concurrency }, async () => {
@@ -135,7 +154,7 @@ async function benchmark() {
               const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
               if (!response.ok) throw new Error(await response.text());
               const projects = await response.json();
-              if (projects.at(-1)?.status !== 'missing' || projects.at(-2)?.status !== 'not-git') throw new Error('Incorrect project status');
+              if (projects.at(-1)?.status !== expected || projects.at(-2)?.status !== 'not-git') throw new Error('Incorrect project status');
               return performance.now() - start;
             }));
             const metrics = await control(child, { kind: 'end' });
@@ -148,7 +167,7 @@ async function benchmark() {
         }
       }
     }
-    const result = { node: process.version, platform: process.platform,
+    const result = { testClock: values['test-clock'], node: process.version, platform: process.platform,
       cpus: readFileSync('/proc/self/status', 'utf8').match(/^Cpus_allowed_list:\s*(.*)$/m)?.[1], rows };
     const json = JSON.stringify(result, null, 2) + '\n';
     if (values.out) writeFileSync(values.out, json); else process.stdout.write(json);
