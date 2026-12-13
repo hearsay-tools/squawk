@@ -1,29 +1,4 @@
 {
   "$comment": "Imports from a core file into a feature or runner file that exist today, each with its count in that file and a reason (cez/layer-import, ADR 0065). The list only shrinks: npm run lint refuses a stale entry and CI refuses a new one.",
-  "entries": [
-    {
-      "file": "packages/cezar/src/home/migrate.ts",
-      "target": "packages/cezar/src/managed-install/launcher.ts",
-      "count": 1,
-      "reason": "feature:server-install: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/home/migrate.ts",
-      "target": "packages/cezar/src/managed-install/layout.ts",
-      "count": 1,
-      "reason": "feature:server-install: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/home/migration-boot.ts",
-      "target": "packages/cezar/src/server-install/state.ts",
-      "count": 1,
-      "reason": "feature:server-install: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/home/migration-boot.ts",
-      "target": "packages/cezar/src/server-install/types.ts",
-      "count": 1,
-      "reason": "feature:server-install: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    }
-  ]
+  "entries": []
 }

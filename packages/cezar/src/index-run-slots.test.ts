@@ -39,6 +39,7 @@ it.each(commands)('%s %j initializes process services before its handler', async
   };
   if (['migrate', 'server-migrate', 'migrate-project', 'discover', 'task', 'worker', 'backup', 'remote-settings'].includes(command)) {
     const modules: Record<string, [string, string]> = {
+      // Mock the handler so the shipped shell forwarder runs before the registry checks.
       migrate: ['./home/migration-cli.ts', 'runMigrationCommand'],
       'server-migrate': ['./server-install/migrate-cli.ts', 'runServerMigrateCommand'],
       'migrate-project': ['./project-migration/cli.ts', 'migrateProjectRunner'],

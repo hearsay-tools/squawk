@@ -8,9 +8,8 @@ import { prepareHomeLifecycle, prepareOperatorHome } from './entry.ts';
 import { Home } from './home.ts';
 import { readInstallMarker } from './install-marker.ts';
 import { readCockpitLeases } from './leases.ts';
-import { migrateLegacyHome, rollbackLegacyMigration } from './migrate.ts';
-import { prepareMigrationHome } from './migration-boot.ts';
-import { runMigrationCommand } from './migration-cli.ts';
+import { migrateLegacyHome, prepareMigrationHome, runMigrationCommand } from '../home-migration.ts';
+import { rollbackLegacyMigration } from './migrate.ts';
 import { migrationFiles } from './migration-files.ts';
 import { json, migrationFixture, rawJson } from './migration.testkit.ts';
 import { cleanStoreRoots } from './store.testkit.ts';
@@ -242,7 +241,12 @@ it.each(['projects', 'serve'])('%s keeps an installed default server home and pr
   } finally { cleanStoreRoots(); }
 });
 
-it.each([{ installed: false }, { installed: true, dryRun: true }])('does migrate a home with only an incomplete server record %j', record => {
+it.each([
+  { installed: false }, { installed: true, dryRun: true },
+  { installed: false, platform: 'ubuntu-vps' },
+  { installed: true, dryRun: true, platform: 'ubuntu-vps' },
+  { installed: true, platform: 'future-platform' },
+])('does migrate a home with only an incomplete or unsupported server record %j', record => {
   const f = serverFixture();
   try {
     Home.seed(f.legacy, f.legacy.serverState(), { schema: 1, primaryPort: 4321, steps: {}, ...record });

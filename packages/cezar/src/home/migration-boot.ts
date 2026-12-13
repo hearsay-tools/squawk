@@ -7,11 +7,13 @@ import { assertNoMigration } from './migration-guard.ts';
 import { migrationHolderLive } from './migration-claim.ts';
 import { readInstallMarker, type InstallMarker } from './install-marker.ts';
 import { readMigrationRecord } from './migration-record.ts';
-import { migrateLegacyHome } from './migrate.ts';
+import { migrateLegacyHome, type ManagedInstall } from './migrate.ts';
 import { legacyHomeEmpty } from './migration-plan.ts';
 import { finishDeferredAccounts } from './migration-accounts.ts';
-import { listServerInstances } from '../server-install/state.ts';
-import { MIGRATABLE_PLATFORM_IDS } from '../server-install/types.ts';
+
+export interface MigrationInstall extends ManagedInstall {
+  hasInstalledServer(legacy: Home): boolean;
+}
 
 export interface MigrationBootOptions { legacy?: Home; deferFresh?: boolean }
 export type MigrationBootResult = { kind: 'ready' } | { kind: 'staged' } | { kind: 'fresh'; prepare: () => void } | { kind: 'legacy'; home: Home };
@@ -21,7 +23,7 @@ export type MigrationBootResult = { kind: 'ready' } | { kind: 'staged' } | { kin
  * keeps serving until `hsq server-migrate` commits the target: only that command stops the group,
  * stages the home and rolls every instance back on failure (spec §4 "Server installs").
  */
-export function prepareMigrationHome(home: Home, env: NodeJS.ProcessEnv, {
+export function prepareMigrationHome(install: MigrationInstall, home: Home, env: NodeJS.ProcessEnv, {
   deferFresh = false, legacy = resolveHome({ purpose: 'cli', env, layout: 'legacy' }),
 }: MigrationBootOptions = {}): MigrationBootResult {
   if (migrationHolderLive(legacy.root)) assertNoMigration(legacy.root);
@@ -33,7 +35,7 @@ export function prepareMigrationHome(home: Home, env: NodeJS.ProcessEnv, {
   // Only a finished commit:false copy is a staged server group. A crashed or failed run leaves a
   // pending home without stagedAt, or a stale claim: restart it at step 4 (spec §4 step 3).
   if (isStagedHome(home, legacy, marker)) return { kind: 'staged' };
-  if (marker?.state !== 'committed' && hasInstalledServer(legacy)) {
+  if (marker?.state !== 'committed' && install.hasInstalledServer(legacy)) {
     console.warn(commandText(existsSync(join(home.config, 'install.json.failed'))
       ? `[hsq] server migration was rolled back; serving legacy home ${legacy.root}. Run hsq server-migrate to retry.`
       : `[hsq] ${legacy.root} records a server install; using it until hsq server-migrate moves every instance and the home as one group. Run hsq server-migrate.`));
@@ -42,11 +44,11 @@ export function prepareMigrationHome(home: Home, env: NodeJS.ProcessEnv, {
   if (deferFresh && !marker && !legacySourceExists(home, legacy)) {
     return { kind: 'fresh', prepare: () => {
       // A legacy server install or a staged group can appear before the first write. Never write the split home then.
-      if (prepareMigrationHome(home, env, { legacy }).kind === 'ready') return;
+      if (prepareMigrationHome(install, home, env, { legacy }).kind === 'ready') return;
       throw new Error(commandText(`[hsq] refusing to write home ${home.root}: a server install in ${legacy.root} must move first. Run hsq server-migrate.`));
     } };
   }
-  return migrateAtBoot(home, legacy, env);
+  return migrateAtBoot(install, home, legacy, env);
 }
 
 /** An explicit HSQ_HOME is its own source (resolveHome): its root exists, but it is a legacy source only once it holds a legacy file. */
@@ -85,9 +87,9 @@ function failedMarkerSource(home: Home): string | undefined {
 const UNWRITABLE = new Set(['EROFS', 'EACCES', 'EPERM']);
 
 /** Zero config: a read-only home degrades the cockpit, never fails the boot. */
-function migrateAtBoot(home: Home, legacy: Home, env: NodeJS.ProcessEnv): MigrationBootResult {
+function migrateAtBoot(install: ManagedInstall, home: Home, legacy: Home, env: NodeJS.ProcessEnv): MigrationBootResult {
   try {
-    migrateLegacyHome(legacy, home, { env });
+    migrateLegacyHome(install, legacy, home, { env });
     finishDeferredAccounts(legacy, home);
     return { kind: 'ready' };
   } catch (error) {
@@ -97,12 +99,6 @@ function migrateAtBoot(home: Home, legacy: Home, env: NodeJS.ProcessEnv): Migrat
       + (committed ? 'serving the migrated home.' : `serving ${legacy.root} until both homes are writable.`));
     return committed ? { kind: 'ready' } : { kind: 'legacy', home: legacy };
   }
-}
-
-/** Only a completed server install needs the explicit group migration command. */
-function hasInstalledServer(legacy: Home): boolean {
-  return listServerInstances(legacy).some(({ state }) =>
-    state.installed && !state.dryRun && MIGRATABLE_PLATFORM_IDS.some((id) => id === state.platform));
 }
 
 /** A crash without stagedAt must restart migration instead of serving partial copies. */

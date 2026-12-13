@@ -2,6 +2,7 @@ import { commandText } from './command.ts';
 import { parseArgs } from 'node:util';
 import { homeFileSchema } from '@open-mercato/cezar-contract/home-recovery';
 import type { Home } from './home.ts';
+import type { ManagedInstall } from './migrate.ts';
 import { resolveHome } from './resolve.ts';
 import { planLegacyMigration } from './migration-plan.ts';
 import { HomeStore } from './store.ts';
@@ -28,7 +29,7 @@ function recoveryAction(file: string | undefined, positionals: string[], dryRun:
   return action;
 }
 
-export async function runMigrationCommand(argv: string[], env: NodeJS.ProcessEnv, target?: Home, legacy?: Home): Promise<number> {
+export async function runMigrationCommand(install: ManagedInstall, argv: string[], env: NodeJS.ProcessEnv, target?: Home, legacy?: Home): Promise<number> {
   try {
     const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
       'dry-run': { type: 'boolean' }, 'resolve-legacy': { type: 'string' }, help: { type: 'boolean', short: 'h' },
@@ -50,7 +51,7 @@ export async function runMigrationCommand(argv: string[], env: NodeJS.ProcessEnv
     }
     const { migrateLegacyHome } = await import('./migrate.ts');
     console.log(JSON.stringify(values['dry-run'] ? { dryRun: true, plan: planLegacyMigration(legacy, target) }
-      : migrateLegacyHome(legacy, target, { env }), null, 2));
+      : migrateLegacyHome(install, legacy, target, { env }), null, 2));
     return 0;
   } catch (error) { console.error(`${commandText('[hsq] migration failed:')} ${error instanceof Error ? error.message : String(error)}`); return 1; }
 }

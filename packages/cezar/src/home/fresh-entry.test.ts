@@ -230,7 +230,7 @@ it('refuses the deferred split write when another process stages a server group 
   expect(readdirSync(f.dir)).toEqual([]);
   // hsq server-migrate stages the copy (commit:false) before this command's first write.
   rawJson(f.legacy.workspaceConfig, { projects: [], saved: 'legacy' });
-  const { migrateLegacyHome } = await import('./migrate.ts');
+  const { migrateLegacyHome } = await import('../home-migration.ts');
   migrateLegacyHome(f.legacy, f.home, { commit: false, env: f.env });
   const staged = readFileSync(f.home.workspaceConfig);
   const { HomeStore } = await import('./store.ts');

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { readInstallMarker } from '../home/install-marker.ts';
-import { prepareMigrationHome } from '../home/migration-boot.ts';
+import { prepareMigrationHome } from '../home-migration.ts';
 import { migrationFixture } from '../home/migration.testkit.ts';
 import { cleanStoreRoots } from '../home/store.testkit.ts';
 import { runServerMigrate } from './group-migrate.ts';

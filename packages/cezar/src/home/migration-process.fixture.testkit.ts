@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homePaths } from './home.ts';
 import { resolveHome } from './resolve.ts'; // test-home-read: target uses only the injected sandbox HSQ_HOME.
-import { migrateLegacyHome } from './migrate.ts';
+import { migrateLegacyHome } from '../home-migration.ts';
 
 export function runCrashMigration(legacyRoot: string, targetRoot: string, crashAt: string, crash = () => process.exit(74)): void {
   const legacy = homePaths(legacyRoot, join(legacyRoot, '.cache'), legacyRoot);

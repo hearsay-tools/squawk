@@ -19,9 +19,15 @@ import { LEGACY_RECOVERY_COMMAND } from './migration-cli.ts';
 import { withHomeLock } from './write-lock.ts';
 import { digest, readBytes, VersionLog } from './version-log.ts';
 import { loadWorkspaceConfigSync, mergeWriteWorkspaceConfigSync } from '../workspace/config.ts';
-import { launcherFile, pathHook, writeLaunchers } from '../managed-install/launcher.ts';
-import { BINARY_NAMES } from './identity.ts';
-import { readManifest, PACKAGE_NAME } from '../managed-install/layout.ts';
+import { BINARY_NAMES, type BinaryName } from './identity.ts';
+
+export interface ManagedInstall {
+  readonly PACKAGE_NAME: string;
+  readManifest(id: string, env: NodeJS.ProcessEnv | undefined, home: Home): { source: string; checkout?: string | undefined } | null;
+  writeLaunchers(env: NodeJS.ProcessEnv | undefined, home: Home): string;
+  launcherFile(dir: string, name: BinaryName): string;
+  pathHook(dir: string, env: NodeJS.ProcessEnv & { HOME: string }): { file: string; line: string; marker: string };
+}
 
 export type MigrationStep = 'recovered' | 'claimed' | 'pending' | 'archived' | 'copied' | 'recheck' | 'accounts' | 'committed';
 export interface MigrationOptions {
@@ -72,31 +78,31 @@ function copyFile(legacy: Home, target: Home, file: MigrationFile): void {
   if (digest(readBytes(path)) !== digest(bytes)) throw new Error(`Migration copy verification failed: ${file.path}`);
 }
 
-function copyManagedInstall(legacy: Home, target: Home, env: NodeJS.ProcessEnv | undefined): void {
+function copyManagedInstall(install: ManagedInstall, legacy: Home, target: Home, env: NodeJS.ProcessEnv | undefined): void {
   assertHomePath(target.data, target.versions);
   if (!existsSync(legacy.versions)) { rmSync(target.versions, { recursive: true, force: true }); return; }
   replacePrivateTree(legacy.versions, target.versions, (key, destination) => {
-    const suffix = `/node_modules/${PACKAGE_NAME}`;
+    const suffix = `/node_modules/${install.PACKAGE_NAME}`;
     if (!key.endsWith(suffix)) return false;
     const id = key.slice(0, -suffix.length);
     if (id.includes('/')) return false;
-    const manifest = readManifest(id, env, legacy);
+    const manifest = install.readManifest(id, env, legacy);
     return manifest?.source === 'link' && manifest.checkout !== undefined && realpathSync(manifest.checkout) === destination;
   });
   privateDirectory(target.bin, migrationPrivacy);
-  writeLaunchers(env, target);
+  install.writeLaunchers(env, target);
   // writeLaunchers keeps the shipped 0755. Every migration copy is private.
   for (const name of BINARY_NAMES) {
-    const path = launcherFile(target.bin, name);
+    const path = install.launcherFile(target.bin, name);
     if (process.platform === 'win32') protectPrivatePath(path, false, migrationPrivacy);
     else chmodSync(path, 0o700);
   }
 }
 
 /** Replace the PATH line the removed `cez install` marked; never append one. */
-function updateManagedPath(legacy: Home, target: Home, env: NodeJS.ProcessEnv): void {
+function updateManagedPath(install: ManagedInstall, legacy: Home, target: Home, env: NodeJS.ProcessEnv): void {
   if (process.platform === 'win32' || !env.HOME) return;
-  const { file: profile, line, marker } = pathHook(target.bin, { ...env, HOME: env.HOME });
+  const { file: profile, line, marker } = install.pathHook(target.bin, { ...env, HOME: env.HOME });
   if (!existsSync(profile)) return;
   const path = realpathSync(profile), bytes = readBytes(path);
   if (!bytes) return;
@@ -132,7 +138,7 @@ function writerDiagnostic(files: MigrationFile[]): Error {
 
 /** Pending copies are disposable. Remove only the migration's own copies: the managed install,
  *  its launcher files, account trees, and the paths that the prior migration recorded. */
-function discardPendingCopies(target: Home): void {
+function discardPendingCopies(install: ManagedInstall, target: Home): void {
   const prior = readMigrationRecord(target);
   if (!prior) return;
   for (const directory of [target.versions, join(target.data, 'accounts')]) {
@@ -143,7 +149,7 @@ function discardPendingCopies(target: Home): void {
   // files. Those launchers would start the removed versions/ tree; other bin/ entries are not the copy's.
   if (prior.files.some(file => file.path.startsWith('versions/'))) {
     for (const name of BINARY_NAMES) {
-      const launcher = launcherFile(target.bin, name);
+      const launcher = install.launcherFile(target.bin, name);
       assertHomePath(target.data, launcher);
       rmSync(launcher, { force: true });
     }
@@ -160,7 +166,7 @@ function discardPendingCopies(target: Home): void {
   }
 }
 
-function migrateLocked(legacy: Home, target: Home, options: MigrationOptions): MigrationResult {
+function migrateLocked(install: ManagedInstall, legacy: Home, target: Home, options: MigrationOptions): MigrationResult {
   const live = [...readCockpitLeases(legacy), ...(readInstallMarker(target.config) ? readCockpitLeases(target) : [])];
   if (live.length) throw new Error(`Stop every cockpit before migrating: ${live.map(lease => `pid ${lease.pid}, port ${lease.port}, instance ${lease.instance}`).join('; ')}`);
   const marker = readInstallMarker(target.config);
@@ -171,7 +177,7 @@ function migrateLocked(legacy: Home, target: Home, options: MigrationOptions): M
   if (recovery.files.length) throw new Error(`Resolve home recovery before migration: ${recovery.files.map(file => `${file.file} (${file.reason})`).join(', ')}. Run ${LEGACY_RECOVERY_COMMAND}.`);
   const disposable = marker?.state === 'pending' || existsSync(join(target.config, 'install.json.failed'));
   if (!disposable && registryFiles(target).some(path => existsSync(path))) throw new Error(`Migration target already contains registry data: ${target.config}`);
-  if (disposable) discardPendingCopies(target);
+  if (disposable) discardPendingCopies(install, target);
   writeMigrationMarker(target.config, resolve(legacy.root), 'pending');
   options.onStep?.('pending', 0);
   const plan = planLegacyMigration(legacy, target);
@@ -183,12 +189,12 @@ function migrateLocked(legacy: Home, target: Home, options: MigrationOptions): M
   options.onStep?.('archived', 0);
   writeMigrationRecord(target, record);
   for (const file of plan.files) copyFile(legacy, target, file);
-  if (plan.managedInstall) copyManagedInstall(legacy, target, options.env);
+  if (plan.managedInstall) copyManagedInstall(install, legacy, target, options.env);
   options.onStep?.('copied', 0);
-  return settleCopies(legacy, target, options, record);
+  return settleCopies(install, legacy, target, options, record);
 }
 
-function settleCopies(legacy: Home, target: Home, options: MigrationOptions, record: MigrationRecord): MigrationResult {
+function settleCopies(install: ManagedInstall, legacy: Home, target: Home, options: MigrationOptions, record: MigrationRecord): MigrationResult {
   for (let attempt = 0; ; attempt++) {
     options.onStep?.('recheck', attempt);
     let next = planLegacyMigration(legacy, target);
@@ -207,7 +213,7 @@ function settleCopies(legacy: Home, target: Home, options: MigrationOptions, rec
       if (options.commit === false) record.stagedAt = new Date().toISOString();
       writeMigrationRecord(target, record);
       if (options.commit === false) return { status: 'pending', record };
-      commitLegacyMigration(target, options.env);
+      commitLegacyMigration(install, target, options.env);
       options.onStep?.('committed', attempt);
       return { status: 'migrated', record };
     }
@@ -216,7 +222,7 @@ function settleCopies(legacy: Home, target: Home, options: MigrationOptions, rec
     record.files = [...next.files, ...changed.filter(file => file.hash === null)];
     writeMigrationRecord(target, record);
     for (const file of changed) copyFile(legacy, target, file);
-    if (changed.some(file => file.path.startsWith('versions/'))) copyManagedInstall(legacy, target, options.env);
+    if (changed.some(file => file.path.startsWith('versions/'))) copyManagedInstall(install, legacy, target, options.env);
   }
 }
 
@@ -232,7 +238,7 @@ function assertNoAbandonedCopy(target: Home): void {
 
 /** An empty legacy home commits an explicit decision with an empty inventory. Later legacy
  *  writes by older binaries then belong to the canary (P2b-2), never to another migration. */
-function recordFreshDecision(legacy: Home, target: Home, plan: MigrationPlan, env: NodeJS.ProcessEnv | undefined): MigrationRecord {
+function recordFreshDecision(install: ManagedInstall, legacy: Home, target: Home, plan: MigrationPlan, env: NodeJS.ProcessEnv | undefined): MigrationRecord {
   assertNoAbandonedCopy(target);
   const legacyExisted = existsSync(legacy.root);
   createInstallMarker(target.config, underTestRunner() ? 'test' : 'live');
@@ -242,36 +248,36 @@ function recordFreshDecision(legacy: Home, target: Home, plan: MigrationPlan, en
     writeMigrationRecord(target, record);
     writeMigrationMarker(target.config, resolve(legacy.root), 'committed');
   }));
-  if (legacyExisted) commitLegacyMigration(target, env);
+  if (legacyExisted) commitLegacyMigration(install, target, env);
   return record;
 }
 
 /** Explicit split-layout API. No async lock holds. */
-export function migrateLegacyHome(legacy: Home, target: Home, options: MigrationOptions = {}): MigrationResult {
+export function migrateLegacyHome(install: ManagedInstall, legacy: Home, target: Home, options: MigrationOptions = {}): MigrationResult {
   if (heldMigrations.has(resolve(legacy.root))) throw new Error(`Home migration already running: ${legacy.root}`);
   const marker = readInstallMarker(target.config);
   if (marker?.migratedFrom && marker.state === 'committed') {
     if (resolve(marker.migratedFrom) !== resolve(legacy.root)) throw new Error(`Home already migrated from ${marker.migratedFrom}`);
     if (existsSync(join(legacy.root, '.migrating'))) withMigration(legacy.root, () => {});
     // A fresh decision over an absent legacy home never creates that home to publish MOVED.json.
-    if (!existsSync(join(legacy.root, 'MOVED.json'))) { if (existsSync(legacy.root)) commitLegacyMigration(target, options.env); }
-    else if (existsSync(target.versions)) updateManagedPath(legacy, target, options.env ?? process.env);
+    if (!existsSync(join(legacy.root, 'MOVED.json'))) { if (existsSync(legacy.root)) commitLegacyMigration(install, target, options.env); }
+    else if (existsSync(target.versions)) updateManagedPath(install, legacy, target, options.env ?? process.env);
     return { status: 'unchanged', record: readMigrationRecord(target) };
   }
   recoverLegacyConfig(legacy);
   options.onStep?.('recovered', 0);
   const plan = planLegacyMigration(legacy, target);
-  if (plan.empty) return { status: 'fresh', record: recordFreshDecision(legacy, target, plan, options.env) };
+  if (plan.empty) return { status: 'fresh', record: recordFreshDecision(install, legacy, target, plan, options.env) };
   createInstallMarker(legacy.root, underTestRunner() ? 'test' : 'live');
   assertHomeReadable(legacy.root);
   return withMigration(legacy.root, () => {
     options.onStep?.('claimed', 0);
-    return withHomeLock(target.config, () => withHomeLock(target.state, () => migrateLocked(legacy, target, options)));
+    return withHomeLock(target.config, () => withHomeLock(target.state, () => migrateLocked(install, legacy, target, options)));
   });
 }
 
 /** P2c calls this only after every migrated instance passes its health check. Idempotent. */
-export function commitLegacyMigration(target: Home, env: NodeJS.ProcessEnv = process.env): void {
+export function commitLegacyMigration(install: ManagedInstall, target: Home, env: NodeJS.ProcessEnv = process.env): void {
   const record = migrationRecordSchema.parse(readMigrationRecord(target));
   const legacy = homePaths(record.legacyRoot, join(record.legacyRoot, '.cache'), record.legacyRoot);
   withMigration(legacy.root, () => withHomeLock(target.config, () => withHomeLock(target.state, () => {
@@ -286,7 +292,7 @@ export function commitLegacyMigration(target: Home, env: NodeJS.ProcessEnv = pro
     assertHomePath(record.legacyRoot, moved);
     const value = movedHomeSchema.parse({ version: 1, roots: record.roots, migratedAt: record.createdAt });
     if (!existsSync(moved)) replacePrivate(moved, `${JSON.stringify(value, null, 2)}\n`, migrationPrivacy);
-    if (existsSync(target.versions)) updateManagedPath(legacy, target, env);
+    if (existsSync(target.versions)) updateManagedPath(install, legacy, target, env);
   })));
 }
 

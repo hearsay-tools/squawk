@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { prepareOperatorHome } from './entry.ts';
 import { Home, homePaths, kindHomePaths } from './home.ts';
-import { migrateLegacyHome } from './migrate.ts';
+import { migrateLegacyHome } from '../home-migration.ts';
 import { nativePathPlatform, oneRootKinds } from './kind-roots.ts';
 import { createInstallMarker, readInstallMarker, underTestRunner } from './install-marker.ts';
 import { accountProtectedRoots, insideRoot, protectedRootsFor } from './protected-roots.ts';

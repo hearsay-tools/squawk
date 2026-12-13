@@ -72,6 +72,8 @@
       "cezarion.ts",
       "cli-dispatch.ts",
       "headless-run.ts",
+      "home/entry.ts",
+      "home-migration.ts",
       "hsq.ts",
       "index.ts",
       "project-commands.ts",

@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { copyPrivateTree, replacePrivateTree, writeLegacyArchive } from './migration-files.ts';
 import { cleanStoreRoots, storeRoot } from './store.testkit.ts';
 import { migrationFixture, rawJson } from './migration.testkit.ts';
-import { migrateLegacyHome } from './migrate.ts';
+import { migrateLegacyHome } from '../home-migration.ts';
 import { BINARY_NAMES } from './identity.ts';
 import { launcherFile } from '../managed-install/launcher.ts';
 

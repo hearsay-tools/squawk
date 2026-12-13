@@ -6,7 +6,7 @@ import { prepareOperatorHome } from './entry.ts';
 import { Home } from './home.ts';
 import { readInstallMarker } from './install-marker.ts';
 import * as migration from './migrate.ts';
-import { prepareMigrationHome } from './migration-boot.ts';
+import { migrateLegacyHome, prepareMigrationHome } from '../home-migration.ts';
 import { json, migrationFixture } from './migration.testkit.ts';
 import { cleanStoreRoots } from './store.testkit.ts';
 
@@ -24,7 +24,7 @@ function errno(code: string): NodeJS.ErrnoException {
 describe('a committed custom home launched with only HSQ_HOME', () => {
   it('keeps the recorded source instead of the default legacy home the env now names', () => {
     const f = migrationFixture();
-    expect(migration.migrateLegacyHome(f.legacy, f.target).status).toBe('migrated');
+    expect(migrateLegacyHome(f.legacy, f.target).status).toBe('migrated');
     // A launch that drops CEZ_HOME resolves the default legacy home, not the recorded source.
     const envLegacy = Home.sandbox(join(f.directory, 'default-legacy'), { layout: 'legacy' });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -52,7 +52,7 @@ describe('a first boot that cannot write a home', () => {
 
   it('serves the migrated home when only a step after the commit fails', () => {
     const f = migrationFixture();
-    migration.migrateLegacyHome(f.legacy, f.target);
+    migrateLegacyHome(f.legacy, f.target);
     vi.spyOn(migration, 'migrateLegacyHome').mockImplementation(() => { throw errno('EROFS'); });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 

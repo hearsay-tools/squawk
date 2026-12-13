@@ -3,11 +3,10 @@ import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HomeStore } from './store.ts';
-import { migrateLegacyHome } from './migrate.ts';
+import { migrateLegacyHome, runMigrationCommand } from '../home-migration.ts';
 import { prepareOperatorHome } from './entry.ts';
 import { readInstallMarker } from './install-marker.ts';
 import { readMigrationRecord } from './migration-record.ts';
-import { runMigrationCommand } from './migration-cli.ts';
 import { migrationFixture, rawJson, json } from './migration.testkit.ts';
 import { cleanStoreRoots } from './store.testkit.ts';
 import * as writeLock from './write-lock.ts';
