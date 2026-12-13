@@ -2,8 +2,8 @@ import { parse as parseToml } from 'smol-toml';
 import { parse as parseYaml } from 'yaml';
 import { listConfigFiles } from '../catalog.ts';
 import type { ConfigFileDef, ConfigFormat } from '../../core/runner-config-files.ts';
-import { readConfigFile } from '../files.ts';
-import { stripJsonComments } from '../validate.ts';
+import { readConfigFile } from '../read.ts';
+import { stripJsonComments } from '../jsonc.ts';
 
 export interface NativeSettingsFile {
   def: ConfigFileDef;

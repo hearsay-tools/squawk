@@ -24,18 +24,6 @@
       "target": "packages/cezar/src/server-install/types.ts",
       "count": 1,
       "reason": "feature:server-install: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/launch-read-resolver.ts",
-      "target": "packages/cezar/src/agent-config/models.ts",
-      "count": 1,
-      "reason": "feature:agent-config: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/step-loop.ts",
-      "target": "packages/cezar/src/agent-config/seed.ts",
-      "count": 1,
-      "reason": "feature:agent-config: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
     }
   ]
 }
