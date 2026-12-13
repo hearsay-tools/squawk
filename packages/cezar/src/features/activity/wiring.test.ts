@@ -3,23 +3,22 @@ import type { ActivitySnapshot } from '@open-mercato/cezar-contract';
 import { ACTIVITY_RATE_SECONDS, activityToolSchema } from '@open-mercato/cezar-contract/activity';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makePrWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { fakeStore, makeRoot, NOW } from '../activity/activity.testkit.ts';
-import { ActivityDemand } from '../activity/demand.ts';
-import { ACTIVITY_COALESCE_MS } from '../activity/publisher.ts';
-import { ToolActivityTracker } from '../activity/tool-activity.ts';
-import { CiProgressRegistry } from '../ci-wait/progress.ts';
-import type { UiToolItem } from '../core/ui-events.ts';
-import type { RunRecord } from '../runs/store.ts';
-import { createActivityRoutes } from './activity-routes.ts';
-import type { LoadedProject } from './activity-sources.ts';
-import { ACTIVITY_PROJECT_TOPIC_PREFIX } from './activity-topic.ts';
-import { ProjectContextError } from './project-context.ts';
-import type { SocketHub, TopicFamilyResolver, TopicPublisher } from './ws.ts';
+import { fakeStore, makeRoot, NOW } from './activity.testkit.ts';
+import { ACTIVITY_COALESCE_MS } from './publisher.ts';
+import { createActivityRoutes } from './routes.ts';
+import { createActivityService } from './service.ts';
+import type { ActivityProjects, LoadedProject } from './sources.ts';
+import { ToolActivityTracker } from './tool-activity.ts';
+import { projectActivityPublisher } from './topic.ts';
+import { CiProgressRegistry } from '../../ci-wait/progress.ts';
+import type { UiEvent, UiToolItem } from '../../core/ui-events.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import { ProjectContextError } from '../../server/project-context.ts';
 
 /**
- * The activity route's wiring (spec 2026-11-05-live-activity-view, Live transport): one activity
- * demand for the process, the tool tracker's and the CI registries' changes as publisher triggers,
- * and the release of every CI registry plug on the server's close path.
+ * The activity service's wiring (spec 2026-11-05-live-activity-view, Live transport): one activity
+ * demand per server, the tool tracker's and the CI registries' changes as publisher triggers, and
+ * the release of every CI registry plug when the server stops.
  */
 
 const TOOL_STATUS = activityToolSchema.shape.status.enum;
@@ -41,59 +40,53 @@ function wire(options: { boot: RunRecord[]; docs?: RunRecord[] }) {
   const boot = project('boot', options.boot, registries.boot);
   const docs = project('docs', options.docs ?? [], registries.docs);
   const toolActivity = new ToolActivityTracker({ now: () => Date.now() });
-  const topics = new Map<string, TopicPublisher>();
-  const families = new Map<string, TopicFamilyResolver>();
-  const closeListeners = new Set<() => void>();
-  // While held, every source read waits: a test can close the server in the middle of one.
+  toolActivity.attach(boot.store as never);
+  let seq = 0;
+  /** One run event as the boot store publishes it. */
+  const see = (runId: string, event: UiEvent) => {
+    (boot.store as unknown as ReturnType<typeof fakeStore>).lifecycle.publish('run.event', { runId, event: { ...event, seq: ++seq, ts: new Date().toISOString() } as never });
+  };
+  // While held, every source read waits: a test can stop the server in the middle of one.
   let gate: Promise<void> | undefined;
   const hold = () => {
     let release!: () => void;
     gate = new Promise<void>((resolve) => { release = resolve; });
     return () => { gate = undefined; release(); };
   };
-  const demand = new ActivityDemand();
-  const hub: SocketHub = {
-    registerTopic: (name, publisher) => { topics.set(name, publisher); },
-    registerTopicFamily: (prefix, resolve) => { families.set(prefix, resolve); },
-    handleUpgrade: () => undefined,
-    close: () => { for (const listener of closeListeners) listener(); },
-    onClose: (listener) => { closeListeners.add(listener); return () => closeListeners.delete(listener); },
+  const resolveLive = async (id: string): Promise<LoadedProject> => {
+    if (id === 'boot' || id === 'default') return boot;
+    if (id === 'docs') return docs;
+    throw new ProjectContextError('unknown-project', id);
   };
-  const app = createActivityRoutes({
-    demand,
-    bootContext: boot,
-    contexts: { peek: (id) => (id === 'docs' ? docs : undefined) },
-    workspaceProjects: {
-      listProjects: async () => { await gate; return [{ id: 'boot', name: 'Boot' }, { id: 'docs', name: 'Docs' }] as never; },
-      resolveBootProject: async () => 'boot',
-      projectFailure: () => ({ error: 'unavailable', status: 503 }),
-      resolveLiveProject: async (id: string) => {
-        if (id === 'boot' || id === 'default') return boot;
-        if (id === 'docs') return docs;
-        throw new ProjectContextError('unknown-project', id);
-      },
-    } as never,
-    toolActivity,
-    socketHub: hub,
-  });
+  const projects = {
+    boot,
+    peek: (id: string) => (id === 'docs' ? docs : undefined),
+    list: async () => { await gate; return [{ id: 'boot', name: 'Boot', root: boot.root, status: 'ok' }, { id: 'docs', name: 'Docs', root: docs.root, status: 'ok' }]; },
+    bootId: async () => 'boot',
+    resolveLive,
+    failure: () => ({ error: 'unavailable', status: 503 }),
+    removedFailure: (id: string) => ({ error: `unknown project ${id}`, status: 404 }),
+  } as unknown as ActivityProjects;
+  const service = createActivityService({ projects, tools: toolActivity });
+  const app = createActivityRoutes(service);
   /** Subscribe as the hub does: start, then the subscriber's own snapshot. */
   const subscribe = async (projectId: string) => {
-    const publisher = (await families.get(ACTIVITY_PROJECT_TOPIC_PREFIX)!(projectId))!;
+    const publisher = projectActivityPublisher(service, { project: await resolveLive(projectId) });
     const frames: ActivitySnapshot[] = [];
     const stop = publisher.start((data) => frames.push(data as ActivitySnapshot));
     await publisher.snapshot();
-    return { frames, stop };
+    return { frames, stop, publisher };
   };
-  return { registries, toolActivity, hub, subscribe, families, hold, demand, app };
+  return { registries, see, service, subscribe, hold, demand: service.demand, app, resolveLive };
 }
 
 describe('activity route wiring', () => {
   it('sends a tool event to topic subscribers as one coalesced frame', async () => {
     const root = makeRoot({ status: RUN_STATUS.running });
-    const { toolActivity, subscribe } = wire({ boot: [root] });
+    const { see, subscribe } = wire({ boot: [root] });
     const { frames, stop } = await subscribe('boot');
 
-    for (const id of ['one', 'two', 'three']) toolActivity.observe(root.id, { type: 'item.started', item: tool(id) }, (text) => text);
+    for (const id of ['one', 'two', 'three']) see(root.id, { type: 'item.started', item: tool(id) });
     await vi.advanceTimersByTimeAsync(ACTIVITY_COALESCE_MS);
     expect(frames).toHaveLength(1);
     const card = frames[0]!.projects[0]!.tasks[0]!;
@@ -106,7 +99,7 @@ describe('activity route wiring', () => {
   async function drained(root: RunRecord) {
     const wired = wire({ boot: [root] });
     const subscribed = await wired.subscribe('boot');
-    wired.toolActivity.observe(root.id, { type: 'item.started', item: tool('spawn') }, (text) => text);
+    wired.see(root.id, { type: 'item.started', item: tool('spawn') });
     await vi.advanceTimersByTimeAsync((ACTIVITY_RATE_SECONDS + 2) * 1_000);
     expect(subscribed.frames.at(-1)!.projects[0]!.tasks[0]!.rate.every((count) => count === 0)).toBe(true);
     const settled = subscribed.frames.length;
@@ -117,9 +110,9 @@ describe('activity route wiring', () => {
 
   it('sends a background transition of the latest tool after the ring drained', async () => {
     const root = makeRoot({ status: RUN_STATUS.running });
-    const { toolActivity, frames, settled, stop } = await drained(root);
+    const { see, frames, settled, stop } = await drained(root);
 
-    toolActivity.observe(root.id, { type: 'item.updated', item: { ...tool('spawn'), background: true } }, (text) => text);
+    see(root.id, { type: 'item.updated', item: { ...tool('spawn'), background: true } });
     await vi.advanceTimersByTimeAsync(ACTIVITY_COALESCE_MS);
     expect(frames).toHaveLength(settled + 1);
     expect(frames.at(-1)!.projects[0]!.tasks[0]!.tool).toMatchObject({ status: TOOL_STATUS.completed, endedAt: expect.any(String) });
@@ -128,12 +121,12 @@ describe('activity route wiring', () => {
 
   it('sends a new title on a repeated completion after the ring drained', async () => {
     const root = makeRoot({ status: RUN_STATUS.running });
-    const { toolActivity, frames, stop } = await drained(root);
-    toolActivity.observe(root.id, { type: 'item.completed', item: { ...tool('spawn'), status: TOOL_STATUS.completed } }, (text) => text);
+    const { see, frames, stop } = await drained(root);
+    see(root.id, { type: 'item.completed', item: { ...tool('spawn'), status: TOOL_STATUS.completed } });
     await vi.advanceTimersByTimeAsync(ACTIVITY_COALESCE_MS);
     const ended = frames.length;
 
-    toolActivity.observe(root.id, { type: 'item.completed', item: { ...tool('spawn'), status: TOOL_STATUS.completed, title: 'Edited notes.md' } }, (text) => text);
+    see(root.id, { type: 'item.completed', item: { ...tool('spawn'), status: TOOL_STATUS.completed, title: 'Edited notes.md' } });
     await vi.advanceTimersByTimeAsync(ACTIVITY_COALESCE_MS);
     expect(frames).toHaveLength(ended + 1);
     expect(frames.at(-1)!.projects[0]!.tasks[0]!.tool?.title).toBe('Edited notes.md');
@@ -153,10 +146,10 @@ describe('activity route wiring', () => {
     stop();
   });
 
-  it('releases every CI registry plug when the server closes', async () => {
+  it('releases every CI registry plug when the server stops', async () => {
     const bootWait = makePrWait();
     const docsWait = makePrWait();
-    const { registries, hub, subscribe } = wire({
+    const { registries, service, subscribe } = wire({
       boot: [makeRoot({ status: RUN_STATUS.waiting, waits: [bootWait] })],
       docs: [makeRoot({ status: RUN_STATUS.waiting, waits: [docsWait] })],
     });
@@ -165,7 +158,7 @@ describe('activity route wiring', () => {
     const boot = await subscribe('boot');
     const docs = await subscribe('docs');
 
-    hub.close();
+    service.release();
     registries.boot.publish(bootWait.id, [{ name: 'build', state: 'SUCCESS', link: '', bucket: 'pass' }]);
     await vi.advanceTimersByTimeAsync(ACTIVITY_COALESCE_MS);
     expect(boot.frames).toEqual([]); // nor wakes a publisher
@@ -173,17 +166,17 @@ describe('activity route wiring', () => {
     docs.stop();
   });
 
-  it('plugs nothing for a first read that finishes after the server closed', async () => {
+  it('plugs nothing for a first read that finishes after the server stopped', async () => {
     const wait = makePrWait();
-    const { registries, hub, families, hold } = wire({ boot: [makeRoot({ status: RUN_STATUS.waiting, waits: [wait] })] });
+    const { registries, service, resolveLive, hold } = wire({ boot: [makeRoot({ status: RUN_STATUS.waiting, waits: [wait] })] });
     registries.boot.publish(wait.id, [{ name: 'build', state: 'PENDING', link: '', bucket: 'pending' }]);
-    const publisher = (await families.get(ACTIVITY_PROJECT_TOPIC_PREFIX)!('boot'))!;
+    const publisher = projectActivityPublisher(service, { project: await resolveLive('boot') });
     const frames: ActivitySnapshot[] = [];
     const stop = publisher.start((data) => frames.push(data as ActivitySnapshot));
 
     const release = hold();
     const reading = publisher.snapshot();
-    hub.close();
+    service.release();
     release();
     await reading;
     // The registry never got a listener: its change wakes no publisher.
@@ -193,12 +186,12 @@ describe('activity route wiring', () => {
     stop();
   });
 
-  it('marks no demand for an HTTP read that answers after the server closed', async () => {
-    const { hub, hold, demand, app } = wire({ boot: [makeRoot({ status: RUN_STATUS.running })] });
+  it('marks no demand for an HTTP read that answers after the server stopped', async () => {
+    const { service, hold, demand, app } = wire({ boot: [makeRoot({ status: RUN_STATUS.running })] });
     const release = hold();
     const answer = app.request('/workspace/activity?project=boot');
     await vi.advanceTimersByTimeAsync(0);
-    hub.close();
+    service.release();
     release();
     expect((await answer).status).toBe(200);
     expect(demand.has('boot')).toBe(false);

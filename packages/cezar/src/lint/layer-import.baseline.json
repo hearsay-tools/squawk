@@ -26,12 +26,6 @@
       "reason": "feature:server-install: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
     },
     {
-      "file": "packages/cezar/src/workflows/run.ts",
-      "target": "packages/cezar/src/activity/tool-activity.ts",
-      "count": 1,
-      "reason": "feature:activity: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
       "file": "packages/cezar/src/workflows/run/continuation-session.ts",
       "target": "packages/cezar/src/autosave-commit.ts",
       "count": 1,
@@ -54,12 +48,6 @@
       "target": "packages/cezar/src/agent-config/seed.ts",
       "count": 1,
       "reason": "feature:agent-config: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/types.ts",
-      "target": "packages/cezar/src/activity/tool-activity.ts",
-      "count": 1,
-      "reason": "feature:activity: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
     },
     {
       "file": "packages/cezar/src/workflows/run/worktree-autosave.ts",

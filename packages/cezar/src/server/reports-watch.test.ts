@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReportsFrame } from '@open-mercato/cezar-contract/reports';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { CountedLifecycle } from '../activity/activity.testkit.ts';
+import { CountedLifecycle } from '../features/activity/activity.testkit.ts';
 import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
 import { publishRunWrite, snapshotRun } from '../runs/lifecycle.ts';
 import { RunDatabase } from '../runs/run-database.ts';

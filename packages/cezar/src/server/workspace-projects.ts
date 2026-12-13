@@ -13,7 +13,7 @@ import { notifyProjectStoreOpened } from './plugin-server-hooks.ts';
 import type { ServerDeps } from './server.ts';
 import { NO_BOOT_PROJECT_ERROR, ProjectContextError, ProjectContexts, type ProjectContext, type ProjectContextDeps } from './project-context.ts';
 
-type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRunner' | 'semaphore' | 'projectForge' | 'toolActivity' | 'home' | 'serverHooks'> & {
+type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRunner' | 'semaphore' | 'projectForge' | 'home' | 'serverHooks'> & {
   /** Every project's manager builds runners the way the boot manager does, when a boot manager exists. */
   manager?: Pick<NonNullable<ServerDeps['manager']>, 'createRunner'> | undefined;
   sessionController?: Pick<NonNullable<ServerDeps['sessionController']>, 'attachProject' | 'armDestroyRetries'> | undefined;
@@ -34,7 +34,6 @@ export function createWorkspaceProjectContexts(
     projectForge: deps.projectForge,
     ...options,
     semaphore: deps.semaphore,
-    toolActivity: deps.toolActivity,
     prepareManager: (project) => {
       notifyProjectStoreOpened({
         home: project.home,
@@ -84,7 +83,7 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
   // started in. When started with `--no-project`, `bootRoot` is undefined and
   // `resolveBootProject()` returns `null`.
   let bootProjectCache = bootRoot === undefined ? undefined : bootProjectId;
-  const resolveBootProject = async (projects?: readonly WorkspaceProject[]): Promise<string | null> => {
+  const resolveBootProject = async (projects?: readonly Pick<WorkspaceProject, 'id' | 'root'>[]): Promise<string | null> => {
     if (bootRoot === undefined) return null;
     if (bootProjectCache) return bootProjectCache;
     let registry = projects ?? [];

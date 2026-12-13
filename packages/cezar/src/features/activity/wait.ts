@@ -2,9 +2,9 @@ import type { ActivityPrProgress, ActivityWait, ConversationMessage, PrWaitEntry
 import { ACTIVITY_TEXT_MAX } from '@open-mercato/cezar-contract/activity';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 import { asksQuestion, computeWaitingOn, workerWaitTargets } from '@open-mercato/cezar-contract/waiting-on';
-import { watchCountsFromSummary, watchSnapshotFields } from '../ci-wait/progress.ts';
-import type { RunRecord } from '../runs/store.ts';
-import { clampText } from '../core/clamp-text.ts';
+import { watchCountsFromSummary, watchSnapshotFields } from '../../ci-wait/progress.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import { clampText } from '../../core/clamp-text.ts';
 
 /** The check progress of an open PR wait, by wait id. The CI progress registry implements it. */
 export interface CiProgressSource {

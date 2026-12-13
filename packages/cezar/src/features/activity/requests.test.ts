@@ -1,9 +1,9 @@
-import '../features/conversations/activity-requests.testkit.ts';
+import '../conversations/activity-requests.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { requestOutcomeSchema } from '@open-mercato/cezar-contract/conversations';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import type { RunRecord } from '../runs/store.ts';
+import type { RunRecord } from '../../runs/store.ts';
 import { addOutcome, addRequest, fakeStore, iso, makeRoot, makeWorker, NOW, rootOf, type FakeStoreOptions } from './activity.testkit.ts';
 import { readActivityRequests } from './requests.ts';
 

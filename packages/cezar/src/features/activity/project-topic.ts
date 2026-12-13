@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import type { ActivityProject, ActivitySnapshot } from '@open-mercato/cezar-contract';
-import type { ActivityDemand } from '../activity/demand.ts';
-import { createActivityPublisher, type ActivityPublisherDeps } from '../activity/publisher.ts';
-import type { createActivitySources, LoadedProject } from './activity-sources.ts';
-import type { TopicPublisher } from './ws.ts';
+import type { ActivityDemand } from './demand.ts';
+import { createActivityPublisher, type ActivityPublisherDeps } from './publisher.ts';
+import type { LiveTopicPublisher } from '../../plugin/index.ts';
+import type { createActivitySources, LoadedProject } from './sources.ts';
 
 /** A change to a project: added to or removed from the registry, or its context built (ready). */
 export type ProjectEvent = 'added' | 'removed' | 'ready';
@@ -40,12 +40,15 @@ export interface ProjectTopicDeps {
   /** The failure the project routes answer for `error`: 404 for a removed project, 409 or 503
    *  for a context that cannot build now (`projectFailure`). */
   failure(error: unknown, projectId: string): Unavailable;
-  /** The error a removal stands for. */
-  removedError(projectId: string): unknown;
+  /** What the project routes answer for a removed project (404). */
+  removedError(projectId: string): Unavailable;
   onProjectEvent(listener: (event: ProjectEvent, projectId: string) => void): () => void;
 }
 
 type Unavailable = NonNullable<ActivityProject['unavailable']>;
+
+/** A resolved project, or a known project that cannot open now with what its routes answer. */
+export type ProjectTopicStart = { project: LoadedProject } | { projectId: string; unavailable: Unavailable };
 
 interface Session {
   publish: (data: unknown) => void;
@@ -65,17 +68,16 @@ interface Session {
  * context and sends its snapshot; a failure sends the project unavailable with the status the
  * project routes answer (`projectFailure`), once for each change of that status or error.
  */
-export function createProjectTopicPublisher(start: { project: LoadedProject } | { projectId: string; unavailable: Unavailable },
-  deps: ProjectTopicDeps): TopicPublisher {
+export function createProjectTopicPublisher(start: ProjectTopicStart, deps: ProjectTopicDeps): LiveTopicPublisher {
   const projectId = 'project' in start ? start.project.id : start.projectId;
-  let bound: TopicPublisher | undefined = 'project' in start ? bindTo(start.project) : undefined;
+  let bound: LiveTopicPublisher | undefined = 'project' in start ? bindTo(start.project) : undefined;
   let name = projectId;
   let session: Session | undefined;
   /** Why the project is unbound; undefined while bound. A project whose context cannot build at
    *  the first subscribe starts here and binds on the same events as a re-add. */
   let unavailable: Unavailable | undefined = 'project' in start ? undefined : start.unavailable;
 
-  function bindTo(project: LoadedProject): TopicPublisher {
+  function bindTo(project: LoadedProject): LiveTopicPublisher {
     return createActivityPublisher({
       sources: async () => [await deps.sources.project(project)],
       watch: () => deps.demand.watch(project.id),
@@ -102,7 +104,7 @@ export function createProjectTopicPublisher(start: { project: LoadedProject } | 
 
   const onRemoved = (current: Session): void => {
     current.generation++;
-    unbind(current, deps.failure(deps.removedError(projectId), projectId));
+    unbind(current, deps.removedError(projectId));
   };
   /** Resolve the id again; every await re-checks that no later event or binding superseded it. */
   const rebind = async (current: Session): Promise<void> => {
@@ -135,7 +137,7 @@ export function createProjectTopicPublisher(start: { project: LoadedProject } | 
       if (!bound && session) await rebind(session).catch(() => undefined);
       for (;;) {
         const binding = bound;
-        if (!binding) return unavailableSnapshot(unavailable ?? deps.failure(deps.removedError(projectId), projectId));
+        if (!binding) return unavailableSnapshot(unavailable ?? deps.removedError(projectId));
         const snapshot = await binding.snapshot();
         if (bound === binding) return remember(snapshot);
       }

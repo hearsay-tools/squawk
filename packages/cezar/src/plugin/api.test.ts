@@ -140,12 +140,11 @@ describe('runPluginSetup', () => {
     ['an HTTP route outside /api/v1/', api => api.registerHttpRoute(httpRoute('bad-path', '/mcp')), /path must start with '\/api\/v1\/'/],
     ['an HTTP bundle with an invalid scope', api => api.registerHttpRoute({ kind: 'bundle', id: 'bad-bundle', scope: 'global', createRoutes: () => ({}) } as unknown as HttpRouteDefinition), /unsupported scope/],
     ['an HTTP bundle without createRoutes', api => api.registerHttpRoute({ kind: 'bundle', id: 'bad-bundle', scope: 'project' } as unknown as HttpRouteDefinition), /createRoutes function/],
-    ['a duplicate live topic id in the plugin', api => api.registerLiveTopic(liveTopic('fixture-topic')), /registers 'fixture-topic' twice/],
+    ['a duplicate live topic scope in the plugin', api => api.registerLiveTopic(liveTopic('fixture-topic')), /registers 'fixture-topic:project' twice/],
     ['a live topic id that is not a lowercase slug', api => api.registerLiveTopic(liveTopic('Bad:Topic')), /lowercase slug/],
-    ['a reserved live topic id (activity)', api => api.registerLiveTopic(liveTopic('activity')), /reserved for core/],
     ['a reserved live topic id (health)', api => api.registerLiveTopic(liveTopic('health')), /reserved for core/],
     ['a reserved live topic id (home)', api => api.registerLiveTopic(liveTopic('home')), /reserved for core/],
-    ['a live topic with an invalid scope', api => api.registerLiveTopic({ ...liveTopic('bad-scope'), scope: 'workspace' } as unknown as LiveTopicDefinition), /unsupported scope/],
+    ['a live topic with an invalid scope', api => api.registerLiveTopic({ ...liveTopic('bad-scope'), scope: 'global' } as unknown as LiveTopicDefinition), /unsupported scope/],
     ['a live topic without a publisher', api => api.registerLiveTopic({ id: 'no-pub', scope: 'project' } as unknown as LiveTopicDefinition), /publisher function/],
     ['a duplicate server hook id in the plugin', api => api.registerServerHook(serverHook('fixture-hook')), /registers 'fixture-hook' twice/],
     ['an async onAppCreated server hook', api => api.registerServerHook({ id: 'async-hook', onAppCreated: async () => {} } as unknown as ServerHookDefinition), /must be synchronous/],
@@ -197,12 +196,17 @@ describe('runPluginSetup', () => {
   it('commits nothing when a live topic already holds the id, and reports committed live topics', async () => {
     const env = await fresh();
     env.liveTopics.registerLiveTopic(liveTopic('fixture-topic'));
-    await expect(env.runPluginSetup(everywhere())).rejects.toThrow(/Live topics: conflicting registration for 'fixture-topic'/);
+    await expect(env.runPluginSetup(everywhere())).rejects.toThrow(/Live topics: conflicting registration for 'fixture-topic:project'/);
     expect(env.committed()).toEqual({ ...empty, liveTopics: ['fixture-topic'] });
     const other = await fresh();
     const contributions = await other.runPluginSetup(api => { api.registerLiveTopic(liveTopic('b-topic')); api.registerLiveTopic(liveTopic('a-topic')); });
     expect(contributions.liveTopics).toEqual(['b-topic', 'a-topic']);
     expect(other.committed().liveTopics).toEqual(['b-topic', 'a-topic']);
+    // One id under both scopes is one contribution, and two committed topics.
+    const both = await fresh();
+    const scoped = await both.runPluginSetup(api => { api.registerLiveTopic(liveTopic('activity')); api.registerLiveTopic({ ...liveTopic('activity'), scope: 'workspace' } as LiveTopicDefinition); });
+    expect(scoped.liveTopics).toEqual(['activity']);
+    expect(both.committed().liveTopics).toEqual(['activity', 'activity']);
   });
 
   it('commits nothing when a live wait kind owns a staged request kind', async () => {

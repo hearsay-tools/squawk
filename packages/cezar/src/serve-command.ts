@@ -10,7 +10,6 @@ import { ProviderAuthService } from './core/provider-auth.ts';
 import { detectEnvironment } from './core/backend-detect.ts';
 import { getRepoInfo } from './core/git.ts';
 import { SWEEP_MIN_INTERVAL_MS, sweepMergedBranches } from './server/repo-branch-sweep.ts';
-import { ToolActivityTracker } from './activity/tool-activity.ts';
 import { bootServeHooks, notifyProjectStoreOpened } from './server/plugin-server-hooks.ts';
 import type { RunStore } from './runs/store.ts';
 import type { Home } from './home/home.ts';
@@ -46,7 +45,7 @@ function restartCommand(pkgName: string): string {
 
 export const defaultServeDeps = {
   CockpitOwnership, recoverProjectMigration, moveProjectWhenIdle, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, bootServeHooks,
-  cockpitOriginFor, ToolActivityTracker, RunManager, createRunner, sweepMergedBranches, CoreSessionController,
+  cockpitOriginFor, RunManager, createRunner, sweepMergedBranches, CoreSessionController,
   ProviderAuthService, createHostDiscovery, WorkspaceEventBus, ProviderRuntimeAuthObserver, detectEnvironment,
   getRepoInfo, reconcileServeWorktrees, recoverServeProject, checkForUpdate, warnServeBind, startServer, once, printServeBanner, stopServe, onTerminal, ignoreHangupOffTerminal,
   waitForHealth, openUrl, claimHostServerStart, markHostServerRunning, ownProcessStartToken, process, console,
@@ -141,12 +140,11 @@ function openBootProject(input: {
   bindHost: string | undefined;
   listener: Awaited<ReturnType<ServeDeps['acquireServeListener']>>;
   semaphore: InstanceType<ServeDeps['WorkspaceSemaphore']>;
-  toolActivity: InstanceType<ServeDeps['ToolActivityTracker']>;
   skillCatalog: RunnerSkillCatalog;
   deps: ServeDeps;
   stop: ServeStop;
 }): Pick<BootProjectState, 'store' | 'manager'> {
-  const { home, repoRoot, bootProjectId, bindHost, listener, semaphore, toolActivity, skillCatalog, deps, stop } = input;
+  const { home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop } = input;
   // keepLive + recover() (#367): runs that were queued/running/waiting when
   // the previous process exited are re-queued or resumed instead of failed.
   const store = deps.openBootStore(repoRoot);
@@ -167,7 +165,7 @@ function openBootProject(input: {
     ? { origin: deps.cockpitOriginFor(bindHost, listenerAddress.port), projectId: bootProjectId ?? 'default' }
     : undefined;
   const manager: RunManager = new deps.RunManager(store, repoRoot, {
-    skillCatalog, home, createRunner: deps.createRunner, semaphore, cockpit, toolActivity, acquireCiResources,
+    skillCatalog, home, createRunner: deps.createRunner, semaphore, cockpit, acquireCiResources,
     sweepBranches: (keep) => void deps.sweepMergedBranches({ root: repoRoot, store, manager, home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
   });
   return { store, manager };
@@ -249,13 +247,10 @@ async function bootServe(
   const listenerPort = listenerAddress && typeof listenerAddress === 'object' ? listenerAddress.port : undefined;
   // The handle is the stop's before any hook boots, so a failed boot's rollback is awaited.
   const serveHooks = deps.bootServeHooks({ home, env: process.env, cockpitPort: () => boundPort ?? listenerPort }, { onHandle: (hooks) => { parts.serveHooks = hooks; } });
-  // ONE tool activity tracker for the whole process (live activity view): run ids are unique
-  // across projects, and the activity route reads every project's runs from it.
-  const toolActivity = new deps.ToolActivityTracker();
   const skillCatalog = new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() });
   const bootProject = repoRoot === undefined
     ? undefined
-    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, toolActivity, skillCatalog, deps, stop });
+    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop });
   const providerAuth = new deps.ProviderAuthService();
   const discovery = deps.createHostDiscovery(repoRoot ?? deps.process.cwd(), providerAuth, home);
   const sessionController = await deps.CoreSessionController.start({
@@ -325,7 +320,6 @@ async function bootServe(
     workspaceEvents,
     serveHooks,
     squawkPort,
-    toolActivity,
   }, port, listener);
   parts.server = server;
   if (!server.listening) await deps.once(server, 'listening');

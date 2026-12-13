@@ -16,7 +16,7 @@ import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
-import { buildActivityProject } from '../activity/read-model.ts';
+import { buildActivityProject } from '../features/activity/read-model.ts';
 import { mergedPullRequestObservations } from '../features/github/merge-observations.ts';
 import { githubUnwatchedPrObligation } from '../features/github/unwatched-pr-obligation.ts';
 import { testHome } from '../home/test-home.testkit.ts';

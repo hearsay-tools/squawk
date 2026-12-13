@@ -115,7 +115,7 @@ describe('E6 S5 plugin seams (activity requests, session routes, family reconcil
     const { runPluginSetup } = await import('../plugin/api.ts');
     const activity = await import('./activity-requests-registry.ts');
     const reconcilers = await import('./family-reconcile-registry.ts');
-    const { readActivityRequests } = await import('../activity/requests.ts');
+    const { readActivityRequests } = await import('../features/activity/requests.ts');
     const { FamilyReconciler } = await import('../workflows/run/family-reconciler.ts');
     let passRan = false;
     let disposedHealthy = false;

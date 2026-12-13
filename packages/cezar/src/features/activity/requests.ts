@@ -4,8 +4,8 @@ import {
   type ActivityRequestOptions,
   type ActivityRequestRead,
   type ActivityRequestStore,
-} from '../core/activity-requests-registry.ts';
-import { runPluginSeam } from '../core/registry.ts';
+} from '../../core/activity-requests-registry.ts';
+import { runPluginSeam } from '../../core/registry.ts';
 
 export type { ActivityRequestOptions, ActivityRequestRead, ActivityRequestStore };
 

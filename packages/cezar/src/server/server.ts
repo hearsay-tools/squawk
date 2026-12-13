@@ -2,7 +2,6 @@ import type { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 export type { WorkspaceConfigResponse } from '@open-mercato/cezar-contract';
 import { CheckoutProgressCache } from './checkout-progress.ts';
 import { createWorkspaceLiveRoutes } from './workspace-live-routes.ts';
-import { createActivityRoutes, type ActivityServerDeps } from './activity-routes.ts';
 import { createRunnersRoutes } from './runners-routes.ts';
 import type { Home } from '../home/home.ts';
 import { createWorkspaceProjects, createWorkspaceProjectContexts, type WorkspaceProjects } from './workspace-projects.ts';
@@ -48,7 +47,7 @@ import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { type CloneRunner } from './checkout.ts';
 import { type CommandRunner } from './create-project.ts';
 import { createWorkspaceRunFeed } from './workspace-run-feed.ts';
-import { ProjectContexts, type ProjectContext, type ProjectRunManager, type RunManagerFactory } from './project-context.ts';
+import { ProjectContextError, ProjectContexts, type ProjectContext, type ProjectRunManager, type RunManagerFactory } from './project-context.ts';
 import type { CoreSessionController } from '../core/session-controller.ts';
 import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
 import type { SocketHub } from './ws.ts';
@@ -77,7 +76,7 @@ import { createFsBrowseRoutes, createRunsIndexRoutes, createWorkspaceConfigRoute
 import { createSessionContextRoutes } from './session-context-routes.ts';
 import { createAgentConfigRoutes, createConfigRoutes, createPlanRoutes, createSkillsRoutes, createSseRoutes, createUiStateRoutes, createWorkflowsRoutes } from './project-settings-routes.ts';
 import { createRunsRoutes, withLiveUsage } from './runs-routes.ts';
-export interface ServerDeps extends ActivityServerDeps {
+export interface ServerDeps {
   home: Home;
   /** A project's forge; defaults to the forge registry. Embedded servers and tests inject one. */
   projectForge?: ProjectForgeResolver;
@@ -812,6 +811,10 @@ export function createApp(deps: ServerDeps) {
         peek: (projectId) => contexts.peek(projectId),
         ids: () => contexts.ids(),
         resolve: (projectId) => workspaceProjects.resolveProject(projectId),
+        resolveLive: (projectId) => workspaceProjects.resolveLiveProject(projectId),
+        failure: (error, projectId) => workspaceProjects.projectFailure(error, projectId),
+        removedFailure: (projectId) => workspaceProjects.projectFailure(new ProjectContextError('unknown-project', projectId), projectId),
+        bootId: (projects) => workspaceProjects.resolveBootProject(projects),
         resolveId: (raw) => workspaceProjects.resolveProjectId(raw),
         registryEntry: (raw) => workspaceProjects.resolveRegistryEntry(raw),
       },
@@ -917,7 +920,6 @@ export function createApp(deps: ServerDeps) {
     .route('/', workspaceConfigRoutes)
     .route('/', fsBrowseRoutes)
     .route('/', runsIndexRoutes)
-    .route('/', createActivityRoutes({ bootContext, contexts, workspaceProjects, toolActivity: deps.toolActivity, socketHub: deps.socketHub, workspaceEvents }))
     .route('/', workspaceEventsRoutes);
 
   // Mount project- and workspace-scoped plugin bundles onto `v1` and `workspaceV1` AFTER their

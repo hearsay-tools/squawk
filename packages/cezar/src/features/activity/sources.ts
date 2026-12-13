@@ -1,17 +1,17 @@
 import { basename } from 'node:path';
-import type { LiveActivitySource } from '../activity/publisher.ts';
-import type { CiProgressSource } from '../activity/read-model.ts';
-import { projectPaths } from '../project-paths.ts';
-import { projectAdmissionRefusal } from './cockpit-ownership.ts';
-import type { ProjectContext } from './project-context.ts';
-import type { WorkspaceProjects } from './workspace-projects.ts';
+import type { ServerPluginContext, ServerProjectHandle } from '../../plugin/index.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { projectAdmissionRefusal } from '../../server/cockpit-ownership.ts';
+import type { LiveActivitySource } from './publisher.ts';
+import type { CiProgressSource } from './read-model.ts';
 
-export type LoadedProject = Pick<ProjectContext, 'id' | 'root' | 'store' | 'manager'>;
+export type LoadedProject = Pick<ServerProjectHandle, 'id' | 'root' | 'store' | 'manager'>;
+
+/** The workspace's projects as the activity reads see them: `ServerPluginContext['projects']`. */
+export type ActivityProjects = Pick<ServerPluginContext['projects'], 'boot' | 'peek' | 'list' | 'bootId' | 'failure' | 'removedFailure' | 'resolveLive'>;
 
 export interface ActivitySourceDeps {
-  bootContext: LoadedProject | undefined;
-  contexts: { peek(projectId: string): LoadedProject | undefined };
-  workspaceProjects: Pick<WorkspaceProjects, 'listProjects' | 'resolveBootProject' | 'projectFailure'>;
+  projects: ActivityProjects;
   /** The check progress of a loaded project's own CI watchers. */
   ciOf?: (project: LoadedProject) => CiProgressSource | undefined;
 }
@@ -21,23 +21,24 @@ export interface ActivitySourceDeps {
  * route and the topics so both answer the same snapshot. The workspace read never builds a project
  * context, which would recover its runs: a project this process has not loaded has no store.
  */
-export function createActivitySources({ bootContext, contexts, workspaceProjects, ciOf }: ActivitySourceDeps) {
+export function createActivitySources({ projects: workspace, ciOf }: ActivitySourceDeps) {
   /** A store that cannot open, or a project under a migration fence, never reads as empty:
    *  it carries the failure. */
   const loadedSource = (project: LoadedProject, name: string): LiveActivitySource => {
     const failure = project.store.unavailable ?? projectAdmissionRefusal(projectPaths(project.root).write);
-    const unavailable = failure ? workspaceProjects.projectFailure(failure, project.id) : undefined;
+    const unavailable = failure ? workspace.failure(failure, project.id) : undefined;
+    const isActive = (runId: string) => project.manager.isActive?.(runId) ?? false;
     return {
       projectId: project.id,
       name,
       ...(unavailable
         ? { unavailable: { status: unavailable.status, error: unavailable.error } }
-        : { loaded: { store: project.store, isActive: (runId: string) => project.manager.isActive(runId), ci: ciOf?.(project), dataDir: projectPaths(project.root).write } }),
+        : { loaded: { store: project.store, isActive, ci: ciOf?.(project), dataDir: projectPaths(project.root).write } }),
     };
   };
   /** The registry, or undefined when it cannot be read. */
-  const registeredProjects = () => workspaceProjects.listProjects().catch(() => undefined);
-  const projectName = (projects: readonly { id: string; name: string }[] | undefined, id: string, root: string) =>
+  const registeredProjects = () => workspace.list().catch(() => undefined);
+  const projectName = (projects: readonly { id: string; name?: string | undefined }[] | undefined, id: string, root: string) =>
     projects?.find((project) => project.id === id)?.name ?? basename(root);
   return {
     loadedSource,
@@ -47,15 +48,17 @@ export function createActivitySources({ bootContext, contexts, workspaceProjects
     /** Every registered project; the ones this process has not loaded answer `loaded: false`. */
     workspace: async (): Promise<LiveActivitySource[]> => {
       const projects = await registeredProjects();
-      const bootId = await workspaceProjects.resolveBootProject(projects);
+      const bootId = await workspace.bootId(projects);
+      const boot = workspace.boot;
       const sources = (projects ?? []).map((entry): LiveActivitySource => {
-        const owned = bootContext && bootId !== null && entry.id === bootId ? { ...bootContext, id: bootId } : contexts.peek(entry.id);
-        return owned ? loadedSource(owned, entry.name) : { projectId: entry.id, name: entry.name };
+        const name = entry.name ?? basename(entry.root);
+        const owned = boot && bootId !== null && entry.id === bootId ? { ...boot, id: bootId } : workspace.peek(entry.id);
+        return owned ? loadedSource(owned, name) : { projectId: entry.id, name };
       });
       // The boot project this process runs is always in the snapshot, loaded or unavailable: also
       // when it is not registered, or when the registry cannot be read. It comes first.
-      if (bootContext && bootId !== null && !projects?.some((entry) => entry.id === bootId)) {
-        sources.unshift(loadedSource({ ...bootContext, id: bootId }, projectName(undefined, bootId, bootContext.root)));
+      if (boot && bootId !== null && !projects?.some((entry) => entry.id === bootId)) {
+        sources.unshift(loadedSource({ ...boot, id: bootId }, projectName(undefined, bootId, boot.root)));
       }
       return sources;
     },

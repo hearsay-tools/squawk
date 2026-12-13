@@ -1,9 +1,9 @@
 import type { ActivityRun, ActivitySnapshot, ActivityWorker } from '@open-mercato/cezar-contract';
 
-import type { RunLifecycleSource } from '../runs/ports.ts';
-import type { TopicPublisher } from '../server/ws.ts';
+import type { RunLifecycleSource } from '../../runs/ports.ts';
+import type { LiveTopicPublisher } from '../../plugin/index.ts';
 import { buildActivityProject, type ActivityDeps, type ActivityProjectSource, type ActivityStore, type CiProgressSource } from './read-model.ts';
-import { projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
+import { projectAdmissionRefusal } from '../../server/cockpit-ownership.ts';
 
 /** At most one snapshot in this window (spec 2026-11-05-live-activity-view, Live transport). */
 export const ACTIVITY_COALESCE_MS = 500;
@@ -71,7 +71,7 @@ const nonzero = (run: ActivityRun): boolean => beats(run) || run.workers.some(be
  * parks. Every 5 s it reads the foreign claims, because another process's writes emit no event
  * here. Each build re-reads, once, the roots that held an open request in the previous one.
  */
-export function createActivityPublisher(scope: ActivityScope, deps: ActivityPublisherDeps = {}): TopicPublisher {
+export function createActivityPublisher(scope: ActivityScope, deps: ActivityPublisherDeps = {}): LiveTopicPublisher {
   let running: Running | undefined;
   let carryOver = new Map<string, Set<string>>();
 

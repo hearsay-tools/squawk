@@ -1,0 +1,55 @@
+import type { WireExact } from './contract-parity-wire.testkit.ts';
+import type { InferRequestType, InferResponseType } from 'hono/client';
+import { hc } from 'hono/client';
+import type { ExtractSchema } from 'hono/types';
+import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
+import type { ActivityAppType } from '@open-mercato/cezar-api-client';
+import type { activitySnapshotSchema } from '@open-mercato/cezar-contract/activity';
+import type { AppType } from './app-type.ts';
+import type { createActivityRoutes } from '../features/activity/routes.ts';
+
+/**
+ * The Activity route lives outside `AppType` RPC inference (hearsay-tools/squawk#5313), and the
+ * cockpit composes `AppType | ActivityAppType | …` via `packages/api-client/src/activity-routes.ts`.
+ *
+ * This guard checks both sides so neither the contract schema nor the real Hono handler can drift
+ * from `ActivityAppType`:
+ *   1. `ActivityAppType` composed with `AppType` matches `activitySnapshotSchema`;
+ *   2. `ActivityAppType` matches the real Hono sub-app returned by `createActivityRoutes` on the
+ *      response and the request input;
+ *   3. `AppType` itself contains no `/api/v1/workspace/activity` route.
+ *
+ * Compile-time; `npm run typecheck` enforces it. The `it()` keeps the file visible as a test.
+ */
+describe('src/contract activity schema matches ActivityAppType and the real handler', () => {
+  const client = hc<AppType | ActivityAppType>('http://127.0.0.1');
+  const handler = hc<ReturnType<typeof createActivityRoutes>>('http://127.0.0.1');
+
+  /** `true` only when the two types are assignable BOTH ways. */
+  type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-is-wider') : 'schema-is-wider';
+  type Exact<Schema, Route> = Mutual<Schema, Route>;
+  type Assert<T extends true> = T;
+
+  type CorePaths = keyof ExtractSchema<AppType>;
+  type _NoActivityInCore = Assert<'/api/v1/workspace/activity' extends CorePaths ? false : true>;
+
+  type Activity200 = InferResponseType<(typeof client.api.v1.workspace)['activity']['$get'], 200>;
+  type HandlerActivity200 = InferResponseType<(typeof handler.workspace)['activity']['$get'], 200>;
+
+  type _Checks = [
+    Assert<WireExact<z.infer<typeof activitySnapshotSchema>, Activity200>>,
+    Assert<Exact<Activity200, HandlerActivity200>>,
+    Assert<Exact<
+      InferRequestType<(typeof client.api.v1.workspace)['activity']['$get']>,
+      InferRequestType<(typeof handler.workspace)['activity']['$get']>
+    >>,
+    Assert<Exact<string | undefined, InferRequestType<(typeof client.api.v1.workspace)['activity']['$get']>['query']['project']>>,
+  ];
+
+  it('is enforced by tsc, not at runtime', () => {
+    const wider: Mutual<{ a: string }, { a: string; b: number }> = 'schema-is-wider';
+    const narrower: Mutual<{ a: string; b: number }, { a: string }> = 'route-is-wider';
+    expect([wider, narrower]).toEqual(['schema-is-wider', 'route-is-wider']);
+  });
+});

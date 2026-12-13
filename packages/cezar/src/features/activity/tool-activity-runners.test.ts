@@ -1,17 +1,19 @@
-import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
+import { BUILT_IN_RUNNER_IDS } from '../../core/built-in-runner-ids.testkit.ts';
 import { readFileSync } from 'node:fs';
-import { runnerGolden } from '../core/runner-golden.testkit.ts';
+import { runnerGolden } from '../../core/runner-golden.testkit.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { activityToolSchema } from '@open-mercato/cezar-contract/activity';
-import type { UiEvent } from '../core/ui-events.ts';
+import type { UiEvent } from '../../core/ui-events.ts';
 import { z } from 'zod';
-import { createOpencodeUiState, mapOpencodeEvent, opencodeSessionStarted, opencodeTurnStarted, STATUS_MAP as OPENCODE_TOOL_STATUS_MAP, type OpencodeUiMapperState } from '../runners/opencode/opencode-ui-mapper.ts';
-import { UiEventSink } from '../runs/ui-event-sink.ts';
+import { createOpencodeUiState, mapOpencodeEvent, opencodeSessionStarted, opencodeTurnStarted, STATUS_MAP as OPENCODE_TOOL_STATUS_MAP, type OpencodeUiMapperState } from '../../runners/opencode/opencode-ui-mapper.ts';
+import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { RunLifecycle } from '../../runs/lifecycle.ts';
+import { UiEventSink } from '../../runs/ui-event-sink.ts';
 import { ToolActivityTracker } from './tool-activity.ts';
 
-const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', 'runners');
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'runners');
 const NOW = Date.parse('2026-11-05T12:00:00.000Z');
 const AT = new Date(NOW).toISOString();
 /** The contract's tool statuses, named through the schema. */
@@ -33,17 +35,31 @@ function events(fixture: string): UiEvent[] {
   return JSON.parse(readFileSync(join(FIXTURES, `${fixture}.expected.json`), 'utf8')) as UiEvent[];
 }
 
-/** Feed `fixture` through a UI event sink as a run's session does, the tracker observing it. */
+/**
+ * `tracker`, attached to a run store whose run `runId` runs. `publish` sends one event as the store
+ * does: a persisted or an ephemeral event, on its lifecycle.
+ */
+function attached(tracker: ToolActivityTracker, runId = 'run-1') {
+  const lifecycle = new RunLifecycle();
+  tracker.attach({ lifecycle, getRun: (id: string) => makeRunRecord({ id, status: RUN_STATUS.running }) } as never);
+  let seq = 0;
+  const publish = (event: UiEvent | Parameters<ConstructorParameters<typeof UiEventSink>[0]['persist']>[0]) => lifecycle.publish('run.event', { runId, event: { ...event, seq: ++seq, ts: AT } as never });
+  /** A UI event sink as a run's session builds it, writing through that store. */
+  const sink = () => new UiEventSink({ persist: publish, emitLive: publish });
+  return { publish, sink };
+}
+
+/** Feed `fixture` through a UI event sink as a run's session does, the tracker reading the store. */
 function track(fixture: string, runId = 'run-1'): ToolActivityTracker {
   const tracker = new ToolActivityTracker({ now: () => NOW });
-  const sink = new UiEventSink({ persist: () => undefined, emitLive: () => undefined, observe: (event) => tracker.observe(runId, event, (text) => text) });
+  const sink = attached(tracker, runId).sink();
   for (const event of events(fixture)) sink.handle(event);
   sink.sessionEnded('end_turn');
   return tracker;
 }
 
 describe('tool activity from each runner’s mapper output', () => {
-  it.each(BUILT_IN_RUNNER_IDS)('%s: its tool items reach the tracker through the UI event sink', (runner) => {
+  it.each(BUILT_IN_RUNNER_IDS)('%s: its tool items reach the tracker through the UI event sink and the store', (runner) => {
     const { fixture, calls, latest } = golden(runner);
     const read = track(fixture).read('run-1', NOW);
     expect(read?.tool).toEqual({ ...latest, startedAt: AT, endedAt: AT });
@@ -55,7 +71,8 @@ describe('tool activity from each runner’s mapper output', () => {
     const tracker = new ToolActivityTracker({ now: () => NOW });
     const all = events('omp/__fixtures__/rpc-edit-todo');
     const end = all.findIndex((event) => event.type === 'item.completed' && event.item.id === 'toolu_edit_1');
-    for (const event of all.slice(0, end + 1)) tracker.observe('run-1', event, (text) => text);
+    const { publish } = attached(tracker);
+    for (const event of all.slice(0, end + 1)) publish(event);
     expect(tracker.read('run-1', NOW)?.tool).toMatchObject({ title: 'Edit src/greet.ts', status: TOOL_STATUS.completed });
   });
 
@@ -69,7 +86,7 @@ describe('tool activity from each runner’s mapper output', () => {
     function replay(withNewerTool: boolean) {
       const clock = { now: NOW };
       const tracker = new ToolActivityTracker({ now: () => clock.now });
-      const sink = new UiEventSink({ persist: () => undefined, emitLive: () => undefined, observe: (event) => tracker.observe('run-1', event, (text) => text) });
+      const sink = attached(tracker).sink();
       let state: OpencodeUiMapperState = opencodeTurnStarted(opencodeSessionStarted(MAIN, createOpencodeUiState()).state).state;
       const send = (frame: unknown) => {
         const mapped = mapOpencodeEvent(frame, state);

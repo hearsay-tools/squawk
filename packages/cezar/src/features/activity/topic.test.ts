@@ -1,24 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivitySnapshot } from '@open-mercato/cezar-contract';
-import { fakeStore, makeRoot, type CountedLifecycle } from '../activity/activity.testkit.ts';
-import { ActivityDemand } from '../activity/demand.ts';
-import { createActivitySources, type LoadedProject } from './activity-sources.ts';
-import { projectEventOf, type ProjectEvent } from './activity-project-topic.ts';
-import { ACTIVITY_PROJECT_TOPIC_PREFIX, ACTIVITY_WORKSPACE_TOPIC, registerActivityTopics } from './activity-topic.ts';
-import { ProjectContextError } from './project-context.ts';
-import type { SocketHub, TopicFamilyResolver, TopicOptions, TopicPublisher } from './ws.ts';
+import type { ServerPluginContext } from '../../plugin/index.ts';
+import { fakeStore, makeRoot, type CountedLifecycle } from './activity.testkit.ts';
+import type { LoadedProject } from './sources.ts';
+import { projectEventOf, type ProjectEvent } from './project-topic.ts';
+import { activityServiceFor } from './service.ts';
+import { ACTIVITY_PROJECT_TOPIC_PREFIX, ACTIVITY_WORKSPACE_TOPIC, activityProjectTopic, activityWorkspaceTopic } from './topic.ts';
+import { mountPluginLiveTopics } from '../../server/plugin-live-topics.ts';
+import { ProjectContextError } from '../../server/project-context.ts';
+import type { SocketHub, TopicFamilyResolver, TopicOptions, TopicPublisher } from '../../server/ws.ts';
 
 function project(id: string, title: string): LoadedProject {
   const store = fakeStore([makeRoot({ title })]);
   return { id, root: `/repos/${id}`, store, manager: { isActive: () => false } } as unknown as LoadedProject;
 }
 
+/** The registry event a project change sends on the workspace bus. */
+const BUS_EVENT: Record<ProjectEvent, (projectId: string) => [string, unknown]> = {
+  added: (id) => ['project-added', { project: { id, name: id } }],
+  removed: (id) => ['project-removed', { id }],
+  ready: (id) => ['project-ready', { project: id }],
+};
+
+/** The activity topics as the server mounts them: through `mountPluginLiveTopics`, over a
+ *  workspace the test controls and its event bus. */
 function wire() {
   const boot = project('boot', 'Boot task');
   const loaded = new Map<string, LoadedProject>();
   /** Ids whose context cannot build now: a store that cannot open (503). */
   const failing = new Set<string>();
-  const registry = [{ id: 'boot', name: 'Boot' }, { id: 'docs', name: 'Docs' }];
+  const registry = [{ id: 'boot', name: 'Boot', root: '/repos/boot', status: 'ok' as const }, { id: 'docs', name: 'Docs', root: '/repos/docs', status: 'ok' as const }];
   // While held, every source read waits: a test can land a registry event in the middle of one.
   let gate: Promise<void> | undefined;
   const hold = () => {
@@ -26,20 +37,29 @@ function wire() {
     gate = new Promise<void>((resolve) => { release = resolve; });
     return () => { gate = undefined; release(); };
   };
-  const workspaceProjects = {
-    listProjects: async () => { await gate; return registry as never; },
-    resolveBootProject: async () => 'boot',
-    projectFailure: (error: unknown) => error instanceof ProjectContextError && error.reason === 'unknown-project'
-      ? { error: error.message, status: 404 as const }
-      : { error: 'unavailable', status: 503 as const },
-    resolveLiveProject: async (id: string): Promise<LoadedProject> => {
-      if (id === 'default' || id === 'boot') return boot;
-      if (failing.has(id)) throw new Error(`store of ${id} cannot open`);
-      const found = loaded.get(id);
-      if (!found) throw new ProjectContextError('unknown-project', id);
-      return found;
-    },
+  const failure = (error: unknown) => error instanceof ProjectContextError && error.reason === 'unknown-project'
+    ? { error: error.message, status: 404 as const }
+    : { error: 'unavailable', status: 503 as const };
+  const resolveLive = async (id: string): Promise<LoadedProject> => {
+    if (id === 'default' || id === 'boot') return boot;
+    if (failing.has(id)) throw new Error(`store of ${id} cannot open`);
+    const found = loaded.get(id);
+    if (!found) throw new ProjectContextError('unknown-project', id);
+    return found;
   };
+  const listeners = new Set<(event: string, data: unknown) => void>();
+  const context = {
+    workspaceEvents: { emit: () => undefined, on: (listener: (event: string, data: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+    projects: {
+      boot,
+      peek: (id: string) => loaded.get(id),
+      list: async () => { await gate; return registry; },
+      bootId: async () => 'boot',
+      resolveLive,
+      failure,
+      removedFailure: (id: string) => failure(new ProjectContextError('unknown-project', id)),
+    },
+  } as unknown as ServerPluginContext;
   const topics = new Map<string, { publisher: TopicPublisher; options?: TopicOptions | undefined }>();
   const families = new Map<string, { resolve: TopicFamilyResolver; options?: TopicOptions | undefined }>();
   const hub: SocketHub = {
@@ -49,26 +69,20 @@ function wire() {
     close: () => undefined,
     onClose: () => () => undefined,
   };
-  const scopeListeners = new Set<() => void>();
-  const projectListeners = new Set<(event: ProjectEvent, projectId: string) => void>();
-  const demand = new ActivityDemand();
-  registerActivityTopics(hub, {
-    sources: createActivitySources({ bootContext: boot, contexts: { peek: (id) => loaded.get(id) }, workspaceProjects }),
-    workspaceProjects,
-    demand,
-    publisher: {},
-    onProjectsChange: (listener) => { scopeListeners.add(listener); return () => scopeListeners.delete(listener); },
-    onProjectEvent: (listener) => { projectListeners.add(listener); return () => projectListeners.delete(listener); },
-  });
-  const emit = (event: ProjectEvent, projectId: string) => { for (const listener of [...projectListeners]) listener(event, projectId); };
-  return { topics, families, demand, loaded, failing, scopeListeners, projectListeners, emit, hold };
+  mountPluginLiveTopics({ socketHub: hub, workspaceProjects: { resolveLiveProject: resolveLive as never }, server: context, liveTopics: [activityWorkspaceTopic, activityProjectTopic] });
+  const { demand } = activityServiceFor(context);
+  const emit = (event: ProjectEvent, projectId: string) => {
+    const [name, data] = BUS_EVENT[event](projectId);
+    for (const listener of [...listeners]) listener(name, data);
+  };
+  return { topics, families, demand, loaded, failing, listeners, emit, hold };
 }
 
 describe('the activity topics', () => {
   it('register for trusted connections only', () => {
     const { topics, families } = wire();
-    expect(topics.get(ACTIVITY_WORKSPACE_TOPIC)?.options?.loopbackReadable).toBeUndefined();
-    expect(families.get(ACTIVITY_PROJECT_TOPIC_PREFIX)?.options?.loopbackReadable).toBeUndefined();
+    expect(topics.get(ACTIVITY_WORKSPACE_TOPIC)?.options?.loopbackReadable).toBe(false);
+    expect(families.get(ACTIVITY_PROJECT_TOPIC_PREFIX)?.options?.loopbackReadable).toBe(false);
   });
 
   it('resolve a project id the workspace knows, alias included, and nothing else', async () => {
@@ -86,7 +100,7 @@ describe('the activity topics', () => {
   });
 
   it('cover every visible project in the workspace topic and follow the projects that load', async () => {
-    const { topics, demand, loaded, scopeListeners } = wire();
+    const { topics, demand, loaded, listeners, emit } = wire();
     const publisher = topics.get(ACTIVITY_WORKSPACE_TOPIC)!.publisher;
     let published!: (snapshot: ActivitySnapshot) => void;
     const frame = new Promise<ActivitySnapshot>((resolve) => { published = resolve; });
@@ -96,14 +110,14 @@ describe('the activity topics', () => {
     expect(demand.has('docs')).toBe(true);
 
     loaded.set('docs', project('docs', 'Docs task'));
-    for (const listener of scopeListeners) listener();
+    emit('ready', 'docs');
     expect((await frame).projects[1]?.tasks.map((task) => task.title)).toEqual(['Docs task']);
     stop();
-    expect(scopeListeners.size).toBe(0);
+    expect(listeners.size).toBe(0);
   });
 
   it('stop the work of a removed project, say so once, and follow its re-added context', async () => {
-    const { families, demand, loaded, emit, projectListeners } = wire();
+    const { families, demand, loaded, emit, listeners } = wire();
     const before = project('docs', 'Old task');
     loaded.set('docs', before);
     const publisher = (await families.get(ACTIVITY_PROJECT_TOPIC_PREFIX)!.resolve('docs'))!;
@@ -137,7 +151,7 @@ describe('the activity topics', () => {
     stop();
     expect(subscriptions(after)).toBe(0);
     expect(demand.has('docs')).toBe(false);
-    expect(projectListeners.size).toBe(0);
+    expect(listeners.size).toBe(0);
   });
 
   it('reads the registry events off the workspace bus', () => {

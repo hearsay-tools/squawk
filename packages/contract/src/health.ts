@@ -57,6 +57,13 @@ export const capabilitiesSchema = z.object({
    */
   preview: z.boolean(),
   /**
+   * `true` means the bundled Activity feature is loaded (spec 2026-12-12-empty-layer-baseline, S2):
+   * `GET /api/v1/workspace/activity` answers, the `activity:workspace` and `activity:project:<id>`
+   * topics exist and the cockpit offers the Activity views. Omitted while the feature is absent;
+   * it has no off switch.
+   */
+  activity: z.boolean().optional(),
+  /**
    * `false` means `CEZ_HIDE_TOKEN_METRICS=1` asks the browser to omit token counts and monetary
    * cost (#481). The telemetry itself still rides in run/event payloads — this is presentation
    * only.

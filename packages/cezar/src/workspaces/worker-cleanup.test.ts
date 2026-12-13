@@ -3,7 +3,7 @@ import type { DelegationState } from '@open-mercato/cezar-contract';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CountedLifecycle } from '../activity/activity.testkit.ts';
+import { CountedLifecycle } from '../features/activity/activity.testkit.ts';
 import { publishRunWrite, snapshotRun } from '../runs/lifecycle.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { WorkerCleanup, type TaskCleanupProject } from './task-cleanup.ts';

@@ -1,5 +1,6 @@
-import type { AutomationsAppType, HostsAppType, ReportsAppType, WebhooksAppType } from '@open-mercato/cezar-api-client';
+import type { ActivityAppType, AutomationsAppType, HostsAppType, ReportsAppType, WebhooksAppType } from '@open-mercato/cezar-api-client';
 import type { reportsQuerySchema } from '@open-mercato/cezar-contract/reports';
+import type { activityQuerySchema } from '@open-mercato/cezar-contract/activity';
 import type { artifactParamsSchema } from '@open-mercato/cezar-contract/artifacts';
 import type { taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wait';
 import type { ExtractSchema } from 'hono/types';
@@ -28,6 +29,7 @@ describe('every mutating route carries a typed body into AppType', () => {
   type Schema = ExtractSchema<AppType>;
   type AutomationsSchema = ExtractSchema<AutomationsAppType>;
   type HostsSchema = ExtractSchema<HostsAppType>;
+  type ActivitySchema = ExtractSchema<ActivityAppType>;
   type ReportsSchema = ExtractSchema<ReportsAppType>;
   type WebhooksSchema = ExtractSchema<WebhooksAppType>;
 
@@ -47,6 +49,8 @@ describe('every mutating route carries a typed body into AppType', () => {
 
   type Assert<T extends true> = T;
   type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+  type _ActivityQuery = Assert<Mutual<keyof z.input<typeof activityQuerySchema>, keyof ActivitySchema['/api/v1/workspace/activity']['$get']['input']['query']>>;
 
   type _ReportsQuery = Assert<Mutual<keyof z.input<typeof reportsQuerySchema>, keyof ReportsSchema['/api/v1/reports']['$get']['input']['query']>>;
 
@@ -164,7 +168,6 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasTypedInput<'/api/v1/runs/:id/commit/:sha/file', '$get', 'param'>>,
     Assert<HasTypedInput<'/api/v1/runs/:id/result', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/runs/:id/result', '$get', 'param'>>,
-    Assert<HasTypedInput<'/api/v1/workspace/activity', '$get', 'query'>>,
   ];
 
   // Automations routes are typed via `AutomationsAppType`, outside `AppType` (hearsay-tools/squawk#4441).

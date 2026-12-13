@@ -11,7 +11,7 @@ import { defined } from '../core/defined.ts';
 import { hasPlainHistory, historyPaths, readHistoryText, readHistoryTextAsync, restoreHistory } from './history-file.ts';
 import type { LiveItemSnapshots } from './live-item-snapshots.ts';
 import { snapshotRun, type RunLifecycle } from './lifecycle.ts';
-import type { RunEventLog, RunMarkerRefs } from './ports.ts';
+import type { RunEventAppendOptions, RunEventLog, RunMarkerRefs } from './ports.ts';
 import { stagePullRequests } from './record-write-rules.ts';
 import type { RunRedaction } from './run-redaction.ts';
 import { originatingIssue, refUrlNumber, referencedPrDeclaration, resolveIssueReference, resolveReferencedRef, scanEventReferences, setReferencedIssueUrl } from './run-references.ts';
@@ -57,7 +57,7 @@ export interface RunEventLogState {
 export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
   constructor(private readonly dataDir: string, private readonly state: RunEventLogState) {}
 
-  appendEvent(runId: string, event: { type: string; stepId?: string | undefined; [key: string]: unknown }): RunEvent {
+  appendEvent(runId: string, event: { type: string; stepId?: string | undefined; [key: string]: unknown }, options?: RunEventAppendOptions): RunEvent {
     const run = this.state.record(runId);
     if (!run) {
       throw this.state.missingRunError(runId);
@@ -75,7 +75,7 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
     this.state.transcriptFacts.index.append(runId, full, Buffer.byteLength(line));
     this.state.maybeEnqueueHistoryCompress(run);
     this.state.liveItems.observe(runId, full, false);
-    this.state.published.publish('run.event', { runId, event: full });
+    this.state.published.publish('run.event', { runId, event: full, ...(options?.synthetic ? { synthetic: true } : {}) });
 
     // Reference discovery runs last, after the event is persisted, indexed and
     // published: the janitor reads the event text and may still update the run.

@@ -1,3 +1,4 @@
+import '../features/activity/register-http-routes.testkit.ts';
 import '../features/webhooks/http-routes.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
