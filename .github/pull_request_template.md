@@ -43,6 +43,8 @@ Closes hearsay-tools/squawk#<number>
 - **Danger:** <!-- What could break with green checks? Who or what is affected? -->
 - **Rollback:** <!-- What does a revert leave behind? For a one-way door: Undo, Cannot be undone, Signal, Who acts. -->
 
+<!-- Campaign PRs only: add **Merge authority:** with the exact grant or “The owner merges”. -->
+
 ## Left undone
 
 <!-- Deferred/out-of-scope work and findings, including deferred minors and findings not filed.

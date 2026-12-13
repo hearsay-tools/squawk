@@ -141,8 +141,10 @@ PR, after the coordinator's release: git push, then gh pr create --base main
 (ready, not draft). Title in Conventional Commits, for example
 refactor(<area>): <what moved>. Write the body in
 .ai/qa/<N>/pr-body.md from .github/pull_request_template.md: Closes
-hearsay-tools/squawk#<N>, then its seven sections with their exact headings,
-in its order. Summary: at most 3 sentences. Evidence: Changed names (against
+hearsay-tools/squawk#<N>, then all template sections in order with their exact
+headings. Summary: at most 3 sentences. System diff: map affected areas,
+describe changes to each and list files, contracts and migrations as the
+template directs. Evidence: Changed names (against
 the issue's list, and the reason for every extra), Seams kept (each with the
 test that needs it), Orders preserved (for any non-verbatim change). Design
 decision: behavior-neutral cleanup under this brief, and the issue's plan.
