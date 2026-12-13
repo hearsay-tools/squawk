@@ -19,7 +19,8 @@ import { cn } from '@/lib/utils'
  * colour. The PROBLEM badge sits on the mark's lower right corner and exists only when something
  * needs work, so a failing pull request differs from a ready one by more than its hue.
  *
- * The badge draws inside the mark's own box, so a reference has the same width with and without a
+ * The badge is positioned over the mark's corner and takes no space in the line (it overhangs the
+ * mark's box by a hair, into the gap after it), so a reference has the same width with and without a
  * problem. A status can arrive or change after paint (a refetch on focus, a live read), and a row
  * of references must not move under a pointer when it does (hearsay-tools/squawk#5065).
  */
@@ -84,7 +85,6 @@ export function ReferenceMark({
   status,
   conflicting = false,
   named = false,
-  className,
 }: {
   kind: ReferenceKind
   /** Absent = nothing known: the kind's resting shape, with no claim about state. */
@@ -94,7 +94,6 @@ export function ReferenceMark({
   /** The mark names the kind to a screen reader. For a reference whose own element has no
    *  accessible name (plain text, not a link), where `#402` alone would not say what it is. */
   named?: boolean
-  className?: string | undefined
 }) {
   const Icon = referenceMarkIcon(kind, status)
   const Problem = referenceProblemIcon(status, conflicting)
@@ -102,14 +101,14 @@ export function ReferenceMark({
     <Icon
       data-slot="reference-mark"
       data-kind={kind === 'PR' ? 'pr' : 'issue'}
-      className={cn('size-[1.1em] shrink-0', status === 'checks-pending' && 'animate-pulse motion-reduce:animate-none', !Problem && className)}
+      className={cn('size-[1.1em] shrink-0', status === 'checks-pending' && 'animate-pulse motion-reduce:animate-none')}
       {...(Problem ? { style: { maskImage: `radial-gradient(circle at ${BADGE_CENTRE}em ${BADGE_CENTRE}em, transparent ${BADGE_CUT}em, black ${BADGE_CUT + 0.01}em)` } } : {})}
       {...(named ? { 'aria-label': kind === 'PR' ? 'Pull request' : 'Issue' } : { 'aria-hidden': true })}
     />
   )
   if (!Problem) return mark
   return (
-    <span data-slot="reference-mark-frame" className={cn('relative inline-flex size-[1.1em] shrink-0', className)}>
+    <span data-slot="reference-mark-frame" className="relative inline-flex size-[1.1em] shrink-0">
       {mark}
       <Problem
         data-slot="reference-problem"

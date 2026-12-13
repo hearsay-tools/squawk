@@ -67,14 +67,12 @@ describe('the problem badge', () => {
     expect(problem()).toBeNull()
   })
 
-  it('sits inside the mark box, so the reference keeps its width (hearsay-tools/squawk#5065)', () => {
-    const { container } = render(<ReferenceMark kind="PR" status="checks-failing" className="mr-1" />)
+  it('sits over the mark box, so the reference keeps its width (hearsay-tools/squawk#5065)', () => {
+    const { container } = render(<ReferenceMark kind="PR" status="checks-failing" />)
     const frame = container.firstElementChild
     // One box of the mark's own size; the badge is positioned inside it and adds no flow width.
     expect(frame?.getAttribute('data-slot')).toBe('reference-mark-frame')
     expect(frame?.getAttribute('class')).toContain('size-[1.1em]')
-    expect(frame?.getAttribute('class')).toContain('mr-1')
     expect(frame?.querySelector('[data-slot="reference-problem"]')?.getAttribute('class')).toContain('absolute')
-    expect(frame?.querySelector('[data-slot="reference-mark"]')?.getAttribute('class')).not.toContain('mr-1')
   })
 })

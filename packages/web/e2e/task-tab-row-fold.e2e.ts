@@ -311,6 +311,8 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
       for (const [name, width] of Object.entries(healthy.widths)) expect(problem.widths[name]).toBeCloseTo(width, 1)
     } finally {
       browser.unroute('*/github/ref-status*')
+      // The cockpit remembers statuses per tab: the later cases must not start from the routed ones.
+      browser.evaluate('sessionStorage.clear()')
     }
   })
 
