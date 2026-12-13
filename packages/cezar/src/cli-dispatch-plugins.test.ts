@@ -96,6 +96,11 @@ describe('plugin commands at dispatch', () => {
     expect(report.loaded).toEqual([
       ...BUILT_IN_RUNNER_IDS.map(id => expect.objectContaining({ name: id, source: 'bundled', contributions: expect.objectContaining({ runners: [id] }) })),
       expect.objectContaining({
+        name: 'activity',
+        source: 'bundled',
+        contributions: expect.objectContaining({ capabilities: ['activity'], httpRoutes: ['activity'], liveTopics: ['activity'], serverHooks: ['activity'] }),
+      }),
+      expect.objectContaining({
         name: 'automations',
         source: 'bundled',
         contributions: expect.objectContaining({
