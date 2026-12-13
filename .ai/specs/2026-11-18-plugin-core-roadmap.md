@@ -715,10 +715,28 @@ the deltas describe the whole period, not individual slices.
 Preview remains one plugin. The later split into a browser and the part that starts the
 dev server and drives the browser is still open (owner direction, 2026-12-06).
 
-After step 5 the next direction is open (owner, 2026-12-06: decide later). Two candidates
-exist. One is plugins that someone can install: first a proof that one bundled feature loads
-unchanged from outside the product, as [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)
-did for runners, then installation with a trust decision. The other is step 6.
+The direction after step 5 is decided (owner, 2026-12-14): prove that a feature loads from
+outside the product, as [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)
+did for runners. Installation with a trust decision, and step 6, stay open after it.
+
+The core imports no feature, but features import the core by relative path. A text search at
+`f0df132e9` on 2026-12-14 finds 473 imports, from the non-test files of the 12 feature
+folders, of 143 modules outside the importing folder; 107 of those modules are imported for
+a value. The counts are approximate. Reports has the fewest (15 imports) and conversations the
+most (79). Five modules are imported for a value by four or more features, so a feature kit
+has no single obvious content and grows feature by feature.
+
+A feature kit is the part of the public plugin entry (`@hearsay-tools/squawk/plugin`) that
+gives a feature the core code it needs, in place of a relative import. The runner kit is the
+same thing for runners ([ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md)).
+
+The first epic (hearsay-tools/squawk#5342, filed on 2026-12-14) adds a first feature kit and
+moves reports onto it. Its proof follows the runners: the built reports folder, copied
+unchanged into `<config>/plugins/`, loads from the release tarball with no bundled reports
+and no `node_modules` folder above it. A lint rule for feature folders holds the result: an
+empty list for reports and a shrink-only list for the other 11 features. The epic's spec
+decides what a kit may export and how a feature outside the product gets `zod`, `hono` and
+the contract schemas.
 
 ### Step 6: cockpit slots
 
