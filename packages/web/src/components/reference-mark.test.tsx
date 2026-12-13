@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ReferenceStatus } from '@open-mercato/cezar-api-client'
 
 import { REFERENCE_STATUS } from '@/lib/reference-status'
-import { ReferenceMark, ReferenceProblemMark, type ReferenceKind } from './reference-mark'
+import { ReferenceMark, type ReferenceKind } from './reference-mark'
 
 afterEach(cleanup)
 
@@ -50,19 +50,29 @@ describe('ReferenceMark', () => {
   })
 })
 
-describe('ReferenceProblemMark', () => {
+describe('the problem badge', () => {
+  const problem = (status?: ReferenceStatus, conflicting = false) => {
+    const { container } = render(<ReferenceMark kind="PR" status={status} conflicting={conflicting} />)
+    const name = container.querySelector('[data-slot="reference-problem"]')?.getAttribute('data-design-icon') ?? null
+    cleanup()
+    return name
+  }
+
   it('exists only for a state that needs work', () => {
-    const problem = (status?: ReferenceStatus, conflicting = false) => {
-      const { container } = render(<ReferenceProblemMark status={status} conflicting={conflicting} />)
-      const name = container.querySelector('[data-slot="reference-problem"]')?.getAttribute('data-design-icon') ?? null
-      cleanup()
-      return name
-    }
     const withProblem = [...PR_STATUSES, ...ISSUE_STATUSES].filter((status) => problem(status) !== null)
     expect(withProblem).toEqual(['changes-requested', 'checks-failing'])
     // A conflict wins over the status it sits beside.
     expect(problem('ready', true)).toBe('triangle-alert')
     expect(problem('checks-failing', true)).toBe('triangle-alert')
     expect(problem()).toBeNull()
+  })
+
+  it('sits over the mark box, so the reference keeps its width (hearsay-tools/squawk#5065)', () => {
+    const { container } = render(<ReferenceMark kind="PR" status="checks-failing" />)
+    const frame = container.firstElementChild
+    // One box of the mark's own size; the badge is positioned inside it and adds no flow width.
+    expect(frame?.getAttribute('data-slot')).toBe('reference-mark-frame')
+    expect(frame?.getAttribute('class')).toContain('size-[1.1em]')
+    expect(frame?.querySelector('[data-slot="reference-problem"]')?.getAttribute('class')).toContain('absolute')
   })
 })

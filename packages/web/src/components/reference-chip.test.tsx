@@ -98,17 +98,17 @@ describe('ReferenceChip with a status', () => {
     expect(chipOf(<ReferenceChip reference={PR} taskTitle="t" plain />).className).toContain('text-inherit')
   })
 
-  it('adds a problem mark after the number only when something needs work', () => {
+  it('badges the leading mark only when something needs work', () => {
     const problem = (status: ReferenceStatus, conflicting = false) => {
       const chip = chipOf(<ReferenceChip reference={PR} taskTitle="t" status={status} conflicting={conflicting} />)
       const mark = chip.querySelector('[data-slot="reference-problem"]')
-      const result = mark ? { icon: mark.getAttribute('data-design-icon'), last: chip.lastElementChild === mark } : null
+      const result = mark ? { icon: mark.getAttribute('data-design-icon'), onMark: chip.firstElementChild?.contains(mark) === true } : null
       cleanup()
       return result
     }
-    expect(problem('checks-failing')).toEqual({ icon: 'circle-x', last: true })
-    expect(problem('changes-requested')).toEqual({ icon: 'message-square-warning', last: true })
-    expect(problem('ready', true)).toEqual({ icon: 'triangle-alert', last: true })
+    expect(problem('checks-failing')).toEqual({ icon: 'circle-x', onMark: true })
+    expect(problem('changes-requested')).toEqual({ icon: 'message-square-warning', onMark: true })
+    expect(problem('ready', true)).toEqual({ icon: 'triangle-alert', onMark: true })
     expect(problem('ready')).toBeNull()
     expect(problem('merged')).toBeNull()
   })
