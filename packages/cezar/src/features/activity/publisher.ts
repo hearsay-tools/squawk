@@ -40,6 +40,9 @@ export interface ActivityPublisherDeps extends ActivityDeps {
   changes?: readonly ActivityChangeSource[];
   /** A build that failed; the next change retries it. */
   onBuildError?: (error: unknown) => void;
+  /** A source as it is at a commit point: one whose store closed after it was prepared reads as
+   *  removed (`sources.ts` `current`). Applied before the build listens or reads. */
+  current?: ((source: LiveActivitySource) => LiveActivitySource) | undefined;
 }
 
 interface Running {
@@ -79,7 +82,8 @@ export function createActivityPublisher(scope: ActivityScope, deps: ActivityPubl
    *  snapshot only adds to it: replacing it would drop a ledger the next broadcast still owes a
    *  reply (a sender that left the held set after its reply landed). */
   const build = async (run: Running | undefined, broadcast: boolean): Promise<ActivitySnapshot> => {
-    const sources = await scope.sources();
+    const prepared = await scope.sources();
+    const sources = deps.current ? prepared.map(deps.current) : prepared;
     if (run && running === run) listen(run, sources);
     const now = (deps.now ?? Date.now)();
     const next = new Map<string, Set<string>>();
@@ -104,7 +108,15 @@ export function createActivityPublisher(scope: ActivityScope, deps: ActivityPubl
       // first check empties the list, and that change must count.
       run.foreignSeen.set(projectId, claimsKey(store.claims.listForeignClaimedRunIds()));
       const onChange = () => schedule(run);
-      const unsubscribe = store.lifecycle.subscribe({ 'run.created': onChange, 'run.updated': onChange, 'run.execution-ended': onChange, 'run.deleted': onChange });
+      // A disposed store: stop following it now; the rebuild it schedules reads it as removed.
+      const onClosed = () => {
+        const entry = run.stores.get(store);
+        if (!entry) return;
+        entry.unsubscribe();
+        run.stores.delete(store);
+        schedule(run);
+      };
+      const unsubscribe = store.lifecycle.subscribe({ 'run.created': onChange, 'run.updated': onChange, 'run.execution-ended': onChange, 'run.deleted': onChange, 'store.closed': onClosed });
       run.stores.set(store, { projectId, dataDir, unsubscribe });
     }
   };

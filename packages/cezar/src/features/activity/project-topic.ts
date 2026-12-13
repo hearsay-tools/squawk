@@ -52,11 +52,19 @@ export type ProjectTopicStart = { project: LoadedProject } | { projectId: string
 
 interface Session {
   publish: (data: unknown) => void;
-  /** Stops the publisher bound to the current context; undefined while the project is removed. */
+  /** Stops the publisher bound to the current context; undefined while unbound. */
   stopBound: (() => void) | undefined;
+  /** Stops following the bound store's close; undefined while unbound. */
+  offClosed: (() => void) | undefined;
   /** Bumped by every registry event, so a re-add that resolves late cannot undo a later removal. */
   generation: number;
   offEvents: () => void;
+}
+
+/** A publisher bound to one project context, and that context. */
+interface Binding {
+  project: LoadedProject;
+  publisher: LiveTopicPublisher;
 }
 
 /**
@@ -67,23 +75,29 @@ interface Session {
  * (`project-ready`), and once for each new subscriber. A success binds a publisher to the new
  * context and sends its snapshot; a failure sends the project unavailable with the status the
  * project routes answer (`projectFailure`), once for each change of that status or error.
+ *
+ * A binding lives only while its store is open (`isClosed`, `store.closed`): a store that closes
+ * before the topic starts, while it reads, or while it is bound ends the binding at once, and the
+ * topic resolves the id again. An open replacement binds; a project that is gone sends the 404.
  */
 export function createProjectTopicPublisher(start: ProjectTopicStart, deps: ProjectTopicDeps): LiveTopicPublisher {
   const projectId = 'project' in start ? start.project.id : start.projectId;
-  /** A context whose store was disposed before the topic bound (its project removed): no binding. */
-  const disposed = 'project' in start && start.project.store.isClosed;
-  let bound: LiveTopicPublisher | undefined = 'project' in start && !disposed ? bindTo(start.project) : undefined;
+  const initial = 'project' in start ? start.project : undefined;
+  let bound: Binding | undefined = initial && !initial.store.isClosed ? bindTo(initial) : undefined;
   let name = projectId;
   let session: Session | undefined;
   /** Why the project is unbound; undefined while bound. A project whose context cannot build at
    *  the first subscribe starts here and binds on the same events as a re-add. */
-  let unavailable: Unavailable | undefined = 'project' in start ? (disposed ? deps.removedError(projectId) : undefined) : start.unavailable;
+  let unavailable: Unavailable | undefined = 'project' in start ? (bound ? undefined : deps.removedError(projectId)) : start.unavailable;
 
-  function bindTo(project: LoadedProject): LiveTopicPublisher {
-    return createActivityPublisher({
-      sources: async () => [await deps.sources.project(project)],
-      watch: () => deps.demand.watch(project.id),
-    }, deps.publisher);
+  function bindTo(project: LoadedProject): Binding {
+    return {
+      project,
+      publisher: createActivityPublisher({
+        sources: async () => [await deps.sources.project(project)],
+        watch: () => deps.demand.watch(project.id),
+      }, deps.publisher),
+    };
   }
   /** Keep the last known name for the removal frame: the registry no longer has it then. */
   const remember = (data: unknown): unknown => {
@@ -94,10 +108,23 @@ export function createProjectTopicPublisher(start: ProjectTopicStart, deps: Proj
     generatedAt: new Date((deps.publisher.now ?? Date.now)()).toISOString(),
     projects: [{ projectId, name, loaded: true, unavailable: reason, inReview: 0, tasks: [], requests: [], closed: [] }],
   });
-  /** Unbind for `reason`, and tell subscribers when the reason changed. */
-  const unbind = (current: Session, reason: Unavailable): void => {
+  /** Stop the session's binding: its publisher (timers, store listeners, demand) and close watch. */
+  const stopBinding = (current: Session): void => {
+    current.offClosed?.();
+    current.offClosed = undefined;
     current.stopBound?.();
     current.stopBound = undefined;
+  };
+  /** Start `binding` for the session: its frames, and the close of its store. */
+  const activate = (current: Session, binding: Binding): void => {
+    current.stopBound = binding.publisher.start((data) => { if (session === current && bound === binding) current.publish(remember(data)); });
+    current.offClosed = binding.project.store.lifecycle.subscribe({
+      'store.closed': () => { if (session === current && bound === binding) onClosed(current); },
+    });
+  };
+  /** Unbind for `reason`, and tell subscribers when the reason changed. */
+  const unbind = (current: Session, reason: Unavailable): void => {
+    stopBinding(current);
     bound = undefined;
     const changed = unavailable?.status !== reason.status || unavailable.error !== reason.error;
     unavailable = reason;
@@ -107,6 +134,12 @@ export function createProjectTopicPublisher(start: ProjectTopicStart, deps: Proj
   const onRemoved = (current: Session): void => {
     current.generation++;
     unbind(current, deps.removedError(projectId));
+  };
+  /** The bound store closed: release the binding now, then look for the project's current context. */
+  const onClosed = (current: Session): void => {
+    stopBinding(current);
+    bound = undefined;
+    void rebind(current).catch(() => undefined);
   };
   /** Resolve the id again; every await re-checks that no later event or binding superseded it. */
   const rebind = async (current: Session): Promise<void> => {
@@ -121,39 +154,48 @@ export function createProjectTopicPublisher(start: ProjectTopicStart, deps: Proj
       return;
     }
     if (!live()) return;
-    // Resolved to a context whose store closed meanwhile: the project is gone again.
+    // The context resolved to a store that is closed by now: the project is gone again.
     if (project.store.isClosed) {
       unbind(current, deps.removedError(projectId));
       return;
     }
-    current.stopBound?.();
+    stopBinding(current);
     const next = bindTo(project);
     bound = next;
     unavailable = undefined;
-    const stillBound = () => live() && bound === next;
-    current.stopBound = next.start((data) => { if (stillBound()) current.publish(remember(data)); });
-    const snapshot = await next.snapshot();
+    activate(current, next);
+    const snapshot = await next.publisher.snapshot();
     // A removal while the first snapshot was read has sent its frame: this snapshot is stale.
-    if (stillBound()) current.publish(remember(snapshot));
+    if (live() && bound === next) current.publish(remember(snapshot));
   };
 
   return {
-    /** A new subscriber's frame. A removal or re-add while it is read makes it stale: read the
-     *  binding that is current then instead. */
+    /** A new subscriber's frame. A removal, re-add or store close while it is read makes it
+     *  stale: read the binding that is current then instead. */
     async snapshot() {
+      if (bound?.project.store.isClosed) {
+        if (session) stopBinding(session);
+        bound = undefined;
+        unavailable = deps.removedError(projectId);
+      }
       if (!bound && session) await rebind(session).catch(() => undefined);
       for (;;) {
         const binding = bound;
         if (!binding) return unavailableSnapshot(unavailable ?? deps.removedError(projectId));
-        const snapshot = await binding.snapshot();
+        const snapshot = await binding.publisher.snapshot();
         if (bound === binding) return remember(snapshot);
       }
     },
     start(publish) {
-      const first = bound;
-      const current: Session = { publish, stopBound: undefined, generation: 0, offEvents: () => undefined };
+      const current: Session = { publish, stopBound: undefined, offClosed: undefined, generation: 0, offEvents: () => undefined };
       session = current;
-      current.stopBound = first?.start((data) => { if (session === current && bound === first) publish(remember(data)); });
+      // A store that closed between this publisher's creation and its start binds nothing: the
+      // subscriber's snapshot resolves the id again.
+      if (bound?.project.store.isClosed) {
+        bound = undefined;
+        unavailable = deps.removedError(projectId);
+      }
+      if (bound) activate(current, bound);
       current.offEvents = deps.onProjectEvent((event, id) => {
         if (session !== current || id !== projectId) return;
         if (event === 'removed') onRemoved(current);
@@ -163,7 +205,7 @@ export function createProjectTopicPublisher(start: ProjectTopicStart, deps: Proj
       return () => {
         if (session === current) session = undefined;
         current.offEvents();
-        current.stopBound?.();
+        stopBinding(current);
       };
     },
   };

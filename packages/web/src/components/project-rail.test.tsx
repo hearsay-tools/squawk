@@ -151,6 +151,12 @@ describe('ProjectRail layout', () => {
     expect(screen.getByRole('link', { name: 'All activity' }).getAttribute('aria-current')).toBeNull()
   })
 
+  it('drops All activity when the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
+    renderRail({ activityAvailable: false })
+    const links = [...document.querySelectorAll('[data-slot="rail-bottom"] a')].map((link) => link.getAttribute('href'))
+    expect(links).toEqual(['/tasks', '/settings/global/appearance'])
+  })
+
   it('names each collapsed bottom item in a tooltip on keyboard focus, not a native title (hearsay-tools/squawk#4947)', async () => {
     // Radix positions the tooltip with a ResizeObserver, which jsdom lacks.
     vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })

@@ -92,9 +92,9 @@ export function createActivityService(deps: ActivityServiceDeps): ActivityServic
     sources,
     demand,
     projects: deps.projects,
-    publisher: { ...base, changes, onBuildError: (error) => console.warn(`[hsq] activity snapshot failed; the next change retries it:`, error) },
+    publisher: { ...base, changes, current: sources.current, onBuildError: (error) => console.warn(`[hsq] activity snapshot failed; the next change retries it:`, error) },
     snapshot(projects) {
-      const body = buildActivitySnapshot(projects, base);
+      const body = buildActivitySnapshot(projects.map(sources.current), base);
       // A read that answers after the server stopped marks no demand.
       if (!ci.closed()) for (const project of body.projects) if (project.loaded && !project.unavailable) demand.markRead(project.projectId);
       return body;

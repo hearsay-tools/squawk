@@ -126,7 +126,7 @@ describe('the activity topics', () => {
     const stop = publisher.start((data) => { frames.push(data as ActivitySnapshot); next?.(); });
     await publisher.snapshot();
     const subscriptions = (context: LoadedProject) => (context.store.lifecycle as CountedLifecycle).subscriptions;
-    expect(subscriptions(before)).toBe(1);
+    expect(subscriptions(before)).toBe(2); // the publisher's run changes and the topic's close watch
     expect(demand.has('docs')).toBe(true);
 
     loaded.delete('docs');
@@ -145,7 +145,7 @@ describe('the activity topics', () => {
     emit('added', 'docs');
     await rebound;
     expect(frames.at(-1)!.projects[0]!.tasks.map((task) => task.title)).toEqual(['New task']);
-    expect(subscriptions(after)).toBe(1);
+    expect(subscriptions(after)).toBe(2);
     expect(demand.has('docs')).toBe(true);
 
     stop();

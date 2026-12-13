@@ -3,7 +3,7 @@ import type { ServerPluginContext, ServerProjectHandle } from '../../plugin/inde
 import { projectPaths } from '../../project-paths.ts';
 import { projectAdmissionRefusal } from '../../server/cockpit-ownership.ts';
 import type { LiveActivitySource } from './publisher.ts';
-import type { CiProgressSource } from './read-model.ts';
+import type { ActivityProjectSource, CiProgressSource } from './read-model.ts';
 
 export type LoadedProject = Pick<ServerProjectHandle, 'id' | 'root' | 'store' | 'manager'>;
 
@@ -22,15 +22,23 @@ export interface ActivitySourceDeps {
  * context, which would recover its runs: a project this process has not loaded has no store.
  */
 export function createActivitySources({ projects: workspace, ciOf }: ActivitySourceDeps) {
+  /** The source of a project whose store was disposed: it reads as removed (404). */
+  const removedSource = (projectId: string, name: string): LiveActivitySource => {
+    const removed = workspace.removedFailure(projectId);
+    return { projectId, name, unavailable: { status: removed.status, error: removed.error } };
+  };
+  /**
+   * A prepared source at a commit point (a publisher's build and listen, an HTTP read's demand
+   * mark). A store closes at any await: a source prepared before that reads as removed, so no
+   * listener, demand or snapshot is committed for a disposed store.
+   */
+  const current = <Source extends ActivityProjectSource>(source: Source): Source | LiveActivitySource =>
+    source.loaded?.store.isClosed ? removedSource(source.projectId, source.name) : source;
   /** A store that cannot open, or a project under a migration fence, never reads as empty:
    *  it carries the failure. */
   const loadedSource = (project: LoadedProject, name: string): LiveActivitySource => {
-    // A store disposed while this read waited (its project removed): never plug its CI registry
-    // or mark its demand; it reads as the removed project.
-    if (project.store.isClosed) {
-      const removed = workspace.removedFailure(project.id);
-      return { projectId: project.id, name, unavailable: { status: removed.status, error: removed.error } };
-    }
+    // A disposed store never plugs its CI registry: the check and the plug are one step.
+    if (project.store.isClosed) return removedSource(project.id, name);
     const failure = project.store.unavailable ?? projectAdmissionRefusal(projectPaths(project.root).write);
     const unavailable = failure ? workspace.failure(failure, project.id) : undefined;
     const isActive = (runId: string) => project.manager.isActive?.(runId) ?? false;
@@ -48,6 +56,7 @@ export function createActivitySources({ projects: workspace, ciOf }: ActivitySou
     projects?.find((project) => project.id === id)?.name ?? basename(root);
   return {
     loadedSource,
+    current,
     /** One loaded project, named from the registry. */
     project: async (project: LoadedProject): Promise<LiveActivitySource> =>
       loadedSource(project, projectName(await registeredProjects(), project.id, project.root)),

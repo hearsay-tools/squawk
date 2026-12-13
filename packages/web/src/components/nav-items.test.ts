@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { NAV_ITEMS, activeNavItem, activeNavPath, isPushedRoute, pushedRouteList, visibleNavItems } from './nav-items'
-import { automationsAvailable, reportsAvailable } from '@/lib/capabilities'
+import { activityAvailable, automationsAvailable, reportsAvailable } from '@/lib/capabilities'
 
 /** Which nav item owns a URL. This is the rule that decides what the user sees lit up, and it
  *  is not a plain equality check — items own areas, and the Settings area nests. */
@@ -159,6 +159,13 @@ describe('visibleNavItems', () => {
     ])
     expect(labelsOf({ reports: reportsAvailable({ capabilities: { reports: true } }) })).toContain('Reports')
     expect(labelsOf({ reports: reportsAvailable({ capabilities: {} }) })).not.toContain('Reports')
+  })
+
+  it('drops Activity when activity is false and keeps it by default (hearsay-tools/squawk#5313)', () => {
+    expect(labelsOf({ forge: true, automations: true, activity: false })).not.toContain('Activity')
+    expect(labelsOf({ forge: true, automations: true })).toContain('Activity')
+    expect(labelsOf({ activity: activityAvailable({ capabilities: { activity: true } }) })).toContain('Activity')
+    expect(labelsOf({ activity: activityAvailable({ capabilities: {} }) })).not.toContain('Activity')
   })
 
 })
