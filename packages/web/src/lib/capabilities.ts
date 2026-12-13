@@ -88,6 +88,27 @@ export function useReportsAvailability(): FeatureAvailability {
 }
 
 /**
+ * The one browser-side reading of `capabilities.activity` (hearsay-tools/squawk#5313).
+ * Activity has no off switch: a health payload with `activity: true` is `available`, any other
+ * health payload is `absent`, and no payload yet is `unknown`. An Activity view waits on `unknown`
+ * before it reads `/workspace/activity` or subscribes to an `activity:` topic.
+ */
+export function activityAvailability(health: HealthCapabilities): FeatureAvailability {
+  if (!health) return 'unknown'
+  return health.capabilities?.activity === true ? 'available' : 'absent'
+}
+
+/** True only when a health payload explicitly says `capabilities.activity === true`. */
+export function activityAvailable(health: HealthCapabilities): boolean {
+  return activityAvailability(health) === 'available'
+}
+
+/** Activity availability from the last committed health payload. */
+export function useActivityAvailability(): FeatureAvailability {
+  return activityAvailability(useLastKnownHealth())
+}
+
+/**
  * The one browser-side reading of `capabilities.webhooks` (hearsay-tools/squawk#4570).
  * Webhooks has no off switch: a health payload with `webhooks: true` is `available`, any other
  * health payload is `absent`, and no payload yet is `unknown`.

@@ -365,6 +365,10 @@ export class RunStore {
    *  not absent. */
   get unavailable(): RunStoreOpenError | undefined { return this.openFailure; }
 
+  /** True from `close()` on: the store was disposed (project removal or shutdown). */
+  get isClosed(): boolean { return this.closed; }
+  private closed = false;
+
   /**
    * The run, or undefined. A held run is the held object (writes install into it). Any other run
    * is a fresh copy of its row each call, normalized like a loaded record — frozen under vitest —
@@ -946,6 +950,7 @@ export class RunStore {
    * absent. It saves nothing more, and a durable commit on it throws.
    */
   close(): void {
+    this.closed = true;
     this.liveItems.clear();
     // Demand-bound feeds stop before storage disappears during project removal/shutdown.
     this.published.publish('store.closed', {});

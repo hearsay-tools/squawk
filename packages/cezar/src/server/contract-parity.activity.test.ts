@@ -47,6 +47,22 @@ describe('src/contract activity schema matches ActivityAppType and the real hand
     Assert<Exact<string | undefined, InferRequestType<(typeof client.api.v1.workspace)['activity']['$get']>['query']['project']>>,
   ];
 
+  // ---- Failure answers: the validator's 400 and the project failures 404, 409 and 503 ----------
+  type ClientGet = (typeof client.api.v1.workspace)['activity']['$get'];
+  type HandlerGet = (typeof handler.workspace)['activity']['$get'];
+  /** A project failure carries the no-boot `code` (`NO_BOOT_PROJECT_ERROR_CODE`) when it has one. */
+  type ProjectFailureBody = { error: string; code?: string | undefined };
+  type _FailureChecks = [
+    Assert<Exact<InferResponseType<ClientGet, 404>, ProjectFailureBody>>,
+    Assert<Exact<InferResponseType<ClientGet, 409>, ProjectFailureBody>>,
+    Assert<Exact<InferResponseType<ClientGet, 503>, ProjectFailureBody>>,
+    Assert<Exact<InferResponseType<ClientGet, 400>, { error: string }>>,
+    Assert<Exact<InferResponseType<HandlerGet, 400>, InferResponseType<ClientGet, 400>>>,
+    Assert<Exact<InferResponseType<HandlerGet, 404>, InferResponseType<ClientGet, 404>>>,
+    Assert<Exact<InferResponseType<HandlerGet, 409>, InferResponseType<ClientGet, 409>>>,
+    Assert<Exact<InferResponseType<HandlerGet, 503>, InferResponseType<ClientGet, 503>>>,
+  ];
+
   it('is enforced by tsc, not at runtime', () => {
     const wider: Mutual<{ a: string }, { a: string; b: number }> = 'schema-is-wider';
     const narrower: Mutual<{ a: string; b: number }, { a: string }> = 'route-is-wider';

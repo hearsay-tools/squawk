@@ -16,6 +16,7 @@ import { ProjectScopeProvider } from './api/project-scope-context'
 import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
 import { Navigate as ScopedNavigate } from './lib/project-router'
+import { ActivityGate } from './routes/activity/activity-gate'
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
 import { NewTaskRoute } from './routes/new-task'
@@ -397,9 +398,11 @@ function projectScopeRoute() {
       <Route
         path="activity"
         element={
-          <Suspense fallback={<ActivityLoading />}>
-            <ProjectActivityRoute />
-          </Suspense>
+          <ActivityGate>
+            <Suspense fallback={<ActivityLoading />}>
+              <ProjectActivityRoute />
+            </Suspense>
+          </ActivityGate>
         }
       />
       {/* Every task tab shares one layout (hearsay-tools/squawk#4695): it renders the run header,
@@ -718,9 +721,11 @@ export function AppRoutes() {
       <Route
         path="/activity"
         element={
-          <Suspense fallback={<ActivityLoading />}>
-            <GlobalActivityRoute />
-          </Suspense>
+          <ActivityGate>
+            <Suspense fallback={<ActivityLoading />}>
+              <GlobalActivityRoute />
+            </Suspense>
+          </ActivityGate>
         }
       />
 

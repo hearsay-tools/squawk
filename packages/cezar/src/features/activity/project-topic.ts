@@ -70,12 +70,14 @@ interface Session {
  */
 export function createProjectTopicPublisher(start: ProjectTopicStart, deps: ProjectTopicDeps): LiveTopicPublisher {
   const projectId = 'project' in start ? start.project.id : start.projectId;
-  let bound: LiveTopicPublisher | undefined = 'project' in start ? bindTo(start.project) : undefined;
+  /** A context whose store was disposed before the topic bound (its project removed): no binding. */
+  const disposed = 'project' in start && start.project.store.isClosed;
+  let bound: LiveTopicPublisher | undefined = 'project' in start && !disposed ? bindTo(start.project) : undefined;
   let name = projectId;
   let session: Session | undefined;
   /** Why the project is unbound; undefined while bound. A project whose context cannot build at
    *  the first subscribe starts here and binds on the same events as a re-add. */
-  let unavailable: Unavailable | undefined = 'project' in start ? undefined : start.unavailable;
+  let unavailable: Unavailable | undefined = 'project' in start ? (disposed ? deps.removedError(projectId) : undefined) : start.unavailable;
 
   function bindTo(project: LoadedProject): LiveTopicPublisher {
     return createActivityPublisher({
@@ -119,6 +121,11 @@ export function createProjectTopicPublisher(start: ProjectTopicStart, deps: Proj
       return;
     }
     if (!live()) return;
+    // Resolved to a context whose store closed meanwhile: the project is gone again.
+    if (project.store.isClosed) {
+      unbind(current, deps.removedError(projectId));
+      return;
+    }
     current.stopBound?.();
     const next = bindTo(project);
     bound = next;

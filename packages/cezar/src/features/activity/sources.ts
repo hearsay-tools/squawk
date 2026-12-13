@@ -25,6 +25,12 @@ export function createActivitySources({ projects: workspace, ciOf }: ActivitySou
   /** A store that cannot open, or a project under a migration fence, never reads as empty:
    *  it carries the failure. */
   const loadedSource = (project: LoadedProject, name: string): LiveActivitySource => {
+    // A store disposed while this read waited (its project removed): never plug its CI registry
+    // or mark its demand; it reads as the removed project.
+    if (project.store.isClosed) {
+      const removed = workspace.removedFailure(project.id);
+      return { projectId: project.id, name, unavailable: { status: removed.status, error: removed.error } };
+    }
     const failure = project.store.unavailable ?? projectAdmissionRefusal(projectPaths(project.root).write);
     const unavailable = failure ? workspace.failure(failure, project.id) : undefined;
     const isActive = (runId: string) => project.manager.isActive?.(runId) ?? false;

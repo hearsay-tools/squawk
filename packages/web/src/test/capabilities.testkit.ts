@@ -3,8 +3,9 @@ import type { Capabilities } from '@open-mercato/cezar-api-client'
 
 import { queryKeys } from '@/api/queries'
 
-/** Bundled feature capabilities reported by a default install (hearsay-tools/squawk#4570, hearsay-tools/squawk#4810). */
+/** Bundled feature capabilities reported by a default install (hearsay-tools/squawk#4570, hearsay-tools/squawk#4810, hearsay-tools/squawk#5313). */
 export const BUNDLED_FEATURE_CAPABILITIES = {
+  activity: true,
   reports: true,
   webhooks: true,
   workers: true,

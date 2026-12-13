@@ -35,15 +35,23 @@ describe('capability registry (hearsay-tools/squawk#4443)', () => {
     })).toThrow(/synchronous/i);
   });
 
-  it('reserves preview for the bundled preview feature: a host plugin or another feature is refused', async () => {
+  it.each(['preview', 'activity'])('reserves %s for its bundled feature: a host plugin or another feature is refused', async (name) => {
     const reg = await freshRegistry();
-    const preview = { name: 'preview', evaluate: () => true };
-    expect(() => reg.checkCapabilityRegistration(preview)).toThrow(/reserved for the bundled preview feature/);
-    expect(() => reg.registerCapability(preview, 'automations')).toThrow(/reserved for the bundled preview feature/);
-    reg.registerCapability(preview, 'preview');
-    expect(() => reg.registerCapability({ name: 'preview', evaluate: () => false }, 'preview')).toThrow(/conflicting registration/i);
+    const capability = { name, evaluate: () => true };
+    const reserved = new RegExp(`reserved for the bundled ${name} feature`);
+    expect(() => reg.checkCapabilityRegistration(capability)).toThrow(reserved);
+    expect(() => reg.registerCapability(capability, 'automations')).toThrow(reserved);
+    reg.registerCapability(capability, name);
+    expect(() => reg.registerCapability({ name, evaluate: () => false }, name)).toThrow(/conflicting registration/i);
     reg.sealCapabilities();
-    expect(reg.registeredCapabilities()).toEqual([preview]);
+    expect(reg.registeredCapabilities()).toEqual([capability]);
+  });
+
+  it('carries no Activity bit to agent children', async () => {
+    const reg = await freshRegistry();
+    reg.registerCapability({ name: 'activity', evaluate: () => true }, 'activity');
+    reg.sealCapabilities();
+    expect(Object.keys(reg.featureCapabilityEnv({ env: {} })).some((key) => key.includes('ACTIVITY'))).toBe(false);
   });
 
   it("gives every child the reserved feature's effective bit under both prefixes, 0 when absent or failing", async () => {

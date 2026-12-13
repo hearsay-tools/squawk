@@ -35,14 +35,19 @@ const WORKSPACE_LINKS: readonly WorkspaceLink[] = [
  * `Workspace / All projects`, so the body lists the workspace pages instead of one project's tasks.
  * The links are plain router links: they must not take the shortcut project's `/p/<id>` prefix.
  */
-export function SidebarWorkspaceNav({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
+export function SidebarWorkspaceNav({ onNavigate, activity = true }: {
+  onNavigate?: (() => void) | undefined
+  /** False once health says the Activity feature is absent: All activity leaves (hearsay-tools/squawk#5313). */
+  activity?: boolean | undefined
+}) {
   const { pathname } = useLocation()
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  const links = activity ? WORKSPACE_LINKS : WORKSPACE_LINKS.filter(({ to }) => to !== '/activity')
   return (
     <nav aria-label="Workspace" data-slot="sidebar-workspace-nav" className={SIDEBAR_LIST_BODY_CLASS}>
       <div className={SIDEBAR_LIST_GROUP_CLASS}>
         <div className={SIDEBAR_LIST_GROUP_LABEL_CLASS}>Workspace · every project</div>
-        {WORKSPACE_LINKS.map(({ to, label, icon: Icon, matches }) => {
+        {links.map(({ to, label, icon: Icon, matches }) => {
           const active = matches(clean)
           return (
             <RouterLink key={to} to={to} onClick={onNavigate} aria-current={active ? 'page' : undefined}

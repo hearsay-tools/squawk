@@ -35,8 +35,9 @@ function project(id: string, runs: RunRecord[], ciProgress: CiProgressRegistry):
   return { id, root: `/repos/${id}`, store, manager: { isActive: () => false, ciProgress } } as unknown as LoadedProject;
 }
 
-function wire(options: { boot: RunRecord[]; docs?: RunRecord[] }) {
-  const registries = { boot: new CiProgressRegistry(), docs: new CiProgressRegistry() };
+function wire(options: { boot: RunRecord[]; docs?: RunRecord[]; sharedCi?: boolean }) {
+  const shared = new CiProgressRegistry();
+  const registries = options.sharedCi ? { boot: shared, docs: shared } : { boot: new CiProgressRegistry(), docs: new CiProgressRegistry() };
   const boot = project('boot', options.boot, registries.boot);
   const docs = project('docs', options.docs ?? [], registries.docs);
   const toolActivity = new ToolActivityTracker({ now: () => Date.now() });
@@ -77,7 +78,12 @@ function wire(options: { boot: RunRecord[]; docs?: RunRecord[] }) {
     await publisher.snapshot();
     return { frames, stop, publisher };
   };
-  return { registries, see, service, subscribe, hold, demand: service.demand, app, resolveLive };
+  /** Dispose the docs store, as removing the docs project does. */
+  const closeDocs = () => {
+    Object.assign(docs.store, { isClosed: true });
+    (docs.store as unknown as ReturnType<typeof fakeStore>).lifecycle.publish('store.closed', {});
+  };
+  return { registries, see, service, subscribe, hold, demand: service.demand, app, resolveLive, closeDocs, docs };
 }
 
 describe('activity route wiring', () => {
@@ -195,5 +201,44 @@ describe('activity route wiring', () => {
     release();
     expect((await answer).status).toBe(200);
     expect(demand.has('boot')).toBe(false);
+  });
+
+  it('plugs no CI registry and marks no demand for a first read whose store closed while it waited, and keeps a plug another store holds', async () => {
+    const bootWait = makePrWait();
+    const { registries, subscribe, hold, demand, app, closeDocs } = wire({
+      boot: [makeRoot({ status: RUN_STATUS.waiting, waits: [bootWait] })],
+      docs: [makeRoot({ status: RUN_STATUS.waiting, waits: [makePrWait()] })],
+      sharedCi: true,
+    });
+    const boot = await subscribe('boot'); // plugs the shared registry through the boot store
+    const plugs = vi.spyOn(registries.docs, 'onChange');
+
+    const release = hold();
+    const answer = app.request('/workspace/activity?project=docs');
+    await vi.advanceTimersByTimeAsync(0);
+    closeDocs();
+    release();
+    const body = await (await answer).json() as ActivitySnapshot;
+    expect(body.projects).toEqual([expect.objectContaining({ projectId: 'docs', unavailable: { status: 404, error: 'unknown project docs' } })]);
+    expect(plugs).not.toHaveBeenCalled();
+    expect(demand.has('docs')).toBe(false);
+
+    // The boot store's plug on the shared registry still wakes its subscriber.
+    registries.boot.publish(bootWait.id, [{ name: 'build', state: 'PENDING', link: '', bucket: 'pending' }]);
+    await vi.advanceTimersByTimeAsync(ACTIVITY_COALESCE_MS);
+    expect(boot.frames).toHaveLength(1);
+    boot.stop();
+  });
+
+  it('binds no topic publisher to a store that closed before the subscription started', async () => {
+    const { service, demand, docs, closeDocs } = wire({ boot: [], docs: [makeRoot({ status: RUN_STATUS.running })] });
+    closeDocs();
+    const publisher = projectActivityPublisher(service, { project: docs });
+    const frames: ActivitySnapshot[] = [];
+    const stop = publisher.start((data) => frames.push(data as ActivitySnapshot));
+    expect(await publisher.snapshot()).toMatchObject({ projects: [{ projectId: 'docs', unavailable: { status: 404 } }] });
+    expect(demand.has('docs')).toBe(false);
+    expect((docs.store as unknown as ReturnType<typeof fakeStore>).lifecycle.subscriptions).toBe(0);
+    stop();
   });
 });

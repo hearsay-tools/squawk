@@ -38,7 +38,7 @@ export const PAGE_TITLE_ROUTES = [
 /** Browser-title context from the project-relative route map; raw ids are lookup keys only. */
 export function pageTitleContext(
   pathname: string,
-  availability: { reports?: boolean } = {},
+  availability: { reports?: boolean; activity?: boolean } = {},
 ): PageTitleContext {
   const projectPath = stripProjectPrefix(pathname)
   const task = matchPath({ path: '/tasks/:id/*', end: true }, projectPath)
@@ -52,10 +52,10 @@ export function pageTitleContext(
   const settings = settingsPageLabel(projectPath)
   if (settings !== null) return { pageLabel: settings, taskId: null }
 
-  const reports = availability.reports ?? true
-  const route = PAGE_TITLE_ROUTES.find(({ pattern }) =>
-    (pattern === '/reports' ? reports : true) && matchPath({ path: pattern, end: true }, projectPath),
-  )
+  // An absent feature's page is Not Found: it takes no page label.
+  const absent = (pattern: string) =>
+    (pattern === '/reports' && availability.reports === false) || (pattern === '/activity' && availability.activity === false)
+  const route = PAGE_TITLE_ROUTES.find(({ pattern }) => !absent(pattern) && matchPath({ path: pattern, end: true }, projectPath))
   return { pageLabel: route?.pageLabel ?? null, taskId: null }
 }
 

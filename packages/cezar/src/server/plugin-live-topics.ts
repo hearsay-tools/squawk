@@ -168,7 +168,13 @@ export function mountPluginLiveTopics(input: MountPluginLiveTopicsInput): void {
     if (topic.scope === 'workspace') {
       let publisher: LiveTopicPublisher | undefined;
       try {
-        publisher = checkedPublisher(topic.id, topic.publisher(input.server), warnOnce);
+        const built: unknown = topic.publisher(input.server);
+        if (isThenable(built)) {
+          // A factory that returns a promise is refused; consume its settlement so a rejection is not unhandled.
+          void Promise.resolve(built).catch(() => undefined);
+          throw new Error(`live topic '${topic.id}' workspace publisher must return a publisher, not a promise.`);
+        }
+        publisher = checkedPublisher(topic.id, built, warnOnce);
       } catch (error) {
         warnOnce(topic.id, error);
       }
