@@ -56,7 +56,7 @@ export function projectSwitchTarget(
     decodeURI(pathname) // a malformed percent escape is no page; the router would only warn
     const route = context.matchRoute(pathname)
     if (route === null) return home
-    if (rememberedPageAvailability(pathname, context.matchRoute, context.activity) !== 'available') return home
+    if (rememberedPageAvailability(route, context.activity) !== 'available') return home
     return { href: page, verify: Object.keys(route.params).some((name) => name !== 'projectId') }
   } catch {
     // A saved path the router cannot decode (`%`, `%E0%A4%A`). This runs in the rail's render,

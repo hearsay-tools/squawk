@@ -291,7 +291,7 @@ function restoredPageState(
     registry.bootProject !== projectId &&
     !registry.projects.some((project) => project.id === projectId)
   if (removed) return 'restore'
-  const availability = rememberedPageAvailability(pathname, matchProjectRoute, health.activity)
+  const availability = rememberedPageAvailability(matchProjectRoute(pathname), health.activity)
   if (availability === 'available') return 'restore'
   // A failed health request never answers; the page is not known to render, so boot wins.
   return availability === 'unknown' && !health.failed ? 'wait' : 'skip'

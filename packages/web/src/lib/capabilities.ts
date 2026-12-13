@@ -113,16 +113,16 @@ export function useActivityAvailability(): FeatureAvailability {
  * Whether a remembered project page can render, judged by the bundled feature that serves it. A
  * remembered location (the bare-root restore, the rail and the palette) is usable only while this
  * is `available`: `absent` would land on Not Found, and `unknown` cannot promise anything else.
- * The router's own matcher decides which page it is, so every spelling it routes (`Activity`, a
- * trailing slash) is judged alike. A page no bundled feature serves and an unrouted path are
- * `available` here; their own checks decide them.
+ * `route` is the router's own match (`matchProjectRoute`), so every spelling it routes
+ * (`Activity`, a trailing slash) is judged alike; the caller matches once and passes it in. A page
+ * no bundled feature serves and an unrouted path (`null`) are `available` here; their own checks
+ * decide them.
  */
 export function rememberedPageAvailability(
-  pathname: string,
-  matchRoute: ProjectRouteMatcher,
+  route: ReturnType<ProjectRouteMatcher>,
   activity: FeatureAvailability,
 ): FeatureAvailability {
-  return matchRoute(pathname)?.pattern === '/activity' ? activity : 'available'
+  return route?.pattern === '/activity' ? activity : 'available'
 }
 
 /**

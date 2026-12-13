@@ -48,7 +48,7 @@ export function LastLocationController(): null {
   useEffect(() => {
     const next = locationToSave(location, projects.data)
     if (next === null) return
-    if (rememberedPageAvailability(next.pathname, matchRoute, activity) !== 'available') return
+    if (rememberedPageAvailability(matchRoute(next.pathname), activity) !== 'available') return
     // Cheap, but not free: skipping the equal write keeps a re-render storm off the disk-backed
     // storage, and keeps the stored JSON byte-identical across a reload.
     if (!sameLastLocation(readStoredLastLocation(), next)) writeStoredLastLocation(next)
