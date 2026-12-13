@@ -4,6 +4,7 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { AgentBrowser } from './agent-browser'
 import { createTabFixture } from './tab-fixture'
+import { pathShown, searchShown } from './route-shown'
 
 let fixture: Awaited<ReturnType<typeof createTabFixture>>
 let browser: AgentBrowser
@@ -74,7 +75,7 @@ it('bounds rows, preserves focused controls and expansion, and follows pathname 
   expect(browser.waitForValue(`document.querySelector('[data-slot="main"]').scrollTop`)).toBeGreaterThan(0)
   browser.evaluate(`document.querySelector('[data-slot="main"]').scrollTop=0`)
   browser.click(`${row} a`)
-  browser.waitForFunction(`location.pathname.endsWith('/tasks/${first}')`)
+  pathShown(browser, path => path.endsWith(`/tasks/${first}`))
   expect(browser.waitForValue(`document.querySelector('[data-slot="main"]').scrollTop`)).toBe(0)
 })
 
@@ -265,7 +266,8 @@ it.each(['project', 'global'] as const)('keeps %s query scroll when the anchor s
   const before = waitForSettledSample(browser, sample) as { id: string; top: number; scroll: number }
   const query = (value: string) => browser.evaluate(`(()=>{const input=document.querySelector('${route} input[placeholder*="Search"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
   query('Tab task')
-  browser.waitForFunction(`new URLSearchParams(location.search).get('q') === 'Tab task' && window.__cezIdle`)
+  searchShown(browser, search => new URLSearchParams(search).get('q') === 'Tab task')
+  browser.waitForFunction(`window.__cezIdle === true`)
   const after = waitForSettledSample(browser, `(() => {const row=document.querySelector('${route} [data-run-id="${before.id}"]');return row?row.getBoundingClientRect().top:null})()`) as number
   expect(Math.abs(after - before.top)).toBeLessThanOrEqual(2)
   query('Tab task 149')

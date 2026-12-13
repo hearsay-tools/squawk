@@ -14,6 +14,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
+import { searchShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -842,7 +843,7 @@ describe('Commits and Files (hearsay-tools/squawk#4729)', () => {
     browser.waitForFunction(`document.querySelector('${IN_PANE('files')} [data-slot="files-file"][data-path="src/step-2.ts"]') !== null`)
     browser.click(`${IN_PANE('files')} [data-slot="files-file"][data-path="src/step-2.ts"]`)
     browser.waitForFunction(`document.querySelector('${IN_PANE('files')} [data-slot="file-preview-code"]')?.textContent.includes('step2Line39') ?? false`)
-    expect(browser.waitForValue<string>('location.search')).toBe('?path=src%2Fstep-2.ts')
+    searchShown(browser, '?path=src%2Fstep-2.ts')
     expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize files')
     expect(paneOwner('files')).toEqual({ scrollRoot: true, overflowY: 'auto', mainOverflowY: 'hidden' })
     settleVisual(browser, IN_PANE('files'), { idle: true })

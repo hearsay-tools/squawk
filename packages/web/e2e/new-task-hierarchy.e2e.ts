@@ -9,6 +9,7 @@ import { waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { revealControl } from './control-ready'
 import { AgentBrowser, squawkCli, fixtureServeEnv } from './agent-browser'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 /** Real-browser geometry and state preservation for the New Task execution disclosure.
@@ -214,6 +215,6 @@ describe('New Task hierarchy (#168)', () => {
     }
     clickExecutionDisclosure()
     browser.click('[aria-label="Start task"]')
-    browser.waitForFunction(`location.pathname.includes('/tasks/')`)
+    pathShown(browser, path => path.includes(`/tasks/`))
   })
 })

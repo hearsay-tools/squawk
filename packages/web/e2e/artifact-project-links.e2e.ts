@@ -11,6 +11,7 @@ import { seedRuns } from './seed-runs'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { settleVisual } from './visual-ready'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 // Real publication output, two registered projects and real disk-backed task records.
@@ -99,7 +100,7 @@ it.each([['owner', ownerRun], ['boot', bootRun]])('opens identical publication M
 
 it('reopens the copied publication URL without task context', () => {
   browser.goto(`${baseUrl}/p/boot/`)
-  browser.waitForFunction(`location.pathname === '/p/boot/'`)
+  pathShown(browser, `/p/boot/`)
   browser.goto(baseUrl + publication.link)
   expectOwnerPreview()
 })
@@ -119,7 +120,7 @@ it('opens boot publications and supported legacy flat URLs', () => {
 // runs index instead of sending the link to a boot project that honestly answers 404 for it.
 it('resolves a legacy flat URL of a non-boot-owned run to the owning project', () => {
   browser.goto(`${baseUrl}/p/boot/`)
-  browser.waitForFunction(`location.pathname === '/p/boot/'`)
+  pathShown(browser, `/p/boot/`)
   browser.goto(`${baseUrl}/tasks/${ownerRun}/files?artifact=${publication.id}`)
 
   expectOwnerPreview()

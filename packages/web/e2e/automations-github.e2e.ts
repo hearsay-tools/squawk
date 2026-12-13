@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor, pollJson } from './poll'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -58,7 +59,7 @@ describe('GitHub automations on a default-on fixture server', () => {
     browser.fill('#automation-name', name)
     browser.fill('#automation-prompt', 'Triage {{github.url}}')
     browser.click('button[type="submit"]')
-    browser.waitForFunction(`location.pathname === '/p/${bootProject}/automations'`)
+    pathShown(browser, `/p/${bootProject}/automations`)
 
     const created = await fetch(`${baseUrl}/api/v1/automations`).then((response) => response.json()) as {
       automations: Array<{ id: string; name: string; enabled: boolean }>

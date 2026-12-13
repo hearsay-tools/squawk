@@ -8,6 +8,7 @@ import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { servedRoot } from './served-project'
 import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
+import { pathShown } from './route-shown'
 
 /** Registry → rail → scoped project header, tabs and task list in a real browser. */
 
@@ -114,7 +115,7 @@ const header = '[data-slot="sidebar"] [data-slot="project-header"]'
 const mark = (id: string) => `[data-slot="rail-project"][data-project-id="${id}"] a`
 
 function assertProject(projectId: string, path: string): void {
-  expect(browser.waitForValue(`location.pathname`, value => value === scoped(projectId, path))).toBe(scoped(projectId, path))
+  pathShown(browser, scoped(projectId, path))
   const expected = expectedNavHrefs(projectId)
   expect(browser.waitForValue(`Array.from(document.querySelectorAll('${nav} a')).map(a => new URL(a.href).pathname)`,
     value => JSON.stringify(value) === JSON.stringify(expected))).toEqual(expected)

@@ -6,6 +6,7 @@ import { visibilitySampleExpression, waitForSettledSample } from './visual-ready
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { withFiniteLive } from './finite-live'
 import { readSharedProjects, writeSharedProjects } from './workspace-registry'
+import { pathShown } from './route-shown'
 
 /**
  * R1 smoke test — the real app, a real Chrome, through the agent-browser provider.
@@ -587,7 +588,7 @@ describe('mobile shell', () => {
       browser.waitForFunction('window.__cezIdle === true')
       // The views the drawer used to list: a tab is one tap from any list screen (#621).
       browser.click(`[data-slot="mobile-tab-bar"] a[data-tab="/activity"]`)
-      browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/activity'))}`)
+      pathShown(browser, scoped('/activity'))
       browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"]')?.textContent.includes('Activity')`)
     })
 

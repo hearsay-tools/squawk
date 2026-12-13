@@ -10,6 +10,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { waitForStatus } from './poll'
 import { focusWithKeyboard } from './contrast'
+import { pathShown, searchShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -216,10 +217,9 @@ describe('the Files tab against a live dry-run worktree', () => {
     browser.goto(`${baseUrl}${scoped(`/tasks/${runId}`)}`)
     await scrollToTranscriptLink()
     browser.click(transcriptLink)
-    const url = browser.waitForValue<string>('location.href', value => {
-      const target = new URL(value)
-      return target.pathname === scoped(`/tasks/${runId}/files`) && target.searchParams.has('path')
-    })
+    searchShown(browser, search => new URLSearchParams(search).has('path'))
+    pathShown(browser, scoped(`/tasks/${runId}/files`))
+    const url = browser.evaluate('location.href') as string
     expect(url).toContain('#files-tab-e2e-fixture-repo')
     const text = browser.waitForValue(`document.querySelector('[data-slot="file-preview"]')?.textContent`, value => typeof value === 'string' && value.includes('files-tab e2e fixture repo'))
     expect(text).toContain('files-tab e2e fixture repo')
@@ -291,7 +291,7 @@ describe('the Files tab against a live dry-run worktree', () => {
 
       // A file pick pushes history; Back reopens the previous file at both offsets.
       browser.evaluate(`(${TREE}).querySelector('[data-slot="files-file"][data-path="README.md"]').click()`)
-      browser.waitForFunction(`location.search === '?path=README.md'`)
+      searchShown(browser, '?path=README.md')
       browser.evaluate('history.back()')
       browser.waitForFunction(`location.search === '?path=src%2Flong.ts' && ((${PANE})?.querySelector('[data-slot="file-preview-code"]')?.textContent.includes('longLine299') ?? false)`)
       const restored = browser.waitForStable<{ tree: number; pane: number }>(`(() => ({ tree: Math.round((${TREE}).scrollTop), pane: Math.round((${PANE}).scrollTop) }))()`, { holdMs: 200, matcher: (value) => value.pane > 0 })

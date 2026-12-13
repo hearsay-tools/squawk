@@ -8,6 +8,7 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv, readTestEnv } 
 import { applyContrastQaVariant, contrastQaVariants, restoreContrastQaDefaults } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor, pollJson } from './poll'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 const shotsDir = resolve(import.meta.dirname, '../../../.ai/qa/screenshots/automations')
@@ -41,7 +42,7 @@ describe('automations on the shared environment', () => {
     const automationLink = `[data-slot="view-tabs"] a[href="/p/${bootProject}/automations"]`
     browser.waitForFunction(`document.querySelector('${automationLink}') !== null`)
     browser.click(automationLink)
-    browser.waitForFunction(`location.pathname === '/p/${bootProject}/automations'`)
+    pathShown(browser, `/p/${bootProject}/automations`)
     expect((await fetch(`${baseUrl}/api/v1/automations`)).status).toBe(200)
   }, 60_000)
 
@@ -155,7 +156,7 @@ describe('scheduled automations on a default-on fixture server', () => {
     browser.setViewport(1440, 900)
 
     browser.click('button[type="submit"]')
-    browser.waitForFunction(`location.pathname === '${scoped('/automations')}'`)
+    pathShown(browser, scoped('/automations'))
     browser.waitForFunction(`document.querySelector('[data-route="automations"]') !== null`)
     // Poll the server for the row the UI just saved: paused, with no run armed yet.
     const created = await pollFor(async () => (await listed()).find((item) => item.name === name),
@@ -230,7 +231,7 @@ describe('scheduled automations on a default-on fixture server', () => {
     browser.goto(`${base}${scoped(`/automations/${created.id}`)}`)
     browser.click('[data-action="automation-delete"]')
     browser.click('[data-action="automation-delete-confirm"]')
-    browser.waitForFunction(`location.pathname === '${scoped('/automations')}'`)
+    pathShown(browser, scoped('/automations'))
     await pollFor(async () => ((await listed()).some((item) => item.id === created.id) ? undefined : true),
       () => 'the deleted automation is still listed', { timeoutMs: 15_000, intervalMs: 250 })
   }, 180_000)
@@ -270,7 +271,7 @@ describe('scheduled automations on a default-on fixture server', () => {
     browser.waitForValue(`document.body.textContent.includes('Runs once at 11:30') ? true : null`)
     browser.screenshot(`${shotsDir}/automations-once-editor-360.png`, { viewport: true })
     browser.press('Enter')
-    browser.waitForFunction(`location.pathname === '${scoped('/automations')}'`)
+    pathShown(browser, scoped('/automations'))
     browser.waitForFunction(`document.querySelector('[data-route="automations"]') !== null`)
     interface OnceEntry { id: string; name: string; enabled: boolean; schedule?: { type: string; at?: string; timeZone?: string }; archived?: { outcome: string } }
     const onceListed = async (query = '') =>

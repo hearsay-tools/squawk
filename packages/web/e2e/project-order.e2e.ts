@@ -9,6 +9,7 @@ import { servedRoot } from './served-project'
 import { focusWithKeyboard } from './contrast'
 import { pollFor, pollJson } from './poll'
 import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
+import { pathShown } from './route-shown'
 
 /**
  * The hand-picked project order (hearsay-tools/cezarion#438, port of open-mercato/cezar#952), end
@@ -156,7 +157,7 @@ describe('project order', () => {
     const expected = [bootProject, B, C, A]
     expect(waitForRailOrder(browser, expected)).toBe(expected.join(','))
     // The click that ended the drag landed on a link; it must not have navigated anywhere.
-    expect(browser.waitForValue('location.pathname')).toBe(`/p/${bootProject}/`)
+    pathShown(browser, `/p/${bootProject}/`)
     expect(await waitForStoredOrder(expected)).toEqual(expected)
 
     browser.goto(baseUrl + `/p/${bootProject}/`)
@@ -201,6 +202,6 @@ describe('project order', () => {
     const expected = [bootProject, B, A, C]
     expect(waitForRailOrder(browser, expected)).toBe(expected.join(','))
     expect(await waitForStoredOrder(expected)).toEqual(expected)
-    expect(browser.waitForValue('location.pathname')).toBe(`/p/${bootProject}/`)
+    pathShown(browser, `/p/${bootProject}/`)
   })
 })

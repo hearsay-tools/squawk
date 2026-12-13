@@ -5,6 +5,7 @@ import { dismissWithEscape } from './contrast'
 import { clearWithKeyboard } from './clear-field'
 import { artifactsDir, createGitHubFixture, DESKTOP, openWorkflowMenu, waitForThread } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
+import { pathShown } from './route-shown'
 
 const sessionId = `e2e-ghl-${process.pid}`
 const REVIEW_PHONE = { width: 360, height: 640 }
@@ -115,12 +116,12 @@ it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport =>
 
     clickInView(browser, `[data-slot="gh-row"][data-number="${first.number}"] + [data-slot="gh-row-summary"] [data-action="gh-row-open"]`)
     const detailPath = scoped(`/github/${view}/${first.number}`)
-    browser.waitForFunction(`location.pathname === ${JSON.stringify(detailPath)}`)
+    pathShown(browser, detailPath)
     expect(waitForSettledSample(browser, DETAIL_PAGE)).toEqual({ fullWidth: true, noList: true, backVisible: true, overflow: false })
     browser.screenshot(`${artifactsDir}/github-detail-page-${view}-${width}-${theme}.png`, { viewport: true })
 
     browser.click(width < 768 ? '[data-slot="mobile-back"]' : '[data-slot="gh-back"]')
-    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(view === 'issues' ? '/github' : '/github/prs'))}`)
+    pathShown(browser, scoped(view === 'issues' ? '/github' : '/github/prs'))
     expect(waitForSettledSample(browser, SINGLE_COLUMN)).toEqual(SINGLE_COLUMN_OK)
     // Back lands on the row the detail was opened from, still open and in view.
     expect(waitForSettledSample(browser, `(() => {

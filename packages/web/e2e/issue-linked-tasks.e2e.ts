@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 
 import { artifactsDir, createGitHubFixture, type GitHubFixture, type GithubPayload } from './github-fixture'
 import { settleVisual } from './visual-ready'
+import { pathShown } from './route-shown'
 
 let fixture: GitHubFixture
 beforeAll(async () => { fixture = await createGitHubFixture(`e2e-linked-${process.pid}`) })
@@ -56,6 +57,6 @@ it.each(['light', 'dark'] as const)('discloses parent tasks with pointer and key
     browser.press('Tab')
     browser.waitForFunction(`document.activeElement?.getAttribute('href') === '${scoped('/tasks/linked-parent')}'`)
     browser.press('Enter')
-    browser.waitForFunction(`location.pathname === '${scoped('/tasks/linked-parent')}'`)
+    pathShown(browser, scoped('/tasks/linked-parent'))
   } finally { browser.unroute('*/run-summaries/archived*'); browser.unroute('*/run-summaries*') }
 }, 90_000)

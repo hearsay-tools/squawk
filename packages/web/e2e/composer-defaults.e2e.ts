@@ -12,6 +12,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv, getJson } from './agent-browser'
 import { chooseSelectOption } from './settings-control'
 import { pollFor } from './poll'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 const sessionId = `e2e-composer-defaults-${process.pid}`
@@ -189,8 +190,7 @@ describe('configurable composer run defaults', () => {
     })()`)
     browser.fill('[data-slot="composer"] textarea', 'Set up SDLC for this project')
     browser.click('[aria-label="Start task"]')
-    const pathname = browser.waitForValue('location.pathname', value => typeof value === 'string' && value.includes('/tasks/')) as string
-    const runId = pathname.split('/').pop()!
+    const runId = pathShown(browser, path => path.includes('/tasks/')).split('/').pop()!
     const payload = browser.evaluate('window.__autonomousLaunch') as CreateRunInput
     expect(payload.autonomous).toBe(expected ? true : undefined)
     const record = await getJson<ApiRun>(

@@ -24,6 +24,7 @@ export type Rule =
   | 'product-dom-write'
   | 'positional-row-index'
   | 'focus-after-bare-escape'
+  | 'url-only-wait'
 
 export interface Site {
   file: string
@@ -80,6 +81,7 @@ export function scanSource(file: string, source: string): Site[] {
   for (const index of staleElementIndices(source, lineOf)) sites.push(at('stale-element-handle', index))
   // Rules 2 and 3 — what a wait's argument contains.
   for (const site of waitPredicateSites(waitCalls, lineOf)) sites.push(at(site.rule, site.line))
+  for (const index of urlOnlyWaitIndices(source, lineOf)) sites.push(at('url-only-wait', index))
   // Rule 4 — a sleep.
   for (const site of sleepSites(source, file, lines, lineOf)) sites.push(at(site.rule, site.line))
   // Rule 7 — a keyboard step, or a read of where focus is, after an Escape nobody waited out.
@@ -181,6 +183,67 @@ function staleElementIndices(source: string, lineOf: LineLookup): number[] {
     }
   }
   return [...found]
+}
+
+/** A read of the address bar. */
+const urlRead = /\blocation\s*\.\s*(?:pathname|href|search|hash)\b/
+/** A read of what the page renders. */
+const pageRead = /document\.|querySelector|dataset\./
+
+/** A wait on the URL alone is no route-ready signal: `BrowserRouter` commits a navigation inside
+ *  a React transition, after the URL has changed, so the old route can still render under the new
+ *  URL (hearsay-tools/squawk#5271). `pathShown` in `e2e/route-shown.ts` reads the URL and the
+ *  committed route in one snapshot. Typed calls (`waitForValue<string>(`) count too. */
+function urlOnlyWaitIndices(source: string, lineOf: LineLookup): number[] {
+  // A wait often takes its expression from a string constant (`const locationJs = \`…\``).
+  const aliases = new Map<string, string>()
+  for (const match of source.matchAll(/\b(?:const|let)\s+([\w$]+)\s*=\s*(`[^`]*`|'[^'\n]*'|"[^"\n]*")/g)) {
+    aliases.set(match[1] as string, firstArgumentCode(match[2] as string))
+  }
+  return callSpans(source, /\b(waitForFunction|waitForValue|waitForStable|waitForSettledSample)(?:<[^()]*?>)?\(/g)
+    // `waitForSettledSample(browser, expression, …)` takes the browser first.
+    .map(call => ({ call, expression: call.name === 'waitForSettledSample' ? firstArgumentCode(call.text.slice(firstArgument(call.text).end + 1)) : firstArgumentCode(call.text) }))
+    .map(({ call, expression }) => ({ call, expression: aliases.get(expression.trim()) ?? expression }))
+    .filter(({ expression }) => urlRead.test(expression) && !pageRead.test(expression))
+    .map(({ call }) => lineOf(call.start))
+}
+
+/** The browser expression a wait evaluates: its first argument, without comments, so a failure
+ *  message or a comment that names `document.querySelector` does not count as a page read. */
+function firstArgumentCode(text: string): string {
+  return firstArgument(text).code
+}
+
+/** The first argument's code without comments, and the offset of the comma that ends it. */
+function firstArgument(text: string): { code: string; end: number } {
+  let depth = 0
+  let quote: string | null = null
+  let code = ''
+  let i = 0
+  for (; i < text.length; i += 1) {
+    const ch = text[i] ?? ''
+    // Template text holds the in-page code, so comments are dropped there as well as outside.
+    if (quote !== "'" && quote !== '"' && ch === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
+      i = commentEnd(text, i)
+      continue
+    }
+    if (quote === null && ch === ',' && depth === 0) break
+    const escaped = quote !== null && ch === '\\'
+    code += escaped ? ch + (text[i + 1] ?? '') : ch
+    if (escaped) i += 1
+    else [quote, depth] = stepArgument(ch, quote, depth)
+  }
+  return { code, end: i }
+}
+
+/** What one unescaped character does to the argument scan: it opens or closes a quote, or, outside
+ *  quotes, steps the bracket depth. */
+function stepArgument(ch: string, quote: string | null, depth: number): [string | null, number] {
+  if (quote !== null) return [ch === quote ? null : quote, depth]
+  if (ch === "'" || ch === '"' || ch === '`') return [ch, depth]
+  if ('([{'.includes(ch)) return [null, depth + 1]
+  if (')]}'.includes(ch)) return [null, depth - 1]
+  return [null, depth]
 }
 
 /** Rules 2 and 3 — what a wait's argument contains. */

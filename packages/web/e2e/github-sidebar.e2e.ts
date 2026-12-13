@@ -12,6 +12,7 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent
 import { focusWithKeyboard } from './contrast'
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { SHOWN_URL, searchShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -152,7 +153,8 @@ const allRowNumbersJs = `(async () => {
   pane.scrollTop = 0;
   return [...seen].sort((a, b) => a - b);
 })()`
-const locationJs = `location.pathname + location.search`
+/** The URL of the route on screen (`pathname + search`), never one the router has not committed. */
+const locationJs = SHOWN_URL
 const currentJs = (container: string) => `(() => {
   const box = document.querySelector(${JSON.stringify(container)});
   if (!box) return null;
@@ -280,14 +282,14 @@ describe('GitHub desktop sidebar (#622)', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=no-task')}`)
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
-    expect(browser.waitForValue(locationJs)).toBe(`${scoped('/github')}?filter=no-task`)
+    expect(browser.waitForValue(locationJs, (value) => value === `${scoped('/github')}?filter=no-task`)).toBe(`${scoped('/github')}?filter=no-task`)
     browser.goto(`${base}${scoped('/github?filter=no-task')}`)
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
     expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['no-task']))).toEqual(['no-task'])
 
     browser.goto(`${base}${scoped('/github/prs')}`)
     expect(browser.waitForValue(rowNumbersJs, sameJson([201, 202, 203, 204, 205]))).toEqual([201, 202, 203, 204, 205])
-    expect(browser.waitForValue(locationJs)).toBe(scoped('/github/prs'))
+    expect(browser.waitForValue(locationJs, (value) => value === scoped('/github/prs'))).toBe(scoped('/github/prs'))
     await remember('issues')
   }, 90_000)
 
@@ -513,7 +515,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     browser.waitForFunction(`document.querySelector('${TAB_BAR} a[data-tab="/github"]') !== null`)
     browser.click(`${TAB_BAR} a[data-tab="/github"]`)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/github'))} && document.querySelector(${JSON.stringify(PILLS)}) !== null`)
-    expect(browser.waitForValue(`location.search`, (value) => value === '')).toBe('')
+    searchShown(browser, '')
     expect(browser.waitForValue(`document.querySelector(${JSON.stringify(SIDEBAR)})?.checkVisibility() ?? false`, (value) => value === false)).toBe(false)
     expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
     expect(browser.waitForValue(currentJs(PILLS), sameJson(['all']))).toEqual(['all'])

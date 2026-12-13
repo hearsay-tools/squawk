@@ -10,6 +10,7 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { applyContrastQaVariant, contrastQaVariants, contrastSampleExpression, restoreContrastQaDefaults, type ContrastSample } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -240,7 +241,7 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
 
     // Facet tabs replace their history entry below md, so hopping them never lengthens the way back.
     browser.click('[data-slot="run-tabs"] a[href$="/files"]')
-    browser.waitForFunction(`location.pathname.endsWith('/files')`)
+    pathShown(browser, path => path.endsWith(`/files`))
 
     // In-app history: Back pops to the list the user came from, tab bar and all.
     browser.click(BACK)

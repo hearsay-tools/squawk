@@ -15,6 +15,7 @@ import { chooseSelectOption } from './settings-control'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
+import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -332,7 +333,7 @@ describe('activity view', () => {
       const closeRect = closeBtn.getBoundingClientRect();
       return closeRect.width > 0 && closeRect.right <= window.innerWidth && Math.abs(drawerRect.right - window.innerWidth) <= 1;
     })()`, undefined, { failure: 'clicking Answer never opened the triage drawer inside the viewport with the question' })).toBe(true)
-    expect(browser.waitForValue<string>('location.pathname')).toBe(`/p/${project}/activity`)
+    pathShown(browser, `/p/${project}/activity`)
     browser.click('[data-slot="activity-triage-drawer"] button[aria-label="Close triage drawer"]')
     expect(browser.waitForValue<boolean>(`document.querySelector('[data-slot="activity-triage-drawer"]') === null`)).toBe(true)
 
@@ -490,7 +491,7 @@ describe('activity view', () => {
       if (send && !send.disabled) send.click();
     })()`)
     browser.waitForFunction(`document.querySelector('${drawer}') === null`)
-    expect(browser.waitForValue<string>('location.pathname')).toBe(`/p/${project}/activity`)
+    pathShown(browser, `/p/${project}/activity`)
     browser.goto(`${base}/p/${project}/tasks/${liveAskId}`)
     browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
   })

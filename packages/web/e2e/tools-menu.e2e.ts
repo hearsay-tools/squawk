@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
 
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { pathShown } from './route-shown'
 
 /**
  * The Tools dropdown (Step 4.2) against the shared dev env — a real `/api/v1/health` probing this
@@ -152,7 +153,7 @@ describe('tools menu', () => {
     ).toBe('/settings/global/agents')
 
     browser.click(`${MENU} [data-slot="tools-settings"]`)
-    browser.waitForFunction(`location.pathname === '/settings/global/agents'`)
+    pathShown(browser, `/settings/global/agents`)
     browser.waitForFunction(`document.querySelector('${MENU}') === null`)
     expect(browser.count(MENU)).toBe(0)
     expect(browser.url()).toContain('/settings/global/agents')

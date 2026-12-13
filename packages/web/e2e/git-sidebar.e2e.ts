@@ -11,6 +11,7 @@ import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { SHOWN_URL } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -64,7 +65,8 @@ function noonTimeZone(now: number): string {
 }
 // real-clock: the browser runs in noonTimeZone(), so its local day cannot change during the spec.
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
-const locationJs = `location.pathname + location.search`
+/** The URL of the route on screen (`pathname + search`), never one the router has not committed. */
+const locationJs = SHOWN_URL
 const has = (selector: string) => `document.querySelector(${JSON.stringify(selector)}) !== null`
 
 beforeAll(async () => {

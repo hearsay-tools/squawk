@@ -9,6 +9,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
 import { pollFor, pollJson } from './poll'
 import { waitForSettledSample } from './visual-ready'
+import { pathShown } from './route-shown'
 // fixture-server starts: 2
 
 let root: string
@@ -129,7 +130,7 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
     )
     expect(remoteHref).toBe(`/h/remote-b/p/${remoteProjectId}/tasks/${remoteRunId}`)
     browser.click(`[data-slot="palette-task"][data-host-id="remote-b"][data-run-id="${remoteRunId}"] a`)
-    browser.waitForFunction(`location.pathname === '/h/remote-b/p/${remoteProjectId}/tasks/${remoteRunId}'`)
+    pathShown(browser, `/h/remote-b/p/${remoteProjectId}/tasks/${remoteRunId}`)
 
     // 1b. Under /h/remote-b/, "This server" still shows its project counts in the rail.
     browser.waitForFunction(
