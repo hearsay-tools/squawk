@@ -9,7 +9,7 @@
 
 **Run and orchestrate parallel AI coding agents from one local cockpit.**
 
-Queue tasks across your repositories, run each agent in its own git worktree, watch every tool call and diff live in the browser, and land changes on your terms. Works with **Claude Code, Codex, and Antigravity** (plus experimental **OpenCode, pi, and OMP**) using your existing CLI logins and `gh` auth. No Squawk account, no cloud backend, and no external database.
+Queue tasks across your repositories, run agents in separate Git worktrees by default, watch every tool call and diff live in the browser, and land changes on your terms. Works with **Claude Code, Codex, and Antigravity** (plus experimental **OpenCode, pi, and OMP**) using your existing CLI logins and `gh` auth. No Squawk account, no cloud backend, and no external database.
 
 [Quick start](#quick-start) · [A look inside](#a-look-inside) · [Why Squawk](#why-squawk) · [The important pieces](#the-important-pieces) · [Supported agents](#supported-coding-agents) · [Cockpit tour](#cockpit-tour) · [Server & mobile](#hosting-on-a-server-and-using-your-phone) · [CLI, MCP & plugins](#terminal-cli-mcp-and-plugins) · [Docs](#documentation)
 
@@ -27,7 +27,7 @@ cd your-repo
 npx -p @hearsay-tools/squawk hsq   # opens the cockpit at http://localhost:4321
 ```
 
-That is the entire setup. Squawk discovers the agent CLIs you already use, reads GitHub through your `gh` login, and keeps all local state in `.ai/squawk/` (embedded SQLite `runs.db`, append-only NDJSON event logs, and Markdown handoff journals).
+That is the entire setup. Squawk discovers the agent CLIs you already use, reads GitHub through your `gh` login, and keeps project state in `.ai/squawk/` (embedded SQLite `runs.db`, append-only NDJSON event logs, and Markdown handoff journals).
 
 ---
 
@@ -50,7 +50,7 @@ Click any image to view it full size.
 Most AI coding tools make you pick between a terminal CLI you cannot see into once it runs, and a hosted cloud service that wants your code and API keys. Squawk gives you a local third option: your agents run on your own machines under your existing subscriptions, while a browser cockpit orchestrates the queue and shows everything they do.
 
 - **Zero config, local-first.** Run one command in any repository. No setup wizard, API keys, or database server. Missing tools degrade cleanly instead of blocking startup.
-- **Parallel worktrees, queued backlog.** Each task runs in its own git worktree and branch so agents never step on each other or on your current checkout. Queue as many tasks as you want and let Squawk drain them in order.
+- **Parallel worktrees, queued backlog.** By default, each Git task gets a separate worktree and branch. You can also run a task in the project checkout. Queue as many tasks as you want and let Squawk drain them in order.
 - **Live visibility and steering.** Stream text, tool calls, diffs, tokens, and cost as they happen. Send follow-up notes mid-run, answer structured question cards, or resume any finished or failed session later.
 - **Mix and match agents.** Use Claude Code, Codex, Antigravity, OpenCode, pi, or OMP. Pick a default per project, override per task, or mix different agents across steps in one workflow.
 - **Always-on server and mobile cockpit.** Run Squawk on a VPS or home server to keep agents working while your laptop is closed, drive it from your phone's browser, or connect extra build machines over SSH from one cockpit.
@@ -130,7 +130,7 @@ hsq --port 4322                                     # run a second repo on anoth
 
 A **task** is the basic unit of work. Every task moves through a clear lifecycle (`queued → running → waiting → review / done / failed / cancelled`), streams its full transcript, tracks tokens and cost per step, and accepts pasted or dropped attachments (screenshots, PDFs, `.txt`, `.md`).
 
-- **Isolated worktrees:** Every git task runs in its own worktree and branch (`cez/<id8>`), so parallel agents never clash with each other or your working tree.
+- **Isolated worktrees:** By default, a Git task gets its own worktree and branch (`cez/<id8>`). Project mode uses your checkout instead. A [shared worker](docs/workers.md#shared-workspace) uses its parent’s directory and can edit the same files.
 - **Persistent queue:** Start as many tasks as you want. Squawk runs up to `maxParallel` at once across all projects (default `2`) and queues the rest in order — even across a cockpit restart.
 - **Autonomous mode:** Turn on **Autonomous** for fire-and-forget runs that finish without pausing to ask questions.
 - **Built-in guardrails:** Squawk samples CPU and peak memory per task (with an optional memory ceiling that pauses runaway runs so the queue keeps moving), retains only the last `10` finished worktrees on disk while keeping their branches recoverable, and sweeps merged local branches automatically.
@@ -189,7 +189,7 @@ Read more: [Reviewing task files](docs/task-files.md) · [Configuration](docs/co
 
 Complex tasks do not have to run inside one giant context window:
 
-- **Owned workers:** A task can spawn its own tracked worker tasks — in isolated worktrees or in a shared workspace — on the same or a different runner and model (for example, delegating a parallel fix or a focused code review), wait for them, collect their diffs, and clean them up.
+- **Owned workers:** A task can spawn its own tracked worker tasks — in isolated worktrees or in a shared workspace — on the same or a different runner and model (for example, delegating a parallel fix or a focused code review), wait for them, collect their results, and clean them up.
 - **Task messaging:** Root tasks in the same project can exchange structured requests, replies, and progress updates (`hsq message`). Open requests and live activity appear as a real-time graph in the **Activity** view.
 
 Both **Allow Squawk workers** and **Allow task messaging** are on by default and can be toggled per task.
@@ -261,7 +261,7 @@ The cockpit is a pre-built React app served directly from the package — no bui
 
 ## Hosting on a server and using your phone
 
-Squawk listens on `localhost` by default. To keep an always-on coding cockpit on a VPS or home server, use the interactive server installer (it prints and verifies every privileged command and ends with an authenticated end-to-end check):
+Squawk listens on `localhost` by default. To keep an always-on coding cockpit on a VPS or home server, use the interactive server installer. [What it verifies](docs/server-install/README.md#available-providers) depends on your platform and proxy. Once HTTPS is configured, check the public login separately.
 
 ```bash
 npx -p @hearsay-tools/squawk hsq server-install   --platform ubuntu-vps   # nginx + HTTPS + login + systemd
@@ -314,7 +314,7 @@ Squawk checks npm for a newer release at startup and marks updates in the sideba
 |---|---|---|
 | **Stable** | `npx -p @hearsay-tools/squawk hsq` | Everyday work |
 | **Nightly** | `npx -p @hearsay-tools/squawk@nightly hsq` | Trying what merged overnight (same CI gate as releases; feedback welcome in [Issues](https://github.com/hearsay-tools/squawk/issues)) |
-| **Dev / PR preview** | `npx -p @hearsay-tools/squawk@dev hsq` | Testing the current `main` head (PRs also get pinned preview tags from CI) |
+| **Dev / PR preview** | `npx -p @hearsay-tools/squawk@dev hsq` | Testing a verified `main` build (PRs also get pinned preview tags from CI) |
 
 Read more: [Publishing and preview builds](docs/publishing.md)
 
@@ -322,17 +322,13 @@ Read more: [Publishing and preview builds](docs/publishing.md)
 
 ## Documentation
 
-| Topic | Guide |
+| Goal | Guides |
 |---|---|
-| Optional config & environment variables | [Configuration](docs/configuration.md) |
-| Owned workers & shared workspaces | [Owned workers](docs/workers.md) |
-| PR check waits, merge waits & timers | [Waiting for PR checks, merges and timers](docs/waits.md) |
-| Published artifacts, HTML reports & `hsq job` | [Reviewing task files](docs/task-files.md) |
-| VPS install, reverse proxies & MCP tokens | [Remote access](docs/remote-access.md) |
-| Mobile browser setup | [Squawk on your phone](docs/mobile.md) |
-| Extending Squawk with host plugins | [Plugins](docs/plugins.md) |
-| Moving from Cezarion to Squawk | [Migration guide](docs/migration.md) |
-| Building & contributing locally | [Local development](docs/development.md) |
+| Use Squawk | [Workers and messaging](docs/workers.md) · [Waits and questions](docs/waits.md) · [Files and reports](docs/task-files.md) · [Long commands](docs/task-files.md#long-commands) · [Mobile](docs/mobile.md) |
+| Configure or extend | [Configuration and environment](docs/configuration.md) · [Session context](docs/context-injection.md) · [Host plugins](docs/plugins.md) |
+| Operate a server | [Remote access and MCP](docs/remote-access.md) · [Installation options](docs/server-install/README.md#available-providers) · [Remote hosts](docs/remote-access.md#remote-execution-hosts-hsq-host) |
+| Upgrade or recover | [Move from Cezarion](docs/migration.md) · [Recover run history](docs/run-history-recovery.md) |
+| Contribute to Squawk | [Local development and delivery](docs/development.md) |
 
 ---
 

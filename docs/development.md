@@ -3,6 +3,19 @@
 End-to-end, from a fresh clone to a global `hsq` command you can run in **any**
 repo on your machine — no npm publish required.
 
+## Contributing to Squawk
+
+- Before you start, read the [delivery process](../SDLC.md) and [review rules](../CODE_REVIEW.md).
+- For stacked branches, overlapping edits or a review from a worker, follow
+  [Deliver changes with workers](sdlc/worker-delivery.md).
+- Before opening a PR and before each later push, commit your changes and run
+  `npm run prepr`. The [CI guide](sdlc/ci.md#before-the-pr) explains the checks
+  and the evidence to include in the PR.
+- For release work, see [Publishing](publishing.md), [Failure reporting](failure-reporting.md)
+  and [Main CI repair](sdlc/main-ci-repair.md).
+
+## Build and install locally
+
 **1. Prerequisites** — Node 24.21.0+ and `git` (plus at least one logged-in agent CLI,
 as in [Quick start](../README.md#quick-start)).
 
@@ -90,7 +103,7 @@ npm run build        # tsc → packages/cezar/dist/, vite build → packages/cez
 npm run typecheck    # check all four workspaces without building
 npm run typecheck:web # check web sources without building
 npm test             # vitest — server + cockpit unit suites
-npm run test:changed # iteration only: tests related to branch + working-tree changes
+npm run test:changed # used by prepr when Squeal is unavailable
 npm run test:unit    # node:test — fast core-module tests
 npm run test:package # pack/install and exercise the built CLI
 npm run test:e2e     # real-browser cockpit suite (agent-browser)
@@ -112,8 +125,8 @@ measurement of the functions a branch changed with fresh coverage. See the
 for measurement reporting, waiting on stale coverage (`squeal status --wait 60000 <path>`),
 and `coverage.exclude` rules (run `squeal code --help` for the JSON schema).
 
-The local pre-PR check is complexity only. Commit, then run the same gate as CI's
-`complexity-gate` job:
+To diagnose the complexity check alone on a committed head, run the command below.
+It does not replace `npm run prepr`:
 
 ```bash
 node .ai/skills/check-code-quality/scripts/complexity-gate.mjs --base origin/main --head HEAD

@@ -27,7 +27,7 @@ itself remains selectable.
 
 Run data (`runs.db` and its `-wal`/`-shm` files, the `runs.json.pre-sqlite*.bak`
 backups, NDJSON event logs, worktrees, `todos.json`) is git-ignored
-automatically; your workflows and skills stay committable. See [run history recovery](https://github.com/hearsay-tools/cezarion/blob/main/docs/run-history-recovery.md) for backup and repair steps.
+automatically; your workflows and skills stay committable. See [run history recovery](run-history-recovery.md) for backup and repair steps.
 
 Settings that belong to *you* rather than to a repo — the parallel cap
 (`maxParallel`, default **2**), the per-task memory ceiling and the checkout
@@ -37,11 +37,34 @@ project registry, and are edited from
 in a repo's `.ai/cezar/config.json` is imported into the workspace file the
 first time Squawk boots there, and ignored afterwards.
 
+### Skill lists and accounts
+
+A skill is an entry the selected runner reports. Squawk lists metadata and sends native
+triggers. It reads no skill file, injects no skill body and installs no skills.
+The runner owns discovery, including project folders, user skills and plugins.
+Skills follow the step's account home, not a shared Squawk library.
+
+`GET /runner-skills?runner=<id>&account=<account>` is project-scoped under
+`/api/v1/p/:projectId` (the boot project's `/api/v1` form also works). An omitted account
+uses the project's session account. The response holds `runner`, `skills`, `problems`,
+`source` (`live`, `cache` or `unavailable`) and an optional `reason`.
+Each entry has `id`, `name` and optional `description`, `scope`, `plugin` and `path`.
+Use `id` for references and triggers; `name` is display text.
+Do not fill missing metadata by reading files.
+
+The server shares one `RunnerSkillCatalog`, keyed by runner, account home and working
+folder. Its default cache lifetime is 300 seconds. Concurrent reads join; each probe has
+a deadline. `refresh=1` invalidates the entry before reading. A failed probe retains the
+last good list with a reason, or answers `unavailable` when none exists.
+A picker with an unavailable list still accepts a typed id; step open checks it.
+
 ### Session-start context
 
-Every session Squawk launches — a fresh step, a retry, **Continue**, recovery, an owned
-worker — opens with the run's whole handoff file, so the agent has its notes without a tool
-call. Add shared team context in `.ai/squawk/context.yaml` (`.ai/cezar/context.yaml` before a
+Squawk normally adds the handoff to the opening message of a fresh session,
+including a worker’s. A native resume neither injects it again nor logs a new injection. A leading native
+slash command must come first, so the agent reads the file instead.
+
+Add shared team context in `.ai/squawk/context.yaml` (`.ai/cezar/context.yaml` before a
 project moves), and host-local rules or overrides in gitignored `context.local.yaml`:
 
 ```yaml
@@ -55,16 +78,14 @@ rules:
       {{file:docs/vision.md}}
 ```
 
-The whole prefix is capped at 64 KiB, blocks that do not fit are skipped whole, and each launch
-logs which blocks it applied or skipped. See [docs/context-injection.md](context-injection.md)
-for the variables, the limits and the error handling.
+The whole prefix is capped at 64 KiB, blocks that do not fit are skipped whole, and fresh launches
+log which blocks they applied or skipped. See [Session-start context](context-injection.md#when-it-applies)
+for **Continue**, recovery, limits and error handling.
 
 ### Preparing new worktrees
 
-Every task and worker runs in a fresh worktree, and a fresh worktree has nothing installed. Give
-the project a `worktreeSetup` and Squawk runs those commands in each new worktree before the
-agent's first turn, so the agent (and anything that runs beside it, such as a test watcher)
-starts in a ready tree:
+A new isolated worktree does not include installed dependencies from your
+checkout. Set `worktreeSetup` to prepare it before the agent’s first turn:
 
 ```jsonc
 // .ai/squawk/config.json (.ai/cezar/config.json before the project moves)
@@ -78,9 +99,10 @@ Or edit it in **Settings → Worktrees → Prepare new worktrees**, one command 
 commands the host runs, so a hosted cockpit (`HSQ_REMOTE=1` or `CEZ_REMOTE=1`) shows it read-only until the host
 operator runs `hsq remote-settings enable` ([Remote settings administration](server-install/remote-settings.md)).
 
-- **When it runs.** In every new task worktree and every worker worktree, and again when Continue
-  rebuilds a worktree that retention reclaimed. Never for a task that runs in the repo working
-  tree (worktree off), and never for a non-git directory.
+- **When it runs.** Squawk runs setup when it creates an isolated worktree for a
+  task or worker, including when Continue rebuilds a reclaimed worktree. Setup
+  does not run in project mode, in a non-Git directory or for a
+  [shared worker](workers.md#shared-workspace) in its parent’s directory.
 - **How it runs.** Each command runs as `bash -lc '<command>'` in the worktree root, in order,
   and the setup stops at the first command that fails or times out. Up to 20 commands.
 - **What it can see.** The same curated environment the live preview gives a dev server: your

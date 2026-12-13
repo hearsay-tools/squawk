@@ -41,7 +41,7 @@ opening a PR, including when no hot file was predicted or an older brief says
 `none`; unexpected overlap still needs comparison and directed precedence. Plans that require stacked PRs or a shared
 integration branch return to planning for independently landable slices. A branch
 that is stacked anyway restacks after its base squash-merges as
-[Stacked and overlapping branches](../../../docs/workers.md#stacked-and-overlapping-branches) says.
+[Stacked and overlapping branches](../../../docs/sdlc/worker-delivery.md#stacked-and-overlapping-branches) says.
 
 Keep `.ai/qa/campaign/state.json` in this worktree and link it from the handoff.
 Read [state](references/state.md) before inventory and on every resume. Record
@@ -61,7 +61,7 @@ brief that names a skill, read that account's list:
 curl -s "$HSQ_COCKPIT_URL/api/v1/p/$HSQ_PROJECT_ID/runner-skills?runner=<runner>&account=<account>&refresh=1"
 ```
 
-[Workers § Skill lists and accounts](../../../docs/workers.md#skill-lists-and-accounts)
+[Configuration § Skill lists and accounts](../../../docs/configuration.md#skill-lists-and-accounts)
 describes the response. `source: unavailable` counts as missing. Name each skill
 by the id the list returns.
 

@@ -2,7 +2,7 @@
 
 Squawk uses the `hsq` command and the npm package `@hearsay-tools/squawk`.
 This guide describes the rebrand release (v0.18.0) and later. Release operators
-must follow the [publishing runbook](publishing.md).
+must follow the [publishing runbook](publishing.md#owner-runbook-for-the-npm-rename).
 
 ## Release notes
 
@@ -11,15 +11,16 @@ What changes in the Squawk release:
 - **Command.** The CLI is `hsq`. The old `cez` and `cezarion` commands still work
   during the deprecation window. Each process started through an old name prints
   one notice to stderr; JSON on stdout stays valid.
-- **Package.** The npm package is `@hearsay-tools/squawk`, with the unscoped alias
-  `hsq`. During the window, `@wjarka/cezarion` and `cezarion` releases forward to
+- **Package.** Install `@hearsay-tools/squawk`. `hsq` is the command, not a package.
+  During the window, `@wjarka/cezarion` and `cezarion` releases forward to
   the same version of the new package.
 - **Environment.** Settings use `HSQ_*` names. A `CEZ_*` name still works as a
   fallback, and boot prints one warning that lists the old names that are set
   (names only, never values). `CEZ_HOME` stays supported after the window.
-- **Home.** At its first start, the new build moves the home from `~/.cezar`
-  (or `CEZ_HOME`) to the platform layout (XDG on Linux, `~/Library` on macOS,
-  `%APPDATA%` and `%LOCALAPPDATA%` on Windows). It first saves a full backup
+- **Home.** By default, the first start copies the home from `~/.cezar` to
+  the platform layout (XDG on Linux, `~/Library` on macOS,
+  `%APPDATA%` and `%LOCALAPPDATA%` on Windows). For overrides, see
+  [Custom homes and containers](#custom-homes-and-containers). It first saves a backup
   archive. Registry and account files then get rotating backups. A recovery
   banner shows a reset or an outside write. The old home stays in place as a
   canary: a later write there shows a banner row that can import it.
@@ -39,32 +40,6 @@ The deprecation window is two minor releases or 60 days, whichever is later
 ([details](#rollback-and-the-deprecation-window)). After it, the old command
 names and the `CEZ_*` fallbacks go, except `CEZ_HOME`. Boot still logs any
 `CEZ_*` name that is set, so no setting is lost silently.
-
-### Release steps for the owner
-
-The rebrand release PR merges first. Then the owner:
-
-1. before the stable release, runs `hsq server-migrate --dry-run` on a Mac that
-   has a `macosx-ngrok` server install and checks the plan (the macOS path is
-   checked by unit tests with a fake `launchctl` only, not on a real Mac);
-2. publishes the stable release;
-3. publishes `@hearsay-tools/squawk` and `hsq`, then the exact-pinned forwarding
-   releases `@wjarka/cezarion` and `cezarion` of the same version
-   ([publishing runbook](publishing.md#owner-runbook-for-the-npm-rename));
-4. renames the repository to `hearsay-tools/squawk`;
-5. publishes the mobile store listings for the new IDs;
-6. runs `hsq server-migrate` on each server install that `server-install`
-   recorded (Ubuntu and macOS + ngrok);
-7. after the first start of the new build on each host, checks that the new
-   home's marker is live. On Linux with the default home:
-
-   ```sh
-   node -e 'console.log(JSON.parse(require("fs").readFileSync(require("os").homedir()+"/.config/hearsay-squawk/install.json","utf8")).kind)'
-   ```
-
-   It must print `live`. On other platforms read `<config>/install.json`. The
-   old home's `install.json` is not repaired: after the migration the old home
-   is only the canary.
 
 ## Install and command names
 
@@ -102,7 +77,8 @@ Linux honors absolute `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME` and
 Cockpit leases stay under `<config>/.locks/cockpits/`. Short write locks and
 version logs use each file's config or state root.
 
-The old source is `CEZ_HOME` when set, else `~/.cezar`. The migration copies
+For a new migration, Squawk uses the first available source: `CEZ_HOME`, then
+`HSQ_HOME`, then `~/.cezar`. The migration copies
 recognized files to the new roots. It leaves the source in place and writes
 `MOVED.json` there. It saves a full archive under
 `<state>/backups/legacy-cezar-home-<UTC>.tar.gz`; managed versions, launchers,
@@ -205,23 +181,20 @@ allow Ignore only. Remote-settings grants can be changed only by the host CLI.
 new release migrates into these subdirectories inside that same root. The
 `CEZ_HOME` fallback remains supported after the deprecation window.
 
-To keep a custom install in `/srv/squawk-home`, retain its old source selector
-while checking the plan. Set both names to the same root during the move:
+With only `HSQ_HOME` set, that home is its own migration source. A new empty
+home starts without any projects. Squawk does not read the default `~/.cezar`.
+To check and migrate an existing custom home in place:
 
 ```sh
-CEZ_HOME=/srv/squawk-home HSQ_HOME=/srv/squawk-home hsq migrate --dry-run
-CEZ_HOME=/srv/squawk-home HSQ_HOME=/srv/squawk-home hsq migrate
+HSQ_HOME=/srv/squawk-home hsq migrate --dry-run
+HSQ_HOME=/srv/squawk-home hsq migrate
 ```
 
-After success, use `HSQ_HOME=/srv/squawk-home` for future launches. The migrated
-home records its source, so a launch without `CEZ_HOME` keeps the same home and
-the same old-home canary; keeping `CEZ_HOME` set also works. If source and
-destination differ, keep `CEZ_HOME` set to the old source and set `HSQ_HOME` to
-the new destination during migration. Setting only `HSQ_HOME` imports nothing:
-that home is its own source, and the default `~/.cezar` is not read. To move the
-default `~/.cezar` into a custom home, set `CEZ_HOME=~/.cezar` with `HSQ_HOME`
-for the first launch. A `CEZ_HOME` equal to the default `~/.cezar`
-does not override the platform split layout.
+To copy from a different source, set `CEZ_HOME` to that source as well for
+both commands. For example, set `CEZ_HOME="$HOME/.cezar"` to import the default
+legacy home. That value alone does not override the platform split layout.
+After migration, keep `HSQ_HOME` set. The migrated home records its source
+for later checks, so you can unset `CEZ_HOME`.
 
 Update a container's persistent volume mounts to cover all resolved roots, or
 mount the one custom root. Run migration as the service user with the same

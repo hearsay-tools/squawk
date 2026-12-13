@@ -29,7 +29,7 @@ evidence; request release and
 open only after an explicit reply for that head. A changed head or base
 invalidates release: request a fresh check under campaign/references/hot-file-release.md.
 If your baseline was another PR's head and that PR was squash-merged, restack with
-npm run restack -- <that PR> (docs/workers.md § Stacked and
+npm run restack -- <that PR> (docs/sdlc/worker-delivery.md § Stacked and
 overlapping branches), never a plain merge or rebase of origin/main.
 
 The change is behavior-neutral: every existing test keeps its expected outcome.
@@ -71,17 +71,18 @@ Before the PR, in this order:
    names the PR when one exists; else it says that none exists yet. It says
    to read commits with git show and never check out, to change no file, and
    to send the full report to its parent and then call squawk_done.
-   Do not edit the worktree while the round runs. Register worker wait <id>
-   and end your turn. One round has a total time limit of one hour, counted
-   from the spawn; the limit is this brief's rule, not a Squawk timeout.
-   Within it, register the wait again after a wake on a message or a
-   deadline, with a --timeout-seconds of at most the time left. When the
-   hour has passed and the reviewer has not settled: run worker stop <id>,
-   then worker destroy <id>, and count a failed round.
+   Do not edit the worktree while the round runs. Run worker wait <id>.
+   End the turn only on parked: true. On done: true, collect the result.
+   Allow one hour from spawn. After a deadline or message, wait again if
+   needed, with --timeout-seconds no greater than the time left. If the hour
+   expires before settlement, count a failed round. Run worker stop <id>,
+   wait for settlement, collect the result and only then run worker destroy <id>.
+   Follow docs/sdlc/worker-delivery.md § Run a review round from a worker
+   for cancellation and retries.
    A round is valid only when all three hold: worker collect <id> says
    settled true and partial false; the reviewer's full report has arrived as
    a message (the collected summary is not the report); and the collected
-   result's changes field is unchanged (docs/workers.md § Run a review round
+   result's changes field is unchanged (docs/sdlc/worker-delivery.md § Run a review round
    from a worker). A reviewer that failed, was cancelled, or settled with no
    report, and a round whose changes field is changed or unavailable, is a
    failed round: run worker destroy <id> and run the round again.
@@ -102,7 +103,7 @@ Before the PR, in this order:
    When the spawn is refused (workers off for the task, the limit, a runner
    that is not available) or after two failed rounds: run the same prompt in a
    native subagent of your runner, and say in the PR body that the round ran
-   that way. worker spawn --help lists the flags; docs/workers.md § Run a
+   that way. worker spawn --help lists the flags; docs/sdlc/worker-delivery.md § Run a
    review round from a worker has the commands and the detail.
 7. Release request: git rev-parse HEAD must still print the head SHA that
    the round's task named; else run the round on the new commits. Send the
