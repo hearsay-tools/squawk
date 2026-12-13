@@ -128,7 +128,7 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
     await withHostNetworkTrace(browser, async (net) => {
       // 2. Follow the cross-host link (full page load into /h/remote-b/p/<remoteProjectId>/).
       browser.click(`[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] a`)
-      pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/`))
+      const runId = pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/`)).split('/').pop() ?? ''
       browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]') !== null`)
 
       // Appearance comes from main server (compact), not remote server (ultra).
@@ -143,8 +143,6 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
       browser.fill('[data-slot="composer"] textarea', 'mock:cezar-ask mock:resume-cezar-done')
       browser.click('[aria-label="Start task"]')
       pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/tasks/`))
-
-      const runId = (browser.evaluate(`location.pathname.split('/').pop()`) as string) ?? ''
       expect(runId).not.toBe('')
       remoteRunId = runId
 

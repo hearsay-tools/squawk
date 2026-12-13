@@ -195,8 +195,14 @@ const pageRead = /document\.|querySelector|dataset\./
  *  URL (hearsay-tools/squawk#5271). `pathShown` in `e2e/route-shown.ts` reads the URL and the
  *  committed route in one snapshot. Typed calls (`waitForValue<string>(`) count too. */
 function urlOnlyWaitIndices(source: string, lineOf: LineLookup): number[] {
+  // A wait often takes its expression from a string constant (`const locationJs = \`…\``).
+  const aliases = new Map<string, string>()
+  for (const match of source.matchAll(/\b(?:const|let)\s+([\w$]+)\s*=\s*(`[^`]*`|'[^'\n]*'|"[^"\n]*")/g)) {
+    aliases.set(match[1] as string, firstArgumentCode(match[2] as string))
+  }
   return callSpans(source, /\b(waitForFunction|waitForValue|waitForStable)(?:<[^()]*?>)?\(/g)
     .map(call => ({ call, expression: firstArgumentCode(call.text) }))
+    .map(({ call, expression }) => ({ call, expression: aliases.get(expression.trim()) ?? expression }))
     .filter(({ expression }) => urlRead.test(expression) && !pageRead.test(expression))
     .map(({ call }) => lineOf(call.start))
 }

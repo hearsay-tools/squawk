@@ -380,6 +380,16 @@ describe('a wait on the URL alone', () => {
     expect(scanSource('x.e2e.ts', src).filter(site => site.rule === 'url-only-wait')).toEqual([])
   })
 
+  it('follows a wait expression through a string constant', () => {
+    const src = [
+      'const locationJs = `location.pathname + location.search`',
+      "expect(browser.waitForValue(locationJs, value => value === '/p/demo/git')).toBe('/p/demo/git')",
+      'const shownJs = SHOWN_URL',
+      "browser.waitForValue(shownJs, value => value === '/p/demo/git')",
+    ].join('\n')
+    expect(scanSource('x.e2e.ts', src).filter(site => site.rule === 'url-only-wait').map(site => site.line)).toEqual([2])
+  })
+
   it('reads only the browser expression: a failure message or a comment is no page read', () => {
     const src = [
       "browser.waitForValue('location.pathname', value => value === '/p/demo', { failure: 'document.querySelector route did not load' })",

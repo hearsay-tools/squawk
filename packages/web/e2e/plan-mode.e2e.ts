@@ -278,10 +278,8 @@ describe('plan mode against a live dry-run server', () => {
     )
 
     browser.click('[data-slot="plan-start"]')
-    pathShown(browser, path => path.startsWith(scoped('/tasks/')))
+    const runId = pathShown(browser, path => path.startsWith(scoped('/tasks/'))).split('/').pop() ?? ''
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null && document.querySelector('[data-route="new"]') === null`)
-
-    const runId = (browser.evaluate(`location.pathname.split('/').pop()`) as string) ?? ''
     expect(runId).not.toBe('')
     const record = (await (await fetch(`${baseUrl}/api/v1/runs/${runId}`)).json()) as {
       task: string

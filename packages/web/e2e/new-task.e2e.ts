@@ -342,9 +342,7 @@ describe('the full-screen /new against a live dry-run server', () => {
     browser.click('[data-slot="composer"] textarea')
     browser.fill('[data-slot="composer"] textarea', 'Draft a spec for the new-task hero e2e.')
     browser.click('[aria-label="Start task"]')
-    pathShown(browser, path => path.startsWith(scoped('/tasks/')))
-
-    const runId = (browser.evaluate(`location.pathname.split('/').pop()`) as string) ?? ''
+    const runId = pathShown(browser, path => path.startsWith(scoped('/tasks/'))).split('/').pop() ?? ''
     expect(runId).not.toBe('')
     // API readback: the run started from the PICKED skill, as the one-step inline chain.
     const record = await getJson<{
@@ -413,9 +411,7 @@ describe('the full-screen /new against a live dry-run server', () => {
     browser.click('[data-slot="composer"] textarea')
     browser.fill('[data-slot="composer"] textarea', 'Fix the flake, then prove it with the tests.')
     browser.click('[aria-label="Start task"]')
-    pathShown(browser, path => path.startsWith(scoped('/tasks/')))
-
-    const runId = (browser.evaluate(`location.pathname.split('/').pop()`) as string) ?? ''
+    const runId = pathShown(browser, path => path.startsWith(scoped('/tasks/'))).split('/').pop() ?? ''
     expect(runId).not.toBe('')
     const record = await getJson<{
       task: string
