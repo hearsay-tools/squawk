@@ -26,40 +26,16 @@
       "reason": "feature:server-install: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
     },
     {
-      "file": "packages/cezar/src/workflows/run/continuation-session.ts",
-      "target": "packages/cezar/src/autosave-commit.ts",
-      "count": 1,
-      "reason": "feature:autosave: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
       "file": "packages/cezar/src/workflows/run/launch-read-resolver.ts",
       "target": "packages/cezar/src/agent-config/models.ts",
       "count": 1,
       "reason": "feature:agent-config: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
     },
     {
-      "file": "packages/cezar/src/workflows/run/run-settlement.ts",
-      "target": "packages/cezar/src/autosave-commit.ts",
-      "count": 1,
-      "reason": "feature:autosave: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
       "file": "packages/cezar/src/workflows/run/step-loop.ts",
       "target": "packages/cezar/src/agent-config/seed.ts",
       "count": 1,
       "reason": "feature:agent-config: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/worktree-autosave.ts",
-      "target": "packages/cezar/src/autosave-cleanup.ts",
-      "count": 1,
-      "reason": "feature:autosave: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/worktree-autosave.ts",
-      "target": "packages/cezar/src/autosave-commit.ts",
-      "count": 1,
-      "reason": "feature:autosave: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
     }
   ]
 }
