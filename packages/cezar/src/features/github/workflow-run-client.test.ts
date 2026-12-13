@@ -19,13 +19,13 @@ it('runs a bounded github.com request and does not echo command errors', async (
 
 it.each([
   {}, { branch: ' ' }, { head_sha: 'abc' }, { branch: 'main', head_sha: 'a'.repeat(40) }, { run_id: true },
-  { run_id: 0 }, { run_id: 2, repository: 'acme/..' }, { run_id: 2, workflow: 'ci.yml' }, { run_id: 2, until: 'merge' },
+  { run_id: 0 }, { run_id: 2, repository: 'acme/.' }, { run_id: 2, repository: 'acme/..' }, { run_id: 2, workflow: 'ci.yml' }, { run_id: 2, until: 'merge' },
   { run_id: 2, timeout_seconds: 7201 }, { branch: 'main', after_run_id: 2 }, { branch: 'main', run_attempt: 2 },
   { branch: 'main', workflow: 1, after_run_id: 1, after_timestamp: 'bad' },
 ])('rejects incomplete or conflicting Actions targets %j', args => {
   expect(workflowRequest.safeParse({ kind: 'workflow_run', repository: 'acme/demo', ...args }).success).toBe(false);
 });
 
-it.each(['foo/', 'foo@{bar}', 'foo/bar.lock', '.hidden/ref', 'x/.dot', 'foo.', 'a.lock/b', 'a\u007fb', 'a\u0001b'])('rejects invalid branch %j before discovery', branch => {
+it.each(['-foo', '/foo', 'foo..bar', 'foo/', 'foo@{bar}', 'foo/bar.lock', '.hidden/ref', 'x/.dot', 'foo.', 'a.lock/b', 'a\u007fb', 'a\u0001b'])('rejects invalid branch %j before discovery', branch => {
   expect(workflowRequest.safeParse({ kind: 'workflow_run', repository: 'acme/demo', branch }).success).toBe(false);
 });
