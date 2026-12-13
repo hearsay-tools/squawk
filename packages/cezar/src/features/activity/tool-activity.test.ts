@@ -4,7 +4,7 @@ import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-fac
 import type { UiEvent, UiToolItem } from '../../core/ui-events.ts';
 import { publishRunWrite, snapshotRun } from '../../runs/lifecycle.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import { CountedLifecycle } from './activity.testkit.ts';
+import { CountedLifecycle } from '../../runs/counted-lifecycle.testkit.ts';
 import { ToolActivityTracker } from './tool-activity.ts';
 
 const T0 = Date.parse('2026-11-05T12:00:00.000Z');

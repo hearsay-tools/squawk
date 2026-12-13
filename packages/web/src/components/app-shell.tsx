@@ -255,7 +255,7 @@ export function AppShell({
   // The running and newest versions, as the footer chip and the drawer identity row show them.
   const release: ReleaseInfo = { version, latestVersion }
   const scopedRepo = currentProjectId === null ? null : repo
-  const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb)
+  const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb, activityAvailable)
   const sidebarWorkspace = isDesktopWorkspaceRoute(pathname, currentProjectId)
 
   return (
@@ -829,11 +829,14 @@ function mobileWorkspaceScope(
   pathname: string,
   currentProjectId: string | null,
   breadcrumb: AppShellProps['breadcrumb'],
+  activity = true,
 ): MobileWorkspaceScopeInfo | null {
   if (currentProjectId !== null) return null
   if (breadcrumb?.project) return { scope: breadcrumb.project, page: breadcrumb.page }
   const fallback = globalRouteFallbackLabel(pathname)
-  return fallback ? { scope: 'Workspace', page: fallback } : null
+  if (!fallback) return null
+  // Without the Activity feature `/activity` renders Not Found, as the container's breadcrumb says.
+  return { scope: 'Workspace', page: fallback === 'Activity' && !activity ? 'Not found' : fallback }
 }
 
 /** Workspace scope trigger for global routes in `MobileTopBar`: opens `MobileNavDrawer` like the project picker. */

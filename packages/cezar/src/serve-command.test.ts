@@ -54,7 +54,6 @@ function fixture() {
       options?.onHandle?.(serveHooks);
       return serveHooks;
     }),
-    ToolActivityTracker: vi.fn(function () { return {}; }),
     RunManager: vi.fn(function (_store: unknown, _root: string, _opts: ManagerOptions) { return manager; }),
     CoreSessionController: { start: vi.fn(async () => sessionController) },
     ProviderAuthService: vi.fn(function () { return {}; }),

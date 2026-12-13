@@ -116,7 +116,7 @@ function project(overrides: Partial<ProjectListEntry> & { id: string }): Project
 }
 
 /** Health with/without a working forge — what gates the Views group's GitHub row (R6 1.1). */
-function health(forgeAvailable: boolean, automations = false, reports = true): HealthResponse {
+function health(forgeAvailable: boolean, automations = false, reports = true, activity = true): HealthResponse {
   return {
     version: '0.0.0-test',
     projects: [],
@@ -138,6 +138,7 @@ function health(forgeAvailable: boolean, automations = false, reports = true): H
       automations,
       preview: false,
       ...(reports ? { reports: true } : { reports: undefined }),
+      ...(activity ? { activity: true } : { activity: undefined }),
     },
   }
 }
@@ -169,6 +170,7 @@ function renderPalette({
   forge = true,
   automations = false,
   reports = true,
+  activity = true,
   uiState = {} as Record<string, unknown>,
   entry = '/',
   extraRoutes = {} as Record<string, unknown>,
@@ -185,6 +187,8 @@ function renderPalette({
   automations?: boolean
   /** `capabilities.reports` (hearsay-tools/squawk#4570) — on by default. */
   reports?: boolean
+  /** `capabilities.activity` (hearsay-tools/squawk#5313) — on by default. */
+  activity?: boolean
   uiState?: Record<string, unknown>
   /** The URL to mount at. `/p/<id>/…` is what gives the palette an ACTIVE project. */
   entry?: string
@@ -195,7 +199,7 @@ function renderPalette({
   serve({
     '/api/v1/run-summaries': runs,
     '/api/v1/runner-skills?runner=claude': { runner: 'claude', skills, problems: [], source: 'live' },
-    '/api/v1/health': health(forge, automations, reports),
+    '/api/v1/health': health(forge, automations, reports, activity),
     '/api/v1/ui-state': uiState,
     '/api/v1/projects': { projects, bootProject: projects[0]?.id ?? 'default', projectsDir: '/repos' },
     '/api/v1/workspace/runs-index': { runs: indexed, perProjectLimit: 200, truncated },
@@ -394,6 +398,20 @@ describe('Views group', () => {
       view.getAttribute('data-nav-to'),
     )
     expect(targets).not.toContain('/reports')
+  })
+
+  it('drops the Activity view when health omits capabilities.activity (hearsay-tools/squawk#5313)', async () => {
+    renderPalette({ activity: false })
+    openWith({ metaKey: true })
+    await screen.findByRole('dialog')
+
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(8),
+    )
+    const targets = [...document.querySelectorAll('[data-slot="palette-view"]')].map((view) =>
+      view.getAttribute('data-nav-to'),
+    )
+    expect(targets).not.toContain('/activity')
   })
 
   it('navigates to the selected view and closes', async () => {

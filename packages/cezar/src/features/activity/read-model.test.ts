@@ -26,7 +26,8 @@ import {
 } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import type { RunRecord } from '../../runs/store.ts';
-import { addRequest, CountedLifecycle, fakeStore, iso, makeRoot, makeWorker, NOW, rootOf, type FakeStoreOptions } from './activity.testkit.ts';
+import { CountedLifecycle } from '../../runs/counted-lifecycle.testkit.ts';
+import { addRequest, fakeStore, iso, makeRoot, makeWorker, NOW, rootOf, type FakeStoreOptions } from './activity.testkit.ts';
 import { buildActivityProject, buildActivitySnapshot, unreadableLogger, type ActivityDeps } from './read-model.ts';
 import { ToolActivityTracker } from './tool-activity.ts';
 

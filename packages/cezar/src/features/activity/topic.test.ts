@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivitySnapshot } from '@open-mercato/cezar-contract';
 import type { ServerPluginContext } from '../../plugin/index.ts';
-import { fakeStore, makeRoot, type CountedLifecycle } from './activity.testkit.ts';
+import type { CountedLifecycle } from '../../runs/counted-lifecycle.testkit.ts';
+import { fakeStore, makeRoot } from './activity.testkit.ts';
 import type { LoadedProject } from './sources.ts';
 import { projectEventOf, type ProjectEvent } from './project-topic.ts';
 import { activityServiceFor } from './service.ts';
