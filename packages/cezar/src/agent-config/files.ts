@@ -1,9 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { agentHomePaths } from '../paths.ts';
 import { findConfigFile } from './catalog.ts';
-import type { ConfigFileDef } from '../core/runner-config-files.ts';
+import { hashBytes, resolvePath, type ReadResult } from './read.ts';
 import { validateConfig } from './validate.ts';
 
 /**
@@ -11,46 +10,9 @@ import { validateConfig } from './validate.ts';
  * bytes atomically through symlinks. Missing files are absent; other failures return errors.
  */
 
-/** sha256 of the exact file bytes. mtime is coarse and lies across filesystems. */
-function hashBytes(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
-}
-
-export interface ReadResult {
-  id: string;
-  path: string;
-  exists: boolean;
-  content: string;
-  /** sha256 of the bytes, or null when the file does not exist. */
-  version: string | null;
-}
-
 export type WriteOutcome =
   | { ok: true; read: ReadResult }
   | { ok: false; status: 400 | 409 | 500; error: string };
-
-function resolvePath(def: ConfigFileDef, repoRoot: string, env: NodeJS.ProcessEnv): string {
-  return def.resolve(repoRoot, agentHomePaths(env));
-}
-
-/** Read a config file by id. Unknown id → null; absent file → exists:false; unreadable → thrown-free error string via `error`. */
-export async function readConfigFile(
-  id: string,
-  repoRoot: string,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<ReadResult | { error: string } | null> {
-  const def = findConfigFile(id);
-  if (!def) return null;
-  const path = resolvePath(def, repoRoot, env);
-  try {
-    const content = await readFile(path, 'utf8');
-    return { id, path, exists: true, content, version: hashBytes(content) };
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException;
-    if (e.code === 'ENOENT') return { id, path, exists: false, content: '', version: null };
-    return { error: e.message };
-  }
-}
 
 /**
  * Write a config file by id. Validates the content against the file's format,
@@ -140,3 +102,4 @@ export async function statConfigPath(path: string): Promise<{ exists: boolean; s
 }
 
 export { resolvePath, hashBytes };
+export { readConfigFile, type ReadResult } from './read.ts';
