@@ -15,6 +15,11 @@ async function runtime() {
   return { f: waitRegistryFixture(), schema: flatWaitInputSchema().properties };
 }
 
+it.each(['repository', 'branch'])('advertises %s without lookahead unsupported by Antigravity', async field => {
+  const { schema } = await runtime();
+  expect(schema[field]).toMatchObject({ type: 'string', pattern: expect.not.stringContaining('(?!') });
+});
+
 it('advertises Actions targets alongside PR waits without changing PR validation', async () => {
   const { f, schema } = await runtime();
   expect(schema.kind).toMatchObject({ enum: expect.arrayContaining(['workflow_run', 'pr']) });

@@ -5,11 +5,14 @@ import { clipWaitSummary } from '../../workflows/run/wait-kinds.ts';
 const id = z.number().int().positive();
 export const commitSha = z.string().regex(/^[a-f0-9]{40}$/i).toLowerCase();
 const workflow = z.union([id, z.string().max(255).regex(/^[^/\\\s]+\.ya?ml$/i)]);
+// Antigravity rejects lookaheads in advertised patterns. Keep exclusions in server-side refinements.
 export const workflowRequest = z.object({
   kind: z.literal('workflow_run'), operation_id: z.uuid().optional(),
-  repository: z.string().max(141).regex(/^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/).toLowerCase(),
+  repository: z.string().max(141).regex(/^[\w-]+\/[\w.-]+$/)
+    .refine(repo => !repo.endsWith('/.') && !repo.endsWith('/..')).toLowerCase(),
   run_id: id.optional(), run_attempt: id.optional(), head_sha: commitSha.optional(),
-  branch: z.string().min(1).max(1024).regex(/^(?![-/])(?!.*\.\.)(?!.*@\{)[^\s~^:?*[\\]+$/)
+  branch: z.string().min(1).max(1024).regex(/^[^\s~^:?*[\\]+$/)
+    .refine(ref => !ref.startsWith('-') && !ref.includes('..') && !ref.includes('@{'))
     .refine(ref => !ref.endsWith('.') && !/\p{Cc}/u.test(ref) && ref !== 'HEAD'
       && ref.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))).optional(),
   workflow: workflow.optional(), after_run_id: id.optional(), after_timestamp: z.iso.datetime().optional(),
