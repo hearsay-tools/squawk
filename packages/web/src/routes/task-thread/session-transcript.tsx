@@ -248,6 +248,43 @@ export function findPendingThreadAsk(
     .find((entry): entry is ThreadAsk => entry.kind === 'ask' && entry.id === pendingAskId && !entry.resolved)
 }
 
+function turnTranscriptSection(
+  run: ApiRun,
+  turn: ThreadState['turns'][number],
+  isLastTurn: boolean,
+  answeredAsks: ReadonlySet<string | undefined>,
+  pendingAskId: string | null | undefined,
+  pinnedAsk: ThreadAsk | undefined,
+  currentPermissions: ReadonlyMap<string, ThreadPermission>,
+  visiblePermissions: Set<string>,
+): TranscriptSection {
+  const items = run.status === 'review' && isLastTurn ? withoutReviewGateEcho(turn.items) : turn.items
+  return {
+    id: turn.id,
+    userMessageKey: `${turn.id}:user`,
+    ...(turn.userMessage !== undefined
+      ? {
+          userMessage: {
+            text: turn.userMessage.text,
+            ask: turn.userMessage.ask,
+            imageCount: turn.userMessage.imageCount,
+            images: turn.userMessage.images,
+            ...(turn.userMessage.ts !== undefined ? { ts: turn.userMessage.ts } : {}),
+          },
+        }
+      : {}),
+    ...(turn.startedAt !== undefined ? { startedAt: turn.startedAt } : {}),
+    ...(turn.completed?.ts !== undefined ? { completedAt: turn.completed.ts } : {}),
+    entries: stablePresentedEntries(turn.items, overlayAgentInputNotes(run, items.filter(entry => !run.task || !isSkillInputEcho(entry, 'opening')).map(entry => {
+      if (entry.kind === 'ask' && answeredAsks.has(entry.id)) return { ...entry, placement: 'origin' as const }
+      if (pendingAskId !== undefined && entry.kind === 'ask') return placeAsk(entry, run, pendingAskId, pinnedAsk)
+      if (entry.kind !== 'permission') return entry
+      visiblePermissions.add(entry.requestId)
+      return currentPermissions.get(entry.requestId) ?? (entry.status === 'pending' ? { ...entry, status: 'expired' as const } : entry)
+    }))),
+  }
+}
+
 /** The main run record plus reduced turns, without rendering or backend inspection. */
 export function mainTranscriptSections(
   run: ApiRun,
@@ -256,15 +293,16 @@ export function mainTranscriptSections(
   /** The pending ask from current state: an id, `null` when current state says none is pending,
    *  or omitted when the caller does not know (no placement and no reconciliation then). */
   pendingAskId?: string | null,
-  options?: { pinPendingAskInTranscript?: boolean },
+  options?: { pinPendingAskInTranscript?: boolean; includeTask?: boolean },
 ): TranscriptSection[] {
   const pinnedAsk = findPendingThreadAsk(currentThread, pendingAskId)
   const pinInTranscript = options?.pinPendingAskInTranscript !== false
+  const includeTask = options?.includeTask !== false
   const currentPermissions = new Map(currentThread.turns.flatMap(turn => turn.items).filter((entry): entry is ThreadPermission => entry.kind === 'permission').map(entry => [entry.requestId, entry]))
   const visiblePermissions = new Set<string>()
   const answeredAsks = new Set(thread.turns.map(turn => turn.userMessage?.ask?.id))
   const sections: TranscriptSection[] = []
-  if (run.task) {
+  if (run.task && includeTask) {
     sections.push({
       id: 'task',
       userMessageKey: 'task',
@@ -289,31 +327,7 @@ export function mainTranscriptSections(
   }
   const lastTurn = thread.turns.at(-1)
   for (const turn of thread.turns) {
-    const items = run.status === 'review' && turn === lastTurn ? withoutReviewGateEcho(turn.items) : turn.items
-    sections.push({
-      id: turn.id,
-      userMessageKey: `${turn.id}:user`,
-      ...(turn.userMessage !== undefined
-        ? {
-            userMessage: {
-              text: turn.userMessage.text,
-              ask: turn.userMessage.ask,
-              imageCount: turn.userMessage.imageCount,
-              images: turn.userMessage.images,
-              ...(turn.userMessage.ts !== undefined ? { ts: turn.userMessage.ts } : {}),
-            },
-          }
-        : {}),
-      ...(turn.startedAt !== undefined ? { startedAt: turn.startedAt } : {}),
-      ...(turn.completed?.ts !== undefined ? { completedAt: turn.completed.ts } : {}),
-      entries: stablePresentedEntries(turn.items, overlayAgentInputNotes(run, items.filter(entry => !run.task || !isSkillInputEcho(entry, 'opening')).map(entry => {
-        if (entry.kind === 'ask' && answeredAsks.has(entry.id)) return { ...entry, placement: 'origin' as const }
-        if (pendingAskId !== undefined && entry.kind === 'ask') return placeAsk(entry, run, pendingAskId, pinnedAsk)
-        if (entry.kind !== 'permission') return entry
-        visiblePermissions.add(entry.requestId)
-        return currentPermissions.get(entry.requestId) ?? (entry.status === 'pending' ? { ...entry, status: 'expired' as const } : entry)
-      }))),
-    })
+    sections.push(turnTranscriptSection(run, turn, turn === lastTurn, answeredAsks, pendingAskId, pinnedAsk, currentPermissions, visiblePermissions))
   }
   // Compact context keeps live approvals older than the visible page. Put those cards at
   // the live edge until loading older history supplies their original transcript position.

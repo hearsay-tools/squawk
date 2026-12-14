@@ -393,6 +393,21 @@ describe('transcript adapters and row building', () => {
     ])
   })
 
+  it('omits the opening task section when includeTask is false and includes it by default or when true', () => {
+    const state: ThreadState = {
+      turns: [
+        {
+          id: 'turn-1',
+          items: [{ kind: 'message', id: 'answer', role: 'assistant', text: 'Done' }],
+        },
+      ],
+    }
+    const record = run({ task: 'Long initial prompt' })
+    expect(mainTranscriptSections(record, state).map((section) => section.id)).toEqual(['task', 'turn-1'])
+    expect(mainTranscriptSections(record, state, state, undefined, { includeTask: true }).map((section) => section.id)).toEqual(['task', 'turn-1'])
+    expect(mainTranscriptSections(record, state, state, undefined, { includeTask: false }).map((section) => section.id)).toEqual(['turn-1'])
+  })
+
   /**
    * Per-turn timestamps (#941): the adapters carry the stamps that already exist — the run
    * record's `createdAt` for the initial prompt, a queued message's own `createdAt`, and the

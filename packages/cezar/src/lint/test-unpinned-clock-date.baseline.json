@@ -245,7 +245,7 @@
     "packages/web/e2e/mobile-task-controls.e2e.ts": 1,
     "packages/web/e2e/peer-conversation.e2e.ts": 6,
     "packages/web/e2e/pending-question.e2e.ts": 1,
-    "packages/web/e2e/progressive-history.e2e.ts": 2,
+    "packages/web/e2e/progressive-history.e2e.ts": 1,
     "packages/web/e2e/project-order.e2e.ts": 4,
     "packages/web/e2e/project-rail.e2e.ts": 6,
     "packages/web/e2e/project-sidebar.e2e.ts": 4,

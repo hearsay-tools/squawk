@@ -1,32 +1,41 @@
-import { ArrowDownIcon } from '@/components/design-icons'
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
-  type RefObject,
 } from 'react'
-import { Virtualizer, type VirtualizerHandle } from 'virtua'
+import type { VirtualizerHandle } from 'virtua'
 import { flushSync } from 'react-dom'
 
 import { isCockpitE2e } from '@/lib/e2e-mode'
-import { jumpLabel } from './pending-ask-navigation'
 import { dockedHeaderHeight } from './session-viewport'
 import {
   NEAR_BOTTOM_SLACK_PX,
   isNearHistoryStart,
   isNearBottom,
   firstVisibleThreadAnchor,
-  readThreadMeasurements,
   readThreadMeasurementCandidate,
   readThreadScroll,
-  saveThreadMeasurements,
   saveThreadScroll,
   threadAnchorScrollTop,
+  type ThreadRowAnchor,
   type ThreadRowPosition,
 } from './thread-scroll'
+import type {
+  ReaderScrollEvent,
+  ReaderScrollListener,
+  ThreadScrollControls,
+} from './thread-rows'
+
+export {
+  JumpToLatestPill,
+  ThreadRows,
+  type ReaderScrollEvent,
+  type ReaderScrollListener,
+  type ThreadRow,
+  type ThreadScrollControls,
+} from './thread-rows'
 
 /**
  * The thread's scroll machinery: one hook that owns the shell scroller's behavior for the
@@ -46,59 +55,12 @@ import {
  */
 const documentFocus = { viewKey: undefined as string | undefined, generation: 0 }
 
-/**
- * The reader's own scroll direction, for chrome that yields to reading (hearsay-tools/cezarion#1601).
- * `tail` means the transcript pinned to the live tail again, which ends a reading session.
- */
-export type ReaderScrollEvent =
-  | { direction: 'up' | 'down'; distanceFromBottom: number }
-  | { direction: 'tail' }
-export type ReaderScrollListener = (event: ReaderScrollEvent) => void
-
 /** A scroll counts as the reader's within this window after a wheel, touch, key or scrollbar
  *  gesture: smooth scrolling keeps moving after the last wheel event. */
 const READER_GESTURE_MS = 600
 /** Movement one way before it counts as a direction, so a small reversal inside one gesture
  *  cannot fold and unfold the card again and again. */
 const READER_DIRECTION_SLOP_PX = 24
-
-/** One renderable thread row — a user bubble, a grouped block, whatever the view flattened. */
-export interface ThreadRow {
-  key: string
-  node: ReactNode
-  /** The row sits close to the next one: two agent messages in a row read as one exchange. */
-  tight?: boolean | undefined
-}
-
-export interface ThreadScrollControls {
-  /** Callback ref for the rows container; finds the shell scroller from it. */
-  attachContent: (el: HTMLElement | null) => void
-  /** The shell scroller, for virtua's `scrollRef`. Filled by `attachContent`. */
-  scrollElRef: RefObject<HTMLElement | null>
-  /** virtua's imperative handle while the thread is virtualized (VirtualRows fills it) —
-   *  programmatic scrolls must go through it, or they race virtua's own offset writes. */
-  virtualizerRef: RefObject<VirtualizerHandle | null>
-  /** Consume the original arrival once, unless reader/history intent has cancelled it. */
-  restoreMeasurements: (viewKey: string) => boolean
-  ownsMeasurementRestore: (viewKey: string) => boolean
-  /** True while the reader is away from the live tail — the pill's visibility. */
-  pillVisible: boolean
-  /** The pill's action: pin to the live tail and stick again. A focus target, when given,
-   *  receives focus once it exists under the scroller (the pending question, #1495). */
-  /** `focusTarget` returns the element to focus, null while it is not mounted yet, or false to
-   *  give the late focus up (its question was answered). */
-  jumpToLatest: (focusTarget?: (root: HTMLElement) => HTMLElement | null | false) => void
-  /** Navigate within loaded history, through virtua when the target is unmounted. Focus goes to
-   *  `focusTarget(row)` when it returns an element, otherwise to the row itself. A saved top restores the prior viewport through virtua. */
-  jumpToRow: (key: string, index: number, focusTarget?: (row: HTMLElement) => HTMLElement | null, savedTop?: number) => void
-  /** Load one older page while preserving the current pixel anchor. */
-  loadOlder: () => void
-  /** Subscribe to the reader's scroll direction; returns the unsubscribe. */
-  subscribeReaderScroll: (listener: ReaderScrollListener) => () => void
-  /** Re-pin if stuck — the keyboard-settled hook (content height didn't change, but the
-   *  visual viewport did, so the RO won't fire). */
-  restickIfStuck: () => void
-}
 
 /**
  * Stick-to-bottom, the jump pill, and the per-view scroll cache (spec §"Task thread").
@@ -249,6 +211,7 @@ export function useThreadScroll(
 
   const loadingOlderRef = useRef(false)
   const loadingOlderOwnerRef = useRef(0)
+  const jumpingToLatestRef = useRef(false)
   const wheelGestureActiveRef = useRef(false)
   const wheelGestureTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const touchHistoryConsumedRef = useRef(false)
@@ -266,7 +229,45 @@ export function useThreadScroll(
     anchor: ReturnType<typeof firstVisibleThreadAnchor>
     anchorIndex: number
   } | null>(null)
+  const inFlightHistoryAnchorRef = useRef<{
+    requestId: number
+    snapshot: {
+      beforeHeight: number
+      beforeTop: number
+      anchor: ReturnType<typeof firstVisibleThreadAnchor>
+      anchorIndex: number
+    }
+  } | null>(null)
+  const flatAnchorSettleRef = useRef<{
+    anchor: ThreadRowAnchor
+    generation: number
+    viewKey: string
+  } | null>(null)
+  const flatAnchorSettleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const clearFlatAnchorSettle = useCallback(() => {
+    flatAnchorSettleRef.current = null
+    clearTimeout(flatAnchorSettleTimerRef.current)
+  }, [])
+  const previousScrollTopRef = useRef(0)
   const historyRestoreGenerationRef = useRef(0)
+
+  const captureHistorySnapshot = useCallback((scroller: HTMLElement) => {
+    const anchor = firstVisibleThreadAnchor(scroller.getBoundingClientRect().top, measuredRows(scroller))
+    const anchorIndex = anchor === undefined ? -1 : rowKeysRef.current.indexOf(anchor.key)
+    return {
+      beforeHeight: scroller.scrollHeight,
+      beforeTop: scroller.scrollTop,
+      anchor,
+      anchorIndex,
+    }
+  }, [measuredRows])
+
+  const refreshInFlightHistoryAnchor = useCallback((scroller: HTMLElement) => {
+    const inFlight = inFlightHistoryAnchorRef.current
+    if (!inFlight) return
+    const snapshot = captureHistorySnapshot(scroller)
+    if (snapshot.anchor !== undefined) inFlight.snapshot = snapshot
+  }, [captureHistorySnapshot])
 
   useEffect(() => {
     if (!isCockpitE2e()) return
@@ -275,6 +276,9 @@ export function useThreadScroll(
       measurementRestoreRef.current = null
       historyRestoreGenerationRef.current += 1
       pendingHistoryRestoreRef.current = null
+      inFlightHistoryAnchorRef.current = null
+      clearFlatAnchorSettle()
+      jumpingToLatestRef.current = false
       stuckRef.current = false
       askTargetRef.current = false
       setOffset(top)
@@ -283,7 +287,27 @@ export function useThreadScroll(
     return () => {
       if (window.__cezThreadScrollTo === scrollTo) delete window.__cezThreadScrollTo
     }
-  }, [setOffset])
+  }, [clearFlatAnchorSettle, setOffset])
+
+  const alignFlatHistoryAnchor = useCallback((scroller: HTMLElement) => {
+    const settle = flatAnchorSettleRef.current
+    if (!settle || virtualizerRef.current) return
+    if (settle.viewKey !== viewKeyRef.current || settle.generation !== historyRestoreGenerationRef.current) {
+      clearFlatAnchorSettle()
+      return
+    }
+    const nextTop = threadAnchorScrollTop(
+      scroller.scrollTop,
+      scroller.getBoundingClientRect().top,
+      settle.anchor,
+      measuredRows(scroller),
+      scroller.scrollTop,
+    )
+    if (Math.abs(nextTop - scroller.scrollTop) > 0.5) {
+      setOffset(nextTop)
+      previousScrollTopRef.current = scroller.scrollTop
+    }
+  }, [clearFlatAnchorSettle, measuredRows, setOffset])
 
   const restoreHistoryAnchor = useCallback(() => {
     const pending = pendingHistoryRestoreRef.current
@@ -295,6 +319,7 @@ export function useThreadScroll(
     const anchorIndex = pending.anchor === undefined ? -1 : rowKeysRef.current.indexOf(pending.anchor.key)
     const handle = virtualizerRef.current
     if (handle && anchorIndex >= 0) {
+      clearFlatAnchorSettle()
       handle.scrollToIndex(anchorIndex, { align: 'start', offset: -pending.anchor!.offset })
     } else {
       setOffset(threadAnchorScrollTop(
@@ -304,8 +329,33 @@ export function useThreadScroll(
         measuredRows(current),
         fallbackTop,
       ))
+      if (pending.anchor !== undefined) {
+        // Flat rows use `content-visibility: auto`: prepended rows that enter the viewport after
+        // the initial jump switch from their 3rem intrinsic size to real layout height on the next
+        // rendering updates. Keep re-aligning via rAF + ResizeObserver briefly unless reader intent cancels it.
+        const settle = {
+          anchor: pending.anchor,
+          generation: historyRestoreGenerationRef.current,
+          viewKey: viewKeyRef.current,
+        }
+        clearFlatAnchorSettle()
+        flatAnchorSettleRef.current = settle
+        flatAnchorSettleTimerRef.current = setTimeout(() => {
+          if (flatAnchorSettleRef.current === settle) flatAnchorSettleRef.current = null
+        }, 250)
+        requestAnimationFrame(() => {
+          if (flatAnchorSettleRef.current !== settle) return
+          const scroller = scrollElRef.current
+          if (scroller) alignFlatHistoryAnchor(scroller)
+          requestAnimationFrame(() => {
+            if (flatAnchorSettleRef.current !== settle) return
+            const nextScroller = scrollElRef.current
+            if (nextScroller) alignFlatHistoryAnchor(nextScroller)
+          })
+        })
+      }
     }
-  }, [measuredRows, setOffset])
+  }, [alignFlatHistoryAnchor, clearFlatAnchorSettle, measuredRows, setOffset])
 
   const loadOlder = useCallback(() => {
     const scroller = scrollElRef.current
@@ -314,30 +364,36 @@ export function useThreadScroll(
     // as browsing history before the page grows, so ResizeObserver cannot re-pin it to the tail.
     pendingRestoreRef.current = null
     measurementRestoreRef.current = null
+    clearFlatAnchorSettle()
+    jumpingToLatestRef.current = false
     stuckRef.current = false
     loadingOlderRef.current = true
     const requestId = loadingOlderOwnerRef.current + 1
     loadingOlderOwnerRef.current = requestId
-    const beforeHeight = scroller.scrollHeight
-    const beforeTop = scroller.scrollTop
-    const beforeViewportTop = scroller.getBoundingClientRect().top
-    const anchor = firstVisibleThreadAnchor(beforeViewportTop, measuredRows(scroller))
-    const anchorIndex = anchor === undefined ? -1 : rowKeysRef.current.indexOf(anchor.key)
+    previousScrollTopRef.current = scroller.scrollTop
+    const inFlight = { requestId, snapshot: captureHistorySnapshot(scroller) }
+    inFlightHistoryAnchorRef.current = inFlight
     const requestViewKey = viewKeyRef.current
     const requestGeneration = historyRestoreGenerationRef.current
     void onLoadOlder().then(
       () => {
         if (viewKeyRef.current !== requestViewKey) return
         if (historyRestoreGenerationRef.current !== requestGeneration) return
-        pendingHistoryRestoreRef.current = { beforeHeight, beforeTop, anchor, anchorIndex }
+        pendingHistoryRestoreRef.current = inFlight.snapshot
       },
       () => {},
     ).finally(() => {
-      if (loadingOlderOwnerRef.current === requestId) loadingOlderRef.current = false
+      if (loadingOlderOwnerRef.current === requestId) {
+        loadingOlderRef.current = false
+        if (inFlightHistoryAnchorRef.current === inFlight) inFlightHistoryAnchorRef.current = null
+      }
     })
-  }, [measuredRows, onLoadOlder])
+  }, [captureHistorySnapshot, clearFlatAnchorSettle, onLoadOlder])
 
-  useEffect(() => () => clearTimeout(wheelGestureTimerRef.current), [])
+  useEffect(() => () => {
+    clearTimeout(wheelGestureTimerRef.current)
+    clearTimeout(flatAnchorSettleTimerRef.current)
+  }, [])
 
   const pendingFocusRef = useRef<MutationObserver | null>(null)
   /** Each jump owns its late focus: a later jump, reader intent or a view change bumps it (#1495).
@@ -359,6 +415,9 @@ export function useThreadScroll(
     measurementRestoreRef.current = null
     historyRestoreGenerationRef.current += 1
     pendingHistoryRestoreRef.current = null
+    inFlightHistoryAnchorRef.current = null
+    clearFlatAnchorSettle()
+    jumpingToLatestRef.current = false
     stuckRef.current = false
     downIntentAtRef.current = 0
     setPillVisible(true)
@@ -409,7 +468,7 @@ export function useThreadScroll(
       pendingFocusRef.current.observe(contentEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
     }
     saveThreadScroll(viewKey, { top: savedTop ?? scroller.scrollTop, atBottom: false })
-  }, [contentEl, setOffset, viewKey, bumpFocus])
+  }, [clearFlatAnchorSettle, contentEl, setOffset, viewKey, bumpFocus])
 
   const jumpToLatest = useCallback((focusTarget?: (root: HTMLElement) => HTMLElement | null | false) => {
     const generation = bumpFocus()
@@ -421,6 +480,9 @@ export function useThreadScroll(
     measurementRestoreRef.current = null
     historyRestoreGenerationRef.current += 1
     pendingHistoryRestoreRef.current = null
+    inFlightHistoryAnchorRef.current = null
+    clearFlatAnchorSettle()
+    jumpingToLatestRef.current = true
     stuckRef.current = true
     askTargetRef.current = true
     // The pin that follows is this hook's movement, not the reader's.
@@ -454,6 +516,9 @@ export function useThreadScroll(
         pin()
         requestAnimationFrame(() => {
           pin()
+          requestAnimationFrame(() => {
+            if (owns()) jumpingToLatestRef.current = false
+          })
           // A later jump, a reader gesture or another task since the click: no late focus.
           if (!focusTarget || !owns() || focus()) return
           pendingFocusRef.current?.disconnect()
@@ -466,13 +531,16 @@ export function useThreadScroll(
         })
       })
     })
-  }, [onJumpToLatest, viewKey, toBottom, bumpFocus, ownsFocus, emitReaderScroll])
+  }, [clearFlatAnchorSettle, onJumpToLatest, viewKey, toBottom, bumpFocus, ownsFocus, emitReaderScroll])
 
   const lastRowKey = rowKeys.at(-1)
   const rowCount = rowKeys.length
   useLayoutEffect(() => {
     historyRestoreGenerationRef.current += 1
     pendingHistoryRestoreRef.current = null
+    inFlightHistoryAnchorRef.current = null
+    clearFlatAnchorSettle()
+    jumpingToLatestRef.current = false
     loadingOlderRef.current = false
     if (surface !== 'document') focusGenerationRef.current += 1
     // Another task in the main transcript cancels a late focus; a remount of the same one keeps it.
@@ -480,7 +548,7 @@ export function useThreadScroll(
       documentFocus.viewKey = viewKey
       documentFocus.generation += 1
     }
-  }, [viewKey, surface])
+  }, [clearFlatAnchorSettle, viewKey, surface])
   useLayoutEffect(() => {
     const pending = pendingHistoryRestoreRef.current
     if (pending) {
@@ -522,7 +590,7 @@ export function useThreadScroll(
     downIntentAtRef.current = 0
     let lastTouchY: number | null = null
     let pointerScrolling = false
-    let previousScrollTop = scroller.scrollTop
+    previousScrollTopRef.current = scroller.scrollTop
     let travelDirection: 'up' | 'down' | undefined
     let travel = 0
     let gestureDirection: 'up' | 'down' | undefined
@@ -543,8 +611,8 @@ export function useThreadScroll(
       pendingFocusRef.current?.disconnect()
       pendingRestoreRef.current = null
       measurementRestoreRef.current = null
-      historyRestoreGenerationRef.current += 1
-      pendingHistoryRestoreRef.current = null
+      clearFlatAnchorSettle()
+      jumpingToLatestRef.current = false
       stuckRef.current = false
       downIntentAtRef.current = 0 // the LATEST intent wins — an up gesture voids a recent down one
     }
@@ -553,6 +621,9 @@ export function useThreadScroll(
       measurementRestoreRef.current = null
       historyRestoreGenerationRef.current += 1
       pendingHistoryRestoreRef.current = null
+      inFlightHistoryAnchorRef.current = null
+      clearFlatAnchorSettle()
+      jumpingToLatestRef.current = false
       downIntentAtRef.current = Date.now()
     }
     const onWheel = (event: WheelEvent) => {
@@ -589,7 +660,7 @@ export function useThreadScroll(
       if (scroller.scrollHeight <= scroller.clientHeight) return
       pointerScrolling = true
       pointerHistoryConsumedRef.current = false
-      previousScrollTop = scroller.scrollTop
+      previousScrollTopRef.current = scroller.scrollTop
       const rect = scroller.getBoundingClientRect()
       const style = getComputedStyle(scroller)
       const borderLeft = parseFloat(style.borderLeftWidth) || 0
@@ -615,11 +686,19 @@ export function useThreadScroll(
       touchHistoryConsumedRef.current = false
       lastTouchY = event.touches[0]?.clientY ?? null
     }
+    const onTouchEnd = () => {
+      lastTouchY = null
+    }
     const onTouchMove = (event: TouchEvent) => {
       const y = event.touches[0]?.clientY
       if (y === undefined) return
+      if (lastTouchY === null) {
+        lastTouchY = y
+        return
+      }
       // Finger moving down pans the content up (away from the tail), and vice versa.
-      if (lastTouchY !== null && y > lastTouchY + 1) {
+      if (y > lastTouchY + 1) {
+        lastTouchY = y
         markGesture('up')
         unstick()
         if (!touchHistoryConsumedRef.current && isNearHistoryStart(scroller)) {
@@ -627,11 +706,11 @@ export function useThreadScroll(
           loadOlder()
         }
       }
-      else if (lastTouchY !== null && y < lastTouchY - 1) {
+      else if (y < lastTouchY - 1) {
+        lastTouchY = y
         markGesture('down')
         markDown()
       }
-      lastTouchY = y
     }
     const readerMoved = (delta: number) => {
       if (delta === 0 || (!pointerScrolling && Date.now() - readerGestureAtRef.current >= READER_GESTURE_MS)) return
@@ -652,24 +731,27 @@ export function useThreadScroll(
     }
     const onScroll = () => {
       const wasStuck = stuckRef.current
+      const previousScrollTop = previousScrollTopRef.current
+      const scrolledUp = scroller.scrollTop < previousScrollTop
       readerMoved(scroller.scrollTop - previousScrollTop)
+      if (loadingOlderRef.current && scrolledUp) refreshInFlightHistoryAnchor(scroller)
       // Overlay scrollbars occupy the client box, so a gutter hit cannot identify
       // their grab. Actual movement during a primary scroller press is reader intent.
       if (pointerScrolling && scroller.scrollTop !== previousScrollTop) {
         releaseAskPin()
-        if (scroller.scrollTop < previousScrollTop) unstick()
+        if (scrolledUp) unstick()
         else markDown()
       }
       if (
         pointerScrolling &&
         !pointerHistoryConsumedRef.current &&
-        scroller.scrollTop < previousScrollTop &&
+        scrolledUp &&
         isNearHistoryStart(scroller)
       ) {
         pointerHistoryConsumedRef.current = true
         loadOlder()
       }
-      previousScrollTop = scroller.scrollTop
+      previousScrollTopRef.current = scroller.scrollTop
       const near = isNearBottom(scroller, NEAR_BOTTOM_SLACK_PX)
       // No re-pinning while a restore is in flight: the clamped position rides the (still
       // growing) bottom on its way to the cached offset, and near-bottom moments there are
@@ -683,7 +765,7 @@ export function useThreadScroll(
       // must find the parked position, not a replay artifact.
       // A fresh estimate reaching the pixel still belongs to the original arrival,
       // until compatible measurements arrive or reader intent cancels it (#795).
-      if (pendingRestoreRef.current === null && !ownsMeasurementRestore(viewKey)) {
+      if (pendingRestoreRef.current === null && !ownsMeasurementRestore(viewKey) && !jumpingToLatestRef.current) {
         saveThreadScroll(viewKey, { top: scroller.scrollTop, atBottom: near })
       }
     }
@@ -691,6 +773,8 @@ export function useThreadScroll(
     scroller.addEventListener('wheel', onWheel, { passive: true })
     scroller.addEventListener('touchstart', onTouchStart, { passive: true })
     scroller.addEventListener('touchmove', onTouchMove, { passive: true })
+    scroller.addEventListener('touchend', onTouchEnd, { passive: true })
+    scroller.addEventListener('touchcancel', onTouchEnd, { passive: true })
     scroller.addEventListener('pointerdown', onPointerDown, { passive: true })
     window.addEventListener('pointerup', onPointerUp, { passive: true })
     window.addEventListener('pointercancel', onPointerUp, { passive: true })
@@ -707,6 +791,8 @@ export function useThreadScroll(
           const maxTop = scroller.scrollHeight - scroller.clientHeight
           setOffset(Math.min(pending, maxTop))
           if (maxTop >= pending) pendingRestoreRef.current = null // reached — restore done
+        } else if (flatAnchorSettleRef.current) {
+          alignFlatHistoryAnchor(scroller)
         } else if (stuckRef.current) {
           toBottom()
         }
@@ -728,221 +814,15 @@ export function useThreadScroll(
       scroller.removeEventListener('wheel', onWheel)
       scroller.removeEventListener('touchstart', onTouchStart)
       scroller.removeEventListener('touchmove', onTouchMove)
+      scroller.removeEventListener('touchend', onTouchEnd)
+      scroller.removeEventListener('touchcancel', onTouchEnd)
       scroller.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('pointercancel', onPointerUp)
       scroller.removeEventListener('keydown', onKey)
       observer?.disconnect()
     }
-  }, [viewKey, contentEl, loadOlder, setOffset, toBottom, ownsMeasurementRestore, bumpFocus, emitReaderScroll])
+  }, [viewKey, contentEl, loadOlder, refreshInFlightHistoryAnchor, alignFlatHistoryAnchor, clearFlatAnchorSettle, setOffset, toBottom, ownsMeasurementRestore, bumpFocus, emitReaderScroll])
 
   return { attachContent, scrollElRef, virtualizerRef, restoreMeasurements, ownsMeasurementRestore, pillVisible, jumpToLatest, jumpToRow, loadOlder, restickIfStuck, subscribeReaderScroll }
-}
-
-/**
- * The flattened rows, rendered by the mode thread-scroll.ts picked. Both modes produce the
- * same `[data-slot="thread-row"]` wrappers (each a flex column, so bubbles keep `self-end`);
- * the spacing that used to be the column's `gap` is each row's bottom padding, so the two
- * modes measure identically.
- */
-export function ThreadRows({
-  runId,
-  rows,
-  mode,
-  controls,
-}: {
-  runId: string
-  rows: ThreadRow[]
-  mode: 'flat' | 'virtual'
-  controls: ThreadScrollControls
-}) {
-  if (mode === 'virtual') return <VirtualRows runId={runId} rows={rows} controls={controls} />
-  return (
-    <div ref={controls.attachContent} data-slot="thread-rows" data-virtualized="false" className="[overflow-anchor:none]">
-      {rows.map((row) => (
-        // content-visibility skips render work for off-screen rows; the intrinsic-size hint
-        // keeps the scrollbar stable before a skipped row is first measured.
-        <div
-          key={row.key}
-          data-slot="thread-row"
-          data-row-key={row.key}
-          data-tight={row.tight ? '' : undefined}
-          className="flex w-full flex-col pb-2.5 data-tight:pb-2 [contain-intrinsic-block-size:auto_3rem] [content-visibility:auto]"
-        >
-          {row.node}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function VirtualRows({
-  runId,
-  rows,
-  controls,
-}: {
-  runId: string
-  rows: ThreadRow[]
-  controls: ThreadScrollControls
-}) {
-  // Route params reuse the task-thread component. Give virtua a run-owned lifetime so the
-  // destination commit cannot inherit the departing thread's offset and measurement state.
-  // The keyed mount also makes attachContent claim the destination before that transcript
-  // paints, while the per-run cache below supplies its already measured geometry.
-  return <VirtualRowsSession key={runId} runId={runId} rows={rows} controls={controls} />
-}
-
-function VirtualRowsSession({
-  runId,
-  rows,
-  controls,
-}: {
-  runId: string
-  rows: ThreadRow[]
-  controls: ThreadScrollControls
-}) {
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  const previousRows = useRef(rows)
-  const firstKey = rows[0]?.key
-  const previousFirstKey = previousRows.current[0]?.key
-  // `shift` moves virtua's SIZE CACHE, not just its scroll anchor. Applying it to a
-  // live append assigns existing messages their neighbours' heights; unchanged DOM
-  // nodes do not resize, so ResizeObserver cannot repair the resulting overlap (#160).
-  // Only shift when an existing edge moves because history was added/removed at start.
-  const shift = firstKey !== previousFirstKey && (
-    rows.some((row) => row.key === previousFirstKey) ||
-    previousRows.current.some((row) => row.key === firstKey)
-  )
-  useLayoutEffect(() => {
-    previousRows.current = rows
-  }, [rows])
-  // #795 native proof: a 1253-row saved cache was rejected at a 456-row SSE mount
-  // and never retried. Capture it locally; detach during hydration may save prefix
-  // estimates into the map, but cannot replace this original arrival candidate.
-  const [candidate] = useState(() => readThreadMeasurementCandidate(runId))
-  const [hydration, setHydration] = useState(() => ({
-    cache: readThreadMeasurements(runId, rows.length, rows.map(row => row.key)), generation: 0,
-  }))
-  const awaitingCompatibleCache = useRef(hydration.cache === undefined && candidate?.rowKeys?.length === candidate?.rows && candidate !== undefined)
-  useLayoutEffect(() => {
-    const keys = candidate?.rowKeys
-    if (!awaitingCompatibleCache.current) {
-      // Immediate/fresh arrivals have no delayed candidate to protect. Their ongoing
-      // native scroll corrections continue to update memory as before.
-      controls.restoreMeasurements(runId)
-      return
-    }
-    if (!candidate || !keys) return
-    // Only a compatible prefix can become the original list. Append beyond it,
-    // history prepend/eviction or replacement permanently abandon this candidate.
-    if (rows.length > candidate.rows || rows.some((row, index) => row.key !== keys[index])) {
-      awaitingCompatibleCache.current = false
-      controls.restoreMeasurements(runId)
-      return
-    }
-    if (rows.length !== candidate.rows) return
-    awaitingCompatibleCache.current = false
-    if (!controls.restoreMeasurements(runId)) return
-    // virtua accepts cache on mount only. One child remount leaves route scroll
-    // controls/arrival ownership alive; never remount on ordinary append/prepend.
-    setHydration({ cache: candidate.cache, generation: 1 })
-  }, [candidate, rows, controls.restoreMeasurements, runId])
-  const rowCountRef = useRef(rows.length)
-  rowCountRef.current = rows.length
-  const rowKeysRef = useRef(rows.map(row => row.key))
-  rowKeysRef.current = rows.map(row => row.key)
-  const lastHandleRef = useRef<VirtualizerHandle | null>(null)
-  const attachHandle = useCallback(
-    (handle: VirtualizerHandle | null) => {
-      controls.virtualizerRef.current = handle
-      if (handle) {
-        lastHandleRef.current = handle
-      } else if (lastHandleRef.current) {
-        // Detach = unmount: snapshot in the ref callback, where the handle is still known
-        // (effect cleanup order vs ref detach is not a contract worth leaning on).
-        // Leaving while replay is partial must retain the complete original candidate
-        // as well as its pending scroll memory. Cancelled reader intent saves normally.
-        const retainOriginal = awaitingCompatibleCache.current && candidate?.rowKeys &&
-          rowCountRef.current < candidate.rows && controls.ownsMeasurementRestore(runId)
-        if (!retainOriginal) {
-          saveThreadMeasurements(runId, { rows: rowCountRef.current, cache: lastHandleRef.current.cache, rowKeys: rowKeysRef.current })
-        }
-        lastHandleRef.current = null
-      }
-    },
-    [runId, controls.virtualizerRef, controls.ownsMeasurementRestore, candidate],
-  )
-
-  // virtua needs the distance between the scroller's content start and the virtualizer (the
-  // run header + column padding above the rows). Measured, not assumed: header height varies
-  // by breakpoint and content. A stale value only shifts the overscan window (buffered), so
-  // re-measuring on viewport resize is enough.
-  const [startMargin, setStartMargin] = useState(0)
-  useLayoutEffect(() => {
-    const measure = () => {
-      const container = containerRef.current
-      const scroller = controls.scrollElRef.current
-      if (!container || !scroller) return
-      setStartMargin(
-        Math.max(
-          0,
-          Math.round(
-            container.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop,
-          ),
-        ),
-      )
-    }
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [controls.scrollElRef])
-
-  return (
-    <div
-      ref={(el) => {
-        containerRef.current = el
-        controls.attachContent(el)
-      }}
-      data-slot="thread-rows"
-      data-virtualized="true"
-      className="[overflow-anchor:none]"
-    >
-      {/* Older history prepends rows. `shift` keeps the existing viewport anchored while virtua
-          measures the new start, and the thread scroll owner applies the stable-row correction. */}
-      <Virtualizer
-        key={hydration.generation}
-        ref={attachHandle}
-        scrollRef={controls.scrollElRef}
-        startMargin={startMargin}
-        shift={shift}
-        {...(hydration.cache !== undefined ? { cache: hydration.cache } : {})}
-      >
-        {rows.map((row) => (
-          <div key={row.key} data-slot="thread-row" data-row-key={row.key} data-tight={row.tight ? '' : undefined} className="flex w-full flex-col pb-2.5 data-tight:pb-2">
-            {row.node}
-          </div>
-        ))}
-      </Virtualizer>
-    </div>
-  )
-}
-
-/** The floating "Jump to latest" pill, absolutely positioned above the dock by its caller. With a
- *  question pending, it names how many questions wait at the tail (hearsay-tools/cezarion#1495). */
-export function JumpToLatestPill({ onJump, pendingQuestions = 0 }: { onJump: () => void; pendingQuestions?: number }) {
-  return (
-    <button
-      type="button"
-      data-slot="jump-to-latest"
-      data-pending-questions={pendingQuestions > 0 ? pendingQuestions : undefined}
-      // Never forward the click event: the jump's optional argument is a focus target.
-      onClick={() => onJump()}
-      // On a phone it is a round icon button at the end edge (hearsay-tools/squawk#4584); its
-      // label stays its accessible name.
-      className="pointer-events-auto inline-flex min-h-tap min-w-tap items-center justify-center gap-1.5 rounded-full border border-border bg-background px-3.5 text-xs font-medium text-muted-foreground shadow-sm hover:text-foreground max-md:size-tap max-md:p-0"
-    >
-      <ArrowDownIcon aria-hidden className="size-3.5 max-md:size-4" />
-      <span className="max-md:sr-only">{jumpLabel(pendingQuestions)}</span>
-    </button>
-  )
 }

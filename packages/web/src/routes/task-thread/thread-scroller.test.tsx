@@ -313,12 +313,68 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     act(() => before.result.current.attachContent(content))
     expect(scroller.scrollTop).toBe(120)
     act(() => before.result.current.jumpToLatest())
+    // A late scroll event before the history reset unmounts must not overwrite tail intent.
+    scroller.scrollTop = 240
+    fireEvent.scroll(scroller)
     before.unmount()
     const after = renderHook(() => useThreadScroll('refreshing-run'))
     act(() => after.result.current.attachContent(content))
     expect(scroller.scrollTop).toBe(600)
     await act(async () => { refreshed(); await refresh })
     after.unmount()
+    scroller.remove()
+  })
+
+  it('keeps atBottom memory when jumpToLatest lands on a pinned pending ask above the tail', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback)
+      return frames.length
+    })
+    const scroller = document.createElement('main')
+    scroller.dataset.slot = 'main'
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 500, configurable: true },
+      scrollHeight: { value: 2_000, configurable: true },
+    })
+    scroller.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
+    const content = document.createElement('div')
+    const card = document.createElement('div')
+    Object.assign(card.dataset, { slot: 'ask-card', pinned: 'true', resolved: 'false' })
+    card.getBoundingClientRect = () => ({ top: 1_000 - scroller.scrollTop }) as DOMRect
+    content.append(card)
+    scroller.append(content)
+    document.body.append(scroller)
+
+    const hook = renderHook(() => useThreadScroll('jump-pending-ask', { onJumpToLatest: () => Promise.resolve() }))
+    act(() => hook.result.current.attachContent(content))
+    fireEvent.wheel(scroller, { deltaY: -100 })
+    scroller.scrollTop = 200
+    fireEvent.scroll(scroller)
+    expect(readThreadScroll('jump-pending-ask')).toEqual({ top: 200, atBottom: false })
+
+    act(() => { hook.result.current.jumpToLatest() })
+    await act(async () => { await Promise.resolve() })
+    expect(frames).toHaveLength(1)
+
+    // Frame 1 and frame 2 pin to the pending ask heading (988, away from the physical bottom 1500).
+    act(() => { frames.shift()?.(0) })
+    act(() => { frames.shift()?.(0) })
+    expect(scroller.scrollTop).toBe(988)
+
+    // The scroll event emitted by the final pin() must not overwrite saved tail intent.
+    fireEvent.scroll(scroller)
+    expect(readThreadScroll('jump-pending-ask')).toEqual({ top: 1_500, atBottom: true })
+
+    // After the subsequent frame clears the guard, ordinary reader scrolling saves normally again.
+    expect(frames).toHaveLength(1)
+    act(() => { frames.shift()?.(0) })
+    fireEvent.wheel(scroller, { deltaY: -100 })
+    scroller.scrollTop = 700
+    fireEvent.scroll(scroller)
+    expect(readThreadScroll('jump-pending-ask')).toEqual({ top: 700, atBottom: false })
+
+    hook.unmount()
     scroller.remove()
   })
 
@@ -933,6 +989,222 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     await act(async () => { resolveLoad(); await Promise.resolve() })
     act(() => hook.result.current.loadOlder())
     expect(onLoadOlder).toHaveBeenCalledTimes(2)
+    hook.unmount()
+    scroller.remove()
+  })
+
+  it('unsticks on slow sub-pixel upward touchmove steps so growth does not snap back to the tail', () => {
+    let resize!: ResizeObserverCallback
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { resize = callback }
+      observe() {}
+      disconnect() {}
+    })
+    const main = document.createElement('main')
+    main.dataset.slot = 'main'
+    let height = 2_000
+    Object.defineProperties(main, {
+      clientHeight: { value: 500 },
+      scrollHeight: { get: () => height },
+    })
+    const content = document.createElement('div')
+    main.append(content)
+    document.body.append(main)
+    const { result } = renderHook(() => useThreadScroll('slow-touch'))
+    act(() => result.current.attachContent(content))
+    expect(main.scrollTop).toBe(1_500)
+
+    // Slow finger drag down (scrolling content up) with 0.5px steps (e.g. 120Hz mobile display).
+    fireEvent.touchStart(main, { touches: [{ clientY: 200 }] })
+    for (let step = 1; step <= 4; step += 1) {
+      fireEvent.touchMove(main, { touches: [{ clientY: 200 + step * 0.5 }] })
+    }
+    fireEvent.touchEnd(main)
+    main.scrollTop = 1_200
+    fireEvent.scroll(main)
+
+    height = 2_300
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1_200)
+    act(() => result.current.restickIfStuck())
+    expect(main.scrollTop).toBe(1_200)
+
+    // touchend/touchcancel resets lastTouchY so a follow-up touchmove does not diff against the prior gesture.
+    fireEvent.touchStart(main, { touches: [{ clientY: 200 }] })
+    fireEvent.touchCancel(main)
+    fireEvent.touchMove(main, { touches: [{ clientY: 100 }] })
+    main.scrollTop = 1_780
+    fireEvent.scroll(main)
+    height = 2_500
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1_780)
+    main.remove()
+  })
+
+  it.each(['touch', 'wheel'] as const)(
+    'preserves and refreshes the history anchor across continuing upward %s frames while loadOlder is in flight',
+    async (input) => {
+      let resolveLoad!: () => void
+      const onLoadOlder = vi.fn(() => new Promise<void>((resolve) => { resolveLoad = resolve }))
+      const scroller = document.createElement('main')
+      scroller.dataset.slot = 'main'
+      Object.defineProperties(scroller, {
+        clientHeight: { value: 400, configurable: true },
+        scrollHeight: { value: 1_000, configurable: true },
+      })
+      scroller.getBoundingClientRect = () => ({
+        top: 0, bottom: 400, left: 0, right: 800, width: 800, height: 400, x: 0, y: 0, toJSON() {},
+      })
+      const content = document.createElement('div')
+      const topRow = document.createElement('div')
+      topRow.dataset.slot = 'thread-row'
+      topRow.dataset.rowKey = 'row-1'
+      const initialRow = document.createElement('div')
+      initialRow.dataset.slot = 'thread-row'
+      initialRow.dataset.rowKey = 'row-2'
+      let scrolledFurtherUp = false
+      topRow.getBoundingClientRect = () => ({
+        top: scrolledFurtherUp ? 25 : -120, bottom: scrolledFurtherUp ? 105 : -40,
+        left: 0, right: 800, width: 800, height: 80, x: 0, y: scrolledFurtherUp ? 25 : -120, toJSON() {},
+      })
+      initialRow.getBoundingClientRect = () => ({
+        top: scrolledFurtherUp ? 105 : 40, bottom: scrolledFurtherUp ? 185 : 120,
+        left: 0, right: 800, width: 800, height: 80, x: 0, y: scrolledFurtherUp ? 105 : 40, toJSON() {},
+      })
+      content.append(topRow, initialRow)
+      scroller.append(content)
+      const hook = renderHook(
+        ({ rowKeys }: { rowKeys: string[] }) => useThreadScroll(`hist-${input}`, { onLoadOlder, rowKeys }),
+        { initialProps: { rowKeys: ['row-1', 'row-2'] } },
+      )
+      act(() => hook.result.current.attachContent(content))
+      const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
+      hook.result.current.virtualizerRef.current = handle as never
+      scroller.scrollTop = 200
+      fireEvent.scroll(scroller)
+
+      // Frame 1 triggers loadOlder() at row-2.
+      if (input === 'touch') {
+        fireEvent.touchStart(scroller, { touches: [{ clientY: 200 }] })
+        fireEvent.touchMove(scroller, { touches: [{ clientY: 220 }] })
+      } else {
+        fireEvent.wheel(scroller, { deltaY: -120 })
+      }
+      expect(onLoadOlder).toHaveBeenCalledTimes(1)
+
+      // Frame 2 continues upward to row-1 while loadOlder() is still in flight.
+      scrolledFurtherUp = true
+      scroller.scrollTop = 60
+      if (input === 'touch') {
+        fireEvent.touchMove(scroller, { touches: [{ clientY: 260 }] })
+        fireEvent.touchEnd(scroller)
+      } else {
+        fireEvent.wheel(scroller, { deltaY: -120 })
+      }
+      fireEvent.scroll(scroller)
+
+      await act(async () => { resolveLoad(); await Promise.resolve() })
+      act(() => hook.rerender({ rowKeys: ['older-1', 'older-2', 'row-1', 'row-2'] }))
+      expect(handle.scrollToIndex).toHaveBeenCalledWith(2, { align: 'start', offset: -25 })
+      hook.unmount()
+      scroller.remove()
+    },
+  )
+
+  it('cancels in-flight history anchor restoration on a downward touchmove', async () => {
+    let resolveLoad!: () => void
+    const onLoadOlder = vi.fn(() => new Promise<void>((resolve) => { resolveLoad = resolve }))
+    const scroller = document.createElement('main')
+    scroller.dataset.slot = 'main'
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 400, configurable: true },
+      scrollHeight: { value: 1_000, configurable: true },
+    })
+    scroller.getBoundingClientRect = () => ({
+      top: 0, bottom: 400, left: 0, right: 800, width: 800, height: 400, x: 0, y: 0, toJSON() {},
+    })
+    const content = document.createElement('div')
+    const row = document.createElement('div')
+    row.dataset.slot = 'thread-row'
+    row.dataset.rowKey = 'row-1'
+    row.getBoundingClientRect = () => ({
+      top: 80, bottom: 160, left: 0, right: 800, width: 800, height: 80, x: 0, y: 80, toJSON() {},
+    })
+    content.append(row)
+    scroller.append(content)
+    const hook = renderHook(
+      ({ rowKeys }: { rowKeys: string[] }) => useThreadScroll('hist-touch-down', { onLoadOlder, rowKeys }),
+      { initialProps: { rowKeys: ['row-1'] } },
+    )
+    act(() => hook.result.current.attachContent(content))
+    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
+    hook.result.current.virtualizerRef.current = handle as never
+    scroller.scrollTop = 80
+    fireEvent.scroll(scroller)
+
+    act(() => hook.result.current.loadOlder())
+    fireEvent.touchStart(scroller, { touches: [{ clientY: 200 }] })
+    fireEvent.touchMove(scroller, { touches: [{ clientY: 160 }] })
+    fireEvent.touchEnd(scroller)
+    await act(async () => { resolveLoad(); await Promise.resolve() })
+    handle.scrollToIndex.mockClear()
+    act(() => hook.rerender({ rowKeys: ['older', 'row-1'] }))
+    expect(handle.scrollToIndex).not.toHaveBeenCalled()
+    hook.unmount()
+    scroller.remove()
+  })
+
+  it('re-aligns a flat-mode history anchor after content-visibility layout settles', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback)
+      return frames.length
+    })
+    let resolveLoad!: () => void
+    const onLoadOlder = vi.fn(() => new Promise<void>((resolve) => { resolveLoad = resolve }))
+    const scroller = document.createElement('main')
+    scroller.dataset.slot = 'main'
+    let scrollHeight = 1_000
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 400, configurable: true },
+      scrollHeight: { get: () => scrollHeight, configurable: true },
+    })
+    scroller.getBoundingClientRect = () => ({
+      top: 0, bottom: 400, left: 0, right: 800, width: 800, height: 400, x: 0, y: 0, toJSON() {},
+    })
+    const content = document.createElement('div')
+    const row = document.createElement('div')
+    row.dataset.slot = 'thread-row'
+    row.dataset.rowKey = 'row-1'
+    let rowDocTop = 80
+    row.getBoundingClientRect = () => ({
+      top: rowDocTop - scroller.scrollTop, bottom: rowDocTop + 80 - scroller.scrollTop,
+      left: 0, right: 800, width: 800, height: 80, x: 0, y: rowDocTop - scroller.scrollTop, toJSON() {},
+    })
+    content.append(row)
+    scroller.append(content)
+    const hook = renderHook(
+      ({ rowKeys }: { rowKeys: string[] }) => useThreadScroll('flat-settle', { onLoadOlder, rowKeys }),
+      { initialProps: { rowKeys: ['row-1'] } },
+    )
+    act(() => hook.result.current.attachContent(content))
+    scroller.scrollTop = 0
+    fireEvent.scroll(scroller)
+
+    act(() => hook.result.current.loadOlder())
+    await act(async () => { resolveLoad(); await Promise.resolve() })
+    // Prepend pushes row-1 down by estimated 2000px initially.
+    scrollHeight = 3_000
+    rowDocTop = 2_080
+    act(() => hook.rerender({ rowKeys: ['older-1', 'row-1'] }))
+    expect(scroller.scrollTop).toBe(2_000)
+
+    // After jumping to scrollTop=2000, newly visible prepended rows settle 24px shorter than their intrinsic estimate.
+    rowDocTop = 2_056
+    act(() => { frames.shift()?.(0) })
+    expect(scroller.scrollTop).toBe(1_976)
+    expect(row.getBoundingClientRect().top).toBe(80)
+    act(() => { frames.shift()?.(0) })
     hook.unmount()
     scroller.remove()
   })
