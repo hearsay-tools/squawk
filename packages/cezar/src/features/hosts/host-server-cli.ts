@@ -16,7 +16,7 @@ import {
   hostServerStatusResultSchema,
   hostServerStopResultSchema,
   hostStarterInstallIdSchema,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { HostServerStoreError } from '../../host-server-store.ts';

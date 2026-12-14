@@ -1,5 +1,5 @@
 import { productIdentity } from '../../home/identity.ts';
-import type { PreviewResultCode, PreviewServeResult } from '@open-mercato/cezar-contract/preview';
+import type { PreviewResultCode, PreviewServeResult } from '@hearsay-tools/squawk/plugin/contract/preview';
 import type { z } from '@hearsay-tools/squawk/plugin';
 const EXAMPLE_CALL = '{ "command": "npm run dev -- --port 5173 --strictPort", "port": 5173 }';
 

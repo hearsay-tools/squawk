@@ -1,4 +1,4 @@
-import type { PreviewServerMessage } from '@open-mercato/cezar-contract';
+import type { PreviewServerMessage } from '@hearsay-tools/squawk/plugin/contract';
 import { downloadTarget, installCommand } from './chromium.ts';
 import type { DownloadDemand } from './host-types.ts';
 

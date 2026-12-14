@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { previewClientMessageSchema, type PreviewServerMessage } from '@open-mercato/cezar-contract/preview';
+import { previewClientMessageSchema, type PreviewServerMessage } from '@hearsay-tools/squawk/plugin/contract/preview';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { PreviewHost, RunContext } from './host.ts';
 import type { Viewer } from './session.ts';

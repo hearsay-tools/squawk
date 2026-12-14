@@ -6,19 +6,19 @@
  * even when a host holds tens of thousands of rows, while applying the same root-only membership,
  * truncated-window, and generation/seq fencing rules as `packages/web/src/api/runs-index-cache.ts`.
  */
-import type { HostRunIndexEntry } from '@open-mercato/cezar-contract/hosts';
+import type { HostRunIndexEntry } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import {
   emptyProjectSignal,
   isZeroProjectSignal,
   runSignalCategory,
   type ProjectSignal,
   type SignalCategory,
-} from '@open-mercato/cezar-contract/project-signal';
+} from '@hearsay-tools/squawk/plugin/contract/project-signal';
 import {
   runIndexEntrySchema,
   type ProcessUsage,
   type RunSummary,
-} from '@open-mercato/cezar-contract/runs';
+} from '@hearsay-tools/squawk/plugin/contract/runs';
 import {
   runsIndexResponseSchema,
   workspaceReadyEventSchema,
@@ -26,7 +26,7 @@ import {
   workspaceRunSummaryEventSchema,
   workspaceUsageEventSchema,
   type RunsIndexResponse,
-} from '@open-mercato/cezar-contract/workspace-events';
+} from '@hearsay-tools/squawk/plugin/contract/workspace-events';
 
 /** One run frame from a host's `/api/v1/workspace/events?runs=summary` stream. */
 export type HostIndexChange =

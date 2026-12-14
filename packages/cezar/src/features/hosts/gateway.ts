@@ -34,7 +34,7 @@ import {
   type HostEntry,
   type HostGatewayErrorCode,
   type HostState,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import type { Home } from '../../home/home.ts';
 import {
   resolveConnectedHostTunnel,

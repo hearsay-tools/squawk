@@ -5,7 +5,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { automaticOpen, executionRevision, executionSettled, OpenGate, RemovalFences, type OpenRequest, SettledEnds, type PreviewRemovalTarget } from './host-ownership.ts';
 export type { PreviewRemovalTarget } from './host-ownership.ts';
-import type { PreviewStopRequest, PreviewStopResult, PreviewClientMessage, PreviewServer, PreviewServerMessage } from '@open-mercato/cezar-contract';
+import type { PreviewStopRequest, PreviewStopResult, PreviewClientMessage, PreviewServer, PreviewServerMessage } from '@hearsay-tools/squawk/plugin/contract';
 
 import type { RunLookup } from '../../runs/ports.ts';
 import { recordAgentBrowser } from './agent-marker.ts';

@@ -19,7 +19,7 @@ import {
   type HostServerEnsureResult,
   type HostServerStatusResult,
   type HostState,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import { shellQuote } from '../../core/shell-env.ts';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';

@@ -6,7 +6,7 @@
  */
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { hostSshAliasSchema } from '@open-mercato/cezar-contract/hosts';
+import { hostSshAliasSchema } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import { agentUserHome } from '../../paths.ts';
 
 const MAX_SSH_CONFIG_BYTES = 1_048_576;

@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import type { HostServerStartMethod } from '@open-mercato/cezar-contract/hosts';
+import type { HostServerStartMethod } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import { shellQuote } from '../../core/shell-env.ts';
 import { spawnDetached } from '../../detached-process.ts';
 import type { Home } from '../../home/home.ts';

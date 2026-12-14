@@ -24,7 +24,7 @@ import {
   type HostEntry,
   type HostServerStatusResult,
   type HostState,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import type { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';
 import type { ServerPluginContext } from '../../core/server-hook-registry.ts';

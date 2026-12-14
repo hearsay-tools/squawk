@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, truncateSync, appendFileSync, writeFileSync, fstatSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { join, resolve } from 'node:path';
-import type { PreviewServer } from '@open-mercato/cezar-contract';
+import type { PreviewServer } from '@hearsay-tools/squawk/plugin/contract';
 import { buildCommandEnv } from '../../core/agent-env.ts';
 import { processStartToken, recordedProcessLive } from '../../core/process-stat.ts';
 import { spawnDetached, stopGroup, type GroupLeader } from '../../detached-process.ts';

@@ -13,7 +13,7 @@ import {
   type HostServerStatusResult,
   type HostServerStopResult,
   type HostState,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
 import {

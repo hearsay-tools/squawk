@@ -1,4 +1,4 @@
-import type { PreviewClientMessage, PreviewQuality, PreviewServerMessage } from '@open-mercato/cezar-contract';
+import type { PreviewClientMessage, PreviewQuality, PreviewServerMessage } from '@hearsay-tools/squawk/plugin/contract';
 import type { Cdp } from './cdp.ts';
 import { PixelDensity } from './density.ts';
 import { normalizePreviewUrl } from './url.ts';

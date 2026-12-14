@@ -14,12 +14,6 @@
     },
     {
       "file": "packages/cezar/src/features/preview/agent-tools.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/preview",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/agent-tools.ts",
       "kind": "import",
       "target": "packages/cezar/src/ci-wait/tool-registry.ts",
       "count": 1
@@ -68,12 +62,6 @@
     },
     {
       "file": "packages/cezar/src/features/preview/dev-server.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/dev-server.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/agent-env.ts",
       "count": 1
@@ -103,27 +91,9 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/preview/host-download.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/host-entry.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/preview/host-ownership.ts",
       "kind": "import",
       "target": "packages/cezar/src/runs/ports.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/host-types.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
       "count": 1
     },
     {
@@ -154,12 +124,6 @@
       "file": "packages/cezar/src/features/preview/host.ts",
       "kind": "import",
       "target": "packages/cezar/src/project-paths.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/host.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
       "count": 1
     },
     {
@@ -213,12 +177,6 @@
     {
       "file": "packages/cezar/src/features/preview/preview-socket.ts",
       "kind": "package",
-      "target": "@open-mercato/cezar-contract/preview",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/preview-socket.ts",
-      "kind": "package",
       "target": "ws",
       "count": 1
     },
@@ -253,18 +211,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/preview/registration.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/run-tools.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/preview",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/preview/run-tools.ts",
       "kind": "import",
       "target": "packages/cezar/src/ci-wait/tool-registry.ts",
@@ -283,27 +229,9 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/preview/session.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/tool-catalog.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/preview",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/preview/tool-client.ts",
       "kind": "import",
       "target": "packages/cezar/src/ci-wait/client.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/tool-client.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/preview",
       "count": 1
     },
     {
@@ -316,12 +244,6 @@
       "file": "packages/cezar/src/features/preview/tool-errors.ts",
       "kind": "import",
       "target": "packages/cezar/src/home/identity.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/tool-errors.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/preview",
       "count": 1
     },
     {

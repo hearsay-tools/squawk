@@ -1,4 +1,4 @@
-import type { PreviewQuality, PreviewServer, PreviewStateMessage } from '@open-mercato/cezar-contract';
+import type { PreviewQuality, PreviewServer, PreviewStateMessage } from '@hearsay-tools/squawk/plugin/contract';
 import type { BrowserExit, BrowserHandle } from './browser-launch.ts';
 import { ChromiumError } from './chromium.ts';
 import type { AgentCdpLink } from './cdp-proxy.ts';
