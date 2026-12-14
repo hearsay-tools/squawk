@@ -1,10 +1,10 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
+import type { ArchivePullRequestIdentity, MergedPullRequest } from '@hearsay-tools/squawk/plugin/contract/runs';
 import { activeWorkflowRunsArgs, parseActiveWorkflowRuns } from './ci-wait/github.ts';
 import { productEnv } from '../../core/product-env.ts';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from './merge-observations.ts';
 import { pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
-import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
+import { DEFAULT_PULL_REQUEST_HOST } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
 import { gh, githubContext } from '../../server/github-cli.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';

@@ -1,5 +1,5 @@
-import type { GithubData, GithubItemResponse, GithubCommentCountsData } from '@open-mercato/cezar-contract/github';
-import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
+import type { GithubData, GithubItemResponse, GithubCommentCountsData } from '@hearsay-tools/squawk/plugin/contract/github';
+import type { ArchivePullRequestIdentity, MergedPullRequest } from '@hearsay-tools/squawk/plugin/contract/runs';
 import type { GithubChecksData, GithubRefStatusData, ReferenceStatus, RepoHandleDiscovery } from './github.ts';
 import type {
   ForgeListOptions,
@@ -25,7 +25,7 @@ export interface ForgeAvailability {
 
 /** One issue or pull request, flattened for the cockpit. `/api/github` serves
  *  exactly this shape. */
-export type ForgeItem = import('@open-mercato/cezar-contract').GithubItem;
+export type ForgeItem = import('@hearsay-tools/squawk/plugin/contract').GithubItem;
 
 /** One comment (or PR review summary) in an issue/PR conversation thread (#499). Served by the
  *  new `GET /api/github/comments/:kind/:number` endpoint; additive, no impact on `ForgeItem`. */
@@ -124,7 +124,7 @@ export interface ForgeCommentsData {
  *  returns OPEN items, so the tab's in-memory filter structurally cannot find a closed or merged
  *  item — this is the seam that asks the forge instead of re-filtering what we already have.
  *  Mirrors the tab's quiet-degrade contract (`available: false` + a hint, never a throw/5xx). */
-export type ForgeSearchData = import('@open-mercato/cezar-contract').GithubSearchData;
+export type ForgeSearchData = import('@hearsay-tools/squawk/plugin/contract').GithubSearchData;
 
 /** Where an existing branch's PR stands — feeds the Create PR → View PR flip. */
 export interface ForgePrStatus {
@@ -191,7 +191,7 @@ export interface ForgeDriver extends DriverMutationMembers {
   viewUrl(kind: ForgeRefKind, ref: string | number): string | null;
 }
 
-export type { GithubData } from '@open-mercato/cezar-contract/github';
+export type { GithubData } from '@hearsay-tools/squawk/plugin/contract/github';
 export type {
   ForgeEnableAutoMergeInput,
   ForgeEnableAutoMergeResult,

@@ -1,4 +1,4 @@
-import { ciWaitResultSchema, type CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
+import { ciWaitResultSchema, type CiWaitResult } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 import { PrWaitError, type ForgeCheck, type ForgeRunFailure, type ForgeWorkflowRuns } from '../../core/forge-pr-wait.ts';
 import { stripTerminal } from '../../ci-wait/text.ts';
 

@@ -1,5 +1,5 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/github';
+import { REFERENCE_STATUS_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 import { refStatusQuery } from './github-ref-status-query.ts';
 import { reviewerKey, reviewerRefSchema } from './github-reviewer-ref.ts';

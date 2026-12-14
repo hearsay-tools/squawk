@@ -7,8 +7,8 @@ import {
   type CardPullRequestIdentity,
   type CardUiDescriptor,
   type SupervisorCard,
-} from '@open-mercato/cezar-contract/cards';
-import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
+} from '@hearsay-tools/squawk/plugin/contract/cards';
+import { DEFAULT_PULL_REQUEST_HOST } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
 import {
   CardSubmitRefusalError,
   type CardCreateContext,

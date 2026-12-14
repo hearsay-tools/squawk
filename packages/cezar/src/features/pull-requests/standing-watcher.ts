@@ -9,7 +9,7 @@ import type {
   PrWatchFeedbackDelta,
   PrWatchSummary,
   PrWatchTrigger,
-} from '@open-mercato/cezar-contract';
+} from '@hearsay-tools/squawk/plugin/contract';
 import { ForgeRateLimitedError } from '../../core/forge-registry.ts';
 import {
   PrWaitError,

@@ -4,7 +4,7 @@ import type {
   PrWatchChecksSummary,
   PrWatchCursor,
   PrWatchTrigger,
-} from '@open-mercato/cezar-contract';
+} from '@hearsay-tools/squawk/plugin/contract';
 import type { ForgeCheck, ForgeWorkflowRuns } from '../../core/forge-pr-wait.ts';
 import type { PrWaitPort } from './pr-wait-port.ts';
 import type { CiProgressRegistry } from '../../ci-wait/progress.ts';

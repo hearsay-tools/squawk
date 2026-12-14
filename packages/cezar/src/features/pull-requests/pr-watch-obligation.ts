@@ -1,7 +1,7 @@
 import { doneErrorMessage } from '../../ci-wait/errors.ts';
 import type { CompletionObligationDefinition } from '../../core/completion-obligation-registry.ts';
-import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
-import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { PrWatchTrigger } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
+import type { PrWaitEntry } from '@hearsay-tools/squawk/plugin/contract/waits';
 import type { RunRecord } from '../../runs/store.ts';
 import { isPrWait } from '../../runs/wait-helpers.ts';
 

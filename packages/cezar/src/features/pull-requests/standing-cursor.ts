@@ -5,7 +5,7 @@ import {
   type PrWatchCursor,
   type PrWatchFeedbackDelta,
   type PrWatchReviewDecision,
-} from '@open-mercato/cezar-contract/ci-wait';
+} from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 import {
   PrWaitRefusal,
   type ForgePrFeedbackDelta,

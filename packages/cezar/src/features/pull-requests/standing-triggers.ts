@@ -11,7 +11,7 @@ import type {
   PrWatchSnapshot,
   PrWatchSummary,
   PrWatchTrigger,
-} from '@open-mercato/cezar-contract';
+} from '@hearsay-tools/squawk/plugin/contract';
 import type { ForgeCheck, ForgeMergeRequest, ForgePrLifecycle } from '../../core/forge-pr-wait.ts';
 import { encodeWatchCursor } from './standing-cursor.ts';
 
