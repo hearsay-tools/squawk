@@ -1,3 +1,4 @@
+import { artifactIndex } from '../runs/artifact-index.ts';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
@@ -15,12 +16,17 @@ import { reportsResponseSchema, reportsStateSchema, REPORTS_QUERY_MAX } from '@o
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { artifactDirectory, publishArtifact, readArtifact } from '../task-files/artifact-kind.ts';
-import { reportsIndex, REPORTS_BACKFILL_KEY } from '../features/reports/reports-index.ts';
+import { ARTIFACTS_BACKFILL_KEY } from '../runs/artifact-rows.ts';
+import { reportsIndex } from '../features/reports/reports-index.ts';
 import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
-import '../features/reports/http-routes.testkit.ts';
+import { registerHttpRoute, sealHttpRoutes } from '../core/http-route-registry.ts';
+import { reportsHttpRoute } from '../features/reports/routes.ts';
+
+registerHttpRoute(reportsHttpRoute);
+sealHttpRoutes();
 
 describe('project reports', () => {
   let root: string, dataDir: string, store: RunStore;
@@ -54,7 +60,7 @@ describe('project reports', () => {
     setRunStatus(store, run.id, RUN_STATUS.done, { archived: true, worktreeReclaimedAt: new Date().toISOString() });
     expect((await page()).reports).toEqual([expect.objectContaining({ id: artifact.id, title: 'Quarterly results', taskTitle: 'Source task', taskStatus: 'done' })]);
     const db = new DatabaseSync(join(dataDir, 'runs.db'), { readOnly: true });
-    try { expect(db.prepare('SELECT value FROM meta WHERE key = ?').get(REPORTS_BACKFILL_KEY)).toBeTruthy(); }
+    try { expect(db.prepare('SELECT value FROM meta WHERE key = ?').get(ARTIFACTS_BACKFILL_KEY)).toBeTruthy(); }
     finally { db.close(); }
   });
 
@@ -62,7 +68,7 @@ describe('project reports', () => {
     const run = task(); const artifact = await publish(run.id); await page();
     store.close();
     const raw = new DatabaseSync(join(dataDir, 'runs.db'));
-    raw.prepare('DELETE FROM meta WHERE key = ?').run(REPORTS_BACKFILL_KEY);
+    raw.prepare('DELETE FROM meta WHERE key = ?').run(ARTIFACTS_BACKFILL_KEY);
     raw.exec('DELETE FROM artifacts'); raw.close();
     store = RunStore.open(dataDir);
     expect((await page()).reports.map(a => a.id)).toEqual([artifact.id]);
@@ -211,18 +217,18 @@ describe('project reports', () => {
     renameSync(directory, saved); symlinkSync(empty, directory, 'dir');
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     setRunStatus(store, run.id, RUN_STATUS.done); store.persistence.flush();
-    await reportsIndex(store).reconcile(false, run.id);
+    await artifactIndex(store).refresh(run.id);
     const raw = new DatabaseSync(join(dataDir, 'runs.db'));
     try {
-      raw.prepare('DELETE FROM meta WHERE key = ?').run(REPORTS_BACKFILL_KEY);
+      raw.prepare('DELETE FROM meta WHERE key = ?').run(ARTIFACTS_BACKFILL_KEY);
       expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
       expect(await readArtifact(artifactDirectory(dataDir, run.id), run.id, artifact.id)).toBeNull();
       expect(raw.prepare('SELECT id FROM artifacts WHERE id = ?').get(artifact.id)).toBeTruthy();
-      expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(REPORTS_BACKFILL_KEY)).toBeUndefined();
+      expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(ARTIFACTS_BACKFILL_KEY)).toBeUndefined();
       expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(`reports-dirty:${run.id}`)).toBeTruthy();
       rmSync(directory); writeFileSync(directory, 'not a directory');
       await reportsIndex(store).backfill();
-      expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(REPORTS_BACKFILL_KEY)).toBeUndefined();
+      expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(ARTIFACTS_BACKFILL_KEY)).toBeUndefined();
       expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
       rmSync(directory); renameSync(saved, directory);
       expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
@@ -258,7 +264,7 @@ describe('project reports', () => {
       return actualOpen(...args);
     });
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await reportsIndex(store).reconcile(false, run.id);
+    await artifactIndex(store).refresh(run.id);
     const raw = new DatabaseSync(join(dataDir, 'runs.db'), { readOnly: true });
     try {
       expect(raw.prepare('SELECT id FROM artifacts WHERE run_id = ?').all(run.id)).toEqual([{ id: cached.id }]);
@@ -281,12 +287,12 @@ describe('project reports', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await reportsIndex(store).backfill();
     const raw = new DatabaseSync(join(dataDir, 'runs.db'), { readOnly: true });
-    try { expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(REPORTS_BACKFILL_KEY)).toBeUndefined(); }
+    try { expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(ARTIFACTS_BACKFILL_KEY)).toBeUndefined(); }
     finally { raw.close(); }
     fault.mockRestore(); store.close(); store = RunStore.open(dataDir);
     expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
     const repaired = new DatabaseSync(join(dataDir, 'runs.db'), { readOnly: true });
-    try { expect(repaired.prepare('SELECT value FROM meta WHERE key = ?').get(REPORTS_BACKFILL_KEY)).toBeTruthy(); }
+    try { expect(repaired.prepare('SELECT value FROM meta WHERE key = ?').get(ARTIFACTS_BACKFILL_KEY)).toBeTruthy(); }
     finally { repaired.close(); }
   });
 
@@ -295,7 +301,7 @@ describe('project reports', () => {
     setRunStatus(store, run.id, RUN_STATUS.done); store.persistence.flush(); await page();
     const directoryFault = vi.spyOn(fs, 'opendir').mockRejectedValue(Object.assign(new Error('busy directory'), { code: 'EACCES' }));
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await reportsIndex(store).reconcile(false, run.id);
+    await artifactIndex(store).refresh(run.id);
     expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
     directoryFault.mockRestore(); await page();
     const actualStat = fs.lstat;
@@ -340,7 +346,7 @@ describe('project reports', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       expect((await page()).reports).toEqual([]);
-      expect(warning).toHaveBeenCalledWith(expect.stringContaining(`Report missing or deleted: ${run.id}/${artifact.id}`));
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining(`Artifact missing or deleted: ${run.id}/${artifact.id}`));
     } finally { warning.mockRestore(); }
   });
 
@@ -392,12 +398,12 @@ describe('project reports', () => {
       dataDir = join(alias, '.ai/cezar'); store = RunStore.open(dataDir);
       expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
       const raw = new DatabaseSync(join(dataDir, 'runs.db'), { readOnly: true });
-      try { expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(REPORTS_BACKFILL_KEY)).toBeTruthy(); }
+      try { expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(ARTIFACTS_BACKFILL_KEY)).toBeTruthy(); }
       finally { raw.close(); }
       const runs = join(dataDir, 'runs'), saved = runs + '-saved', empty = join(root, 'empty-alias');
       mkdirSync(empty); renameSync(runs, saved); symlinkSync(empty, runs, 'dir');
       vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      await reportsIndex(store).reconcile(false, run.id);
+      await artifactIndex(store).refresh(run.id);
       expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
       expect(await readArtifact(artifactDirectory(dataDir, run.id), run.id, artifact.id)).toBeNull();
       rmSync(runs); renameSync(saved, runs);
@@ -457,17 +463,17 @@ describe('project reports', () => {
     const raw = new DatabaseSync(join(dataDir, 'runs.db'));
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      raw.prepare('DELETE FROM meta WHERE key = ?').run(REPORTS_BACKFILL_KEY);
+      raw.prepare('DELETE FROM meta WHERE key = ?').run(ARTIFACTS_BACKFILL_KEY);
       expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
       expect(raw.prepare('SELECT id FROM artifacts WHERE run_id = ?').all(run.id)).toEqual([{ id: artifact.id }]);
       expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(`reports-dirty:${run.id}`)).toBeTruthy();
-      expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(REPORTS_BACKFILL_KEY)).toBeUndefined();
+      expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(ARTIFACTS_BACKFILL_KEY)).toBeUndefined();
       for (const path of added) rmSync(path, { recursive: true });
       writeFileSync(join(entry, 'metadata.json'), JSON.stringify(metadata));
       writeFileSync(join(entry, 'content'), '<title>Quarterly results</title><p>report</p>');
       expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
       expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(`reports-dirty:${run.id}`)).toBeUndefined();
-      expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(REPORTS_BACKFILL_KEY)).toBeTruthy();
+      expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(ARTIFACTS_BACKFILL_KEY)).toBeTruthy();
     } finally { raw.close(); }
   });
 
@@ -535,7 +541,7 @@ describe('project reports', () => {
       return actualOpen(...args);
     });
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await reportsIndex(store).reconcile(false, run.id);
+    await artifactIndex(store).refresh(run.id);
     const unfiltered = (await page()).reports;
     expect(unfiltered.map(row => row.id)).toEqual([cached.id]);
     expect((await page(`?runId=${run.id}`)).reports).toEqual(unfiltered);
@@ -593,6 +599,19 @@ describe('project reports', () => {
     expect(afterDelete.total).toBe(2);
     const promoted = afterDelete.reports.find(r => r.groupKey === `path:${source}`);
     expect(promoted).toMatchObject({ id: v1.id, title: 'Plan v1', versionCount: 1, versionIds: [v1.id] });
+  });
+
+  it('recounts filtered results when the only matching title disappears on promotion', async () => {
+    const { id } = task();
+    const old = await publish(id, 'plan.html', 'Draft');
+    const path = join(artifactDirectory(dataDir, id), old.id, 'metadata.json');
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), createdAt: new Date(Date.parse(old.createdAt) - 1000).toISOString() }));
+    const latest = await publish(id, 'plan.html', 'Needle');
+    setRunStatus(store, id, RUN_STATUS.done);
+    expect((await page('?q=needle')).total).toBe(1);
+    rmSync(join(artifactDirectory(dataDir, id), latest.id, 'content'));
+    expect(await page('?q=needle')).toEqual({ reports: [], total: 0, nextCursor: null });
+    expect((await page()).reports.map(row => row.id)).toEqual([old.id]);
   });
 
   it('keeps pagination order when a missing latest snapshot promotes an older version behind another group', async () => {

@@ -3,7 +3,7 @@ import { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-d
 export { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
 import { closeLeavingFiles, lazyStatements, migrateRunDatabase, readSchemaVersion, rollback } from './run-database-lifecycle.ts';
 import { validateChanges, toRunClaim, toRunRow, toRunBindings, writeMetadata, readOnlyTarget } from './run-database-row.ts';
-import { reportRows, type IndexedArtifact } from './report-rows.ts';
+import { artifactRows, type IndexedArtifact } from './artifact-rows.ts';
 import { automationRuns } from './automation-runs.ts';
 import type { ConversationArchiveRows, ConversationArchiveWrite } from './conversation-archive.ts';
 import { RunDerivedRows } from './run-derived-rows.ts';
@@ -676,14 +676,14 @@ export class RunDatabase {
     }));
   }
 
-  get reports() { return this.run(() => reportRows(this.db, work => this.run(work))); }
+  get artifacts() { return this.run(() => artifactRows(this.db, work => this.run(work))); }
   private derivedRows: RunDerivedRows | undefined;
   private get derived(): RunDerivedRows { return this.derivedRows ??= new RunDerivedRows(this.db, work => this.run(work)); }
   private indexTable(index: RunIndexTable) { return this.derived.indexTable(index); }
   /** The archived entries of the family conversation ledgers (`RunDerivedRows.archive`). */
   get archive(): ConversationArchiveRows | undefined { return this.derived.archive; }
-  replaceArtifacts(id: string, artifacts: readonly IndexedArtifact[], revision?: number): void { this.run(() => this.reports.replace(id, artifacts, revision)); }
-  listArtifacts(): IndexedArtifact[] { return this.run(() => this.reports.list()); }
+  replaceArtifacts(id: string, artifacts: readonly IndexedArtifact[], revision?: number): void { this.run(() => this.artifacts.replace(id, artifacts, revision)); }
+  listArtifacts(): IndexedArtifact[] { return this.run(() => this.artifacts.list()); }
 
   getMeta(key: string): string | undefined {
     const row = this.run(() => this.statements.getMeta.get(key));
@@ -715,7 +715,7 @@ export class RunDatabase {
         if (changes.fence) claims = this.checkFence(changes.fence);
         this.project?.preserveFamilies(adopted, changes);
         for (const id of changes.deletes) {
-          this.reports.deleteRun(id);
+          this.artifacts.deleteRun(id);
           this.statements.delete.run(id);
           this.statements.deleteMeta.run(`issue-attribution:${id}`);
           this.statements.deleteMeta.run(`pr-reference-heal:${id}`);
@@ -724,7 +724,7 @@ export class RunDatabase {
         this.derived.writeArchive(changes.conversationArchive);
         const revision = changes.upserts.length > 0 ? this.nextSequence(COMMIT_SEQ_KEY) : 0;
         for (const row of changes.upserts) {
-          this.reports.markDirty(row.id, row.live, revision);
+          this.artifacts.markDirty(row.id, row.live, revision);
           const inserted = this.statements.upsert.get(toRunBindings(row, revision));
           this.derived.replace(row);
           // Revision binding makes an older writer invalidate this optional repair cache.

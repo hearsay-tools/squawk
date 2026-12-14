@@ -59,6 +59,7 @@
       "plugin/model-settings.ts",
       "plugin/managed-cli.ts",
       "plugin/pi-rpc.ts",
+      "plugin/feature.ts",
       "plugin/acp.ts",
       "task-files/artifact-cli.ts",
       "built-in-launch-parts.ts",

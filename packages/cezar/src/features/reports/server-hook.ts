@@ -1,4 +1,4 @@
-import type { ServerHookDefinition } from '../../plugin/index.ts';
+import type { ServerHookDefinition } from '@hearsay-tools/squawk/plugin';
 import { reportsIndex } from './reports-index.ts';
 
 /**

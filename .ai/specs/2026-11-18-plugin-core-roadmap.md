@@ -735,9 +735,23 @@ The first epic (hearsay-tools/squawk#5342, filed on 2026-12-14) adds a first fea
 moves reports onto it. Its proof follows the runners: the built reports folder, copied
 unchanged into `<config>/plugins/`, loads from the release tarball with no bundled reports
 and no `node_modules` folder above it. A lint rule for feature folders holds the result: an
-empty list for reports and a shrink-only list for the other 11 features. The epic's spec
-decides what a kit may export and how a feature outside the product gets `zod`, `hono` and
-the contract schemas.
+empty list for reports and a shrink-only list for the other 11 features. The [design](2026-12-14-feature-kit.md) and
+[ADR 0080](../../docs/adr/0080-share-the-artifact-index-through-the-feature-kit.md) keep
+all published artifacts in core and HTML policy in reports. Delivery: hearsay-tools/squawk#5345
+(index), hearsay-tools/squawk#5346 (kit), hearsay-tools/squawk#5347 (lint),
+hearsay-tools/squawk#5348 (tarball) and hearsay-tools/squawk#5349 (live proof).
+
+Rule 5: complete Squeal selections on 2026-12-14 (`squeal status <path> --json`,
+`.selection.testFiles | length`, paths under `packages/cezar/src/`). These count selected
+files, not passes. Directory selection counts tests inside the folder. Both tests moved out.
+
+| Path | Before `9d2162080` | After `b96075a0f` |
+| --- | ---: | ---: |
+| `plugin/resolve-hook.ts` | 694 | 694 |
+| `plugin/feature.ts` | absent | 169 |
+| `features/reports/` | 2 | 0 |
+| `features/reports/reports-index.ts` | 176 | 176 |
+| `features/jobs/command.ts` | 181 | 183 |
 
 ### Step 6: cockpit slots
 

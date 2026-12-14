@@ -301,10 +301,10 @@ export interface StoreHandle {
   close: RunStore['close'];
 }
 
-/** Writing the pending rows out now, and what the reports index reads the rows from (`runs/run-persistence.ts`, `store.persistence`). */
+/** Writing the pending rows out now, and what the artifact index reads the rows from (`runs/run-persistence.ts`, `store.persistence`). */
 export interface RunPersistence {
   flush(): void;
-  reportSource(): { db: RunDatabase | null; dataDir: string; openFailure: RunStoreOpenError | undefined };
+  artifactSource(): { db: RunDatabase | null; dataDir: string; openFailure: RunStoreOpenError | undefined };
 }
 
 /** A run's record patch, as `updateRun` takes it. */

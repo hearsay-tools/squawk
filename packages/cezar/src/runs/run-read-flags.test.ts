@@ -38,7 +38,7 @@ describe('RunReadFlagsTopic.markAllRead timestamps (hearsay-tools/squawk#4087)',
     writer.persistence.flush();
 
     const reader = open();
-    const db = reader.persistence.reportSource().db!;
+    const db = reader.persistence.artifactSource().db!;
     const originalListWhere = db.listWhere.bind(db);
     vi.spyOn(db, 'listWhere').mockImplementationOnce((where, params, options) => {
       vi.advanceTimersByTime(10);

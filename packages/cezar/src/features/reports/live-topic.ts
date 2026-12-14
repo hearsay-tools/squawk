@@ -1,5 +1,5 @@
-import type { ReportsFrame, ReportsMetadata } from '@open-mercato/cezar-contract/reports';
-import type { LiveTopicDefinition, LiveTopicPublisher } from '../../plugin/index.ts';
+import type { ReportsFrame, ReportsMetadata } from './contract.ts';
+import type { LiveTopicDefinition, LiveTopicPublisher } from '@hearsay-tools/squawk/plugin';
 import { reportsIndex, type ReportsIndex } from './reports-index.ts';
 
 export function reportsPublisher(index: ReportsIndex): LiveTopicPublisher {

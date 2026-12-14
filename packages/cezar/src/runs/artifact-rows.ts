@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-export const REPORTS_BACKFILL_KEY = 'reports-backfill-complete';
-export const REPORTS_MIGRATION = `
+export const ARTIFACTS_BACKFILL_KEY = 'artifacts-backfill-complete';
+export const ARTIFACTS_MIGRATION = `
   CREATE TABLE artifacts (
     id TEXT PRIMARY KEY, run_id TEXT NOT NULL, name TEXT NOT NULL,
     title TEXT, created_at TEXT NOT NULL, size INTEGER NOT NULL
@@ -9,7 +9,7 @@ export const REPORTS_MIGRATION = `
   CREATE INDEX artifacts_created_at ON artifacts (created_at DESC, id);
   CREATE INDEX artifacts_run_id ON artifacts (run_id);
 `;
-export const REPORTS_GROUPING_MIGRATION = `
+export const ARTIFACTS_GROUPING_MIGRATION = `
   -- Schema 17 rebuilds the artifacts cache with group_key and clears backfill completion so
   -- ReportsIndex repopulates every owned task's HTML snapshots from disk with canonical group keys.
   DROP TABLE IF EXISTS artifacts;
@@ -21,18 +21,18 @@ export const REPORTS_GROUPING_MIGRATION = `
   CREATE INDEX artifacts_created_at ON artifacts (created_at DESC, id DESC);
   CREATE INDEX artifacts_run_id ON artifacts (run_id);
   CREATE INDEX artifacts_run_group ON artifacts (run_id, group_key, created_at DESC, id DESC);
-  DELETE FROM meta WHERE key = '${REPORTS_BACKFILL_KEY}';
+  DELETE FROM meta WHERE key = 'reports-backfill-complete';
 `;
 export interface IndexedArtifact {
   id: string; runId: string; name: string; title?: string | undefined; createdAt: string; size: number; groupKey: string;
 }
-export type ReportRow = IndexedArtifact & { summary: string; versionCount: number; versionIds: string[] };
-export type ReportCursor = readonly [string, string];
-const instances = new WeakMap<DatabaseSync, ReportRows>();
+export type ArtifactGroup = IndexedArtifact & { summary: string; versionCount: number; versionIds: string[] };
+export type ArtifactCursor = readonly [string, string];
+const instances = new WeakMap<DatabaseSync, ArtifactRows>();
 type Execute = <T>(work: () => T) => T;
-export function reportRows(db: DatabaseSync, execute: Execute): ReportRows {
+export function artifactRows(db: DatabaseSync, execute: Execute): ArtifactRows {
   let rows = instances.get(db);
-  if (!rows) { rows = new ReportRows(db, execute); instances.set(db, rows); }
+  if (!rows) { rows = new ArtifactRows(db, execute); instances.set(db, rows); }
   return rows;
 }
 function artifact(row: Record<string, unknown>): IndexedArtifact {
@@ -54,7 +54,7 @@ function parseVersionIds(raw: unknown, fallbackId: string): string[] {
     return Array.isArray(parsed) && parsed.length > 0 && parsed.every(item => typeof item === 'string') ? parsed : [fallbackId];
   } catch { return [fallbackId]; }
 }
-function groupedReportRow(row: Record<string, unknown>): ReportRow {
+function artifactGroup(row: Record<string, unknown>): ArtifactGroup {
   const base = artifact(row);
   const versionIds = parseVersionIds(row.version_ids, base.id);
   const versionCount = typeof row.version_count === 'number' && row.version_count >= 1 ? row.version_count : versionIds.length;
@@ -62,7 +62,11 @@ function groupedReportRow(row: Record<string, unknown>): ReportRow {
 }
 
 const GROUPED_CTE = `
-  WITH grouped AS (
+  WITH selected AS (
+    SELECT * FROM artifacts WHERE EXISTS (
+      SELECT 1 FROM json_each(?) WHERE value = '' OR lower(substr(name, -length(value))) = lower(value)
+    )
+  ), grouped AS (
     SELECT a.*,
            COALESCE(a.group_key, a.id) AS eff_group,
            ROW_NUMBER() OVER (
@@ -72,14 +76,14 @@ const GROUPED_CTE = `
            COUNT(*) OVER (
              PARTITION BY a.run_id, COALESCE(a.group_key, a.id)
            ) AS version_count
-    FROM artifacts a
+    FROM selected a
   )
 `;
 const GROUPED_SELECT = `
   SELECT g.id, g.run_id, g.name, g.title, g.created_at, g.size, g.eff_group AS group_key,
          g.version_count,
          (SELECT json_group_array(v.id ORDER BY v.created_at ASC, v.id ASC)
-            FROM artifacts v
+            FROM selected v
            WHERE v.run_id = g.run_id AND COALESCE(v.group_key, v.id) = g.eff_group) AS version_ids,
          r.summary
     FROM grouped g
@@ -87,13 +91,14 @@ const GROUPED_SELECT = `
 `;
 
 /** Prepared once per connection. Only replace() owns a transaction; mark/delete join the run write. */
-export class ReportRows {
+export class ArtifactRows {
   private statements;
   constructor(private db: DatabaseSync, private execute: Execute) {
     this.statements = {
       live: db.prepare('SELECT live FROM runs WHERE id = ?'),
       exists: db.prepare('SELECT 1 FROM runs WHERE id = ?'),
       mark: db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
+      // Keep reading pending work from homes written before the index included all artifact kinds.
       dirty: db.prepare("SELECT key FROM meta WHERE key >= 'reports-dirty:' AND key < 'reports-dirty;'"),
       clear: db.prepare('DELETE FROM meta WHERE key = ? AND CAST(value AS INTEGER) <= ?'),
       retry: db.prepare(`INSERT INTO meta (key, value) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM runs WHERE id = ?)
@@ -121,17 +126,19 @@ export class ReportRows {
   deleteRun(id: string): void { this.execute(() => { this.statements.deleteRun.run(id); this.statements.clearRun.run(`reports-dirty:${id}`); }); }
   drop(id: string): void { this.execute(() => this.statements.drop.run(id)); }
   count(): number { return this.execute(() => this.statements.count.get()!.total as number); }
-  page(before: ReportCursor | undefined, limit: number): ReportRow[] {
+  page(before: ArtifactCursor | undefined, limit: number, suffixes: readonly string[] = ['']): ArtifactGroup[] {
     return this.execute(() => {
-      const rows = before ? this.statements.page.all(before[0], before[0], before[1], limit) : this.statements.first.all(limit);
-      return rows.map(groupedReportRow);
+      const filter = JSON.stringify(suffixes);
+      const rows = before ? this.statements.page.all(filter, before[0], before[0], before[1], limit) : this.statements.first.all(filter, limit);
+      return rows.map(artifactGroup);
     });
   }
   /** Every grouped latest cached row with its task summary, newest first; only one task's rows when `runId` is given. */
-  *summaries(runId?: string): Generator<ReportRow> {
-    const iterator = this.execute(() => runId === undefined ? this.statements.all.iterate() : this.statements.allForRun.iterate(runId));
+  *summaries(runId?: string, suffixes: readonly string[] = ['']): Generator<ArtifactGroup> {
+    const filter = JSON.stringify(suffixes);
+    const iterator = this.execute(() => runId === undefined ? this.statements.all.iterate(filter) : this.statements.allForRun.iterate(filter, runId));
     for (let next = this.execute(() => iterator.next()); !next.done; next = this.execute(() => iterator.next())) {
-      yield groupedReportRow(next.value);
+      yield artifactGroup(next.value);
     }
   }
   forRun(id: string): IndexedArtifact[] { return this.execute(() => this.statements.perRun.all(id).map(artifact)); }

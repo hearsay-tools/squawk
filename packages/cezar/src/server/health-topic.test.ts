@@ -1,4 +1,4 @@
-import '../features/reports/live-topic.testkit.ts';
+import { registerLiveTopic, sealLiveTopics } from '../core/live-topic-registry.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -17,6 +17,8 @@ import { codexRunner } from '../runners/codex/definition.ts';
 import { activityProjectTopic, activityWorkspaceTopic } from '../features/activity/topic.ts';
 import { reportsLiveTopic } from '../features/reports/live-topic.ts';
 
+registerLiveTopic(reportsLiveTopic);
+sealLiveTopics();
 sealTestRunners(claudeRunner, codexRunner);
 
 // The health payload holds a probe row for every runner.

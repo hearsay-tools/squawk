@@ -31,6 +31,7 @@
       "@hearsay-tools/squawk/plugin/model-settings": ["./src/plugin/model-settings.ts"],
       "@hearsay-tools/squawk/plugin/managed-cli": ["./src/plugin/managed-cli.ts"],
       "@hearsay-tools/squawk/plugin/pi-rpc": ["./src/plugin/pi-rpc.ts"],
+      "@hearsay-tools/squawk/plugin/feature": ["./src/plugin/feature.ts"],
       "@hearsay-tools/squawk/plugin/acp": ["./src/plugin/acp.ts"]
     }
   },

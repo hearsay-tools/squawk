@@ -109,8 +109,8 @@ export class RunPersistenceTopic implements RunPersistence {
   private isAnchor(id: string, run: RunRecord): boolean { return this.state.isAnchor(id, run); }
   private evictSettled(): void { this.state.evictSettled(); }
 
-  /** Persistence source for consumers that build the reports index. No index is created here. */
-  reportSource() { return { db: this.db, dataDir: this.dataDir, openFailure: this.openFailure }; }
+  /** Persistence source for consumers that build the artifact index. No index is created here. */
+  artifactSource() { return { db: this.db, dataDir: this.dataDir, openFailure: this.openFailure }; }
 
   /**
    * Durably replace or delete staged rows together with pending dirty rows. Persist before

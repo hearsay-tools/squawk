@@ -41,6 +41,7 @@ import { childKilledRead } from './child-killed-read.ts';
 import { runStoreTestkitImport } from './run-store-testkit-import.ts';
 import { runnerCoreImport } from './runner-core-import.ts';
 import { runnerFolderEscape } from './runner-folder-escape.ts';
+import { featureFolderEscape } from './feature-folder-escape.ts';
 import { testWaitDiscipline } from './test-wait-discipline.ts';
 import { undocumentedEnvName } from './undocumented-env-name.ts';
 import { unitWaitDiscipline } from './unit-wait-discipline.ts';
@@ -56,7 +57,7 @@ export const AST_RULES: AstRule[] = [
   designGuardian, layerImport, mockLifecycleBoundary, mockScenarioBoundary, nativeMockSource, pageShellOverride, buttonSizeOverride, disclosureChevron, touchTargetSpacing, useDataPrimitives,
   parityRunnerSubset, rawQuerySetter, regexModuleSyntax, runFactReader, runHistoryReader, runnerFactCombination,
   runnerIdBranch, runnerRosterLiteral, undocumentedEnvName,
-  childKilledRead, runStoreTestkitImport, runnerCoreImport, runnerFolderEscape, bundledFeatureImport, launchReadOutsideResolver,
+  childKilledRead, runStoreTestkitImport, runnerCoreImport, runnerFolderEscape, featureFolderEscape, bundledFeatureImport, launchReadOutsideResolver,
   attentionBucketCompareOutsideOwner, automationsCapabilityReadOutsideOwner, capabilityReadOutsideOwner,
   liveTransportOutsideOwner, noJsonStringifyShell, packageBoundaryImport,
   subagentChildrenOutsideDock, testEnumLiteral, stubbornTestChild, testUnpinnedClockDate,

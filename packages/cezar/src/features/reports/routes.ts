@@ -1,13 +1,11 @@
-import { Hono } from 'hono';
-import { reportsQuerySchema } from '@open-mercato/cezar-contract/reports';
-import type { HttpBundleRouteDefinition } from '../../plugin/index.ts';
-import type { ProjectApiEnv } from '../../server/server-types.ts';
-import { queryZodValidator } from '../../server/validators.ts';
+import { reportsQuerySchema } from './contract.ts';
+import type { HttpBundleRouteDefinition } from '@hearsay-tools/squawk/plugin';
+import { createProjectRoutes, queryZodValidator } from '@hearsay-tools/squawk/plugin/feature';
 import { reportsIndex } from './reports-index.ts';
 
 /** Project-scoped Hono routes for `/reports` and `/reports/state`. */
 export function createReportsRoutes() {
-  return new Hono<ProjectApiEnv>()
+  return createProjectRoutes()
     .get('/reports/state', c => {
       const store = c.get('project').store;
       if (store.unavailable) return c.json({ error: store.unavailable.message }, 409);

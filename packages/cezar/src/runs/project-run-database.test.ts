@@ -101,15 +101,15 @@ describe('project database projection', () => {
       expect(readIds(db.listForeignClaimedIds('another'))).toEqual([rootId, workerId].sort());
       expect(db.listConflicts()).toEqual([]);
       expect(db.getMeta('runs')).toBe('runs');
-      db.reports.replace(workerId, [{ id: 'report', runId: workerId, name: 'runs', createdAt: fallback.createdAt, size: 1, groupKey: 'path:/tmp/runs' }]);
-      expect(db.reports.count()).toBe(1);
-      expect(db.reports.page(undefined, 10)[0]?.summary).toContain(workerId);
-      expect(db.reports.page(['9999', ''], 10)).toHaveLength(1);
-      expect([...db.reports.summaries()]).toHaveLength(1);
-      expect(db.reports.forRun(workerId)).toHaveLength(1);
+      db.artifacts.replace(workerId, [{ id: 'report', runId: workerId, name: 'runs', createdAt: fallback.createdAt, size: 1, groupKey: 'path:/tmp/runs' }]);
+      expect(db.artifacts.count()).toBe(1);
+      expect(db.artifacts.page(undefined, 10)[0]?.summary).toContain(workerId);
+      expect(db.artifacts.page(['9999', ''], 10)).toHaveLength(1);
+      expect([...db.artifacts.summaries()]).toHaveLength(1);
+      expect(db.artifacts.forRun(workerId)).toHaveLength(1);
       expect(db.listArtifacts()).toHaveLength(1);
-      db.reports.markDirty(workerId, true, 1);
-      expect(db.reports.dirty()).toEqual([workerId]);
+      db.artifacts.markDirty(workerId, true, 1);
+      expect(db.artifacts.dirty()).toEqual([workerId]);
     } finally { closeClaimSession(owner.session); }
   });
 

@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { RUN_SEARCH_FIELDS, type RunSearchField } from '@open-mercato/cezar-contract/run-search';
-import { toRunSummary, type RunSummary } from '@open-mercato/cezar-contract/runs';
-import type { ReportsFrame, ReportsState } from '@open-mercato/cezar-contract/reports';
-import type { RunRecord } from '../../runs/store.ts';
+import { RUN_SEARCH_FIELDS, type RunSearchField, type RunSummary } from '@hearsay-tools/squawk/plugin/feature';
+import type { ReportsFrame, ReportsState } from './contract.ts';
 
 /** Search's stored projection is also the metadata change boundary. */
 export function reportMetadataKey(summary: RunSummary): string {
@@ -41,12 +39,16 @@ export class ReportsWatch {
   deleted(id: string): void {
     if (this.owners.has(id)) { this.forget(id); this.content(); }
     this.lastEvent.delete(id); this.lastScan.delete(id);
+    this.cancelPending(id);
+  }
+  private cancelPending(id: string): void {
     clearTimeout(this.pending.get(id)); this.pending.delete(id);
   }
-  run(run: RunRecord, scan: boolean, ownsRows: boolean): void {
-    if (ownsRows) this.updateMetadata(toRunSummary(run));
+  run(run: RunSummary, live: boolean, ownsRows: boolean): void {
+    if (ownsRows) this.updateMetadata(run);
     this.lastEvent.set(run.id, Date.now());
-    if (scan) this.schedule(run.id);
+    if (live) this.schedule(run.id);
+    else this.cancelPending(run.id); // Core scans settlement even without a watcher.
   }
   updateMetadata(summary: RunSummary): void {
     const key = reportMetadataKey(summary);

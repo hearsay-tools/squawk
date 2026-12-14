@@ -1,0 +1,130 @@
+{
+  "entries": [
+    {
+      "file": "packages/cezar/src/features/mcp/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/product-env.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/command.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/discovery.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/http.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/cli.ts",
+      "kind": "path",
+      "target": "packages/cezar/package.json",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/http.ts",
+      "kind": "package",
+      "target": "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/http.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/http-route-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/http.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/secret-redaction.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/http.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/mcp-tokens.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/http.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/http.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/index.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/stdio.ts",
+      "kind": "package",
+      "target": "@modelcontextprotocol/sdk/server/stdio.js",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/token-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/command.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/token-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/token-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/mcp-tokens.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/token-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/discovery.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/tools.ts",
+      "kind": "package",
+      "target": "@modelcontextprotocol/sdk/server/index.js",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/tools.ts",
+      "kind": "package",
+      "target": "@modelcontextprotocol/sdk/types.js",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/tools.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/http.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/mcp/tools.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/task-tools.ts",
+      "count": 2
+    }
+  ]
+}

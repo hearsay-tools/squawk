@@ -13,7 +13,7 @@ export type TaskExecutionEndedStore = {
   readonly taskExecutions?: Pick<TaskExecutions, 'readTaskExecutionState'> | undefined;
   readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution'>;
   readonly claims: Pick<RunAccess, 'runOwnership'>;
-  readonly persistence?: Pick<RunPersistence, 'reportSource'> | undefined;
+  readonly persistence?: Pick<RunPersistence, 'artifactSource'> | undefined;
 };
 
 /** Whether `status` is a terminal run status (`review`, `done`, `failed`, `cancelled`). */
@@ -49,7 +49,7 @@ function isAbsentProofExecutionEnded(
   if (!TERMINAL_STATUSES.has(run.status)) return false;
   const ownership = store.claims.runOwnership(run.id);
   if (ownership !== undefined) return ENDED_OWNERSHIPS.has(ownership);
-  return store.persistence?.reportSource().db == null;
+  return store.persistence?.artifactSource().db == null;
 }
 
 /**

@@ -16,6 +16,7 @@ export const PLUGIN_ENTRY_SUBPATHS: Readonly<Record<string, string>> = {
   '@hearsay-tools/squawk/plugin/model-settings': 'model-settings',
   '@hearsay-tools/squawk/plugin/managed-cli': 'managed-cli',
   '@hearsay-tools/squawk/plugin/pi-rpc': 'pi-rpc',
+  '@hearsay-tools/squawk/plugin/feature': 'feature',
   '@hearsay-tools/squawk/plugin/acp': 'acp',
 };
 

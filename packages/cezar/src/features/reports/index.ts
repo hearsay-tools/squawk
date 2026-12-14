@@ -4,7 +4,7 @@
  * `GET /reports/state`), `reports:project:<id>` live topic, server lifecycle hook, and `reports`
  * capability solely through `SquawkPluginApi`. Nothing outside this folder imports it.
  */
-import type { SquawkPluginApi } from '../../plugin/index.ts';
+import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { reportsCapability } from './capability.ts';
 import { reportsLiveTopic } from './live-topic.ts';
 import { reportsHttpRoute } from './routes.ts';
