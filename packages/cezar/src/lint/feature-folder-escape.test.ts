@@ -41,6 +41,15 @@ describe('feature-folder-escape', () => {
     ],
   });
 
+  ruleCases(featureFolderEscape, {
+    file: `${reports}example.ts`,
+    valid: ["join(import.meta.dirname, ...['assets', '..', 'local']);"],
+    invalid: [
+      "join(import.meta.dirname, ...['..', '..', 'core', 'x']);",
+      "path.resolve(...[import.meta.dirname, ...['..', 'jobs']]);",
+    ],
+  });
+
   it.each(['a.test.ts', 'a.testkit.ts', '__fixtures__/a.mjs', 'a.d.ts'])('does not exempt reports/%s', name => {
     expect(checkRule(featureFolderEscape, reports + name, "import 'hono';")).toHaveLength(1);
   });

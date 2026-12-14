@@ -282,6 +282,14 @@ function pathCallMethod(callee: EsNode | undefined, pathFns: ReadonlyMap<string,
   return isPathNamespace(unwrap(child(expr, 'object')), pathNamespaces) ? (method as 'join' | 'resolve') : undefined;
 }
 
+/** Inline literal spreads before deciding whether the first argument is a dynamic base. */
+function pathArguments(args: readonly EsNode[]): EsNode[] {
+  return args.flatMap(arg => {
+    const value = arg.type === 'SpreadElement' ? unwrap(child(arg, 'argument')) : undefined;
+    return value?.type === 'ArrayExpression' ? pathArguments(children(value, 'elements')) : [arg];
+  });
+}
+
 /** Extract path segments from arguments of a `join`/`resolve` call, skipping a non-literal base. */
 function pathCallSegments(args: readonly EsNode[], method: 'join' | 'resolve'): string[] | undefined {
   if (args.length === 0) return undefined;
@@ -313,7 +321,7 @@ function checkPathCall(
 ): FolderEscapeFinding | undefined {
   const method = pathCallMethod(child(node, 'callee'), pathFns, pathNamespaces);
   if (!method) return undefined;
-  const segments = pathCallSegments(children(node, 'arguments'), method);
+  const segments = pathCallSegments(pathArguments(children(node, 'arguments')), method);
   if (!segments) return undefined;
   const target = escapedRelativeTarget(file, folder, segments);
   return target === undefined ? undefined : { kind: 'path', target };
