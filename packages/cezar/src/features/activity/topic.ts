@@ -1,4 +1,4 @@
-import type { ProjectLiveTopicDefinition, ServerProjectFailure, WorkspaceLiveTopicDefinition } from '../../plugin/index.ts';
+import type { ProjectLiveTopicDefinition, ServerProjectFailure, WorkspaceLiveTopicDefinition } from '@hearsay-tools/squawk/plugin';
 import { createProjectTopicPublisher, type ProjectTopicStart } from './project-topic.ts';
 import { createActivityPublisher } from './publisher.ts';
 import { activityServiceFor, type ActivityService } from './service.ts';

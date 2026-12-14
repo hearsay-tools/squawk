@@ -11,7 +11,7 @@
  *
  * Registers solely through `SquawkPluginApi`; nothing outside this folder imports it.
  */
-import type { CapabilityDefinition, CliCommandDefinition, SquawkPluginApi } from '../../plugin/index.ts';
+import type { CapabilityDefinition, CliCommandDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { conversationsActivityRequestReader } from './activity-requests.ts';
 import { conversationsOpenRequestsObligation } from './completion-obligations.ts';
 import { conversationsReconcileParticipant } from './conversation-reconciler.ts';

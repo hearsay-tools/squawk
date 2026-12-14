@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { sessionPromptLaunchPart } from '../../core/launch-registry.ts';
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { isRegisteredRunner, runnersSealed } from '../../core/runner-registry.ts';
-import type { LaunchPartDefinition, LaunchRunSnapshot } from '../../plugin/index.ts';
+import type { LaunchPartDefinition, LaunchRunSnapshot } from '@hearsay-tools/squawk/plugin';
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 

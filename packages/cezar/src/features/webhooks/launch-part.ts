@@ -1,4 +1,4 @@
-import type { LaunchPartDefinition } from '../../plugin/index.ts';
+import type { LaunchPartDefinition } from '@hearsay-tools/squawk/plugin';
 import { registryEntry } from '../../workspace/registry-entry.ts';
 import { agentWebhooks } from '../../workspace/webhooks.ts';
 import { agentWebhooksPrompt, webhookCliCommand } from './prompt.ts';

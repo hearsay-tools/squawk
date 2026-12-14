@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import {
   conversationCancelRequestSchema,
   conversationInspectRequestSchema,

@@ -4,7 +4,7 @@
  * (`webhooks`, order 20), project and workspace HTTP route bundles, server lifecycle hook, and
  * `webhooks` capability solely through `SquawkPluginApi`. Nothing outside this folder imports it.
  */
-import type { SquawkPluginApi } from '../../plugin/index.ts';
+import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { webhooksCapability } from './capability.ts';
 import { webhooksCliCommand } from './cli-command.ts';
 import { webhooksLaunchPart } from './launch-part.ts';

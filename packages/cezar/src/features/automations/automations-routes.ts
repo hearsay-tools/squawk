@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
-import { Hono, type Context, type Next } from 'hono';
+import {
+  createProjectRoutes, createWorkspaceRoutes, jsonZodValidator, queryZodValidator,
+  type ProjectRouteContext, type RouteContext, type RouteNext,
+} from '@hearsay-tools/squawk/plugin/feature';
 import {
   automationCheckRequestSchema,
   automationCreateSchema,
@@ -33,8 +36,6 @@ import { RunStoreOpenError } from '../../runs/store-open-error.ts';
 import { retryAutomationLogReceipt } from './automation-log-retry.ts';
 import { withProjectAdmission } from '../../project-fence.ts';
 import { getRepoInfo } from '../../core/git.ts';
-import type { ProjectApiEnv } from '../../server/server-types.ts';
-import { jsonZodValidator, queryZodValidator } from '../../server/validators.ts';
 
 const AUTOMATIONS_OFF = 'Automations are disabled — unset CEZ_AUTOMATIONS or set it to 1 and restart to enable them';
 
@@ -290,7 +291,7 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
 
   const manualChecks = new Map<string, ManualCheck>();
 
-  const requireAutomations = async (c: Context, next: Next) => {
+  const requireAutomations = async (c: RouteContext, next: RouteNext) => {
     if (!context.capabilities().automations) return c.json({ error: AUTOMATIONS_OFF }, 409);
     await next();
   };
@@ -336,13 +337,13 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
     hasGithubRemote: async (root) => Boolean(await githubForgeOf(root)),
   });
 
-  const automationStateAction = (action: 'enable' | 'pause' | 'cancel') => async (c: Context<ProjectApiEnv>) => {
+  const automationStateAction = (action: 'enable' | 'pause' | 'cancel') => async (c: ProjectRouteContext) => {
     const result = await automationService[action](asAutomationProject(c.get('project')), c.req.param('id')!);
     if (!result.ok) return c.json({ error: result.error }, result.status);
     return c.json({ automation: result.automation });
   };
 
-  const automationsRoutes = new Hono<ProjectApiEnv>()
+  const automationsRoutes = createProjectRoutes()
     .use('/automations', requireAutomations)
     .use('/automations/*', requireAutomations)
     .use('/automation-log', requireAutomations)
@@ -438,7 +439,7 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
       return result.status === 404 ? c.json(result.body, 404) : c.json(result.body, 409);
     });
 
-  const automationChecksRoutes = new Hono()
+  const automationChecksRoutes = createWorkspaceRoutes()
     .use('/automation-checks/*', requireAutomations)
     .get('/automation-checks/:checkId', (c) => {
       const check = manualChecks.get(c.req.param('checkId'));

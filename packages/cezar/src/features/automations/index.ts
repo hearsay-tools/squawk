@@ -4,7 +4,7 @@
  * route bundles, server lifecycle hook, `automations` capability, 3 agent tools, and launch part
  * solely through `SquawkPluginApi`. Nothing outside this folder imports it.
  */
-import type { SquawkPluginApi } from '../../plugin/index.ts';
+import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { automationAgentTools } from './agent-tools.ts';
 import { automationsCapability } from './capability.ts';
 import { automationCliCommand } from './cli-command.ts';

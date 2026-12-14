@@ -9,7 +9,10 @@
  * admin-only host fields, and `~/.ssh/config` alias suggestions require `settingsAdmin`
  * (ADR 0055); mutations answer `409` otherwise.
  */
-import { Hono, type Context, type Next } from 'hono';
+import {
+  createWorkspaceRoutes, jsonZodValidator, paramZodValidator, queryZodValidator,
+  type RouteContext, type RouteNext,
+} from '@hearsay-tools/squawk/plugin/feature';
 import {
   HOST_NOT_CONNECTED_REASON,
   createHostInputSchema,
@@ -37,7 +40,6 @@ import { productIdentity } from '../../home/identity.ts';
 import { projectAdmissionRefusal } from '../../project-fence.ts';
 import { projectPaths } from '../../project-paths.ts';
 import { readRunIndexFromDisk } from '../../runs/run-index.ts';
-import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../../server/validators.ts';
 import {
   readResponseTextBounded,
   resolveConnectedHostTunnel,
@@ -127,7 +129,7 @@ function toHostSummary(
   };
 }
 
-function respondRegistryError(c: Context, error: unknown) {
+function respondRegistryError(c: RouteContext, error: unknown) {
   if (error instanceof HostsRegistryError) {
     if (error.code === 'not_found') return c.json({ error: error.message }, 404);
     if (error.code === 'invalid_input') return c.json({ error: error.message }, 400);
@@ -361,12 +363,12 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
     runsIndexManager?.reconcile?.();
   };
 
-  const requireSettingsAdmin = async (c: Context, next: Next) => {
+  const requireSettingsAdmin = async (c: RouteContext, next: RouteNext) => {
     if (!hasSettingsAdmin()) return c.json(remoteHostsAdminRefusal(), 409);
     return next();
   };
 
-  return new Hono()
+  return createWorkspaceRoutes()
     .get('/hosts', (c) => {
       syncHosts('read');
       const isAdmin = hasSettingsAdmin();

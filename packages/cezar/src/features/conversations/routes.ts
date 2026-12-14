@@ -1,5 +1,5 @@
-import { Hono, type Context } from 'hono';
-import { z } from 'zod';
+import { createSessionRoutes, type SessionRouteContext } from '@hearsay-tools/squawk/plugin/feature';
+import { z } from '@hearsay-tools/squawk/plugin';
 import {
   conversationCancelRequestSchema,
   conversationInspectRequestSchema,
@@ -14,12 +14,12 @@ import {
 } from '@open-mercato/cezar-contract/delegation';
 import { discoveryRequestSchema } from '@open-mercato/cezar-contract/discovery';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
-import type { SessionRouteDefinition, SessionRouteEnv, SessionRouteHost } from '../../core/session-route-registry.ts';
+import type { SessionRouteDefinition, SessionRouteHost } from '../../core/session-route-registry.ts';
 import { ConversationsService } from './service.ts';
 
 export const CONVERSATIONS_ROUTE_PREFIX = '/api/v1/conversations';
 
-async function readJson<S extends z.ZodType>(c: Context<SessionRouteEnv>, schema: S): Promise<z.output<S>> {
+async function readJson<S extends z.ZodType>(c: SessionRouteContext, schema: S): Promise<z.output<S>> {
   if (Object.keys(c.req.query()).length > 0) {
     throw new DelegationPolicyError('invalid_input', 'Invalid conversation query');
   }
@@ -34,8 +34,8 @@ async function readJson<S extends z.ZodType>(c: Context<SessionRouteEnv>, schema
 const waitPayloadSchema = z.union([requestWaitRequestSchema, peerWaitRequestSchema]);
 
 /** Build the `/api/v1/conversations/*` Hono router mounted on `CoreSessionController`. */
-export function createConversationsRoutes(service: ConversationsService): Hono<SessionRouteEnv> {
-  return new Hono<SessionRouteEnv>()
+export function createConversationsRoutes(service: ConversationsService) {
+  return createSessionRoutes()
     .post('/send', async c => c.json(await service.send(c.get('caller'), await readJson(c, conversationSendRequestSchema)), 200))
     .post('/follow-up', async c => c.json(await service.followUp(c.get('caller'), await readJson(c, conversationSendRequestSchema)), 200))
     .post('/reply', async c => c.json(await service.reply(c.get('caller'), await readJson(c, conversationSendRequestSchema)), 200))

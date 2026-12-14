@@ -1,18 +1,6 @@
 {
   "entries": [
     {
-      "file": "packages/cezar/src/features/webhooks/capability.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/cli-command.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/webhooks/cli.ts",
       "kind": "import",
       "target": "packages/cezar/src/home/command.ts",
@@ -55,18 +43,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/webhooks/index.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/launch-part.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/webhooks/launch-part.ts",
       "kind": "import",
       "target": "packages/cezar/src/workspace/registry-entry.ts",
@@ -82,12 +58,6 @@
       "file": "packages/cezar/src/features/webhooks/prompt.ts",
       "kind": "package",
       "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/routes.ts",
-      "kind": "package",
-      "target": "hono",
       "count": 1
     },
     {
@@ -135,25 +105,7 @@
     {
       "file": "packages/cezar/src/features/webhooks/routes.ts",
       "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/routes.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/server/server-types.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/routes.ts",
-      "kind": "import",
       "target": "packages/cezar/src/server/start-run-options.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/routes.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/server/validators.ts",
       "count": 1
     },
     {
@@ -172,12 +124,6 @@
       "file": "packages/cezar/src/features/webhooks/routes.ts",
       "kind": "import",
       "target": "packages/cezar/src/workspace/webhooks.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/server-plugin.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
       "count": 1
     },
     {

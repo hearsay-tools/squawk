@@ -1,8 +1,7 @@
-import { z } from 'zod';
+import { z, type LiveTopicPublisher } from '@hearsay-tools/squawk/plugin';
 import type { ActivityProject, ActivitySnapshot } from '@open-mercato/cezar-contract';
 import type { ActivityDemand } from './demand.ts';
 import { createActivityPublisher, type ActivityPublisherDeps } from './publisher.ts';
-import type { LiveTopicPublisher } from '../../plugin/index.ts';
 import type { createActivitySources, LoadedProject } from './sources.ts';
 
 /** A change to a project: added to or removed from the registry, or its context built (ready). */

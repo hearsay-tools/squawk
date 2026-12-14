@@ -4,7 +4,7 @@ import { automationToolRequestSchema, automationToolAnswerSchema } from '@open-m
 import { scheduleInvalidInput, scheduleRefusal } from './tool-errors.ts';
 import { automationsToolEnabled } from './tool-env.ts';
 import { SCHEDULED_TASK_LIMITS, scheduleTaskAnswerSchema, scheduleTaskRequestSchema, scheduledTasksAnswerSchema, scheduledTasksRequestSchema } from '@open-mercato/cezar-contract/scheduled-tasks';
-import type { z } from 'zod';
+import type { z } from '@hearsay-tools/squawk/plugin';
 import type { AgentToolDefinition } from '../../ci-wait/tool-registry.ts';
 import { SCHEDULE_TASK_TOOL, AUTOMATION_TOOL, SCHEDULED_TASKS_TOOL, formatScheduleTaskTool, formatAutomationTool, formatScheduledTasksTool } from './tools.ts';
 import { AUTOMATION_TOOL_CLIENT_TIMEOUT_MS } from '../../core/github-request-limits.ts';

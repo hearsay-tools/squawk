@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import type { Writable } from 'node:stream';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import {
   hostServerEnsureResultSchema,
   hostServerInstallRuntimeResultSchema,

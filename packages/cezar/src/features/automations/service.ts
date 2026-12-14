@@ -1,5 +1,5 @@
 import type { Home } from '../../home/home.ts';
-import type { z } from 'zod';
+import type { z } from '@hearsay-tools/squawk/plugin';
 import { type AutomationKind, type AutomationListQuery, type OnceStatus } from '@open-mercato/cezar-contract/automations';
 import { writableAutomationTask } from '@open-mercato/cezar-contract/automation-storage';
 import { nextOccurrence, ONCE_PAST_DUE_MESSAGE, onceInstant } from '@open-mercato/cezar-contract/automation-schedule';

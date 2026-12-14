@@ -2,7 +2,7 @@ import type {
   HttpBundleRouteDefinition,
   HttpRouteContext,
   ServerHookDefinition,
-} from '../../plugin/index.ts';
+} from '@hearsay-tools/squawk/plugin';
 import { getAutomationsServerRuntime } from './automations-routes.ts';
 
 function automationsBundles(context: HttpRouteContext) {

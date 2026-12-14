@@ -8,7 +8,11 @@ import { artifactIndex } from '../runs/artifact-index.ts';
 it('shares the running artifact index without exporting feature-specific services', () => {
   expect(kit.artifactIndex).toBe(artifactIndex);
   expect(kit.matchesRunSearch).toBe(matchesRunSearch);
-  expect(Object.keys(kit).sort()).toEqual(['RUN_SEARCH_FIELDS', 'artifactIndex', 'createProjectRoutes', 'matchesRunSearch', 'queryZodValidator']);
+  expect(kit).not.toHaveProperty('Hono');
+  expect(Object.keys(kit).sort()).toEqual([
+    'RUN_SEARCH_FIELDS', 'artifactIndex', 'createProjectRoutes', 'createSessionRoutes', 'createWorkspaceRoutes',
+    'jsonZodValidator', 'matchesRunSearch', 'paramZodValidator', 'queryZodValidator',
+  ]);
 });
 
 it.each([{}, { q: 'a'.repeat(1000) }, { q: 'a'.repeat(1001) }, { limit: '1' }, { limit: '100' },

@@ -1,4 +1,4 @@
-import type { LaunchPartDefinition } from '../../plugin/index.ts';
+import type { LaunchPartDefinition } from '@hearsay-tools/squawk/plugin';
 import { automationsEnabled } from './enabled.ts';
 import { automationCliCommand as automationCliName, automationsPrompt } from './prompts.ts';
 

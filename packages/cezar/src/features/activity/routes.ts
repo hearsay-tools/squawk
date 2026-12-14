@@ -1,7 +1,6 @@
-import { Hono } from 'hono';
+import { createWorkspaceRoutes, queryZodValidator } from '@hearsay-tools/squawk/plugin/feature';
 import { activityQuerySchema } from '@open-mercato/cezar-contract/activity';
-import type { HttpBundleRouteDefinition } from '../../plugin/index.ts';
-import { queryZodValidator } from '../../server/validators.ts';
+import type { HttpBundleRouteDefinition } from '@hearsay-tools/squawk/plugin';
 import { activityServiceFor, type ActivityService } from './service.ts';
 
 /**
@@ -13,7 +12,7 @@ import { activityServiceFor, type ActivityService } from './service.ts';
  * `activity:workspace` send the same snapshots and hold the same demand (`service.ts`).
  */
 export function createActivityRoutes(service: ActivityService) {
-  return new Hono().get('/workspace/activity', queryZodValidator(activityQuerySchema), async (c) => {
+  return createWorkspaceRoutes().get('/workspace/activity', queryZodValidator(activityQuerySchema), async (c) => {
     const { project: raw } = c.req.valid('query');
     if (raw !== undefined) {
       let project: Awaited<ReturnType<ActivityService['projects']['resolveLive']>>;
