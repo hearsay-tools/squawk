@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import type { AgentWebhook } from '@open-mercato/cezar-contract';
+import type { AgentWebhook } from '@hearsay-tools/squawk/plugin/contract';
 
 /**
  * The "Project webhooks" part of an agent's system prompt (hearsay-tools/cezarion#1576): the

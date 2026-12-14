@@ -1,4 +1,4 @@
-import { nextOccurrence, occurrencesBetween, onceCutoff, onceInstant } from '@open-mercato/cezar-contract/automation-schedule';
+import { nextOccurrence, occurrencesBetween, onceCutoff, onceInstant } from '@hearsay-tools/squawk/plugin/contract/automation-schedule';
 import type { AutomationLease, AutomationStore } from './store.ts';
 import {
   isOnceSchedule,

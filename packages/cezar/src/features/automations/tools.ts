@@ -1,5 +1,5 @@
 import type { SquawkTool } from '../../ci-wait/tools.ts';
-import type { ScheduleTaskAnswer, ScheduledTasksAnswer } from '@open-mercato/cezar-contract/scheduled-tasks';
+import type { ScheduleTaskAnswer, ScheduledTasksAnswer } from '@hearsay-tools/squawk/plugin/contract/scheduled-tasks';
 import { scheduleTaskToolDefinition, automationToolDefinition, scheduledTasksToolDefinition } from './tool-catalog.ts';
 import { callScheduleTask, callScheduledTasks, callAutomation } from './tool-client.ts';
 function scheduleHint(answer: ScheduleTaskAnswer | ScheduledTasksAnswer): string {

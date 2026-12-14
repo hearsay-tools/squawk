@@ -24,4 +24,4 @@ export {
   storedIsOnceSchedule as isOnceSchedule,
   storedIsGithubAutomation as isGithubAutomation,
   storedIsScheduleAutomation as isScheduleAutomation,
-} from '@open-mercato/cezar-contract/automation-storage';
+} from '@hearsay-tools/squawk/plugin/contract/automation-storage';

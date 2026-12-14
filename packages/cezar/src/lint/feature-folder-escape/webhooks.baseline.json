@@ -14,18 +14,6 @@
     },
     {
       "file": "packages/cezar/src/features/webhooks/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/projects",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/project-limits",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/cli.ts",
       "kind": "import",
       "target": "packages/cezar/src/task-cli/cli.ts",
       "count": 1
@@ -52,30 +40,6 @@
       "file": "packages/cezar/src/features/webhooks/launch-part.ts",
       "kind": "import",
       "target": "packages/cezar/src/workspace/webhooks.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/prompt.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/routes.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/routes.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/project-limits",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/routes.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/projects",
       "count": 1
     },
     {
@@ -154,30 +118,6 @@
       "file": "packages/cezar/src/features/webhooks/webhook.ts",
       "kind": "import",
       "target": "packages/cezar/src/home/home.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/webhook.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/webhook.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/attention",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/webhook.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/pending-ask",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/webhook.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/waiting-on",
       "count": 1
     },
     {
