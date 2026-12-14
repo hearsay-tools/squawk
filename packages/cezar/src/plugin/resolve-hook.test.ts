@@ -17,6 +17,20 @@ it('names index.ts next to a source module and index.js next to a built one', as
   expect(runningPluginEntryUrl()).toBe(new URL('./index.ts', import.meta.url).href);
 });
 
+it.each(['ts', 'js'])('resolves only public contract modules before load in a .%s install', async extension => {
+  const { resolvePluginEntry } = await import('./resolve-hook.ts');
+  const root = '@hearsay-tools/squawk/plugin/contract';
+  const hook = new URL(`./resolve-hook.${extension}`, import.meta.url).href;
+  for (const name of ['activity', 'run-predicates']) {
+    const path = extension === 'ts' ? `../../../contract/src/${name}.ts` : '../contract/index.js';
+    expect(resolvePluginEntry(`${root}/${name}`, hook)).toBe(new URL(path, hook).href);
+  }
+  for (const name of ['ask-schema', 'per-runner-optional-strings', 'utf8', 'index', 'activity.test', 'test-factories.testkit',
+    'missing', 'constructor', 'activity.ts', '', '..', '/activity', 'x/../activity', '..\\activity', '%2e%2e%2factivity']) {
+    expect(() => resolvePluginEntry(`${root}/${name}`, hook)).toThrow('Cannot import');
+  }
+});
+
 it('registers the hook once per process and maps only the allowlisted plugin entries', async () => {
   vi.resetModules();
   const registerHooks = vi.fn();
@@ -30,6 +44,9 @@ it('registers the hook once per process and maps only the allowlisted plugin ent
   for (const [specifier, stem] of Object.entries(PLUGIN_ENTRY_SUBPATHS)) {
     expect(resolve(specifier, {}, next)).toEqual({ url: runningPluginEntryUrl(undefined, stem), shortCircuit: true });
   }
+  expect(resolve('@hearsay-tools/squawk/plugin/contract/activity', {}, next)).toEqual({
+    url: new URL('../../../contract/src/activity.ts', import.meta.url).href, shortCircuit: true,
+  });
   expect(next).not.toHaveBeenCalled();
   for (const other of ['@hearsay-tools/squawk', '@hearsay-tools/squawk/plugin/runner-kit', '@hearsay-tools/squawk/app-type']) {
     expect(() => resolve(other, {}, next)).toThrow(`Cannot import ${other}: a plugin imports Squawk only from @hearsay-tools/squawk/plugin (or its documented kit subpaths).`);

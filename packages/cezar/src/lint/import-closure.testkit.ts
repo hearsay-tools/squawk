@@ -1,9 +1,8 @@
 import { globSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
-import { PLUGIN_ENTRY_SUBPATHS } from '../plugin/resolve-hook.ts';
-
-const PLUGIN_DIR = join(import.meta.dirname, '..', 'plugin');
+import { resolvePluginEntry } from '../plugin/resolve-hook.ts';
 
 type Node = { type: string; start?: number | null; end?: number | null; [key: string]: unknown };
 
@@ -121,8 +120,9 @@ export function importClosure(entry: string): string[] {
     for (const specifier of runtimeImports(readFileSync(path, 'utf8'), path)) {
       if (specifier.startsWith('./') || specifier.startsWith('../')) {
         visit(join(dirname(path), specifier).replace(/\.js$/, '.ts'));
-      } else if (Object.hasOwn(PLUGIN_ENTRY_SUBPATHS, specifier)) {
-        visit(join(PLUGIN_DIR, `${PLUGIN_ENTRY_SUBPATHS[specifier]}.ts`));
+      } else if (specifier.startsWith('@hearsay-tools/squawk/plugin')) {
+        const target = resolvePluginEntry(specifier);
+        if (target) visit(fileURLToPath(target));
       }
     }
   };

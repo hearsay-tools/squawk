@@ -1,18 +1,6 @@
 {
   "entries": [
     {
-      "file": "packages/cezar/src/features/activity/project-topic.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/publisher.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/activity/publisher.ts",
       "kind": "import",
       "target": "packages/cezar/src/runs/ports.ts",
@@ -22,42 +10,6 @@
       "file": "packages/cezar/src/features/activity/publisher.ts",
       "kind": "import",
       "target": "packages/cezar/src/server/cockpit-ownership.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/read-model.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/read-model.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/activity",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/read-model.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/attention",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/read-model.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/cards",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/read-model.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/run-predicates",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/read-model.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/waiting-on",
       "count": 1
     },
     {
@@ -91,18 +43,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/activity/routes.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/activity",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/service.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/activity/service.ts",
       "kind": "import",
       "target": "packages/cezar/src/ci-wait/progress.ts",
@@ -128,24 +68,6 @@
     },
     {
       "file": "packages/cezar/src/features/activity/tool-activity.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/tool-activity.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/activity",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/tool-activity.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/run-predicates",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/tool-activity.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/ui-events.ts",
       "count": 1
@@ -166,30 +88,6 @@
       "file": "packages/cezar/src/features/activity/tool-activity.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/clamp-text.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/wait.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/wait.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/activity",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/wait.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/run-predicates",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/activity/wait.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/waiting-on",
       "count": 1
     },
     {

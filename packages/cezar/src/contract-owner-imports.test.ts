@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, it } from 'vitest';
+import { PLUGIN_CONTRACT } from './plugin/contract-modules.ts';
 
 /**
  * `delegation.ts` and `waits.ts` are large contract modules with contract imports of their own.
@@ -82,12 +83,23 @@ const mayTakeFrom = (text: string, specifiers: string[]) =>
   // oxlint-disable-next-line cez/regex-module-syntax -- plain-text pre-filter; fileIndirectImports parses every file it lets through
   specifiers.some((specifier) => text.includes(specifier)) || /\bfrom\s*(['"])[^'"\n]*\\/.test(text);
 
+function contractOwners(): Owners {
+  const owners: Owners = new Map();
+  const root = new Map<string, string>();
+  for (const module of CHECKED) {
+    const moduleOwners = reExports(module);
+    owners.set(`${CONTRACT}/${module}`, moduleOwners);
+    owners.set(`${PLUGIN_CONTRACT}/${module}`, moduleOwners);
+    owners.set(`./${module}.ts`, moduleOwners);
+    for (const [name, owner] of moduleOwners) root.set(name, owner);
+  }
+  owners.set(PLUGIN_CONTRACT, root);
+  return owners;
+}
+
 /** Each `<file>: <name> from <module>, owned by <owner>` the Squawk and contract sources take the long way. */
 function indirectImports(): string[] {
-  const owners: Owners = new Map(CHECKED.flatMap((module) => {
-    const moduleOwners = reExports(module);
-    return [[`${CONTRACT}/${module}`, moduleOwners], [`./${module}.ts`, moduleOwners]];
-  }));
+  const owners = contractOwners();
   const specifiers = [...owners.keys()].flatMap((source) => [`'${source}'`, `"${source}"`]);
   const contract = join(repo, 'packages/contract/src');
   const checkedHere = new Set([...CHECKED, 'index'].map((module) => join(contract, `${module}.ts`)));
@@ -114,6 +126,17 @@ describe('imports from delegation.ts and waits.ts', () => {
       'packages/contract/src/escaped.ts: agentInputSchema from ./delegation.ts, owned by agent-input',
     ]);
     expect(mayTakeFrom("import { x } from './other.ts';\n", ["'./delegation.ts'"])).toBe(false);
+  });
+
+  it('checks plugin contract values but not type-only imports or direct owners', () => {
+    const root = '@hearsay-tools/squawk/plugin/contract';
+    const owners = contractOwners();
+    const scan = (source: string) => fileIndirectImports(join(repo, 'example.ts'), source, owners, false);
+    expect(scan(`import { agentInputSchema } from '${root}/delegation';`)).toEqual([
+      `example.ts: agentInputSchema from ${root}/delegation, owned by agent-input`,
+    ]);
+    expect(scan(`export { WAIT_LIMIT } from '${root}';`)).toHaveLength(1);
+    expect(scan(`import type { Wait } from '${root}'; import { WAIT_LIMIT } from '${root}/wait-limits';`)).toEqual([]);
   });
 
   it('take no re-exported value from them', () => {

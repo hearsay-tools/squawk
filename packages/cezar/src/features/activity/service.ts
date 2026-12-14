@@ -1,4 +1,4 @@
-import type { ActivitySnapshot } from '@open-mercato/cezar-contract';
+import type { ActivitySnapshot } from '@hearsay-tools/squawk/plugin/contract';
 import type { CiProgressRegistry } from '../../ci-wait/progress.ts';
 import type { ServerPluginContext } from '@hearsay-tools/squawk/plugin';
 import { ActivityDemand } from './demand.ts';

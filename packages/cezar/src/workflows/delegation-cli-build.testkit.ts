@@ -24,7 +24,7 @@ function pluginFolders(): PluginFolder[] {
 
 /** Each output name and its source: the CLI, the plugin kit entries and each bundled runner or feature. */
 function entryPoints(cli: string, folders: readonly PluginFolder[]): Record<string, string> {
-  const points: Record<string, string> = { cli };
+  const points: Record<string, string> = { cli, 'contract/index': join(sourceRoot, '../../contract/src/index.ts') };
   for (const stem of new Set(Object.values(PLUGIN_ENTRY_SUBPATHS))) points[`plugin/${stem}`] = join(sourceRoot, 'plugin', `${stem}.ts`);
   for (const folder of folders) points[`${folder.kind}/${folder.id}/plugin`] = folder.entry;
   return points;

@@ -1,10 +1,11 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { describe, expect, it } from 'vitest';
 import { runnerClassNames } from '../lint/owner-reader-rules.ts';
-import { PLUGIN_ENTRY_SUBPATHS } from '../plugin/resolve-hook.ts';
+import { resolvePluginEntry } from '../plugin/resolve-hook.ts';
 // A test that drives one runner loads that runner's adapter and none of the other five, so an
 // edit to one adapter reruns only its own per-runner tests (hearsay-tools/cezarion#2939). The
 // closure is every module the file reaches through static and dynamic imports; esbuild reads a
@@ -32,16 +33,12 @@ function perRunnerFiles(): Array<{ file: string; runner: string }> {
   }));
 }
 
-const PLUGIN_ENTRY_PATHS: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(PLUGIN_ENTRY_SUBPATHS).map(([specifier, stem]) => [specifier, join(src, 'plugin', `${stem}.ts`)]),
-);
-
 const pluginKitAlias = {
   name: 'plugin-kit-alias',
   setup(buildApi: { onResolve: (opts: { filter: RegExp }, cb: (args: { path: string }) => { path: string } | undefined) => void }) {
-    buildApi.onResolve({ filter: /^@hearsay-tools\/squawk\/plugin(?:\/[^/]+)?$/ }, (args) => {
-      const target = PLUGIN_ENTRY_PATHS[args.path];
-      return target ? { path: target } : undefined;
+    buildApi.onResolve({ filter: /^@hearsay-tools\/squawk\/plugin(?:\/.*)?$/ }, (args) => {
+      const target = resolvePluginEntry(args.path);
+      return target ? { path: fileURLToPath(target) } : undefined;
     });
   },
 };

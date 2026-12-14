@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { findPackGaps, PLUGIN_ENTRY_FILES } from './pack-check.ts';
+import { CONTRACT_ENTRIES } from './plugin/contract-modules.ts';
 import { PLUGIN_ENTRY_SUBPATHS } from './plugin/resolve-hook.ts';
 import { copyRunnerAssets, listRunnerAssets } from '../scripts/copy-runner-assets.mjs';
 
-const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { exports: Record<string, string> };
+const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { exports: Record<string, unknown> };
 
 const RUNNERS = ['alpha', 'beta'];
 const RUNNER_ENTRIES = RUNNERS.map(id => `dist/runners/${id}/index.js`);
@@ -77,14 +78,27 @@ describe('findPackGaps', () => {
     ]);
   });
 
+  it.each(['dist/contract/index.js', 'dist/contract/index.d.ts', 'dist/contract/activity.d.ts'])(
+    'requires %s in the tarball', file => {
+      expect(findPackGaps(goodPack.filter(path => path !== file), RUNNERS)).toEqual([expect.stringContaining(`${file} is missing`)]);
+    },
+  );
+
   it('refuses a tarball checked against no bundled runner', () => {
     expect(findPackGaps(withEntries(['web/dist/index.html', 'web/dist/assets/a.js']), [])).toEqual([expect.stringContaining('no bundled runner')]);
   });
 
   it('checks every plugin subpath that package.json exports and the resolve hook maps', () => {
-    const exported = Object.entries(packageJson.exports).filter(([subpath]) => subpath.startsWith('./plugin')).map(([, file]) => file.replace(/^\.\//, ''));
-    expect([...PLUGIN_ENTRY_FILES].sort()).toEqual(exported.sort());
-    expect(PLUGIN_ENTRY_FILES).toHaveLength(Object.keys(PLUGIN_ENTRY_SUBPATHS).length);
+    const exported = Object.fromEntries(Object.entries(packageJson.exports).filter(([key]) => key.startsWith('./plugin')));
+    const expected = new Map<string, unknown>();
+    const key = (specifier: string) => specifier.replace('@hearsay-tools/squawk', '.');
+    for (const [specifier, stem] of Object.entries(PLUGIN_ENTRY_SUBPATHS)) expected.set(key(specifier), `./dist/plugin/${stem}.js`);
+    for (const [specifier, name] of CONTRACT_ENTRIES) {
+      expected.set(key(specifier), { types: `./dist/contract/${name}.d.ts`, default: './dist/contract/index.js' });
+    }
+    expect(exported).toEqual(Object.fromEntries(expected));
+    expect(PLUGIN_ENTRY_FILES).toEqual(expect.arrayContaining([...CONTRACT_ENTRIES.values()].map(name => `dist/contract/${name}.d.ts`)));
+    for (const stem of Object.values(PLUGIN_ENTRY_SUBPATHS)) expect(PLUGIN_ENTRY_FILES).toContain(`dist/plugin/${stem}.js`);
   });
 
   it('accepts present runner .mjs assets and fails when one is missing from the tarball', () => {

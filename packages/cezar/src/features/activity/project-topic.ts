@@ -1,5 +1,5 @@
 import { z, type LiveTopicPublisher } from '@hearsay-tools/squawk/plugin';
-import type { ActivityProject, ActivitySnapshot } from '@open-mercato/cezar-contract';
+import type { ActivityProject, ActivitySnapshot } from '@hearsay-tools/squawk/plugin/contract';
 import type { ActivityDemand } from './demand.ts';
 import { createActivityPublisher, type ActivityPublisherDeps } from './publisher.ts';
 import type { createActivitySources, LoadedProject } from './sources.ts';

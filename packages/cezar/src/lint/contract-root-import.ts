@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from '@babel/parser';
+import { CONTRACT_ENTRIES, PLUGIN_CONTRACT } from '../plugin/contract-modules.ts';
 import { repoRoot } from './source-rule.ts';
 import { child, children, nameOf, stringOf, type AstRule, type EsNode, type Visitors } from './ast-rule.ts';
 import { scanSource } from './ast-tree.ts';
@@ -9,14 +10,14 @@ import { scanSource } from './ast-tree.ts';
  * Contract values load through module subpaths, never through a package root
  * (hearsay-tools/cezarion#1237).
  *
- * Both roots, `@open-mercato/cezar-contract` and `@open-mercato/cezar-api-client`, re-export every
+ * The contract, API client and plugin contract roots re-export every
  * contract module, delegation's schemas among them. A value imported through a root puts all of
  * them in the importer's runtime closure, so an edit to any shared schema reruns tests that never
  * use it. A type import costs nothing at runtime, so the roots stay open to `import type`, to
  * `export type … from` and to an `import('<root>').T` type query inside a type alias. Everything
  * else is refused.
  */
-const ROOTS = ['@open-mercato/cezar-contract', '@open-mercato/cezar-api-client'];
+const ROOTS = [PLUGIN_CONTRACT, '@open-mercato/cezar-contract', '@open-mercato/cezar-api-client'];
 export const SCANNED = ['packages/cezar/src', 'packages/cezar/test', 'packages/web/src', 'packages/web/e2e', 'packages/api-client/src', 'packages/contract/src'];
 export const exemptionsPath = join(repoRoot, 'packages/cezar/src/lint/contract-root-import.baseline.json');
 
@@ -76,6 +77,10 @@ export function hint(site: RootImport, known: Owners = (owners ??= subpathOwners
   const advice = site.names.map((name) => {
     if (name.startsWith('type ')) return `${name.slice(5)} → \`import type\` from the root`;
     const owner = known.get(name);
+    if (site.root === PLUGIN_CONTRACT) {
+      const target = `${PLUGIN_CONTRACT}/${owner?.contract}`;
+      return `${name} → ${CONTRACT_ENTRIES.has(target) ? target : `${PLUGIN_CONTRACT}/<module>`}`;
+    }
     if (owner?.apiClient) return `${name} → @open-mercato/cezar-api-client/${owner.apiClient}`;
     if (owner?.contract) {
       return site.root === '@open-mercato/cezar-api-client'
@@ -84,6 +89,7 @@ export function hint(site: RootImport, known: Owners = (owners ??= subpathOwners
     }
     return `${name} → (no defining module found)`;
   });
+  if (site.root === PLUGIN_CONTRACT && !advice.length) advice.push(`${PLUGIN_CONTRACT}/<module>`);
   return `${site.kind} of ${site.root}${advice.length ? `: ${advice.join(', ')}` : ''}`;
 }
 
