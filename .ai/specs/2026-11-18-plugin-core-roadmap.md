@@ -760,17 +760,21 @@ target they are four groups:
 
 | Group | Entries | In the epic |
 | --- | ---: | --- |
-| What the public entries already offer: the plugin entry by relative path (30), `zod` (37), `hono` (5), `server/validators.ts` (4) | 76 | Yes |
+| What the public entries offer or will offer after small additions: the plugin entry by relative path (30), `zod` (37), `hono` (5), `server/validators.ts` (4) | 76 | Yes |
 | The contract package | 175 | Yes |
 | Other packages (`@modelcontextprotocol/sdk`, `ws`) | 7 | No |
 | Core modules | 426 | No |
+
+The entries export the plugin types, `z`, project routes and the query validator today. The
+epic adds what the other features use: routes outside one project, the body and parameter
+validators, and the route handler types.
 
 The contract package is private, and `packages/cezar/scripts/inline-contract.mjs` inlines it
 into the build, so no plugin can import it by name. Features get it through one public plugin
 entry that resolves to the running copy (owner decision, 2026-12-14). Copying each feature's
 schemas into its folder, as reports did, was the other option. Features take 166 different
-value names from the contract and only 7 are used by two features, so copying would keep 137
-schemas in two places. The entry is an interim home for a feature's own schemas: step 6 moves
+value names from the contract and only 7 are used by two features. 90 of the names are schemas,
+so copying would keep 90 schemas in two places. The entry is an interim home for a feature's own schemas: step 6 moves
 them into the feature with its cockpit view. The entry carries no stability promise
 ([ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md)).
 
