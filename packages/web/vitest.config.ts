@@ -1,4 +1,5 @@
 import { checkWorkspaceResolution } from '../../scripts/check-workspace-resolution.mjs'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, mergeConfig } from 'vitest/config'
 
 checkWorkspaceResolution()
@@ -13,6 +14,10 @@ export default mergeConfig(
   defineConfig({
     test: {
       name: 'web',
+      // The card-view guard loads server card kinds from source, before the plugin package is built.
+      alias: [
+        { find: /^@hearsay-tools\/squawk\/plugin$/, replacement: fileURLToPath(new URL('../cezar/src/plugin/index.ts', import.meta.url)) },
+      ],
       environment: 'jsdom',
       // Node 26 exposes undefined localStorage without --localstorage-file. Disable
       // the Node globals so Vitest installs jsdom's per-window storage instead
