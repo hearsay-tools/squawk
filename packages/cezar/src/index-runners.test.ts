@@ -57,6 +57,7 @@ it('migrates legacy accounts before remote-settings status in a cold process', (
     import { mkdirSync, readFileSync } from 'node:fs';
     import { Home } from './packages/cezar/src/home/home.ts';
     import { prepareOperatorHome } from './packages/cezar/src/home/entry.ts';
+    import { installPluginResolveHook } from './packages/cezar/src/plugin/resolve-hook.ts';
     import { runSubcommand } from './packages/cezar/src/subcommands.ts';
     const legacy = Home.sandbox(${JSON.stringify(root)} + '/legacy', { layout: 'legacy' });
     const target = Home.sandbox(${JSON.stringify(root)} + '/target');
@@ -65,6 +66,7 @@ it('migrates legacy accounts before remote-settings status in a cold process', (
     Home.seed(legacy, legacy.workspaceConfig, { agentProfiles: [account],
       projects: [{ root: '/project', agentProfile: { claude: 'work' } }] });
     // The boot loads every bundled feature, so their parts are in the tables cli-boot seals.
+    installPluginResolveHook();
     await import('./packages/cezar/src/features/automations/boot.testkit.ts');
     await import('./packages/cezar/src/features/preview/boot.testkit.ts');
     await import('./packages/cezar/src/features/conversations/boot.testkit.ts');
