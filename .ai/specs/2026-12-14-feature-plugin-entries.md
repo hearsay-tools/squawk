@@ -13,7 +13,7 @@ Leave the 426 core module rows (424 after the two route cleanups) for feature-sp
 
 - Outcome: no bundled feature imports `plugin/index.ts` by relative path, `zod`, `hono`, `server/validators.ts` or `@open-mercato/cezar-contract*`. Default installs keep the same routes, responses and launch prompts.
 - Proof: at most 433 lint rows remain, none for the sweep or contract. `feature-copy-out.test.ts` proves that a host-folder plugin with no `node_modules` ancestor validates with a contract schema from the release tarball. ADR 0081 records the rule, `docs/plugins.md` describes the entries and the roadmap reports final lint and complete Squeal selection counts. All eight child issues are closed and this spec is `Status: done`.
-- Failure: `cez/contract-root-import` rejects a value import from `@hearsay-tools/squawk/plugin/contract`. Both `resolve-hook.ts` and `cez/feature-folder-escape` reject invalid, traversal, `index` and `*.test` subpaths. `inline-contract.mjs` fails the build if `dist/contract/index.js` lacks an imported value.
+- Failure: `cez/contract-root-import` rejects a value import from `@hearsay-tools/squawk/plugin/contract`. In source and `dist/`, `resolve-hook.ts` and `cez/feature-folder-escape` reject subpaths outside the bundle-complete allowlist before load. `inline-contract.mjs` fails the build if an emitted import fails to link or if `dist/contract/index.js` lacks any runtime export of an allowed module. This includes exports used only by host plugins.
 
 ## Decisions
 
@@ -31,7 +31,11 @@ Import registration types and `z` from `@hearsay-tools/squawk/plugin`. Keep Hono
 
 Use `@hearsay-tools/squawk/plugin/contract/<module>` for values and types. Reserve `@hearsay-tools/squawk/plugin/contract` for `import type`. Extend `cez/contract-root-import` and `contract-owner-imports.test.ts` to require module subpaths for values.
 
-Resolve to the running copy. In source, Vitest and Squeal, map each subpath directly to `packages/contract/src/<module>.ts`. This keeps unrelated schemas out of the test selection and avoids loading them at startup. In `dist/` and the release tarball, `resolve-hook.ts` and the `exports` map in `packages/cezar/package.json` point every valid subpath to the single inlined `dist/contract/index.js`. Have `inline-contract.mjs` emit `dist/contract/<module>.d.ts` per module and check export completeness for `@hearsay-tools/squawk/plugin/contract*` imports too.
+Allow only **bundle-complete** modules: every runtime export of `packages/contract/src/<module>.ts` must be present in `dist/contract/index.js`. In both source and `dist/`, `resolve-hook.ts` and `cez/feature-folder-escape` check `<module>` against the same allowlist before load. Reject invalid names, traversal, `index`, `*.test` and `*.testkit`. Exclude `ask-schema`, `per-runner-optional-strings` and `utf8` in full. The bundle lacks `askContextSchema`, `perRunnerOptionalStrings` and `utf8Bytes`, respectively.
+
+Resolve to the running copy. In source, Vitest and Squeal, map each allowed subpath directly to `packages/contract/src/<module>.ts`. This keeps unrelated schemas out of the test selection and avoids loading them at startup. In `dist/` and the release tarball, `resolve-hook.ts` and the `exports` map in `packages/cezar/package.json` point only allowed subpaths to the single inlined `dist/contract/index.js`.
+
+At build time, `inline-contract.mjs` emits `dist/contract/<module>.d.ts` for each allowed module and links every emitted `dist/` importer of `@hearsay-tools/squawk/plugin/contract*` against the bundle. Host plugins live outside `dist/`, so linking alone cannot check their imports. Separately compare the full set of runtime exports of each allowed source module with the bundle. Fail the build on any missing name.
 
 This entry serves bundled features until their cockpit views move and outside plugins that need shared domain types. It has no stability promise. In step 6, each feature's own schemas leave both `packages/contract` and the entry when its view moves.
 
@@ -81,6 +85,8 @@ Exit on `main`: zero rows for relative `plugin/index.ts`, `zod`, `hono` or `serv
 
 S2a (hearsay-tools/squawk#5357, after S1a): implement mirrored subpaths and migrate `activity` (17 rows). Update `resolve-hook.ts`, `packages/cezar/package.json`, the owner-approved `tsconfig.json` and `vitest.config.ts`, and `mock-wire-evidence.config.mjs`. Cover the build and package in `inline-contract.mjs`, `pack-check.ts` and the closure and build testkits. Enforce the import rules in `feature-folder-escape.ts`, `contract-root-import.ts` and `contract-owner-imports.test.ts`.
 
+Use the same bundle-complete allowlist for resolution and lint. Test rejection before load in source and `dist/`, including the three internal modules above. Test both `inline-contract.mjs` checks: an emitted importer that cannot link and a missing runtime export on an allowed subpath with no emitted importer must each fail the build.
+
 After S2a, migrate the remaining eight folders:
 
 | Slice | Issue | Features (rows) |
@@ -110,10 +116,11 @@ None of the nine [template](TEMPLATE.md) tables apply. Import resolution changes
 
 | Import or environment | Expected result |
 | --- | --- |
-| Valid module in source, Vitest or Squeal | Resolve only `packages/contract/src/<module>.ts` for that subpath. |
-| Valid module in `dist/` or the tarball | Use the running `dist/contract/index.js` and the module's declarations. |
+| Allowed module in source, Vitest or Squeal | Resolve only `packages/contract/src/<module>.ts` for that subpath. |
+| Allowed module in `dist/` or the tarball | Use the running `dist/contract/index.js` and the module's declarations. |
 | Root `import type` | Accept it. Emit no runtime import. |
 | Root value import | Fail `cez/contract-root-import`. |
-| Invalid or traversal subpath, `index` or `*.test` | Refuse it in `resolve-hook.ts` and `cez/feature-folder-escape`. |
-| Imported value missing from the bundle | Fail the build in `inline-contract.mjs`. |
+| Subpath outside the allowlist, including `ask-schema`, `per-runner-optional-strings`, `utf8`, invalid names, traversal, `index`, `*.test` or `*.testkit` | `resolve-hook.ts` and `cez/feature-folder-escape` reject it before load in source and `dist/`. |
+| An emitted importer requests a missing value | `inline-contract.mjs` fails the build when linking the importer. |
+| An allowed module exports a runtime value missing from the bundle, even if only a host plugin uses it | `inline-contract.mjs` fails the build when checking all allowed subpaths. |
 | Host plugin with no `node_modules` ancestor | Resolve the running host's schema and validate the response. |
