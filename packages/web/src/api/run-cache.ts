@@ -7,6 +7,7 @@ import type {
   RunIndexEntry,
   RunsIndexResponse,
 } from '@open-mercato/cezar-api-client'
+import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ProjectAddress, RunAddress } from './run-address'
 import { liveBootProject } from './live-coordinator'
@@ -64,6 +65,17 @@ function diffRowKeys(previous: RunIndexEntry, patched: RunIndexEntry): (keyof Ru
   return changed
 }
 
+/**
+ * The scopes one local run is cached under: its own project, the scope that holds it, the current
+ * scope read at call time, and both keys of the boot project when either names it.
+ */
+function runScopes(target: ProjectAddress) {
+  const boot = liveBootProject()
+  const named = [target.projectId, target.cacheScope]
+  const aliases = boot !== undefined && named.some(scope => scope === boot || scope === 'default') ? [boot, 'default'] : []
+  return [...new Set([...named, ...aliases, queryScope()])]
+}
+
 export function createRunCacheWriter(client: QueryClient) {
   /**
    * Mark the WORKSPACE run index stale after a change to one run's read state.
@@ -107,12 +119,26 @@ export function createRunCacheWriter(client: QueryClient) {
       return
     }
     if (action === 'runs') return client.invalidateQueries({ queryKey: [target.cacheScope, 'runs'] })
-    const boot = liveBootProject()
-    const named = [target.projectId, target.cacheScope]
-    const aliases = boot !== undefined && named.some(scope => scope === boot || scope === 'default') ? [boot, 'default'] : []
-    const scopes = new Set([...named, ...aliases, queryScope()])
-    return Promise.all([...scopes].map(scope => client.invalidateQueries({ queryKey: [scope, 'runs'] })))
+    return Promise.all(runScopes(target).map(scope => client.invalidateQueries({ queryKey: [scope, 'runs'] })))
       .then(() => undefined)
+  }
+
+  /**
+   * Write a card the server answered for (submitted, dismissed) into every cached detail of its
+   * run, in the same scopes `send` refreshes. Until the refetch lands, the card dock and every
+   * other surface read the closed card, so an answered card never counts as open or blocking
+   * (hearsay-tools/squawk#5328). Call it before the invalidation: the refetch then cancels any
+   * detail read that started before the answer.
+   */
+  function writeCard(address: RunAddress, card: SupervisorCard) {
+    const keys = address.hostId === undefined
+      ? runScopes(address).map(scope => [scope, 'runs', 'detail', address.runId])
+      : [detailKey(address)]
+    for (const key of keys) {
+      const run = client.getQueryData<RunRecord>(key)
+      if (!run?.cards?.some(entry => entry.id === card.id)) continue
+      client.setQueryData<RunRecord>(key, { ...run, cards: run.cards.map(entry => entry.id === card.id ? card : entry) })
+    }
   }
 
   const stampFor = (read: boolean, id: string, updated: RunRecord) =>
@@ -246,7 +272,7 @@ export function createRunCacheWriter(client: QueryClient) {
     }
   }
 
-  return { patchRead, patchIndex, invalidateAfter }
+  return { patchRead, patchIndex, invalidateAfter, writeCard }
 }
 
 export type ReadPatch = Awaited<ReturnType<ReturnType<typeof createRunCacheWriter>['patchRead']>>

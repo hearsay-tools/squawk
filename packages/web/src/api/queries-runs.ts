@@ -19,6 +19,7 @@ import type {
   RunRecord,
   RunsIndexResponse,
 } from '@open-mercato/cezar-api-client'
+import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { toast } from '@/components/ui/toaster'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { projectAddress, runAddress, type ProjectAddress, type RunAddress } from './run-address'
@@ -544,12 +545,18 @@ function invalidateAfterCardMutation(
   }
 }
 
+interface CardMutationOptions<TResult> {
+  /** The card the server answered with; it is written into the cached run before the refetch. */
+  answeredCard?: (result: TResult) => SupervisorCard
+  invalidateOnErrorStatuses?: readonly number[]
+}
+
 function useCardMutation<TResult, TVariables>(
   runId: string,
   projectId: string | undefined,
   hostId: string | undefined,
   mutationFn: (variables: TVariables) => Promise<TResult>,
-  invalidateOnErrorStatuses: readonly number[] = [409],
+  { answeredCard, invalidateOnErrorStatuses = [409] }: CardMutationOptions<TResult> = {},
 ) {
   const queryClient = useQueryClient()
   const writer = useRunCacheWriter()
@@ -558,8 +565,10 @@ function useCardMutation<TResult, TVariables>(
     retry: false,
     mutationFn,
     onMutate: () => projectAddress({ projectId, hostId }),
-    onSuccess: (_result, _variables, address) => {
-      if (address) invalidateAfterCardMutation(queryClient, writer, address)
+    onSuccess: (result, _variables, address) => {
+      if (!address) return
+      if (answeredCard) writer.writeCard({ ...address, runId }, answeredCard(result))
+      invalidateAfterCardMutation(queryClient, writer, address)
     },
     onError: (error, _variables, address) => {
       if (error instanceof ApiError && invalidateOnErrorStatuses.includes(error.status) && address) {
@@ -572,12 +581,14 @@ function useCardMutation<TResult, TVariables>(
 /** Submit an open Supervisor Card and refresh run detail, summaries, index, and Activity. */
 export function useSubmitRunCard(runId: string, projectId?: string, hostId?: string) {
   return useCardMutation(runId, projectId, hostId, ({ cardId, values }: { cardId: string; values?: Record<string, unknown> | undefined }) =>
-    submitRunCard(projectId, runId, cardId, values, hostId))
+    submitRunCard(projectId, runId, cardId, values, hostId), { answeredCard: (result) => result.card })
 }
 
 /** Dismiss an open non-blocking Supervisor Card and refresh run detail, summaries, index, and Activity. */
 export function useDismissRunCard(runId: string, projectId?: string, hostId?: string) {
-  return useCardMutation(runId, projectId, hostId, (cardId: string) => dismissRunCard(projectId, runId, cardId, hostId))
+  return useCardMutation(runId, projectId, hostId, (cardId: string) => dismissRunCard(projectId, runId, cardId, hostId), {
+    answeredCard: (result) => result.card,
+  })
 }
 
 /** Withdraw an active Standing PR Watch chain and refresh run detail, summaries, index, and Activity. */
@@ -587,6 +598,6 @@ export function useWithdrawPrWatch(runId: string, projectId?: string, hostId?: s
     projectId,
     hostId,
     (watchId: string) => withdrawPrWatch(runId, watchId, { projectId, hostId }),
-    [404, 409],
+    { invalidateOnErrorStatuses: [404, 409] },
   )
 }
