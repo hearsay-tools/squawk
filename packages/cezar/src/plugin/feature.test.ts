@@ -1,11 +1,13 @@
 import { expect, it } from 'vitest';
 import * as kit from '@hearsay-tools/squawk/plugin/feature';
+import { matchesRunSearch } from '@open-mercato/cezar-contract/run-search';
 import { reportsQuerySchema as clientQuery } from '@open-mercato/cezar-contract/reports';
 import { reportsQuerySchema } from '../features/reports/contract.ts';
 import { artifactIndex } from '../runs/artifact-index.ts';
 
 it('shares the running artifact index without exporting feature-specific services', () => {
   expect(kit.artifactIndex).toBe(artifactIndex);
+  expect(kit.matchesRunSearch).toBe(matchesRunSearch);
   expect(Object.keys(kit).sort()).toEqual(['RUN_SEARCH_FIELDS', 'artifactIndex', 'createProjectRoutes', 'matchesRunSearch', 'queryZodValidator']);
 });
 

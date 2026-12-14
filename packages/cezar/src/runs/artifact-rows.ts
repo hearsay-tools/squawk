@@ -11,7 +11,7 @@ export const ARTIFACTS_MIGRATION = `
 `;
 export const ARTIFACTS_GROUPING_MIGRATION = `
   -- Schema 17 rebuilds the artifacts cache with group_key and clears backfill completion so
-  -- the index repopulates every owned task's snapshots from disk with canonical group keys.
+  -- ReportsIndex repopulates every owned task's HTML snapshots from disk with canonical group keys.
   DROP TABLE IF EXISTS artifacts;
   CREATE TABLE artifacts (
     id TEXT PRIMARY KEY, run_id TEXT NOT NULL, name TEXT NOT NULL,
