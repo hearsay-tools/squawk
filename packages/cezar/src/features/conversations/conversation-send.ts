@@ -1,10 +1,10 @@
 import { commandText } from '../../home/command.ts';
-import type { AgentInput, ConversationMessage, ConversationSendRequest, RequestOutcome } from '@open-mercato/cezar-contract';
+import type { AgentInput, ConversationMessage, ConversationSendRequest, RequestOutcome } from '@hearsay-tools/squawk/plugin/contract';
 import type { ConversationLedger } from '../../runs/ports.ts';
 import { acceptedRequest } from '../../runs/conversation-ledger.ts';
-import { MAX_CONVERSATION_REQUEST_SECONDS } from '@open-mercato/cezar-contract/conversations';
-import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
-import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
+import { MAX_CONVERSATION_REQUEST_SECONDS } from '@hearsay-tools/squawk/plugin/contract/conversations';
+import { messagingAllowed } from '@hearsay-tools/squawk/plugin/contract/task-options';
+import { isUsageLimitHold } from '@hearsay-tools/squawk/plugin/contract/usage-limit-hold';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ConversationProject } from './service.ts';
 import { finishing } from '../../runs/task-rights.ts';

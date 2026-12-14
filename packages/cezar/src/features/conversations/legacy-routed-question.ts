@@ -1,4 +1,4 @@
-import type { RequestOutcome } from '@open-mercato/cezar-contract';
+import type { RequestOutcome } from '@hearsay-tools/squawk/plugin/contract';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunStore } from '../../runs/store.ts';
 import { historyDeleting } from '../../runs/task-rights.ts';

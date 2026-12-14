@@ -2,18 +2,6 @@
   "entries": [
     {
       "file": "packages/cezar/src/features/conversations/activity-requests.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/activity-requests.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/activity",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/activity-requests.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/activity-requests-registry.ts",
       "count": 1
@@ -28,24 +16,6 @@
       "file": "packages/cezar/src/features/conversations/activity-requests.ts",
       "kind": "import",
       "target": "packages/cezar/src/runs/store.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/conversations",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/delegation",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/discovery",
       "count": 1
     },
     {
@@ -70,12 +40,6 @@
       "file": "packages/cezar/src/features/conversations/cli.ts",
       "kind": "import",
       "target": "packages/cezar/src/home/command.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/completion-obligations.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
       "count": 1
     },
     {
@@ -122,12 +86,6 @@
     },
     {
       "file": "packages/cezar/src/features/conversations/conversation-reconciler.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/conversation-reconciler.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/family-reconcile-registry.ts",
       "count": 1
@@ -158,12 +116,6 @@
     },
     {
       "file": "packages/cezar/src/features/conversations/conversation-send.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/conversation-send.ts",
       "kind": "import",
       "target": "packages/cezar/src/runs/ports.ts",
       "count": 1
@@ -172,24 +124,6 @@
       "file": "packages/cezar/src/features/conversations/conversation-send.ts",
       "kind": "import",
       "target": "packages/cezar/src/runs/conversation-ledger.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/conversation-send.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/conversations",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/conversation-send.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/task-options",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/conversation-send.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/usage-limit-hold",
       "count": 1
     },
     {
@@ -208,18 +142,6 @@
       "file": "packages/cezar/src/features/conversations/conversation-send.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/delegation-error.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/conversations.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/conversations.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/usage-limit-hold",
       "count": 1
     },
     {
@@ -302,12 +224,6 @@
     },
     {
       "file": "packages/cezar/src/features/conversations/legacy-routed-question.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/legacy-routed-question.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/uuid-from.ts",
       "count": 1
@@ -332,12 +248,6 @@
     },
     {
       "file": "packages/cezar/src/features/conversations/questions.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/questions.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/ask.ts",
       "count": 1
@@ -346,18 +256,6 @@
       "file": "packages/cezar/src/features/conversations/questions.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/uuid-from.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/request-wait-kind.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/request-wait-kind.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/waits",
       "count": 1
     },
     {
@@ -416,24 +314,6 @@
     },
     {
       "file": "packages/cezar/src/features/conversations/routes.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/conversations",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/routes.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/delegation",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/routes.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/discovery",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/routes.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/delegation-error.ts",
       "count": 1
@@ -442,42 +322,6 @@
       "file": "packages/cezar/src/features/conversations/routes.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/session-route-registry.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/service.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/service.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/conversations",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/service.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/delegation",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/service.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/discovery",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/service.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/task-options",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/service.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/waits",
       "count": 1
     },
     {
@@ -592,24 +436,6 @@
       "file": "packages/cezar/src/features/conversations/service.ts",
       "kind": "import",
       "target": "packages/cezar/src/workflows/run/wait-kinds.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/task-discovery.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/discovery",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/task-discovery.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/task-options",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/conversations/task-discovery.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/attention",
       "count": 1
     },
     {

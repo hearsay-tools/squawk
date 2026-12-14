@@ -1,7 +1,7 @@
 /** The worker workspace kinds: one definition per `workspace.kind`. Delegation code and the run
  *  engine's port ask the definition; they never call a kind's own functions directly. */
-import type { WorkerChangeReport, WorkerDestroy, WorkerDestroyResult, WorkerDestroyWork, WorkerDiff, WorkerWorkspace } from '@open-mercato/cezar-contract';
-import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
+import type { WorkerChangeReport, WorkerDestroy, WorkerDestroyResult, WorkerDestroyWork, WorkerDiff, WorkerWorkspace } from '@hearsay-tools/squawk/plugin/contract';
+import { ownedWorkspace } from '@hearsay-tools/squawk/plugin/contract/delegation';
 import type { RunRecord } from '../../runs/store.ts';
 import type { WorkerSettlement, WorkerWorkspaceOpened, WorkerWorkspacePort, WorkerWorkspaceRequest } from '../../workflows/run/worker-workspace-port.ts';
 import { placeWorkerAttachments, prepareWorkerContext, verifyWorkerContext } from './context.ts';

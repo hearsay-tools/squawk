@@ -11,15 +11,15 @@ import {
   inboxReserveResultSchema,
   requestOutcomeSchema,
   requestWaitRequestSchema,
-} from '@open-mercato/cezar-contract/conversations';
+} from '@hearsay-tools/squawk/plugin/contract/conversations';
 import {
   delegationCancelWaitResultSchema,
   delegationErrorResponseSchema,
   delegationWaitResultSchema,
   peerWaitRequestSchema,
   workerCancelWaitRequestSchema,
-} from '@open-mercato/cezar-contract/delegation';
-import { discoveredTasksSchema, discoveryRequestSchema } from '@open-mercato/cezar-contract/discovery';
+} from '@hearsay-tools/squawk/plugin/contract/delegation';
+import { discoveredTasksSchema, discoveryRequestSchema } from '@hearsay-tools/squawk/plugin/contract/discovery';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import {
   cliUsageFailure,

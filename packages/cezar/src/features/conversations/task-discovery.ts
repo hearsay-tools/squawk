@@ -1,6 +1,6 @@
-import type { DiscoveredTasks, DiscoveryRequest } from '@open-mercato/cezar-contract/discovery';
-import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
-import { deriveAttention } from '@open-mercato/cezar-contract/attention';
+import type { DiscoveredTasks, DiscoveryRequest } from '@hearsay-tools/squawk/plugin/contract/discovery';
+import { messagingAllowed } from '@hearsay-tools/squawk/plugin/contract/task-options';
+import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';
 import type { RunStore } from '../../runs/store.ts';
 import { conversationOf, finishing, grantsOf, historyDeleting, isRootTask } from '../../runs/task-rights.ts';
 import { requireMessagingAllowed } from '../../core/task-actor-policy.ts';

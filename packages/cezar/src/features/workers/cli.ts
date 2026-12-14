@@ -14,11 +14,11 @@ import {
   workerSteerRequestSchema,
   workerSummaryRequestSchema,
   workerWaitRequestSchema,
-} from '@open-mercato/cezar-contract/delegation';
-import { apiRunSchema } from '@open-mercato/cezar-contract/runs';
-import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/run-requests';
-import { taskResultAcknowledgeResponseSchema, taskSummaryPageSchema } from '@open-mercato/cezar-contract/task-result';
-import { taskWaitHttpResponseSchema } from '@open-mercato/cezar-contract/task-wait';
+} from '@hearsay-tools/squawk/plugin/contract/delegation';
+import { apiRunSchema } from '@hearsay-tools/squawk/plugin/contract/runs';
+import { taskRemoveResultSchema } from '@hearsay-tools/squawk/plugin/contract/run-requests';
+import { taskResultAcknowledgeResponseSchema, taskSummaryPageSchema } from '@hearsay-tools/squawk/plugin/contract/task-result';
+import { taskWaitHttpResponseSchema } from '@hearsay-tools/squawk/plugin/contract/task-wait';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { runnerFieldIssues } from '../../core/runner-fields.ts';
 import { knownRunnerIds } from '../../core/runner-registry.ts';

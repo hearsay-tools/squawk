@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { AgentInput } from '@open-mercato/cezar-contract';
+import type { AgentInput } from '@hearsay-tools/squawk/plugin/contract';
 import {
   CONVERSATION_PAGE_MESSAGES,
   conversationCancelRequestSchema,
@@ -22,16 +22,16 @@ import {
   type InboxReserveResult,
   type RequestOutcome,
   type RequestWaitRequest,
-} from '@open-mercato/cezar-contract/conversations';
+} from '@hearsay-tools/squawk/plugin/contract/conversations';
 import {
   peerWaitRequestSchema,
   workerCancelWaitRequestSchema,
   type PeerWaitRequest,
   type WorkerCancelWaitRequest,
-} from '@open-mercato/cezar-contract/delegation';
-import { discoveryRequestSchema, type DiscoveredTasks } from '@open-mercato/cezar-contract/discovery';
-import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
-import { peerWaitView } from '@open-mercato/cezar-contract/waits';
+} from '@hearsay-tools/squawk/plugin/contract/delegation';
+import { discoveryRequestSchema, type DiscoveredTasks } from '@hearsay-tools/squawk/plugin/contract/discovery';
+import { messagingAllowed } from '@hearsay-tools/squawk/plugin/contract/task-options';
+import { peerWaitView } from '@hearsay-tools/squawk/plugin/contract/waits';
 import { readAgentModelSettings } from '../../agent-config/models.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../../core/agent-model-policy.ts';
 import { DelegationPolicyError, MessagingOffError } from '../../core/delegation-error.ts';

@@ -1,5 +1,5 @@
-import type { ActivityRequest, ConversationMessage } from '@open-mercato/cezar-contract';
-import { ACTIVITY_CLOSED_WINDOW_MS, ACTIVITY_TEXT_MAX } from '@open-mercato/cezar-contract/activity';
+import type { ActivityRequest, ConversationMessage } from '@hearsay-tools/squawk/plugin/contract';
+import { ACTIVITY_CLOSED_WINDOW_MS, ACTIVITY_TEXT_MAX } from '@hearsay-tools/squawk/plugin/contract/activity';
 import type {
   ActivityRequestOptions,
   ActivityRequestRead,
