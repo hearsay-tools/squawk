@@ -173,9 +173,6 @@ function checkRelativeFileUrl(raw: string, file: string, folder: string, kind: '
   if (URL_SCHEME.test(cleaned)) {
     if (!cleaned.toLowerCase().startsWith('file:')) return undefined;
     relativeSpec = cleaned.slice(5);
-    if (relativeSpec.startsWith('/') || relativeSpec.startsWith('\\')) {
-      return resolvedFileUrlEscape(cleaned, file, folder, kind);
-    }
   }
   const pathPart = (relativeSpec.split(/[?#]/, 1)[0] ?? '').replaceAll('\\', '/');
   if (pathPart.startsWith('/')) {
