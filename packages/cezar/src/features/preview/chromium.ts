@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Readable, Writable } from 'node:stream';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import { processStartToken } from '../../core/process-stat.ts';
 import { spawnDetached, stopGroup } from '../../detached-process.ts';
 import { cdpOverPipe, type CdpConnection } from './cdp.ts';

@@ -1,7 +1,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import {
   delegationErrorResponseSchema,
   sharedSpawnRefusal,

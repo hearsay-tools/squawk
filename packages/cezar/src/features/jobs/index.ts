@@ -3,7 +3,7 @@
  * gate that keeps a task's scratch while a job runs in it, and the launch prompt's "Long commands"
  * part. It registers through the plugin API only; nothing outside this folder imports it.
  */
-import type { CliCommandDefinition, LaunchPartDefinition, SquawkPluginApi } from '../../plugin/index.ts';
+import type { CliCommandDefinition, LaunchPartDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { jobInstructions } from './command.ts';
 import { jobsDeletionGate } from './removal-slot.ts';
 

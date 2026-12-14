@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
 import { activeWorkflowRunsArgs, parseActiveWorkflowRuns } from './ci-wait/github.ts';
 import { productEnv } from '../../core/product-env.ts';

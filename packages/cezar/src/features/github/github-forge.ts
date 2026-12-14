@@ -2,7 +2,7 @@
  * The GitHub driver as a forge definition (spec 2026-11-28-forge-plugin-seam, hearsay-tools/squawk#4471).
  * `index.ts` registers it through the plugin API. It matches `github.com` only.
  */
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { ForgeDefinition, ForgeProjectClient, ForgePullRequest, ForgePullRequestIdentity, ForgeRemote } from '../../core/forge-registry.ts';
 import { gh } from '../../server/github-cli.ts';
 import { githubRequestGate } from '../../core/github-request-gate.ts';

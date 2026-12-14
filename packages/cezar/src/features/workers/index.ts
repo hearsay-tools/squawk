@@ -8,7 +8,7 @@
  *
  * Registers solely through `SquawkPluginApi`; nothing outside this folder imports it.
  */
-import type { CliCommandDefinition, SquawkPluginApi } from '../../plugin/index.ts';
+import type { CliCommandDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { sessionTaskStartAgentTool } from '../../task-cli/task-tools.ts';
 import { workersLaunchPart } from './launch-part.ts';
 import { workersCapability, workersTaskSpawnGate } from './task-spawn.ts';

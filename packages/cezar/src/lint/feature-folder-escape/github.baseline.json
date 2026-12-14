@@ -3,12 +3,6 @@
     {
       "file": "packages/cezar/src/features/github/ci-wait/feedback.ts",
       "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/ci-wait/feedback.ts",
-      "kind": "package",
       "target": "@open-mercato/cezar-contract/ci-wait",
       "count": 1
     },
@@ -32,12 +26,6 @@
     },
     {
       "file": "packages/cezar/src/features/github/ci-wait/github.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/ci-wait/github.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/github-request-gate.ts",
       "count": 1
@@ -57,19 +45,7 @@
     {
       "file": "packages/cezar/src/features/github/ci-wait/merge-progress.ts",
       "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/ci-wait/merge-progress.ts",
-      "kind": "package",
       "target": "@open-mercato/cezar-contract/ci-wait",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-branch-forge.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {
@@ -93,12 +69,6 @@
     {
       "file": "packages/cezar/src/features/github/github-checks.ts",
       "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-checks.ts",
-      "kind": "package",
       "target": "@open-mercato/cezar-contract/github",
       "count": 1
     },
@@ -112,12 +82,6 @@
       "file": "packages/cezar/src/features/github/github-checks.ts",
       "kind": "import",
       "target": "packages/cezar/src/server/github-cli.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-comments.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {
@@ -169,18 +133,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/github/github-filters.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-forge.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/github/github-forge.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/forge-registry.ts",
@@ -196,12 +148,6 @@
       "file": "packages/cezar/src/features/github/github-forge.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/github-request-gate.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-list.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {
@@ -229,33 +175,9 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/github/github-merge-requirements.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-merge-state.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-merged-pr-chunk.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/github/github-merged-pr-chunk.ts",
       "kind": "package",
       "target": "@open-mercato/cezar-contract/runs",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-mutations.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {
@@ -314,12 +236,6 @@
     },
     {
       "file": "packages/cezar/src/features/github/github-pr-diff.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-pr-diff.ts",
       "kind": "import",
       "target": "packages/cezar/src/server/github-cli.ts",
       "count": 1
@@ -328,12 +244,6 @@
       "file": "packages/cezar/src/features/github/github-pr-diff.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/forge-registry.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-ref-status-derive.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {
@@ -355,12 +265,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/github/github-reviewer-ref.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/github/github-shared.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/backend-detect.ts",
@@ -370,12 +274,6 @@
       "file": "packages/cezar/src/features/github/github-shared.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/product-env.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-shared.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {
@@ -394,12 +292,6 @@
       "file": "packages/cezar/src/features/github/github-shared.ts",
       "kind": "package",
       "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/github-timeline.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {
@@ -430,18 +322,6 @@
       "file": "packages/cezar/src/features/github/github.ts",
       "kind": "package",
       "target": "@open-mercato/cezar-contract/run-search",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/index.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/merge-observations.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {
@@ -530,32 +410,14 @@
     },
     {
       "file": "packages/cezar/src/features/github/workflow-run-client.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/workflow-run-client.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/github-request-gate.ts",
       "count": 1
     },
     {
       "file": "packages/cezar/src/features/github/workflow-run-poll.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/workflow-run-poll.ts",
       "kind": "import",
       "target": "packages/cezar/src/workflows/run/wait-kind-registry.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/github/workflow-run-request.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {

@@ -13,12 +13,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/jobs/index.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/jobs/job.ts",
       "kind": "import",
       "target": "packages/cezar/src/process-wait/job-exit-file.ts",

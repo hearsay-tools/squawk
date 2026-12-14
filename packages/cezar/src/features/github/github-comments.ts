@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import {
   GITHUB_COMMENT_COUNTS_MAX,
   type GithubCommentCountsData,

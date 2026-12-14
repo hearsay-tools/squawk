@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 
 /** Internal discovery result, shared by the panel and the fresh merge preflight. */
 const requirementsSchema = z.object({

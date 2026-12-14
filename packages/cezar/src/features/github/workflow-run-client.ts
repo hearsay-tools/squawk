@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import { githubRequestGate } from '../../core/github-request-gate.ts';
 import { CiGithubError, GithubCiClient } from './ci-wait/github.ts';
 import { commitSha, type WorkflowRequest } from './workflow-run-request.ts';

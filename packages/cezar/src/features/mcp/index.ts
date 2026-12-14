@@ -3,7 +3,7 @@
  * hearsay-tools/squawk#4401 and hearsay-tools/squawk#4402): registers `hsq mcp` and
  * `POST /api/v1/mcp` through the plugin API only. Nothing outside this folder imports it.
  */
-import type { CliCommandDefinition, HttpRouteDefinition, SquawkPluginApi } from '../../plugin/index.ts';
+import type { CliCommandDefinition, HttpRouteDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 
 /** `hsq mcp`: stdio MCP server and host-CLI bearer token management (`hsq mcp token`). */
 export const mcpCliCommand: CliCommandDefinition = {

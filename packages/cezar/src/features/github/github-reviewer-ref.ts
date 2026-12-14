@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 
 /** A requested reviewer, as either connection spells them. `login` covers `User` and `Bot`, `slug`
  *  covers `Team`; `reviewerKey` folds them into one comparable string. */

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Home } from '../../home/home.ts';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { Cdp, CdpConnection } from './cdp.ts';
 import { ChromiumError, launchChromium, resolveChromium, stopChromium } from './chromium.ts';
 

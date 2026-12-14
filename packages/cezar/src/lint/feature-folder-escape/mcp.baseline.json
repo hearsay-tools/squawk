@@ -67,12 +67,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/mcp/index.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/mcp/stdio.ts",
       "kind": "package",
       "target": "@modelcontextprotocol/sdk/server/stdio.js",

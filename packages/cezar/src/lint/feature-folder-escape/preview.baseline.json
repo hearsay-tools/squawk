@@ -37,12 +37,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/preview/browser-launch.ts",
-      "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/preview/cdp.ts",
       "kind": "package",
       "target": "ws",
@@ -58,12 +52,6 @@
       "file": "packages/cezar/src/features/preview/chromium.ts",
       "kind": "import",
       "target": "packages/cezar/src/home/home.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/chromium.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {
@@ -178,12 +166,6 @@
       "file": "packages/cezar/src/features/preview/host.ts",
       "kind": "import",
       "target": "packages/cezar/src/runs/ports.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/index.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/plugin/index.ts",
       "count": 1
     },
     {
@@ -309,12 +291,6 @@
     {
       "file": "packages/cezar/src/features/preview/tool-catalog.ts",
       "kind": "package",
-      "target": "zod",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/tool-catalog.ts",
-      "kind": "package",
       "target": "@open-mercato/cezar-contract/preview",
       "count": 1
     },
@@ -346,12 +322,6 @@
       "file": "packages/cezar/src/features/preview/tool-errors.ts",
       "kind": "package",
       "target": "@open-mercato/cezar-contract/preview",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/preview/tool-errors.ts",
-      "kind": "package",
-      "target": "zod",
       "count": 1
     },
     {

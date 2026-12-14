@@ -5,7 +5,7 @@ import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { isRegisteredRunner, runnersSealed } from '../../core/runner-registry.ts';
 import { WORKERS_OFF } from '../../core/task-actor-policy.ts';
 import { commandText } from '../../home/command.ts';
-import type { LaunchPartDefinition, LaunchRunSnapshot } from '../../plugin/index.ts';
+import type { LaunchPartDefinition, LaunchRunSnapshot } from '@hearsay-tools/squawk/plugin';
 import { workspaceKind } from './workspace-kinds.ts';
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;

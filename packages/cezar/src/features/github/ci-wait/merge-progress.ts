@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { CiPrIdentity } from '@open-mercato/cezar-contract/ci-wait';
 
 const cleanReason = z.string().transform(value => value

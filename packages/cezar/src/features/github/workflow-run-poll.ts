@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
 import { CI_OUTPUT_LIMIT, CI_WATCH_INTERVAL_SECONDS, CiGithubError } from './ci-wait/github.ts';
 import { failed, WorkflowRunClient, type ActionsRun } from './workflow-run-client.ts';

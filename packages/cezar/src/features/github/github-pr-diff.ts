@@ -1,5 +1,5 @@
 import { productEnv } from '../../core/product-env.ts';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import { gh } from '../../server/github-cli.ts';
 import { CACHE_MS, firstLine } from './github-shared.ts';
 import type { ForgePrDiffResult } from './types.ts';
