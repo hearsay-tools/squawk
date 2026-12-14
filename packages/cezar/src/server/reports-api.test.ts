@@ -601,6 +601,19 @@ describe('project reports', () => {
     expect(promoted).toMatchObject({ id: v1.id, title: 'Plan v1', versionCount: 1, versionIds: [v1.id] });
   });
 
+  it('recounts filtered results when the only matching title disappears on promotion', async () => {
+    const { id } = task();
+    const old = await publish(id, 'plan.html', 'Draft');
+    const path = join(artifactDirectory(dataDir, id), old.id, 'metadata.json');
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), createdAt: new Date(Date.parse(old.createdAt) - 1000).toISOString() }));
+    const latest = await publish(id, 'plan.html', 'Needle');
+    setRunStatus(store, id, RUN_STATUS.done);
+    expect((await page('?q=needle')).total).toBe(1);
+    rmSync(join(artifactDirectory(dataDir, id), latest.id, 'content'));
+    expect(await page('?q=needle')).toEqual({ reports: [], total: 0, nextCursor: null });
+    expect((await page()).reports.map(row => row.id)).toEqual([old.id]);
+  });
+
   it('keeps pagination order when a missing latest snapshot promotes an older version behind another group', async () => {
     const run = task('Promotion order');
     const sourceA = join(root, 'a.html');

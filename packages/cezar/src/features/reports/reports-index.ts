@@ -95,7 +95,7 @@ export class ReportsIndex {
     await this.reconcile();
     const q = query.q?.trim().toLowerCase() ?? '';
     let matches = this.matchingRows(q, query.runId);
-    const total = matches.length;
+    const unfilteredTotal = q || query.runId ? undefined : matches.length;
     const limit = query.limit ?? 50;
     const reports: Report[] = [];
     while (reports.length <= limit) {
@@ -108,7 +108,7 @@ export class ReportsIndex {
     const more = reports.length > limit;
     if (more) reports.pop();
     const last = reports.at(-1);
-    return { reports, total,
+    return { reports, total: unfilteredTotal ?? matches.length,
       nextCursor: more && last ? Buffer.from(JSON.stringify(cursor(last))).toString('base64url') : null };
   }
   private async collectPageRows(
