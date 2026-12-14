@@ -4,9 +4,15 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AutomationStore } from './store.ts';
+
+// Node children do not inherit Vitest's plugin aliases. Resolve them before loading the store.
+const childStoreImport = `
+  import { installPluginResolveHook } from ${JSON.stringify(new URL('../../plugin/resolve-hook.ts', import.meta.url).href)};
+  installPluginResolveHook();
+  const { AutomationStore } = await import(${JSON.stringify(new URL('./store.ts', import.meta.url).href)});
+`;
 
 const dirs: string[] = [];
 const input = {
@@ -284,9 +290,8 @@ describe('AutomationStore', () => {
   it('allocates the next log seq after another process appends', async () => {
     const dir = await directory();
     const stale = AutomationStore.open(dir);
-    const modulePath = fileURLToPath(new URL('./store.ts', import.meta.url));
     execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
-      `import { AutomationStore } from ${JSON.stringify(modulePath)}; await AutomationStore.open(${JSON.stringify(dir)}).appendLog({ automationId: 'one', revision: 1, result: 'no-match' });`,
+      `${childStoreImport} await AutomationStore.open(${JSON.stringify(dir)}).appendLog({ automationId: 'one', revision: 1, result: 'no-match' });`,
     ]);
     await stale.appendLog({ automationId: 'one', revision: 1, result: 'skipped' });
 
@@ -301,10 +306,9 @@ describe('AutomationStore', () => {
   it('serializes concurrent log appends from separate processes', async () => {
     const dir = await directory();
     const barrier = join(dir, 'start');
-    const modulePath = fileURLToPath(new URL('./store.ts', import.meta.url));
     const script = `
       import { access } from 'node:fs/promises';
-      import { AutomationStore } from ${JSON.stringify(modulePath)};
+      ${childStoreImport}
       const store = AutomationStore.open(${JSON.stringify(dir)});
       process.stdout.write('ready\\n');
       while (true) { try { await access(${JSON.stringify(barrier)}); break; } catch { await new Promise(resolve => setTimeout(resolve, 5)); } }
@@ -672,10 +676,9 @@ describe('AutomationStore arm (state before definition)', () => {
  */
 async function hammerFromTwoProcesses(dir: string, body: string): Promise<void> {
   const barrier = join(dir, 'start');
-  const modulePath = fileURLToPath(new URL('./store.ts', import.meta.url));
   const script = `
     import { access } from 'node:fs/promises';
-    import { AutomationStore } from ${JSON.stringify(modulePath)};
+    ${childStoreImport}
     const store = AutomationStore.open(${JSON.stringify(dir)});
     const who = process.argv[1];
     process.stdout.write('ready\\n');
