@@ -1,5 +1,5 @@
 # Load reports through a shared feature kit
-Status: active
+Status: done
 
 ## Goal
 
@@ -54,6 +54,9 @@ This is a **One-way door** because the old reader assumes every cached row descr
 
 At `f41027a05`, reports has seven production files and 15 outside relative file-to-module pairs. Across all features 470 static pairs plus three dynamic imports in `features/workers/workspace-kinds.ts` give 473. The lint count also covers packages and repeated uses. Use the rule's own inventory, not 473, for its gate.
 
-## Plan
-
-Follow the [delivery plan](2026-12-14-feature-kit-plan.md). Record measured results, not estimates, before closing the epic.
+Shipped in hearsay-tools/squawk#5350 on 2026-12-14. All five child issues are complete.
+The installed package test loaded a text reader without reports, then loaded the unchanged
+reports folder. In Chromium, the open Reports page showed the published HTML without a reload.
+The previous server rebuilt the HTML history without changing either published file.
+See the [measured selections](2026-11-18-plugin-core-roadmap.md#after-step-5) and
+[ADR 0080](../../docs/adr/0080-share-the-artifact-index-through-the-feature-kit.md).
