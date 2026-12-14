@@ -154,6 +154,19 @@ it('coalesces topic frames and releases watch demand', async () => {
   await vi.advanceTimersByTimeAsync(5_000); await barrier();
   expect(send).toHaveBeenCalledTimes(1);
 });
+it('scans settlement once even with a pending live update and an open shelf', async () => {
+  const run = task(); vi.useFakeTimers(); await reportsIndex(store).list({});
+  const release = reportsIndex(store).watch();
+  await publish(run.id);
+  const scans = vi.spyOn(fs, 'opendir');
+  store.update(run.id, { title: 'Finishing' });
+  store.update(run.id, { status: RUN_STATUS.done });
+  await barrier();
+  expect(scans).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(2_000); await barrier();
+  expect(scans).toHaveBeenCalledTimes(1);
+  release();
+});
 it('keeps terminal reconciliation when a shelf closes before its trailing scan', async () => {
   const run = task(); reportsIndex(store).start(); await reportsIndex(store).list({});
   vi.useFakeTimers(); const release = reportsIndex(store).watch();

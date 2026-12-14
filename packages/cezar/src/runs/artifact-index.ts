@@ -18,7 +18,7 @@ interface Source extends RunLookup {
 export type ArtifactVersionGroup = Omit<ArtifactGroup, 'summary'> & { summary: RunSummary | undefined };
 
 interface Observer {
-  run(summary: RunSummary, liveOrSettling: boolean): void;
+  run(summary: RunSummary, live: boolean): void;
   deleted(id: string): void;
   closed(): void;
   scanned(id: string): void;
@@ -47,11 +47,11 @@ class ArtifactIndex {
   constructor(private db: RunDatabase, private store: Source, private dataDir: string) {
     store.persistence.flush();
     const off = store.lifecycle.subscribe({
-      'run.created': ({ run }) => this.updated(toRunSummary(store.getRun(run.id) ?? run), false),
-      'run.updated': ({ run, before, source }) => {
+      'run.created': ({ run }) => this.updated(toRunSummary(store.getRun(run.id) ?? run)),
+      'run.updated': ({ run, source }) => {
         // Nested writes can arrive first. Only a conflict carries another writer's authoritative record.
         const latest = source === 'conflict' ? run : store.getRun(run.id) ?? run;
-        this.updated(toRunSummary(latest), isLiveStatus(before.status));
+        this.updated(toRunSummary(latest));
       },
       'run.status-changed': ({ run, from, to }) => {
         if (isLiveStatus(from) && !isLiveStatus(to)) {
@@ -67,8 +67,8 @@ class ArtifactIndex {
       },
     });
   }
-  private updated(summary: RunSummary, wasLive: boolean) {
-    for (const listener of this.observers) listener.run(summary, wasLive || isLiveStatus(summary.status));
+  private updated(summary: RunSummary) {
+    for (const listener of this.observers) listener.run(summary, isLiveStatus(summary.status));
   }
   subscribe(listener: Observer) {
     this.observers.add(listener);

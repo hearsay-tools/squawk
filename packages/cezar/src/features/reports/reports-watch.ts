@@ -39,12 +39,16 @@ export class ReportsWatch {
   deleted(id: string): void {
     if (this.owners.has(id)) { this.forget(id); this.content(); }
     this.lastEvent.delete(id); this.lastScan.delete(id);
+    this.cancelPending(id);
+  }
+  private cancelPending(id: string): void {
     clearTimeout(this.pending.get(id)); this.pending.delete(id);
   }
-  run(run: RunSummary, scan: boolean, ownsRows: boolean): void {
+  run(run: RunSummary, live: boolean, ownsRows: boolean): void {
     if (ownsRows) this.updateMetadata(run);
     this.lastEvent.set(run.id, Date.now());
-    if (scan) this.schedule(run.id);
+    if (live) this.schedule(run.id);
+    else this.cancelPending(run.id); // Core scans settlement even without a watcher.
   }
   updateMetadata(summary: RunSummary): void {
     const key = reportMetadataKey(summary);

@@ -55,7 +55,7 @@ export class ReportsIndex {
       changes.seed(row.runId, summary ? reportMetadataKey(summary) : undefined);
     }
     artifacts.subscribe({
-      run: (summary, scan) => changes.run(summary, scan, artifacts.forRun(summary.id).some(html)),
+      run: (summary, live) => changes.run(summary, live, artifacts.forRun(summary.id).some(html)),
       deleted: id => changes.deleted(id),
       closed: () => changes.close(),
       scanned: id => changes.scanned(id),
