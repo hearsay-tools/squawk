@@ -1,10 +1,7 @@
 import { ReportsWatch, reportMetadataKey } from './reports-watch.ts';
-import { z } from 'zod';
-import { matchesRunSearch } from '@open-mercato/cezar-contract/run-search';
-import { reportTitle } from '@open-mercato/cezar-contract/report-title';
-import type { ReportsQuery, ReportsResponse, Report } from '@open-mercato/cezar-contract/reports';
-import type { IndexedArtifact, ArtifactCursor } from '../../runs/artifact-rows.ts';
-import { artifactIndex, type ArtifactVersionGroup } from '../../runs/artifact-index.ts';
+import { z } from '@hearsay-tools/squawk/plugin';
+import { artifactIndex, matchesRunSearch, type IndexedArtifact, type ArtifactVersionGroup, type ArtifactCursor } from '@hearsay-tools/squawk/plugin/feature';
+import { reportTitle, type ReportsQuery, type ReportsResponse, type Report } from './contract.ts';
 
 const suffixes = ['.htm', '.html'];
 const html = (row: IndexedArtifact) => suffixes.some(suffix => row.name.toLowerCase().endsWith(suffix));

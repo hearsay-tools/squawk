@@ -5,24 +5,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRunner } from '../../core/runner-registry.ts';
-import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
-import { Home } from '../../home/home.ts';
-import { testHome, useTestHome } from '../../home/test-home.testkit.ts';
-import { projectPaths } from '../../project-paths.ts';
-import { claudeRunner } from '../../runners/claude/definition.ts';
-import { RunStore } from '../../runs/store.ts';
-import type { RunManager } from '../../workflows/run.ts';
-import { clearProjectProbeCache, listProjects, registerProject } from '../../workspace/projects.ts';
-import { createFakeRunManager } from '../../server/fake-run-manager.testkit.ts';
-import { apiRequest } from '../../server/loopback-request.testkit.ts';
-import { ProjectContexts } from '../../server/project-context.ts';
-import { createApp } from '../../server/server.ts';
-import { startServer } from '../../server/start-server.ts';
-import { WS_PATH } from '../../server/ws.ts';
-import { reportsIndex } from './reports-index.ts';
-import { reportsServerHook } from './server-hook.ts';
-import '../../built-in-run-slots.testkit.ts';
+import { createRunner } from '../core/runner-registry.ts';
+import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { Home } from '../home/home.ts';
+import { testHome, useTestHome } from '../home/test-home.testkit.ts';
+import { projectPaths } from '../project-paths.ts';
+import { claudeRunner } from '../runners/claude/definition.ts';
+import { RunStore } from '../runs/store.ts';
+import type { RunManager } from '../workflows/run.ts';
+import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
+import { createFakeRunManager } from './fake-run-manager.testkit.ts';
+import { apiRequest } from './loopback-request.testkit.ts';
+import { ProjectContexts } from './project-context.ts';
+import { createApp } from './server.ts';
+import { startServer } from './start-server.ts';
+import { WS_PATH } from './ws.ts';
+import { reportsIndex } from '../features/reports/reports-index.ts';
+import { reportsServerHook } from '../features/reports/server-hook.ts';
+import '../built-in-run-slots.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -181,11 +181,11 @@ describe('bundled reports feature present vs absent', () => {
     // 1. Default install: bundled reports feature loaded.
     vi.resetModules();
     {
-      const { bootRuntime } = await import('../../boot.ts');
+      const { bootRuntime } = await import('../boot.ts');
       await bootRuntime();
-      const { testHome: homeOf } = await import('../../home/test-home.testkit.ts');
-      const { RunStore: Store } = await import('../../runs/store.ts');
-      const { createApp: makeApp } = await import('../../server/server.ts');
+      const { testHome: homeOf } = await import('../home/test-home.testkit.ts');
+      const { RunStore: Store } = await import('../runs/store.ts');
+      const { createApp: makeApp } = await import('./server.ts');
       const s = Store.open(projectPaths(repoRoot).write);
       try {
         const app = makeApp({ home: homeOf(), repoRoot, store: s, manager: {} as RunManager, version: '0.0.0-test' });
@@ -203,11 +203,11 @@ describe('bundled reports feature present vs absent', () => {
     // 2. Absent features folder: capabilities.reports omitted, routes 404, topic unknown.
     vi.resetModules();
     {
-      const { bootRuntime } = await import('../../boot.ts');
+      const { bootRuntime } = await import('../boot.ts');
       await bootRuntime({ bundledFeaturesDir: emptyFeatures });
-      const { testHome: homeOf } = await import('../../home/test-home.testkit.ts');
-      const { RunStore: Store } = await import('../../runs/store.ts');
-      const { startServer: start } = await import('../../server/start-server.ts');
+      const { testHome: homeOf } = await import('../home/test-home.testkit.ts');
+      const { RunStore: Store } = await import('../runs/store.ts');
+      const { startServer: start } = await import('./start-server.ts');
       const s = Store.open(projectPaths(repoRoot).write);
       const srv = start({ home: homeOf(), repoRoot, store: s, manager: {} as RunManager, version: '0.0.0-test' }, 0);
       try {

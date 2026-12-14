@@ -46,7 +46,7 @@ it('gives a plugin outside the repository the running copy of @hearsay-tools/squ
     mkdirSync(join(outside, 'plugin'));
     writeFileSync(
       join(outside, 'plugin', 'index.mjs'),
-      "export { ForgeRateLimitedError, PrWaitError, productEnv, z } from '@hearsay-tools/squawk/plugin';\nexport { nativeMockPath, readNdjson } from '@hearsay-tools/squawk/plugin/runtime';\nexport { AcpEvents, AcpRpcError, AcpSession, AcpTransport } from '@hearsay-tools/squawk/plugin/acp';\n",
+      "export { ForgeRateLimitedError, PrWaitError, productEnv, z } from '@hearsay-tools/squawk/plugin';\nexport { nativeMockPath, readNdjson } from '@hearsay-tools/squawk/plugin/runtime';\nexport { AcpEvents, AcpRpcError, AcpSession, AcpTransport } from '@hearsay-tools/squawk/plugin/acp';\nexport { artifactIndex, createProjectRoutes } from '@hearsay-tools/squawk/plugin/feature';\n",
     );
     writeFileSync(join(outside, 'plugin', 'subpath.mjs'), "export * from '@hearsay-tools/squawk/plugin/runner-kit';\n");
     const hook = pathToFileURL(fileURLToPath(new URL('./resolve-hook.ts', import.meta.url))).href;
@@ -62,6 +62,7 @@ it('gives a plugin outside the repository the running copy of @hearsay-tools/squ
       const running = await import(${JSON.stringify(entry)});
       const runningRuntime = await import(${JSON.stringify(runtime)});
       const runningAcp = await import(${JSON.stringify(acp)});
+      const feature = await import(${JSON.stringify(new URL('./feature.ts', import.meta.url).href)});
       const parsed = fromPlugin.z.object({ id: fromPlugin.z.string() }).parse({ id: 'host-plugin' });
       const subpath = await import(${JSON.stringify(subpath)}).then(() => 'loaded', error => error.message);
       console.log(JSON.stringify({
@@ -69,6 +70,8 @@ it('gives a plugin outside the repository the running copy of @hearsay-tools/squ
           && typeof fromPlugin.ForgeRateLimitedError === 'function' && fromPlugin.ForgeRateLimitedError === running.ForgeRateLimitedError
           && typeof fromPlugin.PrWaitError === 'function' && fromPlugin.PrWaitError === running.PrWaitError
           && fromPlugin.z === running.z
+          && fromPlugin.artifactIndex === feature.artifactIndex
+          && fromPlugin.createProjectRoutes === feature.createProjectRoutes
           && fromPlugin.readNdjson === runningRuntime.readNdjson
           && fromPlugin.nativeMockPath === runningRuntime.nativeMockPath
           && fromPlugin.AcpSession === runningAcp.AcpSession

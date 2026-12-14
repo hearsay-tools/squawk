@@ -31,7 +31,11 @@ describe('run search readers', () => {
   for (const [file, calls] of Object.entries(READERS)) {
     it(`${file} calls ${calls.join(' and ')} from the contract module`, () => {
       const source = read(file);
-      expect(runtimeImports(source, file).some((specifier) => SUBPATHS.includes(specifier)), 'imports the contract module by its subpath').toBe(true);
+      const imports = runtimeImports(source, file);
+      if (file.includes('features/reports/')) {
+        expect(imports).toContain('@hearsay-tools/squawk/plugin/feature');
+        expect(read('packages/cezar/src/plugin/feature.ts')).toMatch(/export \{ matchesRunSearch, [^}]*\} from '@open-mercato\/cezar-contract\/run-search'/);
+      } else expect(imports.some((specifier) => SUBPATHS.includes(specifier)), 'imports the contract module by its subpath').toBe(true);
       for (const call of calls) expect(blank(source), call).toMatch(new RegExp(`\\b${call}\\(`));
     });
   }

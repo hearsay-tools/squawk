@@ -16,6 +16,7 @@ export const PLUGIN_ENTRY_FILES: readonly string[] = [
   'dist/plugin/model-settings.js',
   'dist/plugin/managed-cli.js',
   'dist/plugin/pi-rpc.js',
+  'dist/plugin/feature.js',
   'dist/plugin/acp.js',
 ];
 

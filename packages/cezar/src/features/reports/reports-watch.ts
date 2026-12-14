@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { RUN_SEARCH_FIELDS, type RunSearchField } from '@open-mercato/cezar-contract/run-search';
-import type { RunSummary } from '@open-mercato/cezar-contract/runs';
-import type { ReportsFrame, ReportsState } from '@open-mercato/cezar-contract/reports';
+import { RUN_SEARCH_FIELDS, type RunSearchField, type RunSummary } from '@hearsay-tools/squawk/plugin/feature';
+import type { ReportsFrame, ReportsState } from './contract.ts';
 
 /** Search's stored projection is also the metadata change boundary. */
 export function reportMetadataKey(summary: RunSummary): string {

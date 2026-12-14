@@ -22,7 +22,11 @@ import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
-import '../features/reports/http-routes.testkit.ts';
+import { registerHttpRoute, sealHttpRoutes } from '../core/http-route-registry.ts';
+import { reportsHttpRoute } from '../features/reports/routes.ts';
+
+registerHttpRoute(reportsHttpRoute);
+sealHttpRoutes();
 
 describe('project reports', () => {
   let root: string, dataDir: string, store: RunStore;
