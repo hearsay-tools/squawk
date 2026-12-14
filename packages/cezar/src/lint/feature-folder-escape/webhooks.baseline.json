@@ -1,0 +1,280 @@
+{
+  "entries": [
+    {
+      "file": "packages/cezar/src/features/webhooks/capability.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/cli-command.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/command.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/product-env.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/projects",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/project-limits",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/cli.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/discovery.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/http.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/index.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/launch-part.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/launch-part.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workspace/registry-entry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/launch-part.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workspace/webhooks.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/prompt.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "package",
+      "target": "hono",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/project-limits",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/projects",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/defined.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/product-env.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/identity.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/server-types.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/start-run-options.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/validators.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workspace/config.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workspace/projects.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workspace/webhooks.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/server-plugin.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/server-plugin.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/server-plugin.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workspace/webhooks.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-paths.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/product-env.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/attention",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/pending-ask",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/waiting-on",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/projections.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workspace/registry-entry.ts",
+      "count": 2
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workspace/webhooks.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/event-history.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/lifecycle.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/ports.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/webhooks/webhook.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/store.ts",
+      "count": 1
+    }
+  ]
+}

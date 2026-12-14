@@ -1,0 +1,598 @@
+{
+  "entries": [
+    {
+      "file": "packages/cezar/src/features/automations/agent-tools.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/product-env.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/agent-tools.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-tool",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/agent-tools.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/scheduled-tasks",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/agent-tools.ts",
+      "kind": "package",
+      "target": "zod",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/agent-tools.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/ci-wait/tool-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/agent-tools.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/github-request-limits.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/agent-tools.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/ci-wait/tool-definition.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/command.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-schedule",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/scheduled-tasks",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/zoned-time",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automations",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-storage",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/cli.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/discovery.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automation-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/task-cli/http.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "package",
+      "target": "hono",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-requests",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automations",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/zoned-time",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/server-hook-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/store-open-error.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-fence.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/git.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/server-types.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/automations-routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/validators.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/capability.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/cli-command.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/coordinator.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-paths.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/coordinator.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-fence.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/enabled.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/product-env.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/github-poller.ts",
+      "kind": "package",
+      "target": "zod",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/github-poller.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/github-request-limits.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/github-poller.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/github-request-gate.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/github-repository.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/forge-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/github-repository.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/github-repo-handle.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/github-repository.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/github-request-gate.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/index.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/launch-part.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/project-files.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/merged-streams.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/prompts.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/runner-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/schedule-runner.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-schedule",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/scheduler.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automations",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/scheduler.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-fence.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/scheduler.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/github-request-gate.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/server-plugin.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "package",
+      "target": "zod",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automations",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-storage",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-schedule",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-requests",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/scheduled-tasks",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/config.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/discovery/choices.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/forge-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workflows/run.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/service.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/runner-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/store.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-paths.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/store.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/secret-redaction.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/store.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-fence.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/store.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/runner-fields.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/store.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/runner-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/zoned-time",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workflows/load.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workflows/types.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workflows/run.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workflows/run/types.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/runner-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-fence.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/forge-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/task-template.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/git.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-adapter.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/runner-fields.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-adapter.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-tool",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-adapter.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-schedule",
+      "count": 2
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-adapter.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-storage",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-adapter.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-requests",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-adapter.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/zoned-time",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-adapter.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/scheduled-tasks",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-adapter.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-paths.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-adapter.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-fence.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-catalog.ts",
+      "kind": "package",
+      "target": "zod",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-catalog.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-tool",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-catalog.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/scheduled-tasks",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-client.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/ci-wait/client.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-client.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/github-request-limits.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-client.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-tool",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-client.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/scheduled-tasks",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-errors.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/scheduled-tasks",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-errors.ts",
+      "kind": "package",
+      "target": "zod",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-github.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/git.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-session.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/ci-wait/controller.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tool-timeout.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/github-request-limits.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tools.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/ci-wait/tools.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/tools.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/scheduled-tasks",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/automations/types.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/automation-storage",
+      "count": 1
+    }
+  ]
+}

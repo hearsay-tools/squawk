@@ -1,0 +1,484 @@
+{
+  "entries": [
+    {
+      "file": "packages/cezar/src/features/hosts/admission.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/admission.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/bootstrap.ts",
+      "kind": "package",
+      "target": "zod",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/bootstrap.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/bootstrap.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/shell-env.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/bootstrap.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/bootstrap.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/identity.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/bootstrap.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/install-marker.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/command.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/install-marker.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/leases.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/gateway-routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/gateway.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/gateway.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-actions.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-actions.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-actions.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/identity.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server-cli.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/command.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server-cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/host-server-store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/process-stat.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/install-marker.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/leases.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/host-server.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/host-server-store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/index.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/registry-reconciler.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/server-hook-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/registry-reconciler.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/registry.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/registry.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/registry.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "package",
+      "target": "hono",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/project-signal",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/projects",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/runs",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/server-hook-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/identity.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-fence.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-paths.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/run-index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/validators.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index-events.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index-events.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/runs",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index-events.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/server-hook-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index-patch.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index-patch.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/project-signal",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index-patch.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/runs",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index-patch.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/workspace-events",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/runs",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/server-hook-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-index.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-search.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-search.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/runs",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runs-search.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runtime-archive.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/process-stat.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runtime-archive.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runtime-archive.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/install-marker.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runtime-archive.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/leases.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runtime-archive.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/process-identity.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runtime-archive.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/host-server-store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/runtime-archive.ts",
+      "kind": "path",
+      "target": "packages/cezar",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/ssh-config.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/ssh-config.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/paths.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/start-methods.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/start-methods.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/shell-env.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/start-methods.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/detached-process.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/start-methods.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/start-methods.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/private-files.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/supervisor.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/hosts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/supervisor.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/home.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/supervisor.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/install-marker.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/supervisor.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/server-hook-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/hosts/tunnel.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/workspace",
+      "count": 1
+    }
+  ]
+}

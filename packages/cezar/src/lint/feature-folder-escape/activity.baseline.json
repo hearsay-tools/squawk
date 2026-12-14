@@ -1,0 +1,274 @@
+{
+  "entries": [
+    {
+      "file": "packages/cezar/src/features/activity/index.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/project-topic.ts",
+      "kind": "package",
+      "target": "zod",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/project-topic.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/project-topic.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/publisher.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/publisher.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/ports.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/publisher.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/publisher.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/cockpit-ownership.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/read-model.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/read-model.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/activity",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/read-model.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/attention",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/read-model.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/cards",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/read-model.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/run-predicates",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/read-model.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/waiting-on",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/read-model.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/workflows/run/supervisor-readiness.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/read-model.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/read-model.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/ports.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/requests.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/activity-requests-registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/requests.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/registry.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/routes.ts",
+      "kind": "package",
+      "target": "hono",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/routes.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/activity",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/routes.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/validators.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/service.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/service.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/ci-wait/progress.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/service.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/sources.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/sources.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/project-paths.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/sources.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/server/cockpit-ownership.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/text.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/clamp-text.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/tool-activity.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/tool-activity.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/activity",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/tool-activity.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/run-predicates",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/tool-activity.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/ui-events.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/tool-activity.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/tool-activity.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/ports.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/tool-activity.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/clamp-text.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/topic.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/wait.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/wait.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/activity",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/wait.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/run-predicates",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/wait.ts",
+      "kind": "package",
+      "target": "@open-mercato/cezar-contract/waiting-on",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/wait.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/ci-wait/progress.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/wait.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/store.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/activity/wait.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/clamp-text.ts",
+      "count": 1
+    }
+  ]
+}

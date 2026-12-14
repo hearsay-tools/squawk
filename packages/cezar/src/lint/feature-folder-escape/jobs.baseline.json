@@ -1,0 +1,82 @@
+{
+  "entries": [
+    {
+      "file": "packages/cezar/src/features/jobs/cli.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/home/command.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/command.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/shell-env.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/index.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/plugin/index.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/job.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/process-wait/job-exit-file.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/job.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/process-ownership.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/job.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/os-cgroup.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/job.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/os-win-job.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/job.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/session-containment.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/job.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/process-stat.ts",
+      "count": 2
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/job.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/core/session-process.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/job.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/detached-process.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/removal-slot.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/removal-slots.ts",
+      "count": 1
+    },
+    {
+      "file": "packages/cezar/src/features/jobs/removal-slot.ts",
+      "kind": "import",
+      "target": "packages/cezar/src/runs/agent-tmpdir.ts",
+      "count": 1
+    }
+  ]
+}
