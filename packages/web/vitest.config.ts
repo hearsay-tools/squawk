@@ -1,3 +1,4 @@
+import { CONTRACT_ENTRIES } from '../cezar/src/plugin/contract-modules.ts'
 import { checkWorkspaceResolution } from '../../scripts/check-workspace-resolution.mjs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, mergeConfig } from 'vitest/config'
@@ -17,6 +18,11 @@ export default mergeConfig(
       // The card-view guard loads server card kinds from source, before the plugin package is built.
       alias: [
         { find: /^@hearsay-tools\/squawk\/plugin$/, replacement: fileURLToPath(new URL('../cezar/src/plugin/index.ts', import.meta.url)) },
+        { find: /^@hearsay-tools\/squawk\/plugin\/feature$/, replacement: fileURLToPath(new URL('../cezar/src/plugin/feature.ts', import.meta.url)) },
+        ...Array.from(CONTRACT_ENTRIES, ([specifier, name]) => ({
+          find: new RegExp(`^${specifier}$`),
+          replacement: fileURLToPath(new URL(`../contract/src/${name}.ts`, import.meta.url)),
+        })),
       ],
       environment: 'jsdom',
       // Node 26 exposes undefined localStorage without --localstorage-file. Disable

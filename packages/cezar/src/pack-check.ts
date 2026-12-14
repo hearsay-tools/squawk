@@ -1,3 +1,5 @@
+import { CONTRACT_ENTRIES } from './plugin/contract-modules.ts';
+
 /** Tarball bundle check — the pure half of `scripts/check-pack.mjs`.
  *
  *  Phase R1 of the cockpit redesign shipped an npm tarball with no UI in it
@@ -18,6 +20,8 @@ export const PLUGIN_ENTRY_FILES: readonly string[] = [
   'dist/plugin/pi-rpc.js',
   'dist/plugin/feature.js',
   'dist/plugin/acp.js',
+  'dist/contract/index.js',
+  ...Array.from(CONTRACT_ENTRIES.values(), name => `dist/contract/${name}.d.ts`),
 ];
 
 /** Human-readable problems with a would-be tarball; empty array = publishable.

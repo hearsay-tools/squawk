@@ -1,9 +1,9 @@
-import type { ActivityProject, ActivityRun, ActivitySnapshot, ActivityTool, ActivityWorker, ConversationMessage } from '@open-mercato/cezar-contract';
-import { ACTIVITY_ERROR_MAX, ACTIVITY_RATE_SECONDS } from '@open-mercato/cezar-contract/activity';
-import { deriveAttention } from '@open-mercato/cezar-contract/attention';
-import { hasOpenCard, openCardsOf } from '@open-mercato/cezar-contract/cards';
-import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
-import { runningStandingPrWatchNumber } from '@open-mercato/cezar-contract/waiting-on';
+import type { ActivityProject, ActivityRun, ActivitySnapshot, ActivityTool, ActivityWorker, ConversationMessage } from '@hearsay-tools/squawk/plugin/contract';
+import { ACTIVITY_ERROR_MAX, ACTIVITY_RATE_SECONDS } from '@hearsay-tools/squawk/plugin/contract/activity';
+import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';
+import { hasOpenCard, openCardsOf } from '@hearsay-tools/squawk/plugin/contract/cards';
+import { isLiveStatus } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
+import { runningStandingPrWatchNumber } from '@hearsay-tools/squawk/plugin/contract/waiting-on';
 import { workerRevision } from '../../workflows/run/supervisor-readiness.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ConversationLedger, RunFamilyReads, RunQueries } from '../../runs/ports.ts';

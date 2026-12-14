@@ -45,6 +45,7 @@ describe('scanning one file', () => {
     [`type T = X\nconst m = c ?\n  import('${R}') : d`, 'dynamic'],
   ])('refuses %s', (source, kind) => {
     expect(kinds(source)).toEqual([kind]);
+    expect(kinds(source.replace(R, '@hearsay-tools/squawk/plugin/contract'))).toEqual([kind]);
   });
 
   it.each([
@@ -66,6 +67,7 @@ describe('scanning one file', () => {
     `type T<X extends { a: A; b: B }> = import('${R}').X`,
   ])('allows %s', (source) => {
     expect(kinds(source)).toEqual([]);
+    expect(kinds(source.replace(R, '@hearsay-tools/squawk/plugin/contract'))).toEqual([]);
   });
 
   it('names the specifiers and the line of a multi-line declaration', () => {
@@ -79,6 +81,9 @@ describe('the diagnostic', () => {
   const site = (root: string, names: string[]) => scanRootImports('x.ts', `import { ${names.join(', ')} } from '${root}'`)[0]!;
 
   it('names the subpath that defines each value, for each root', () => {
+    expect(hint(site('@hearsay-tools/squawk/plugin/contract', ['agentConfigFormatSchema']))).toContain(
+      'agentConfigFormatSchema → @hearsay-tools/squawk/plugin/contract/agent-config',
+    );
     expect(hint(site('@open-mercato/cezar-contract', ['agentConfigFormatSchema', 'type A']))).toBe(
       'value-import of @open-mercato/cezar-contract: agentConfigFormatSchema → @open-mercato/cezar-contract/agent-config, A → `import type` from the root',
     );

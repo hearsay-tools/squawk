@@ -1,4 +1,4 @@
-import type { ActivityRun, ActivitySnapshot, ActivityWorker } from '@open-mercato/cezar-contract';
+import type { ActivityRun, ActivitySnapshot, ActivityWorker } from '@hearsay-tools/squawk/plugin/contract';
 
 import type { RunLifecycleSource } from '../../runs/ports.ts';
 import type { LiveTopicPublisher } from '@hearsay-tools/squawk/plugin';

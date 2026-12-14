@@ -1,6 +1,6 @@
-import type { ActivityTool } from '@open-mercato/cezar-contract';
-import { ACTIVITY_RATE_SECONDS, ACTIVITY_TOOL_TITLE_MAX } from '@open-mercato/cezar-contract/activity';
-import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
+import type { ActivityTool } from '@hearsay-tools/squawk/plugin/contract';
+import { ACTIVITY_RATE_SECONDS, ACTIVITY_TOOL_TITLE_MAX } from '@hearsay-tools/squawk/plugin/contract/activity';
+import { isLiveStatus } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
 import type { ToolStatus, UiEvent, UiToolItem } from '../../core/ui-events.ts';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
 import type { RunLifecycleSource, RunLookup } from '../../runs/ports.ts';

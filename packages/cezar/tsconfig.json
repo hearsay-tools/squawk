@@ -26,6 +26,9 @@
     // The public plugin entry. A built install resolves it through the package's own `exports`;
     // the source checkout's package name differs, so source and tests map it here (and in vitest.config.ts).
     "paths": {
+      // Use the workspace dependency so contract sources stay external to the server build.
+      "@hearsay-tools/squawk/plugin/contract": ["./node_modules/@open-mercato/cezar-contract/src/index.ts"],
+      "@hearsay-tools/squawk/plugin/contract/*": ["./node_modules/@open-mercato/cezar-contract/src/*.ts"],
       "@hearsay-tools/squawk/plugin": ["./src/plugin/index.ts"],
       "@hearsay-tools/squawk/plugin/runtime": ["./src/plugin/runtime.ts"],
       "@hearsay-tools/squawk/plugin/model-settings": ["./src/plugin/model-settings.ts"],

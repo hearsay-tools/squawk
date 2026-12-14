@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function inline(files: Record<string, string>): { dist: string; status: number | null; stderr: string } {
+function inline(files: Record<string, string>, scriptPath = script): { dist: string; status: number | null; stderr: string } {
   const root = mkdtempSync(join(tmpdir(), 'cez-inline-contract-'));
   roots.push(root);
   const dist = join(root, 'dist');
@@ -23,11 +23,70 @@ function inline(files: Record<string, string>): { dist: string; status: number |
     mkdirSync(dirname(join(dist, name)), { recursive: true });
     writeFileSync(join(dist, name), text);
   }
-  const result = spawnSync(process.execPath, [script, dist], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [scriptPath, dist], { encoding: 'utf8' });
   return { dist, status: result.status, stderr: result.stderr };
 }
 
 describe('inline-contract fails the build on a contract import the bundle lacks (hearsay-tools/cezarion#1431)', () => {
+  it('links even a plugin-only importer against the bundle', () => {
+    const { status, stderr } = inline({
+      'bad.js': "export { notAContractExport } from '@hearsay-tools/squawk/plugin/contract/activity';",
+    });
+    expect(status, stderr).toBe(1);
+    expect(stderr).toContain('dist/bad.js:1 imports "notAContractExport" from "@hearsay-tools/squawk/plugin/contract/activity"');
+  });
+
+  it('checks even a host-only export with no emitted importer of its module', () => {
+    // Copy the build inputs, not the checkout: the new value is intentionally absent from index.ts.
+    const root = mkdtempSync(join(tmpdir(), 'hsq-host-contract-'));
+    roots.push(root);
+    const fixture = join(root, 'cezar/scripts/inline-contract.mjs');
+    cpSync(script, fixture);
+    for (const dir of ['node_modules', 'src']) symlinkSync(join(import.meta.dirname, '..', dir), join(root, 'cezar', dir), 'junction');
+    cpSync(join(import.meta.dirname, '../../contract/src'), join(root, 'contract/src'), { recursive: true });
+    appendFileSync(join(root, 'contract/src/runner.ts'), '\nexport const hostOnly = true;\n');
+    const { status, stderr } = inline({ 'app.js': "import '@hearsay-tools/squawk/plugin/contract/activity';" }, fixture);
+    expect(status, stderr).toBe(1);
+    expect(stderr).toContain('runner');
+    expect(stderr).toContain('hostOnly');
+  });
+
+  it('keeps plugin runtime imports and points types at individual declarations', () => {
+    const runtime = "export { ACTIVITY_RATE_SECONDS } from '@hearsay-tools/squawk/plugin/contract/activity';";
+    const { dist, status, stderr } = inline({
+      'app.js': runtime,
+      'app.d.ts': "export type { ActivitySnapshot } from '@hearsay-tools/squawk/plugin/contract';\n"
+        + "export type { RouteNext } from '@hearsay-tools/squawk/plugin/feature';\n"
+        + "export type Tool = import('@hearsay-tools/squawk/plugin/contract/activity').ActivityTool;",
+    });
+    expect(status, stderr).toBe(0);
+    expect(readFileSync(join(dist, 'app.js'), 'utf8')).toBe(runtime);
+    const decl = readFileSync(join(dist, 'app.d.ts'), 'utf8');
+    expect(decl).toContain("from './contract/index.js'");
+    expect(decl).toContain("from './plugin/feature.js'");
+    expect(decl).toContain("import('./contract/activity.js')");
+    expect(readFileSync(join(dist, 'contract/activity.d.ts'), 'utf8')).toContain('ActivityTool');
+
+    // Use the published name, without any workspace aliases. Node loads the shared bundle;
+    // TypeScript must see only activity's exports on that subpath, not the entire barrel.
+    const cwd = dirname(dist);
+    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'));
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ ...manifest, name: '@hearsay-tools/squawk' }));
+    symlinkSync(join(import.meta.dirname, '../node_modules'), join(cwd, 'node_modules'), 'junction');
+    const loaded = spawnSync(process.execPath, ['dist/app.js'], { cwd, encoding: 'utf8' });
+    expect(loaded.status, loaded.stderr).toBe(0);
+    writeFileSync(join(cwd, 'consumer.ts'), [
+      "import type { ActivitySnapshot } from '@hearsay-tools/squawk/plugin/contract';",
+      "import { activitySnapshotSchema } from '@hearsay-tools/squawk/plugin/contract/activity';",
+      'const snapshot: ActivitySnapshot = activitySnapshotSchema.parse({});',
+      '// @ts-expect-error The activity module does not export the runner schema.',
+      "import { runnerSchema } from '@hearsay-tools/squawk/plugin/contract/activity';",
+    ].join('\n'));
+    const typed = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit', '--strict',
+      '--module', 'NodeNext', '--skipLibCheck', 'consumer.ts'], { cwd, encoding: 'utf8' });
+    expect(typed.status, typed.stdout + typed.stderr).toBe(0);
+  });
+
   it('names a subpath import of a name the bundle does not export, and repoints nothing', () => {
     // `ask-schema` reaches the bundle only through `ask.ts`'s named re-export, as in #1429.
     const source = "import { ASK_LIMITS, notAContractExport } from '@open-mercato/cezar-contract/ask-schema';\n"

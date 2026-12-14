@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
 import { traverse } from '@babel/types';
 import { build } from 'esbuild';
+import { CONTRACT_ENTRIES, PLUGIN_CONTRACT } from '../src/plugin/contract-modules.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = process.argv[2] ? resolve(process.argv[2]) : join(here, '..', 'dist');
@@ -23,8 +24,8 @@ const contractRoot = join(here, '..', '..', 'contract');
 const entry = join(contractRoot, 'src', 'index.ts');
 const outdir = join(dist, 'contract');
 // The bare name and every module subpath (`@open-mercato/cezar-contract/runs`, hearsay-tools/cezarion#1237).
-const SPEC = /(['"])@open-mercato\/cezar-contract(?:\/[^'"]*)?\1/g;
-const CONTRACT = /^@open-mercato\/cezar-contract(?:\/[^'"]*)?$/;
+const PRIVATE_SPEC = /(['"])@open-mercato\/cezar-contract(?:\/[^'"]*)?\1/g;
+const PRIVATE_CONTRACT = /^@open-mercato\/cezar-contract(?:\/[^'"]*)?$/;
 
 /** Emitted files that name the package — the copy happens only if it is really used. */
 const referrers = [];
@@ -34,8 +35,8 @@ const scan = (dir) => {
     if (entry.isDirectory()) {
       if (p !== outdir) scan(p);
     } else if (/\.(js|d\.ts|js\.map)$/.test(entry.name)) {
-      SPEC.lastIndex = 0;
-      if (SPEC.test(readFileSync(p, 'utf8'))) referrers.push(p);
+      const text = readFileSync(p, 'utf8');
+      if (text.includes('@open-mercato/cezar-contract') || text.includes(PLUGIN_CONTRACT)) referrers.push(p);
     }
   }
 };
@@ -47,7 +48,7 @@ scan(dist);
 // declaration without touching string-literal type constants; `.js` runtime imports stay on the
 // package specifier and resolve through `installPluginResolveHook()`.
 const PLUGIN_PACKAGE = '@hearsay-tools/squawk/plugin';
-const PLUGIN_SPEC = /^@hearsay-tools\/squawk\/plugin(?:\/(runtime|model-settings|managed-cli|pi-rpc|acp))?$/;
+const PLUGIN_SPEC = /^@hearsay-tools\/squawk\/plugin(?:\/(runtime|model-settings|managed-cli|pi-rpc|acp|feature))?$/;
 /** The module specifier literals of a declaration file: `from`, side-effect `import` and `import(...)` types. */
 function declarationSpecifiers(text) {
   const found = [];
@@ -59,7 +60,6 @@ function declarationSpecifiers(text) {
 }
 const pluginDir = join(dist, 'plugin');
 function repointPluginDecls() {
-  if (!existsSync(join(pluginDir, 'index.d.ts'))) return 0;
   let count = 0;
   const walk = (dir) => {
     for (const item of readdirSync(dir, { withFileTypes: true })) {
@@ -70,14 +70,16 @@ function repointPluginDecls() {
         const text = readFileSync(p, 'utf8');
         if (!text.includes(PLUGIN_PACKAGE)) continue;
         const targets = declarationSpecifiers(text).flatMap((literal) => {
+          const contract = CONTRACT_ENTRIES.get(literal.value);
+          if (contract) return [{ literal, path: join(outdir, `${contract}.js`) }];
           const match = PLUGIN_SPEC.exec(literal.value);
-          return match ? [{ literal, sub: match[1] }] : [];
+          return match ? [{ literal, path: join(pluginDir, `${match[1] ?? 'index'}.js`) }] : [];
         });
         if (targets.length === 0) continue;
         let next = text;
         // Replace from the end, so the offsets of earlier literals stay valid.
-        for (const { literal, sub } of targets.reverse()) {
-          let rel = relative(dirname(p), join(pluginDir, `${sub ?? 'index'}.js`)).replaceAll('\\', '/');
+        for (const { literal, path } of targets.reverse()) {
+          let rel = relative(dirname(p), path).replaceAll('\\', '/');
           if (!rel.startsWith('.')) rel = `./${rel}`;
           next = `${next.slice(0, literal.start)}'${rel}'${next.slice(literal.end)}`;
         }
@@ -155,7 +157,8 @@ const gaps = importers.length === 0 ? [] : await build({
     setup(check) {
       check.onResolve({ filter: /.*/ }, (args) => {
         if (args.kind === 'entry-point') return undefined;
-        if (CONTRACT.test(args.path)) return { path: args.path, namespace: 'contract' };
+        if (PRIVATE_CONTRACT.test(args.path) || CONTRACT_ENTRIES.has(args.path)) return { path: args.path, namespace: 'contract' };
+        if (args.path.startsWith(`${PLUGIN_CONTRACT}/`)) return { errors: [{ text: `Unknown plugin contract module: ${args.path}` }] };
         if (args.namespace === 'contract') return { path: bundle };
         return { external: true };
       });
@@ -179,6 +182,22 @@ if (gaps.length > 0) {
   console.error('inline-contract: the bundle holds only the names packages/contract/src/index.ts re-exports. '
     + 'Re-export each name there: an `export *` of its module, or the named re-export that reaches it.');
   process.exit(1);
+}
+
+// Host plugins are not among the emitted importers. Bundle all public modules as separate
+// entry points in one pass so esbuild resolves aliases, stars and erased types as in the bundle.
+const publicModules = await build({
+  entryPoints: Array.from(CONTRACT_ENTRIES.values(), name => join(contractRoot, 'src', `${name}.ts`)),
+  outdir, write: false, metafile: true, bundle: true, splitting: true,
+  format: 'esm', platform: 'neutral', external: ['zod'],
+});
+for (const output of Object.values(publicModules.metafile.outputs)) {
+  if (!output.entryPoint) continue;
+  const missing = output.exports.filter(name => !rootExports.has(name));
+  if (missing.length) {
+    console.error(`inline-contract: ${output.entryPoint} exports values missing from dist/contract/index.js: ${missing.join(', ')}`);
+    process.exit(1);
+  }
 }
 
 // `tsc` is located through the module graph rather than a guessed `node_modules` path, because
@@ -209,15 +228,16 @@ execFileSync(
   ],
   { stdio: 'inherit' },
 );
-if (!existsSync(join(outdir, 'index.d.ts'))) {
-  console.error('inline-contract: tsc emitted no index.d.ts — the bundled contract would ship untyped');
+for (const name of CONTRACT_ENTRIES.values()) {
+  if (existsSync(join(outdir, `${name}.d.ts`))) continue;
+  console.error(`inline-contract: tsc emitted no ${name}.d.ts — the bundled contract would ship untyped`);
   process.exit(1);
 }
 
 for (const p of referrers) {
   let rel = relative(dirname(p), join(outdir, 'index.js')).replaceAll('\\', '/');
   if (!rel.startsWith('.')) rel = `./${rel}`;
-  writeFileSync(p, readFileSync(p, 'utf8').replace(SPEC, `'${rel}'`), 'utf8');
+  writeFileSync(p, readFileSync(p, 'utf8').replace(PRIVATE_SPEC, `'${rel}'`), 'utf8');
 }
 const pluginDeclCount = repointPluginDecls();
 console.log(`inline-contract ok — contract bundled with declarations, ${referrers.length} file(s) repointed, ${pluginDeclCount} plugin declaration(s) repointed`);

@@ -1,5 +1,5 @@
 import { createWorkspaceRoutes, queryZodValidator } from '@hearsay-tools/squawk/plugin/feature';
-import { activityQuerySchema } from '@open-mercato/cezar-contract/activity';
+import { activityQuerySchema } from '@hearsay-tools/squawk/plugin/contract/activity';
 import type { HttpBundleRouteDefinition } from '@hearsay-tools/squawk/plugin';
 import { activityServiceFor, type ActivityService } from './service.ts';
 
