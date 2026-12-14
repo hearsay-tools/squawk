@@ -32,6 +32,9 @@ export default defineConfig({
   }],
   test: {
     name: 'e2e',
+    alias: [
+      { find: /^@hearsay-tools\/squawk\/plugin$/, replacement: resolve(import.meta.dirname, '../../cezar/src/plugin/index.ts') },
+    ],
     root: import.meta.dirname,
     environment: 'node',
     // failure-setup names the running test for the seam's failure bundles and writes one for a
