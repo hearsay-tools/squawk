@@ -325,6 +325,59 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     scroller.remove()
   })
 
+  it('keeps atBottom memory when jumpToLatest lands on a pinned pending ask above the tail', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback)
+      return frames.length
+    })
+    const scroller = document.createElement('main')
+    scroller.dataset.slot = 'main'
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 500, configurable: true },
+      scrollHeight: { value: 2_000, configurable: true },
+    })
+    scroller.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
+    const content = document.createElement('div')
+    const card = document.createElement('div')
+    Object.assign(card.dataset, { slot: 'ask-card', pinned: 'true', resolved: 'false' })
+    card.getBoundingClientRect = () => ({ top: 1_000 - scroller.scrollTop }) as DOMRect
+    content.append(card)
+    scroller.append(content)
+    document.body.append(scroller)
+
+    const hook = renderHook(() => useThreadScroll('jump-pending-ask', { onJumpToLatest: () => Promise.resolve() }))
+    act(() => hook.result.current.attachContent(content))
+    fireEvent.wheel(scroller, { deltaY: -100 })
+    scroller.scrollTop = 200
+    fireEvent.scroll(scroller)
+    expect(readThreadScroll('jump-pending-ask')).toEqual({ top: 200, atBottom: false })
+
+    act(() => { hook.result.current.jumpToLatest() })
+    await act(async () => { await Promise.resolve() })
+    expect(frames).toHaveLength(1)
+
+    // Frame 1 and frame 2 pin to the pending ask heading (988, away from the physical bottom 1500).
+    act(() => { frames.shift()?.(0) })
+    act(() => { frames.shift()?.(0) })
+    expect(scroller.scrollTop).toBe(988)
+
+    // The scroll event emitted by the final pin() must not overwrite saved tail intent.
+    fireEvent.scroll(scroller)
+    expect(readThreadScroll('jump-pending-ask')).toEqual({ top: 1_500, atBottom: true })
+
+    // After the subsequent frame clears the guard, ordinary reader scrolling saves normally again.
+    expect(frames).toHaveLength(1)
+    act(() => { frames.shift()?.(0) })
+    fireEvent.wheel(scroller, { deltaY: -100 })
+    scroller.scrollTop = 700
+    fireEvent.scroll(scroller)
+    expect(readThreadScroll('jump-pending-ask')).toEqual({ top: 700, atBottom: false })
+
+    hook.unmount()
+    scroller.remove()
+  })
+
   it.each([false, true])('jumps to a correlated message without repinning to the tail (virtual: %s)', (virtual) => {
     const { result } = renderHook(() => useThreadScroll('correlation'))
     const scroller = document.createElement('main')

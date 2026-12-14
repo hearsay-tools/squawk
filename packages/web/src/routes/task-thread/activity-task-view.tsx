@@ -101,11 +101,7 @@ function TaskTranscript({ run, history, thread, currentThread }: {
 }) {
   const { pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread, run)
   const askId = historyLoading ? undefined : (pendingAskId ?? null)
-  const includeTask = !history.hasOlder
-  const sections = useMemo(
-    () => mainTranscriptSections(run, thread, currentThread, askId, { includeTask }),
-    [run, thread, currentThread, askId, includeTask],
-  )
+  const sections = useMemo(() => mainTranscriptSections(run, thread, currentThread, askId), [run, thread, currentThread, askId])
   const { taskTitles, recipientBackends } = useThreadTaskMetadata(run)
   const scroll = useThreadScroll(`${run.id}:supervised`, {
     surface: 'panel',

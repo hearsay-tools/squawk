@@ -515,8 +515,10 @@ export function useThreadScroll(
       requestAnimationFrame(() => {
         pin()
         requestAnimationFrame(() => {
-          jumpingToLatestRef.current = false
           pin()
+          requestAnimationFrame(() => {
+            if (owns()) jumpingToLatestRef.current = false
+          })
           // A later jump, a reader gesture or another task since the click: no late focus.
           if (!focusTarget || !owns() || focus()) return
           pendingFocusRef.current?.disconnect()
