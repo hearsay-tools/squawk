@@ -36,7 +36,7 @@ function fakeRuns(dataDir: string) {
   return {
     lifecycle,
     getRun: (id: string) => runs.get(id),
-    persistence: { reportSource: () => ({ db, dataDir, openFailure: undefined }), flush: () => undefined },
+    persistence: { artifactSource: () => ({ db, dataDir, openFailure: undefined }), flush: () => undefined },
     claims: { sourceDataDir: () => dataDir },
     create: () => write(makeRunRecord({ id: randomUUID(), title: 'Source', workflow: 'quick-task', task: 'Report', status: RUN_STATUS.queued, steps: [] })),
     /** One write of a run; a `status` in the patch also publishes `run.status-changed`. */
@@ -214,4 +214,21 @@ it('sends the run as it stands now when an older snapshot of it arrives last', a
   // A conflict's payload is the other writer's record, and it counts.
   store.lifecycle.publish('run.updated', { run: { ...older, title: 'Theirs' }, before: older, source: 'conflict' });
   expect(frames.map(frame => frame.type === 'metadata' && frame.runs[0]!.taskTitle)).toEqual(['Newer', 'Theirs']);
+});
+
+it('filters non-HTML versions before grouping, counting and notifying', async () => {
+  const run = task();
+  const publishVersion = async (name: string) => {
+    const source = join(root, name);
+    writeFileSync(source, 'mixed');
+    return publishArtifact(artifactDirectory(dataDir, run.id), run.id, source, { key: 'mixed' });
+  };
+  const html = await publishVersion('first.HTM');
+  const index = reportsIndex(store);
+  await index.list({});
+  const state = index.state();
+  await publishVersion('second.txt');
+  expect(await index.list({ limit: 1 })).toMatchObject({ total: 1, nextCursor: null,
+    reports: [{ id: html.id, versionIds: [html.id], versionCount: 1 }] });
+  expect(index.state()).toEqual(state);
 });

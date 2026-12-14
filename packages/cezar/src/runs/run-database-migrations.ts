@@ -1,7 +1,7 @@
 import { AUTOMATION_RUNS_MIGRATION } from './automation-runs.ts';
 import { CONVERSATION_ARCHIVE_MIGRATION } from './conversation-archive.ts';
 import { CONVERSATION_MEMBERS_MIGRATION } from './conversation-members.ts';
-import { REPORTS_GROUPING_MIGRATION, REPORTS_MIGRATION } from './report-rows.ts';
+import { ARTIFACTS_GROUPING_MIGRATION, ARTIFACTS_MIGRATION } from './artifact-rows.ts';
 import { DESTROYED_WORKTREE_MIGRATION, MERGE_WAIT_MIGRATION } from './run-database-version.ts';
 
 /**
@@ -189,7 +189,7 @@ export const MIGRATIONS: readonly string[] = [
   --
   -- No live recompute: isLiveRecord already calls a row with an open wait live, of any kind.
   `,
-  REPORTS_MIGRATION,
+  ARTIFACTS_MIGRATION,
   MERGE_WAIT_MIGRATION, DESTROYED_WORKTREE_MIGRATION, CONVERSATION_MEMBERS_MIGRATION, AUTOMATION_RUNS_MIGRATION,
   `
   -- Schema 15 keeps the named columns and rows unchanged. Reading summary must not walk
@@ -233,5 +233,5 @@ export const MIGRATIONS: readonly string[] = [
       AND status IN ('review', 'done', 'failed', 'cancelled');
   `,
   CONVERSATION_ARCHIVE_MIGRATION,
-  REPORTS_GROUPING_MIGRATION,
+  ARTIFACTS_GROUPING_MIGRATION,
 ];

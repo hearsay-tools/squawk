@@ -272,8 +272,8 @@ describe('project run sources', () => {
     seed('squawk', [run]);
     const store = open();
     const db = (store as unknown as { db: RunDatabase }).db;
-    db.reports.retry(run.id, 1);
-    expect(db.reports.dirty()).toContain(run.id);
+    db.artifacts.retry(run.id, 1);
+    expect(db.artifacts.dirty()).toContain(run.id);
     expect(existsSync(join(root('cezar'), 'runs.db'))).toBe(false);
   });
 

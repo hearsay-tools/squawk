@@ -54,7 +54,7 @@ function fakeStore(opts: {
     },
     claims: { runOwnership: () => opts.ownership },
     persistence: {
-      reportSource: () => ({ db: opts.db === undefined ? ({} as RunDatabase) : opts.db, dataDir: '/tmp', openFailure: undefined }),
+      artifactSource: () => ({ db: opts.db === undefined ? ({} as RunDatabase) : opts.db, dataDir: '/tmp', openFailure: undefined }),
     },
   };
 }

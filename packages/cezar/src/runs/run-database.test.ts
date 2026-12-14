@@ -596,18 +596,18 @@ describe('RunDatabase', () => {
     for (let i = 0; i < 8; i++) db.transaction({ upserts: [row('owner', { archived: true })], deletes: [] });
     const scannedRevision = db.revisionOf('owner')!;
     expect(scannedRevision).toBeGreaterThan(terminalRevision);
-    expect(db.reports.dirty()).toEqual(['owner']);
+    expect(db.artifacts.dirty()).toEqual(['owner']);
     db.replaceArtifacts('owner', [], scannedRevision);
-    expect(db.reports.dirty()).toEqual([]);
+    expect(db.artifacts.dirty()).toEqual([]);
 
     // A concurrent writer dirties this run after the directory reader took its revision.
     db.transaction({ upserts: [row('owner', { live: true })], deletes: [] });
     const newerRevision = db.revisionOf('owner')!;
-    db.reports.retry('owner', scannedRevision); // A failed older scan cannot lower a newer mark.
+    db.artifacts.retry('owner', scannedRevision); // A failed older scan cannot lower a newer mark.
     db.replaceArtifacts('owner', [], scannedRevision);
     expect(db.getMeta('reports-dirty:owner')).toBe(String(newerRevision));
     db.replaceArtifacts('owner', [], newerRevision);
-    expect(db.reports.dirty()).toEqual([]);
+    expect(db.artifacts.dirty()).toEqual([]);
   });
 
   it('rolls back artifact removal with a refused history deletion, then commits both together', () => {
