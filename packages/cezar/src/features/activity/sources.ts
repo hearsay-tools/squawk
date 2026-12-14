@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import type { ServerPluginContext, ServerProjectHandle } from '../../plugin/index.ts';
+import type { ServerPluginContext, ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
 import { projectPaths } from '../../project-paths.ts';
 import { projectAdmissionRefusal } from '../../server/cockpit-ownership.ts';
 import type { LiveActivitySource } from './publisher.ts';

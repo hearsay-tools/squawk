@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Hono } from 'hono';
+import { createProjectRoutes, createWorkspaceRoutes, jsonZodValidator, paramZodValidator } from '@hearsay-tools/squawk/plugin/feature';
 import type {
   AgentWebhooksResponse,
   ProjectWebhookResponse,
@@ -20,10 +20,8 @@ import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
-import type { ServerPluginContext } from '../../plugin/index.ts';
-import type { ProjectApiEnv } from '../../server/server-types.ts';
+import type { ServerPluginContext } from '@hearsay-tools/squawk/plugin';
 import { NO_WEBHOOK_ERROR } from '../../server/start-run-options.ts';
-import { jsonZodValidator, paramZodValidator } from '../../server/validators.ts';
 import {
   loadWorkspaceConfig,
   mergeWriteWorkspaceConfig,
@@ -56,7 +54,7 @@ export interface AgentWebhooksRouteDeps {
 /** Project-scoped Hono routes for `/agent-webhooks` and `/agent-webhooks/:webhook`. */
 export function createAgentWebhooksRoutes(deps: AgentWebhooksRouteDeps) {
   const { home, resolveOrigin, fetch } = deps;
-  return new Hono<ProjectApiEnv>()
+  return createProjectRoutes()
     .get('/agent-webhooks', async (c) => {
       const project = c.get('project');
       const body: AgentWebhooksResponse = { webhooks: agentWebhooks(await registryEntry(project.id, project.root, home).catch(() => undefined)) };
@@ -156,7 +154,7 @@ export function createProjectWebhooksRoutes(deps: ProjectWebhooksRouteDeps) {
     };
   };
 
-  return new Hono<ProjectApiEnv>()
+  return createWorkspaceRoutes()
     .post('/projects/:projectId/webhook/test', async (c) => {
       const resolved = await resolveProjectEntry(c.req.param('projectId'));
       if ('error' in resolved) return c.json({ error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) }, resolved.status);

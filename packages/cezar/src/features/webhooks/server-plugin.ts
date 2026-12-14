@@ -4,7 +4,7 @@ import type {
   ServerHookDefinition,
   ServerPluginContext,
   ServerProjectStoreHandle,
-} from '../../plugin/index.ts';
+} from '@hearsay-tools/squawk/plugin';
 import type { RunStore } from '../../runs/store.ts';
 import { taskWebhooks } from '../../workspace/webhooks.ts';
 import { createAgentWebhooksRoutes, createProjectWebhooksRoutes } from './routes.ts';

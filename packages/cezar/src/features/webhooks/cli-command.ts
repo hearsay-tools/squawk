@@ -1,4 +1,4 @@
-import type { CliCommandDefinition } from '../../plugin/index.ts';
+import type { CliCommandDefinition } from '@hearsay-tools/squawk/plugin';
 
 /** `hsq webhook`: list and send reports to project webhooks open to agents. */
 export const webhooksCliCommand: CliCommandDefinition = {

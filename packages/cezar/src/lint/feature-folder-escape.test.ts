@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { bundledFeatureFolders } from '../plugin/bundled-features.ts';
 import type { AstRule } from './ast-rule.ts';
 import { checkRule, ruleCases } from './ast-rule.testkit.ts';
 import { featureFolderEscape, featureFolders, staleFeatureFolderEscapes } from './feature-folder-escape.ts';
@@ -94,5 +95,21 @@ import 'hono';`).map(result => result.line)).toEqual([2, 3]);
   it('keeps the repository lists current and reports empty', () => {
     expect(featureFolders.read('reports')).toEqual([]);
     expect(staleFeatureFolderEscapes()).toEqual([]);
+  });
+
+  // Remaining rows for hearsay-tools/squawk#5353. The next slices can remove rows in any order.
+  const kitTargets = new Set(['packages/cezar/src/plugin/index.ts', 'zod', 'hono', 'packages/cezar/src/server/validators.ts']);
+  const kitGaps: Record<string, number> = { github: 23, jobs: 1, mcp: 1, preview: 5, 'pull-requests': 2, workers: 4 };
+  const contractGaps: Record<string, number> = {
+    activity: 17, automations: 32, conversations: 29, github: 19, hosts: 26, preview: 13,
+    'pull-requests': 18, webhooks: 10, workers: 11,
+  };
+
+  it.each(bundledFeatureFolders())('limits $id to known plugin kit and contract gaps', ({ id }) => {
+    const entries = featureFolders.read(id);
+    const kit = entries.filter(row => kitTargets.has(row.target));
+    const contract = entries.filter(row => row.target.startsWith('@open-mercato/cezar-contract'));
+    expect(kit.length).toBeLessThanOrEqual(kitGaps[id] ?? 0);
+    expect(contract.length).toBeLessThanOrEqual(contractGaps[id] ?? 0);
   });
 });

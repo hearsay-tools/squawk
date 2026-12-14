@@ -11,7 +11,7 @@
  * - `GET /api/v1/workspace/activity` (workspace-scoped, optional `project`)
  * - the live topics `activity:workspace` and `activity:project:<id>`, both trusted-only
  */
-import type { CapabilityDefinition, ServerHookDefinition, SquawkPluginApi } from '../../plugin/index.ts';
+import type { CapabilityDefinition, ServerHookDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { activityHttpRoute } from './routes.ts';
 import { releaseActivityService } from './service.ts';
 import { activityProjectTopic, activityWorkspaceTopic } from './topic.ts';

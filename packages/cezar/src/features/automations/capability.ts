@@ -1,4 +1,4 @@
-import type { CapabilityDefinition } from '../../plugin/index.ts';
+import type { CapabilityDefinition } from '@hearsay-tools/squawk/plugin';
 import { automationsEnabled } from './enabled.ts';
 
 /** `/api/v1/health` `capabilities.automations` evaluator (`true` by default; `false` when `HSQ_AUTOMATIONS=0`). */

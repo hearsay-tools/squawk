@@ -2,7 +2,7 @@
  * Plugin HTTP handler registration for the main-server host gateway
  * (`ALL /api/v1/hosts/:hostId/api/v1/*`, hearsay-tools/squawk#4540).
  */
-import type { HttpHandlerRouteDefinition, HttpRouteContext } from '../../plugin/index.ts';
+import type { HttpHandlerRouteDefinition, HttpRouteContext } from '@hearsay-tools/squawk/plugin';
 import {
   handleHostGatewayRequest,
   type HostGatewayOptions,

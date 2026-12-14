@@ -1,7 +1,7 @@
 import type { ActivityRun, ActivitySnapshot, ActivityWorker } from '@open-mercato/cezar-contract';
 
 import type { RunLifecycleSource } from '../../runs/ports.ts';
-import type { LiveTopicPublisher } from '../../plugin/index.ts';
+import type { LiveTopicPublisher } from '@hearsay-tools/squawk/plugin';
 import { buildActivityProject, type ActivityDeps, type ActivityProjectSource, type ActivityStore, type CiProgressSource } from './read-model.ts';
 import { projectAdmissionRefusal } from '../../server/cockpit-ownership.ts';
 

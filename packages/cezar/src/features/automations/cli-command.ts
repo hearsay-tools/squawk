@@ -1,4 +1,4 @@
-import type { CliCommandDefinition } from '../../plugin/index.ts';
+import type { CliCommandDefinition } from '@hearsay-tools/squawk/plugin';
 
 /** `hsq automation`: create and manage automations from a task. */
 export const automationCliCommand: CliCommandDefinition = {

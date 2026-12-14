@@ -9,7 +9,7 @@ import type {
   HttpBundleRouteDefinition,
   ServerHookDefinition,
   SquawkPluginApi,
-} from '../../plugin/index.ts';
+} from '@hearsay-tools/squawk/plugin';
 import { hostGatewayHttpRoute } from './gateway-routes.ts';
 import { getHostRegistryReconciler } from './registry-reconciler.ts';
 import {
