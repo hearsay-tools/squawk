@@ -4,7 +4,7 @@
  * folder imports it. Without the folder, a `github.com` project has no forge and its PR features
  * hide.
  */
-import type { SquawkPluginApi } from '../../plugin/index.ts';
+import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { githubForge } from './github-forge.ts';
 import { workflowRunWait } from './workflow-run-wait.ts';
 import { githubUnwatchedPrObligation } from './unwatched-pr-obligation.ts';

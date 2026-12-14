@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import { previewStopRequestSchema, previewServeRequestSchema } from '@open-mercato/cezar-contract/preview';
 
 export const previewToolDefinition = {

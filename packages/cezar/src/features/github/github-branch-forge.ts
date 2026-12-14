@@ -6,7 +6,7 @@
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import { productEnv } from '../../core/product-env.ts';
 import type { ForgeCommitPullRequests, ForgeOpenPullRequests } from '../../core/forge-registry.ts';
 import { branchReadQueue, clientPrStates, type BranchForge, type ForgePr } from '../../server/repo-branch-forge.ts';

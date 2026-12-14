@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { GraphqlRunner } from './github.ts';
 
 const viewerSchema = z.object({ data: z.object({ viewer: z.object({ login: z.string().min(1) }) }) });

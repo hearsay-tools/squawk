@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/github';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 import { refStatusQuery } from './github-ref-status-query.ts';

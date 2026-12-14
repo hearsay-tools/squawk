@@ -12,7 +12,7 @@
  * - store exits: settled execution end, history deletion, crash sweeps and agent markers
  * - an awaited, best-effort release before git removes the task's checkout
  */
-import type { CapabilityDefinition, LaunchPartDefinition, RemovalRelease, ServerHookDefinition, SquawkPluginApi } from '../../plugin/index.ts';
+import type { CapabilityDefinition, LaunchPartDefinition, RemovalRelease, ServerHookDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { previewAgentTools } from './agent-tools.ts';
 import { previewLaunchPart } from './launch-part.ts';
 import { armPreview, sweepRegisteredPreviewLeftovers } from './lifecycle.ts';

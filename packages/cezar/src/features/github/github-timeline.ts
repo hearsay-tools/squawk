@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { ForgeTimelineEvent, ForgeTimelineEventKind } from './types.ts';
 
 // ---- timeline events (hearsay-tools/cezarion#525) -------------------------------------------------

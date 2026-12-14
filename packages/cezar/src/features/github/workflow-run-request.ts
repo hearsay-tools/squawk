@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { WaitInputDescriptor } from '../../workflows/run/wait-kind-registry.ts';
 import { clipWaitSummary } from '../../workflows/run/wait-kinds.ts';
 

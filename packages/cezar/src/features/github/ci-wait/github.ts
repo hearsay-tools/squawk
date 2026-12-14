@@ -1,6 +1,6 @@
 import { productEnv } from '../../../core/product-env.ts';
 import { spawn } from 'node:child_process';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merge-observations.ts';
 import { mergeProgressArgs, mergeProgressResponseSchema, mergeRequestObservation, type GithubMergeRequest } from './merge-progress.ts';
 import {

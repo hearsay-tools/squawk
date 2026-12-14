@@ -1,5 +1,5 @@
 import { prCardSweep } from './card-sweep.ts';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import {
   cardPullRequestFromRecord,
   cardPullRequestIdentitySchema,

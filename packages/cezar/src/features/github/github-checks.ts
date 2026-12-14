@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import { CHECKS_MAX } from '@open-mercato/cezar-contract/github';
 import { productEnv } from '../../core/product-env.ts';
 import { gh, githubContext, parseOwnerName } from '../../server/github-cli.ts';

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { GithubMergeRequirements } from './github-merge-requirements.ts';
 import type { ForgeMergeMethod, ForgePrCheck, ForgePrMergeState } from './types.ts';
 

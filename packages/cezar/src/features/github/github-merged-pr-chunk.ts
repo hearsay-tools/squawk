@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract/runs';
 import type { GraphqlRunner } from './github.ts';
 

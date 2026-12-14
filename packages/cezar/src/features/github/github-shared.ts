@@ -1,6 +1,6 @@
 import { probeGh } from '../../core/backend-detect.ts';
 import { productEnv } from '../../core/product-env.ts';
-import { z } from 'zod';
+import { z } from '@hearsay-tools/squawk/plugin';
 import { gh, githubContext, type GithubContext } from '../../server/github-cli.ts';
 import { sharedRepoHandle } from '../../server/github-repo-handle.ts';
 import type { ForgeAvailability, ForgeItem } from './types.ts';
