@@ -36,7 +36,7 @@ and `conversations`.
 
 ## The plugin API is unstable
 
-The plugin API and the runner kit (`@hearsay-tools/squawk/plugin` and its subpaths) can change in
+The plugin API and the runner and feature kits (`@hearsay-tools/squawk/plugin` and its subpaths) can change in
 any release. They become a stable promise when Squawk installs plugin packages from npm or git
 ([ADR 0065](adr/0065-define-the-core-by-a-layer-map.md), rule 3). Check your plugins after each
 upgrade.
@@ -134,6 +134,37 @@ object for every project on that forge; the types are `ForgeDefinition` and its 
 
 `packages/cezar/src/plugin/__fixtures__/external-forge/` is a complete forge plugin in plain
 JavaScript. It implements the required members plus `prMergeState` and `mergePR` for merge cards.
+
+## Read published artifacts
+
+Use `@hearsay-tools/squawk/plugin/feature` for project routes and the shared artifact index.
+Squawk resolves this unstable entry to the running host. No local `node_modules` is needed.
+Use `z` from `@hearsay-tools/squawk/plugin` and `queryZodValidator` from the feature kit for
+query schemas. Do not import Hono, Zod or Squawk's private contracts directly.
+
+```js
+// <config>/plugins/text-files/index.mjs
+import { artifactIndex, createProjectRoutes } from '@hearsay-tools/squawk/plugin/feature';
+
+export default function setup(api) {
+  api.registerHttpRoute({
+    kind: 'bundle', id: 'text-files', scope: 'project',
+    createRoutes: () => createProjectRoutes().get('/text-files', async c => {
+      const { store } = c.get('project');
+      if (store.unavailable) return c.json({ error: store.unavailable.message }, 409);
+      const files = await artifactIndex(store).list();
+      return c.json(files.filter(file => file.name.endsWith('.txt')));
+    }),
+  });
+}
+```
+
+The index reconciles pending changes before returning snapshot metadata. The route works
+without reports. For the reverse example, use a host without bundled reports. Copy the entire
+built `dist/features/reports/` folder unchanged to `<config>/plugins/reports/`. Restart Squawk
+and check that `hsq plugins --json` lists `reports` once with source `host`. Normal installs
+already bundle reports. Do not load both copies. See [ADR 0080](adr/0080-share-the-artifact-index-through-the-feature-kit.md)
+for the index boundary and downgrade procedure.
 
 ## Load order and failures
 
