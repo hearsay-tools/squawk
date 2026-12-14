@@ -206,9 +206,10 @@ export function ThreadView({
   )
   const pendingQuestions = openQuestionCountOf(run, pinnedAsk, currentThread)
   const phone = !useIsDesktop()
+  const includeTask = !history?.hasOlder
   const sections = useMemo(
-    () => mainTranscriptSections(run, thread, currentThread, sectionsAskId, { pinPendingAskInTranscript: false }),
-    [run, thread, currentThread, sectionsAskId],
+    () => mainTranscriptSections(run, thread, currentThread, sectionsAskId, { pinPendingAskInTranscript: false, includeTask }),
+    [run, thread, currentThread, sectionsAskId, includeTask],
   )
   const rows = useMemo(() => buildTranscriptRows(sections, run.id), [sections, run.id])
 

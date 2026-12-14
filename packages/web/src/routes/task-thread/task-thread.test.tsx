@@ -199,6 +199,35 @@ describe('ThreadView', () => {
     expect(bubbles[1]!.textContent).toContain('2 images attached')
   })
 
+  it('withholds the opening task bubble while history has older pages and shows it once the start is reached', () => {
+    const thread = reduceThread(EVENTS)
+    const record = run('waiting')
+    const history = (hasOlder: boolean, fallback = false): import('@/api/run-history').RunHistoryState => ({
+      visibleEvents: EVENTS,
+      currentEvents: EVENTS,
+      currentComplete: true,
+      isPending: false,
+      contextPending: false,
+      fallback,
+      hasOlder,
+      isFetchingOlder: false,
+      olderError: undefined,
+      loadOlder: async () => {},
+      jumpToLatest: async () => {},
+      retainedPages: 1,
+    })
+    const view = renderView(<ThreadView run={record} thread={thread} history={history(true)} />)
+    expect(document.querySelector('[data-row-key="task"]')).toBeNull()
+    expect(document.querySelector('[data-slot="history-boundary"]')).not.toBeNull()
+
+    view.rerender(viewTree(<ThreadView run={record} thread={thread} history={history(false)} />, view.queryClient, record))
+    expect(document.querySelector('[data-row-key="task"]')?.textContent).toContain('Summarize what this project does.')
+    expect(document.querySelector('[data-slot="history-start"]')).not.toBeNull()
+
+    view.rerender(viewTree(<ThreadView run={record} thread={thread} history={history(false, true)} />, view.queryClient, record))
+    expect(document.querySelector('[data-row-key="task"]')?.textContent).toContain('Summarize what this project does.')
+  })
+
   it('turns the screenshot-shaped provisional marker into option cards without exposing JSON', () => {
     const questions = [
       {

@@ -26,6 +26,13 @@ const artifactsDir = resolve(repoRoot, '.ai/qa/artifacts_e2e')
 const sessionId = `e2e-progressive-history-${process.pid}`
 const RUN_ID = 'cccccccc-1111-4222-8333-dddddddddddd'
 const RUN_B_ID = 'eeeeeeee-1111-4222-8333-ffffffffffff'
+const RUN_LONG_PROMPT_ID = 'dddddddd-1111-4222-8333-eeeeeeeeeeee'
+const LONG_PROMPT_OPENING = 'Mobile long-prompt opening requirement'
+const LONG_PROMPT_TEXT = Array.from(
+  { length: 85 },
+  (_, index) =>
+    `${index === 0 ? LONG_PROMPT_OPENING : `Requirement ${index + 1}`}: verify that mobile progressive history scrolls smoothly to the boundary without a tall opening prompt hiding older items.`,
+).join('\n\n')
 const RUN = ({
   ...record,
   id: RUN_ID,
@@ -48,6 +55,16 @@ const RUN_B = ({
   title: 'Restore a second long session without jumping',
   titleSummary: 'Restore a second long session',
   task: 'Keep a second long session at its cached reading position.',
+} satisfies Partial<RunRecord>)
+const BASE_TS = Date.parse(RUN.createdAt)
+const RUN_LONG_PROMPT = ({
+  ...RUN,
+  id: RUN_LONG_PROMPT_ID,
+  title: 'Mobile long prompt progressive history',
+  titleSummary: 'Mobile long prompt history',
+  task: LONG_PROMPT_TEXT,
+  status: RUN_STATUS.done,
+  finishedAt: new Date(BASE_TS + 300_000).toISOString(),
 } satisfies Partial<RunRecord>)
 
 const contextPrefix = [
@@ -75,11 +92,14 @@ const contextPrefix = [
   },
 ]
 
-const events = [...contextPrefix, ...largeThreadEvents(300)].map((event, index) => ({
-  ...event,
-  seq: index + 1,
-  ts: new Date(Date.parse('2026-07-30T00:00:00.000Z') + index * 10).toISOString(),
-}))
+const stampEvents = (list: ReadonlyArray<Record<string, unknown>>) =>
+  list.map((event, index) => ({
+    ...event,
+    seq: index + 1,
+    ts: new Date(BASE_TS + index * 10).toISOString(),
+  }))
+const events = stampEvents([...contextPrefix, ...largeThreadEvents(300)])
+const longPromptEvents = stampEvents(largeThreadEvents(55))
 
 let browser: AgentBrowser
 let server: ChildProcess
@@ -269,13 +289,17 @@ beforeAll(async () => {
   mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
   // The recovered runs continue in their own project: a worktree path under another, absent
   // root names a fresh project there, whose `.ai/cezar` is read-only with the release switch on.
-  seedRuns(dataRoot, [RUN, RUN_B].map(run => ({ ...run, worktreePath: join(dataRoot, '.ai/cezar/worktrees', run.id) })))
+  seedRuns(dataRoot, [RUN, RUN_B, RUN_LONG_PROMPT].map(run => ({ ...run, worktreePath: join(dataRoot, '.ai/cezar/worktrees', run.id) })))
   for (const runId of [RUN_ID, RUN_B_ID]) {
     seedTranscript(
       join(dataRoot, '.ai/cezar/runs', `${runId}.ndjson`),
       events.map((event) => JSON.stringify(event)).join('\n') + '\n',
     )
   }
+  seedTranscript(
+    join(dataRoot, '.ai/cezar/runs', `${RUN_LONG_PROMPT_ID}.ndjson`),
+    longPromptEvents.map((event) => JSON.stringify(event)).join('\n') + '\n',
+  )
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
     { env: fixtureServeEnv(dataRoot), stdio: ['ignore', 'pipe', 'pipe'] },
@@ -489,7 +513,7 @@ describe('progressive long-session history', () => {
     browser.setViewport(1440, 900)
   }, 90_000)
 
-  it.each([360, 1440])('preserves a virtual history anchor behind the task prefix at %ipx', (width) => {
+  it.each([360, 1440])('withholds task while hasOlder and preserves a virtual history anchor at %ipx', (width) => {
     browser.setViewport(width, width === 360 ? 640 : 900)
     browser.goto(`${baseUrl}/p/${bootProject}/tasks/${RUN_ID}?thread=virtual`)
     browser.waitForFunction(
@@ -498,16 +522,19 @@ describe('progressive long-session history', () => {
     )
     waitUntilCockpitIdle()
     parkAndSettleHistoryStart()
-    browser.evaluate(`(() => {
-      const main = ${MAIN}
-      const row = main.querySelector('[data-slot="thread-row"][data-row-key]:not([data-row-key="task"])')
-      main.scrollTop += row.getBoundingClientRect().top - main.getBoundingClientRect().top + 1
-      main.dispatchEvent(new Event('scroll', { bubbles: true }))
-    })()`)
-    const before = settleHistoryAnchor(`main.querySelector('[data-slot="thread-row"][data-row-key]:not([data-row-key="task"])')`)
-    // Invoke without moving focus: HTMLElement.click() focuses, and at 360px the wrapped
-    // task prefix has already scrolled the boundary out of view, so that focus jumps the
-    // scroller to the top and loadOlder captures the wrong anchor.
+    // While hasOlder is true, task is withheld and the history boundary sits directly above row 0.
+    expect(browser.evaluate(`(() => {
+      const boundary = document.querySelector('[data-slot="history-boundary"]')
+      const firstRow = document.querySelector('[data-slot="thread-row"][data-row-key]')
+      return {
+        hasTask: document.querySelector('[data-row-key="task"]') !== null,
+        firstKey: firstRow?.dataset.rowKey ?? null,
+        boundaryAboveFirstRow: boundary !== null && firstRow !== null && boundary.getBoundingClientRect().bottom <= firstRow.getBoundingClientRect().top + 1,
+      }
+    })()`)).toMatchObject({ hasTask: false, boundaryAboveFirstRow: true })
+
+    const before = settleHistoryAnchor(`main.querySelector('[data-slot="thread-row"][data-row-key]')`)
+    expect(before.key).not.toBe('task')
     const invoked = browser.evaluate(`(() => {
       const main = ${MAIN}
       const button = document.querySelector('[data-slot="history-boundary"] button')
@@ -527,15 +554,103 @@ describe('progressive long-session history', () => {
     const after = settleNamedHistoryAnchor(before.key)
     expect(Math.abs(after.top - before.top), JSON.stringify({ before, after })).toBeLessThan(2)
     parkAndSettleHistoryStart()
+    expect(browser.evaluate(`document.querySelector('[data-row-key="task"]') === null`)).toBe(true)
+    expect(waitForSettledSample(browser, `(() => {
+      const rows = [...document.querySelectorAll('[data-slot="thread-row"]')]
+        .filter(row => getComputedStyle(row).visibility === 'visible')
+        .map(row => row.getBoundingClientRect())
+      return rows.length > 0 && rows.every((row, index) => index === 0 || row.top >= rows[index - 1].bottom - 1)
+    })()`)).toBe(true)
+    browser.setViewport(1440, 900)
+  }, 90_000)
+
+  it('reaches the history boundary past a long prompt on mobile 390x844 and reveals task at the start', () => {
+    browser.setViewport(390, 844)
+    browser.goto(`${baseUrl}/p/${bootProject}/tasks/${RUN_LONG_PROMPT_ID}`)
+    browser.waitForFunction(
+      `document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages === '1' &&
+       document.querySelector('[data-slot="history-boundary"] button:not([disabled])') !== null`,
+    )
+    waitUntilCockpitIdle()
+
+    // Task is withheld while older pages exist, so scrolling to the top reaches the boundary directly.
+    const beforeLoad = parkAndSettleHistoryStart()
+    expect(beforeLoad.scrollTop).toBeLessThanOrEqual(2)
+    expect(beforeLoad.key).not.toBe('task')
+    expect(browser.evaluate(`(() => {
+      const main = ${MAIN}
+      const boundary = document.querySelector('[data-slot="history-boundary"]')
+      const firstRow = main.querySelector('[data-slot="thread-row"][data-row-key]')
+      return {
+        hasTask: document.querySelector('[data-row-key="task"]') !== null,
+        nearStart: main.scrollTop < Math.max(${HISTORY_BOUNDARY_SLACK_PX}, main.clientHeight),
+        boundaryVisible: boundary !== null && boundary.getBoundingClientRect().bottom > main.getBoundingClientRect().top,
+        boundaryAboveFirstRow: boundary !== null && firstRow !== null && boundary.getBoundingClientRect().bottom <= firstRow.getBoundingClientRect().top + 1,
+      }
+    })()`)).toEqual({
+      hasTask: false,
+      nearStart: true,
+      boundaryVisible: true,
+      boundaryAboveFirstRow: true,
+    })
+    browser.screenshot(join(artifactsDir, 'progressive-history-mobile-long-prompt-before.png'), { viewport: true })
+
+    // Trigger progressive loading with a multi-frame upward touch swipe (sub-pixel + continuing frames).
+    const swipeUp = () => browser.evaluate(`(() => {
+      const main = ${MAIN}
+      const touch = (y) => new Touch({ identifier: 1, target: main, clientX: 195, clientY: y, pageX: 195, pageY: y })
+      main.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [touch(200)], changedTouches: [touch(200)] }))
+      for (const y of [200.5, 201, 202, 220, 260]) {
+        main.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [touch(y)], changedTouches: [touch(y)] }))
+      }
+      main.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], changedTouches: [touch(260)] }))
+    })()`)
+
+    swipeUp()
+    browser.waitForFunction(
+      `document.querySelector('[data-slot="history-start"]') !== null ||
+       Number(document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages ?? '0') >= 2`,
+    )
+    waitUntilCockpitIdle()
+    const afterFirstLoad = settleNamedHistoryAnchor(beforeLoad.key)
+    expect(Math.abs(afterFirstLoad.top - beforeLoad.top), JSON.stringify({ beforeLoad, afterFirstLoad })).toBeLessThan(2)
+
+    // Keep loading until the oldest page is reached (history-start replaces history-boundary).
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const reachedStart = browser.evaluate(`document.querySelector('[data-slot="history-start"]') !== null`) as boolean
+      if (reachedStart) break
+      const retainedBefore = Number(browser.evaluate(`document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages ?? '0'`))
+      parkAndSettleHistoryStart()
+      swipeUp()
+      browser.waitForFunction(
+        `document.querySelector('[data-slot="history-start"]') !== null ||
+         Number(document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages ?? '0') > ${retainedBefore}`,
+      )
+      waitUntilCockpitIdle()
+    }
+
+    browser.waitForFunction(`document.querySelector('[data-slot="history-start"]') !== null`)
+    // Scroll to the top of the completed history and verify the long opening task prompt is now present with clean layout.
+    browser.evaluate(`window.__cezThreadScrollTo(0)`)
+    browser.waitForValue(
+      `document.querySelector('[data-slot="thread-transcript"]')?.scrollTop ?? null`,
+      (top): top is number => typeof top === 'number' && top <= 2,
+    )
+    waitUntilCockpitIdle()
     expect(waitForSettledSample(browser, `(() => {
       const task = document.querySelector('[data-row-key="task"]')
-      return task && getComputedStyle(task).visibility === 'visible' && task.getBoundingClientRect().height > 0
+      return task !== null &&
+        getComputedStyle(task).visibility === 'visible' &&
+        task.getBoundingClientRect().height > 1000 &&
+        task.textContent.includes(${JSON.stringify(LONG_PROMPT_OPENING)})
     })()`)).toBe(true)
     expect(waitForSettledSample(browser, `(() => {
       const rows = [...document.querySelectorAll('[data-slot="thread-row"]')]
         .filter(row => getComputedStyle(row).visibility === 'visible')
         .map(row => row.getBoundingClientRect())
-      return rows.every((row, index) => index === 0 || row.top >= rows[index - 1].bottom - 1)
+      return rows.length > 0 && rows.every((row, index) => index === 0 || row.top >= rows[index - 1].bottom - 1)
     })()`)).toBe(true)
+    browser.screenshot(join(artifactsDir, 'progressive-history-mobile-long-prompt-after.png'), { viewport: true })
+    browser.setViewport(1440, 900)
   }, 90_000)
 })

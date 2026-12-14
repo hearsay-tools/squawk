@@ -18,6 +18,7 @@ const fixture = vi.hoisted(() => ({
   runs: {} as Record<string, unknown>,
   missing: new Set<string>(),
   events: [] as unknown[],
+  hasOlder: false,
   relationships: undefined as unknown,
   relationshipsRead: 'success' as 'pending' | 'success' | 'error',
   relationshipReads: [] as Array<{ runId: string; enabled: boolean }>,
@@ -49,7 +50,7 @@ import { PreviewPaneContext } from './preview/preview-state'
 function history(events: RunEvent[]): RunHistoryState {
   return {
     visibleEvents: events, currentEvents: events, currentComplete: true, isPending: false, contextPending: false, fallback: false,
-    hasOlder: false, isFetchingOlder: false, olderError: undefined, loadOlder: async () => {}, jumpToLatest: async () => {}, retainedPages: 1,
+    hasOlder: fixture.hasOlder, isFetchingOlder: false, olderError: undefined, loadOlder: async () => {}, jumpToLatest: async () => {}, retainedPages: 1,
   }
 }
 
@@ -84,6 +85,7 @@ beforeEach(() => {
   fixture.runs = { [TASK]: record(), [PARENT]: supervisor() }
   fixture.missing = new Set()
   fixture.events = [...started, said(2, 'Reading the grammar.')]
+  fixture.hasOlder = false
   fixture.relationships = relationships([worker()])
   fixture.relationshipsRead = 'success'
   fixture.relationshipReads = []
@@ -149,6 +151,15 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     expect(document.querySelector('[data-slot="transcript-viewport"]')?.textContent).toContain('Audit the parser')
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /Stop|Finish|Continue|Send/ })).toBeNull()
+  })
+
+  it('withholds the opening task bubble while supervised history has older pages', () => {
+    fixture.hasOlder = true
+    const rendered = render(view())
+    expect(document.querySelector('[data-row-key="task"]')).toBeNull()
+    fixture.hasOlder = false
+    rendered.rerender(view())
+    expect(document.querySelector('[data-row-key="task"]')?.textContent).toContain('Audit the parser')
   })
 
   it('updates while the supervised task runs: a new event of its history shows', () => {
