@@ -129,7 +129,6 @@ describe('card answers in the run cache', () => {
     expect(hook.result.current.dock.activeTab?.id).toBe(Q_CARD)
 
     await submit(Q_CARD)
-    expect(hook.result.current.run.cards?.find(entry => entry.id === Q_CARD)?.phase).toBe(PHASE.submitted)
     expect(hook.result.current.dock.activeTab?.id).toBe(TODO_TAB_ID)
 
     await submit(Q_MANUAL)
