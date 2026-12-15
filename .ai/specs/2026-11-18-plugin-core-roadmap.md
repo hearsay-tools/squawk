@@ -49,7 +49,7 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 
 ## Steps
 
-| Step | What | State on 2026-12-13 |
+| Step | What | State on 2026-12-15 |
 | --- | --- | --- |
 | 0 | Draw the line: define the core, add the layer map and `cez/layer-import` | Done: hearsay-tools/squawk#3706, ADR 0065 |
 | 1 | Runners become definitions that register themselves | Done: epic hearsay-tools/squawk#3824, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-18-runner-definitions.md), [ADR 0067](../../docs/adr/0067-register-each-runner-as-one-definition.md) |
@@ -57,7 +57,7 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
 | 5 | Move features out of the core, smallest first | Done. First epic: hearsay-tools/squawk#4309 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Final epic done: hearsay-tools/squawk#5014 ([spec](2026-12-12-empty-layer-baseline.md), [ADR 0079](../../docs/adr/0079-enforce-the-core-layer-without-exceptions.md)), no layer exceptions |
-| 6 | Cockpit slots | Not filed |
+| 6 | Cockpit items as data | First epic filed: hearsay-tools/squawk#5382, the navigation and the activity section of a task. A comparison of the ways for a rich screen is filed: hearsay-tools/squawk#5381 |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
 Step 4 is the first step that only an outside plugin needs.
@@ -717,7 +717,7 @@ dev server and drives the browser is still open (owner direction, 2026-12-06).
 
 The direction after step 5 is decided (owner, 2026-12-14): prove that a feature loads from
 outside the product, as [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)
-did for runners. Installation with a trust decision, and step 6, stay open after it.
+did for runners. Step 6 follows it (owner, 2026-12-15), then installation with a trust decision.
 
 The core imports no feature, but features import the core by relative path. A text search at
 `f0df132e9` on 2026-12-14 finds 473 imports, from the non-test files of the 12 feature
@@ -795,13 +795,60 @@ Each count includes 130 browser E2E specs. These are selected test files, not pa
 ### Step 6: cockpit slots
 
 The cockpit shell and the basics are core (owner decision, 2026-11-26). Until this step, a
-feature's view stays in the cockpit and hides when the feature's plugin is not loaded. This
-step moves each view to its plugin.
+feature's view stays in the cockpit and hides when the feature's plugin is not loaded.
 
-First the server describes slots as data: a navigation item, a settings section, a task tab.
-Then a plugin panel is HTML in the sandboxed frame that the report reader uses
-([ADR 0057](../../docs/adr/0057-run-report-scripts-in-a-nested-opaque-frame.md)). No outside
-React component loads into the cockpit bundle.
+The owner chose this step as the next direction and set its model on 2026-12-15. A plugin says
+what it adds and where, as data, and the cockpit draws it with its own components. This must
+still work when the plugin moves to a folder outside the product. The cockpit is built at
+release, so a plugin in `<config>/plugins/` cannot add code to it; data reaches it over the
+server API while the product runs. A sandboxed frame
+([ADR 0057](../../docs/adr/0057-run-report-scripts-in-a-nested-opaque-frame.md)) is a last
+resort for content that data cannot describe, not the main tool. No outside React component
+loads into the cockpit bundle.
+
+Two parts of the product already work this way. A plugin wait kind shows in a task's activity
+from a summary text (`packages/contract/src/waits.ts`, `kind: 'plugin'`). A Supervisor Card
+shows from fields that its kind supplies.
+
+A count at `20b41855c` on 2026-12-15: the cockpit has 676 non-test files, and 26 files of
+its shell read a feature's availability by name. The places where a feature attaches today:
+
+| Feature | Its view code | Places it needs |
+| --- | --- | --- |
+| Reports | 705 lines | Navigation item, page |
+| Activity | 47 files, 7,435 lines | Navigation item, workspace link, page |
+| Automations | 18 files, 2,204 lines | Navigation item, page, task activity item, task list filter |
+| GitHub | 26 files, 4,235 lines | Navigation item, page, task pane |
+| Webhooks | 5 files, 582 lines | Settings section, new-task option, task menu item |
+| Preview | 26 files, 4,246 lines | Task pane |
+| Workers, conversations | Parts of the task page and the new-task form | New-task option, task menu item |
+| Hosts | About 17 files | Rail item, new-task option |
+| Pull requests | The card views | None: cards are data already |
+
+The command palette builds its entries from the navigation, so a navigation item also gives
+the palette entry.
+
+The first epic (hearsay-tools/squawk#5382, filed on 2026-12-15) adds the first two places: the
+navigation, and the activity section of a task. Reports, Activity and Automations supply their
+navigation item, and the automations plugin supplies the line that says an automation started
+the task. The proof is from outside the product: the reports plugin in `<config>/plugins/`
+still shows its item, and a test plugin adds one item to each place.
+
+The Workers section of a task is core, not a plugin item: it shows the tasks that a task
+supervises, from a core route, and it has no gate on the workers plugin. It is the reference
+for a second shape of the task activity place, a list section with rows and actions. The first
+epic adds the line shape only.
+
+A rich screen is the open question. The Reports list or the Activity board is React code that
+is built into the cockpit, so it does not travel with a plugin that moves out. Two ways exist:
+general views that the cockpit ships and a plugin fills with data, or a screen file that the
+plugin ships and the cockpit loads. hearsay-tools/squawk#5381 compares both on the Reports
+page and studies the Workers section. The owner leans to general views, for a consistent UI,
+and decides after the comparison. Pages stay built into the cockpit until then.
+
+After step 6 the order is (owner, 2026-12-15): first plugins that someone can install, with a
+trust decision; then more feature kit work on the 431 exceptions that
+`cez/feature-folder-escape` still lists.
 
 When the GitHub views move, the forge routes in `server/forge-routes.ts` stay in core and get
 forge-neutral names: the `/api/v1/github/*` URLs, the cockpit client calls and the contract's
