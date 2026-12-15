@@ -257,3 +257,13 @@ describe('LastLocationController', () => {
     ).toThrow('LastLocationController needs a ProjectRouteMatcherContext provider')
   })
 })
+
+it('files a nested screen only after this host confirms its route, even with no visible link', async () => {
+  const { client } = mount('/p/other/notes/42?tab=open')
+  expect(stored()).toBeNull()
+  act(() => client.setQueryData(queryKeys.health, { cockpitScreens: [] }))
+  expect(stored()).toBeNull()
+  const notes = { id: 'notes', scope: 'project', route: '/notes', title: 'Notes', entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs' }
+  act(() => client.setQueryData(queryKeys.health, { cockpitScreens: [notes] }))
+  await waitFor(() => expect(stored()).toEqual({ projectId: 'other', pathname: '/p/other/notes/42', search: '?tab=open' }))
+})

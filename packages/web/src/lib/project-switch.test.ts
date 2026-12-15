@@ -492,3 +492,11 @@ describe('resolveProjectSwitch: the answer for each entity kind', () => {
     })
   })
 })
+
+it('waits for the destination screen registry and restores only a registered screen', () => {
+  const page = saved('/p/other/demo/42', { search: '?x=1' })
+  const demo = { id: 'demo', title: 'Demo', scope: 'project', route: '/demo', entryUrl: '/demo.mjs' } as const
+  expect(projectSwitchTarget('other', page, { ...ctx, navigation: undefined }).pendingNavigation).toBe(true)
+  expect(projectSwitchTarget('other', page, { ...ctx, screens: [] }).href).toBe('/p/other/')
+  expect(projectSwitchTarget('other', page, { ...ctx, screens: [demo] })).toEqual({ href: '/p/other/demo/42?x=1', verify: false })
+})
