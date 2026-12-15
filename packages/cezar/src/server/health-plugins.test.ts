@@ -93,6 +93,7 @@ describe('GET /api/v1/health — plugins', () => {
     report.current = loaded;
     const app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', socketHub });
     const localBody = await health(app);
+    expect(await health(app)).not.toHaveProperty('navigation');
     expect(localBody.plugins.loaded[0]!.path).toBe('/home/me/.config/squawk/plugins/good');
     expect(localBody.repo?.root).toBe(realRoot);
     vi.stubEnv('HSQ_REMOTE', '1');

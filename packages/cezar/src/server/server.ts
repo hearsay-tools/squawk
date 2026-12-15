@@ -527,7 +527,7 @@ export function createApp(deps: ServerDeps) {
   const backendChecks = createBackendChecks({
     detect: detectEnvironment,
     stamp: environmentStamp,
-    onChange: (checks) => { void healthCache.patch((payload) => ({ ...payload, checks })).catch(() => {}); },
+    onChange: (checks) => { void healthCache.patch((payload) => ({ ...inCurrentMode(payload), checks })).catch(() => {}); },
   });
   let bootRepoRoot: string | undefined;
   const trimHealthRepo = (repo: RepoInfo | null, localHandoff: boolean, fullRoot?: string): RepoInfo | null =>
@@ -587,12 +587,13 @@ export function createApp(deps: ServerDeps) {
   const inCurrentMode = (payload: Awaited<ReturnType<typeof healthSnapshot>>) => {
     const caps = capabilities();
     const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
-    return { ...payload, navigation: cockpitNavigation(process.env), capabilities: caps, repoRoot, repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot), plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }) };
+    const { navigation: _previous, ...snapshot } = payload;
+    const navigation = cockpitNavigation(process.env);
+    return { ...snapshot, ...(navigation.length ? { navigation } : {}), capabilities: caps, repoRoot, repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot), plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }) };
   };
   const healthCache = createHealthCache({
     snapshot: healthSnapshot,
-    publish: (cached) => {
-      const payload = inCurrentMode(cached);
+    publish: (payload) => {
       publishHealth(payload);
       workspaceEvents.emit('health', payload);
     },
