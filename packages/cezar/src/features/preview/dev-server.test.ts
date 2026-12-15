@@ -405,23 +405,17 @@ describe('sweepPreviewLeftovers', () => {
     expect(existsSync(record)).toBe(false);
   });
 
-  it('stops the group of a leader that already exited, and keeps a successor\'s record written meanwhile', async () => {
-    const readyFile = join(root, 'orphan.port');
-    const leader = spawn(process.execPath, [FIXTURE, '--port', '0', '--fork', '--leader-exits', '--ready-file', readyFile, ...guard.args], { detached: true, stdio: 'ignore' });
-    strays.push(leader);
-    const pid = leader.pid!;
-    const startToken = processStartToken(pid)!;
-    // The leader exits once its holder listens: the group lives on without it.
-    await exited(leader);
-    const record = writeRecord(root, 'run-k', 5182, { pid, pgid: pid, startToken });
+  it('keeps the record a server started on the port wrote while the sweep stopped the old group', async () => {
+    const child = strayFixture();
+    const pid = child.pid!;
+    const record = writeRecord(root, 'run-k', 5182, { pid, pgid: pid, startToken: processStartToken(pid) });
     vi.mocked(stopGroup).mockImplementationOnce(async (group, options) => {
       const stopped = await vi.mocked(stopGroup).getMockImplementation()!(group, options);
       writeFileSync(record, JSON.stringify({ pid: 1, pgid: 1, startToken: 'successor' }));
       return stopped;
     });
     expect(await sweepPreviewLeftovers(root)).toBe(1);
-    expect(groupRunning({ pid, start: startToken })).toBe(false);
-    expect(await probePort(Number(readFileSync(readyFile, 'utf8')))).toBe(false);
+    await exited(child);
     expect(JSON.parse(readFileSync(record, 'utf8'))).toMatchObject({ startToken: 'successor' });
   });
 

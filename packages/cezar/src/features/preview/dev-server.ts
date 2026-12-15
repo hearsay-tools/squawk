@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import type { PreviewServer } from '@open-mercato/cezar-contract';
 import { buildCommandEnv } from '../../core/agent-env.ts';
 import { processStartToken, recordedProcessLive } from '../../core/process-stat.ts';
-import { groupRunning, spawnDetached, stopGroup, type GroupLeader } from '../../detached-process.ts';
+import { spawnDetached, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { CHROMIUM_PID_FILE } from './chromium.ts';
 import { legacyRunsBeside, runDataDir } from '../../legacy-runs.ts';
 import type { SpawnScope } from '../../core/spawn-scope.ts';
@@ -328,11 +328,9 @@ function sweepRecord(path: string, what: number | 'browser'): Promise<unknown> |
   // another group is not one Squawk wrote, and that group is never signalled.
   if (typeof pid !== 'number' || typeof startToken !== 'string' || (what !== 'browser' && pgid !== pid)) { rmSync(path, { force: true }); return undefined; }
   // `recordedProcessLive` answers "alive" on any uncertainty; a kill needs an exact token match,
-  // so a record without a token, or a pid whose token cannot be read now, is skipped. A dev
-  // server's leader that is surely gone leaves its group's id reserved while a member runs, so
-  // that group is still ours to stop.
-  const ours = recordedProcessLive({ pid, startToken }) ? processStartToken(pid) === startToken
-    : what !== 'browser' && groupRunning({ pid, start: startToken });
+  // so a record without a token, or a pid whose token cannot be read now, is skipped. A group whose
+  // leader is gone is never signalled: its id may lead another process's group by now.
+  const ours = recordedProcessLive({ pid, startToken }) && processStartToken(pid) === startToken;
   if (!ours || what === 'browser') rmSync(path, { force: true });
   if (!ours) return undefined;
   if (what === 'browser') return terminatePid(pid);
