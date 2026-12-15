@@ -11,8 +11,10 @@ import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './
  * `z` imported from `zod` or `@hearsay-tools/squawk/plugin` when the call stands inside a function,
  * a method or an instance field or accessor initializer, including namespace builders such as
  * `z.coerce.string()`. It reports the outermost call once; the schemas nested
- * in its arguments are part of it. Helpers that build no schema are left out: error helpers such as
- * `z.prettifyError(…)`, and parse helpers such as `z.safeParse(schema, value)` that reuse one.
+ * in its arguments are part of it. Only the schema builders in `BUILDERS` count, so helpers that
+ * build no schema, such as `z.safeParse(schema, value)`, `z.toJSONSchema(schema)`, `z.config(…)` or
+ * `z.prettifyError(…)`, are left out. The rule reads every zod import before it checks a call, so an
+ * import below a function counts too.
  *
  * It reads names, not bindings: a local variable or parameter named like the imported `z` inside a
  * function counts as zod too. That is an accepted limit of a syntax rule; rename the local.
@@ -20,8 +22,18 @@ import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './
 
 const MESSAGE = 'A zod schema built inside a function is built again on every call. Move it to a module-level constant (hearsay-tools/squawk#4066).';
 const ZOD_SOURCES = new Set(['zod', '@hearsay-tools/squawk/plugin']);
-/** Calls that read or use a schema, or format an error, and build none. */
-const NOT_BUILDERS = /^(?:parse|decode|encode|safeParse|safeDecode|safeEncode)(?:Async)?$|Error$/;
+/** The zod calls that build a schema, at the root (`z.object`) or in a namespace (`z.coerce.string`,
+ *  `z.iso.date`). Any other call, such as a parse, JSON Schema or error helper, builds none. */
+const BUILDERS: ReadonlySet<string> = new Set([
+  'string', 'number', 'bigint', 'boolean', 'date', 'symbol', 'undefined', 'null', 'void', 'any', 'unknown', 'never', 'nan',
+  'literal', 'enum', 'nativeEnum', 'object', 'strictObject', 'looseObject', 'array', 'tuple', 'union', 'discriminatedUnion',
+  'xor', 'intersection', 'record', 'partialRecord', 'looseRecord', 'map', 'set', 'function', 'lazy', 'promise', 'instanceof',
+  'custom', 'refine', 'superRefine', 'check', 'preprocess', 'pipe', 'transform', 'codec', 'optional', 'nullable', 'nullish',
+  'default', 'prefault', 'catch', 'readonly', 'success', 'keyof', 'templateLiteral', 'json', 'file', 'stringbool',
+  'email', 'url', 'httpUrl', 'uuid', 'uuidv4', 'uuidv6', 'uuidv7', 'guid', 'cuid', 'cuid2', 'ulid', 'nanoid', 'xid', 'ksuid',
+  'ipv4', 'ipv6', 'mac', 'cidrv4', 'cidrv6', 'base64', 'base64url', 'e164', 'jwt', 'emoji', 'hostname', 'hex', 'hash',
+  'datetime', 'time', 'duration', 'int', 'int32', 'uint32', 'int64', 'uint64', 'float32', 'float64',
+]);
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
 const inScope = (file: string) => /^packages\/cezar\/src\/(?:core\/acp|runners)\/.+\.[cm]?tsx?$/.test(file)
@@ -36,7 +48,7 @@ function zodCall(node: EsNode, names: ReadonlySet<string>): boolean {
   // A namespace builder such as `z.coerce.string()` or `z.iso.date()` hangs off the same root.
   let root = child(callee, 'object');
   while (root?.type === 'MemberExpression' && !root.computed) root = child(root, 'object');
-  return names.has(nameOf(root) ?? '') && method !== undefined && !NOT_BUILDERS.test(method);
+  return names.has(nameOf(root) ?? '') && method !== undefined && BUILDERS.has(method);
 }
 
 /** Whether the call runs per call or per instance: inside a function or a non-static class field or accessor. */
@@ -49,6 +61,17 @@ function perCall(node: EsNode, names: ReadonlySet<string>): boolean {
   return false;
 }
 
+/** Adds the local names a zod import declares, value imports only, to `names`. */
+function zodNames(node: EsNode, names: Set<string>): void {
+  if (!ZOD_SOURCES.has(stringOf(child(node, 'source')) ?? '') || node.importKind === 'type') return;
+  for (const specifier of children(node, 'specifiers')) {
+    const local = nameOf(child(specifier, 'local'));
+    if (!local || specifier.importKind === 'type') continue;
+    if (specifier.type === 'ImportNamespaceSpecifier' || specifier.type === 'ImportDefaultSpecifier') names.add(local);
+    if (specifier.type === 'ImportSpecifier' && nameOf(child(specifier, 'imported')) === 'z') names.add(local);
+  }
+}
+
 export const zodSchemaInFunction: AstRule = {
   name: 'zod-schema-in-function',
   description: 'Build zod schemas in core/acp and runners as module constants, not per call (hearsay-tools/squawk#4066).',
@@ -56,15 +79,8 @@ export const zodSchemaInFunction: AstRule = {
   create(report) {
     const names = new Set<string>();
     return {
-      ImportDeclaration(node) {
-        if (!ZOD_SOURCES.has(stringOf(child(node, 'source')) ?? '') || node.importKind === 'type') return;
-        for (const specifier of children(node, 'specifiers')) {
-          const local = nameOf(child(specifier, 'local'));
-          if (!local || specifier.importKind === 'type') continue;
-          if (specifier.type === 'ImportNamespaceSpecifier' || specifier.type === 'ImportDefaultSpecifier') names.add(local);
-          if (specifier.type === 'ImportSpecifier' && nameOf(child(specifier, 'imported')) === 'z') names.add(local);
-        }
-      },
+      // Imports may stand anywhere at the top level; read them all before any call is checked.
+      Program(node) { for (const statement of children(node, 'body')) if (statement.type === 'ImportDeclaration') zodNames(statement, names); },
       CallExpression(node) {
         if (zodCall(node, names) && perCall(node, names)) report(node, MESSAGE);
       },
