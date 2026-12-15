@@ -16,7 +16,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
 import * as client from '@/api/client'
 import { matchProjectRoute } from '@/routes'
 import { visibleSettingsSections } from '@/routes/settings/registry'
-import { projectSwitchTarget, resolveProjectSwitch } from './project-switch'
+import { projectSwitchTarget, reportSwitchHost, resolveProjectSwitch, resumeProjectSwitch, supersedeProjectSwitch, switchToProject } from './project-switch'
 
 const registry = {
   bootProject: 'boot',
@@ -36,6 +36,24 @@ const saved = (pathname: string, extra: object = {}) => ({ projectId: 'other', p
 const apiError = (status: number, message = `HTTP ${status}`) => new client.ApiError(status, message)
 
 beforeEach(() => vi.resetAllMocks())
+
+it('switches home once if health never answers and ignores a late answer', async () => {
+  vi.useFakeTimers()
+  try {
+    const navigate = vi.fn()
+    reportSwitchHost('boot', navigate)
+    await switchToProject('other', saved('/p/other/reports'), { ...ctx, navigation: undefined })
+    expect(navigate).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(navigate).toHaveBeenCalledWith('/p/other/')
+    resumeProjectSwitch(bundledNavigation())
+    await vi.runAllTimersAsync()
+    expect(navigate).toHaveBeenCalledTimes(1)
+  } finally {
+    supersedeProjectSwitch()
+    vi.useRealTimers()
+  }
+})
 
 describe('projectSwitchTarget', () => {
   it('lands on the home with no memory', () => {

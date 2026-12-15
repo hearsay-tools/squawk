@@ -253,14 +253,18 @@ export function reportSwitchHost(key: string, navigate: NavigateFunction): void 
  *  supersedes whatever check is pending. */
 export function supersedeProjectSwitch(): void {
   host.ticket++
+  if (pendingSwitch) clearTimeout(pendingSwitch.timer)
   pendingSwitch = undefined
 }
 
 // A palette can unmount on selection. The location controller resumes its latest click.
-let pendingSwitch: ((navigation: NonNullable<HealthResponse['navigation']>) => void) | undefined
+let pendingSwitch: {
+  timer: ReturnType<typeof setTimeout>
+  resume: (navigation: NonNullable<HealthResponse['navigation']>) => void
+} | undefined
 
 export function resumeProjectSwitch(navigation: HealthResponse['navigation']): void {
-  if (navigation) pendingSwitch?.(navigation)
+  if (navigation) pendingSwitch?.resume(navigation)
 }
 
 export async function switchToProject(
@@ -271,7 +275,11 @@ export async function switchToProject(
   supersedeProjectSwitch()
   const target = projectSwitchTarget(projectId, stored, context)
   if (target.pendingNavigation) {
-    pendingSwitch = navigation => { void switchToProject(projectId, stored, { ...context, navigation }) }
+    pendingSwitch = {
+      // A host that never answers must not prevent switching projects.
+      timer: setTimeout(() => resumeProjectSwitch([]), CHECK_TIMEOUT_MS),
+      resume: navigation => { void switchToProject(projectId, stored, { ...context, navigation }) },
+    }
     return
   }
   const ticket = host.ticket
