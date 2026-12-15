@@ -1,8 +1,9 @@
+import { isScreenSource } from './screen-source.ts';
 import type { Finding } from './source-rule.ts';
 import { child, nameOf, type AstRule, type EsNode } from './ast-rule.ts';
 
 interface SourceFile {
-  /** Path relative to packages/web, always with `/` separators (allowlists match on it). */
+  /** Web-relative or repository-relative screen path, always with `/` separators (allowlists match on it). */
   rel: string
   ext: string
   isTest: boolean
@@ -237,7 +238,8 @@ export function stripComments(source: string, lineComments: boolean): string {
 /** Adapt only the path and source; keep the guardian's scope and line-based matching. */
 export function guardianFile(file: string, source: string): SourceFile | undefined {
   const rel = file.replace(/^packages\/web\//, '');
-  if (rel === file || !/^(src|e2e)\//.test(rel) || !/\.(ts|tsx|css)$/.test(rel) || rel.split('/').at(-1) === 'design-guardian.test.ts') return undefined;
+  if (!/\.(ts|tsx|css)$/.test(file)) return undefined;
+  if (!isScreenSource(file) && (rel === file || !/^(src|e2e)\//.test(rel) || rel.endsWith('/design-guardian.test.ts'))) return undefined;
   const ext = rel.slice(rel.lastIndexOf('.'));
   return { rel, ext, isTest: /\.test\.(?:ts|tsx)$/.test(rel), isE2e: rel.startsWith('e2e/'), lines: stripComments(source, ext !== '.css').split('\n') };
 }

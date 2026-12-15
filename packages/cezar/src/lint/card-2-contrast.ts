@@ -1,3 +1,4 @@
+import { cockpitKey, cockpitSource } from './screen-source.ts';
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from '@babel/parser'
@@ -228,7 +229,7 @@ export function compareContrast(actual: string[], baseline: string[]) {
 }
 
 export const scannedContrastFile = (file: string): boolean =>
-  file.startsWith(WEB_SRC) && file.endsWith('.tsx') && !file.slice(file.lastIndexOf('/') + 1).includes('.test.')
+  cockpitSource(file) && file.endsWith('.tsx') && !file.slice(file.lastIndexOf('/') + 1).includes('.test.')
 
 let baseline: string[] | undefined
 export const card2Contrast: AstRule = {
@@ -236,7 +237,7 @@ export const card2Contrast: AstRule = {
   description: 'Guard small-text contrast on card-2 (hearsay-tools/cezarion#1133, hearsay-tools/cezarion#2423).',
   applies: scannedContrastFile,
   create(report, context) {
-    const local = context.file.slice(WEB_SRC.length)
+    const local = cockpitKey(context.file)
     const remaining = [...(baseline ??= readContrastBaseline())]
     return contrastVisitors(paletteSurfaces(), node => {
       const site = `${local}: ${context.sourceCode.getText(node).replace(/\s+/g, ' ')}`

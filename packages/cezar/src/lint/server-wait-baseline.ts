@@ -1,3 +1,4 @@
+import { isScreenSource } from './screen-source.ts';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type Rule, type Site, scanFiles } from './test-wait-discipline.ts';
@@ -17,6 +18,7 @@ export function scannedFiles(dir = srcDir): string[] {
     for (const entry of readdirSync(join(dir, relative), { withFileTypes: true })) {
       const path = relative ? `${relative}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
+        if (isScreenSource(`packages/cezar/src/${path}/`)) continue;
         if (entry.name !== 'node_modules' && entry.name !== '__fixtures__') walk(path);
       } else if (/\.(?:test|testkit)\.ts$/.test(entry.name) && !ownFiles.has(path)) files.push(path);
     }

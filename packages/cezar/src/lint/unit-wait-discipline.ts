@@ -1,3 +1,4 @@
+import { cockpitKey, cockpitSource } from './screen-source.ts';
 import type { AstContext, AstRule, EsNode, Visitors } from './ast-rule.ts';
 import { walk, isFunction, isCall, type N } from './unit-wait-tree.ts';
 import { inOxlint } from './wait-oxlint.ts';
@@ -298,7 +299,7 @@ export const unitBaseline = {
 };
 
 /** The cockpit scanner's original traversal scope, expressed for oxlint paths. */
-export const scannedUnitFile = (file: string): boolean => file.startsWith('packages/web/src/')
+export const scannedUnitFile = (file: string): boolean => cockpitSource(file)
   && /\.test\.tsx?$/.test(file) && !file.split('/').includes('node_modules');
 
 /**
@@ -348,7 +349,7 @@ export const unitWaitDiscipline: AstRule = {
   name: 'unit-wait-discipline',
   description: 'Wait on the cockpit product signal, with a reason for a wall-clock bound.',
   applies: scannedUnitFile,
-  create: (report, { file, sourceCode }) => unitVisitors(file.slice('packages/web/src/'.length), sourceCode, (sites, program) => {
+  create: (report, { file, sourceCode }) => unitVisitors(cockpitKey(file), sourceCode, (sites, program) => {
     const { added } = compareToBaseline(tally(sites), readBaseline(baselinePath))
     for (const entry of added) {
       for (const site of sites.filter(each => each.rule === entry.rule && each.site === entry.site)) {

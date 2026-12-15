@@ -1,3 +1,4 @@
+import { cockpitSource } from './screen-source.ts';
 import { child, children, nameOf, type AstRule, type EsNode } from './ast-rule.ts';
 
 const OWNER = 'hearsay-tools/squawk#4377';
@@ -93,7 +94,7 @@ export const useDataPrimitives: AstRule = {
   name: 'use-data-primitives',
   description: 'Use shared data primitives (Sha, DiffStat, Count, RelativeTime, Path) instead of ad-hoc formatting (hearsay-tools/squawk#4377)',
   applies: (file) =>
-    file.startsWith('packages/web/src/') &&
+    cockpitSource(file) &&
     file.endsWith('.tsx') &&
     !EXEMPT_FILES.has(file) &&
     !/\.(?:test|testkit)\.tsx$/.test(file),

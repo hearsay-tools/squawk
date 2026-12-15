@@ -1,3 +1,4 @@
+import { cockpitSource } from './screen-source.ts';
 import { children, stringOf, type AstRule, type EsNode, type Report, type Visitors } from './ast-rule.ts';
 
 const OWNER = 'hearsay-tools/squawk#4683';
@@ -25,7 +26,7 @@ export const touchTargetSpacing: AstRule = {
   name: 'touch-target-spacing',
   description: 'Cockpit touch targets use the fixed -tap size, never 11 spacing units',
   applies: (file) =>
-    file.startsWith('packages/web/src/')
+    cockpitSource(file)
     && /\.tsx?$/.test(file)
     && !/\.(?:test|testkit)\.tsx?$/.test(file),
   create(report): Visitors {

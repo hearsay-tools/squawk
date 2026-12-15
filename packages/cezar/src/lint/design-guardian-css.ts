@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cockpitRoute, featureDir, isScreenSource } from './screen-source.ts';
+import { globSync, readdirSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { guardianFile, guardianFindings } from './design-guardian.ts';
 import { repoRoot } from './source-rule.ts';
 
@@ -38,7 +39,7 @@ export function statusStyleProblems(file: string, source: string): string[] {
 
 /** Route stylesheets must not override PageShell width, gutter, or header button sizing. */
 export function pageShellStyleProblems(file: string, source: string): string[] {
-  if (!file.startsWith('packages/web/src/routes/') || !file.endsWith('.css')) return [];
+  if (!cockpitRoute(file) || !file.endsWith('.css')) return [];
   const input = guardianFile(file, source);
   if (!input || input.ext !== '.css') return [];
   const offenders: string[] = [];
@@ -60,12 +61,23 @@ export function pageShellStyleProblems(file: string, source: string): string[] {
 /** Same guardian rules and messages for the CSS files outside oxlint's language set. */
 export function guardianCssProblems(root = repoRoot): string[] {
   const files = ['src', 'e2e'].flatMap((dir) => guardianCssFiles(root, `packages/web/${dir}`));
+  for (const dir of globSync(`${featureDir}*/screen-src`, { cwd: root, withFileTypes: true })) {
+    if (dir.isDirectory()) files.push(...guardianCssFiles(root, `${featureDir}${basename(dir.parentPath)}/screen-src`));
+  }
   return files.flatMap((file) => {
     const source = readFileSync(join(root, file), 'utf8');
     return [
       ...guardianFindings(file, source).map((finding) => `${file}:${finding.line}:${(finding.column ?? 0) + 1} cez/design-guardian: ${finding.message}`),
       ...statusStyleProblems(file, source).map((problem) => `${problem} status-style: StatusDot and Pill own their look → hearsay-tools/cezarion#2422`),
       ...pageShellStyleProblems(file, source),
+      ...rootStyleProblems(file, source),
     ];
   });
+}
+
+/** Screen styles share the host document. They must not redefine its theme. */
+function rootStyleProblems(file: string, source: string): string[] {
+  if (!isScreenSource(file)) return [];
+  const css = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/"[^"\n]*"|'[^'\n]*'/g, '');
+  return /:root(?![\w-])[^{};]*\{/i.test(css) ? [`${file}: :root overrides are forbidden in screen styles`] : [];
 }

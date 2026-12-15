@@ -1,3 +1,4 @@
+import { cockpitSource } from './screen-source.ts';
 import { child, children, nameOf, type AstRule, type EsNode, type Visitors } from './ast-rule.ts';
 import { findAttr, firstMatchingToken, firstStyleKey, jsxTagName, staticStrings } from './jsx-class-tokens.ts';
 
@@ -119,7 +120,7 @@ export const buttonSizeOverride: AstRule = {
   name: 'button-size-override',
   description: 'Cockpit buttons take their height from a named size, never from a height class or style',
   applies: (file) =>
-    file.startsWith('packages/web/src/')
+    cockpitSource(file)
     && file.endsWith('.tsx')
     && !/\.(?:test|testkit)\.tsx$/.test(file),
   create(report): Visitors {

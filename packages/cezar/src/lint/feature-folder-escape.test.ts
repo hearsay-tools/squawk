@@ -114,3 +114,51 @@ import 'hono';`).map(result => result.line)).toEqual([2, 3]);
     expect(entries.length).toBeLessThanOrEqual(433);
   });
 });
+
+describe('screen and server imports', () => {
+  const screen = 'packages/cezar/src/features/automations/screen-src/';
+  const contract = '@hearsay-tools/squawk/plugin/contract';
+  const browser = ['react', 'react/jsx-runtime', 'react-router', '@hearsay-tools/squawk/cockpit-kit'];
+  const test = ['vitest', '@testing-library/react', '@hearsay-tools/squawk/cockpit-kit/test'];
+  const imports = (names: string[]) => names.map(name => `import '${name}';`);
+  const forbidden = imports(['node:fs', '@hearsay-tools/squawk/plugin', '@hearsay-tools/squawk/plugin/feature',
+    '../server.ts', '../../../../web/src/button', contract, `${contract}/automations`, 'react-dom', '.hidden']);
+
+  ruleCases(featureFolderEscape, {
+    file: `${screen}probe.tsx`,
+    valid: [
+      ...imports(browser), "import './local'; import './style.css';",
+      ...imports(['zoned-time', 'automation-constants', 'automation-schedule-math', 'reports-constants'].map(name => `${contract}/${name}`)),
+      `import type { Automation } from '${contract}/automations';`, `type Report = import('${contract}').Report;`,
+      `export type { Report } from '${contract}/reports';`,
+    ],
+    invalid: [...forbidden, ...imports(test), `import type { X } from '${contract}/unknown';`,
+      `import { type X, schema } from '${contract}/reports';`, "export * from '../index';", "require('../index');", "require(name);", "import(name);",
+      "import('./%2e%2e/server');", "new URL('../asset', import.meta.url);"],
+  });
+  for (const suffix of ['test.ts', 'test.tsx', 'testkit.tsx']) {
+    ruleCases(featureFolderEscape, {
+      file: `${screen}probe.${suffix}`, valid: imports([...browser, ...test, './style.css?raw']), invalid: forbidden,
+    });
+  }
+  ruleCases(featureFolderEscape, {
+    file: `${screen}nested/view.ts`, valid: ["import '../local';"], invalid: ["import '../../server';"],
+  });
+  ruleCases(featureFolderEscape, {
+    file: `${reports}nested/server.ts`, valid: ["import '../screen-src-other'; import 'node:fs';"],
+    invalid: [...imports([...browser, test[2]!, '../screen-src', '../screen-src/view', '../x/../screen-src/view']),
+      "import('../screen-src/view');", "require('../screen-src/view');", "export * from '../screen-src/view';"],
+  });
+  ruleCases(featureFolderEscape, {
+    file: 'packages/cezar/src/features/automations/server.test.ts',
+    valid: ["import 'vitest'; import '../../shared'; new URL('../asset', import.meta.url); join(base, '..', 'asset');"],
+    invalid: ["import 'react';", "import './screen-src/view';", "import '../reports/screen-src/view';"],
+  });
+  it('cannot baseline even a matching screen finding', () => {
+    const path = `${screen}probe.ts`;
+    const entries = [{ ...entry, file: path }];
+    const root = tree({ [path]: "import 'zod';", [featureFolders.baselineFile('automations')]: JSON.stringify({ entries }) });
+    expect(featureFolders.scan(path, "import 'zod';", entries)).toHaveLength(1);
+    expect(staleFeatureFolderEscapes(root)).toHaveLength(1);
+  });
+});
