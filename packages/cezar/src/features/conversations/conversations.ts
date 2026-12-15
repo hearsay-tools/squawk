@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import type { AgentInput, ConversationMessage, ConversationSendRequest, ConversationState, DelegationState, RequestOutcome } from '@open-mercato/cezar-contract';
-import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
+import type { AgentInput, ConversationMessage, ConversationSendRequest, ConversationState, DelegationState, RequestOutcome } from '@hearsay-tools/squawk/plugin/contract';
+import { usageLimitHoldOf } from '@hearsay-tools/squawk/plugin/contract/usage-limit-hold';
 import { deliveryReceipts } from '../../runs/outcome-commit.ts';
 import { ConversationIdInUseError } from '../../runs/conversation-identity.ts';
 import type { RunRecord } from '../../runs/run-decode.ts';

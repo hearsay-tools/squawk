@@ -1,4 +1,4 @@
-import type { ConversationState } from '@open-mercato/cezar-contract';
+import type { ConversationState } from '@hearsay-tools/squawk/plugin/contract';
 import type {
   FamilyReconcileParticipantDefinition,
   FamilyReconcileParticipantHandle,

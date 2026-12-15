@@ -1,8 +1,8 @@
 /** Context placement and verification for a shared-workspace worker. Core planning, verification,
  *  and HEAD reading live in `workspaces/shared-workspace-core.ts`. */
 import { createHash } from 'node:crypto';
-import { SHARED_ATTACH_REFUSAL } from '@open-mercato/cezar-contract/delegation';
-import type { SharedWorkerWorkspace, WorkerInput, WorkerInputRecipe } from '@open-mercato/cezar-contract';
+import { SHARED_ATTACH_REFUSAL } from '@hearsay-tools/squawk/plugin/contract/delegation';
+import type { SharedWorkerWorkspace, WorkerInput, WorkerInputRecipe } from '@hearsay-tools/squawk/plugin/contract';
 import { spawnGit } from '../../git-command.ts';
 import { writeWorkerDataFile } from '../../workspaces/workspace-data.ts';
 import { baselineBlob, baselineFileHash, canonicalFile, invalidContext, parentFileSnapshotPath, readBoundedContextFile,

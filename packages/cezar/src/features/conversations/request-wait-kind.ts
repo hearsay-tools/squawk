@@ -4,8 +4,8 @@ import type {
   DeadlinedRequestWaitEntry,
   RequestOutcome,
   RequestWaitEntry,
-} from '@open-mercato/cezar-contract';
-import { hasRequestDeadline } from '@open-mercato/cezar-contract/waits';
+} from '@hearsay-tools/squawk/plugin/contract';
+import { hasRequestDeadline } from '@hearsay-tools/squawk/plugin/contract/waits';
 import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
 import { conversationOf, familyRecordOf } from '../../runs/task-rights.ts';
 import { familyOf } from '../../workflows/run/run-guards.ts';

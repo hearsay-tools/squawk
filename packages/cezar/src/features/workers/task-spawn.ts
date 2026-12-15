@@ -1,4 +1,4 @@
-import { workersAllowed } from '@open-mercato/cezar-contract/task-options';
+import { workersAllowed } from '@hearsay-tools/squawk/plugin/contract/task-options';
 import type { CapabilityDefinition, TaskSpawnGateDefinition } from '@hearsay-tools/squawk/plugin';
 import { WORKERS_OFF } from '../../core/task-actor-policy.ts';
 import { workerContextTask } from './context.ts';

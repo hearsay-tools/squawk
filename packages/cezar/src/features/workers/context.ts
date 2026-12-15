@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { lstat, mkdir, open, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parentFileRefusal, type WorkerInput, type WorkerInputRecipe, type WorkerSpawnRequest, type WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
+import { parentFileRefusal, type WorkerInput, type WorkerInputRecipe, type WorkerSpawnRequest, type WorkerWorkspace } from '@hearsay-tools/squawk/plugin/contract/delegation';
 import { resolveAttachmentPath } from '../../workflows/attachment-path.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { runGit } from '../../git-command.ts';

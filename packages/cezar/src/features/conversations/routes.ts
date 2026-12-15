@@ -6,13 +6,13 @@ import {
   conversationSendRequestSchema,
   inboxReceiptRequestSchema,
   requestWaitRequestSchema,
-} from '@open-mercato/cezar-contract/conversations';
+} from '@hearsay-tools/squawk/plugin/contract/conversations';
 import {
   peerWaitRequestSchema,
   workerCancelWaitRequestSchema,
   workerEmptyRequestSchema,
-} from '@open-mercato/cezar-contract/delegation';
-import { discoveryRequestSchema } from '@open-mercato/cezar-contract/discovery';
+} from '@hearsay-tools/squawk/plugin/contract/delegation';
+import { discoveryRequestSchema } from '@hearsay-tools/squawk/plugin/contract/discovery';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import type { SessionRouteDefinition, SessionRouteHost } from '../../core/session-route-registry.ts';
 import { ConversationsService } from './service.ts';

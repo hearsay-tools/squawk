@@ -1,6 +1,6 @@
 import { commandText } from '../../home/command.ts';
 import { createHash } from 'node:crypto';
-import type { AgentInput, AskRequest, ConversationCapacity, ConversationMessage, ConversationState } from '@open-mercato/cezar-contract';
+import type { AgentInput, AskRequest, ConversationCapacity, ConversationMessage, ConversationState } from '@hearsay-tools/squawk/plugin/contract';
 import { formatAskRequestLines } from '../../core/ask.ts';
 import { INBOX_LIMIT, uuidFrom } from '../../core/uuid-from.ts';
 

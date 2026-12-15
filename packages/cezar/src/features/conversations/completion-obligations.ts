@@ -1,4 +1,4 @@
-import type { ConversationMessage } from '@open-mercato/cezar-contract';
+import type { ConversationMessage } from '@hearsay-tools/squawk/plugin/contract';
 import { commandText } from '../../home/command.ts';
 import {
   registerCompletionObligation,

@@ -2,36 +2,6 @@
   "entries": [
     {
       "file": "packages/cezar/src/features/workers/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/delegation",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/runs",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/run-requests",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/task-result",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/cli.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/task-wait",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/cli.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/delegation-error.ts",
       "count": 1
@@ -94,12 +64,6 @@
       "file": "packages/cezar/src/features/workers/context.ts",
       "kind": "import",
       "target": "packages/cezar/src/project-paths.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/context.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/delegation",
       "count": 1
     },
     {
@@ -170,18 +134,6 @@
     },
     {
       "file": "packages/cezar/src/features/workers/shared-workspace.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/delegation",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/shared-workspace.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/shared-workspace.ts",
       "kind": "import",
       "target": "packages/cezar/src/git-command.ts",
       "count": 1
@@ -194,26 +146,8 @@
     },
     {
       "file": "packages/cezar/src/features/workers/task-spawn.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/task-options",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/task-spawn.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/task-actor-policy.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/workspace-kinds.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/workspace-kinds.ts",
-      "kind": "package",
-      "target": "@open-mercato/cezar-contract/delegation",
       "count": 1
     },
     {
