@@ -149,6 +149,10 @@ function laneMetadata(repoRoot) {
   return { remotes, core, symbolic, effective };
 }
 
+// The origin of CI's checkout. A lane of a checkout that declares no remote gets it, so the
+// served repo of such a checkout is on the GitHub forge. Declared remotes are copied as they are.
+export const FALLBACK_ORIGIN = 'https://github.com/hearsay-tools/squawk.git';
+
 // A checkout of `repoRoot` at `root` that shares nothing with it: its own objects, refs and
 // administration, the base commit plus the current edits. removeLane() owns its cleanup.
 export function cloneIsolatedCheckout({ repoRoot, root: laneRoot, baseRef = 'HEAD' }) {
@@ -180,6 +184,17 @@ export function cloneIsolatedCheckout({ repoRoot, root: laneRoot, baseRef = 'HEA
       // A global rewrite may apply again to an already-resolved URL. Refuse that drift.
       if (JSON.stringify(effectiveRemoteUrls(laneRoot, name)) !== JSON.stringify(expected.fetch) ||
           JSON.stringify(effectiveRemoteUrls(laneRoot, name, true)) !== JSON.stringify(expected.push)) {
+        throw new Error('unsupported effective E2E remote rewrite; cannot faithfully isolate the lane');
+      }
+    }
+    // hearsay-tools/squawk#4516: a checkout with no remote (an isolated Squeal checkout) would
+    // serve a repo with no forge, and the GitHub specs would fail. Give it CI's origin;
+    // GitHub data is mocked under CEZ_DRY_RUN, so nothing reads the network through it.
+    if (metadata.remotes.length === 0) {
+      git(laneRoot, 'remote', 'add', 'origin', FALLBACK_ORIGIN);
+      // An inherited insteadOf rule would make Git read another URL than the one promised.
+      if (JSON.stringify(effectiveRemoteUrls(laneRoot, 'origin')) !== JSON.stringify([FALLBACK_ORIGIN]) ||
+          JSON.stringify(effectiveRemoteUrls(laneRoot, 'origin', true)) !== JSON.stringify([FALLBACK_ORIGIN])) {
         throw new Error('unsupported effective E2E remote rewrite; cannot faithfully isolate the lane');
       }
     }

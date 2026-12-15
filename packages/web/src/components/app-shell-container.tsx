@@ -34,6 +34,7 @@ import { pathnameProjectId, useActiveProjectId, stripProjectPrefix } from '@/lib
 import { listCounts, runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
 import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
+import { projectForgeInfo } from '@/lib/git-actions'
 
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin' | 'worktreePath'>
 const selectNeedsYou = (runs: RunSummary[]) => listCounts(runs).waiting > 0
@@ -66,10 +67,9 @@ function shellProjectScope(
   const sidebarBoot = sidebarProjectId !== null && sidebarProjectId === bootProjectId
   const isBootProject = projectId !== null && projectId === bootProjectId
   const activeProject = projectId === null ? undefined : registry?.projects.find((project) => project.id === projectId)
-  const sidebarProject = sidebarProjectId === null ? undefined : registry?.projects.find((project) => project.id === sidebarProjectId)
   const projectQueriesEnabled =
     sidebarProjectId !== null && (projectId !== null || bootProjectId !== null || registry !== undefined)
-  return { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject, projectQueriesEnabled }
+  return { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled }
 }
 
 /** Global settings intentionally has no selected project. Everywhere else the URL id selects
@@ -93,9 +93,15 @@ function shellTitleParts(
 }
 
 /** The GitHub page and its nav item belong to a project on the GitHub forge (spec
- *  2026-11-28-forge-plugin-seam, decision 3); other forges keep PR links, state and waits. */
-function shellForgeAvailable(sidebarProject: ProjectListEntry | undefined): boolean {
-  return sidebarProject?.forge === 'github'
+ *  2026-11-28-forge-plugin-seam, decision 3); other forges keep PR links, state and waits.
+ *  `projectForgeInfo` also answers for a boot project the registry does not list. */
+function shellForgeAvailable(
+  sidebarProjectId: string | null,
+  registry: ProjectsResponse | undefined,
+  bootProjectId: string | null,
+  health: HealthResponse | undefined,
+): boolean {
+  return projectForgeInfo(sidebarProjectId, registry?.projects, bootProjectId, health?.forge)?.kind === 'github'
 }
 
 type AnswerState = { isPending: boolean; failureCount: number; isFetched: boolean }
@@ -313,7 +319,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
   const titleContext = pageTitleContext(pathname, { reports, activity })
-  const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject, projectQueriesEnabled } =
+  const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)
   const needsYou = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, sidebarBoot, selectNeedsYou).data ?? false
@@ -349,7 +355,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
 
   useDocumentTitle({ projectName, pageLabel: shellDocumentPageLabel(projectSlots.hasProjects, pathname, pageLabel) })
 
-  const forgeAvailable = shellForgeAvailable(sidebarProject)
+  const forgeAvailable = shellForgeAvailable(sidebarProjectId, registry, bootProjectId, health.data)
   const flatPathname = stripProjectPrefix(pathname)
   const viewSidebar = shellViewSidebar(
     flatPathname,

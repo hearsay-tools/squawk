@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { waitForSettledSample } from './visual-ready'
-import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { AgentBrowser, bootProjectForge, bootProjectId, readTestEnv } from './agent-browser'
 import { servedRoot } from './served-project'
 import { waitForStatus } from './poll'
 
@@ -55,17 +55,10 @@ let restoreSkills: (() => void) | undefined
 /** The task-thread view's subject: a dry run this spec starts and settles. */
 let threadRunId: string
 
-async function api<T>(path: string): Promise<T> {
-  const res = await fetch(`${baseUrl}${path}`)
-  if (!res.ok) throw new Error(`cezar e2e: GET ${path} answered ${res.status}`)
-  return (await res.json()) as T
-}
-
-
 beforeAll(async () => {
   baseUrl = readTestEnv().baseUrl
-  const health = (await api<{ forge: { available: boolean } | null }>('/api/v1/health'))
-  forgeAvailable = health.forge?.available === true
+  const forge = await bootProjectForge(baseUrl)
+  forgeAvailable = forge?.kind === 'github' && forge.available
 
   restoreSkills = writeMockSkills(servedRoot(), [{ name: SKILL, description: 'An e2e-seeded project skill', scope: 'repo' }])
   await refreshMockSkills(baseUrl)

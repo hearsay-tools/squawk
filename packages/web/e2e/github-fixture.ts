@@ -5,7 +5,7 @@ import {
   GITHUB_TAB_MARKUP_JS,
   githubSurfaceReadyJs,
 } from './github-nav-contract'
-import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { AgentBrowser, bootProjectForge, bootProjectId, readTestEnv } from './agent-browser'
 import { clickInView } from './visual-ready'
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -46,7 +46,8 @@ export function openWorkflowMenu(browser: AgentBrowser): void {
 export async function createGitHubFixture(sessionId: string) {
   const baseUrl = readTestEnv().baseUrl
   const bootProject = await bootProjectId(baseUrl)
-  const forgeAvailable = (await api<{ forge: { available: boolean } | null }>('/api/v1/health')).forge?.available === true
+  const forge = await bootProjectForge(baseUrl)
+  const forgeAvailable = forge?.kind === 'github' && forge.available
   const browser = AgentBrowser.open(sessionId)
   browser.setViewport(DESKTOP.width, DESKTOP.height)
 

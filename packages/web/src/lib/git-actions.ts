@@ -95,15 +95,20 @@ function pushAction(state: GitActionState): GitAction {
 /**
  * The forge state of one project (hearsay-tools/squawk#4684). The project list entry names the
  * forge of every registered project; `/api/v1/health` `forge` describes only the boot project,
- * so its availability applies to a task in the boot project alone. Undefined while the project
- * is unknown (list not loaded, or not registered).
+ * so its availability applies to a task in the boot project alone. A boot project the server
+ * serves without registering it (a task worktree, hearsay-tools/squawk#4516) has no list entry:
+ * health alone describes it. Undefined while the project is unknown (list or health not
+ * loaded, or a non-boot project that is not registered).
  */
 export function projectForgeInfo(
-  project: Pick<ProjectListEntry, 'id' | 'forge'> | undefined,
+  projectId: string | null | undefined,
+  projects: readonly Pick<ProjectListEntry, 'id' | 'forge'>[] | undefined,
   bootProject: string | null | undefined,
   healthForge: ForgeInfo | null | undefined,
 ): ForgeInfo | null | undefined {
-  if (project === undefined) return undefined
+  if (projectId === null || projectId === undefined || projects === undefined) return undefined
+  const project = projects.find((entry) => entry.id === projectId)
+  if (project === undefined) return projectId === bootProject ? healthForge : undefined
   if (project.forge === undefined) return null
   if (project.id === bootProject && healthForge?.kind === project.forge) return healthForge
   return { kind: project.forge }

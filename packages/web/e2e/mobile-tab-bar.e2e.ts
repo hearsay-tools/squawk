@@ -7,7 +7,7 @@ import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
-import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
+import { AgentBrowser, bootProjectForge, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { applyContrastQaVariant, contrastQaVariants, contrastSampleExpression, restoreContrastQaDefaults, type ContrastSample } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pathShown } from './route-shown'
@@ -73,10 +73,9 @@ beforeAll(async () => {
   // Which views this server actually offers decides which rows the bar and the sheet must show:
   // Automations needs its flag (a schedule needs no forge); GitHub needs the forge.
   const health = (await fetch(`${base}/api/v1/health`).then((response) => response.json())) as {
-    forge: { available: boolean } | null
     capabilities: { automations: boolean }
   }
-  forge = health.forge?.available === true
+  forge = (await bootProjectForge(base))?.kind === 'github'
   automations = health.capabilities.automations
   browser = AgentBrowser.open(`mobile-tab-bar-${process.pid}`)
 }, 60_000)

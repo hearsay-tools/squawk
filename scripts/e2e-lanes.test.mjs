@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 
 import { checkWorkspaceResolution } from './check-workspace-resolution.mjs';
-import { createLane, removeLane, runLocalSuite } from '../.ai/scripts/e2e-lanes.mjs';
+import { FALLBACK_ORIGIN, createLane, removeLane, runLocalSuite } from '../.ai/scripts/e2e-lanes.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'cez-e2e-lanes-test-'));
@@ -359,6 +359,31 @@ test('cleanup refuses outside registrations and replaced lane symlinks without t
   symlinkSync(lane, alias, 'dir');
   assert.throws(() => removeLane({ repoRoot: repo, laneRoot: alias }), /unowned/);
   assert.equal(existsSync(join(lane, 'kept.txt')), true);
+});
+
+// hearsay-tools/squawk#4516: the served repo must be on the GitHub forge whatever the checkout declares.
+test('a checkout with no remote gets the fixed GitHub origin', (t) => {
+  const { root, repo } = fixture(t);
+  assert.equal(gitText(repo, 'remote'), '');
+  const lane = privateLane(t, repo, root);
+  assert.equal(gitText(lane, 'remote'), 'origin');
+  assert.equal(gitText(lane, 'remote', 'get-url', 'origin'), FALLBACK_ORIGIN);
+});
+
+test('a rewrite of the fixed GitHub origin refuses and cleans the partial lane', (t) => {
+  const { root, repo } = fixture(t);
+  const globalConfig = join(root, 'fixture-global.gitconfig');
+  writeFileSync(globalConfig, '[url "https://mirror.example.test/"]\n\tinsteadOf = https://github.com/\n');
+  const script = join(root, 'probe.mjs');
+  const scratch = join(root, 'scratch');
+  writeFileSync(script, `import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { createLane } from ${JSON.stringify(new URL('../.ai/scripts/e2e-lanes.mjs', import.meta.url).href)};
+assert.throws(() => createLane({repoRoot:${JSON.stringify(repo)},scratchRoot:${JSON.stringify(scratch)},index:1}), /unsupported effective E2E remote rewrite/);
+assert.equal(existsSync(${JSON.stringify(join(scratch, 'lane-1'))}), false);
+`);
+  const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig } });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test('public fallback remotes and effective core settings stay exact without copying unrelated config', (t) => {

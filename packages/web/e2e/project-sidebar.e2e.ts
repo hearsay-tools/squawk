@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { waitForSettledSample } from './visual-ready'
-import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { AgentBrowser, bootProjectForge, bootProjectId, readTestEnv } from './agent-browser'
 import { servedRoot } from './served-project'
 import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
 import { pathShown } from './route-shown'
@@ -64,10 +64,9 @@ beforeAll(async () => {
   baseUrl = readTestEnv().baseUrl
   bootProject = await bootProjectId(baseUrl)
   const health = (await fetch(`${baseUrl}/api/v1/health`).then((r) => r.json())) as {
-    forge: { available: boolean } | null
     capabilities: { automations: boolean }
   }
-  forgeAvailable = health.forge?.available === true
+  forgeAvailable = (await bootProjectForge(baseUrl))?.kind === 'github'
   automationsAvailable = health.capabilities.automations
 
   // `ui-state.json` too: the collapse assertion below reads it to prove nothing was written

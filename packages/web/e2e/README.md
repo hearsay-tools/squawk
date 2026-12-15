@@ -507,7 +507,15 @@ Remote projection reads only repository-local and enabled worktree configuration
 and system remote declarations are not copied. If an inherited declaration shares a local
 remote's name, setup refuses it before construction because Git's effective URL lookup
 would mix the scopes. Safe inherited URL rewrite rules still apply without copying their
-configuration.
+configuration. A checkout that declares no remote at all (an isolated Squeal checkout) gets
+CI's `origin`, `https://github.com/hearsay-tools/squawk.git` (`FALLBACK_ORIGIN` in
+`.ai/scripts/e2e-lanes.mjs`), so its served repo is on the GitHub forge. A checkout that
+declares remotes keeps them as they are, for example a GitLab origin. GitHub data is mocked under `CEZ_DRY_RUN`; nothing fetches through it. The
+served clone from `.ai/scripts/e2e-served-repo.mjs` uses the same projection.
+
+Specs that gate on the forge read it through `bootProjectForge` (`boot-project.ts`). It throws
+when health and the boot project's registry row disagree, so a gap between them fails the spec
+instead of silently dropping its GitHub assertions.
 
 The command stops all four test servers and removes the temporary checkouts when it finishes.
 Shard output, boot logs, descriptors, app logs, and failure bundles remain under

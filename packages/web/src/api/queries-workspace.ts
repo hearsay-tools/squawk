@@ -571,10 +571,9 @@ export function useProjectForge(explicitProjectId?: string): { forge: ForgeInfo 
   const health = useHealth().data
   const projects = useProjects().data?.projects
   const scope = useProjectScope()
-  const scopedId = explicitProjectId ?? scope.projectId ?? health?.bootProject ?? undefined
-  const project = scopedId === undefined ? undefined : projects?.find((entry) => entry.id === scopedId)
+  const scopedId = explicitProjectId ?? scope.projectId ?? health?.bootProject
   return {
-    forge: projectForgeInfo(project, health?.bootProject, health?.forge),
+    forge: projectForgeInfo(scopedId, projects, health?.bootProject, health?.forge),
     ready: health !== undefined && projects !== undefined,
   }
 }
