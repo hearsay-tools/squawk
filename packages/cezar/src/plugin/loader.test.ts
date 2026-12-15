@@ -77,12 +77,23 @@ describe('loadPluginFolder', () => {
     expect(report.failed).toEqual([]);
   });
 
+  it('reports cockpit IDs and rejects a conflicting destination without committing any part of that plugin', async () => {
+    const link = `api.registerCockpitNavigation({ id: 'notice', scope: 'project', label: 'Notice', icon: 'Bell', order: 10, target: { kind: 'page', path: '/activity' } });`;
+    commandPlugin('first', [], `${link} api.registerCockpitTaskLine({ id: 'origin', render: () => null });`);
+    commandPlugin('second', ['partial'], link.replace("'notice'", "'news'"));
+    const { report, warnings, cli } = await load();
+    expect(report.loaded).toMatchObject([{ name: 'first', contributions: { cockpitNavigation: ['notice'], cockpitTaskLines: ['origin'] } }]);
+    expect(report.failed).toMatchObject([{ name: 'second', reason: 'setup' }]);
+    expect(warnings[0]).toMatch(/second.*project.*\/activity/);
+    expect(cli.hasCliCommand('partial')).toBe(false);
+  });
+
   it('commits a valid plugin and reports what it registered', async () => {
     commandPlugin('greeter', ['greet', 'wave']);
     const { report, cli } = await load();
     expect(report.loaded).toEqual([{
       name: 'greeter', source: 'host', path: join(dir, 'greeter'),
-      contributions: { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: ['greet', 'wave'], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] },
+      contributions: { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: ['greet', 'wave'], httpRoutes: [], cockpitNavigation: [], cockpitTaskLines: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] },
     }]);
     expect(cli.cliCommand('greet')?.name).toBe('greet');
   });
@@ -165,7 +176,7 @@ describe('loadPluginFolder', () => {
 });
 
 describe('pluginHealth', () => {
-  const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
+  const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitNavigation: [], cockpitTaskLines: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
   const failure = (name: string, reason: 'missing-entry' | 'no-setup' | 'import' | 'setup', error: string) =>
     ({ name, source: 'host' as const, path: `/srv/My Plugins/${name}`, reason, error });
   const report = {
