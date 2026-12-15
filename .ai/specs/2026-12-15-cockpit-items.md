@@ -1,5 +1,5 @@
 # Let plugins contribute navigation and task activity as data
-Status: active
+Status: done
 
 ## Goal
 
