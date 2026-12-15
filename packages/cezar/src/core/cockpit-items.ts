@@ -4,7 +4,7 @@ import {
   type CockpitNavigationItem, type CockpitTaskLine,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import type { HttpRouteDefinition } from './http-route-registry.ts';
-import { createKeyedRegistry } from './registry.ts';
+import { createKeyedRegistry, runPluginSeam } from './registry.ts';
 
 export type CockpitNavigationDefinition = CockpitNavigationItem & {
   enabled?: (env: NodeJS.ProcessEnv) => boolean;
@@ -92,11 +92,11 @@ export function cockpitNavigation(env: NodeJS.ProcessEnv): CockpitNavigationItem
   const visible: CockpitNavigationItem[] = [];
   for (const entry of items.values()) {
     if (!('item' in entry)) continue;
-    try {
-      const { enabled, item } = entry;
+    const { enabled, item } = entry;
+    runPluginSeam('Cockpit navigation', item.id, () => {
       const show = enabled ? enabled(env) : true;
       if (!isAsyncResult(show) && show === true) visible.push(structuredClone(item));
-    } catch { /* A broken predicate hides only this item. */ }
+    }, undefined);
   }
   return visible.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : Number(a.id > b.id)));
 }
@@ -108,16 +108,16 @@ export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv
   const lines: CockpitTaskLine[] = [];
   for (const entry of items.values()) {
     if (!('provider' in entry)) continue;
-    try {
-      const { render, id: providerId } = entry.provider;
+    const { render, id: providerId } = entry.provider;
+    runPluginSeam('Cockpit task line', providerId, () => {
       const output = render(summary, env);
-      if (!output || isAsyncResult(output) || 'id' in output) continue;
+      if (!output || isAsyncResult(output) || 'id' in output) return;
       const line = cockpitTaskLineSchema.safeParse({ ...output, id: providerId });
-      if (!line.success) continue;
+      if (!line.success) return;
       const target = line.data.link?.target;
-      if (target?.kind === 'route' && !entry.paths.has(target.path)) continue;
+      if (target?.kind === 'route' && !entry.paths.has(target.path)) return;
       lines.push(line.data);
-    } catch { /* A broken line must not hide the task or other plugins' lines. */ }
+    }, undefined);
   }
   return lines;
 }

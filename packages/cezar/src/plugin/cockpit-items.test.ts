@@ -1,5 +1,7 @@
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 async function fresh() {
   vi.resetModules();
@@ -15,6 +17,7 @@ const run = { id: 'task', status: RUN_STATUS.done, automationId: 'auto' };
 
 it('resolves routes after setup, orders visible links by order then ID and seals snapshots', async () => {
   const { runPluginSetup, cockpitNavigation, sealCockpitItems } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const mutable = { ...item, target: { ...target } };
   await runPluginSetup(api => {
     api.registerCockpitNavigation(mutable);
@@ -28,6 +31,7 @@ it('resolves routes after setup, orders visible links by order then ID and seals
   Object.assign(mutable.target, { path: '/other' });
   expect(cockpitNavigation({ SHOW: 'yes' }).map(link => link.id)).toEqual(['early', 'all', 'notice']);
   expect(cockpitNavigation({})).toEqual([expect.objectContaining({ id: 'early' }), item]);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("'hidden' failed"));
   await expect(runPluginSetup(api => api.registerCockpitTaskLine({ id: 'late', render: () => null }))).rejects.toThrow(/sealed/);
 });
 
@@ -66,6 +70,7 @@ it('rejects invalid IDs, duplicates across kinds and plugins, and repeated desti
 
 it('isolates broken providers, passes only task facts and checks ownership on each render', async () => {
   const { runPluginSetup, sealCockpitItems, cockpitTaskLines } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const link = { label: 'Notice', target };
   await runPluginSetup(api => {
     api.registerHttpRoute(route);
@@ -84,6 +89,7 @@ it('isolates broken providers, passes only task facts and checks ownership on ea
   const ok = { id: 'ok', text: 'OK' };
   const task = { ...run, privateData: 'hidden' };
   expect(cockpitTaskLines(task, {})).toEqual([ok]);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("'broken' failed"));
   expect(render).toHaveBeenCalledWith(run, {});
   expect(cockpitTaskLines(run, { SHOW: 'yes' })).toEqual([{ id: 'mine', text: 'Open', link }, ok]);
 });
