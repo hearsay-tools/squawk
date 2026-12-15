@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import {
-  cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitTaskLineSchema,
+  automationLogPage, builtInPage, cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitTaskLineSchema,
   type CockpitNavigationItem, type CockpitTaskLine,
 } from '@open-mercato/cezar-contract/cockpit-items';
+import type { RegisteredScreen } from './cockpit-screen-registry.ts';
 import type { HttpRouteDefinition } from './http-route-registry.ts';
 import { createKeyedRegistry, runPluginSeam } from './registry.ts';
 
@@ -35,7 +36,7 @@ const providerSchema = z.strictObject({
 
 type Entry =
   | { item: CockpitNavigationItem; enabled: CockpitNavigationDefinition['enabled'] }
-  | { provider: CockpitTaskLineDefinition; paths: ReadonlySet<string> };
+  | { provider: CockpitTaskLineDefinition; paths: ReadonlySet<string>; pages: string[] };
 
 const items = createKeyedRegistry<string, Entry>({ name: 'Cockpit items', bootHint: 'Call sealCockpitItems() at boot.' });
 const destinations = new Set<string>();
@@ -45,7 +46,8 @@ export function prepareCockpitItems(staged: {
   httpRoutes: HttpRouteDefinition[];
   cockpitNavigation: CockpitNavigationDefinition[];
   cockpitTaskLines: CockpitTaskLineDefinition[];
-}): () => void {
+}, screens: readonly RegisteredScreen[]): () => void {
+  const pages = screens.filter(screen => screen.scope === 'project').map(screen => screen.route);
   const paths = new Set(staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
   const pending = new Map<string, Entry>();
   const claimed = new Set<string>();
@@ -61,6 +63,10 @@ export function prepareCockpitItems(staged: {
     if (item.target.kind === 'route' && !paths.has(item.target.path)) {
       throw new Error(`Cockpit navigation: '${item.id}' needs its own GET handler for '${item.target.path}'.`);
     }
+    if (item.target.kind === 'page' && !builtInPage.safeParse(item.target.path).success
+      && !screens.some(screen => screen.scope === item.scope && screen.route === item.target.path)) {
+      throw new Error(`Cockpit navigation: '${item.id}' needs its own ${item.scope} screen for '${item.target.path}'.`);
+    }
     const key = `${item.scope}:${item.target.path}`;
     if (destinations.has(key) || claimed.has(key)) throw new Error(`Cockpit navigation: conflicting destination '${key}'.`);
     claimed.add(key);
@@ -69,7 +75,7 @@ export function prepareCockpitItems(staged: {
   for (const definition of staged.cockpitTaskLines) {
     const result = providerSchema.safeParse(definition);
     if (!result.success) throw new Error(`Cockpit task line: ${result.error.message}`);
-    add(result.data.id, { provider: result.data, paths });
+    add(result.data.id, { provider: result.data, paths, pages });
   }
   return () => {
     for (const [id, entry] of pending) items.register(id, entry);
@@ -116,6 +122,8 @@ export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv
       if (!line.success) return;
       const target = line.data.link?.target;
       if (target?.kind === 'route' && !entry.paths.has(target.path)) return;
+      if (target?.kind === 'page' && !builtInPage.safeParse(target.path).success && !automationLogPage.safeParse(target.path).success
+        && !entry.pages.some(page => target.path === page || target.path.startsWith(`${page}/`))) return;
       lines.push(line.data);
     }, undefined);
   }

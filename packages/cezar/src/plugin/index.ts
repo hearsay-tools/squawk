@@ -51,6 +51,7 @@ export type {
 /** Throw it from a forge's PR wait method to choose the wait error code. */
 export { PrWaitError } from '../core/forge-pr-wait.ts';
 export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from '../core/cli-registry.ts';
+export type { CockpitScreenDefinition } from '../core/cockpit-screen-registry.ts';
 export type { CockpitNavigationDefinition, CockpitTaskLineDefinition, CockpitTaskSummary } from '../core/cockpit-items.ts';
 export type {
   HttpBundleRouteDefinition,

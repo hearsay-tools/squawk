@@ -35,6 +35,7 @@ import type { RunStore } from '../runs/store.ts';
 import { getRepoInfo, type RepoInfo } from '../core/git.ts';
 import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
+import { screenHealth } from '../core/cockpit-screen-registry.ts';
 import { cockpitNavigation } from '../core/cockpit-items.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
 import { createBackendChecks } from './backend-checks.ts';
@@ -550,6 +551,7 @@ export function createApp(deps: ServerDeps) {
     const navigation = visibleNavigation();
     return {
       version,
+      ...screenHealth(),
       ...(navigation.length ? { navigation } : {}),
       // Spread rather than `latestVersion: update?.latest`: an `undefined` VALUE is dropped by
       // JSON.stringify, so the key is absent on the wire — but writing it unconditionally types
