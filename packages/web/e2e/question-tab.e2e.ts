@@ -295,10 +295,17 @@ function answerFromView(scope: string) {
   const label = browser.evaluate(`document.querySelector('${scope} [data-slot="ask-question"] button').textContent.trim()`) as string
   browser.click(`${scope} [data-slot="ask-question"] button`)
   browser.evaluate(`(() => {
-    const send = [...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.includes('Send answer'));
+    const send = [...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim().startsWith('Answer'));
     if (send && !send.disabled) send.click();
   })()`)
   return label
+}
+
+// Let the jump row settle after scrolling, before the browser aims the click.
+function clickInView(selector: string) {
+  browser.evaluate(`document.querySelector('${selector}').scrollIntoView({ block: 'center' })`)
+  settleVisual(browser, selector, { idle: true })
+  browser.click(selector)
 }
 
 const COMMENT = 'A comment typed in Session'
@@ -327,12 +334,12 @@ function pressedOptions(scope: string) {
   })()`, (value): value is string[] => Array.isArray(value), { failure: `no option is chosen in ${scope}` })
 }
 
-/** The view shows Session's choice and comment; its Send answer sends them, and Session shows the answer. */
+/** The view shows Session's choice and comment; its Answer button sends them, and Session shows the answer. */
 function answerChoiceFromView(id: string, scope: string, label: string) {
   expect(pressedOptions(scope)).toEqual([label])
   expect(browser.waitForValue(`document.querySelector('${scope} [data-slot="ask-additional-comment"]')?.value ?? null`, (value): value is string => value === COMMENT))
     .toBe(COMMENT)
-  browser.evaluate(`[...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim() === 'Send answer').click()`)
+  browser.evaluate(`[...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim().startsWith('Answer')).click()`)
   routeShown(id)
   browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}) && el.textContent.includes(${JSON.stringify(COMMENT)}))`)
 }
@@ -425,7 +432,7 @@ describe('the Needs you tab', () => {
     selected(MERGE, MERGE_TITLE)
     browser.click(pill('__todo__'))
     selected('__todo__', 'Verify the rollback plan')
-    expect(browser.text(VIEW)).toContain('Notify support')
+    browser.waitForFunction(`document.querySelector('${VIEW}')?.textContent.includes('Notify support')`)
     settleVisual(browser, JUMP, { idle: true })
     browser.click(JUMP)
     browser.waitForFunction(`document.querySelector('${JUMP}') === null`)
@@ -437,7 +444,7 @@ describe('the Needs you tab', () => {
     })()`, undefined, VIEW)).toBe(true)
     browser.click(pill(ASK))
     selected(ASK, 'Where should we deploy first?')
-    expect(browser.text(VIEW)).toContain('Required')
+    browser.waitForFunction(`document.querySelector('${VIEW}')?.textContent.includes('Required')`)
     browser.click(pill(MERGE))
     selected(MERGE, MERGE_TITLE)
   })
@@ -448,7 +455,7 @@ describe('the Needs you tab', () => {
     for (const [id, title] of [[MERGE, MERGE_TITLE], ['__todo__', 'Verify the rollback plan'], [ASK, 'Where should we deploy first?']] as const) {
       browser.click(pill(id))
       selected(id, title)
-      expect(browser.count(`${PANE} ${VIEW}`)).toBe(1)
+      browser.waitForFunction(`document.querySelectorAll('${PANE} ${VIEW}').length === 1`)
       expect(browser.count('[data-slot="thread-dock"] [data-slot="card-dock-panel"]')).toBe(0)
       expect(waitForSettledSample(browser, `document.querySelector('${PANE}').contains(document.activeElement)`, undefined, VIEW)).toBe(true)
     }
@@ -470,7 +477,7 @@ describe('the Needs you tab', () => {
     for (const id of [CLOSED, randomUUID()]) {
       open(MIXED, 1440, 1000, 'off', `needs-you?card=${id}`)
       selected(ASK, 'Where should we deploy first?')
-      browser.waitForFunction(`!new URLSearchParams(location.search).has('card')`)
+      browser.waitForFunction(`!new URLSearchParams(location.search).has('card') && document.querySelector('${VIEW}') !== null`)
     }
   })
 
@@ -479,7 +486,7 @@ describe('the Needs you tab', () => {
     routeShown(WAITING)
     browser.goto(`${baseUrl}${path(PARENT, 'needs-you')}`)
     routeShown(PARENT)
-    expect(browser.count(needsYouTab(PARENT))).toBe(0)
+    browser.waitForFunction(`document.querySelector('${needsYouTab(PARENT)}') === null`)
     browser.evaluate('history.back()')
     routeShown(WAITING)
   })
@@ -577,7 +584,7 @@ describe('the Needs you tab', () => {
     expect(before.card.top).toBeGreaterThan(before.view.bottom)
     expect(browser.text(`${VIEW} [data-slot="ask-context"]`)).toContain('Context paragraph 40:')
     // `Show where it was asked` goes back to Session at the question's place.
-    browser.click(`${VIEW} [data-slot="ask-show-origin"]`)
+    clickInView(`${VIEW} [data-slot="ask-show-origin"]`)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(path(WAITING))} && document.querySelector('[data-slot="ask-origin"]') !== null`)
     browser.waitForValue(`document.activeElement === document.querySelector('[data-slot="ask-origin"]')`,
       (value): value is true => value === true, { failure: 'Session did not focus the place the question was asked' })
@@ -664,7 +671,7 @@ describe('the Needs you tab', () => {
   const tapNext = (scope: string) => {
     const next = `${scope} [data-slot="ask-step-actions"] > button:first-child`
     expect(browser.text(next)).toBe('Next')
-    browser.click(next)
+    clickInView(next)
   }
 
   it('keeps the footer reachable after short context and four described options at 390 × 844', () => {
