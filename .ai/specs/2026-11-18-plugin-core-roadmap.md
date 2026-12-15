@@ -757,7 +757,8 @@ The second epic (hearsay-tools/squawk#5353): **Done** on 2026-12-15. The other 1
 now use public plugin entries for routes, validation and shared schemas. The
 [design](2026-12-14-feature-plugin-entries.md) and
 [ADR 0081](../../docs/adr/0081-expose-the-running-contract-through-mirrored-plugin-subpaths.md)
-keep feature schemas in the running contract until their cockpit views move in step 6.
+keep feature schemas in the running contract until their cockpit views move. Step 6 leaves
+open how a rich screen moves (hearsay-tools/squawk#5381).
 The release tarball proof validates the `text-files` host plugin's response with the artifact
 schema without a `node_modules` ancestor. Reports still owns its schemas. No second bundled
 feature moved outside the product.
@@ -1160,7 +1161,7 @@ The owner decides each of these in the spec of the step that needs it.
 | --- | --- | --- |
 | Who writes plugins: only this team, or other people | Step 4 | Only this team: the plan ends after step 3 plus step 5 inside the repository, with no loader, trust gate or API promise |
 | Do plugins run inside the Squawk process or in a child process | Step 4 | pi runs an extension with all of pi's permissions. Squawk runs unattended and holds logins, so that answer does not transfer |
-| Is the cockpit part of the core | Step 6 | Decided on 2026-11-26: the shell and the basics are core, and feature views move to their plugins in step 6. The other answer made the core `hsq run` and the API, with the cockpit as the largest built-in plugin |
+| Is the cockpit part of the core | Step 6 | Decided on 2026-11-26: the shell and the basics are core, and feature views move to their plugins in step 6. Refined on 2026-12-15: step 6 starts with items that a plugin describes as data (hearsay-tools/squawk#5382), and how a rich screen moves is open until the comparison in hearsay-tools/squawk#5381. The other answer made the core `hsq run` and the API, with the cockpit as the largest built-in plugin |
 | Which shape comes next after the MCP server: a view over several Squawk hosts, an execution host, or both | Remote execution | Decided on 2026-11-30: a view over several Squawk servers. It needs no change to the run engine. The execution host is not planned ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-multi-host-cockpit.md)) |
 | How the cockpit reaches another host, and who may add one | Remote execution | Decided on 2026-11-30: the cockpit's own server forwards the calls through an SSH tunnel, and adding a host needs the settings-administration right of ADR 0055 |
 | What a task does while its host is unreachable | Remote execution | Decided on 2026-11-30: it continues to run on its host, whose server holds the run engine. The cockpit marks the host offline |
