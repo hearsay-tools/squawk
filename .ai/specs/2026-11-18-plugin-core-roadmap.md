@@ -855,7 +855,9 @@ screens, with those custom screens kept in the cockpit.
 
 The owner has not decided (2026-12-15). The owner does not treat the rule on outside React
 code in `VISION.md` as a blocker for a plugin that the user installs; the sandboxed frame for
-HTML that an agent wrote stays. Three shapes are open:
+HTML that an agent wrote stays. `VISION.md` is unchanged: it still excludes outside React
+components from the cockpit bundle, and that rule applies to `main` until the owner decides.
+Three shapes are open:
 
 | Shape | A simple screen | A custom screen |
 | --- | --- | --- |
