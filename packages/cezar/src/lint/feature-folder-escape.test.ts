@@ -106,18 +106,11 @@ import 'hono';`).map(result => result.line)).toEqual([2, 3]);
     expect(staleFeatureFolderEscapes()).toEqual([]);
   });
 
-  // Remaining rows for hearsay-tools/squawk#5353. The next slices can remove rows in any order.
-  const kitTargets = new Set(['packages/cezar/src/plugin/index.ts', 'zod', 'hono', 'packages/cezar/src/server/validators.ts']);
-  const contractGaps: Record<string, number> = {
-    automations: 32, conversations: 29, github: 19, hosts: 26, preview: 13,
-    'pull-requests': 18, webhooks: 10, workers: 11,
-  };
-
-  it.each(bundledFeatureFolders())('limits $id to known plugin kit and contract gaps', ({ id }) => {
-    const entries = featureFolders.read(id);
-    const kit = entries.filter(row => kitTargets.has(row.target));
-    const contract = entries.filter(row => row.target.startsWith('@open-mercato/cezar-contract'));
-    expect(kit).toEqual([]);
-    expect(contract.length).toBeLessThanOrEqual(contractGaps[id] ?? 0);
+  it('keeps kit and contract gaps at zero and limits total feature exceptions', () => {
+    const kitTargets = new Set(['packages/cezar/src/plugin/index.ts', 'zod', 'hono', 'packages/cezar/src/server/validators.ts']);
+    const entries = bundledFeatureFolders().flatMap(({ id }) => featureFolders.read(id));
+    expect(entries.filter(row => kitTargets.has(row.target))).toEqual([]);
+    expect(entries.filter(row => row.target.startsWith('@open-mercato/cezar-contract'))).toEqual([]);
+    expect(entries.length).toBeLessThanOrEqual(433);
   });
 });

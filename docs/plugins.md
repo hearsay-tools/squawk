@@ -17,10 +17,12 @@ typed client composition, and `automations` as a bundled feature;
 (`registerForge`) and GitHub as a bundled forge;
 [ADR 0075](adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md) records
 the core task file store, live WebSocket topics (`registerLiveTopic`), and bundled `reports` and
-`webhooks`; and
+`webhooks`;
 [ADR 0078](adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md) records task
 supervision over `/runs*`, the shared `task_*` / `squawk_*` tool surfaces, and bundled `workers`
-and `conversations`.
+and `conversations`; and
+[ADR 0081](adr/0081-expose-the-running-contract-through-mirrored-plugin-subpaths.md) records how
+plugins share the running contract.
 
 ## Trust: a plugin runs as Squawk
 
@@ -74,7 +76,8 @@ The fields of each registration are in the types that `@hearsay-tools/squawk/plu
 `registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
 
 A plugin imports Squawk code only from `@hearsay-tools/squawk/plugin` and these subpaths:
-`/feature`, `/runtime`, `/model-settings`, `/managed-cli`, `/pi-rpc` and `/acp`. Squawk maps them to
+`/feature`, `/contract/<module>`, `/contract` (types only), `/runtime`, `/model-settings`,
+`/managed-cli`, `/pi-rpc` and `/acp`. Squawk maps them to
 its own running copy, so a plugin needs no installed copy of Squawk. Any other `@hearsay-tools/squawk` import
 fails. `packages/cezar/src/plugin/__fixtures__/external-runner/` is a complete runner plugin in
 plain JavaScript.
@@ -135,16 +138,35 @@ object for every project on that forge; the types are `ForgeDefinition` and its 
 `packages/cezar/src/plugin/__fixtures__/external-forge/` is a complete forge plugin in plain
 JavaScript. It implements the required members plus `prMergeState` and `mergePR` for merge cards.
 
+## Feature routes and contract schemas
+
+Use `@hearsay-tools/squawk/plugin/feature` for routes and the shared `artifactIndex`.
+
+- Create a router with `createWorkspaceRoutes()`, `createProjectRoutes()` or
+  `createSessionRoutes()`. The kit never exports the `Hono` constructor.
+- Type handlers with `RouteContext`, `ProjectRouteContext`, `SessionRouteContext` and `RouteNext`.
+- Use `queryZodValidator`, `jsonZodValidator` and `paramZodValidator` for query strings, JSON
+  bodies and route parameters. For your own schemas, import `z` from `@hearsay-tools/squawk/plugin`.
+
+Import shared schemas and types from `@hearsay-tools/squawk/plugin/contract/<module>`. Use the
+root `@hearsay-tools/squawk/plugin/contract` only for `import type`. Squawk resolves only
+[allowlisted modules](../packages/cezar/src/plugin/contract-modules.ts) whose full set of runtime
+exports ships in the running host. Neither entry needs a local `node_modules`. Do not import
+Hono, Zod or the private contract package directly.
+
+The contract entry is unstable. In roadmap step 6, each feature's own schemas leave the entry
+when its cockpit view moves. See [ADR 0081](adr/0081-expose-the-running-contract-through-mirrored-plugin-subpaths.md).
+
 ## Read published artifacts
 
-Use `@hearsay-tools/squawk/plugin/feature` for project routes and the shared artifact index.
-Squawk resolves this unstable entry to the running host. No local `node_modules` is needed.
-Use `z` from `@hearsay-tools/squawk/plugin` and `queryZodValidator` from the feature kit for
-query schemas. Do not import Hono, Zod or Squawk's private contracts directly.
+This route uses the artifact schema to validate the response and return only three fields per file.
 
 ```js
 // <config>/plugins/text-files/index.mjs
 import { artifactIndex, createProjectRoutes } from '@hearsay-tools/squawk/plugin/feature';
+import { publishedArtifactSchema } from '@hearsay-tools/squawk/plugin/contract/artifacts';
+
+const textFiles = publishedArtifactSchema.pick({ id: true, runId: true, name: true }).strip().array();
 
 export default function setup(api) {
   api.registerHttpRoute({
@@ -153,7 +175,7 @@ export default function setup(api) {
       const { store } = c.get('project');
       if (store.unavailable) return c.json({ error: store.unavailable.message }, 409);
       const files = await artifactIndex(store).list();
-      return c.json(files.filter(file => file.name.endsWith('.txt')));
+      return c.json(textFiles.parse(files.filter(file => file.name.endsWith('.txt'))));
     }),
   });
 }

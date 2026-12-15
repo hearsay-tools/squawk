@@ -753,34 +753,44 @@ files, not passes. Directory selection counts tests inside the folder. Both test
 | `features/reports/reports-index.ts` | 176 | 176 |
 | `features/jobs/command.ts` | 181 | 183 |
 
-The second epic (hearsay-tools/squawk#5353, filed on 2026-12-14) clears what needs no new kit
-design. At `b136fce2d` the 11 lists of `cez/feature-folder-escape` hold 684 entries. The rule
-counts packages and repeated uses, so its total is higher than the 473 imports above. By
-target they are four groups:
+The second epic (hearsay-tools/squawk#5353): **Done** on 2026-12-15. The other 11 features
+now use public plugin entries for routes, validation and shared schemas. The
+[design](2026-12-14-feature-plugin-entries.md) and
+[ADR 0081](../../docs/adr/0081-expose-the-running-contract-through-mirrored-plugin-subpaths.md)
+keep feature schemas in the running contract until their cockpit views move in step 6.
+The release tarball proof validates the `text-files` host plugin's response with the artifact
+schema without a `node_modules` ancestor. Reports still owns its schemas. No second bundled
+feature moved outside the product.
 
-| Group | Entries | In the epic |
-| --- | ---: | --- |
-| What the public entries offer or will offer after small additions: the plugin entry by relative path (30), `zod` (37), `hono` (5), `server/validators.ts` (4) | 76 | Yes |
-| The contract package | 175 | Yes |
-| Other packages (`@modelcontextprotocol/sdk`, `ws`) | 7 | No |
-| Core modules | 426 | No |
+Delivery: hearsay-tools/squawk#5355 and hearsay-tools/squawk#5356 (kit),
+hearsay-tools/squawk#5357 (contract entry and activity), hearsay-tools/squawk#5358
+(automations and webhooks), hearsay-tools/squawk#5359 (conversations and workers),
+hearsay-tools/squawk#5360 (GitHub and pull requests), hearsay-tools/squawk#5361 (hosts and
+preview) and hearsay-tools/squawk#5362 (tarball proof, lint guard and documentation).
 
-The entries export the plugin types, `z`, project routes and the query validator today. The
-epic adds what the other features use: routes outside one project, the body and parameter
-validators, and the route handler types.
+Across all 12 `cez/feature-folder-escape` lists, exceptions fell from 684 to 431. These are
+baseline rows, not import sites. Reports stayed at zero. The route kit also replaced two
+`server/server-types.ts` rows. The remaining core modules need feature-specific kit designs.
 
-The contract package is private, and `packages/cezar/scripts/inline-contract.mjs` inlines it
-into the build, so no plugin can import it by name. Features get it through one public plugin
-entry that resolves to the running copy (owner decision, 2026-12-14). Copying each feature's
-schemas into its folder, as reports did, was the other option. Features take 166 different
-value names from the contract and only 7 are used by two features. 90 of the names are schemas,
-so copying would keep 90 schemas in two places. The entry is an interim home for a feature's own schemas: step 6 moves
-them into the feature with its cockpit view. The entry carries no stability promise
-([ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md)).
+| Target | Before `c2c57fa00` | After `1a62ebb29` |
+| --- | ---: | ---: |
+| Kit sweep (relative `plugin/index.ts`, `zod`, `hono`, `server/validators.ts`) | 76 | 0 |
+| Private contract package | 175 | 0 |
+| Other packages (`@modelcontextprotocol/sdk` in `mcp`, `ws` in `preview`) | 7 | 7 |
+| Core modules | 426 | 424 |
+| Total | 684 | 431 |
 
-The epic ends with 433 entries or fewer, and it makes no further feature load from outside
-the product. The 426 imports of core modules are the kit design work that remains, feature
-by feature.
+Rule 5: complete Squeal selections (`squeal status --json <path>`, `selection.complete: true`).
+Each count includes 130 browser E2E specs. These are selected test files, not passes.
+
+| Path under `packages/cezar/src/` | Before `c2c57fa00` | After `1a62ebb29` |
+| --- | ---: | ---: |
+| `plugin/feature.ts` | 178 | 297 |
+| `plugin/resolve-hook.ts` | 694 | 697 |
+| `plugin/contract-modules.ts` | absent | 710 |
+| `features/automations/index.ts` | 189 | 189 |
+| `features/hosts/index.ts` | 194 | 194 |
+| `features/jobs/command.ts` | 183 | 183 |
 
 ### Step 6: cockpit slots
 

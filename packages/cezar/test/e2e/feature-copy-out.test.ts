@@ -17,13 +17,15 @@ import { artifactDirectory, publishArtifact } from '../../src/task-files/artifac
 import { assertNoNodeModulesAncestor, cleanChildEnv, initFixtureRepo, installTarball, type PluginsJson } from './copy-out.ts';
 
 const textPlugin = `import { artifactIndex, createProjectRoutes } from '@hearsay-tools/squawk/plugin/feature';
+import { publishedArtifactSchema } from '@hearsay-tools/squawk/plugin/contract/artifacts';
+const textFiles = publishedArtifactSchema.pick({ id: true, runId: true, name: true }).strip().array();
+
 export default function setup(api) {
   api.registerHttpRoute({
     kind: 'bundle', id: 'text-files', scope: 'project',
     createRoutes: () => createProjectRoutes().get('/text-files', async c => {
       const files = await artifactIndex(c.get('project').store).list();
-      return c.json(files.filter(file => file.name.endsWith('.txt'))
-        .map(({ id, runId, name }) => ({ id, runId, name })));
+      return c.json(textFiles.parse(files.filter(file => file.name.endsWith('.txt'))));
     }),
   });
 }
