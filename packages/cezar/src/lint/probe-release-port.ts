@@ -44,10 +44,23 @@ interface Helper {
 
 const end = (node: EsNode): number => (node.range as [number, number])[1];
 
+/** Whether `node` is only written by a plain `=`, directly or inside a destructuring target. */
+function assigned(node: EsNode): boolean {
+  let current = node;
+  for (let parent = node.parent; parent; current = parent, parent = parent.parent) {
+    if (parent.type === 'AssignmentExpression') return parent.operator === '=' && child(parent, 'left') === current;
+    const target = (parent.type === 'Property' && (child(parent, 'value') === current || parent.shorthand === true))
+      || (parent.type === 'AssignmentPattern' && child(parent, 'left') === current)
+      || ['ObjectPattern', 'ArrayPattern', 'RestElement'].includes(parent.type);
+    if (!target) return false;
+  }
+  return false;
+}
+
 /** A name read as a value: not a declared property key, a non-computed member name or the target of `=`. */
 function readsValue(node: EsNode): boolean {
   const parent = node.parent;
-  if (parent?.type === 'AssignmentExpression' && parent.operator === '=' && child(parent, 'left') === node) return false;
+  if (assigned(node)) return false;
   if (parent?.type === 'MemberExpression') return child(parent, 'property') !== node || parent.computed === true;
   if (parent?.type === 'Property') return child(parent, 'key') !== node || parent.shorthand === true;
   return true;

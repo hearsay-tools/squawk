@@ -78,6 +78,9 @@ ruleCases(probeReleasePort, {
       let { port } = server.address(); await request(port);
       server.close();
       port = 5173;
+      ({ port } = replacement);
+      [port] = [5174];
+      ({ next: port = 0 } = replacement);
     }`,
   ],
 });

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import type { PreviewServer } from '@open-mercato/cezar-contract';
 import { buildCommandEnv } from '../../core/agent-env.ts';
 import { processStartToken, recordedProcessLive } from '../../core/process-stat.ts';
-import { spawnDetached, stopGroup, type GroupLeader } from '../../detached-process.ts';
+import { groupRunning, spawnDetached, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { CHROMIUM_PID_FILE } from './chromium.ts';
 import { legacyRunsBeside, runDataDir } from '../../legacy-runs.ts';
 import type { SpawnScope } from '../../core/spawn-scope.ts';
@@ -326,14 +326,25 @@ function sweepRecord(path: string, what: number | 'browser'): Promise<unknown> |
   const { pid, pgid, startToken } = (record ?? {}) as { pid?: unknown; pgid?: unknown; startToken?: unknown };
   // A dev server leads its own group. The token verifies the pid only, so a record naming
   // another group is not one Squawk wrote, and that group is never signalled.
+  if (typeof pid !== 'number' || typeof startToken !== 'string' || (what !== 'browser' && pgid !== pid)) { rmSync(path, { force: true }); return undefined; }
   // `recordedProcessLive` answers "alive" on any uncertainty; a kill needs an exact token match,
-  // so a record without a token, or a pid whose token cannot be read now, is skipped.
-  const ours = typeof pid === 'number' && typeof startToken === 'string' && (what === 'browser' || pgid === pid)
-    && recordedProcessLive({ pid, startToken }) && processStartToken(pid) === startToken;
+  // so a record without a token, or a pid whose token cannot be read now, is skipped. A dev
+  // server's leader that is surely gone leaves its group's id reserved while a member runs, so
+  // that group is still ours to stop.
+  const ours = recordedProcessLive({ pid, startToken }) ? processStartToken(pid) === startToken
+    : what !== 'browser' && groupRunning({ pid, start: startToken });
   if (!ours || what === 'browser') rmSync(path, { force: true });
   if (!ours) return undefined;
   if (what === 'browser') return terminatePid(pid);
-  return terminateGroup({ pid, start: startToken }).then(stopped => { if (stopped) rmSync(path, { force: true }); });
+  return terminateGroup({ pid, start: startToken }).then(stopped => { if (stopped) removeSweptRecord(path, pid); });
+}
+
+/** A record the sweep stopped, unless a server started meanwhile on the port wrote its own. */
+function removeSweptRecord(path: string, pid: number): void {
+  try {
+    if ((JSON.parse(readFileSync(path, 'utf8')) as { pid?: unknown }).pid !== pid) return;
+  } catch { /* missing or unreadable: nothing of the swept group's to keep */ }
+  rmSync(path, { force: true });
 }
 
 /**
