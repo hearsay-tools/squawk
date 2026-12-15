@@ -33,7 +33,7 @@ it('resolves routes after setup, orders visible links by order then ID and seals
 
 it.each([
   { ...route, method: 'POST' }, { ...route, method: 'ALL' },
-  { ...route, path: '/api/v1/:id' }, { ...route, path: '/api/v1/*' },
+  { ...route, path: '/api/v1/:id' }, { ...route, path: '/api/v1/news/*' },
 ] as const)('rejects $method $path as a target without committing the route or provider', async handler => {
   const { runPluginSetup, sealCockpitItems, cockpitTaskLines } = await fresh();
   await expect(runPluginSetup(api => {

@@ -38,6 +38,7 @@
     "./plugin/contract/automations": { "types": "./dist/contract/automations.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/cards": { "types": "./dist/contract/cards.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/ci-wait": { "types": "./dist/contract/ci-wait.d.ts", "default": "./dist/contract/index.js" },
+    "./plugin/contract/cockpit-items": { "types": "./dist/contract/cockpit-items.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/config-requests": { "types": "./dist/contract/config-requests.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/control-locations": { "types": "./dist/contract/control-locations.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/conversations": { "types": "./dist/contract/conversations.d.ts", "default": "./dist/contract/index.js" },
