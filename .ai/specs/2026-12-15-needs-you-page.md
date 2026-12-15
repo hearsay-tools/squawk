@@ -32,7 +32,7 @@ It extends [Supervisor Card Views](2026-12-09-supervisor-card-views.md), where t
 ## Evidence
 
 Verified against `main` at `939a8c8fe`:
-- **The tab shows for a question only:** `questionWaits` (`packages/contract/src/waiting-on.ts:194-198`) is true for an open blocking `question` card with an `askSeq`, or for an open human wait with questions. `questionCapability` reads it (`packages/web/src/routes/task-thread/preview/task-preview-layout.tsx:191-194`) and `RunTabs` draws the link (`packages/web/src/routes/task-thread/run-header.tsx:453-458`).
+- **The tab shows for a question only:** `questionWaits` (`packages/contract/src/waiting-on.ts:194-198`) is true for an open blocking `question` card with an `askSeq`, or for an open human wait that has an `askSeq` and questions. `questionCapability` reads it (`packages/web/src/routes/task-thread/preview/task-preview-layout.tsx:191-194`) and `RunTabs` draws the link (`packages/web/src/routes/task-thread/run-header.tsx:453-458`).
 - **The route and its redirect:** `tasks/:id/question` (`packages/web/src/routes.tsx:457-464`); `deriveTaskPage` sets `redirect` when the route is `question` and no question waits (`packages/web/src/routes/task-thread/preview/task-page.ts:124-127`).
 - **One question, no switch:** `resolveQuestionPageTarget` picks the card the dock remembers, else the first (`packages/web/src/routes/task-thread/question-tab.tsx:32-58`). The tab has no control to pick another.
 - **Whole page or side pane:** the view is beside Session when the side pane is on and the viewport is 1280 px or wider (`task-page.ts:128-132`, `preview/use-media-query.ts:4`); Session portals it into the pane (`question-pane.tsx:11-30`).
@@ -43,8 +43,8 @@ Verified against `main` at `939a8c8fe`:
 - **The Activity queue:** `decisionFor` makes one `DecisionRecord` for each task (`packages/web/src/routes/activity/activity-queue-model.ts:175-219`); a task with several cards is one row, "N actions … (+N more)" (`:103-123`). The section is `Needs your decision` (`activity-queue.tsx:282-295`).
 - **The sheet's handlers:** `DrawerContentBody` (`activity-triage-drawer.tsx:417-500`) draws the card dock for `answer` and `card`, `ReviewPanel` for `review`, `FailedDrawerBody` (`:326-408`) for `failed` and `QuickReplyFallback` (`:129-190`) for the rest. A `permission` row is a link to the task (`activity-queue.tsx:131-136`); the sheet has no permission handler.
 - **Project scope without the global API scope:** the sheet reads `useProjectRun(projectId, runId)` and passes `projectId` to each mutation (`activity-triage-drawer.tsx:425`, `:140`, `:336-339`).
-- **The sidebar group:** `needsYou` (`packages/contract/src/attention.ts:271-273`) is true for an unarchived run on a rung that needs a person, or with an open card. A failed run is not in it (`:102`, `:261`). `bucketOf` uses it (`packages/web/src/lib/task-groups.ts:112-117`).
-- **What a list row carries:** `RunSummary` has `openCards`, `statePreview`, `status` and `pinned` (`packages/contract/src/runs.ts:609-639`). A card summary has `id`, `kind`, `authority`, `blocking`, `notify`, `phase`, `title`, `pr` and no `createdAt` (`packages/contract/src/cards.ts:160-169`).
+- **The sidebar group:** `needsYou` (`packages/contract/src/attention.ts:271-273`) is true for an unarchived run on a rung that needs a person, or with an open card. The failed rung is not such a rung (`:102`, `:261`), so a failed run is in the group only while it has an open card. `bucketOf` uses it (`packages/web/src/lib/task-groups.ts:112-117`).
+- **What a list row carries:** `RunSummary` (`packages/contract/src/runs.ts:521`) has `status`, `pinned` (`:609`), `statePreview` (`:628`) and `openCards` (`:632`). A card summary has `id`, `kind`, `authority`, `blocking`, `notify`, `phase`, `title`, `pr` and no `createdAt` (`packages/contract/src/cards.ts:160-169`).
 - **Navigation:** core items are `NAV_ITEMS` (`packages/web/src/components/nav-items.ts:30-37`). The `badge` field is declared and nothing reads it; the Tasks item shows a dot when `listCounts(runs).waiting > 0` (`sidebar-view-tabs.tsx:56-61`, `app-shell-container.tsx:40`). Activity is an item the Activity feature adds (`packages/cezar/src/features/activity/index.ts:40-47`).
 - **A read-only transcript exists:** `ActivityTaskView` draws a task's transcript with `AskCard readOnly` and `PermissionCard readOnly` (`packages/web/src/routes/task-thread/activity-task-view.tsx:56-118`) from `useTaskThreads` (`activity-tab.tsx:23-35`).
 - **The sheet width:** 576 px, set in the triage drawer only (`activity-triage-drawer.tsx:40`, `:531`).
@@ -81,11 +81,11 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 
 ### 4. The Needs you page
 
-- **Which tasks:** unarchived root tasks for which `needsYou` is true. This is the sidebar's Needs you group, so the two always agree. Failed root tasks follow in a last section, **Failed**; they do not count in the navigation item (D6).
+- **Which tasks:** unarchived root tasks for which `needsYou` is true. This is the sidebar's Needs you group, so the two always agree. Failed root tasks with no open card follow in a last section, **Failed**; they do not count in the navigation item (D6). A failed task with an open card is in the main list and counts, as in the sidebar.
 - **Data:** the run list for the project page and the runs index for the workspace page. The page does not need the Activity feature. The row model moves out of `routes/activity/activity-queue-model.ts` into `lib/needs-you-model.ts` and reads `RunSummary`.
 - **Rows:** one group for each task, in the look of today's queue row. The group header has the state dot, the state label, the task title, the time in state and a small **Open task** link. Under it is one row for each decision:
   - one for each open card (title, kind `Pill`, `ReferenceChip`, age);
-  - one for the task's state when it needs the user without a card: permission, review, a reply to an agent that stopped.
+  - one for the task's state when the state itself asks for the user: a permission, a review, a failure, or a reply to an agent that stopped. This row shows beside the card rows of the task. It is left out only when a card is that decision (see "Rows of one task").
 - **Order:** groups by today's five tiers (`task-groups.ts:67`), then oldest first. Rows in a group in dock order.
 - **One open row.** A click opens the row in place: the action view for a card, `ReviewPanel` for review, the failure body for a failed task, the reply body for a stopped agent, and `PermissionCard` for a permission. The first row is open on arrival at 768 px and wider; none is open on a phone.
 - **Buttons on the row:** a manual item has **Done** and a `merge_pr` card has its submit button on the closed row. A row whose card has required fields has **Open** instead.
@@ -112,7 +112,9 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 
 - `ActivityQueue`, `ActivityTriageDrawer` and the attention half of `partitionActivity` are removed. The Activity pages keep the summary, the working rows, the flow and the peer views.
 - The summary's **Needs you** cell stays and links to the Needs you page.
-- A task that needs the user is not listed on Activity. A working task with an open non-blocking card stays in the working rows with its "N actions" badge, which links to the Needs you page.
+- A task whose state asks for the user (permission, a question, a review, a reply, a blocking card) is not listed on Activity.
+- One case is on both pages: a task that is in the Needs you group only because of an open non-blocking card. Its agent still runs, waits outside or is done, so it stays in Activity's working rows with its "N actions" badge, and the badge links to the Needs you page.
+- A failed task is not listed on Activity; it is on the Needs you page (§4).
 
 ## Plan
 
@@ -131,12 +133,32 @@ Four slices. Each keeps `main` green and usable.
 | Supervisor Card Views §3: "**Beside the Question view:** while the side pane shows the Question view, the **Question** link moves focus to that view instead of opening the card" | Moved to this spec §3 "Beside Session", for every kind. Slice 1. |
 | Supervisor Card Views §3 and D5: "`AskCard` omits its internal fold chevron inside the dock while keeping it in the Question tab and side-pane Question view" | Dropped because the action view has no pinned card to fold (§2). The dock rule stays. Slice 1. |
 | Supervisor Card Views §3 "Arrival": "In the Activity drawer the first card is open at every width." | Moved to this spec §4 "One open row". Slice 4 removes the drawer. |
-| [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 "Card dock": "…above the composer and in the Activity drawer…" | Kept for the composer; "the Activity drawer" becomes "the Needs you page". Slice 4. |
+| [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 "Card dock": "…above the composer and in the Activity drawer…" | Kept for the composer: one task, one dock. "and in the Activity drawer" is dropped because the drawer goes. The Needs you page is not a dock: it draws one row for each decision (§4). Slice 4. |
 | Supervisor Cards §6 "Activity read model": "…update `isAttentionTask`…" | Dropped because the Activity pages list no attention tasks (§7). `openCards` stays on `activityRunSchema` for the badge. Slice 4. |
+| Supervisor Card Views "Done when", Outcome: "In the task thread and in the Activity drawer, a task with open cards shows one strip…" | Kept for the task thread; "and in the Activity drawer" is dropped because the drawer goes and the page draws one row for each decision (§4). Slice 4. |
+| Supervisor Card Views §2 "Host data": "The Activity drawer loads the ask from the run's history context… and passes no `replyDelivery`." | Moved to this spec §4: an open question row loads the ask the same way and passes the reply delivery, so **Write a reply** works on the page (D3). Slice 2. |
+| Supervisor Card Views §2, `question` view: "In the drawer: `surface="question"`, no **Write a reply**, context above the card, as its `QuestionView` shows a question today." | Dropped because the drawer goes. The page and the tab draw the question in the action view (§2), with **Write a reply**. Slice 2. |
+| Supervisor Card Views, State restore cases: "…first card in the drawer." (row 1) | Moved to this spec, State restore cases, "Open the Needs you page". Slice 4. |
+| Supervisor Card Views, State restore cases: "The recorded card is a question and the side pane shows the Question view…" | Moved to this spec §3 "Beside Session": the rule holds for every kind. Slice 1 edits the row. |
 | `question-view.tsx` doc comment: "the context scrolls, and the card slot stays pinned under it" | Dropped because of §2 "One scroller". Slice 1. |
 | `activity-triage-drawer.tsx` doc comment: "It is 576 px wide, the cockpit's one sheet width" | Moved to the named size in `components/ui/sheet.tsx`. Slice 3. |
 
 ## Case tables
+
+### Rows of one task
+
+| Task | Rows on the page | Counted in the navigation item |
+| --- | --- | --- |
+| Waits on a question that a blocking `question` card holds | The card row only: the card is the question. | Yes |
+| Waits on a question with no card (older run, or card slots full) | One state row, drawn from the ask. | Yes |
+| Waits on a card barrier with two blocking cards | Two card rows; no state row. | Yes |
+| Needs review, and has one manual card | The review row and the card row. | Yes |
+| Agent stopped and waits for a reply, and has one `merge_pr` card | The reply row and the card row. | Yes |
+| Needs permission, and has one card | The permission row first, then the card row. | Yes |
+| Running, with one non-blocking card | The card row only. The task is also in Activity's working rows (§7). | Yes |
+| Done, with one non-blocking card | The card row only. | Yes |
+| Failed, with one open card | In the main list: the failure row and the card row. | Yes |
+| Failed, with no open card | In the **Failed** section: the failure row. | No |
 
 ### State restore cases: the open decision
 
@@ -164,7 +186,7 @@ Approved by the owner on 2026-12-15, in the design rounds of this spec's task:
 | D3 | The page as a mode | Every decision is settled on the page, in place, without opening a task. The next one opens after a settle. A sheet for the decision and a list with a detail column were not chosen. |
 | D4 | Peek | A read-only session sheet is part of the first build. |
 | D5 | The card is not pinned | One scroller: the context, then the card. The owner asked for it on 2026-12-15. The "Go to the answer" row of §2 is the author's proposal and is open for review. |
-| D6 | Failed tasks | Listed on the page in a last section and not counted. Author's proposal, open for review: the owner agreed that Activity loses its decision items, and a failed task is not in the sidebar's Needs you group. |
+| D6 | Failed tasks | A failed task with no open card is listed on the page in a last section and not counted; with an open card it is in the main list and counted, as in the sidebar. Author's proposal, open for review: the owner agreed that Activity loses its decision items, and a failed task is not in the sidebar's Needs you group. |
 | D7 | Order of work | Staged: the tab and the page first. Working and Finished pages are decided after use. |
 | D8 | Sidebar | Preferred rule for a later change: every task that needs the user, and from Working and Finished only pinned tasks; no separate Pinned section. Pages are reached by navigation items, not by the group headings. |
 | D9 | Aviation theme | In copy that cannot be misread: "Clear skies", "See what's in flight". |
