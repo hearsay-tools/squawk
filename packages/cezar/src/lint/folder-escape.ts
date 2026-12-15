@@ -328,12 +328,12 @@ function checkPathCall(
 }
 
 /** Inspect a bare `require('...')` call expression. */
-function checkRequireCall(node: EsNode, file: string, folder: string, allowed: PackagePolicy): FolderEscapeFinding | undefined {
+function checkRequireCall(node: EsNode, classify: ImportCheck): FolderEscapeFinding | undefined {
   const callee = unwrap(child(node, 'callee'));
   if (callee?.type !== 'Identifier' || nameOf(callee) !== 'require') return undefined;
   const args = children(node, 'arguments');
   if (args.length !== 1) return undefined;
-  return classifyInFolder(folder, allowed, file, staticOrPrefixedText(args[0]), 'cjs');
+  return classify(node, staticOrPrefixedText(args[0]), 'cjs');
 }
 
 interface CollectedSite {
@@ -345,7 +345,7 @@ interface CollectedSite {
 const IMPORT_VISITORS = ['ImportDeclaration', 'ExportAllDeclaration', 'ExportNamedDeclaration', 'ImportExpression', 'TSImportType', 'TSImportEqualsDeclaration'] as const;
 
 /** Visitors that collect every escape site in `file` and pass them in source order to `done`. */
-function collectVisitors(file: string, folder: string, allowed: PackagePolicy, done: (sites: readonly CollectedSite[]) => void): Visitors {
+function collectVisitors(file: string, { folder, classify, importsOnly }: FolderScope, done: (sites: readonly CollectedSite[]) => void): Visitors {
   const pathFns = new Map<string, 'join' | 'resolve'>();
   const pathNamespaces = new Set<string>();
   const sites: CollectedSite[] = [];
@@ -360,15 +360,15 @@ function collectVisitors(file: string, folder: string, allowed: PackagePolicy, d
       collectPathImports(node, pathFns, pathNamespaces);
     }
     const mode = node.type === 'TSImportEqualsDeclaration' ? 'cjs' : 'esm';
-    record(node, classifyInFolder(folder, allowed, file, specifierOfImportNode(node), mode));
+    record(node, classify(node, specifierOfImportNode(node), mode));
   };
 
   const visitors: Visitors = Object.fromEntries(IMPORT_VISITORS.map(type => [type, inspectImport]));
-  visitors.NewExpression = (node: EsNode) => record(node, checkNewUrl(node, file, folder));
+  if (!importsOnly) visitors.NewExpression = (node: EsNode) => record(node, checkNewUrl(node, file, folder));
   visitors.CallExpression = (node: EsNode) => calls.push(node);
   visitors['Program:exit'] = () => {
     for (const call of calls) {
-      record(call, checkRequireCall(call, file, folder, allowed) ?? checkPathCall(call, file, folder, pathFns, pathNamespaces));
+      record(call, checkRequireCall(call, classify) ?? (importsOnly ? undefined : checkPathCall(call, file, folder, pathFns, pathNamespaces)));
     }
     sites.sort((a, b) => offset(a.node) - offset(b.node));
     done(sites);
@@ -377,6 +377,12 @@ function collectVisitors(file: string, folder: string, allowed: PackagePolicy, d
 }
 
 type PackagePolicy = (specifier: string) => boolean;
+type ImportCheck = (node: EsNode, specifier: string | undefined, mode: 'esm' | 'cjs') => FolderEscapeFinding | undefined;
+export interface FolderScope {
+  folder: string;
+  classify: ImportCheck;
+  importsOnly?: boolean;
+}
 interface FolderPolicy {
   kind: 'feature' | 'runner';
   dir: string;
@@ -384,6 +390,8 @@ interface FolderPolicy {
   idOf(file: string): string | undefined;
   applies(file: string): boolean;
   allowed: PackagePolicy;
+  scope?(file: string, folder: string, allowed: PackagePolicy): FolderScope;
+  noExceptions?(file: string): boolean;
   messageFor(kind: FolderEscapeKind, target: string, folder: string): string;
   mustBeEmpty?(id: string): boolean;
 }
@@ -411,11 +419,22 @@ export function folderCheck(policy: FolderPolicy) {
     return entries;
   }
 
+  function scope(file: string, id: string): FolderScope {
+    const folder = `${policy.dir}${id}/`;
+    return policy.scope?.(file, folder, policy.allowed) ?? {
+      folder, classify: (_, spec, mode) => classifyInFolder(folder, policy.allowed, file, spec, mode),
+    };
+  }
+
+  function limit(file: string, id: string, exceptions?: readonly FolderEscapeException[]) {
+    return overLimit(file, policy.noExceptions?.(file) ? [] : exceptions ?? cached(id));
+  }
+
   function findings(file: string, source: string): FolderEscapeFinding[] {
     const id = policy.idOf(file);
     if (!id || !policy.applies(file)) return [];
     let found: FolderEscapeFinding[] = [];
-    scanSource(file, source, () => collectVisitors(file, `${policy.dir}${id}/`, policy.allowed, sites => {
+    scanSource(file, source, () => collectVisitors(file, scope(file, id), sites => {
       found = sites.map(({ kind, target }) => ({ kind, target }));
     }));
     return found;
@@ -424,17 +443,17 @@ export function folderCheck(policy: FolderPolicy) {
   function scan(file: string, source: string, exceptions?: readonly FolderEscapeException[]) {
     const id = policy.idOf(file);
     if (!id || !policy.applies(file)) return [];
-    return findings(file, source).filter(overLimit(file, exceptions ?? cached(id)));
+    return findings(file, source).filter(limit(file, id, exceptions));
   }
 
   function visitors(report: Report, file: string, exceptions?: readonly FolderEscapeException[]): Visitors {
     const id = policy.idOf(file);
     if (!id) return {};
-    const folder = `${policy.dir}${id}/`;
-    const exceeds = overLimit(file, exceptions ?? cached(id));
-    return collectVisitors(file, folder, policy.allowed, sites => {
+    const boundary = scope(file, id);
+    const exceeds = limit(file, id, exceptions);
+    return collectVisitors(file, boundary, sites => {
       for (const site of sites) {
-        if (exceeds(site)) report(site.node, policy.messageFor(site.kind, site.target, folder));
+        if (exceeds(site)) report(site.node, policy.messageFor(site.kind, site.target, boundary.folder));
       }
     });
   }
@@ -450,7 +469,7 @@ export function folderCheck(policy: FolderPolicy) {
     const seen = new Set<string>();
     const files = new Map<string, FolderEscapeFinding[]>();
     function fileFindings(file: string): FolderEscapeFinding[] {
-      if (!policy.applies(file) || posix.normalize(file) !== file) return [];
+      if (!policy.applies(file) || policy.noExceptions?.(file) || posix.normalize(file) !== file) return [];
       const existing = files.get(file);
       if (existing) return existing;
       const full = join(root, file);

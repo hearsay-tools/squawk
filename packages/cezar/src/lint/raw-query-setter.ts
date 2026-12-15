@@ -1,3 +1,4 @@
+import { cockpitKey, isScreenSource } from './screen-source.ts';
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { parse } from '@babel/parser'
@@ -97,9 +98,9 @@ let baseline: SetterException[] | undefined
 export const rawQuerySetter: AstRule = {
   name: 'raw-query-setter',
   description: 'Write cockpit query strings through useSearchParamsWriter, never a raw useSearchParams setter (hearsay-tools/cezarion#1649).',
-  applies: file => file.startsWith(WEB_SRC) && /\.[cm]?[jt]sx?$/.test(file),
+  applies: file => isScreenSource(file) ? /\.tsx?$/.test(file) : file.startsWith(WEB_SRC) && /\.[cm]?[jt]sx?$/.test(file),
   create(report, context) {
-    const local = context.file.slice(WEB_SRC.length)
+    const local = cockpitKey(context.file)
     const hooks = new Set<string>()
     const namespaces = new Set<string>()
     const remaining = (baseline ??= readSetterBaseline()).filter(entry => entry.file === local)

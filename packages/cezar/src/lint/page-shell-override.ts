@@ -1,3 +1,4 @@
+import { cockpitRoute } from './screen-source.ts';
 import { child, stringOf, type AstRule, type EsNode, type Report, type Visitors } from './ast-rule.ts';
 import { findAttr, firstMatchingToken, firstStyleKey, jsxTagName } from './jsx-class-tokens.ts';
 
@@ -75,7 +76,7 @@ export const pageShellOverride: AstRule = {
   name: 'page-shell-override',
   description: 'Route files must use named PageShell templates without overriding shell width, gutter, or page header markup',
   applies: (file) =>
-    file.startsWith('packages/web/src/routes/')
+    cockpitRoute(file)
     && file.endsWith('.tsx')
     && !/\.(?:test|testkit)\.tsx$/.test(file),
   create(report, context): Visitors {

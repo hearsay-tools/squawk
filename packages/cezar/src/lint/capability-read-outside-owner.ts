@@ -1,3 +1,4 @@
+import { cockpitSource } from './screen-source.ts';
 import { child, type AstRule, type AstContext, type EsNode } from './ast-rule.ts';
 import { namedMember, sameBoundary } from './twin-syntax.ts';
 
@@ -33,7 +34,7 @@ export function createCapabilityReadRule(options: {
     name: options.name,
     description: options.description,
     applies: (file) =>
-      file.startsWith('packages/web/src/') && /\.tsx?$/.test(file)
+      cockpitSource(file) && /\.tsx?$/.test(file)
       && file !== 'packages/web/src/lib/capabilities.ts' && !/\.(?:test|testkit)\.tsx?$/.test(file),
     create: (report, context) => ({
       MemberExpression(node) {

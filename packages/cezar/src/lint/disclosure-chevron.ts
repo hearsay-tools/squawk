@@ -1,3 +1,4 @@
+import { cockpitSource } from './screen-source.ts';
 import { child, type AstRule, type EsNode, type Visitors } from './ast-rule.ts';
 import { findAttr, jsxTagName } from './jsx-class-tokens.ts';
 
@@ -50,7 +51,7 @@ export const disclosureChevron: AstRule = {
   name: 'disclosure-chevron',
   description: 'Fold controls use the Disclosure triggers, which draw the chevron; no hand-drawn chevron in a fold trigger',
   applies: (file) =>
-    file.startsWith('packages/web/src/')
+    cockpitSource(file)
     && file.endsWith('.tsx')
     && file !== PRIMITIVE
     && !/\.(?:test|testkit)\.tsx$/.test(file),

@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { guardianFile, guardianFindings } from './design-guardian.ts';
+import { cockpitRoute, featureDir, isScreenSource } from './screen-source.ts';
+import { globSync, readdirSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { guardianFile, guardianFindings, stripComments } from './design-guardian.ts';
 import { repoRoot } from './source-rule.ts';
 
 /** Stylesheets oxlint cannot read, including nested styles and e2e fixtures. */
@@ -38,11 +39,11 @@ export function statusStyleProblems(file: string, source: string): string[] {
 
 /** Route stylesheets must not override PageShell width, gutter, or header button sizing. */
 export function pageShellStyleProblems(file: string, source: string): string[] {
-  if (!file.startsWith('packages/web/src/routes/') || !file.endsWith('.css')) return [];
+  if (!cockpitRoute(file) || !file.endsWith('.css')) return [];
   const input = guardianFile(file, source);
   if (!input || input.ext !== '.css') return [];
   const offenders: string[] = [];
-  const css = input.lines.join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = input.lines.join('\n');
   const shellSlot = /data-slot=["']page-shell(?:-(?:frame|header|header-title|header-actions))?["']/;
   const shellProp = /--page-shell-(?:max-w|gutter)|(?:^|[;\s])(?:max-width|max-inline-size|width|inline-size|padding(?:-(?:inline|block|left|right|top|bottom|inline-start|inline-end|block-start|block-end))?|margin-inline(?:-(?:start|end))?|margin-left|margin-right|height|min-height|max-height|block-size|min-block-size|max-block-size|font-size)\s*:/;
   const routeRoot = /(?:^|,)\s*\[data-route=[^\]]+\](?:\[[^\]]+\])*\s*(?:,|$)/;
@@ -60,12 +61,23 @@ export function pageShellStyleProblems(file: string, source: string): string[] {
 /** Same guardian rules and messages for the CSS files outside oxlint's language set. */
 export function guardianCssProblems(root = repoRoot): string[] {
   const files = ['src', 'e2e'].flatMap((dir) => guardianCssFiles(root, `packages/web/${dir}`));
+  for (const dir of globSync(`${featureDir}*/screen-src`, { cwd: root, withFileTypes: true })) {
+    if (dir.isDirectory()) files.push(...guardianCssFiles(root, `${featureDir}${basename(dir.parentPath)}/screen-src`));
+  }
   return files.flatMap((file) => {
     const source = readFileSync(join(root, file), 'utf8');
     return [
       ...guardianFindings(file, source).map((finding) => `${file}:${finding.line}:${(finding.column ?? 0) + 1} cez/design-guardian: ${finding.message}`),
       ...statusStyleProblems(file, source).map((problem) => `${problem} status-style: StatusDot and Pill own their look → hearsay-tools/cezarion#2422`),
       ...pageShellStyleProblems(file, source),
+      ...rootStyleProblems(file, source),
     ];
   });
+}
+
+/** Screen styles share the host document. They must not redefine its theme. */
+function rootStyleProblems(file: string, source: string): string[] {
+  if (!isScreenSource(file)) return [];
+  const css = stripComments(source, false).replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g, '');
+  return /:root(?![\w-])[^{};]*\{/i.test(css) ? [`${file}: :root overrides are forbidden in screen styles`] : [];
 }

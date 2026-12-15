@@ -1,3 +1,4 @@
+import { cockpitSource } from './screen-source.ts';
 import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './ast-rule.ts';
 import { findLexicalDeclarator } from './owner-rule.ts';
 
@@ -50,7 +51,7 @@ export const liveTransportOutsideOwner: AstRule = {
   name: 'live-transport-outside-owner',
   description: 'Ad-hoc WebSocket or EventSource outside cockpit transport owners',
   applies: (file) =>
-    file.startsWith('packages/web/src/') && /\.tsx?$/.test(file) && !/\.(?:test|testkit)\.tsx?$/.test(file),
+    cockpitSource(file) && /\.tsx?$/.test(file) && !/\.(?:test|testkit)\.tsx?$/.test(file),
   create(report, context) {
     const canWs = WS_OWNERS.has(context.file);
     const canSse = SSE_OWNERS.has(context.file);

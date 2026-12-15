@@ -1,3 +1,4 @@
+import { isScreenSource } from './screen-source.ts';
 /**
  * A syntax-tree scan of the server unit tests for the three ways a test waits on the wall clock instead
  * of on the product: a bare awaited sleep standing in for a condition nobody named, a wait
@@ -403,7 +404,7 @@ export function scanFiles(files: ReadonlyArray<{ file: string; code: string }>):
 export const scanSource = (file: string, code: string): Site[] => scanFiles([{ file, code }])[0] ?? [];
 
 /** The server scanner's original traversal scope, expressed for oxlint paths. */
-export const scannedServerFile = (file: string): boolean => file.startsWith('packages/cezar/src/')
+export const scannedServerFile = (file: string): boolean => file.startsWith('packages/cezar/src/') && !isScreenSource(file)
   && /\.(?:test|testkit)\.ts$/.test(file)
   && !file.split('/').some(part => part === '__fixtures__' || part === 'node_modules')
   && !['test-wait-discipline.test.ts', 'test-wait-discipline.testkit.ts'].includes(file.slice('packages/cezar/src/'.length));
