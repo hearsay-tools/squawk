@@ -18,7 +18,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 sealTestRunners(claudeRunner);
 
 const SETUP_TEXT = 'setup failed or a registration was refused; run `hsq plugins` on the host for the error';
-const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
+const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitNavigation: [], cockpitTaskLines: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
 const report = vi.hoisted(() => ({ current: undefined as PluginLoadReport | undefined }));
 vi.mock('../plugin/loader.ts', async original => {
   const actual = await original<typeof import('../plugin/loader.ts')>();
@@ -93,6 +93,7 @@ describe('GET /api/v1/health — plugins', () => {
     report.current = loaded;
     const app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', socketHub });
     const localBody = await health(app);
+    expect(await health(app)).not.toHaveProperty('navigation');
     expect(localBody.plugins.loaded[0]!.path).toBe('/home/me/.config/squawk/plugins/good');
     expect(localBody.repo?.root).toBe(realRoot);
     vi.stubEnv('HSQ_REMOTE', '1');

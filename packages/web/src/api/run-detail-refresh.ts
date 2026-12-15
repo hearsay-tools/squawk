@@ -81,7 +81,7 @@ export function createRunDetailFetcher(queryClient: QueryClient) {
       const promise = event.query.promise
       if (promise && entry.preEvent.has(promise)) {
         entry.preEvent.delete(promise)
-        dropFinishVerdict(queryClient, entry.key)
+        if (entry.key[2] === 'detail') dropFinishVerdict(queryClient, entry.key)
         // The answer predates the latest event, so a fetch started after it is still owed: at once
         // for an enabled reader, or as a stale mark for the next one (a success clears the mark).
         entry.owed = true
@@ -89,29 +89,35 @@ export function createRunDetailFetcher(queryClient: QueryClient) {
     }
     if (event.query.state.fetchStatus === 'idle') pump(entry)
   })
-const detailKey = (id: string, projectId?: string) =>
-  (projectId ? ([projectId, 'runs', 'detail', id] as const) : queryKeys.runs.detail(id))
+  // Task lines share the detail's burst limit and trailing read, not its Finish verdict.
+  const keysFor = (id: string, projectId?: string) => [
+    queryKeys.runs.detail(id, projectId), queryKeys.runs.cockpitItems(id, projectId),
+  ]
+  function refresh(key: readonly unknown[]): void {
+    const query = find(key)
+    if (!query) return
+    const cacheKey = JSON.stringify(key)
+    let entry = entries.get(cacheKey)
+    if (!entry) {
+      entry = { key, owed: false, lastStart: 0, preEvent: new WeakSet() }
+      entries.set(cacheKey, entry)
+    }
+    if (query.state.fetchStatus !== 'idle' && query.promise) entry.preEvent.add(query.promise)
+    if (key[2] === 'detail') dropFinishVerdict(queryClient, key)
+    entry.owed = true
+    pump(entry)
+  }
 
   return {
     onEvent(id: string, projectId?: string): void {
-      const key = detailKey(id, projectId)
-      const query = find(key)
-      if (!query) return
-      const cacheKey = JSON.stringify(key)
-      let entry = entries.get(cacheKey)
-      if (!entry) {
-        entry = { key, owed: false, lastStart: 0, preEvent: new WeakSet() }
-        entries.set(cacheKey, entry)
-      }
-      if (query.state.fetchStatus !== 'idle' && query.promise) entry.preEvent.add(query.promise)
-      dropFinishVerdict(queryClient, key)
-      entry.owed = true
-      pump(entry)
+      for (const key of keysFor(id, projectId)) refresh(key)
     },
     forget(id: string, projectId?: string): void {
-      const cacheKey = JSON.stringify(detailKey(id, projectId))
-      clearTimeout(entries.get(cacheKey)?.timer)
-      entries.delete(cacheKey)
+      for (const key of keysFor(id, projectId)) {
+        const cacheKey = JSON.stringify(key)
+        clearTimeout(entries.get(cacheKey)?.timer)
+        entries.delete(cacheKey)
+      }
     },
     cancel(): void {
       unsubscribe()

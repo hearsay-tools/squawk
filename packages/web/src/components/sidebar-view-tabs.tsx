@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from 'react'
 import type { NavItem } from './nav-items'
-import { Link } from '@/lib/project-router'
+import { CockpitLink } from './cockpit-link'
 import { cn } from '@/lib/utils'
 import { SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_SELECTED_CLASS } from './nav-row-styles'
 
@@ -40,11 +40,8 @@ export function sidebarViews(projectRoute: boolean, navPending: boolean | undefi
  * hides behind an overflow menu. Arrow keys, Home and End move focus between the rows. On a short
  * window the list takes at most 40% of the column and scrolls, so the task list and footer stay.
  *
- * Health and the project registry choose the rows (GitHub, Automations, Reports). Until both have
- * answered, the shell renders no rows, no phone tab bar and no sidebar list below the rows
- * (`navPending`), so all of them commit together: a row that appears later moves every control
- * below it, and a click aimed before the move lands on the wrong control
- * (hearsay-tools/squawk#5177).
+ * The registry determines the core rows. Health can add rows to that list, so the shell waits
+ * for both answers before showing the task list underneath (hearsay-tools/squawk#5177).
  */
 export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate }: {
   items: NavItem[]
@@ -57,12 +54,12 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
       const active = item.to === activeTo
       const Icon = item.icon
       const dot = item.to === '/' && needsYou && !active
-      return <Link key={item.to} to={item.to} onClick={onNavigate} data-view-tab aria-label={item.label} aria-current={active ? 'page' : undefined}
+      return <CockpitLink external={item.external} key={item.to} to={item.to} onClick={onNavigate} data-view-tab aria-label={item.label} aria-current={active ? 'page' : undefined}
         className={cn(VIEW_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, active && SIDEBAR_SELECTED_CLASS)}>
         <Icon className={SIDEBAR_LIST_ICON_CLASS} aria-hidden="true" />
         <span className="truncate">{item.label}</span>
         {dot ? <span aria-label="Tasks need you" data-slot="nav-needs-you-dot" className="ml-auto size-[7px] shrink-0 rounded-full bg-pending-strong" /> : null}
-      </Link>
+      </CockpitLink>
     })}
   </nav>
 }

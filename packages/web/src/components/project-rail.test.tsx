@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -62,6 +63,7 @@ function renderRail(props: Partial<ProjectRailProps> = {}, entry = '/p/toolkit-d
         <ProjectRail
           projects={[project('toolkit-dev'), project('open_mercato')]}
           signals={new Map()}
+          navigation={bundledNavigation()}
           version="0.15.0"
           {...props}
         />
@@ -93,6 +95,23 @@ describe('ProjectRail layout', () => {
     expect(within(nav).getByRole('link', { name: 'Global settings' }).getAttribute('href')).toBe('/settings/global/appearance')
     expect(within(nav).getByRole('button', { name: /^Theme:/ })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: 'Add project' })).toBeTruthy()
+  })
+
+  it('bounds workspace link scrolling separately from projects and the theme control', () => {
+    const navigation = bundledNavigation()
+    for (let i = 0; i < 20; i++) {
+      navigation.push({
+        id: `tool-${i}`, order: 40 + i, scope: 'workspace', label: `Tool ${i}`, icon: 'zap',
+        target: { kind: 'route', path: `/api/v1/tool-${i}` },
+      })
+    }
+    renderRail({ navigation })
+    const links = screen.getByRole('link', { name: 'Tool 19' }).closest('.overflow-y-auto')
+    expect(links).toBeTruthy()
+    expect(links?.contains(screen.getByRole('link', { name: 'Tool 0' }))).toBe(true)
+    expect(links?.contains(mark('toolkit-dev'))).toBe(false)
+    expect(links?.contains(screen.getByRole('button', { name: /^Theme:/ }))).toBe(false)
+    expect(links?.parentElement?.classList.contains('max-h-1/2')).toBe(true)
   })
 
   it('names the app without a version until health has one', () => {
@@ -152,7 +171,7 @@ describe('ProjectRail layout', () => {
   })
 
   it('drops All activity when the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
-    renderRail({ activityAvailable: false })
+    renderRail({ navigation: [] })
     const links = [...document.querySelectorAll('[data-slot="rail-bottom"] a')].map((link) => link.getAttribute('href'))
     expect(links).toEqual(['/tasks', '/settings/global/appearance'])
   })

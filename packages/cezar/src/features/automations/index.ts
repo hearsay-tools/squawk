@@ -5,6 +5,8 @@
  * solely through `SquawkPluginApi`. Nothing outside this folder imports it.
  */
 import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
+import { cockpitTaskTargetSchema } from '@hearsay-tools/squawk/plugin/contract/cockpit-items';
+import { automationsEnabled } from './enabled.ts';
 import { automationAgentTools } from './agent-tools.ts';
 import { automationsCapability } from './capability.ts';
 import { automationCliCommand } from './cli-command.ts';
@@ -33,4 +35,19 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerCapability(automationsCapability);
   for (const tool of automationAgentTools) api.registerAgentTool(tool);
   api.registerLaunchPart(automationsLaunchPart);
+  api.registerCockpitNavigation({
+    id: 'automations', label: 'Automations', icon: 'zap', scope: 'project', order: 50, mobile: 'secondary',
+    target: { kind: 'page', path: '/automations' }, enabled: automationsEnabled,
+  });
+  api.registerCockpitTaskLine({
+    id: 'automation-origin',
+    render({ automationId }, env) {
+      if (!automationId) return null;
+      const target = { kind: 'page', path: `/automations/${automationId}/log` } as const;
+      if (!automationsEnabled(env) || !cockpitTaskTargetSchema.safeParse(target).success) {
+        return { text: 'Launched by Automation' };
+      }
+      return { text: 'Launched by', link: { label: 'Automation', target } };
+    },
+  });
 }

@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { runAddress } from '@/api/run-address'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,7 +16,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
 import * as client from '@/api/client'
 import { matchProjectRoute } from '@/routes'
 import { visibleSettingsSections } from '@/routes/settings/registry'
-import { projectSwitchTarget, resolveProjectSwitch } from './project-switch'
+import { projectSwitchTarget, reportSwitchHost, resolveProjectSwitch, resumeProjectSwitch, supersedeProjectSwitch, switchToProject } from './project-switch'
 
 const registry = {
   bootProject: 'boot',
@@ -30,11 +31,29 @@ const registry = {
     status: 'ok',
   })),
 } as ProjectsResponse
-const ctx = { registry, matchRoute: matchProjectRoute, activity: 'available' as const }
+const ctx = { registry, matchRoute: matchProjectRoute, navigation: bundledNavigation() }
 const saved = (pathname: string, extra: object = {}) => ({ projectId: 'other', pathname, ...extra })
 const apiError = (status: number, message = `HTTP ${status}`) => new client.ApiError(status, message)
 
 beforeEach(() => vi.resetAllMocks())
+
+it('switches home once if health never answers and ignores a late answer', async () => {
+  vi.useFakeTimers()
+  try {
+    const navigate = vi.fn()
+    reportSwitchHost('boot', navigate)
+    await switchToProject('other', saved('/p/other/reports'), { ...ctx, navigation: undefined })
+    expect(navigate).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(navigate).toHaveBeenCalledWith('/p/other/', { state: { projectSwitchFallback: true } })
+    resumeProjectSwitch(bundledNavigation())
+    await vi.runAllTimersAsync()
+    expect(navigate).toHaveBeenCalledTimes(1)
+  } finally {
+    supersedeProjectSwitch()
+    vi.useRealTimers()
+  }
+})
 
 describe('projectSwitchTarget', () => {
   it('lands on the home with no memory', () => {
@@ -96,14 +115,19 @@ describe('projectSwitchTarget', () => {
     (pathname) => {
       const memory = saved(pathname, { search: '?x=1', hash: '#h' })
       expect(projectSwitchTarget('other', memory, ctx)).toEqual({ href: `${pathname}?x=1#h`, verify: false })
-      for (const activity of ['absent', 'unknown'] as const) {
-        expect(projectSwitchTarget('other', memory, { ...ctx, activity })).toEqual({ href: '/p/other/', verify: false })
-      }
+      expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [] })).toEqual({ href: '/p/other/', verify: false })
+      expect(projectSwitchTarget('other', memory, { ...ctx, navigation: undefined })).toMatchObject({ href: '/p/other/', verify: true })
     },
   )
 
+  it.each(['/p/other/reports', '/p/other/automations/a/log'])('restores %s only with its project contribution', pathname => {
+    const memory = saved(pathname, { search: '?x=1' })
+    expect(projectSwitchTarget('other', memory, ctx).href).toBe(`${pathname}?x=1`)
+    expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [] }).href).toBe('/p/other/')
+  })
+
   it('keeps every other remembered page while Activity is absent', () => {
-    const absent = { ...ctx, activity: 'absent' as const }
+    const absent = { ...ctx, navigation: [] }
     expect(projectSwitchTarget('other', saved('/p/other/git', { search: '?q=x' }), absent).href).toBe('/p/other/git?q=x')
     expect(projectSwitchTarget('other', saved('/p/other/tasks/run-1'), absent)).toEqual({ href: '/p/other/tasks/run-1', verify: true })
   })

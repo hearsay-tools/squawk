@@ -56,6 +56,7 @@ import {
   runHistoryContextSchema,
   runHistoryPageSchema,
 } from '@open-mercato/cezar-api-client/contract/events'
+import { cockpitTaskItemsSchema, type CockpitTaskLine } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { runRelationshipsSchema } from '@open-mercato/cezar-api-client/contract/delegation'
 import {
   archivedRunsResponseSchema,
@@ -132,6 +133,15 @@ export async function getRunRelationships(id: string, opts?: ReadOptions): Promi
       { param: { projectId: queryScope(), id: encodeURIComponent(id) }, query: {} }, init(opts),
     ),
     `${runPath(id)}/relationships`, runRelationshipsSchema,
+  )
+}
+
+export async function getCockpitTaskItems({ projectId, runId: id, hostId }: RunAddress, opts?: ReadOptions): Promise<{ lines: CockpitTaskLine[] }> {
+  return unwrapValidated(
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id']['cockpit-items'].$get(
+      { param: { projectId, id: encodeURIComponent(id) } }, init(opts),
+    ),
+    `${runPath(id)}/cockpit-items`, cockpitTaskItemsSchema,
   )
 }
 

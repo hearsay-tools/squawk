@@ -174,15 +174,17 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
   signal?.addEventListener('abort', cancel, { once: true })
   return trackSseReconcile(() => {
     // Warm invalidation already replaces a running GET. Cold invalidation reuses it, so cancel
-    // only that uncovered case before preserving the existing family/list reconciliation.
-    for (const query of queryClient.getQueryCache().findAll({ predicate: query => isRunListQueryKey(query.queryKey) })) {
+    // only that uncovered case for lists and the active project's task lines.
+    for (const query of queryClient.getQueryCache().findAll({ predicate: ({ queryKey }) =>
+      isRunListQueryKey(queryKey) || (queryKey[0] === queryScope() && queryKey[1] === 'runs' && queryKey[2] === 'cockpit-items'),
+    })) {
       if (query.state.data === undefined && query.state.fetchStatus !== 'idle') {
         void queryClient.cancelQueries({ queryKey: query.queryKey, exact: true })
       }
     }
     return [
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all,
-        ...(periodic ? { predicate: query => ['list', 'detail', 'relationships', 'archived'].includes(String(query.queryKey[2])) } : {}),
+        ...(periodic ? { predicate: query => ['list', 'detail', 'relationships', 'archived', 'cockpit-items'].includes(String(query.queryKey[2])) } : {}),
       }),
       // Sidebar groups keep per-project list caches. `queryKeys.runs.all` is scope-led, so a
       // reconnect would otherwise leave an expanded non-active group's patched list stale (#129).
@@ -568,6 +570,7 @@ function applyGlobalEvent(
       // truth — instead of rendering a record that no longer exists.
       details.fetcher.forget(event.id)
       queryClient.removeQueries({ queryKey: queryKeys.runs.detail(event.id) })
+      queryClient.removeQueries({ queryKey: queryKeys.runs.cockpitItems(event.id) })
       queryClient.removeQueries({ queryKey: queryKeys.runs.diff(event.id) })
       // Archived pages past the list's window (#864) hold their own copy of the row, in every
       // project's cache and for every search: drop it there too, so a deleted task cannot linger
@@ -616,6 +619,7 @@ function syncExplicitProjectDetail(
   }
   details.fetcher.forget(event.id, project)
   queryClient.removeQueries({ queryKey: [project, 'runs', 'detail', event.id] })
+  queryClient.removeQueries({ queryKey: queryKeys.runs.cockpitItems(event.id, project) })
   queryClient.removeQueries({ queryKey: [project, 'runs', 'diff', event.id] })
 }
 

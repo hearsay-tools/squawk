@@ -65,6 +65,9 @@ const json = (value: unknown) => new Response(JSON.stringify(value), { status: 2
 function renderBoard(record: ApiRun, events: RunEvent[] = EVENTS) {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input).replace('?archived=recent', '')
+    if (path === `/api/v1/p/sample/runs/${record.id}/cockpit-items`) return json({ lines: [
+      { id: 'report', text: 'Read the', link: { label: 'Report', target: { kind: 'page', path: '/reports' } } },
+    ] })
     if (path.endsWith('/relationships')) return json({ workers: record.delegation ? linked : [] })
     if (path.endsWith('/run-summaries')) return json([])
     return json({})
@@ -135,6 +138,12 @@ describe('ActivityBoard — layout', () => {
 })
 
 describe('ActivityBoard — status card', () => {
+  it('shows task lines with project-scoped page links even without steps', async () => {
+    renderBoard(run({ steps: [], workflow: '' }), [])
+    const link = await hero().findByRole('link', { name: 'Report' })
+    expect(link.getAttribute('href')).toBe('/p/sample/reports')
+  })
+
   it('names the status, the current step and how long the task has run', () => {
     vi.useFakeTimers({ now: new Date('2026-09-06T11:30:00.000Z'), toFake: ['Date'] })
     try {

@@ -2,10 +2,10 @@ import * as React from 'react'
 
 import { EllipsisIcon } from '@/components/design-icons'
 import { MoreSheet } from '@/components/more-sheet'
-import { MORE_SHEET_PATHS, TAB_BAR_PATHS, type NavItem } from '@/components/nav-items'
+import { type NavItem } from '@/components/nav-items'
 import { AttentionBadge, FOR_YOU_CATEGORIES, attentionBadgeParts } from '@/components/signal-pill'
 import type { ProjectSignal } from '@/lib/project-signal'
-import { Link } from '@/lib/project-router'
+import { CockpitLink } from './cockpit-link'
 import { useLocation } from 'react-router'
 import { isToolsPathname } from '@/lib/app-shell-route'
 import { cn } from '@/lib/utils'
@@ -17,6 +17,14 @@ const DESKTOP_MEDIA_QUERY = '(min-width: 768px)'
 const TAB_COUNT = '-top-[4px] right-auto left-[22px]'
 const TAB_DOT = 'top-[15px] right-auto bottom-auto left-[26px]'
 
+// Five links plus More fit at 320px with 48px icon boxes. Keep existing page tabs
+// before allocating remaining slots to handler links, regardless of desktop order.
+function phoneItems(items: readonly NavItem[]) {
+  const requested = items.filter(item => item.mobile === 'tab')
+  const slots = new Set([...requested.filter(item => !item.external), ...requested.filter(item => item.external)].slice(0, 5))
+  return items.map(item => item.mobile === 'tab' && !slots.has(item) ? { ...item, mobile: 'more' as const } : item)
+}
+
 /**
  * The phone's view switcher (#621), mirroring the desktop view tabs: Tasks, Activity, GitHub (only
  * while the forge is available) and More, in the slot the shell reserves as grid row 4. It is
@@ -24,7 +32,7 @@ const TAB_DOT = 'top-[15px] right-auto bottom-auto left-[26px]'
  * the keyboard is up. Nothing floats over the page: New task is in each task list's header.
  *
  * `items` is `visibleNavItems(...)`, so the forge gate is decided once, for every surface. The
- * bar restricts it to `TAB_BAR_PATHS`; the rest are the More sheet's.
+ * bar restricts it to items marked for the tab bar; the rest are the More sheet's.
  *
  * The Tasks badge shows only the states that are a reason to tap (amber needs you, red unread
  * failure): the current project's on a project route, the whole workspace's on a global route
@@ -66,10 +74,11 @@ export function MobileTabBar({
     query.addEventListener('change', onChange)
     return () => query.removeEventListener('change', onChange)
   }, [])
-  const tabs = items.filter((item) => TAB_BAR_PATHS.includes(item.to))
+  const placed = phoneItems(items)
+  const tabs = placed.filter((item) => item.mobile === 'tab')
   // Workspace Tools has no tab of its own; More is the bar's home for every view off the bar.
   const moreActive = isToolsPathname(pathname)
-    || (activeTo !== null && MORE_SHEET_PATHS.includes(activeTo) && items.some((item) => item.to === activeTo))
+    || (activeTo !== null && placed.some((item) => item.to === activeTo && item.mobile !== 'tab'))
   const tasksBadge = attentionBadgeParts(signal, FOR_YOU_CATEGORIES).primary !== null
 
   // The active tab: an accent pill inset 2px below the bar's top border, as wide as and centered
@@ -93,7 +102,7 @@ export function MobileTabBar({
           const Icon = item.icon
           const badge = item.to === '/' && tasksBadge
           return (
-            <Link
+            <CockpitLink external={item.external}
               key={item.to}
               to={workspace && item.to === '/' ? '/tasks' : item.to}
               data-tab={item.to}
@@ -110,8 +119,8 @@ export function MobileTabBar({
                   {badge ? <AttentionBadge signal={signal} categories={FOR_YOU_CATEGORIES} ring={active ? 'border-sidebar-row-selected' : 'border-sidebar'} countClassName={TAB_COUNT} dotClassName={TAB_DOT} /> : null}
                 </span>
               </span>
-              {item.label}
-            </Link>
+              <span className="max-w-full truncate">{item.label}</span>
+            </CockpitLink>
           )
         })}
         <button
@@ -143,7 +152,7 @@ export function MobileTabBar({
           }
         }}
         projectName={projectName}
-        items={items}
+        items={placed}
         activeTo={activeTo}
       />
     </>

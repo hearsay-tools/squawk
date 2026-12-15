@@ -5,8 +5,9 @@ import { Link as RouterLink, useLocation } from 'react-router'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { AddProjectMenu } from '@/components/add-project-menu'
 import { ShellSidebarWidthContext } from '@/components/shell-contexts'
-import { ActivityIcon } from 'lucide-react'
-import { LayersIcon, PlusIcon, Settings2Icon } from '@/components/design-icons'
+import { CockpitLink } from './cockpit-link'
+import { activeNavPath, workspaceNavItems, type Navigation, type NavItem } from './nav-items'
+import { PlusIcon } from '@/components/design-icons'
 import { FOOTER_ICON_ACTIVE_CLASS } from '@/components/nav-row-styles'
 import { useTheme } from '@/components/theme-provider'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -275,6 +276,7 @@ const BOTTOM_LABEL = cn('truncate text-muted-foreground group-hover:text-foregro
 
 /** A link in the bottom group. Active is the footer icons' selected fill (#617 01c). */
 function RailLink({
+  external,
   to,
   label,
   slot,
@@ -286,23 +288,24 @@ function RailLink({
   to: string
   label: string
   slot: string
+  external?: boolean | undefined
   active: boolean
   expanded: boolean
   children: React.ReactNode
 } & Omit<React.ComponentPropsWithRef<'a'>, 'children' | 'className' | 'href'>) {
   // `trigger`: the tooltip trigger's handlers, state and ref, when RailTip wraps the link.
   return (
-    <RouterLink
+    <CockpitLink workspace external={external}
       {...trigger}
       to={to}
       data-slot={slot}
       aria-label={label}
       aria-current={active ? 'page' : undefined}
-      className={cn('group', bottomItemClass(expanded), active && FOOTER_ICON_ACTIVE_CLASS)}
+      className={cn('group', bottomItemClass(expanded), 'focus-visible:-outline-offset-2!', active && FOOTER_ICON_ACTIVE_CLASS)}
     >
       {children}
       {expanded ? <span className={BOTTOM_LABEL}>{label}</span> : null}
-    </RouterLink>
+    </CockpitLink>
   )
 }
 
@@ -373,9 +376,8 @@ export type ProjectRailProps = {
   canReorder?: boolean
   /** Persist a new order. Absent, the rail is not sortable. */
   onReorder?: (ids: readonly string[]) => void
-  /** False once health says the Activity feature is absent: the rail drops All activity
-   *  (hearsay-tools/squawk#5313). Defaults to shown, as the shell's nav. */
-  activityAvailable?: boolean | undefined
+  navigation?: Navigation
+
   /** Local and saved remote hosts from `GET /api/v1/hosts/projects` on the main server. */
   hostsData?: RailHostsData | undefined
 }
@@ -438,32 +440,17 @@ function RailAddProject({ expanded }: { expanded: boolean }) {
   )
 }
 
-/** Which workspace page the URL is, if any: each lights its own bottom-group link. */
-type WorkspacePage = 'tasks' | 'activity' | 'settings' | null
-
-/** The workspace page of a pathname: All tasks, All activity or Global settings. */
-export function railWorkspacePage(pathname: string): WorkspacePage {
-  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  if (clean === '/tasks') return 'tasks'
-  if (clean === '/activity') return 'activity'
-  if (clean === '/settings/global' || clean.startsWith('/settings/global/')) return 'settings'
-  return null
-}
-
-/** The pinned bottom group: the expand toggle, All projects, All activity, global settings and
- *  the theme toggle. */
-function RailBottom({ roomToExpand, expanded, toggle, railId, page, activity }: {
+function RailBottom({ roomToExpand, expanded, toggle, railId, page, links }: {
   roomToExpand: boolean
-  /** False once health says the Activity feature is absent: All activity leaves (hearsay-tools/squawk#5313). */
-  activity: boolean
+  links: NavItem[]
   expanded: boolean
   toggle: () => void
   railId: string
-  page: WorkspacePage
+  page: string | null
 }) {
   const { theme } = useTheme()
   return (
-    <TooltipProvider><div data-slot="rail-bottom" className={cn('flex shrink-0 flex-col gap-0.5 pt-2', expanded ? 'items-stretch' : 'items-center')}>
+    <TooltipProvider><div data-slot="rail-bottom" className={cn('flex max-h-1/2 shrink-0 flex-col gap-0.5 pt-2', expanded ? 'items-stretch' : 'items-center')}>
       {roomToExpand ? (
         // Hidden, not disabled, while the window cannot fit the expanded rail: a toggle that
         // does nothing would be a lie. The stored choice waits for the window to widen.
@@ -482,23 +469,20 @@ function RailBottom({ roomToExpand, expanded, toggle, railId, page, activity }: 
           </button>
         </RailTip>
       ) : null}
-      <RailTip label="All projects" expanded={expanded}>
-        <RailLink to="/tasks" label="All projects" slot="rail-all-projects" active={page === 'tasks'} expanded={expanded}>
-          <LayersIcon className="size-4 shrink-0" aria-hidden="true" />
-        </RailLink>
-      </RailTip>
-      {activity ? (
-        <RailTip label="All activity" expanded={expanded}>
-          <RailLink to="/activity" label="All activity" slot="rail-all-activity" active={page === 'activity'} expanded={expanded}>
-            <ActivityIcon className="size-4 shrink-0" aria-hidden="true" />
-          </RailLink>
-        </RailTip>
-      ) : null}
-      <RailTip label="Global settings" expanded={expanded}>
-        <RailLink to="/settings/global/appearance" label="Global settings" slot="rail-global-settings" active={page === 'settings'} expanded={expanded}>
-          <Settings2Icon className="size-4 shrink-0" aria-hidden="true" />
-        </RailLink>
-      </RailTip>
+      <div className={cn(
+        'flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain [scrollbar-width:none]',
+        expanded ? 'items-stretch' : 'items-center',
+      )}>
+        {links.map(({ to, label, icon: Icon, external }) => {
+          const name = to === '/tasks' ? 'All projects' : label
+          const slot = to === '/tasks' ? 'rail-all-projects' : to === '/settings/global/appearance' ? 'rail-global-settings' : `rail-all-${to.slice(1)}`
+          return <RailTip key={to} label={name} expanded={expanded}>
+            <RailLink to={to} external={external} label={name} slot={slot} active={page === to} expanded={expanded}>
+              <Icon className="size-4 shrink-0" aria-hidden="true" />
+            </RailLink>
+          </RailTip>
+        })}
+      </div>
       <RailTip label={`Theme: ${theme}`} expanded={expanded}>
         <ThemeToggle
           showLabel={expanded}
@@ -521,7 +505,7 @@ function StaticRailProjects({ children, rememberFocus, restoreFocus }: {
   return <>{children}</>
 }
 
-export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData, activityAvailable = true }: ProjectRailProps) {
+export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData, navigation }: ProjectRailProps) {
   const { pathname } = useLocation()
   const { resolvedTheme } = useTheme()
   const sidebarWidth = React.useContext(ShellSidebarWidthContext)
@@ -537,7 +521,8 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
   // The URL's own scope. Global routes (`/tasks`, `/activity`, `/tools`, `/settings/global`) carry
   // none, so no mark is current there: the bottom group's link is, or the sidebar footer's Tools.
   const currentProjectId = pathnameProjectId(pathname)
-  const workspacePage = railWorkspacePage(pathname)
+  const links = workspaceNavItems(navigation).filter(item => item.to !== '/tools')
+  const workspacePage = activeNavPath(pathname, links)
   const railId = React.useId()
   const projectsRef = React.useRef<HTMLDivElement>(null)
   const pendingFocus = React.useRef<{ link: HTMLAnchorElement; projectId: string } | null>(null)
@@ -600,7 +585,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
     >
       <RailIdentity expanded={expanded} resolvedTheme={resolvedTheme} version={version} />
 
-      {/* The only part that scrolls, so the app mark and the bottom group stay pinned. */}
+      {/* Projects scroll independently of workspace links. */}
       <div
         ref={projectsRef}
         data-slot="rail-projects"
@@ -619,7 +604,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
         )}
       </div>
 
-      <RailBottom roomToExpand={roomToExpand} expanded={expanded} toggle={toggle} railId={railId} page={workspacePage} activity={activityAvailable} />
+      <RailBottom roomToExpand={roomToExpand} expanded={expanded} toggle={toggle} railId={railId} page={workspacePage} links={links} />
     </nav>
   )
 }

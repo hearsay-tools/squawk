@@ -22,4 +22,8 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerLiveTopic(reportsLiveTopic);
   api.registerServerHook(reportsServerHook);
   api.registerCapability(reportsCapability);
+  api.registerCockpitNavigation({
+    id: 'reports', label: 'Reports', icon: 'file-text', scope: 'project', order: 80,
+    target: { kind: 'page', path: '/reports' },
+  });
 }

@@ -15,7 +15,8 @@ import { hostTaskHref } from '@/lib/host-context'
 import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
 import type { ProjectListEntry, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems } from '@/components/nav-items'
-import { automationsAvailable, useActivityAvailability, useReportsAvailability } from '@/lib/capabilities'
+import { cockpitRouteHref } from '@/lib/cockpit-route'
+import { useHostHealth } from '@/lib/capabilities'
 import { RelativeTime } from '@/components/data-primitives'
 import { StatusDot } from '@/components/status-dot'
 import { NEXT_THEME } from '@/components/theme-toggle'
@@ -146,8 +147,8 @@ function taskMatch(task: PaletteTask, projectName: string | null): PaletteMatch 
 }
 
 /** The `view` prefix keeps values unique across groups and gives "view git" a deterministic hit;
- *  the value is filter fodder, never rendered. */
-const viewMatch = (label: string): PaletteMatch => ({ value: `view ${label}` })
+ *  destinations distinguish plugin views that share a label. */
+const viewMatch = ({ to, label }: PaletteView): PaletteMatch => ({ value: `view ${to}`, keywords: [label] })
 
 /** The `project` prefix keeps values unique across groups; the id is what makes two same-named
  *  registry entries separately reachable. The root is how you tell apart two checkouts of one
@@ -462,21 +463,20 @@ type PaletteView = {
   to: string
   icon: React.ComponentType<React.SVGProps<SVGSVGElement>>
   global: boolean
+  external?: boolean
 }
 
 /** The Views rows: the one GLOBAL view first (multi-project only — with one project it would be
  *  that project's own Tasks page under another name), then the health-gated nav items. */
-function paletteViews({ multiProject, hasProjectScope, health, reports, activity }: { multiProject: boolean; hasProjectScope: boolean; health: ReturnType<typeof useHealth>; reports: boolean; activity: boolean }): PaletteView[] {
+function paletteViews({ multiProject, hasProjectScope, health }: {
+  multiProject: boolean
+  hasProjectScope: boolean
+  health: ReturnType<typeof useHostHealth>
+}): PaletteView[] {
+  const items = visibleNavItems({ forge: health?.forge?.available === true, navigation: health?.navigation })
   return [
     ...(multiProject ? [{ label: 'All tasks', to: '/tasks', icon: LayersIcon, global: true }] : []),
-    ...(hasProjectScope
-      ? visibleNavItems({
-          forge: health.data?.forge?.available === true,
-          automations: automationsAvailable(health.data),
-          reports,
-          activity,
-        }).map((item) => ({ label: item.label, to: item.to, icon: item.icon, global: false }))
-      : []),
+    ...(hasProjectScope ? items.map(item => ({ ...item, global: false })) : []),
   ]
 }
 
@@ -489,7 +489,7 @@ function paletteGroups({
   taskProjectName, showProjectOnTasks, now, selectTask, orderedSkills, skillRunner, theme, nextTheme, setTheme, close,
 }: {
   views: PaletteView[]
-  go: (to: string) => void
+  go: (to: string, external?: boolean) => void
   goGlobal: (to: string) => void
   orderedProjects: ProjectListEntry[]
   activeProjectId: string | null
@@ -509,7 +509,7 @@ function paletteGroups({
 }): PaletteGroup[] {
   const groups: PaletteGroup[] = [
     {
-      rows: views.map((view) => viewMatch(view.label)),
+      rows: views.map(viewMatch),
       node: (
         <CommandGroup key="views" heading="Views">
           {views.map((view) => {
@@ -517,10 +517,10 @@ function paletteGroups({
             return (
               <CommandItem
                 key={view.to}
-                {...viewMatch(view.label)}
+                {...viewMatch(view)}
                 data-slot="palette-view"
                 data-nav-to={view.to}
-                onSelect={() => (view.global ? goGlobal(view.to) : go(view.to))}
+                onSelect={() => (view.global ? goGlobal(view.to) : go(view.to, view.external))}
               >
                 <Icon aria-hidden="true" />
                 {view.label}
@@ -864,8 +864,12 @@ function PaletteContent({
     [skills.data, skillUsage],
   )
 
-  const go = (to: string) => {
+  const go = (to: string, external = false) => {
     close()
+    if (external) {
+      window.open(cockpitRouteHref(to), '_blank', 'noopener,noreferrer')
+      return
+    }
     navigate(fallbackProjectId !== null ? scopeTo(fallbackProjectId, to) : to)
   }
   /** A target OUTSIDE every project (`/tasks`, and anything else global that lands later). The
@@ -892,10 +896,8 @@ function PaletteContent({
     navigate(task.projectId === null ? `/tasks/${task.id}` : scopeTo(task.projectId, `/tasks/${task.id}`))
   }
   const nextTheme = NEXT_THEME[theme]
-  const reports = useReportsAvailability() !== 'absent'
-  const activity = useActivityAvailability() !== 'absent'
-
-  const views = paletteViews({ multiProject: multiProject || remoteSearch.hasHosts, hasProjectScope, health, reports, activity })
+  const shellHealth = useHostHealth(health.data)
+  const views = paletteViews({ multiProject: multiProject || remoteSearch.hasHosts, hasProjectScope, health: shellHealth })
   const groups = paletteGroups({
     views,
     go,

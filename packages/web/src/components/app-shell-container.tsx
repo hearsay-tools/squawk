@@ -1,5 +1,5 @@
 import { projectAddress } from '@/api/run-address'
-import { useCallback, useEffect, useRef, type ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun } from '@/api/queries'
@@ -10,10 +10,10 @@ import { useRunners } from '@/api/runners'
 import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import type { RailHostsData } from '@/components/rail-hosts'
 import type { HostSignalsSnapshot } from '@/lib/host-signals'
-import { AppShell } from '@/components/app-shell'
+import { AppShell, type AppShellProps } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
-import { activityAvailability, automationsAvailable, reportsAvailability } from '@/lib/capabilities'
+import { useHostHealth } from '@/lib/capabilities'
 import { isToolsPathname } from '@/lib/app-shell-route'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ProviderBannerContainer } from '@/components/provider-banner-container'
@@ -112,9 +112,10 @@ function unanswered(query: AnswerState): boolean {
   return awaitingFirstAnswer(query) && !query.isFetched
 }
 
-/** Health and the registry choose the view rows: until both answered, none commits (`SidebarViewTabs`). */
-function shellNavPending(shellHealth: HealthResponse | undefined, health: AnswerState, registry: AnswerState): boolean {
-  return (shellHealth === undefined && unanswered(health)) || unanswered(registry)
+/** Registry first for project scope and forge. Health can add plugin rows later. */
+function shellNavPending(shellHealth: HealthResponse | undefined, health: AnswerState, registry: AnswerState): AppShellProps['navPending'] {
+  if (unanswered(registry)) return 'registry'
+  return shellHealth === undefined && unanswered(health) ? 'health' : undefined
 }
 
 /** Views that have their own sidebar list; everything else keeps the task list. */
@@ -129,6 +130,7 @@ function shellViewSidebar(
   if (/^\/settings(?:\/|$)/.test(flatPathname)) {
     return (
       <SettingsSidebar
+        navigation={health?.navigation}
         projectId={sidebarProjectId}
         projectName={
           sidebarProjectId === null
@@ -167,12 +169,13 @@ function shellBreadcrumb(
   titleContext: PageTitleContext,
   pageLabel: string | null,
   hasProjects: boolean,
+  loadingNavigation: boolean,
 ) {
   const global = pathnameProjectId(pathname) === null
   const page = titleRun ? `Tasks / ${pageLabel}`
     : isToolsPathname(pathname) ? 'Tools'
     : !hasProjects && pathname === '/' ? 'Projects'
-    : pageLabel ?? (titleContext.taskId !== null ? 'Tasks' : 'Not found')
+    : pageLabel ?? (titleContext.taskId !== null ? 'Tasks' : loadingNavigation ? 'Loading…' : 'Not found')
   return { project: global ? 'Workspace' : projectName, page, branch: titleRun?.worktreePath ? 'Isolated worktree' : undefined }
 }
 
@@ -225,7 +228,7 @@ function shellProjectRail(
   projectsPending: boolean,
   version: string | null,
   hostsData: RailHostsData | undefined,
-  activity: boolean,
+  navigation: HealthResponse['navigation'],
 ) {
   if (workspace) {
     return (
@@ -235,7 +238,7 @@ function shellProjectRail(
         projectTarget={projectSwitch.target}
         onSwitchProject={(id) => void projectSwitch.go(id)}
         version={version}
-        activityAvailable={activity}
+        navigation={navigation}
       />
     )
   }
@@ -246,7 +249,7 @@ function shellProjectRail(
         signals={null}
         hostsData={hostsData}
         version={version}
-        activityAvailable={activity}
+        navigation={navigation}
       />
     )
   }
@@ -284,16 +287,8 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const mainHealth = useMainHealth(hostPrefixed)
   // Read here, at the shell, so the runners list is in the cache before any runner picker opens.
   const runners = useRunners()
-  const lastKnownHealth = useRef<HealthResponse | undefined>(undefined)
-  useEffect(() => { if (health.data) lastKnownHealth.current = health.data }, [health.data])
-  const shellHealth = health.data ?? lastKnownHealth.current
-  // Without the server's word for it the nav must not offer a tab whose every request would 409.
-  const automations = automationsAvailable(shellHealth)
-  // Reports ships on a default install: keep its page title while health is loading (`unknown`),
-  // and hide it once health confirms the bundled feature is absent.
-  const reports = reportsAvailability(shellHealth) !== 'absent'
-  // Activity likewise (hearsay-tools/squawk#5313).
-  const activity = activityAvailability(shellHealth) !== 'absent'
+  const shellHealth = useHostHealth(health.data)
+  const navigation = shellHealth?.navigation
   // Unread done items (#unread-done-items) for the Tasks badge. Reads the same active-scope run
   // list the sidebar quick-list and Tasks table already hold — one cache entry, no extra fetch.
   const projectsQuery = useProjects()
@@ -318,7 +313,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   )
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
-  const titleContext = pageTitleContext(pathname, { reports, activity })
+  const titleContext = pageTitleContext(pathname, navigation)
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)
@@ -363,7 +358,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     sidebarProjectId,
     sidebarBoot,
     registry,
-    health.data,
+    shellHealth,
   )
   const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
   const navPending = shellNavPending(shellHealth, health, projectsQuery)
@@ -375,19 +370,14 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     <SidebarOriginProvider>
       <AppShell
         repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
-        breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects)}
+        breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects, !shellHealth && unanswered(health))}
         version={version}
         latestVersion={latestVersion}
         // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
         // the chips: the nav must not claim a GitHub tab it cannot back. The Tools menu's
         // forge note says why it is absent.
         forgeAvailable={forgeAvailable}
-        // Hidden unless health reports the opt-in automations capability (#801).
-        automationsAvailable={automations}
-        // Hidden when health confirms the bundled reports feature is absent (hearsay-tools/squawk#4570).
-        reportsAvailable={reports}
-        // Hidden when health confirms the bundled Activity feature is absent (hearsay-tools/squawk#5313).
-        activityAvailable={activity}
+        navigation={navigation}
         navPending={navPending}
         hostLive={hostOffline ? 'false' : undefined}
         {...projectSlots}
@@ -397,7 +387,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         needsYou={needsYou}
         toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}
         toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
-        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, activity)}
+        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, navigation)}
       >
         {children}
       </AppShell>

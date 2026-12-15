@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -44,6 +45,7 @@ afterEach(() => {
 })
 
 const HEALTH: HealthResponse = {
+  navigation: bundledNavigation({ automations: false }),
   version: '0.1.3',
   projects: [],
   bootProject: 'default',
@@ -225,7 +227,7 @@ describe('sidebar wiring', () => {
 
   it('shows the Automations nav item once health reports the capability', async () => {
     serve({
-      '/api/v1/health': { ...WITH_FORGE, capabilities: { ...HEALTH.capabilities, automations: true } },
+      '/api/v1/health': { ...WITH_FORGE, navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } },
       '/api/v1/projects': GITHUB_PROJECTS,
     })
     renderShell()
@@ -237,7 +239,7 @@ describe('sidebar wiring', () => {
   it('hides Reports from the view tabs and titles /reports as Not found when capabilities.reports is absent', async () => {
     const { reports: _omitted, ...capabilitiesWithoutReports } = HEALTH.capabilities
     serve({
-      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', capabilities: capabilitiesWithoutReports },
+      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', navigation: bundledNavigation({ automations: false, reports: false }), capabilities: capabilitiesWithoutReports },
       '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
       '/api/v1/run-summaries': [],
     })
@@ -251,11 +253,12 @@ describe('sidebar wiring', () => {
     expect(inSidebar().queryByRole('link', { name: 'Reports' })).toBeNull()
   })
 
-  it('keeps the Reports page title while health is loading', () => {
+  it('waits for health before naming the Reports page', () => {
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
     renderShell('/p/cezar/reports')
 
-    expect(document.title).toBe('Reports · Squawk')
+    expect(document.title).not.toContain('Reports')
+    expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('Loading…')
   })
 
   it('shows no chips at all while health has not answered', () => {
@@ -319,7 +322,7 @@ describe('sidebar wiring', () => {
     serve({
       '/api/v1/health': {
         ...HEALTH,
-        capabilities: { ...HEALTH.capabilities, automations: true },
+        navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true },
       },
       '/api/v1/projects': { projects: [{ ...PROJECT, forge: 'github' }], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
       '/api/v1/run-summaries': [],
@@ -334,7 +337,7 @@ describe('sidebar wiring', () => {
     serve({
       '/api/v1/health': {
         ...HEALTH,
-        capabilities: { ...HEALTH.capabilities, automations: true },
+        navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true },
       },
       '/api/v1/projects': {
         projects: [
@@ -354,7 +357,7 @@ describe('sidebar wiring', () => {
   })
 
   it('keeps confirmed optional-view capabilities while a new project health cache is pending', async () => {
-    const health = { ...HEALTH, capabilities: { ...HEALTH.capabilities, automations: true } }
+    const health = { ...HEALTH, navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } }
     serve({
       '/api/v1/health': health,
       '/api/v1/projects': {
@@ -396,7 +399,7 @@ describe('sidebar wiring', () => {
 
     // A new authoritative response still wins, including explicit capability removal.
     await act(async () => {
-      releaseHealth(new Response(JSON.stringify({ ...health, capabilities: {
+      releaseHealth(new Response(JSON.stringify({ ...health, navigation: [], capabilities: {
         ...health.capabilities, automations: false,
       } })))
     })
@@ -407,7 +410,7 @@ describe('sidebar wiring', () => {
     const active = run({ id: 'active-session', titleSummary: 'Current session' })
     const archived = { ...run({ id: 'archived-session', titleSummary: 'Nightly sweep', status: RUN_STATUS.done }), automationId: 'auto-1' }
     serve({
-      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', capabilities: { ...HEALTH.capabilities, automations: true } },
+      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } },
       '/api/v1/projects': {
         projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'shop' }],
         bootProject: 'cezar', projectsDir: '/projects',
@@ -452,13 +455,13 @@ describe('sidebar wiring', () => {
   it.each([
     { held: '/api/v1/health', route: '/p/cezar/new', below: '[data-run-id="boot-task"]', issue: 'hearsay-tools/squawk#5177' },
     { held: '/api/v1/projects', route: '/p/cezar/settings/agent-defaults', below: '[data-slot="settings-nav"]', issue: 'hearsay-tools/squawk#5211' },
-  ])('commits every view row with the list below it when $held answers last ($issue)', async ({ held, route, below }) => {
+  ])('holds the list below the views until $held answers last ($issue)', async ({ held, route, below }) => {
     const boot = run({ id: 'boot-task', titleSummary: 'Boot task' })
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
     let release!: () => void
     const answer = new Promise<void>(resolve => { release = resolve })
     const bodies: Record<string, unknown> = {
-      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', capabilities: { ...HEALTH.capabilities, automations: true } },
+      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } },
       '/api/v1/projects': { projects: [{ ...PROJECT, forge: 'github' }], bootProject: 'cezar', projectsDir: '/projects' },
       '/api/v1/run-summaries': [boot],
       '/api/v1/p/cezar/run-summaries': [boot],
@@ -471,8 +474,8 @@ describe('sidebar wiring', () => {
       if (path === held) await answer
       return path in bodies ? json(bodies[path]) : new Response(JSON.stringify({ error: 'not found' }), { status: 404 })
     })
-    // Every DOM state that shows the rows: each must already hold the final rows, so nothing
-    // inserts above a row on screen and the list below never moves.
+    // The registry decides project scope and forge. Health can add plugin rows, but those
+    // rows must arrive before the list below becomes clickable.
     const seen = new Set<string>()
     const record = () => {
       const nav = document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]')
@@ -485,14 +488,26 @@ describe('sidebar wiring', () => {
     const other = held === '/api/v1/health' ? 'projects' : 'health'
     await waitFor(() => expect(client.getQueryCache().findAll().some(query =>
       query.queryKey.includes(other) && query.state.data !== undefined)).toBe(true))
-    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
+    const core = 'Tasks,Git,GitHub,Skills,Workflows,Settings'
+    const tabs = () => [...document.querySelectorAll('[data-slot="mobile-tab-bar"] [data-tab]')].map(tab => tab.getAttribute('data-tab'))
+    if (held === '/api/v1/health') {
+      await screen.findByRole('navigation', { name: 'Main' })
+      record()
+      expect([...seen]).toEqual([core])
+      expect(tabs()).toEqual(['/', '/github', 'more'])
+    } else {
+      expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
+      expect(tabs()).toEqual([])
+    }
     expect(document.querySelector(below)).toBeNull()
 
     await act(async () => { release() })
     await waitFor(() => expect(document.querySelector(below)).not.toBeNull())
     record()
     observer.disconnect()
-    expect([...seen]).toEqual(['Tasks,Activity,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'])
+    const full = 'Tasks,Activity,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'
+    expect([...seen]).toEqual(held === '/api/v1/health' ? [core, full] : [full])
+    expect(tabs()).toEqual(['/', '/activity', '/github', 'more'])
   })
 
   it('counts only current-project sessions in the task list header', async () => {
@@ -500,7 +515,7 @@ describe('sidebar wiring', () => {
     const bootActive = run({ id: 'boot-active', titleSummary: 'Boot active' })
     const shopWaiting = run({ id: 'shop-wait', titleSummary: 'Shop waiting', status: RUN_STATUS.waiting })
     serve({
-      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', capabilities: { ...HEALTH.capabilities, automations: true } },
+      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } },
       '/api/v1/projects': {
         projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'shop', lastOpenedAt: '2026-07-19T00:00:00.000Z' }],
         bootProject: 'cezar',
@@ -659,7 +674,7 @@ describe('document title wiring', () => {
 
   it.each([
     ['/tasks', 'Workspace/All tasks'],
-    ['/activity', 'Workspace/Activity'],
+    ['/activity', 'Workspace/All activity'],
     ['/tools', 'Workspace/Tools'],
     ['/tools/', 'Workspace/Tools'],
     ['/settings/global/projects', 'Workspace/Settings / Projects'],
@@ -1166,6 +1181,7 @@ it('shows the global Settings group and the workspace pages, and no project grou
   await expectGlobalSettingsGroup('/settings/global/appearance')
   expect(screen.queryByRole('navigation', { name: /^This project/ })).toBeNull()
   const workspace = screen.getByRole('navigation', { name: 'Workspace' })
+  await within(workspace).findByRole('link', { name: 'All activity' })
   expect([...workspace.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['All tasks', '/tasks'], ['All activity', '/activity'], ['Tools', '/tools']])
 })
 
@@ -1303,7 +1319,7 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
 
   it.each([
     ['/tasks', 'All tasks'],
-    ['/activity', 'Activity'],
+    ['/activity', 'All activity'],
     ['/tools', 'Tools'],
     ['/settings/global/projects', 'Settings / Projects'],
   ])('shows workspace scope and opens the navigation drawer on global route %s', async (entry, expectedTitle) => {

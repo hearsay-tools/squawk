@@ -4,10 +4,12 @@ import { useLocation } from 'react-router'
 import { useSwitchHost } from '@/components/use-project-switch'
 
 import { useProjects } from '@/api/queries'
-import { rememberedPageAvailability, useActivityAvailability } from '@/lib/capabilities'
+import { rememberedPageAvailability, useNavigationItems } from '@/lib/capabilities'
+import { resumeProjectSwitch } from '@/lib/project-switch'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import {
   locationToSave,
+  parsedLastLocation,
   readStoredLastLocation,
   readStoredProjectLocation,
   sameLastLocation,
@@ -27,7 +29,7 @@ import {
  * Each project also keeps its own latest page (`cez-project-locations`), which the rail and the
  * palette read when switching projects.
  *
- * A page whose bundled feature is not known to be available (Activity before health answers, or
+ * A page whose bundled feature is not known to be available (before health answers, or
  * without the feature) is not filed: it would send the next launch or switch to Not Found, and it
  * must not replace the good page already remembered.
  *
@@ -40,27 +42,40 @@ export function LastLocationController(): null {
   const projects = useProjects()
   const matchRoute = useContext(ProjectRouteMatcherContext)
   if (matchRoute === null) throw new Error('LastLocationController needs a ProjectRouteMatcherContext provider (App provides matchProjectRoute)')
-  const activity = useActivityAvailability()
+  const navigation = useNavigationItems()
   // Lives as long as the app, so a project switch still pending after the palette unmounts is
   // cancelled by the next navigation.
   useSwitchHost()
+  useEffect(() => resumeProjectSwitch(navigation), [navigation])
 
   useEffect(() => {
+    // A timed-out switch is not an explicit home visit, even after health recovers.
+    if (location.state?.projectSwitchFallback === true) return
     const next = locationToSave(location, projects.data)
     if (next === null) return
-    if (rememberedPageAvailability(matchRoute(next.pathname), activity) !== 'available') return
+    const route = matchRoute(next.pathname)
+    if (rememberedPageAvailability(route, navigation) !== 'available') return
+    const last = readStoredLastLocation()
+    const project = readStoredProjectLocation(next.projectId)
+    // A failed launch or a switch before health answers can send us home temporarily.
+    // Do not file that fallback over either remembered plugin page.
+    if (route?.pattern === '/' && navigation === undefined && [last, project].some(stored => {
+      const page = parsedLastLocation(stored)
+      return page && matchRoute(page.pathname)?.navigationPage
+    })) return
     // Cheap, but not free: skipping the equal write keeps a re-render storm off the disk-backed
     // storage, and keeps the stored JSON byte-identical across a reload.
-    if (!sameLastLocation(readStoredLastLocation(), next)) writeStoredLastLocation(next)
+    if (!sameLastLocation(last, next)) writeStoredLastLocation(next)
     // The same settled page, filed under its own project so a switch back can return to it.
-    if (!sameLastLocation(readStoredProjectLocation(next.projectId), next)) writeStoredProjectLocation(next)
+    if (!sameLastLocation(project, next)) writeStoredProjectLocation(next)
   }, [
+    location.state,
     location.hash,
     location.pathname,
     location.search,
     projects.data,
     matchRoute,
-    activity,
+    navigation,
   ])
 
   return null

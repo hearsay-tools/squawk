@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router'
 
 import { useHealth, useProjects } from '@/api/queries'
 import { githubRepoBase } from '@/lib/tasks-table'
-import { useActivityAvailability } from '@/lib/capabilities'
+import { useNavigationItems } from '@/lib/capabilities'
 import { readStoredProjectLocation } from '@/lib/last-location'
 import { pathnameProjectId } from '@/lib/project-router'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
@@ -41,7 +41,7 @@ export function useProjectSwitch(): {
   if (matchRoute === null) throw new Error('useProjectSwitch needs a ProjectRouteMatcherContext provider (App provides matchProjectRoute)')
   const registry = useProjects().data
   const health = useHealth().data
-  const activity = useActivityAvailability()
+  const navigation = useNavigationItems()
   // `useProjectRepoBase`, for a project other than the routed one.
   const repoBaseOf = React.useCallback(
     (projectId: string) =>
@@ -61,15 +61,15 @@ export function useProjectSwitch(): {
     (projectId: string): ProjectSwitchTarget =>
       projectId === currentProjectId
         ? { href: currentHref, verify: false }
-        : projectSwitchTarget(projectId, readStoredProjectLocation(projectId), { registry, matchRoute, activity }),
-    [registry, matchRoute, activity, currentProjectId, currentHref],
+        : projectSwitchTarget(projectId, readStoredProjectLocation(projectId), { registry, matchRoute, navigation }),
+    [registry, matchRoute, navigation, currentProjectId, currentHref],
   )
   const go = React.useCallback(
     async (projectId: string) => {
       if (projectId === currentProjectId) return supersedeProjectSwitch()
-      await switchToProject(projectId, readStoredProjectLocation(projectId), { registry, repoBaseOf, matchRoute, activity })
+      await switchToProject(projectId, readStoredProjectLocation(projectId), { registry, repoBaseOf, matchRoute, navigation })
     },
-    [registry, repoBaseOf, matchRoute, activity, currentProjectId],
+    [registry, repoBaseOf, matchRoute, navigation, currentProjectId],
   )
   return { target, go }
 }

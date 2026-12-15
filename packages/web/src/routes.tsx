@@ -1,3 +1,4 @@
+import { WORKSPACE_PLUGIN_PAGE } from './lib/project-route-matcher'
 import { Suspense, lazy } from 'react'
 import {
   createRoutesFromElements,
@@ -13,7 +14,7 @@ import {
 
 import { useHealth, useProjects, useRunsIndex, useRunsSearch } from './api/queries'
 import { ProjectScopeProvider } from './api/project-scope-context'
-import { rememberedPageAvailability, useActivityAvailability, type FeatureAvailability } from './lib/capabilities'
+import { rememberedPageAvailability, useNavigationItems } from './lib/capabilities'
 import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
 import { Navigate as ScopedNavigate, pathnameProjectId } from './lib/project-router'
@@ -281,7 +282,7 @@ function firstUsableRegisteredProject(projects: ReturnType<typeof useProjects>):
 function restoredPageState(
   restored: string,
   projects: ReturnType<typeof useProjects>,
-  health: { activity: FeatureAvailability; failed: boolean },
+  health: { navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
 ): 'restore' | 'wait' | 'skip' {
   const pathname = restored.replace(/[?#].*$/, '')
   const projectId = pathnameProjectId(pathname)
@@ -291,7 +292,7 @@ function restoredPageState(
     registry.bootProject !== projectId &&
     !registry.projects.some((project) => project.id === projectId)
   if (removed) return 'restore'
-  const availability = rememberedPageAvailability(matchProjectRoute(pathname), health.activity)
+  const availability = rememberedPageAvailability(matchProjectRoute(pathname), health.navigation)
   if (availability === 'available') return 'restore'
   // A failed health request never answers; the page is not known to render, so boot wins.
   return availability === 'unknown' && !health.failed ? 'wait' : 'skip'
@@ -301,7 +302,7 @@ function legacyBareRootRedirect(
   location: { pathname: string; search: string; hash: string },
   projects: ReturnType<typeof useProjects>,
   resolvedBoot: string | null | undefined,
-  health: { activity: FeatureAvailability; failed: boolean },
+  health: { navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
 ) {
   const isBareRoot =
     location.pathname === '/' && location.search === '' && location.hash === ''
@@ -381,7 +382,7 @@ function legacyScopedNavigate(
 function LegacyPathRedirect() {
   const location = useLocation()
   const health = useHealth()
-  const activity = useActivityAvailability()
+  const navigation = useNavigationItems()
   const projects = useProjects()
   // Only a run-id-shaped task link pays for the index; every other flat (`/new`,
   // `/git`, moved settings) has nothing to resolve and must not fetch anything new.
@@ -396,7 +397,7 @@ function LegacyPathRedirect() {
   if (resolvedBoot === undefined && !bootSourcesSettled) return <ScopeResolving />
 
   const restored = legacyBareRootRedirect(location, projects, resolvedBoot, {
-    activity,
+    navigation,
     failed: health.isError && !health.isFetching,
   })
   if (restored !== undefined) return restored
@@ -429,7 +430,7 @@ function projectScopeRoute() {
       <Route index element={<TasksOverviewRoute />} />
       <Route path="new" element={<NewTaskProjectRoute />} />
       <Route
-        path="activity"
+        path="activity" handle={{ navigationPage: '/activity' }}
         element={
           <ActivityGate>
             <Suspense fallback={<ActivityLoading />}>
@@ -641,10 +642,10 @@ function projectScopeRoute() {
           </Suspense>
         }
       />
-      <Route path="automations" element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute /></Suspense>} />
-      <Route path="automations/new" element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="new" /></Suspense>} />
-      <Route path="automations/:automationId" element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="edit" /></Suspense>} />
-      <Route path="automations/:automationId/log" element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="log" /></Suspense>} />
+      <Route path="automations" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute /></Suspense>} />
+      <Route path="automations/new" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="new" /></Suspense>} />
+      <Route path="automations/:automationId" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="edit" /></Suspense>} />
+      <Route path="automations/:automationId/log" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="log" /></Suspense>} />
       {/* The skills catalog (R6 Step 1.4) — its own top-level surface, no settings sub-nav.
           `/settings/skills` redirects here (below) so pasted links keep working. */}
       <Route
@@ -658,7 +659,7 @@ function projectScopeRoute() {
       {/* The workflow builder (R6 Step 1.6): /workflows opens the canvas on the repo's first
           saved chain, /workflows/:name deep-links a specific one. */}
       <Route
-        path="reports"
+        path="reports" handle={{ navigationPage: '/reports' }}
         element={<Suspense fallback={<p role="status">Loading reports…</p>}><ReportsRoute /></Suspense>}
       />
       <Route
@@ -711,7 +712,7 @@ function projectScopeRoute() {
  *  and the decoded params. Null for the catch-all (not found) and for anything unrouted. */
 export function matchProjectRoute(
   pathname: string,
-): { pattern: string; params: Record<string, string | undefined> } | null {
+): { pattern: string; navigationPage?: string; params: Record<string, string | undefined> } | null {
   const matches = matchRoutes(createRoutesFromElements(projectScopeRoute()), pathname)
   const leaf = matches?.at(-1)
   if (!matches || !leaf || leaf.route.path === '*') return null
@@ -720,7 +721,8 @@ export function matchProjectRoute(
     .map((match) => match.route.path)
     .filter((path): path is string => path !== undefined)
     .join('/')
-  return { pattern: `/${pattern}`.replace(/\/$/, '') || '/', params: leaf.params }
+  const navigationPage: unknown = leaf.route.handle?.navigationPage
+  return { ...(typeof navigationPage === 'string' ? { navigationPage } : {}), pattern: `/${pattern}`.replace(/\/$/, '') || '/', params: leaf.params }
 }
 
 /** The route map from the spec's "Routing — every surface is a URL" section.
@@ -752,7 +754,7 @@ export function AppRoutes() {
           scoped to one project is a contradiction, and without this route `LegacyPathRedirect`
           would send `/activity` to the boot project. */}
       <Route
-        path="/activity"
+        path={WORKSPACE_PLUGIN_PAGE}
         element={
           <ActivityGate>
             <Suspense fallback={<ActivityLoading />}>

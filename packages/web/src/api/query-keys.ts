@@ -1,4 +1,5 @@
 import { DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
+import { getActiveHostId } from '@/lib/host-context'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { RUNS_INDEX_QUERY_KEY } from './runs-index-sync'
@@ -19,6 +20,7 @@ export const queryKeys = {
     get all() {
       return [queryScope(), 'runs'] as const
     },
+    cockpitItems: (id: string, scope = queryScope()) => [scope, 'runs', 'cockpit-items', id, getActiveHostId()] as const,
     relationships: (id: string) => [queryScope(), 'runs', 'relationships', id] as const,
     list: (scope = queryScope()) => [scope, 'runs', 'list'] as const,
     /** Under `all`, so every run mutation's invalidation refreshes the archived pages too. */

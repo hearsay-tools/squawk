@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { describe, expect, it } from 'vitest'
 
 import { pageTitleContext } from '@/lib/page-title'
@@ -11,7 +12,7 @@ describe('pageTitleContext for automations', () => {
     ['/p/acme-api/automations/a1', 'Automations / Edit automation'],
     ['/p/acme-api/automations/a1/log', 'Automations'],
   ])('labels %s as %s', (pathname, pageLabel) => {
-    expect(pageTitleContext(pathname)).toEqual({ pageLabel, taskId: null })
+    expect(pageTitleContext(pathname, bundledNavigation())).toEqual({ pageLabel, taskId: null })
   })
 })
 
@@ -30,16 +31,16 @@ describe('pageTitleContext for Git sections', () => {
 
 describe('pageTitleContext for Reports', () => {
   it('labels both /activity routes unless the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
-    expect(pageTitleContext('/activity')).toEqual({ pageLabel: 'Activity', taskId: null })
-    expect(pageTitleContext('/p/acme-api/activity', { activity: true })).toEqual({ pageLabel: 'Activity', taskId: null })
-    expect(pageTitleContext('/activity', { activity: false })).toEqual({ pageLabel: null, taskId: null })
-    expect(pageTitleContext('/p/acme-api/activity', { activity: false })).toEqual({ pageLabel: null, taskId: null })
+    expect(pageTitleContext('/activity', bundledNavigation())).toEqual({ pageLabel: 'All activity', taskId: null })
+    expect(pageTitleContext('/p/acme-api/activity', bundledNavigation())).toEqual({ pageLabel: 'Activity', taskId: null })
+    expect(pageTitleContext('/activity', [])).toEqual({ pageLabel: null, taskId: null })
+    expect(pageTitleContext('/p/acme-api/activity', [])).toEqual({ pageLabel: null, taskId: null })
   })
 
   it('labels /reports unless the reports plugin is absent', () => {
-    expect(pageTitleContext('/p/acme-api/reports')).toEqual({ pageLabel: 'Reports', taskId: null })
-    expect(pageTitleContext('/p/acme-api/reports', { reports: true })).toEqual({ pageLabel: 'Reports', taskId: null })
-    expect(pageTitleContext('/p/acme-api/reports', { reports: false })).toEqual({ pageLabel: null, taskId: null })
+    expect(pageTitleContext('/p/acme-api/reports')).toEqual({ pageLabel: null, taskId: null })
+    expect(pageTitleContext('/p/acme-api/reports', bundledNavigation())).toEqual({ pageLabel: 'Reports', taskId: null })
+    expect(pageTitleContext('/p/acme-api/reports', [])).toEqual({ pageLabel: null, taskId: null })
   })
 })
 

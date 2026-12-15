@@ -629,15 +629,23 @@ describe('Session activity — status, usage and workspace (#1333)', () => {
     expect(summary().textContent).not.toContain('All complete')
   })
 
-  it('names the workflow and links its automation', () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })))
-    renderDock(fresh({ automation: { automationId: 'nightly', receiptId: 'nightly:schedule:x' } as ApiRun['automation'] }), [], workers, 'ok', {
-      '/api/v1/health': () => json({ capabilities: { automations: true } }),
-    })
+  it('shows a line as the only Workflow content and opens handler links in a separate tab', async () => {
+    const record = fresh({ workflow: '', steps: [] })
+    const items = vi.fn(() => json({ lines: [
+      { id: 'plain', text: '<em>plain text</em>' },
+      { id: 'details', text: 'Read', link: { label: 'Details', target: { kind: 'route', path: '/api/v1/details' } } },
+    ] }))
+    renderDock(record, [], [], 'ok', { [`/api/v1/p/sample/runs/${record.id}/cockpit-items`]: items }, { open: false })
+    expect(items).not.toHaveBeenCalled()
     ensureOpen()
-    expect(sectionHead('workflow').textContent).toContain('quick-task')
+    await waitFor(() => expect(section('workflow')).not.toBeNull())
     fireEvent.click(sectionHead('workflow'))
-    return waitFor(() => expect(screen.getByRole('link', { name: 'Automation' }).getAttribute('href')).toContain('/automations/nightly/log'))
+    expect(section('workflow')?.textContent).toContain('<em>plain text</em>')
+    const link = screen.getByRole('link', { name: 'Details' })
+    expect(link.getAttribute('href')).toBe('/api/v1/details')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+    expect(items).toHaveBeenCalledTimes(1)
   })
 
   it('lists runner, account, model and effort under Usage & agent', () => {

@@ -1,38 +1,8 @@
-import type { ComponentType, SVGProps } from 'react'
-
 import { ChevronRightIcon } from '@/components/design-icons'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import type { NavItem } from '@/components/nav-items'
-import { Link } from '@/lib/project-router'
+import { CockpitLink } from './cockpit-link'
 import { cn } from '@/lib/utils'
-
-/**
- * The tab bar's "More" destination (#621): a bottom sheet holding the views that do not earn a
- * permanent slot. Git, Skills, Workflows and Project settings are always there; Reports appears
- * when the reports plugin is loaded; Automations sit below a divider and only exist while their
- * flag is on, so `items` (the shell's `visibleNavItems`) is the single gate — the same list the
- * desktop sidebar and the ⌘K palette render from, which is what keeps the three from disagreeing.
- *
- * The sheet primitive brings the grabber and swipe-down-to-close on the phone layout.
- *
- * A row closes the sheet AND navigates. Closing on the click, rather than waiting for the route
- * effect, is what covers re-tapping the row of the route the user is already on: no pathname
- * changes then, and the sheet would stay over the view it was asked to reveal.
- */
-
-type Row = { to: string; label: string; icon: ComponentType<SVGProps<SVGSVGElement>> }
-
-/** The settled rows, in the mock's order. Labels differ from the nav's where the sheet is more
- *  specific: the `/settings` nav item is "Settings", but here it is the project's. */
-const FIXED_ROWS: readonly { to: string; label: string }[] = [
-  { to: '/git', label: 'Git' },
-  { to: '/skills', label: 'Skills' },
-  { to: '/workflows', label: 'Workflows' },
-  { to: '/reports', label: 'Reports' },
-  { to: '/settings', label: 'Project settings' },
-]
-
-const FLAG_ROWS: readonly string[] = ['/automations']
 
 /** The row of every phone bottom-sheet menu: 50 px high, an 18 px icon, then the label. */
 export const SHEET_ROW_CLASS =
@@ -52,25 +22,19 @@ export function MoreSheet({
   onCloseAutoFocus?: (event: Event) => void
   /** The current project's name, beside the title. Absent on global routes. */
   projectName?: string | null | undefined
-  /** `visibleNavItems(...)` — the source of the icons and of the Automations gate. */
+  /** `visibleNavItems(...)` — in desktop order. */
   items: readonly NavItem[]
   activeTo: string | null
 }) {
-  const byPath = new Map(items.map((item) => [item.to, item]))
-  const fixed: Row[] = FIXED_ROWS.flatMap(({ to, label }) => {
-    const item = byPath.get(to)
-    return item ? [{ to, label, icon: item.icon }] : []
-  })
-  const flagged: Row[] = FLAG_ROWS.flatMap((to) => {
-    const item = byPath.get(to)
-    return item ? [{ to, label: item.label, icon: item.icon }] : []
-  })
+  const fixed = items.filter(item => (item.mobile ?? 'more') === 'more')
+  const flagged = items.filter(item => item.mobile === 'secondary')
   const close = () => onOpenChange(false)
 
-  const renderRow = ({ to, label, icon: Icon }: Row) => {
+  const renderRow = (item: NavItem) => {
+    const { to, label, icon: Icon } = item
     const active = to === activeTo
     return (
-      <Link
+      <CockpitLink external={item.external}
         key={to}
         to={to}
         onClick={close}
@@ -80,9 +44,9 @@ export function MoreSheet({
         className={cn(SHEET_ROW_CLASS, active && 'bg-sidebar-row-selected hover:bg-sidebar-row-selected')}
       >
         <Icon aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="min-w-0 flex-1 truncate">{to === '/settings' ? 'Project settings' : label}</span>
         <ChevronRightIcon aria-hidden="true" className="!size-[15px]" />
-      </Link>
+      </CockpitLink>
     )
   }
 
@@ -95,7 +59,7 @@ export function MoreSheet({
         onCloseAutoFocus={onCloseAutoFocus}
         // Nothing to describe beyond the rows; Radix warns when it cannot find a description.
         aria-describedby={undefined}
-        className="gap-0 rounded-t-[20px] border-border bg-sidebar px-[14px] pt-[10px] pb-[max(14px,env(safe-area-inset-bottom))] md:hidden"
+        className="max-h-dvh overflow-y-auto gap-0 rounded-t-[20px] border-border bg-sidebar px-[14px] pt-[10px] pb-[max(14px,env(safe-area-inset-bottom))] md:hidden"
       >
         <div className="mt-[14px] flex items-baseline gap-[10px] px-[10px] pb-[6px]">
           <SheetTitle className="text-[17px] leading-tight font-bold">More</SheetTitle>
@@ -105,7 +69,7 @@ export function MoreSheet({
         {flagged.length > 0 ? (
           <>
             <div role="separator" className="mx-[10px] mt-[8px] border-t border-border" />
-            <div className="px-[10px] pt-[12px] pb-[4px] text-[12px] font-medium text-soft-foreground">Shown when their flag is on</div>
+            <div className="px-[10px] pt-[12px] pb-[4px] text-[12px] font-medium text-soft-foreground">More views</div>
             <div className="flex flex-col gap-[2px]">{flagged.map(renderRow)}</div>
           </>
         ) : null}

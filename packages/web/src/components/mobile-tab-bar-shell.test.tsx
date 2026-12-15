@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { cleanup, render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -40,7 +41,7 @@ function renderShell(entry: string, props: Partial<AppShellProps> = {}) {
   return render(
     <ThemeProvider>
       <MemoryRouter initialEntries={[entry]}>
-        <AppShell mobileProjects={projects} {...props}><p>route</p></AppShell>
+        <AppShell navigation={bundledNavigation()} mobileProjects={projects} {...props}><p>route</p></AppShell>
       </MemoryRouter>
     </ThemeProvider>,
   )

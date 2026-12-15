@@ -7,8 +7,7 @@ import type { Home } from '../home/home.ts';
 import { createWorkspaceProjects, createWorkspaceProjectContexts, type WorkspaceProjects } from './workspace-projects.ts';
 import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
 import { randomUUID } from 'node:crypto';
-import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, join } from 'node:path';
 import { Hono, type Context, type Next } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { matchedRoutes } from 'hono/route';
@@ -36,6 +35,7 @@ import type { RunStore } from '../runs/store.ts';
 import { getRepoInfo, type RepoInfo } from '../core/git.ts';
 import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
+import { cockpitNavigation } from '../core/cockpit-items.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
 import { createBackendChecks } from './backend-checks.ts';
 import { type BranchForge } from './repo-branches.ts';
@@ -57,7 +57,7 @@ import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
 import { openInTerminal } from './open-in-terminal.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
 import { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
-import { attachLoadedProjects, createOptionalBootContext, createProviderStatus, resolveServerDeps, watchProviderRuntimeAuth } from './server-deps.ts';
+import { attachLoadedProjects, createOptionalBootContext, createProviderStatus, resolveServerDeps, resolveWebDir, watchProviderRuntimeAuth } from './server-deps.ts';
 import {
   ASSET_CACHE_CONTROL,
   BUILD_HINT_HTML,
@@ -526,11 +526,13 @@ export function createApp(deps: ServerDeps) {
   const backendChecks = createBackendChecks({
     detect: detectEnvironment,
     stamp: environmentStamp,
-    onChange: (checks) => { void healthCache.patch((payload) => ({ ...payload, checks })).catch(() => {}); },
+    onChange: (checks) => { void healthCache.patch((payload) => ({ ...inCurrentMode(payload), checks })).catch(() => {}); },
   });
   let bootRepoRoot: string | undefined;
   const trimHealthRepo = (repo: RepoInfo | null, localHandoff: boolean, fullRoot?: string): RepoInfo | null =>
     repo ? { ...repo, root: localHandoff ? (fullRoot ?? repo.root) : basename(repo.root) } : null;
+  const visibleNavigation = () => cockpitNavigation(process.env).filter(({ target }) =>
+    target.kind !== 'route' || servesCockpitLink(target.path));
   const healthSnapshot = async () => {
     const [checks, repo, config, workspace] = await Promise.all([
       backendChecks.read(),
@@ -545,8 +547,10 @@ export function createApp(deps: ServerDeps) {
       : (deps.projectForge ? await deps.projectForge(bootRoot) : openRemoteForge(bootRoot, repo?.remote));
     // Callers outside the cockpit read this JSON.
     const caps = capabilities();
+    const navigation = visibleNavigation();
     return {
       version,
+      ...(navigation.length ? { navigation } : {}),
       // Spread rather than `latestVersion: update?.latest`: an `undefined` VALUE is dropped by
       // JSON.stringify, so the key is absent on the wire — but writing it unconditionally types
       // the key as always-present, which is a shape no client ever receives. The contract schema
@@ -584,12 +588,13 @@ export function createApp(deps: ServerDeps) {
   const inCurrentMode = (payload: Awaited<ReturnType<typeof healthSnapshot>>) => {
     const caps = capabilities();
     const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
-    return { ...payload, capabilities: caps, repoRoot, repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot), plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }) };
+    const { navigation: _previous, ...snapshot } = payload;
+    const navigation = visibleNavigation();
+    return { ...snapshot, ...(navigation.length ? { navigation } : {}), capabilities: caps, repoRoot, repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot), plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }) };
   };
   const healthCache = createHealthCache({
     snapshot: healthSnapshot,
-    publish: (cached) => {
-      const payload = inCurrentMode(cached);
+    publish: (payload) => {
       publishHealth(payload);
       workspaceEvents.emit('health', payload);
     },
@@ -834,6 +839,7 @@ export function createApp(deps: ServerDeps) {
   contexts.onContextDisposed((project) => serverPluginHost.runOnProjectContextDisposed(project));
 
   const runsRoutes = createRunsRoutes({
+    servesCockpitLink: path => servesCockpitLink(path),
     home: deps.home,
     projectForge: resolveProjectForge,
     sessionController: deps.sessionController,
@@ -956,7 +962,7 @@ export function createApp(deps: ServerDeps) {
     .route(V1_PREFIX, v1)
     .route(V1_PREFIX, workspaceV1);
 
-  mountPluginHttpRoutes({
+  const servesCockpitLink = mountPluginHttpRoutes({
     routed,
     home: deps.home,
     version,
@@ -988,9 +994,3 @@ export function createApp(deps: ServerDeps) {
 
 export { cockpitOriginFor } from './server-deps.ts';
 export { verifyWsUpgrade } from './ws.ts';
-
-function resolveWebDir(): string {
-  const here = dirname(fileURLToPath(import.meta.url));
-  // here = <pkg>/dist/server (built) or <pkg>/src/server (tsx dev).
-  return join(here, '..', '..', 'web');
-}

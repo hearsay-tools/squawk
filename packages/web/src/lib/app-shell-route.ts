@@ -1,6 +1,6 @@
 import { matchPath } from 'react-router'
 
-import { activeNavItem, activeNavPath, isPushedRoute, type NavItem } from '@/components/nav-items'
+import { activeNavItem, isPushedRoute, type NavItem } from '@/components/nav-items'
 import { pathnameProjectId, stripProjectPrefix } from '@/lib/project-router'
 
 /** True when `pathname` matches a task's Session route (`/tasks/:id` or `/p/:projectId/tasks/:id`),
@@ -45,15 +45,16 @@ export type ShellRoute = {
 }
 
 /** Derive the shell's route-dependent choices from the URL and the keyboard state. Pure. */
-export function shellRoute(pathname: string, search: string, keyboardOpen: boolean): ShellRoute {
+export function shellRoute(pathname: string, search: string, keyboardOpen: boolean, items?: readonly NavItem[]): ShellRoute {
   // The nav's area rules reason about the flat route map — strip any `/p/:projectId` prefix
   // (multi-project spec, step 3.2) so `/p/cezar/git/commits` still lights Git.
   const areaPathname = stripProjectPrefix(pathname)
   const newTask = areaPathname === '/new'
   const pushed = isPushedRoute(pathname)
+  const current = activeNavItem(areaPathname, items)
   return {
-    activeTo: newTask ? '/new' : activeNavPath(areaPathname),
-    current: activeNavItem(areaPathname),
+    activeTo: newTask ? '/new' : current?.to ?? null,
+    current,
     currentProjectId: pathnameProjectId(pathname),
     newTask,
     pushed,

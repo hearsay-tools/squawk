@@ -17,6 +17,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { PROJECT_LOCATIONS_STORAGE_KEY } from '@/lib/last-location'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { matchProjectRoute } from '@/routes'
 
 /**
@@ -28,6 +29,7 @@ import { matchProjectRoute } from '@/routes'
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
   getRun: vi.fn(),
+  getAutomations: vi.fn(),
 }))
 
 const entry = (id: string) => ({
@@ -86,7 +88,7 @@ function mount(path: string, { activity }: { activity?: boolean } = {}) {
   const client = createQueryClient()
   client.setQueryData(workspaceQueryKeys.projects, REGISTRY)
   if (activity !== undefined) client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: { activity } })
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <ThemeProvider>
         <MemoryRouter initialEntries={[path]}>
@@ -99,6 +101,7 @@ function mount(path: string, { activity }: { activity?: boolean } = {}) {
       </ThemeProvider>
     </QueryClientProvider>,
   )
+  return client
 }
 
 const href = (id: string) =>
@@ -185,6 +188,63 @@ describe('switch intent', () => {
   })
 
   const settle = (id: string) => act(async () => void pending.get(id)?.resolve())
+
+  it.each([
+    ['/p/other/reports', 'rail'],
+    ['/p/other/automations/a/log', 'palette'],
+  ] as const)('restores %s when health answers after a %s switch', async (pathname, control) => {
+    localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: remember('other', pathname) }))
+    vi.mocked(client.getAutomations).mockResolvedValue({ available: true, automations: [{ id: 'a' }] } as never)
+    const cache = mount('/p/boot/skills')
+    if (control === 'rail') {
+      fireEvent.click(document.querySelector('[data-slot="rail-project"][data-project-id="other"] a') as HTMLElement)
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
+      fireEvent.click(screen.getByRole('button', { name: 'unmount palette' }))
+    }
+    act(() => { cache.setQueryData(queryKeys.health, { navigation: bundledNavigation() }) })
+    await waitFor(() => expect(at()).toBe(pathname))
+    expect(localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)).toContain(pathname)
+  })
+
+  it('keeps the saved page when health arrives after the switch fell back to home', async () => {
+    const pathname = '/p/other/reports'
+    localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: remember('other', pathname) }))
+    const cache = mount('/p/boot/skills')
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
+      await act(() => vi.advanceTimersByTimeAsync(2_500))
+      expect(at()).toBe('/p/other/')
+      await act(async () => {
+        cache.setQueryData(queryKeys.health, { navigation: bundledNavigation() })
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(at()).toBe('/p/other/')
+    } finally {
+      vi.useRealTimers()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'explicit' }))
+    await waitFor(() => expect(href('other')).toBe(pathname))
+  })
+
+  it('falls back to home when late health confirms the registration is absent', async () => {
+    localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: remember('other', '/p/other/reports') }))
+    const cache = mount('/p/boot/skills')
+    fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
+    act(() => { cache.setQueryData(queryKeys.health, { navigation: [] }) })
+    await waitFor(() => expect(at()).toBe('/p/other/'))
+  })
+
+  it('does not resume a pending plugin switch after explicit navigation', async () => {
+    localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: remember('other', '/p/other/reports') }))
+    const cache = mount('/p/boot/skills')
+    fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
+    fireEvent.click(screen.getByRole('button', { name: 'explicit' }))
+    act(() => { cache.setQueryData(queryKeys.health, { navigation: bundledNavigation() }) })
+    await waitFor(() => expect(href('other')).toBe('/p/other/reports'))
+    expect(at()).toBe('/p/boot/skills?q=1')
+  })
 
   it('the expanded rail verifies a stale entity too', async () => {
     localStorage.setItem('cez-project-rail-expanded', '1')

@@ -79,7 +79,7 @@ function parsedLastLocationHash(value: unknown): string | undefined | null {
   return value as string | undefined
 }
 
-function parsedLastLocation(value: unknown): WorkspaceLastLocation | null {
+export function parsedLastLocation(value: unknown): WorkspaceLastLocation | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
 
   const record = value as Record<string, unknown>

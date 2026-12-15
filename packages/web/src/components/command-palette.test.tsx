@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import type { RunnerSkill as Skill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import {
   RUN_STATUS,
@@ -118,6 +119,7 @@ function project(overrides: Partial<ProjectListEntry> & { id: string }): Project
 /** Health with/without a working forge — what gates the Views group's GitHub row (R6 1.1). */
 function health(forgeAvailable: boolean, automations = false, reports = true, activity = true): HealthResponse {
   return {
+    navigation: bundledNavigation({ automations, reports, activity }),
     version: '0.0.0-test',
     projects: [],
     bootProject: 'default',
@@ -290,6 +292,22 @@ describe('opening and closing', () => {
 })
 
 describe('Views group', () => {
+  it('opens the second of two same-labelled plugin views by keyboard after a label search', async () => {
+    const navigation = ['alpha', 'bravo'].map((id, order) => ({
+      id, order, scope: 'project', label: 'Help', icon: 'file-text',
+      target: { kind: 'route', path: `/api/v1/${id}` },
+    }))
+    renderPalette({ extraRoutes: { '/api/v1/health': { ...health(true), navigation } } })
+    openWith({ metaKey: true })
+    const input = await screen.findByRole('combobox')
+    fireEvent.change(input, { target: { value: 'view help' } })
+    expect(await screen.findAllByRole('option', { name: 'Help' })).toHaveLength(2)
+    using open = vi.spyOn(window, 'open').mockReturnValue(null)
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(open).toHaveBeenCalledWith('/api/v1/bravo', '_blank', 'noopener,noreferrer')
+  })
+
   it('opens All tasks outside the active project and closes the palette', async () => {
     renderPalette({
       projects: [project({ id: 'cezar' }), project({ id: 'shop' })],

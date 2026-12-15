@@ -812,13 +812,15 @@ from a summary text (`packages/contract/src/waits.ts`, `kind: 'plugin'`). A Supe
 shows from fields that its kind supplies.
 
 A count at `20b41855c` on 2026-12-15: the cockpit has 676 non-test files, and 26 files of
-its shell read a feature's availability by name. The places where a feature attaches today:
+its shell read a feature's availability by name. The table keeps those size estimates and
+shows the places still needed after [cockpit items](2026-12-15-cockpit-items.md)
+([ADR 0082](../../docs/adr/0082-cockpit-items.md)):
 
 | Feature | Its view code | Places it needs |
 | --- | --- | --- |
-| Reports | 705 lines | Navigation item, page |
-| Activity | 47 files, 7,435 lines | Navigation item, workspace link, page |
-| Automations | 18 files, 2,204 lines | Navigation item, page, task activity item, task list filter |
+| Reports | 705 lines | Page |
+| Activity | 47 files, 7,435 lines | Page |
+| Automations | 18 files, 2,204 lines | Page, task list filter |
 | GitHub | 26 files, 4,235 lines | Navigation item, page, task pane |
 | Webhooks | 5 files, 582 lines | Settings section, new-task option, task menu item |
 | Preview | 26 files, 4,246 lines | Task pane |

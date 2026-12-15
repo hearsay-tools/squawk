@@ -345,28 +345,31 @@ describe('Workflow — automation provenance (#801)', () => {
       githubUrl: 'https://github.com/open-mercato/cezar/issues/801',
     },
   })
-  const health = (automations: boolean) => () => jsonResponse({
-    capabilities: {
-      localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, automations,
-      tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true,
-    },
-  })
+  function showOrigin(lines: unknown[]) {
+    const record = automated()
+    stubFetch({ [`/api/v1/runs/${record.id}/cockpit-items`]: () => jsonResponse({ lines }) })
+    renderCard(record)
+    return openRow('workflow')
+  }
 
-  it('links the automation to its log while automations are on', async () => {
-    stubFetch({ '/api/v1/health': health(true) })
-    renderCard(automated())
-    openRow('workflow')
-    const link = await screen.findByRole('link', { name: 'Automation' })
+  it('links the automation to its log when the server supplies a page', async () => {
+    const workflow = showOrigin([{ id: 'automation-origin', text: 'Launched by', link: {
+      label: 'Automation', target: { kind: 'page', path: '/automations/a-1/log' },
+    } }])
+    expect(workflow.textContent).toContain('quick-task')
+    const link = await within(workflow).findByRole('link', { name: 'Automation' })
     expect(link.getAttribute('href')).toBe('/automations/a-1/log')
+    expect(link.hasAttribute('target')).toBe(false)
   })
 
-  it('degrades the automation to plain text while automations are off', async () => {
-    stubFetch({ '/api/v1/health': health(false) })
-    renderCard(automated())
-    const workflow = openRow('workflow')
-    await waitFor(() => expect(workflow.querySelector('[data-slot="automation-origin"]')).not.toBeNull())
-    expect(workflow.textContent).toContain('Automation')
+  it('shows plain history when the server omits the link', async () => {
+    const workflow = showOrigin([{ id: 'automation-origin', text: 'Launched by Automation' }])
+    await within(workflow).findByText('Launched by Automation')
     expect(screen.queryByRole('link', { name: 'Automation' })).toBeNull()
+  })
+
+  it('never derives a line from saved history when the plugin is absent', () => {
+    expect(showOrigin([]).textContent).not.toContain('Launched by')
   })
 })
 

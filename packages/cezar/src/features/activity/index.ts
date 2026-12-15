@@ -37,4 +37,12 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerHttpRoute(activityHttpRoute);
   api.registerLiveTopic(activityWorkspaceTopic);
   api.registerLiveTopic(activityProjectTopic);
+  api.registerCockpitNavigation({
+    id: 'activity', label: 'Activity', icon: 'activity', scope: 'project', order: 20, mobile: 'tab',
+    target: { kind: 'page', path: '/activity' },
+  });
+  api.registerCockpitNavigation({
+    id: 'all-activity', label: 'All activity', icon: 'activity', scope: 'workspace', order: 20,
+    target: { kind: 'page', path: '/activity' },
+  });
 }

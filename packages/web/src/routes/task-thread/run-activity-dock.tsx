@@ -14,7 +14,8 @@ import {
 } from '@/components/design-icons'
 
 import type { ApiRun, StepState } from '@open-mercato/cezar-api-client'
-import { useHealth, useRuns } from '@/api/queries'
+import type { CockpitTaskLine } from '@open-mercato/cezar-api-client/contract/cockpit-items'
+import { useCockpitTaskItems, useHealth, useRuns } from '@/api/queries'
 import { DirectionalUsage } from '@/components/directional-usage'
 import { DisclosureButton } from '@/components/ui/disclosure'
 import { ReferenceStatusProvider, useConflictingPullRequests } from '@/components/reference-status'
@@ -23,7 +24,7 @@ import { Link } from '@/lib/project-router'
 import { queuePositions } from '@/lib/task-groups'
 import { formatCost, referenceKey, taskIssueUrl, taskPrUrl, workflowLabel, type TaskReference } from '@/lib/tasks-table'
 import { usageMetricVisibility } from '@/lib/token-metrics'
-import { automationsAvailable } from '@/lib/capabilities'
+import { cockpitRouteHref } from '@/lib/cockpit-route'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/lib/use-desktop'
 
@@ -169,7 +170,7 @@ function SessionActivityCard({
   const body = (
     <div className="flex min-w-0 flex-col border-t border-border">
       <StatusSection run={run} activity={activity} {...disclosure('status')} />
-      <WorkflowSection run={run} desktop={desktop} automations={activity.automations} {...disclosure('workflow')} />
+      <WorkflowSection run={run} desktop={desktop} {...disclosure('workflow')} />
       <SubagentsSection runId={run.id} activity={activity} desktop={desktop} onOpenAgent={onOpenAgent} {...disclosure('subagents')} />
       <WorkersSection run={run} onOpenTask={onOpenAgent} {...disclosure('workers')} />
       <PlanSection activity={activity} desktop={desktop} {...disclosure('plan')} />
@@ -265,7 +266,6 @@ export function useActivityStatusFacts(
   const agentCounts = subagentCounts(agents)
   const planCountsValue = planCounts(planEntries)
   return {
-    health,
     line,
     ...activityStatus(run, line, workers, currentComplete ? agentCounts : undefined, planCountsValue),
     ...usageValues(run, metrics),
@@ -284,7 +284,6 @@ export function useSessionActivity(run: ApiRun, thread: ThreadState, currentThre
     ...facts,
     conflicts,
     waitReferences: ciWaitReferences(run),
-    automations: automationsAvailable(facts.health.data),
   }
 }
 
@@ -481,10 +480,11 @@ function StatusSection({ run, activity, open, onToggle }: { run: ApiRun; activit
   )
 }
 
-function WorkflowSection({ run, desktop, automations, open, onToggle }: { run: ApiRun; desktop: boolean; automations: boolean } & SectionDisclosure) {
+function WorkflowSection({ run, desktop, open, onToggle }: { run: ApiRun; desktop: boolean } & SectionDisclosure) {
   const workflowName = workflowLabel(run)
   const active = activeWorkflowStep(run)
-  if (!workflowName && !active) return null
+  const { data } = useCockpitTaskItems(run.id)
+  if (!workflowName && !active && !data?.lines.length) return null
   return (
     <ActivityRow
       slot="workflow"
@@ -497,7 +497,7 @@ function WorkflowSection({ run, desktop, automations, open, onToggle }: { run: A
       onToggle={onToggle}
     >
       {active ? <StepRail steps={active.steps} runStatus={run.status} /> : null}
-      <AutomationOrigin run={run} available={automations} />
+      <TaskLines lines={data?.lines} />
     </ActivityRow>
   )
 }
@@ -727,25 +727,18 @@ export function AgentDetails({ run, tokens, cost }: { run: ApiRun; tokens: React
   )
 }
 
-/** Automation provenance (#801): history, so always shown; only the LINK is gated, because with
- *  the capability off it would land on the disabled `/automations` state. */
-export function AutomationOrigin({ run, available }: { run: ApiRun; available: boolean }) {
-  if (!run.automation) return null
-  const className = 'inline-flex min-h-tap items-center rounded-sm text-[13px] font-medium md:min-h-8'
-  return (
-    <p className="mt-2 text-[13px] text-muted-foreground">
-      Launched by{' '}
-      {available ? (
-        <Link to={`/automations/${encodeURIComponent(run.automation.automationId)}/log`} className={cn(className, 'text-foreground underline underline-offset-2')}>
-          Automation
-        </Link>
-      ) : (
-        <span data-slot="automation-origin" title="Automations are off on this server (CEZ_AUTOMATIONS)" className={className}>
-          Automation
-        </span>
-      )}
+export function TaskLines({ lines }: { lines: CockpitTaskLine[] | undefined }) {
+  return lines?.map(({ id, text, link }) => (
+    <p key={id} className="min-w-0 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+      {text}{link ? <> <TaskLineLink {...link} /></> : null}
     </p>
-  )
+  ))
+}
+
+function TaskLineLink({ label, target }: NonNullable<CockpitTaskLine['link']>) {
+  const className = 'inline-flex min-h-tap max-w-full items-center rounded-sm font-medium text-foreground underline underline-offset-2 active:text-accent-text md:min-h-8'
+  if (target.kind === 'page') return <Link to={target.path} className={className}>{label}</Link>
+  return <a href={cockpitRouteHref(target.path)} target="_blank" rel="noopener noreferrer" className={className}>{label}</a>
 }
 
 /** The workflow row's glyph: the rail's own state language, so the row and the list it opens

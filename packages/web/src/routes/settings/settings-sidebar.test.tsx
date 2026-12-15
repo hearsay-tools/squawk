@@ -1,22 +1,17 @@
-import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it } from 'vitest'
 
-import { createQueryClient } from '@/api/query-client'
-import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { SettingsSidebar } from './settings-sidebar'
 
 afterEach(cleanup)
 
-function scopesAt(entry: string, projectId: string | null, capabilities: object = BUNDLED_FEATURE_CAPABILITIES): (string | null)[] {
-  const client = seedHealthCapabilities(createQueryClient(), capabilities)
+function scopesAt(entry: string, projectId: string | null, navigation = bundledNavigation()): (string | null)[] {
   render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[entry]}>
-        <SettingsSidebar projectId={projectId} projectName={projectId === null ? null : 'Shop'} />
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <MemoryRouter initialEntries={[entry]}>
+      <SettingsSidebar navigation={navigation} projectId={projectId} projectName={projectId === null ? null : 'Shop'} />
+    </MemoryRouter>,
   )
   return [...document.querySelectorAll('[data-slot="settings-nav"]')].map((nav) => nav.getAttribute('data-scope'))
 }
@@ -42,7 +37,6 @@ it('shows only the global group without a project', () => {
 })
 
 it('drops All activity once health says the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
-  const { activity: _activity, ...withoutActivity } = BUNDLED_FEATURE_CAPABILITIES
-  expect(scopesAt('/settings/global/appearance', null, withoutActivity)).toEqual(['global'])
+  expect(scopesAt('/settings/global/appearance', null, [])).toEqual(['global'])
   expect(workspaceLinks()).toEqual(['/tasks', '/tools'])
 })

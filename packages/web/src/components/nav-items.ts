@@ -1,7 +1,8 @@
-import { ActivityIcon, FileTextIcon } from 'lucide-react'
+import type { CockpitNavigationItem } from '@open-mercato/cezar-api-client'
+import { ActivityIcon, FileTextIcon, PuzzleIcon } from 'lucide-react'
 import { stripProjectPrefix } from '@/lib/project-router'
 import { GitBranchIcon, SettingsIcon, SparklesIcon, WorkflowIcon, ZapIcon } from '@/components/design-icons'
-import { ListTodoIcon } from '@/components/design-icons'
+import { LayersIcon, ListTodoIcon, Settings2Icon, WrenchIcon } from '@/components/design-icons'
 import type { ComponentType, SVGProps } from 'react'
 
 import { GithubIcon } from '@/components/icons'
@@ -18,75 +19,50 @@ export type NavItem = {
   /** Forge-gated (R6 Step 1.1): the item exists only while `/api/health` reports the forge
    *  driver available — see `visibleNavItems`. */
   forge?: boolean
-  /** Automations-gated (#801): the item exists only while `/api/health` reports
-   *  `capabilities.automations` — automations are on unless `CEZ_AUTOMATIONS=0`. Independent of
-   *  `forge`: a schedule needs no GitHub remote (#766), so the item carries this gate ALONE; the
-   *  editor disables its GitHub kind when the forge is unavailable. See `visibleNavItems`. */
-  automations?: boolean
-  /** Reports-gated (hearsay-tools/squawk#4570): the item hides when `/api/health` omits
-   *  `capabilities.reports: true` (reports bundled feature absent). See `visibleNavItems`. */
-  reports?: boolean
-  /** Activity-gated (hearsay-tools/squawk#5313): the item hides when `/api/health` omits
-   *  `capabilities.activity: true` (Activity bundled feature absent). See `visibleNavItems`. */
-  activity?: boolean
+  id: string
+  order: number
+  mobile?: CockpitNavigationItem['mobile']
+  external?: boolean
 }
 
-/** The sidebar nav from the spec's "App shell & navigation" section, in mockup order.
- *
- *  `match` exists because a nav item is active for a whole *area*, not just its own URL:
- *  the spec requires Tasks to stay active while a task thread (`/tasks/:id`) is open.
- */
+export type Navigation = readonly CockpitNavigationItem[] | undefined
+
 export const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Tasks', icon: ListTodoIcon, match: ['/', '/tasks'], badge: 'tasks-unread' },
-  { to: '/activity', label: 'Activity', icon: ActivityIcon, match: ['/activity'], activity: true },
-  { to: '/git', label: 'Git', icon: GitBranchIcon, match: ['/git'] },
-  { to: '/github', label: 'GitHub', icon: GithubIcon, match: ['/github'], forge: true },
-  { to: '/automations', label: 'Automations', icon: ZapIcon, match: ['/automations'], automations: true },
-  { to: '/skills', label: 'Skills', icon: SparklesIcon, match: ['/skills'] },
-  { to: '/workflows', label: 'Workflows', icon: WorkflowIcon, match: ['/workflows'] },
-  { to: '/reports', label: 'Reports', icon: FileTextIcon, match: ['/reports'], reports: true },
-  { to: '/settings', label: 'Settings', icon: SettingsIcon, match: ['/settings'] },
+  { id: 'tasks', order: 10, mobile: 'tab', to: '/', label: 'Tasks', icon: ListTodoIcon, match: ['/', '/tasks'], badge: 'tasks-unread' },
+  { id: 'git', order: 30, to: '/git', label: 'Git', icon: GitBranchIcon, match: ['/git'] },
+  { id: 'github', order: 40, mobile: 'tab', to: '/github', label: 'GitHub', icon: GithubIcon, match: ['/github'], forge: true },
+  { id: 'skills', order: 60, to: '/skills', label: 'Skills', icon: SparklesIcon, match: ['/skills'] },
+  { id: 'workflows', order: 70, to: '/workflows', label: 'Workflows', icon: WorkflowIcon, match: ['/workflows'] },
+  { id: 'settings', order: 90, to: '/settings', label: 'Settings', icon: SettingsIcon, match: ['/settings'] },
 ]
 
-/** What `/api/health` says exists. Forge and automations default to `false`; reports and activity
- *  default to `true` so a default install keeps those items while health is loading. */
-export type NavAvailability = {
-  /** `forge.available` (spec §"GitHub tab (forge tab)"). */
-  forge?: boolean
-  /** `automationsAvailable(health)` from `lib/capabilities.ts`: on unless `CEZ_AUTOMATIONS=0`. */
-  automations?: boolean
-  /** `reportsAvailability(health) !== 'absent'` from `lib/capabilities.ts`. */
-  reports?: boolean
-  /** `activityAvailability(health) !== 'absent'` from `lib/capabilities.ts`. */
-  activity?: boolean
+const WORKSPACE_ITEMS: NavItem[] = [
+  { id: 'tasks', order: 10, to: '/tasks', label: 'All tasks', icon: LayersIcon, match: ['/tasks'] },
+  { id: 'tools', order: 30, to: '/tools', label: 'Tools', icon: WrenchIcon, match: ['/tools'] },
+  { id: 'settings', order: 90, to: '/settings/global/appearance', label: 'Global settings', icon: Settings2Icon, match: ['/settings/global'] },
+]
+
+const icons = new Map<string, NavItem['icon']>([
+  ['activity', ActivityIcon], ['file-text', FileTextIcon], ['zap', ZapIcon],
+])
+
+function mergeItems(core: NavItem[], navigation: Navigation, scope: CockpitNavigationItem['scope']): NavItem[] {
+  const items = [...core]
+  for (const { id, scope: owner, order, target, label, icon, mobile } of navigation ?? []) {
+    if (owner !== scope) continue
+    const external = target.kind === 'route'
+    items.push({ id, order, to: target.path, label, mobile, external,
+      match: external ? [] : [target.path], icon: icons.get(icon) ?? PuzzleIcon })
+  }
+  return items.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
-/**
- * The nav items a surface should actually render: a gated item drops out — nav item AND tab —
- * unless the health payload says its feature is there. The forge-gated GitHub item needs the
- * forge driver (spec §"GitHub tab (forge tab)"); the Automations item needs
- * `capabilities.automations`, which is on unless `CEZ_AUTOMATIONS=0`, and no forge; the Reports
- * and Activity items stay visible while health is loading and drop out when `capabilities.reports`
- * or `capabilities.activity` is absent.
- *
- * Gates are ANDed per item, never ORed, so an item may carry more than one of them.
- *
- * Forge and automations default to absent while health is still unknown, on the shell's honesty
- * rule; reports and activity default to shown so a default install does not flash on load. The sidebar, the
- * More sheet, the mobile tab bar and the ⌘K palette's Views group all render through this, so they
- * can never disagree.
- */
-export function visibleNavItems({
-  forge = false,
-  automations = false,
-  reports = true,
-  activity = true,
-}: NavAvailability = {}): NavItem[] {
-  return NAV_ITEMS.filter((item) =>
-    (item.forge ? forge : true)
-    && (item.automations ? automations : true)
-    && (item.reports ? reports : true)
-    && (item.activity ? activity : true))
+export function visibleNavItems({ forge = false, navigation }: { forge?: boolean; navigation?: Navigation } = {}): NavItem[] {
+  return mergeItems(NAV_ITEMS.filter(item => !item.forge || forge), navigation, 'project')
+}
+
+export function workspaceNavItems(navigation: Navigation): NavItem[] {
+  return mergeItems(WORKSPACE_ITEMS, navigation, 'workspace')
 }
 
 /** Does `pathname` sit inside the area rooted at `prefix`?
@@ -107,11 +83,11 @@ function inArea(pathname: string, prefix: string): boolean {
  * matches the exact path (see `inArea`), so every deeper route falls to its own item —
  * `/settings/agent-defaults` lights Settings, `/git/commits` lights Git.
  */
-export function activeNavPath(pathname: string): string | null {
+export function activeNavPath(pathname: string, items: readonly NavItem[] = NAV_ITEMS): string | null {
   let best: { to: string; length: number } | null = null
-  for (const item of NAV_ITEMS) {
+  for (const item of items) {
     for (const prefix of item.match) {
-      if (inArea(pathname, prefix) && (best === null || prefix.length > best.length)) {
+      if (inArea(pathname.toLowerCase(), prefix) && (best === null || prefix.length > best.length)) {
         best = { to: item.to, length: prefix.length }
       }
     }
@@ -120,9 +96,9 @@ export function activeNavPath(pathname: string): string | null {
 }
 
 /** The nav item that owns `pathname` — the mobile top bar titles itself from this. */
-export function activeNavItem(pathname: string): NavItem | null {
-  const to = activeNavPath(pathname)
-  return NAV_ITEMS.find((item) => item.to === to) ?? null
+export function activeNavItem(pathname: string, items: readonly NavItem[] = NAV_ITEMS): NavItem | null {
+  const to = activeNavPath(pathname, items)
+  return items.find((item) => item.to === to) ?? null
 }
 
 /**
@@ -151,10 +127,3 @@ export function pushedRouteList(pathname: string, search = ''): string | null {
   if (item) return `${item[1] === 'prs' ? '/github/prs' : '/github'}${search}`
   return null
 }
-
-/** The tab bar's fixed slots: the views that stay one tap away. Everything else lives in More. */
-export const TAB_BAR_PATHS: readonly string[] = ['/', '/activity', '/github']
-
-/** The `to` of every nav item the More sheet lists (Git, Skills, Workflows, Reports, Settings, and the
- *  flagged Automations) — used to light the More tab when the current route belongs to one. */
-export const MORE_SHEET_PATHS: readonly string[] = ['/git', '/skills', '/workflows', '/reports', '/settings', '/automations']
