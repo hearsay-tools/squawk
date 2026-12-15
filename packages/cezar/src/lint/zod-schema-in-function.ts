@@ -33,7 +33,10 @@ const BUILDERS: ReadonlySet<string> = new Set([
   'email', 'url', 'httpUrl', 'uuid', 'uuidv4', 'uuidv6', 'uuidv7', 'guid', 'cuid', 'cuid2', 'ulid', 'nanoid', 'xid', 'ksuid',
   'ipv4', 'ipv6', 'mac', 'cidrv4', 'cidrv6', 'base64', 'base64url', 'e164', 'jwt', 'emoji', 'hostname', 'hex', 'hash',
   'datetime', 'time', 'duration', 'int', 'int32', 'uint32', 'int64', 'uint64', 'float32', 'float64',
+  'stringFormat', 'exactOptional', 'clone', 'fromJSONSchema',
 ]);
+/** The zod namespaces that hold schema builders. Others, such as `z.regexes`, return no schema. */
+const BUILDER_NAMESPACES: ReadonlySet<string> = new Set(['coerce', 'iso']);
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
 const inScope = (file: string) => /^packages\/cezar\/src\/(?:core\/acp|runners)\/.+\.[cm]?tsx?$/.test(file)
@@ -45,10 +48,14 @@ function zodCall(node: EsNode, names: ReadonlySet<string>): boolean {
   const callee = child(node, 'callee');
   if (callee?.type !== 'MemberExpression' || callee.computed) return false;
   const method = nameOf(child(callee, 'property'));
-  // A namespace builder such as `z.coerce.string()` or `z.iso.date()` hangs off the same root.
+  if (method === undefined || !BUILDERS.has(method)) return false;
+  // A namespace builder such as `z.coerce.string()` or `z.iso.date()`: one schema namespace on `z`.
   let root = child(callee, 'object');
-  while (root?.type === 'MemberExpression' && !root.computed) root = child(root, 'object');
-  return names.has(nameOf(root) ?? '') && method !== undefined && BUILDERS.has(method);
+  if (root?.type === 'MemberExpression' && !root.computed) {
+    if (!BUILDER_NAMESPACES.has(nameOf(child(root, 'property')) ?? '')) return false;
+    root = child(root, 'object');
+  }
+  return names.has(nameOf(root) ?? '');
 }
 
 /** Whether the call runs per call or per instance: inside a function or a non-static class field or accessor. */
