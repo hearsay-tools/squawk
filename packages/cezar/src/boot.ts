@@ -81,6 +81,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { registerStartTaskCardKind } = await import('./server/start-task-card.ts');
   const { registerCoreCompletionObligations } = await import('./workflows/run/card-barrier.ts');
   const { sealCardKinds } = await import('./core/card-kind-registry.ts');
+  const { sealCockpitScreens } = await import('./core/cockpit-screen-registry.ts');
   const { sealRunLifecycleListeners } = await import('./runs/lifecycle-registry.ts');
   const { sealRunners } = await import('./core/runner-registry.ts');
   const { sealHttpRoutes } = await import('./core/http-route-registry.ts');
@@ -125,6 +126,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   sealBuiltInTools();
   sealBuiltInWaitKinds();
   sealCardKinds();
+  sealCockpitScreens();
   sealRunLifecycleListeners();
   sealCompletionObligations();
   sealTaskSpawnGates();

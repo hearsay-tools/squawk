@@ -8,6 +8,7 @@ import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { reportsCapability } from './capability.ts';
 import { reportsLiveTopic } from './live-topic.ts';
 import { reportsHttpRoute } from './routes.ts';
+import { reportsCockpitScreen } from './screen.ts';
 import { reportsServerHook } from './server-hook.ts';
 
 export {
@@ -22,4 +23,5 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerLiveTopic(reportsLiveTopic);
   api.registerServerHook(reportsServerHook);
   api.registerCapability(reportsCapability);
+  api.registerCockpitScreen(reportsCockpitScreen);
 }

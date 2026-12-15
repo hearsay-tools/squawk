@@ -34,6 +34,7 @@ import { createProviderSignInRoutes } from './provider-sign-in-routes.ts';
 import { allUsage, onUsage } from '../core/process-usage.ts';
 import type { RunStore } from '../runs/store.ts';
 import { getRepoInfo, type RepoInfo } from '../core/git.ts';
+import { registeredCockpitScreens } from '../core/cockpit-screen-registry.ts';
 import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
@@ -920,7 +921,8 @@ export function createApp(deps: ServerDeps) {
     .route('/', workspaceConfigRoutes)
     .route('/', fsBrowseRoutes)
     .route('/', runsIndexRoutes)
-    .route('/', workspaceEventsRoutes);
+    .route('/', workspaceEventsRoutes)
+    .get('/cockpit/screens', (c) => c.json({ screens: registeredCockpitScreens() }));
 
   // Mount project- and workspace-scoped plugin bundles onto `v1` and `workspaceV1` AFTER their
   // TypeScript types are fixed (keeping plugin routes out of `AppType`) and BEFORE `app.route(...)`

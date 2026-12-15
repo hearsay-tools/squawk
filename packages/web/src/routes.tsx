@@ -89,7 +89,8 @@ const GithubRoute = lazy(() =>
 
 /** Lazy because the builder carries dnd-kit (R6 Step 1.6) — drag machinery only this surface
  *  uses, so only this surface pays for it. */
-const ReportsRoute = lazy(() => import('./routes/reports').then(m => { return { default: m.ReportsRoute }; }))
+const GeneralScreenRoute = lazy(() => import('./routes/general-views/general-list-screen').then(m => ({ default: m.GeneralScreenRoute })))
+const GeneralReaderRoute = lazy(() => import('./routes/general-views/general-reader-page').then(m => ({ default: m.GeneralReaderRoute })))
 const WorkflowsRoute = lazy(() =>
   import('./routes/workflows/workflows').then((m) => ({ default: m.WorkflowsRoute })),
 )
@@ -659,7 +660,11 @@ function projectScopeRoute() {
           saved chain, /workflows/:name deep-links a specific one. */}
       <Route
         path="reports"
-        element={<Suspense fallback={<p role="status">Loading reports…</p>}><ReportsRoute /></Suspense>}
+        element={<Suspense fallback={<p role="status">Loading…</p>}><GeneralScreenRoute screenId="reports" /></Suspense>}
+      />
+      <Route
+        path="reports/item"
+        element={<Suspense fallback={<p role="status">Loading…</p>}><GeneralReaderRoute screenId="reports" /></Suspense>}
       />
       <Route
         path="workflows"

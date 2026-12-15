@@ -135,6 +135,7 @@ export type {
   CardReconcileOutcome,
   CardUiContext,
 } from '../core/card-kind-registry.ts';
+export type { CockpitScreenDefinition } from '../core/cockpit-screen-registry.ts';
 export type { FamilyReconcileContext, FamilyReconcileParticipant } from '../workflows/run/family-reconciler.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';
 export * from './runner-kit.ts';

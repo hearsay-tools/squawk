@@ -8,6 +8,7 @@ import { checkActivityRequestReaderRegistration, registerActivityRequestReader, 
 import { checkAgentToolRegistration, registerAgentTool, type AgentToolDefinition } from '../ci-wait/tool-registry.ts';
 import { checkCapabilityRegistration, FEATURE_CAPABILITY_OWNERS, registerCapability, type CapabilityDefinition } from '../core/capability-registry.ts';
 import { checkCardKindRegistration, registerCardKind, type AnyCardKindDefinition } from '../core/card-kind-registry.ts';
+import { checkCockpitScreenRegistration, registerCockpitScreen, type CockpitScreenDefinition } from '../core/cockpit-screen-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
 import { checkCompletionObligationRegistration, registerCompletionObligation, type CompletionObligationDefinition } from '../core/completion-obligation-registry.ts';
 import { checkFamilyReconcileParticipantRegistration, registerFamilyReconcileParticipant, type FamilyReconcileParticipantDefinition } from '../core/family-reconcile-registry.ts';
@@ -54,6 +55,8 @@ export interface SquawkPluginApi {
   registerFamilyReconcileParticipant(participant: FamilyReconcileParticipantDefinition): void;
   /** Add a Supervisor Card kind. */
   registerCardKind(definition: AnyCardKindDefinition): void;
+  /** Add a data-described cockpit screen (spike prototype A). */
+  registerCockpitScreen(definition: CockpitScreenDefinition): void;
   onRunLifecycle(handlers: RunLifecycleHandlers): void;
 }
 
@@ -133,6 +136,9 @@ const familyReconcileParticipants: KeyedTable<FamilyReconcileParticipantDefiniti
 const cardKinds: KeyedTable<AnyCardKindDefinition> = {
   name: 'Card kinds', key: value => value.kind, check: checkCardKindRegistration, commit: registerCardKind,
 };
+const cockpitScreens: KeyedTable<CockpitScreenDefinition> = {
+  name: 'Cockpit screens', key: value => value.id, check: checkCockpitScreenRegistration, commit: registerCockpitScreen,
+};
 
 /** What one plugin's setup staged, in call order per registry. */
 interface StagedPlugin {
@@ -153,6 +159,7 @@ interface StagedPlugin {
   sessionRoutes: SessionRouteDefinition[];
   familyReconcileParticipants: FamilyReconcileParticipantDefinition[];
   cardKinds: AnyCardKindDefinition[];
+  cockpitScreens: CockpitScreenDefinition[];
   removalSlots: Array<Partial<RunSlots>>;
   lifecycle: RunLifecycleHandlers[];
 }
@@ -231,6 +238,7 @@ function checkStaged(staged: StagedPlugin, owner: PluginSetupOwner): void {
   checkStagedSessionPrefixes(staged.sessionRoutes);
   checkKeyed(familyReconcileParticipants, staged.familyReconcileParticipants);
   checkKeyed(cardKinds, staged.cardKinds);
+  checkKeyed(cockpitScreens, staged.cockpitScreens);
   for (const slots of staged.removalSlots) checkSlots(slots);
   for (const handlers of staged.lifecycle) {
     if (typeof handlers !== 'object' || handlers === null) throw new Error('Run lifecycle listeners: handlers must be an object.');
@@ -256,6 +264,7 @@ function commitStaged(staged: StagedPlugin, owner: PluginSetupOwner): void {
   for (const value of staged.sessionRoutes) sessionRoutes.commit(value);
   for (const value of staged.familyReconcileParticipants) familyReconcileParticipants.commit(value);
   for (const value of staged.cardKinds) cardKinds.commit(value);
+  for (const value of staged.cockpitScreens) cockpitScreens.commit(value);
   for (const slots of staged.removalSlots) registerRunSlots(slots);
   for (const handlers of staged.lifecycle) registerRunLifecycleListener(handlers);
 }
@@ -284,6 +293,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerSessionRoute: stage(staged.sessionRoutes),
     registerFamilyReconcileParticipant: stage(staged.familyReconcileParticipants),
     registerCardKind: stage(staged.cardKinds),
+    registerCockpitScreen: stage(staged.cockpitScreens),
     onRunLifecycle: stage(staged.lifecycle),
   };
 }
@@ -309,6 +319,7 @@ export interface PluginContributions {
   sessionRoutes: string[];
   familyReconcileParticipants: string[];
   cardKinds: string[];
+  cockpitScreens: string[];
 }
 
 function contributions(staged: StagedPlugin): PluginContributions {
@@ -332,6 +343,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     sessionRoutes: staged.sessionRoutes.map(value => value.id),
     familyReconcileParticipants: staged.familyReconcileParticipants.map(value => value.id),
     cardKinds: staged.cardKinds.map(value => value.kind),
+    cockpitScreens: staged.cockpitScreens.map(value => value.id),
   };
 }
 
@@ -342,7 +354,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwner = {}): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], cockpitScreens: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));
