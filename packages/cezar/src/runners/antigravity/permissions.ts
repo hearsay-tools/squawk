@@ -15,9 +15,10 @@ function selected(request: AcpPermissionRequest, permitted: boolean): AcpPermiss
   const option = request.options.find(option => option.kind === (permitted ? 'allow_once' : 'reject_once'));
   return option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' };
 }
+const commandInputSchema = z.object({ command: z.string() });
 function commandAllowed(input: unknown, prefixes: readonly string[]): boolean {
   if (!prefixes.length) return true;
-  const parsed = z.object({ command: z.string() }).safeParse(input);
+  const parsed = commandInputSchema.safeParse(input);
   if (!parsed.success || /[;&|`$<>\\\n\r]/.test(parsed.data.command)) return false;
   return prefixes.some(prefix => parsed.data.command === prefix || parsed.data.command.startsWith(`${prefix} `));
 }

@@ -5,6 +5,8 @@ import { spawnSessionLeader, signalSession, boundOutputDrainAfterExit } from '@h
 import { AcpTransport, AcpRpcError } from '@hearsay-tools/squawk/plugin/acp';
 import { ANTIGRAVITY_MCP_NAME } from './mcp-name.ts';
 
+const mcpFrameSchema = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string(), params: z.unknown().optional() });
+
 /** Antigravity accepts HTTP MCP only. The private stdio command stays caller-owned. */
 export async function antigravityMcp(spec: AgentRunSpec, env: NodeJS.ProcessEnv) {
   if (!spec.squawkTools) return undefined;
@@ -23,7 +25,7 @@ export async function antigravityMcp(spec: AgentRunSpec, env: NodeJS.ProcessEnv)
     if (req.method !== 'POST') { res.writeHead(405).end(); return; }
     void (async () => {
       let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 1_048_576) throw new Error('MCP request too large'); }
-      const frame = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string(), params: z.unknown().optional() }).parse(JSON.parse(body));
+      const frame = mcpFrameSchema.parse(JSON.parse(body));
       if (frame.id === undefined) { rpc.notify(frame.method, frame.params); res.writeHead(202).end(); return; }
       let response: unknown;
       try { response = { jsonrpc: '2.0', id: frame.id, result: await rpc.request(frame.method, frame.params) }; }

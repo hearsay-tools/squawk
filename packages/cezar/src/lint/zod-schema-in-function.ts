@@ -1,0 +1,64 @@
+import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './ast-rule.ts';
+
+/**
+ * Zod schemas in the ACP core and the runners are module constants (hearsay-tools/squawk#4066).
+ * These functions run once per wire frame. Building a schema costs about 50 times a parse with a
+ * prebuilt one, so a schema built inside a per-frame function made the mapper slow enough to bring
+ * the Antigravity mapper robustness test near its timeout.
+ *
+ * Static scope: product files (not tests or testkits) under `packages/cezar/src/core/acp/` and
+ * `packages/cezar/src/runners/`. The rule reports a call such as `z.object(…)` or `z.string()` on a
+ * `z` imported from `zod` or `@hearsay-tools/squawk/plugin` when the call stands inside a function,
+ * a method or an instance field initializer. It reports the outermost call once; the schemas nested
+ * in its arguments are part of it. Error helpers such as `z.prettifyError(…)` build no schema and
+ * are left out.
+ */
+
+const MESSAGE = 'A zod schema built inside a function is built again on every call. Move it to a module-level constant (hearsay-tools/squawk#4066).';
+const ZOD_SOURCES = new Set(['zod', '@hearsay-tools/squawk/plugin']);
+const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+
+const inScope = (file: string) => /^packages\/cezar\/src\/(?:core\/acp|runners)\/.+\.[cm]?tsx?$/.test(file)
+  && !/\.(?:test|testkit)\.[cm]?tsx?$/.test(file);
+
+/** Whether `node` is a schema builder call on one of the `zod` local names. */
+function zodCall(node: EsNode, names: ReadonlySet<string>): boolean {
+  if (node.type !== 'CallExpression') return false;
+  const callee = child(node, 'callee');
+  if (callee?.type !== 'MemberExpression' || callee.computed) return false;
+  const method = nameOf(child(callee, 'property'));
+  return names.has(nameOf(child(callee, 'object')) ?? '') && method !== undefined && !method.endsWith('Error');
+}
+
+/** Whether the call runs per call or per instance: inside a function or a non-static class field. */
+function perCall(node: EsNode, names: ReadonlySet<string>): boolean {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (zodCall(parent, names)) return false;
+    if (FUNCTIONS.has(parent.type)) return true;
+    if (parent.type === 'PropertyDefinition' && !parent.static) return true;
+  }
+  return false;
+}
+
+export const zodSchemaInFunction: AstRule = {
+  name: 'zod-schema-in-function',
+  description: 'Build zod schemas in core/acp and runners as module constants, not per call (hearsay-tools/squawk#4066).',
+  applies: inScope,
+  create(report) {
+    const names = new Set<string>();
+    return {
+      ImportDeclaration(node) {
+        if (!ZOD_SOURCES.has(stringOf(child(node, 'source')) ?? '') || node.importKind === 'type') return;
+        for (const specifier of children(node, 'specifiers')) {
+          const local = nameOf(child(specifier, 'local'));
+          if (!local || specifier.importKind === 'type') continue;
+          if (specifier.type === 'ImportNamespaceSpecifier' || specifier.type === 'ImportDefaultSpecifier') names.add(local);
+          if (specifier.type === 'ImportSpecifier' && nameOf(child(specifier, 'imported')) === 'z') names.add(local);
+        }
+      },
+      CallExpression(node) {
+        if (zodCall(node, names) && perCall(node, names)) report(node, MESSAGE);
+      },
+    };
+  },
+};

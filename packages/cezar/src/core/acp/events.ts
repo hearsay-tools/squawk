@@ -18,6 +18,11 @@ const planStatusSchema = z.enum(['pending', 'in_progress', 'completed']);
 /** Updates that are the agent's own work, as opposed to session metadata. */
 const WORK_UPDATES: ReadonlySet<string> = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 const planSchema = z.array(z.object({ content: z.string(), status: planStatusSchema.catch('pending'), priority: z.enum(['high', 'medium', 'low']) }));
+const planStatusesSchema = z.array(z.object({ status: z.unknown() }));
+const contentSchema = z.object({ type: z.string(), text: z.string().optional(), data: z.string().optional(), mimeType: z.string().optional() });
+const usageSchema = z.object({ used: z.number().nonnegative(), size: z.number().nonnegative(),
+  cost: z.object({ amount: z.number().nonnegative(), currency: z.string() }).optional(),
+});
 export interface AcpEventSink { event?(event: AgentEvent): void; uiEvent?(event: UiEvent): void }
 
 /** Stateful ACP-v1 -> Squawk v1/v2 mapping. No provider names or tool arguments live here. */
@@ -158,7 +163,7 @@ export class AcpEvents {
   }
 
   private content(value: unknown, kind: 'message' | 'reasoning'): void {
-    const content = z.object({ type: z.string(), text: z.string().optional(), data: z.string().optional(), mimeType: z.string().optional() }).parse(value);
+    const content = contentSchema.parse(value);
     if (content.type !== 'text' && content.type !== 'image') {
       this.notice(`ACP ignored unsupported content type: ${content.type}`);
       return;
@@ -181,7 +186,7 @@ export class AcpEvents {
 
   private plan(value: unknown): void {
     const entries = planSchema.parse(value);
-    const original = z.array(z.object({ status: z.unknown() })).parse(value);
+    const original = planStatusesSchema.parse(value);
     if (original.some(entry => !planStatusSchema.safeParse(entry.status).success)) this.notice('ACP normalized unknown plan status');
     this.flush();
     this.sink.uiEvent?.({ type: 'plan.updated', entries });
@@ -222,9 +227,7 @@ export class AcpEvents {
   }
 
   private usage(update: Record<string, unknown>): void {
-    const usage = z.object({ used: z.number().nonnegative(), size: z.number().nonnegative(),
-      cost: z.object({ amount: z.number().nonnegative(), currency: z.string() }).optional(),
-    }).parse(update);
+    const usage = usageSchema.parse(update);
     const cost = usage.cost?.currency === 'USD' ? usage.cost.amount : undefined;
     if (this.block?.kind === 'message') this.release(markerSafeEnd(this.block.text, this.released));
     this.sink.event?.({ type: 'token-usage', tokensUsed: usage.used });

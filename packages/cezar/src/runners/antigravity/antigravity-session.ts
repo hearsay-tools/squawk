@@ -18,6 +18,7 @@ import { ANTIGRAVITY_MISSING, launchAntigravity, missingAntigravity, type Antigr
 import { antigravityQuestion, antigravityAnswer } from './ask-question.ts';
 
 const configSchema = z.array(z.object({ id: z.string(), category: z.string().optional() }).passthrough());
+const configValuesSchema = z.array(z.object({ value: z.string() }));
 /** Antigravity CLI 1.5.14 rejects a mid-turn session/prompt while the running prompt waits on a
  *  permission or question answer (hearsay-tools/squawk#4181). */
 function isPermissionWaitSteerError(error: unknown): boolean {
@@ -255,7 +256,7 @@ export class AntigravitySession implements AgentSession {
     if (this.spec.model) await this.acp.setConfigOption('model', this.spec.model);
     if (this.spec.effort) {
       const option = configSchema.parse(this.configOptions).find(option => option.category === 'thought_level');
-      const levels = z.array(z.object({ value: z.string() })).safeParse(option?.options);
+      const levels = configValuesSchema.safeParse(option?.options);
       if (option && (!levels.success || levels.data.some(level => level.value === this.spec.effort))) await this.acp.setConfigOption(option.id, this.spec.effort);
       else this.emit({ type: 'note', message: `Antigravity model ${this.spec.model ?? '(default)'} ${option ? `does not offer effort ${this.spec.effort}` : 'has no effort setting'}; ignoring requested effort ${this.spec.effort}.` });
     }

@@ -1,4 +1,3 @@
-import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 /**
  * The mapper robustness contract, shared by every runner wrapper.
  *
@@ -24,12 +23,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { type Mapper } from './ui-mapper-row.testkit.ts';
-
-/** Each runner's row: the state it holds when its first wire frame arrives, and its mapper. It is the
- *  `uiMapperRow` of `runners/<id>/ui-mapper-row.testkit.ts`, which a new runner writes; a missing file
- *  fails the import naming it. */
-const MAPPERS: Record<string, Mapper> = Object.fromEntries(await Promise.all(BUILT_IN_RUNNER_IDS.map(async runner =>
-  [runner, ((await import(/* @vite-ignore */ `../runners/${runner}/ui-mapper-row.testkit.ts`)) as { uiMapperRow: Mapper }).uiMapperRow] as const)));
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', 'runners');
 
@@ -215,9 +208,8 @@ interface Position {
   readonly held: Held;
 }
 
-/** Replays every fixture of `runner` and gives `visit` each position. */
-function replay(runner: string, visit: (position: Position) => void, corpus = fixtureFrames(runner)): Report {
-  const row = MAPPERS[runner]!;
+/** Replays every fixture of `runner` through `row` and gives `visit` each position. */
+function replay(runner: string, row: Mapper, visit: (position: Position) => void, corpus = fixtureFrames(runner)): Report {
   const report: Report = { calls: 0, failures: [] };
   for (const frames of corpus) {
     let state = row.seed();
@@ -247,9 +239,11 @@ export function robustnessParts(runner: string): RobustnessPart[] {
   return ['hostile', ...MUTATION_PARTS.slice(0, fixtureFrames(runner).length)];
 }
 
-export function describeUiMapperRobustness(runner: string, part: RobustnessPart): void {
+/** `row` is the `uiMapperRow` of `runners/<runner>/ui-mapper-row.testkit.ts`: the state the runner holds
+ *  when its first wire frame arrives, and its mapper. The wrapper imports it statically, so a change to
+ *  the mapper re-runs the wrapper. */
+export function describeUiMapperRobustness(runner: string, part: RobustnessPart, row: Mapper): void {
   describe(`${runner} UI mapper robustness`, () => {
-    const row = MAPPERS[runner]!;
 
     if (part === 'hostile') {
       it('has golden fixture frames to replay', () => {
@@ -257,7 +251,7 @@ export function describeUiMapperRobustness(runner: string, part: RobustnessPart)
       });
 
       it('returns no events for a value of no known type, in any state', () => {
-        const result = replay(runner, ({ report, frames, index, held }) => {
+        const result = replay(runner, row, ({ report, frames, index, held }) => {
           const at = frames[index]?.at ?? 'end of fixture';
           for (const [label, value] of HOSTILE) {
             report.calls += 1;
@@ -277,7 +271,7 @@ export function describeUiMapperRobustness(runner: string, part: RobustnessPart)
     const fixtures = fixtureFrames(runner).filter((_, index) => index % groups === part)
       .map(frames => ({ fixture: frames[0]?.at.split(':')[0] ?? 'empty fixture', frames }));
     it.each(fixtures)('$fixture never throws or mutates its state when one field is broken', ({ frames: corpus }) => {
-      const result = replay(runner, ({ report, frames, index, held }) => {
+      const result = replay(runner, row, ({ report, frames, index, held }) => {
         const frame = frames[index];
         if (frame === undefined) return;
         for (const [label, value] of [...hollowed(frame), ...breakages(frame)]) {
