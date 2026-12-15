@@ -15,7 +15,7 @@ Supervisor Cards solve both with one controller and a pluggable kind registry:
 ## Out of scope
 
 - **Standing PR Watch and Pending Finish** (task `59b01ac8`): watches external forge lifecycles passively in **Waiting outside**; tracked in its own spec. Supervisor Cards compose with it when a PR hits a human-only gate.
-- **Custom sandboxed iframe UIs (MCP Apps runtime):** deferred to a later slice after the declarative field schema ships. Any future custom UI may only populate and submit values for a registered card kind; it never runs actions directly (`VISION.md` Out of scope: never external React in the SPA bundle).
+- **Custom sandboxed iframe UIs (MCP Apps runtime):** deferred to a later slice after the declarative field schema ships. Any future custom UI may only populate and submit values for a registered card kind; it never runs actions directly (`VISION.md` Out of scope: no untrusted UI code in the cockpit page).
 - **Rewriting `squawk_ask` internals in Slice 1:** `squawk_ask` stayed on its `HumanWaitEntry` and `ask.requested` path in Slice 1. Since hearsay-tools/squawk#5226 it opens an ordinary `question` card (`.ai/specs/2026-12-10-questions-as-cards.md`).
 - **GitHub issue closure polling:** auto-clear in Slice 3 reuses only the existing batched merged-PR lookup (`mergedPullRequestsByHost` in `archive-on-merge.ts`), never a new issue poller.
 - **New webhook trigger settings:** v1 routes card notifications through the existing `needs-you` webhook trigger.
