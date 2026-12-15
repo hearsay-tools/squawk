@@ -50,6 +50,7 @@ import { testUnpinnedClockDate } from './test-unpinned-clock-date.ts';
 import { bundledFeatureImport } from './bundled-feature-import.ts';
 import { fileLength } from './file-length.ts';
 import { kebabFilenames } from './kebab-filenames.ts';
+import { zodSchemaInFunction } from './zod-schema-in-function.ts';
 
 /** The rules that visit oxlint's syntax tree (hearsay-tools/squawk#3774). */
 export const AST_RULES: AstRule[] = [
@@ -61,7 +62,7 @@ export const AST_RULES: AstRule[] = [
   attentionBucketCompareOutsideOwner, automationsCapabilityReadOutsideOwner, capabilityReadOutsideOwner,
   liveTransportOutsideOwner, noJsonStringifyShell, packageBoundaryImport,
   subagentChildrenOutsideDock, testEnumLiteral, stubbornTestChild, testUnpinnedClockDate,
-  activeRunLiteral, activeRunMapWrite, ...activeRunWriteRules, testWaitDiscipline, unitWaitDiscipline,
+  activeRunLiteral, activeRunMapWrite, ...activeRunWriteRules, testWaitDiscipline, unitWaitDiscipline, zodSchemaInFunction,
   ...PROCESS_OWNER_RULES, ...STATE_OWNER_RULES, ...READER_OWNER_RULES,
 ];
 

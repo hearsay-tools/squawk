@@ -26,12 +26,13 @@ export function codexMinimalSandbox(response: unknown): { sandbox?: 'read-only' 
   return response === undefined || requirementsResponse.safeParse(response).success ? { sandbox: 'read-only' } : {};
 }
 
+const restrictedNetworkSchema = z.object({ sandbox: z.discriminatedUnion('type', [
+  // Older app-server versions omit networkAccess on readOnly (restricted).
+  z.object({ type: z.literal('readOnly'), networkAccess: z.literal(false).optional() }),
+  z.object({ type: z.literal('workspaceWrite'), networkAccess: z.literal(false) }),
+  z.object({ type: z.literal('externalSandbox'), networkAccess: z.literal('restricted') }),
+]) });
+
 export function codexNetworkIsRestricted(response: Record<string, unknown>): boolean {
-  const parsed = z.object({ sandbox: z.discriminatedUnion('type', [
-    // Older app-server versions omit networkAccess on readOnly (restricted).
-    z.object({ type: z.literal('readOnly'), networkAccess: z.literal(false).optional() }),
-    z.object({ type: z.literal('workspaceWrite'), networkAccess: z.literal(false) }),
-    z.object({ type: z.literal('externalSandbox'), networkAccess: z.literal('restricted') }),
-  ]) }).safeParse(response);
-  return parsed.success;
+  return restrictedNetworkSchema.safeParse(response).success;
 }

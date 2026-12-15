@@ -15,6 +15,8 @@ export function createAntigravityUiState(): AntigravityUiState {
 }
 const envelopeSchema = z.object({ from: z.enum(['client', 'agent']), frame: z.record(z.string(), z.unknown()) });
 const resultSchema = z.object({ stopReason: z.enum(['end_turn', 'max_tokens', 'max_turn_requests', 'cancelled', 'refusal']) }).passthrough();
+const requestIdSchema = z.union([z.string(), z.number()]);
+const updateParamsSchema = z.object({ update: z.record(z.string(), z.unknown()) });
 /** Fixture envelopes retain both directions, as AcpSession sees them. */
 export function mapAntigravityFrame(value: unknown, state: AntigravityUiState): { state: AntigravityUiState; events: UiEvent[] } {
   const envelope = envelopeSchema.safeParse(value);
@@ -30,14 +32,14 @@ export function mapAntigravityFrame(value: unknown, state: AntigravityUiState): 
   const { frame, from } = envelope.data;
   try {
     if (from === 'client' && frame.method === 'session/prompt') {
-      const id = z.union([z.string(), z.number()]).parse(frame.id);
+      const id = requestIdSchema.parse(frame.id);
       if (!next.prompts.length) beginPrompt(next);
       next.prompts.push(id);
     }
-    if (from === 'client' && frame.method === 'session/load') next.loading = z.union([z.string(), z.number()]).parse(frame.id);
+    if (from === 'client' && frame.method === 'session/load') next.loading = requestIdSchema.parse(frame.id);
     if (from === 'agent' && frame.id !== undefined && frame.id === next.loading && frame.method === undefined) delete next.loading;
     if (from === 'agent' && frame.method === 'session/update' && next.loading === undefined) {
-      const params = z.object({ update: z.record(z.string(), z.unknown()) }).parse(frame.params);
+      const params = updateParamsSchema.parse(frame.params);
       next.events.update(params.update);
     }
     if (from === 'agent' && frame.id !== undefined) finishResponse(frame, next);

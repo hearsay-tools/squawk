@@ -1,3 +1,4 @@
 import { describeUiMapperRobustness } from '../../core/ui-mapper-robustness.testkit.ts';
+import { uiMapperRow } from './ui-mapper-row.testkit.ts';
 
-describeUiMapperRobustness('codex', 0);
+describeUiMapperRobustness('codex', 0, uiMapperRow);

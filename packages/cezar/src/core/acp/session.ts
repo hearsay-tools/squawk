@@ -8,6 +8,7 @@ import { addUsage } from './usage.ts';
 import { initializeSchema, permissionSchema, recordSchema, type AcpAsk, type AcpHooks, type AcpInitializeResult, type AcpPermissionRequest } from './protocol.ts';
 
 const updateSchema = z.object({ sessionId: z.string(), update: recordSchema });
+const sessionIdSchema = z.string().min(1);
 const promptResultSchema = z.object({ stopReason: z.enum(['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled']) }).passthrough();
 interface PendingPermission { request: AcpPermissionRequest; ask?: AcpAsk; resolve(value: unknown): void }
 export interface AcpSessionOptions extends AcpEventSink {
@@ -93,7 +94,7 @@ export class AcpSession {
       const result = recordSchema.parse(await this.transport.request(`session/${method}`, {
         ...params, ...this.hooks.sessionParams?.(method, params),
       }));
-      const id = method === 'new' ? z.string().min(1).parse(result.sessionId) : options.sessionId!;
+      const id = method === 'new' ? sessionIdSchema.parse(result.sessionId) : options.sessionId!;
       this.sessionId = id;
       this.options.event?.({ type: 'session', sessionId: id, resumed: method !== 'new' });
       this.options.uiEvent?.({ type: 'session.started', sessionId: id, backend: this.options.backend, cwd: options.cwd });
