@@ -40,11 +40,8 @@ export function sidebarViews(projectRoute: boolean, navPending: boolean | undefi
  * hides behind an overflow menu. Arrow keys, Home and End move focus between the rows. On a short
  * window the list takes at most 40% of the column and scrolls, so the task list and footer stay.
  *
- * Health and the project registry choose the rows (GitHub, Automations, Reports). Until both have
- * answered, the shell renders no rows, no phone tab bar and no sidebar list below the rows
- * (`navPending`), so all of them commit together: a row that appears later moves every control
- * below it, and a click aimed before the move lands on the wrong control
- * (hearsay-tools/squawk#5177).
+ * The registry determines the core rows. Health can add rows to that list, so the shell waits
+ * for both answers before showing the task list underneath (hearsay-tools/squawk#5177).
  */
 export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate }: {
   items: NavItem[]

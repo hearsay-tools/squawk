@@ -78,9 +78,8 @@ export type AppShellProps = {
    *  passes the health payload's truth. */
   forgeAvailable?: boolean
   navigation?: Navigation
-  /** True until the server has said which views exist (see `SidebarViewTabs`): the view rows, the
-   *  phone tab bar and the sidebar list below the rows wait, so they commit together. */
-  navPending?: boolean
+  /** Show core rows after registry discovery. Hold the list below until health settles. */
+  navPending?: 'registry' | 'health' | undefined
   /** Global chrome banner, rendered in its own row above the scroller. Absent renders nothing —
    *  the slot is generic and currently unused (the #391 skills promo it once held is gone,
    *  replaced by the opt-in Import panel on the Skills page). */
@@ -156,7 +155,7 @@ export function AppShell({
   toolsMenu,
   forgeAvailable = true,
   navigation,
-  navPending = false,
+  navPending,
   banner,
   mobileProjects,
   projectHeader,
@@ -298,7 +297,7 @@ export function AppShell({
             </SessionLayoutOwnerContext.Provider>
           </main>
 
-          <ShellComposerRow showTabBar={showTabBar && hasProjects && !navPending} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
+          <ShellComposerRow showTabBar={showTabBar && hasProjects && navPending !== 'registry'} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
         </div>
       </div>
     </Sheet>
@@ -393,7 +392,7 @@ type NavProps = {
   needsYou?: boolean | undefined
   /** A global route: the sidebar names the workspace and lists workspace pages, not a project's views. */
   workspace?: boolean | undefined
-  navPending?: boolean | undefined
+  navPending?: AppShellProps['navPending']
 }
 
 /** True on a global route (`/tasks`, `/activity`, `/tools`, `/settings/global/*`): the desktop
@@ -653,7 +652,7 @@ function SidebarContent({
    *  navigates home even when already active), which changes no pathname at all. */
   onNavigate?: (() => void) | undefined
 }) {
-  const views = sidebarViews(hasProjects && !workspace, navPending)
+  const views = sidebarViews(hasProjects && !workspace, navPending === 'registry')
   return (
     <SidebarNavigationScope projectId={sidebarProjectId} onNavigate={onNavigate}><div
       data-slot="sidebar-content"
@@ -704,7 +703,7 @@ function SidebarContent({
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
           {/* A global route lists the workspace pages, never one project's tasks (hearsay-tools/squawk#4913). */}
-          {views === 'pending' ? null : sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} navigation={navigation} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
+          {views !== 'none' && navPending ? null : sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} navigation={navigation} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
             <div data-slot="sidebar-empty-projects" className="px-2 py-4 text-xs text-soft-foreground">
               Add a repository from the main view or project rail to see its tasks here.
             </div>

@@ -10,7 +10,7 @@ import { useRunners } from '@/api/runners'
 import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import type { RailHostsData } from '@/components/rail-hosts'
 import type { HostSignalsSnapshot } from '@/lib/host-signals'
-import { AppShell } from '@/components/app-shell'
+import { AppShell, type AppShellProps } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { useHostHealth } from '@/lib/capabilities'
@@ -112,9 +112,10 @@ function unanswered(query: AnswerState): boolean {
   return awaitingFirstAnswer(query) && !query.isFetched
 }
 
-/** Health and the registry choose the view rows: until both answered, none commits (`SidebarViewTabs`). */
-function shellNavPending(shellHealth: HealthResponse | undefined, health: AnswerState, registry: AnswerState): boolean {
-  return (shellHealth === undefined && unanswered(health)) || unanswered(registry)
+/** Registry first for project scope and forge. Health can add plugin rows later. */
+function shellNavPending(shellHealth: HealthResponse | undefined, health: AnswerState, registry: AnswerState): AppShellProps['navPending'] {
+  if (unanswered(registry)) return 'registry'
+  return shellHealth === undefined && unanswered(health) ? 'health' : undefined
 }
 
 /** Views that have their own sidebar list; everything else keeps the task list. */

@@ -89,11 +89,10 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-/** Open the Tasks list and wait for the tab bar too: the bar waits for health and the project
- *  list (`navPending`), so the list can paint before it. */
+/** The core tabs can paint first. Wait for the fixture’s plugin tab before sampling. */
 function openList(): void {
   browser.goto(`${base}${scoped('/')}`)
-  browser.waitForFunction(`document.querySelector('[data-route="tasks"] [data-slot="task-card"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/"][aria-current="page"]') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-route="tasks"] [data-slot="task-card"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/"][aria-current="page"]') !== null && document.querySelector('${TAB_BAR} a[data-tab="/activity"]') !== null`)
 }
 
 /** Open the More sheet and wait until it has slid in and stopped. */

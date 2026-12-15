@@ -454,7 +454,7 @@ describe('sidebar wiring', () => {
   it.each([
     { held: '/api/v1/health', route: '/p/cezar/new', below: '[data-run-id="boot-task"]', issue: 'hearsay-tools/squawk#5177' },
     { held: '/api/v1/projects', route: '/p/cezar/settings/agent-defaults', below: '[data-slot="settings-nav"]', issue: 'hearsay-tools/squawk#5211' },
-  ])('commits every view row with the list below it when $held answers last ($issue)', async ({ held, route, below }) => {
+  ])('holds the list below the views until $held answers last ($issue)', async ({ held, route, below }) => {
     const boot = run({ id: 'boot-task', titleSummary: 'Boot task' })
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
     let release!: () => void
@@ -473,8 +473,8 @@ describe('sidebar wiring', () => {
       if (path === held) await answer
       return path in bodies ? json(bodies[path]) : new Response(JSON.stringify({ error: 'not found' }), { status: 404 })
     })
-    // Every DOM state that shows the rows: each must already hold the final rows, so nothing
-    // inserts above a row on screen and the list below never moves.
+    // The registry decides project scope and forge. Health can add plugin rows, but those
+    // rows must arrive before the list below becomes clickable.
     const seen = new Set<string>()
     const record = () => {
       const nav = document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]')
@@ -487,14 +487,26 @@ describe('sidebar wiring', () => {
     const other = held === '/api/v1/health' ? 'projects' : 'health'
     await waitFor(() => expect(client.getQueryCache().findAll().some(query =>
       query.queryKey.includes(other) && query.state.data !== undefined)).toBe(true))
-    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
+    const core = 'Tasks,Git,GitHub,Skills,Workflows,Settings'
+    const tabs = () => [...document.querySelectorAll('[data-slot="mobile-tab-bar"] [data-tab]')].map(tab => tab.getAttribute('data-tab'))
+    if (held === '/api/v1/health') {
+      await screen.findByRole('navigation', { name: 'Main' })
+      record()
+      expect([...seen]).toEqual([core])
+      expect(tabs()).toEqual(['/', '/github', 'more'])
+    } else {
+      expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
+      expect(tabs()).toEqual([])
+    }
     expect(document.querySelector(below)).toBeNull()
 
     await act(async () => { release() })
     await waitFor(() => expect(document.querySelector(below)).not.toBeNull())
     record()
     observer.disconnect()
-    expect([...seen]).toEqual(['Tasks,Activity,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'])
+    const full = 'Tasks,Activity,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'
+    expect([...seen]).toEqual(held === '/api/v1/health' ? [core, full] : [full])
+    expect(tabs()).toEqual(['/', '/activity', '/github', 'more'])
   })
 
   it('counts only current-project sessions in the task list header', async () => {
