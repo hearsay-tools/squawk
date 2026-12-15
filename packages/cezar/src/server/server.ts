@@ -36,6 +36,7 @@ import type { RunStore } from '../runs/store.ts';
 import { getRepoInfo, type RepoInfo } from '../core/git.ts';
 import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
+import { cockpitNavigation } from '../core/cockpit-items.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
 import { createBackendChecks } from './backend-checks.ts';
 import { type BranchForge } from './repo-branches.ts';
@@ -545,8 +546,10 @@ export function createApp(deps: ServerDeps) {
       : (deps.projectForge ? await deps.projectForge(bootRoot) : openRemoteForge(bootRoot, repo?.remote));
     // Callers outside the cockpit read this JSON.
     const caps = capabilities();
+    const navigation = cockpitNavigation(process.env);
     return {
       version,
+      ...(navigation.length ? { navigation } : {}),
       // Spread rather than `latestVersion: update?.latest`: an `undefined` VALUE is dropped by
       // JSON.stringify, so the key is absent on the wire — but writing it unconditionally types
       // the key as always-present, which is a shape no client ever receives. The contract schema
@@ -584,7 +587,7 @@ export function createApp(deps: ServerDeps) {
   const inCurrentMode = (payload: Awaited<ReturnType<typeof healthSnapshot>>) => {
     const caps = capabilities();
     const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
-    return { ...payload, capabilities: caps, repoRoot, repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot), plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }) };
+    return { ...payload, navigation: cockpitNavigation(process.env), capabilities: caps, repoRoot, repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot), plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }) };
   };
   const healthCache = createHealthCache({
     snapshot: healthSnapshot,

@@ -30,6 +30,7 @@ import {
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import {
   archivedRunsQuerySchema,
+  automationIdOf,
   attachmentFileParamSchema,
   createRunInputSchema,
   patchRunInputSchema as patchRunSchema,
@@ -77,6 +78,7 @@ import { freshCliHandoff, openRunApp, openRunCli, openRunDefaultApp } from './op
 import type { ProjectContext } from './project-context.ts';
 import { protectFallbackRun, runArtifactDirectory } from './project-run-files.ts';
 import { preparePublishCheckout, runCheckout } from './run-checkout.ts';
+import { cockpitTaskLines } from '../core/cockpit-items.ts';
 import { runRelationships } from './run-relationships.ts';
 import type {
   ProjectApiEnv,
@@ -245,6 +247,14 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if ('error' in page) return c.json({ error: page.error }, 400);
       const body: ArchivedRunsResponse = { ...page, runs: page.runs.map(withLiveUsage) };
       return c.json(body);
+    })
+    .get('/runs/:id/cockpit-items', paramZodValidator(runIdParamSchema), (c) => {
+      const { store } = c.get('project');
+      const id = c.req.valid('param').id;
+      const run = store.getRun(id);
+      if (!run) return c.json({ error: store.isUnreadable(id) ? UNREADABLE_RUN_ERROR : 'not found' }, 404);
+      const task = { id, status: run.status, automationId: automationIdOf(run) };
+      return c.json({ lines: cockpitTaskLines(task, process.env) });
     })
     .get('/runs/:id/relationships', paramZodValidator(runIdParamSchema), queryZodValidator(workerEmptyRequestSchema), (c) => {
       const { store } = c.get('project');
