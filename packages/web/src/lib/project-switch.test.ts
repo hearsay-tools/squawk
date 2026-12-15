@@ -45,7 +45,7 @@ it('switches home once if health never answers and ignores a late answer', async
     await switchToProject('other', saved('/p/other/reports'), { ...ctx, navigation: undefined })
     expect(navigate).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2_500)
-    expect(navigate).toHaveBeenCalledWith('/p/other/')
+    expect(navigate).toHaveBeenCalledWith('/p/other/', { state: { projectSwitchFallback: true } })
     resumeProjectSwitch(bundledNavigation())
     await vi.runAllTimersAsync()
     expect(navigate).toHaveBeenCalledTimes(1)

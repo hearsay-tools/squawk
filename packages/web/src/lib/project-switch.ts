@@ -277,7 +277,10 @@ export async function switchToProject(
   if (target.pendingNavigation) {
     pendingSwitch = {
       // A host that never answers must not prevent switching projects.
-      timer: setTimeout(() => resumeProjectSwitch([]), CHECK_TIMEOUT_MS),
+      timer: setTimeout(() => {
+        supersedeProjectSwitch()
+        void host.navigate?.(target.href, { state: { projectSwitchFallback: true } })
+      }, CHECK_TIMEOUT_MS),
       resume: navigation => { void switchToProject(projectId, stored, { ...context, navigation }) },
     }
     return

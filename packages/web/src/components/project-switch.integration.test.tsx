@@ -207,6 +207,27 @@ describe('switch intent', () => {
     expect(localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)).toContain(pathname)
   })
 
+  it('keeps the saved page when health arrives after the switch fell back to home', async () => {
+    const pathname = '/p/other/reports'
+    localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: remember('other', pathname) }))
+    const cache = mount('/p/boot/skills')
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
+      await act(() => vi.advanceTimersByTimeAsync(2_500))
+      expect(at()).toBe('/p/other/')
+      await act(async () => {
+        cache.setQueryData(queryKeys.health, { navigation: bundledNavigation() })
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(at()).toBe('/p/other/')
+    } finally {
+      vi.useRealTimers()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'explicit' }))
+    await waitFor(() => expect(href('other')).toBe(pathname))
+  })
+
   it('falls back to home when late health confirms the registration is absent', async () => {
     localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: remember('other', '/p/other/reports') }))
     const cache = mount('/p/boot/skills')

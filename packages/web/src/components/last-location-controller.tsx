@@ -49,6 +49,8 @@ export function LastLocationController(): null {
   useEffect(() => resumeProjectSwitch(navigation), [navigation])
 
   useEffect(() => {
+    // A timed-out switch is not an explicit home visit, even after health recovers.
+    if (location.state?.projectSwitchFallback === true) return
     const next = locationToSave(location, projects.data)
     if (next === null) return
     const route = matchRoute(next.pathname)
@@ -67,6 +69,7 @@ export function LastLocationController(): null {
     // The same settled page, filed under its own project so a switch back can return to it.
     if (!sameLastLocation(project, next)) writeStoredProjectLocation(next)
   }, [
+    location.state,
     location.hash,
     location.pathname,
     location.search,
