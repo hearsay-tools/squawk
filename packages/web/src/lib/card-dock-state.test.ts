@@ -401,30 +401,77 @@ describe('State restore cases (useCardDockState)', () => {
     expect(hook.result.current.activeTab).toBeUndefined()
   })
 
-  it('5) Beside Question view: Question tab stays active with no panel and focuses Question view; other tabs still open', () => {
+  it('opens the linked checklist on a phone, then follows the selection even before the URL update lands', () => {
+    const first = mkCard('first', { blocking: true })
+    const manual = mkCard('last')
+    const run = mkRun('linked', [first, manual], { last: checklistUi })
+    const clear = vi.fn()
+    const hook = renderHook(({ cardId, key }) =>
+      useCardDockState(run, 'thread', true, { needsYou: { key, cardId, clear } }),
+    { initialProps: { cardId: 'last', key: 'one' } })
+    expect(hook.result.current.activeTab?.kind).toBe('todo')
+    expect(clear).not.toHaveBeenCalled()
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
+    expect(hook.result.current.activeTab?.id).toBe('first')
+    expect(clear).toHaveBeenCalled()
+    hook.rerender({ cardId: 'last', key: 'two' })
+    expect(hook.result.current.activeTab?.kind).toBe('todo')
+    hook.rerender({ cardId: 'closed', key: 'three' })
+    expect(hook.result.current.activeTab?.id).toBe('first')
+  })
+
+  it('a linked item closed elsewhere folds to the strip even after the stale parameter is removed', () => {
+    const cards = [mkCard('first'), mkCard('second')]
+    const clear = vi.fn()
+    const hook = renderHook(({ items, cardId }: { items: SupervisorCard[]; cardId: string | null }) =>
+      useCardDockState(mkRun('external', items), 'thread', false, {
+        needsYou: { key: cardId ?? 'clean', cardId, clear },
+      }), { initialProps: { items: cards, cardId: 'second' as string | null } })
+    expect(hook.result.current.activeTab?.id).toBe('second')
+    hook.rerender({ items: cards.slice(0, 1), cardId: 'second' })
+    expect(clear).toHaveBeenCalled()
+    hook.rerender({ items: cards.slice(0, 1), cardId: null })
+    expect(hook.result.current.activeTab).toBeUndefined()
+  })
+
+  it('restores a separate selection for each task when switching between Needs you tabs', () => {
+    const hook = renderHook((id: string) =>
+      useCardDockState(mkRun(id, [mkCard(`${id}-1`), mkCard(`${id}-2`)]), 'thread', true, {
+        needsYou: { key: id, cardId: null, clear: vi.fn() },
+      }), { initialProps: 'a' })
+    expect(hook.result.current.activeTab?.id).toBe('a-1')
+    act(() => hook.result.current.clickTab(hook.result.current.model.tabs[1]!))
+    hook.rerender('b')
+    expect(hook.result.current.activeTab?.id).toBe('b-1')
+    hook.rerender('a')
+    expect(hook.result.current.activeTab?.id).toBe('a-2')
+  })
+
+  it('5) Beside Needs you: every tab focuses the pane without opening a dock panel', () => {
     const q = mkCard('q-1', { kind: 'question', blocking: true, title: 'Target', payload: { askRequestId: ask.id } })
     const op = mkCard('op-1', { kind: 'start_task', authority: 'operator', title: 'Start' })
     const run = mkRun('run-beside', [q, op], { 'q-1': questionUi, 'op-1': startUi })
-    const onFocusQuestionView = vi.fn()
+    const onFocusNeedsYou = vi.fn()
 
     const hook = renderHook(() =>
-      useCardDockState(run, 'thread', false, { ask, besideQuestion: true, onFocusQuestionView }),
+      useCardDockState(run, 'thread', false, { ask, besideNeedsYou: true, onFocusNeedsYou }),
     )
     expect(hook.result.current.activeTab?.id).toBe('q-1')
     expect(hook.result.current.panelTab).toBeUndefined()
 
     // Clicking Question focuses the side-pane Question view instead of opening in the dock.
     act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
-    expect(onFocusQuestionView).toHaveBeenCalledTimes(1)
+    expect(onFocusNeedsYou).toHaveBeenCalledTimes(1)
     expect(hook.result.current.panelTab).toBeUndefined()
 
-    // Clicking Start task opens Start task in the dock even while Question view is beside Session.
+    // Start task also opens only in the pane.
     act(() => hook.result.current.clickTab(hook.result.current.model.tabs[1]!))
-    expect(hook.result.current.panelTab?.id).toBe('op-1')
+    expect(hook.result.current.activeTab?.id).toBe('op-1')
+    expect(hook.result.current.panelTab).toBeUndefined()
 
     // Clicking Question again returns to strip-only and focuses Question view.
     act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
-    expect(onFocusQuestionView).toHaveBeenCalledTimes(2)
+    expect(onFocusNeedsYou).toHaveBeenCalledTimes(3)
     expect(hook.result.current.activeTab?.id).toBe('q-1')
     expect(hook.result.current.panelTab).toBeUndefined()
   })

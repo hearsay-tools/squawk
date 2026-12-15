@@ -61,7 +61,7 @@ const RUNS = [
 const MAIN = `document.querySelector('[data-slot="thread-transcript"]')`
 const PILL = '[data-slot="jump-to-latest"]'
 const PINNED = '[data-slot="ask-card"][data-pinned="true"]'
-const QUESTION_VIEW = '[data-route="task-question"] [data-slot="question-view"]'
+const ACTION_VIEW = '[data-route="task-needs-you"] [data-slot="action-view"]'
 const FIRST_CHIP = `${PINNED} [data-slot="ask-question"] button`
 const cursorRequests = `performance.getEntriesByType('resource').filter((entry) => {
   const url = new URL(entry.name)
@@ -184,26 +184,26 @@ describe.each([
   })
 
   // Changed by hearsay-tools/squawk#4711: `Show context` opened a sheet over the card; it now goes
-  // to the Question tab, and the view's `Show where it was asked` goes back to Session.
-  it('opens long active context in the Question tab and replays the earlier decision', () => {
+  // to the Needs you tab, and the view's `Show where it was asked` goes back to Session.
+  it('opens long active context in the Needs you tab and replays the earlier decision', () => {
     openTask(width, height, query)
     browser.click('[data-slot="ask-show-context"]')
-    browser.waitForFunction(`location.pathname.endsWith('/tasks/${RUN_ID}/question') && document.querySelector('${QUESTION_VIEW} [data-slot="ask-context"]') !== null`)
+    browser.waitForFunction(`location.pathname.endsWith('/tasks/${RUN_ID}/needs-you') && document.querySelector('${ACTION_VIEW} [data-slot="ask-context"]') !== null`)
     const context = waitForSettledSample<{ content: number; text: string }>(
       browser,
       `(() => {
-        const region = document.querySelector('${QUESTION_VIEW} [data-slot="question-view-context"]')
+        const region = document.querySelector('${ACTION_VIEW}')
         if (!region) return null
         return { content: region.scrollHeight, text: region.textContent ?? '' }
       })()`,
       () => true,
-      `${QUESTION_VIEW} [data-slot="ask-context"]`,
+      `${ACTION_VIEW} [data-slot="ask-context"]`,
     )
     expect(context.text).toContain('Context paragraph 1:')
     expect(context.text).toContain('Context paragraph 40:')
     expect(context.content).toBeGreaterThan(height)
-    browser.click(`${QUESTION_VIEW} [data-slot="ask-show-origin"]`)
-    browser.waitForFunction(`document.querySelector('${QUESTION_VIEW}') === null && document.querySelector('[data-slot="ask-origin"]') !== null`)
+    browser.click(`${ACTION_VIEW} [data-slot="ask-show-origin"]`)
+    browser.waitForFunction(`document.querySelector('${ACTION_VIEW}') === null && document.querySelector('[data-slot="ask-origin"]') !== null`)
     browser.waitForStable(`window.__cezIdle !== false`, { holdMs: 100 })
     // Scroll to the top of the loaded older history before reading the earlier answered ask:
     // the 40-paragraph origin context row below it can otherwise push `[data-slot="ask-answers"]`
@@ -238,8 +238,8 @@ describe.each([
   it('"Show where it was asked" loads older history and focuses the marker', () => {
     openTask(width, height, query)
     browser.click('[data-slot="ask-show-context"]')
-    browser.waitForFunction(`document.querySelector('${QUESTION_VIEW} [data-slot="ask-show-origin"]') !== null`)
-    browser.evaluate(`document.querySelector('${QUESTION_VIEW} [data-slot="ask-show-origin"]').focus()`)
+    browser.waitForFunction(`document.querySelector('${ACTION_VIEW} [data-slot="ask-show-origin"]') !== null`)
+    browser.evaluate(`document.querySelector('${ACTION_VIEW} [data-slot="ask-show-origin"]').focus()`)
     browser.press('Enter')
     browser.waitForValue(`(() => {
       const marker = document.querySelector('[data-slot="ask-origin"]')

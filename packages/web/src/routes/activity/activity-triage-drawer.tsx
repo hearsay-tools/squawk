@@ -6,7 +6,6 @@ import { Link as RouterLink } from 'react-router'
 import type { ApiRun, RunEvent, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { hasOpenCard, isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
 import { askCardOf, pinnedAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
-import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { archiveRun, getRunHistoryContext } from '@/api/client'
 import { onLiveReconcile } from '@/api/live-coordinator'
@@ -23,6 +22,7 @@ import { toast } from '@/components/ui/toaster'
 import { cn } from '@/lib/utils'
 
 import { useAskAnswer } from '@/routes/task-thread/ask-answer'
+import { needsYouCapability } from '@/routes/task-thread/preview/needs-you'
 import { QuestionView } from '@/routes/task-thread/question-view'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
@@ -56,13 +56,6 @@ function fullTaskHref(record: Pick<DecisionRecord, 'projectId' | 'runId'>): stri
   return `/p/${encodeURIComponent(record.projectId)}/tasks/${encodeURIComponent(record.runId)}`
 }
 
-/** `Open task`: the Question tab for a `Needs answer` row whose run shows that tab (`questionWaits`),
- *  else the task. While the run loads, the task. */
-function openTaskHref(record: Pick<DecisionRecord, 'projectId' | 'runId' | 'kind'>, run: ApiRun | undefined): string {
-  const href = fullTaskHref(record)
-  return record.kind === 'answer' && run !== undefined && questionWaits(run) ? `${href}/question` : href
-}
-
 /** The padded scroller of the drawer bodies. A card stack whose open view owns its scrolling (the
  *  Question view) fills its height instead of scrolling in it. */
 function DrawerScroller({ children }: { children: ReactNode }) {
@@ -70,11 +63,13 @@ function DrawerScroller({ children }: { children: ReactNode }) {
 }
 
 function OpenTaskLink({ record }: { record: DecisionRecord }) {
-  // Shares the body's run detail query; only a `Needs answer` row reads it.
-  const runQuery = useProjectRun(record.projectId, record.runId, record.kind === 'answer')
+  const decision = record.kind === 'answer' || record.kind === 'card'
+  const runQuery = useProjectRun(record.projectId, record.runId, decision)
+  const href = fullTaskHref(record)
+  const showItems = decision && needsYouCapability(runQuery.data, runQuery.isError)
   return (
     <Button asChild size="sm" variant="ghost" className="px-2.5 text-xs">
-      <RouterLink to={openTaskHref(record, record.kind === 'answer' ? runQuery.data : undefined)}>
+      <RouterLink to={showItems ? `${href}/needs-you` : href}>
         Open task
         <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
       </RouterLink>

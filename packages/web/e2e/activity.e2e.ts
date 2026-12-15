@@ -47,7 +47,7 @@ const WAIT_SECONDS = 1800
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/activity-drawer')
 /** A question with a context far longer than the drawer: its transcript holds the card, and its
- *  open wait carries it (`questionWaits`), so `Open task` goes to the Question tab. */
+ *  open wait carries it (`questionWaits`), so `Open task` goes to the Needs you tab. */
 const askerId = randomUUID()
 const askerSession = randomUUID()
 const CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${index + 1}: the proposal the question is about.`).join('\n\n')
@@ -444,7 +444,7 @@ describe('activity view', () => {
     expect(wide.context.scrollTop).toBe(0)
     expect(wide.bodyScrolls).toBe(false)
     expect(wide.replyMode).toBe(false)
-    expect(wide.href).toBe(`/p/${project}/tasks/${askerId}/question`)
+    expect(wide.href).toBe(`/p/${project}/tasks/${askerId}/needs-you`)
     expect(browser.text(`${view} [data-slot="ask-context"]`)).toContain('Context paragraph 40:')
     shootBothThemes('drawer-1440')
     browser.evaluate(`(() => { const context = document.querySelector('${view} [data-slot="question-view-context"]'); context.scrollTop = context.scrollHeight })()`)

@@ -57,7 +57,7 @@ const activeRun: ApiRun = {
   archived: false,
   runner: 'claude',
   steps: [],
-  // The question's card is shown, so the Question tab shows (`questionWaits`).
+  // The question's card is shown, so the Needs you tab shows (`questionWaits`).
   waits: [openQuestionWait()],
 }
 
@@ -359,9 +359,9 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
   })
 
   // Changed by hearsay-tools/squawk#4711: Show context was a sheet over the card; it now goes to
-  // the Question tab. Preserved: the decision zone keeps the context out of the fixed dock, and
+  // the Needs you tab. Preserved: the decision zone keeps the context out of the fixed dock, and
   // the chosen options stay (the draft belongs to the question id).
-  it('Show context on the pinned card goes to /tasks/:id/question; no sheet opens and the chosen options stay', () => {
+  it('Show context on the pinned card goes to /tasks/:id/needs-you; no sheet opens and the chosen options stay', () => {
     render(withRunners(
       <MemoryRouter initialEntries={[`/tasks/${activeRun.id}`]}>
         <Routes>
@@ -373,16 +373,16 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
               onShowOrigin={vi.fn()}
             />
           )} />
-          <Route path="/tasks/:id/question" element={<p>question tab</p>} />
+          <Route path="/tasks/:id/needs-you" element={<p>Needs you tab</p>} />
         </Routes>
       </MemoryRouter>,
     ))
     expect(screen.queryByRole('region', { name: 'Context' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
     const showContext = screen.getByRole('link', { name: /Show context/ })
-    expect(showContext.getAttribute('href')).toBe(`/tasks/${activeRun.id}/question`)
+    expect(showContext.getAttribute('href')).toBe(`/tasks/${activeRun.id}/needs-you`)
     fireEvent.click(showContext)
-    expect(screen.getByText('question tab')).toBeTruthy()
+    expect(screen.getByText('Needs you tab')).toBeTruthy()
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
@@ -582,21 +582,36 @@ describe('AskCard for a supervised task question (hearsay-tools/squawk#4779)', (
     expect(continueAsync).not.toHaveBeenCalled()
   })
 
-  it('Show context on a supervised question\'s pinned card in Session: a link to /tasks/:id/question, no sheet (hearsay-tools/squawk#4711)', () => {
+  it('Show context on a supervised question\'s pinned card in Session: a link to /tasks/:id/needs-you, no sheet (hearsay-tools/squawk#4711)', () => {
     render(withRunners(
       <MemoryRouter>
         <AskCard ask={{ ...singleAsk, context: 'The parser plan.', placement: 'pinned', routedToParent: true, parentRunId: parentId }} run={activeRun} surface="decision-zone" />
       </MemoryRouter>,
     ))
     const link = screen.getByRole('link', { name: 'Show context' })
-    expect(link.getAttribute('href')).toBe(`/tasks/${activeRun.id}/question`)
+    expect(link.getAttribute('href')).toBe(`/tasks/${activeRun.id}/needs-you`)
     expect(document.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
     fireEvent.click(link)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(screen.queryByRole('region', { name: 'Context' })).toBeNull()
   })
 
-  // A recovered or legacy ask has its card in the transcript but none on its wait: no Question tab,
+  it.each([true, false])('Show context selects the backing question by draft key (blocking: %s)', (blocking) => {
+    const id = '00000000-0000-4000-8000-0000000000c5'
+    const run: ApiRun = { ...activeRun, waits: [], cards: [{
+      // oxlint-disable-next-line cez/test-enum-literal -- Supervisor Card phase, not a wait phase
+      id, kind: 'question', authority: 'supervisor', blocking, notify: 'while-open', phase: 'open',
+      title: 'Choose', payload: { askSeq: 7 }, createdAt: activeRun.createdAt, updatedAt: activeRun.createdAt, createdByRunId: activeRun.id,
+    }] }
+    render(withRunners(
+      <MemoryRouter>
+        <AskCard ask={{ ...singleAsk, context: 'The plan.', placement: 'pinned' }} draftKey={id} run={run} surface="decision-zone" />
+      </MemoryRouter>,
+    ))
+    expect(screen.getByRole('link', { name: 'Show context' }).getAttribute('href')).toBe(`/tasks/${run.id}/needs-you?card=${id}`)
+  })
+
+  // A recovered or legacy ask has its card in the transcript but none on its wait: no Needs you tab,
   // so `Show context` would go to a route that sends the user back.
   it('offers no Show context while no question waits, and offers Show where it was asked instead (hearsay-tools/squawk#4711)', () => {
     const onShowOrigin = vi.fn()
@@ -1049,7 +1064,7 @@ describe('AskContext typography (hearsay-tools/squawk#5142)', () => {
     render(<MemoryRouter><AskContext text="The draft" /></MemoryRouter>)
     const context = screen.getByRole('region', { name: 'Context' })
     expect(context.className.split(' ').filter(name => /^text-(sm|xs|base)$/.test(name))).toEqual([])
-    // Only a phone's Question tab keeps it compact.
+    // Only a phone's Needs you tab keeps it compact.
     expect(context.className.split(' ')).toContain('max-md:in-data-[slot=question-view-context]:text-sm')
     expect(context.parentElement?.className).toContain('text-[15px] md:text-[14px]')
   })

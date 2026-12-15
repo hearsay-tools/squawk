@@ -16,10 +16,10 @@ import { waitForSettledSample } from './visual-ready'
 
 /**
  * The desktop task tab row stays on one line (hearsay-tools/squawk#4799): a task with the fixed
- * tabs, Preview, the Question tab and three linked items folds the linked items that do not fit
+ * tabs, Preview, the Needs you tab and three linked items folds the linked items that do not fit
  * into "+N", keeps the active one inline, and shows them all where they fit. jsdom has no layout,
  * so the row's tops, ends and the fold are measured here. Preview is on by default (the boot pins `CEZ_PREVIEW=1`); the
- * seeded open question shows Question; the github.com `origin` makes the PRs and the issue own-repo
+ * seeded open question shows Needs you; the github.com `origin` makes the PRs and the issue own-repo
  * tabs, and `CEZ_DRY_RUN` (the fixture default) answers their reads from the mock.
  */
 
@@ -39,7 +39,7 @@ let project: string
 
 const path = (id: string, rest = '') => `/p/${project}/tasks/${id}${rest}`
 
-/** A waiting task whose open question shows the Question tab, linked to the PRs and the issue. */
+/** A waiting task whose open question shows the Needs you tab, linked to the PRs and the issue. */
 function waitingRun(id: string, prs: number[], sessionId: string): Partial<RunRecord> & { id: string } {
   const lines = [
     { type: 'step-start', stepId: 'task', name: 'Do the task', kind: STEP_KIND.agent, iteration: 1 },
@@ -142,13 +142,13 @@ function open(id: string, rest: string, theme: 'light' | 'dark' = 'dark') {
   browser.goto(`${baseUrl}${path(id, rest)}`)
 }
 
-/** Waits for a row with the Question tab and `items` linked items between the tabs and the trigger. */
+/** Waits for a row with the Needs you tab and `items` linked items between the tabs and the trigger. */
 function sampleRow(items: number): RowSample {
   return browser.waitForValue<RowSample | null>(rowSample, (sample): sample is RowSample => {
-    if (!sample || !sample.names.includes('Question, waiting for an answer') || !sample.names.some((name) => name.startsWith('Preview'))) return false
+    if (!sample || !sample.names.includes('Needs you, 1 item, blocking') || !sample.names.some((name) => name.startsWith('Preview'))) return false
     const inline = sample.names.filter((name) => /^(Pull request|Issue) #/.test(name)).length
     return inline + Number(sample.more?.slice(1) ?? 0) === items
-  }, { failure: `the tab row never showed Preview, Question and ${items} linked items` }) as RowSample
+  }, { failure: `the tab row never showed Preview, Needs you and ${items} linked items` }) as RowSample
 }
 
 const linked = (sample: RowSample) => sample.names.filter((name) => /^(Pull request|Issue) #/.test(name))
@@ -160,7 +160,7 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
     const sample = sampleRow(3)
     expect(sample.tops).toBe(1)
     expect(sample.fits).toBe(true)
-    expect(sample.names.slice(0, 7)).toEqual(['Session', 'Question, waiting for an answer', 'Overview', 'Changes', 'Commits', 'Files', sample.names[6]])
+    expect(sample.names.slice(0, 7)).toEqual(['Session', 'Needs you, 1 item, blocking', 'Overview', 'Changes', 'Commits', 'Files', sample.names[6]])
     expect(sample.names[6]).toMatch(/^Preview/)
     const folded = 3 - linked(sample).length
     expect(folded).toBeGreaterThan(0)
@@ -177,7 +177,7 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
   it('keeps the active linked item inline at 1024 px, scrolled into view when the row has no room for it', () => {
     browser.setViewport(1024, 800)
     // The issue, number 142, is the last linked item: the first to fold. With the sidebar open, the fixed tabs,
-    // Question, the issue and "+N" are wider than the row: the row scrolls instead of cutting off.
+    // Needs you, the issue and "+N" are wider than the row: the row scrolls instead of cutting off.
     open(THREE, '/issue/142')
     const sample = browser.waitForValue<RowSample | null>(rowSample, (value): value is RowSample => value?.active === 'Issue #142' && value.activeInside,
       { failure: 'the active issue tab never came into view' }) as RowSample

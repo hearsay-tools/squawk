@@ -18,9 +18,8 @@ export const DEFAULT_SIDE_TAB: SideTab = 'changes'
 /** A linked PR or issue (hearsay-tools/squawk#4727), or a report the task published
  *  (hearsay-tools/squawk#4744): a tab of the task, never a fixed tab. */
 export type LinkedItemTab = 'pr' | 'issue' | 'report'
-/** What the side pane can show: a side tab; the open tab Question, which shows only while a
- *  question waits (hearsay-tools/squawk#4711); or a linked item. Only a side tab is ever saved. */
-export type PaneTab = SideTab | 'question' | LinkedItemTab
+/** What the side pane can show: a side tab; Needs you while a card or standalone ask is open; or a linked item. Only a side tab is ever saved. */
+export type PaneTab = SideTab | 'needs-you' | LinkedItemTab
 
 /** The tab a task route names. `reader` is the full-screen reader of a worktree HTML file
  *  (`/tasks/:id/report?path=…`): not a tab, so it shows alone, with no header. */
@@ -33,7 +32,7 @@ const ROUTE_TABS: Record<string, TaskRouteTab> = {
   overview: 'overview',
   changes: 'changes',
   preview: 'preview',
-  question: 'question',
+  'needs-you': 'needs-you',
   commits: 'commits',
   files: 'files',
   report: 'report',
@@ -70,15 +69,15 @@ export interface TaskPageInput {
   /** The task has the report that `/tasks/:id/report/:reportId` names. `undefined` while the
    *  report list loads, after a failed read, or when the Reports feature is absent. */
   report: boolean | undefined
-  /** A question waits (`questionWaits`). `undefined` while the run loads. */
-  question: boolean | undefined
+  /** An open card or standalone ask exists. `undefined` while the run loads. */
+  needsYou: boolean | undefined
 }
 
 export interface TaskPage {
   /** The route's tab, after a redirect. */
   route: TaskRouteTab
-  /** `/tasks/:id/preview` where Preview cannot show, `/tasks/:id/question` where no question
-   *  waits, or a report the task does not have: go to `/tasks/:id`, replacing the entry. */
+  /** `/tasks/:id/preview` where Preview cannot show, `/tasks/:id/needs-you` with no open
+   *  items, or a report the task does not have: go to `/tasks/:id`, replacing the entry. */
   redirect: boolean
   /** The left pane, or the whole page: Session or the routed view. */
   main: 'session' | 'route'
@@ -93,7 +92,7 @@ export interface TaskPage {
 }
 
 const isSideTab = (tab: string | null): tab is SideTab => (SIDE_TABS as readonly (string | null)[]).includes(tab)
-const isPaneTab = (tab: string | null): tab is PaneTab => tab === 'question' || tab === 'pr' || tab === 'issue' || tab === 'report' || isSideTab(tab)
+const isPaneTab = (tab: string | null): tab is PaneTab => tab === 'needs-you' || tab === 'pr' || tab === 'issue' || tab === 'report' || isSideTab(tab)
 
 /** The saved side tab where it can show; Changes for a tab this task cannot show or an unknown string. */
 function usableSideTab(saved: string | null, preview: boolean | undefined): SideTab {
@@ -122,7 +121,7 @@ export function reportMissing(input: Pick<TaskPageInput, 'route' | 'report'>): b
 /** What the page shows. See the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
 export function deriveTaskPage(input: TaskPageInput): TaskPage {
   const redirect = (input.route === 'preview' && input.preview === false)
-    || (input.route === 'question' && input.question === false)
+    || (input.route === 'needs-you' && input.needsYou === false)
     || reportMissing(input)
   const route: TaskRouteTab = redirect ? 'session' : input.route
   const routeSide = isPaneTab(route) ? route : null
@@ -136,7 +135,7 @@ export function deriveTaskPage(input: TaskPageInput): TaskPage {
     main,
     side,
     switch: switchState(input, sideable),
-    // Question and a linked item show in the side pane but never become the saved side tab.
+    // Needs you and a linked item show in the side pane but never become the saved side tab.
     remember: on && isSideTab(routeSide) ? routeSide : null,
     preview: previewPlace(side, main, route),
   }

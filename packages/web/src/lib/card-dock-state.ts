@@ -493,11 +493,6 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return true
 }
 
-/** Read the active dock tab id recorded for `(runId, surface)` in page-life memory, if any. */
-export function activeDockTabId(runId: string, surface: DockSurface = 'thread'): string | null | undefined {
-  return dockMemory.get(memoryKeyOf(runId, surface))?.activeTabId
-}
-
 /**
  * Synchronously open a question tab in the thread dock for `runId` (used by `Jump to latest`
  * and `Go to the question` so focus lands on the target question's answer controls immediately).
@@ -527,19 +522,39 @@ export interface CardDockState {
   model: DockModel
   /** Tab currently marked active in the strip (`null` when folded to the strip). */
   activeTab: DockTab | undefined
-  /** Tab whose panel is currently rendered below the strip (`undefined` when folded or `besideQuestion` suppresses the question card). */
+  /** Tab whose panel is currently rendered below the strip (`undefined` when folded or `besideNeedsYou` suppresses the panel). */
   panelTab: DockTab | undefined
-  /** Click handler for a strip tab: toggles fold on active click, or redirects to side-pane Question view when `besideQuestion`. */
+  /** Click handler for a strip tab: toggles fold on active click, or redirects to side pane when `besideNeedsYou`. */
   clickTab: (tab: DockTab) => void
   /** Apply the D3 transition right after the user submits or dismisses `cardId`. */
   settleCard: (cardId: string) => void
 }
 
-/**
- * Subscribe to the shared card dock state for `(run.id, surface)`. Both `ThreadDecisionZone` and
- * `SupervisorCardStack` read this hook so composer visibility/join and the open dock panel stay
- * in lockstep across remounts and tab switches.
- */
+/** A URL selects once on arrival. After that, live closes and user actions follow dock memory. */
+function useSelectedTab(
+  tabs: readonly DockTab[], key: string, surface: DockSurface, compact: boolean,
+  link: CardViewHost['needsYou'],
+): string | null {
+  const arrived = useRef<{ run: string; entry: string } | undefined>(undefined)
+  const cardId = link?.cardId
+  const entering = link && (arrived.current?.run !== key || (cardId != null && arrived.current.entry !== link.key))
+  const memory = dockMemory.get(key)
+  const linked = cardId != null
+    ? tabs.find(tab => tab.kind !== 'standalone-ask' && itemIdsOfTab(tab).includes(cardId))
+    : undefined
+  const remembered = resolveDockActiveTabId(tabs, memory, surface, compact && !link)
+  const selected = entering && (link.cardId !== null || !remembered)
+    ? linked?.id ?? arrivalTabId(tabs, surface, false)
+    : remembered
+  useEffect(() => {
+    if (!tabs.length) return
+    arrived.current = link ? { run: key, entry: link.key } : undefined
+    if (link?.cardId != null && linked?.id !== selected) link.clear()
+  }, [key, tabs, link, linked, selected])
+  return selected
+}
+
+/** Subscribe to the shared card dock state for this run and surface. */
 export function useCardDockState(
   run: Pick<ApiRun, 'id' | 'cards' | 'cardUis'>,
   surface: DockSurface,
@@ -550,8 +565,7 @@ export function useCardDockState(
 
   const model = useMemo(() => buildDockModel(run, host), [run, host])
   const key = memoryKeyOf(run.id, surface)
-  const memory = dockMemory.get(key)
-  const resolvedId = resolveDockActiveTabId(model.tabs, memory, surface, compact)
+  const resolvedId = useSelectedTab(model.tabs, key, surface, compact, host?.needsYou)
   const nextMemoryEntry = useMemo(
     () => buildMemoryEntry(model.tabs, resolvedId),
     [model.tabs, resolvedId],
@@ -567,15 +581,14 @@ export function useCardDockState(
   }, [key, model.tabs, resolvedId, nextMemoryEntry])
 
   const activeTab = resolvedId ? model.tabs.find((tab) => tab.id === resolvedId) : undefined
-  const suppressedBesideQuestion = host?.besideQuestion === true && activeTab?.isQuestion === true
-  const panelTab = suppressedBesideQuestion ? undefined : activeTab
+  const panelTab = host?.besideNeedsYou ? undefined : activeTab
 
   const clickTab = useCallback((tab: DockTab) => {
-    if (host?.besideQuestion === true && tab.isQuestion) {
+    if (host?.besideNeedsYou) {
       flushSync(() => {
         writeDockMemory(key, buildMemoryEntry(model.tabs, tab.id))
       })
-      host.onFocusQuestionView?.()
+      host.onFocusNeedsYou?.()
       return
     }
     const nextId = resolvedId === tab.id ? null : tab.id

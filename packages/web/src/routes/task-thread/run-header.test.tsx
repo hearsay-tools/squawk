@@ -11,7 +11,7 @@ import {
   WAIT_SOURCE,
   WAIT_VIA,
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
-import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits';
+import { needsYouState } from './preview/needs-you'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { openHumanWait } from '@/test/run-summary-fixture'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -1331,7 +1331,7 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
     expect(previewLink()?.querySelector('[data-slot="preview-live-dot"]')?.getAttribute('data-tone')).toBe('success')
   })
 
-  const renderQuestionTab = (tab: RunTab, subject: ApiRun = withWorktree([5173]), questionTab = true) => {
+  const renderNeedsYouTab = (tab: RunTab, subject: ApiRun = withWorktree([5173]), needsYouTab = { count: 1, blocking: true }) => {
     stubFetch()
     const value: PreviewPane = { open: false, live: false, openPane: vi.fn() }
     render(
@@ -1339,7 +1339,7 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
         <PreviewPaneContext.Provider value={value}>
           <MemoryRouter initialEntries={['/tasks/r1']}>
             <Routes>
-              <Route path="/tasks/:id" element={<RunHeader run={subject} tab={tab} previewTab questionTab={questionTab} />} />
+              <Route path="/tasks/:id" element={<RunHeader run={subject} tab={tab} previewTab needsYouTab={needsYouTab} />} />
             </Routes>
           </MemoryRouter>
         </PreviewPaneContext.Provider>
@@ -1349,37 +1349,46 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
 
   // The open tab sits directly after Session while a question waits so it stays reachable
   // without horizontal scrolling on phones and narrow desktops.
-  it('shows the Question tab with its pending dot directly after Session while a question waits, current only on the Question tab', () => {
-    renderQuestionTab('changes')
+  it('shows the Needs you tab with its pending dot directly after Session while a question waits, current only on the Needs you tab', () => {
+    renderNeedsYouTab('changes')
     expect(tabRow().getAllByRole('link').map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual([
-      'Session', 'Question, waiting for an answer', 'Overview', 'Changes', 'Commits', 'Files', 'Preview :5173',
+      'Session', 'Needs you, 1 item, blocking', 'Overview', 'Changes', 'Commits', 'Files', 'Preview :5173',
     ])
-    const question = tabRow().getByRole('link', { name: /^Question/ })
-    expect(question.getAttribute('href')).toMatch(/\/tasks\/r1\/question$/)
+    const question = tabRow().getByRole('link', { name: /^Needs you/ })
+    expect(question.getAttribute('href')).toMatch(/\/tasks\/r1\/needs-you$/)
     expect(question.getAttribute('aria-current')).toBeNull()
-    expect(question.querySelector('[data-slot="question-tab-dot"]')?.getAttribute('data-tone')).toBe('pending')
+    expect(question.querySelector('[data-slot="needs-you-tab-dot"]')?.getAttribute('data-tone')).toBe('pending')
     cleanup()
-    renderQuestionTab('question')
-    expect(tabRow().getByRole('link', { name: /^Question/ }).getAttribute('aria-current')).toBe('page')
+    renderNeedsYouTab('needs-you')
+    expect(tabRow().getByRole('link', { name: /^Needs you/ }).getAttribute('aria-current')).toBe('page')
   })
 
   // A routed question keeps its open wait with its card; only the transcript says where it went
-  // (`worker-question-routed`). The task layout reads `questionWaits(run)` for the tab.
+  // (`worker-question-routed`). The task layout reads `needsYouState` for the tab.
   it.each([
     { name: "the agent's question, routed to its parent", source: WAIT_SOURCE.agent },
     { name: "Squawk's fallback question a worker routes to its parent", source: WAIT_SOURCE.cezar },
-  ])("State restore row 'A routed question waits': the Question tab shows with its pending dot ($name)", ({ source }) => {
+  ])("State restore row 'A routed question waits': the Needs you tab shows with its pending dot ($name)", ({ source }) => {
     const routed = { ...withWorktree([5173]), waits: [makeHumanWait({ source, phase: WAIT_PHASE.open, questions: [{ header: 'Pick', question: 'Which way?' }], askSeq: 2 })] }
-    renderQuestionTab('session', routed, questionWaits(routed))
-    const question = tabRow().getByRole('link', { name: 'Question, waiting for an answer' })
-    expect(question.querySelector('[data-slot="question-tab-dot"]')?.getAttribute('data-tone')).toBe('pending')
+    const { items } = needsYouState(routed, false)
+    expect(items).toEqual({ count: 1, blocking: true })
+    renderNeedsYouTab('session', routed, items)
+    const question = tabRow().getByRole('link', { name: 'Needs you, 1 item, blocking' })
+    expect(question.querySelector('[data-slot="needs-you-tab-dot"]')?.getAttribute('data-tone')).toBe('pending')
   })
 
-  it('has no Question tab while no question waits', async () => {
+  it('counts individual non-blocking cards without a pending dot', () => {
+    renderNeedsYouTab('session', withWorktree([5173]), { count: 2, blocking: false })
+    const link = tabRow().getByRole('link', { name: 'Needs you, 2 items' })
+    expect(link.querySelector('[data-slot="count"]')?.textContent).toBe('2')
+    expect(link.querySelector('[data-slot="needs-you-tab-dot"]')).toBeNull()
+  })
+
+  it('has no Needs you tab while no question waits', async () => {
     stubFetch()
     renderHeader(withWorktree([5173]))
     await act(async () => {})
-    expect(tabRow().queryByRole('link', { name: /^Question/ })).toBeNull()
+    expect(tabRow().queryByRole('link', { name: /^Needs you/ })).toBeNull()
   })
 
   it('is absent without previewTab, as on a run Preview cannot show', async () => {

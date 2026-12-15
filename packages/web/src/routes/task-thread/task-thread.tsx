@@ -48,7 +48,7 @@ import { useRevealAskOrigin } from './use-reveal-ask-origin'
 import { useSessionViewport } from './session-viewport'
 import { openDockQuestion } from '@/lib/card-dock-state'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { ThreadDecisionZone, questionViewControl } from './decision-zone'
+import { ThreadDecisionZone, actionViewControl } from './decision-zone'
 import { useSplitPaneKind } from './preview/preview-split'
 import { useTaskThreads } from './activity-tab'
 import {
@@ -188,7 +188,6 @@ export function ThreadView({
   const needsAnswer = transcriptAsk || asksQuestion(run)
   const { hasContinuation, continuable } = threadContinuation(sessionOpen, queued, continueAction)
 
-  // While the side pane shows the Question view, Session's card is its folded row (hearsay-tools/squawk#4711).
   // While the side pane shows Overview, the header status chip stays inert without opening a duplicate popover.
   const paneKind = useSplitPaneKind()
   const activityInteractive = paneKind !== 'overview'
@@ -236,13 +235,13 @@ export function ThreadView({
   const viewportRef = useSessionViewport()
   const navigationRef = useRef({ reveal: revealOrigin.reveal })
   navigationRef.current = { reveal: revealOrigin.reveal }
-  // The Question view on the whole page asked for the question's place before Session mounted.
+  // Needs you on the whole page asked for the question's place before Session mounted.
   useSessionRevealRequests(run.id, (target) => navigationRef.current.reveal(target))
 
   const focusPinnedQuestion = useCallback((targetAsk?: ThreadAsk) => {
     openDockQuestion(run.id, run, pinnedAsk ? { ask: pinnedAsk } : undefined, targetAsk)
-    if (paneKind === 'question') {
-      questionViewControl()?.focus({ preventScroll: true })
+    if (paneKind === 'needs-you') {
+      actionViewControl()?.focus({ preventScroll: true })
       return
     }
     const root = viewportRef.current ?? document.body
@@ -319,7 +318,7 @@ export function ThreadView({
             run={run}
             thread={thread}
             pinnedAsk={pinnedAsk}
-            besideQuestion={paneKind === 'question'}
+            besideNeedsYou={paneKind === 'needs-you'}
             pendingQuestions={pendingQuestions}
             scroll={scroll}
             onJump={() => {

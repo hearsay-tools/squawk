@@ -1,0 +1,123 @@
+// real-clock: only the fixed datetime attribute is checked, not the displayed age.
+import type { CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { buildDockModel } from '@/lib/card-dock-state'
+import { ActionHeader, ActionView, firstActionControl } from './action-view'
+import type { ThreadAsk } from './thread-state'
+
+const createdAt = '2026-12-10T10:00:00.000Z'
+const CARD_OPEN: SupervisorCard['phase'] = 'open'
+const card: SupervisorCard = {
+  id: 'm', kind: 'merge_pr', phase: CARD_OPEN, authority: 'supervisor', blocking: false, notify: 'while-open',
+  title: 'Merge the reviewed changes after the staging rollout', context: 'Read **the report**.',
+  payload: {}, createdByRunId: 'run', createdAt, updatedAt: createdAt,
+}
+const ask: ThreadAsk = {
+  id: 'a', kind: 'ask', resolved: false, context: 'Live context', ts: createdAt,
+  questions: [{ header: 'Region', question: 'Where first?', options: [{ label: 'East' }, { label: 'West' }] }],
+}
+const props = { runId: 'run', linkedCardId: null }
+const jump = () => screen.queryByRole('button', { name: 'Go to the answer' })
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('ActionView', () => {
+  it('keeps the full title, kind, PR, age and Markdown before the controls in one scroller', async () => {
+    const ui = { fields: [], submitLabel: 'Merge', tabLabel: 'Merge PR' }
+    const merge = { ...card, pr: { owner: 'org', repo: 'repo', number: 42 } }
+    const tab = buildDockModel({ cards: [merge], cardUis: { m: ui } }).tabs[0]!
+    const { container } = render(<ActionView {...props} tab={tab}><button>Merge</button></ActionView>)
+    const view = container.querySelector('[data-slot="action-view"]')!
+    expect(view.contains(screen.getByRole('heading', { name: card.title }))).toBe(true)
+    expect(view.querySelector('[data-slot="pill"]')?.textContent).toBe('Merge PR')
+    expect(view.querySelector('[data-slot="pr-chip"]')?.textContent).toContain('#42')
+    expect(view.querySelector('time')?.dateTime).toBe(createdAt)
+    expect(view.textContent).toContain('does not block the task')
+    const panel = view.querySelector('[data-slot="action-view-card"]')!
+    const report = await screen.findByText('the report')
+    expect(view.contains(report)).toBe(true)
+    expect(report.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(firstActionControl(container)).toBe(screen.getByRole('button', { name: 'Merge' }))
+  })
+
+  it('uses only matching live context and ignores ask toolbar controls in both modes', () => {
+    const question = { ...card, kind: 'question', blocking: true, payload: { askRequestId: ask.id } }
+    const ui = { view: { id: 'question' }, fields: [], submitLabel: 'Answer', tabLabel: 'Question' }
+    const tab = buildDockModel({ cards: [question], cardUis: { m: ui } }).tabs[0]!
+    const page = (live: ThreadAsk, mode: string) => (
+      <ActionView {...props} tab={tab} ask={live}>
+        <div data-slot="ask-card" data-ask-mode={mode}>
+          <button>Show origin</button>
+          <div data-slot="ask-question"><button>East</button></div>
+          <textarea aria-label="Reply" />
+        </div>
+      </ActionView>
+    )
+    const { container, rerender } = render(page(ask, 'options'))
+    expect(screen.getByText('Live context')).toBeTruthy()
+    expect(screen.getByText('Required')).toBeTruthy()
+    expect(firstActionControl(container)).toBe(screen.getByText('East'))
+    rerender(page({ ...ask, id: 'other' }, 'reply'))
+    expect(screen.queryByText('Live context')).toBeNull()
+    expect(screen.getByText('the report')).toBeTruthy()
+    expect(firstActionControl(container)).toBe(screen.getByRole('textbox'))
+  })
+
+  it('shows the standalone question and jumps only while the answer is outside the scroll root', () => {
+    const tab = buildDockModel({}, { ask }).tabs[0]!
+    let notify: (visible: boolean) => void
+    const observe = vi.fn()
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void, options: IntersectionObserverInit) {
+        expect(options.root).toBe(document.querySelector('[data-slot="action-view"]'))
+        notify = visible => callback([{ target: observe.mock.lastCall![0], isIntersecting: visible }])
+      }
+      observe = observe
+      disconnect() {}
+    })
+    const { container } = render(<ActionView {...props} tab={tab}><button disabled>Busy</button><button>East</button></ActionView>)
+    expect(screen.getByRole('heading').textContent).toBe('Region')
+    expect(screen.getByText('Live context')).toBeTruthy()
+    const answer = screen.getByText('East')
+    expect(observe).toHaveBeenCalledWith(answer)
+    vi.spyOn(answer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 900, 50, 40))
+    act(() => notify(false))
+    fireEvent.click(jump()!)
+    expect(container.querySelector('[data-slot="action-view"]')!.scrollTop).toBeGreaterThan(0)
+    expect(document.activeElement).toBe(answer)
+    act(() => notify(true))
+    expect(jump()).toBeNull()
+  })
+
+  it('scrolls to the linked checklist item once without repeating its header or resetting on refresh', () => {
+    const ui: CardUiDescriptor = { view: { id: 'checklist' }, fields: [], submitLabel: 'Done' }
+    const cards = ['one', 'two'].map(id => ({ ...card, id, kind: 'manual', title: id }))
+    const tab = buildDockModel({ cards, cardUis: { one: ui, two: ui } }).tabs[0]!
+    const page = (id: string | null) => (
+      <ActionView {...props} tab={tab} linkedCardId={id}>
+        {cards.map(item => (
+          <article key={item.id} data-card-id={item.id}>
+            <ActionHeader card={item} ui={ui} />
+            <button>Done {item.id}</button>
+          </article>
+        ))}
+      </ActionView>
+    )
+    const { container, rerender } = render(page(null))
+    const view = container.querySelector('[data-slot="action-view"]')!
+    const second = container.querySelector('[data-card-id="two"]')!
+    vi.spyOn(second, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 700, 300, 180))
+    rerender(page('two'))
+    expect(screen.getAllByRole('heading')).toHaveLength(2)
+    expect(view.scrollTop).toBeGreaterThan(0)
+    expect(firstActionControl(view)).toBe(screen.getByText('Done two'))
+    view.scrollTop = 42
+    rerender(page('two'))
+    expect(view.scrollTop).toBe(42)
+  })
+})

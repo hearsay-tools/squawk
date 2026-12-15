@@ -1,10 +1,6 @@
-import { useState } from 'react'
 import { cardFieldSchema, emptyCardViewPropsSchema, isOpenCardPhase, type CardField, type SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
-import { useSubmitRunCard } from '@/api/queries'
 import { Button } from '@/components/ui/button'
-import { toast } from '@/components/ui/toaster'
-import { describeCardActionError, describeResumeRefusal } from '@/lib/supervisor-cards'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 import { AskCard, type AskOptionsAnswers, type AskOptionsDelivery } from '@/routes/task-thread/ask-card'
 import { QuestionViewLayout } from '@/routes/task-thread/question-view'
@@ -255,24 +251,24 @@ function renderAskSurface({
   const askCard = (
     <AskCard
       key={draftKey}
-      ask={{ ...ask, placement: 'pinned' }}
+      ask={host?.needsYou ? ask : { ...ask, placement: 'pinned' }}
       draftKey={draftKey}
       run={run}
       projectId={projectId}
-      surface="decision-zone"
+      surface={host?.needsYou ? 'question' : 'decision-zone'}
       replyMode={host?.replyDelivery !== undefined && (card === undefined || ask.askSeq !== undefined)}
       delivery={delivery}
       optionsDelivery={optionsDelivery}
       sendLabel={sendLabel}
       onShowOrigin={onShowOrigin ? () => onShowOrigin(ask) : undefined}
       onAnswered={onAnswered}
-      onStop={host?.stop?.onStop}
-      stopping={host?.stop?.stopping}
-      onFinish={host?.finish?.onFinish}
-      finishing={host?.finish?.finishing}
+      {...host?.stop}
+      {...host?.finish}
       compact={compact}
     />
   )
+
+  if (host?.needsYou) return <>{askCard}{dismissRow}</>
 
   return (
     <div
@@ -341,42 +337,6 @@ function QuestionCardView({
     dismiss,
     busy,
   })
-}
-
-/** Card-bound Options submission for `QuestionView` surfaces outside `SupervisorCardStack` (side pane, whole-page Question tab). */
-export function useQuestionCardOptionsDelivery(
-  run: ApiRun,
-  card: SupervisorCard | undefined,
-  ask: ThreadAsk | undefined,
-  projectId?: string | undefined,
-): { optionsDelivery: AskOptionsDelivery | undefined; isPending: boolean; error: string | undefined } {
-  const submitMutation = useSubmitRunCard(run.id, projectId)
-  const [error, setError] = useState<string | undefined>(undefined)
-  if (!card || !ask) return { optionsDelivery: undefined, isPending: false, error: undefined }
-  const uiFields = run.cardUis?.[card.id]?.fields
-  const fields = uiFields && uiFields.length > 0 ? uiFields : questionPayloadFields(card.payload)
-  const optionsDelivery: AskOptionsDelivery = async (answers) => {
-    setError(undefined)
-    try {
-      const response = await submitMutation.mutateAsync({
-        cardId: card.id,
-        values: answersToQuestionCardValues(ask.questions, fields, answers),
-      })
-      if (!response.resumed && response.resumeRefusal) {
-        toast(describeResumeRefusal(response.resumeRefusal, card.title))
-      }
-      return undefined
-    } catch (err) {
-      const message = describeCardActionError(err, 'submit')
-      setError(message)
-      return message
-    }
-  }
-  return {
-    optionsDelivery,
-    isPending: submitMutation.isPending || card.phase === 'submitting',
-    error,
-  }
 }
 
 /** Pending ask without a matching `question` card (pre-cards run or card-limit run): uses the ask seam for both modes. */

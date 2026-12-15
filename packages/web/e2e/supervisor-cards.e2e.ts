@@ -391,6 +391,19 @@ describe('Supervisor Cards S1b', () => {
     browser.setViewport(1280, 800)
   })
 
+  it('opens Needs you for a non-blocking launch card alone, without a pending dot', () => {
+    browser.setViewport(1024, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`)
+    const tab = `[data-slot="run-tabs"] a[href$="/tasks/${shown.run.opOnly}/needs-you"]`
+    settleVisual(browser, tab, { idle: true })
+    expect(browser.text(`${tab} [data-slot="count"]`)).toBe('1')
+    expect(browser.count(`${tab} [data-tone="pending"]`)).toBe(0)
+    browser.click(tab)
+    const view = '[data-route="task-needs-you"] [data-slot="action-view"]'
+    settleVisual(browser, `${view} [data-slot="action-view-card"] [data-slot="execution-options"]`, { idle: true })
+    expect(browser.text(`${view} [data-slot="action-header"]`)).toContain('does not block the task')
+  })
+
   it('names the start_task card once and puts Worktree and Autonomous side by side on a wide card', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`)

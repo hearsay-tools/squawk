@@ -7,7 +7,7 @@ import type { PaneTab } from './task-page'
 /**
  * The task view's split layout (#781): the main view on the left, the right-hand pane on the
  * right, a draggable divider between them. The pane holds the side tab beside Session
- * (hearsay-tools/squawk#4695): a side tab, the Question view, a linked PR or issue, or a report
+ * (hearsay-tools/squawk#4695): a side tab, the Needs you view, a linked PR or issue, or a report
  * (hearsay-tools/squawk#4744). It shows from 1280 px only.
  *
  * The main view keeps one place in the tree, so Session's scroll position, composer draft and

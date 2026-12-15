@@ -18,7 +18,7 @@ It extends [Supervisor Cards](2026-12-06-supervisor-cards.md) §5. The card reco
 - **Views from outside the cockpit bundle.** A plugin kind picks a shipped view by id or gets the generic field grid. A sandboxed frame view stays deferred, as in Supervisor Cards "Out of scope" (`VISION.md`: no untrusted UI code in the cockpit page).
 - **A `merge_pr` view.** `merge_pr` keeps the generic field grid. A `pull-request` view can follow on this seam.
 - **New submit values.** The `task-launch` view submits the values `start_task` accepts today. A skill pick, **Plan first**, attachments and completion controls are not added to the card.
-- **The Question tab and the side-pane Question view.** They behave as today. `AskCard` gains the two props of Design §2 and no other change.
+- **The Needs you tab and side pane.** [Needs you §2–3](2026-12-15-needs-you-page.md#3-the-task-tab) defines the action view, tab and pane.
 - **Sidebar, Tasks and Activity rows.** Card badges and Needs you ordering do not change.
 
 ## Done when
@@ -133,10 +133,10 @@ Rules:
 - **Link label:** the view's `cardName` when it has one (`task-launch`: the task name, with no kind prefix), else `tabLabel`, else the card title cut to 24 characters. A label is cut to 24 characters. Two cards with the same label get `tabLabel` and a short title.
 - **Order:** blocking cards, then non-blocking `operator` cards, then other non-blocking cards outside the `todo` group, then **To do**. A blocking card of the `todo` group counts under **To do** and gives that link its dot.
 - **Arrival:** in the thread on desktop the first blocking card is open; with no blocking card the first card is open. In the thread on a phone no card is open. In the Activity drawer the first card is open at every width.
-- **Fold:** a click on the active link folds the card; the strip stays. Clicking the active strip tab is the single fold control for every open card in the dock, including `question` (`AskCard` omits its internal fold chevron inside the dock while keeping it in the Question tab and side-pane Question view; D5).
+- **Fold:** a click on the active link folds the card; the strip stays. Clicking the active strip tab is the single fold control for every open card in the dock, including `question` (`AskCard` omits its internal fold chevron inside the dock; D5).
 - **After a submit or dismiss (general tab-level rule, D3):** card-type-agnostic across every ungrouped card and grouped view: (1) if the active tab still exists and still holds a blocking card, keep it open; (2) else if any tab holds a blocking card, open the first blocking tab in strip order; (3) else if the active tab still exists (a grouped tab with remaining items), keep it open; (4) else, when the user submitted or dismissed the open card, open the next tab in strip order, or the first tab when the settled one was last; a card that closes another way (the agent clears it, another window settles it) follows rules 1–3 and else folds to the strip. With no open card left the dock is not drawn, except while a resume-refusal notice is pending: the notice stays until the user dismisses it, as today (`supervisor-card-stack.tsx`).
 - **Memory:** the dock keeps the open card per run for the page's life, as `askFolds` does today (see State restore cases).
-- **Beside the Question view:** while the side pane shows the Question view, the **Question** link moves focus to that view instead of opening the card (today's `BESIDE_QUESTION_FOLD`).
+- **Beside Needs you:** the dock shows only the strip. Selecting any item opens it in the pane and moves focus there ([Needs you §3](2026-12-15-needs-you-page.md#3-the-task-tab)).
 - **Composer:** the thread composer below the dock stays visible as a plain composer (sending no `askSeq`, spec R4 of `.ai/specs/2026-12-10-questions-as-cards.md`) regardless of which card kind is open or folded; **Write a reply** lives inside the `question` card with its own per-card draft and submits only that card (full card uniformity, `hearsay-tools/squawk#5232`).
 - **Height:** the 60dvh / 64dvh cap of the thread stack stays as the cap of the open card.
 
@@ -177,7 +177,7 @@ Paragraphs of [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 that the sl
 | Session remounts (history reload, Jump to latest) | The card id recorded for the run | That card, open or folded as the user left it. |
 | Switch between two tasks that each have a recorded card | The card id recorded for each run | Each task shows its own card. |
 | The recorded card closed meanwhile (submitted, dismissed, cleared, auto-cleared) | A card id that is no longer open | Rule "after a submit or dismiss": the next blocking card, else the strip. |
-| The recorded card is a question and the side pane shows the Question view | The question card id | The strip only; the **Question** link is active and focuses the Question view. |
+| The recorded card is open and the side pane shows Needs you | The card id | The dock shows the strip only. The card is selected in the pane; selecting its pill focuses the pane. |
 | Page reload | None: the memory lasts for the page's life | Arrival rule. |
 
 ## Recorded decisions
@@ -190,4 +190,4 @@ Approved by the owner on 2026-12-09 (D1–D2) and 2026-12-10 (D3–D5, aligned w
 | D2 | Where a card gets its view | The kind names the view in its descriptor; the cockpit registry draws it; the generic field grid is the fallback. |
 | D3 | After-settle progression across card types | General tab-level rule with zero `card.kind` checks: keep the active tab if it still holds a blocking card; else open the first blocking tab in strip order; else keep the active tab if it still exists (e.g. a grouped tab with remaining items); else open the next tab in strip order when the user settled the open card (owner, 2026-12-12), and fold to the strip when the card closed another way (rules 1–3 hold for both). |
 | D4 | Strip barrier counter threshold | Count all blocking cards equally regardless of kind; show `<N> required before the task resumes` on desktop only when 2 or more blocking cards are open (1 blocking card shows only the blocking dot on its tab). |
-| D5 | Fold control inside the dock | Clicking the active strip tab is the single fold control for every open card in the dock (including `question`; `AskCard` omits its internal fold chevron inside the dock while keeping it on the Question tab and side-pane Question view). |
+| D5 | Fold control inside the dock | Clicking the active strip tab is the single fold control for every open card in the dock (including `question`; `AskCard` omits its internal fold chevron inside the dock). |

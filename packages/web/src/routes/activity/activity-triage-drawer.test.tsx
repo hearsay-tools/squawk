@@ -68,7 +68,7 @@ const MOCK_ROUTES: Record<string, () => Response> = {
     createdAt: iso(-120_000), tokensUsed: 0, steps: [], sessionActive: false, finishBlocked: null,
   }),
   [`POST /api/v1/p/acme/runs/${FAILED_RUN_ID}/archive`]: () => jsonResponse({ id: FAILED_RUN_ID, archived: true }),
-  // The run's open wait carries the card (`questionWaits`): the task shows its Question tab.
+  // The run's open wait carries the card (`questionWaits`): the task shows its Needs you tab.
   [`GET /api/v1/p/acme/runs/${CARD_RUN_ID}`]: () => jsonResponse({
     id: CARD_RUN_ID, title: 'Pick an approach', task: 'Pick', workflow: 'quick-task',
     runner: 'claude', status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [],
@@ -150,7 +150,7 @@ describe('ActivityTriageDrawer inline resolution', () => {
     // The drawer body is the Question view: the context above the pinned card.
     expect(drawer.querySelector('[data-slot="question-view"] [data-slot="ask-context"]')?.textContent).toContain('Stripe retries duplicate webhook events.')
     expect(drawer.querySelector('[data-slot="question-view-card"] [data-slot="ask-card"]')).not.toBeNull()
-    // The run's wait carries no card (`questionWaits` is false): no Question tab, so the task.
+    // The run's wait carries no card (`questionWaits` is false): no Needs you tab, so the task.
     expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(taskHref(ASK_RUN_ID))
 
     // Single-select one-tap answer posts directly to the target project's run messages endpoint.
@@ -188,7 +188,7 @@ describe('ActivityTriageDrawer inline resolution', () => {
     expect(calls).toContain(`POST /api/v1/p/acme/runs/${FAILED_RUN_ID}/archive`)
   })
 
-  it('shows the Question view for a Needs answer row whose run shows the Question tab, and Open task opens that tab', async () => {
+  it('shows the Question view for a Needs answer row whose run shows the Needs you tab, and Open task opens that tab', async () => {
     const calls = mockApi()
     renderView([run({
       runId: CARD_RUN_ID, title: 'Pick an approach', status: RUN_STATUS.waiting, rung: 'needs-you',
@@ -198,7 +198,7 @@ describe('ActivityTriageDrawer inline resolution', () => {
     fireEvent.click(within(document.querySelector(`[data-activity-card="${CARD_RUN_ID}"]`) as HTMLElement).getByRole('button', { name: 'Answer' }))
     const drawer = await screen.findByRole('dialog')
     expect(await within(drawer).findByText('Which approach should I take?')).toBeTruthy()
-    await waitFor(() => expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(`${taskHref(CARD_RUN_ID)}/question`))
+    await waitFor(() => expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(`${taskHref(CARD_RUN_ID)}/needs-you`))
 
     // The context scrolls in its own region and the card sits in the pinned slot under it.
     const view = drawer.querySelector('[data-slot="question-view"]')
@@ -377,6 +377,7 @@ describe('ActivityTriageDrawer inline resolution', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
     const drawer = await screen.findByRole('dialog')
     const submitBtn = await within(drawer).findByRole('button', { name: 'Done & continue: Confirm prod cutover' })
+    expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(`${taskHref('run-card-done')}/needs-you`)
     fireEvent.click(submitBtn)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(calls).toContain(`POST /api/v1/p/acme/runs/run-card-done/cards/${cardId}/submit`)
