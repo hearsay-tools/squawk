@@ -45,6 +45,11 @@ ruleCases(probeReleasePort, {
       const command = ['node', 'fixture.mjs', '--port', String(port)].join(' ');
       await start(command);
     });`,
+    `async function handOff() {
+      const server = createServer(); server.listen(0);
+      const { port } = server.address();
+      server.close(() => start(port));
+    }`,
   ],
   valid: [
     `const server = createServer(handler);
@@ -67,6 +72,12 @@ ruleCases(probeReleasePort, {
       const { port } = server.address(); await request(port);
       await new Promise(resolve => server.close(resolve));
       const options = { port: 1 }; report(options.port);
+    }`,
+    `async function rebinds() {
+      const server = createServer(); server.listen(0);
+      let { port } = server.address(); await request(port);
+      server.close();
+      port = 5173;
     }`,
   ],
 });

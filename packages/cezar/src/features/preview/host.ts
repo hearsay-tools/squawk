@@ -233,12 +233,12 @@ export class PreviewHost implements PreviewHostLike {
     if (server) this.tell(entry, { t: 'state', stage: 'needs-approval', server, wasRunning: false });
   }
 
-  /** Stops a cezar-owned server. An adopted one is not Squawk's to stop: refused with `false`. */
+  /** Stops a cezar-owned server: true once its group is gone. An adopted one is not Squawk's to
+   *  stop: refused with `false`, as is a stop whose group outlived SIGKILL. */
   async stop(runId: string, port: number, reason: 'user' | 'idle'): Promise<boolean> {
     const dev = this.entries.get(runId)?.servers.get(port);
     if (!live(dev)) return false;
-    await this.stopServer(dev, reason);
-    return true;
+    return this.stopServer(dev, reason);
   }
 
   /** Whether the stop was overtaken by the run's release or an aborted request. */

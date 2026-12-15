@@ -393,6 +393,18 @@ describe('sweepPreviewLeftovers', () => {
     expect(existsSync(record)).toBe(false);
   });
 
+  it('keeps the record of a group that outlived SIGKILL, so the next boot tries again', async () => {
+    const child = strayFixture();
+    const pid = child.pid!;
+    const record = writeRecord(root, 'run-g', 5181, { pid, pgid: pid, startToken: processStartToken(pid) });
+    vi.mocked(stopGroup).mockResolvedValueOnce(false);
+    expect(await sweepPreviewLeftovers(root)).toBe(1);
+    expect(existsSync(record)).toBe(true);
+    expect(await sweepPreviewLeftovers(root)).toBe(1);
+    await exited(child);
+    expect(existsSync(record)).toBe(false);
+  });
+
   it('sweeps the records of a task the project move left in .ai/cezar/ too', async () => {
     const kept = '20000000-0000-4000-8000-000000000002';
     const moved = join(root, '.ai', 'squawk');

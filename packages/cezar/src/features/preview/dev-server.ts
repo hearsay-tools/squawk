@@ -317,14 +317,33 @@ function previewRunDirectories(dataDir: string): Array<{ runId: string; director
   return runs;
 }
 
+/** One leftover record: the kill it starts, or undefined when the record names nothing to kill. A
+ *  dev server's record stays until its group is gone, so the next boot tries a group that outlived
+ *  SIGKILL again; every other record goes now. */
+function sweepRecord(path: string, what: number | 'browser'): Promise<unknown> | undefined {
+  let record: unknown;
+  try { record = JSON.parse(readFileSync(path, 'utf8')); } catch { /* unreadable: nothing to kill */ }
+  const { pid, pgid, startToken } = (record ?? {}) as { pid?: unknown; pgid?: unknown; startToken?: unknown };
+  // A dev server leads its own group. The token verifies the pid only, so a record naming
+  // another group is not one Squawk wrote, and that group is never signalled.
+  // `recordedProcessLive` answers "alive" on any uncertainty; a kill needs an exact token match,
+  // so a record without a token, or a pid whose token cannot be read now, is skipped.
+  const ours = typeof pid === 'number' && typeof startToken === 'string' && (what === 'browser' || pgid === pid)
+    && recordedProcessLive({ pid, startToken }) && processStartToken(pid) === startToken;
+  if (!ours || what === 'browser') rmSync(path, { force: true });
+  if (!ours) return undefined;
+  if (what === 'browser') return terminatePid(pid);
+  return terminateGroup({ pid, start: startToken }).then(stopped => { if (stopped) rmSync(path, { force: true }); });
+}
+
 /**
  * Boot sweep: a crashed Squawk leaves pid records behind, `<port>.pid.json` for each dev server and
  * `chromium.pid.json` for the task's browser. Kill only when the recorded pid is still the process
  * we started (an exactly matching start token), so a reused pid is never hit; a missing or
  * unreadable token means skip. A dev server's whole group goes; Chromium shares Squawk's group, so
  * only its pid is signalled.
- * The record goes either way, except one `keep` claims: a server or browser the live host still runs.
- * Returns how many processes were killed.
+ * The record goes, except one `keep` claims (a server or browser the live host still runs) and one
+ * whose group outlived SIGKILL. Returns how many processes it tried to kill.
  */
 export async function sweepPreviewLeftovers(dataDir: string, opts: { keep?: ((runId: string, what: number | 'browser') => boolean) | undefined } = {}): Promise<number> {
   const kills: Promise<unknown>[] = [];
@@ -333,19 +352,8 @@ export async function sweepPreviewLeftovers(dataDir: string, opts: { keep?: ((ru
       if (!file.endsWith('.pid.json')) continue;
       const what = file === CHROMIUM_PID_FILE ? 'browser' : Number(file.slice(0, -'.pid.json'.length));
       if (opts.keep?.(runId, what)) continue;
-      const path = join(directory, file);
-      let record: unknown;
-      try { record = JSON.parse(readFileSync(path, 'utf8')); } catch { /* unreadable: nothing to kill */ }
-      rmSync(path, { force: true });
-      const { pid, pgid, startToken } = (record ?? {}) as { pid?: unknown; pgid?: unknown; startToken?: unknown };
-      if (typeof pid !== 'number' || typeof startToken !== 'string') continue;
-      // A dev server leads its own group. The token verifies the pid only, so a record naming
-      // another group is not one Squawk wrote, and that group is never signalled.
-      if (what !== 'browser' && pgid !== pid) continue;
-      // `recordedProcessLive` answers "alive" on any uncertainty; a kill needs an exact token match,
-      // so a record without a token, or a pid whose token cannot be read now, is skipped.
-      if (!recordedProcessLive({ pid, startToken }) || processStartToken(pid) !== startToken) continue;
-      kills.push(what === 'browser' ? terminatePid(pid) : terminateGroup({ pid, start: startToken }));
+      const kill = sweepRecord(join(directory, file), what);
+      if (kill) kills.push(kill);
     }
   }
   await Promise.all(kills);

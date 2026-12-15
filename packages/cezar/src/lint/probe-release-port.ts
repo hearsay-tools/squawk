@@ -31,7 +31,7 @@ function declaration(node: EsNode): EsNode | undefined {
   return undefined;
 }
 
-interface Listener { nodes: EsNode[]; closed: boolean; closedEnd: number; names: Set<string> }
+interface Listener { nodes: EsNode[]; closed: boolean; closedEnd: number; callbacks: Array<[number, number]>; names: Set<string> }
 interface Helper {
   listeners: Map<string, Listener>;
   aliases: Array<{ name: string; from: string }>;
@@ -44,9 +44,10 @@ interface Helper {
 
 const end = (node: EsNode): number => (node.range as [number, number])[1];
 
-/** A name read as a value: not a declared property key or a non-computed member name. */
+/** A name read as a value: not a declared property key, a non-computed member name or the target of `=`. */
 function readsValue(node: EsNode): boolean {
   const parent = node.parent;
+  if (parent?.type === 'AssignmentExpression' && parent.operator === '=' && child(parent, 'left') === node) return false;
   if (parent?.type === 'MemberExpression') return child(parent, 'property') !== node || parent.computed === true;
   if (parent?.type === 'Property') return child(parent, 'key') !== node || parent.shorthand === true;
   return true;
@@ -74,7 +75,7 @@ export const probeReleasePort: AstRule = {
     };
     const listener = (state: Helper, name: string): Listener => {
       let found = state.listeners.get(name);
-      if (!found) { found = { nodes: [], closed: false, closedEnd: Infinity, names: new Set() }; state.listeners.set(name, found); }
+      if (!found) { found = { nodes: [], closed: false, closedEnd: Infinity, callbacks: [], names: new Set() }; state.listeners.set(name, found); }
       return found;
     };
     return {
@@ -99,7 +100,12 @@ export const probeReleasePort: AstRule = {
           case 'listen':
             if (unwrap(children(node, 'arguments')[0])?.value === 0) found.nodes.push(node);
             break;
-          case 'close': found.closed = true; found.closedEnd = Math.min(found.closedEnd, end(node)); break;
+          case 'close':
+            found.closed = true;
+            found.closedEnd = Math.min(found.closedEnd, end(node));
+            // A close callback runs once the port is released.
+            for (const argument of children(node, 'arguments')) if (isFunction(argument)) found.callbacks.push([offset(argument), end(argument)]);
+            break;
           case 'address': {
             const name = binding(child(declaration(node) ?? node, 'id'));
             if (name) found.names.add(name);
@@ -133,7 +139,8 @@ export const probeReleasePort: AstRule = {
             // The port leaves the helper, or the helper itself hands it on after the close.
             const escaped = [...found.names].some(name => state.returns.has(name)
               || state.calls.some(call => call.argument === name && state.resolvers.has(call.callee))
-              || state.reads.some(read => read.name === name && read.at > found.closedEnd));
+              || state.reads.some(read => read.name === name && (read.at > found.closedEnd
+                || found.callbacks.some(([from, to]) => read.at > from && read.at < to))));
             if (escaped) for (const node of found.nodes) report(node, message);
           }
         }
