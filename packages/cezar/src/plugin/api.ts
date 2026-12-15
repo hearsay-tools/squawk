@@ -37,7 +37,7 @@ export interface SquawkPluginApi {
   registerHttpRoute(route: HttpRouteDefinition): void;
   /** Link to a built-in page or a literal GET handler from this setup. */
   registerCockpitNavigation(item: CockpitNavigationDefinition): void;
-  /** Provide a plain-text task line, or null to show nothing. */
+  /** Return text with an optional link to a page or your own GET handler, or null to omit the line. */
   registerCockpitTaskLine(provider: CockpitTaskLineDefinition): void;
   registerLiveTopic(topic: LiveTopicDefinition): void;
   registerServerHook(hook: ServerHookDefinition): void;
