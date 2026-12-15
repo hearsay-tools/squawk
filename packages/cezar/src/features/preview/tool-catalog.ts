@@ -1,5 +1,5 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import { previewStopRequestSchema, previewServeRequestSchema } from '@open-mercato/cezar-contract/preview';
+import { previewStopRequestSchema, previewServeRequestSchema } from '@hearsay-tools/squawk/plugin/contract/preview';
 
 export const previewToolDefinition = {
   name: 'squawk_preview_serve',

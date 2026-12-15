@@ -7,7 +7,7 @@
  * the supervisor tracks that same fingerprint, its state is `connected`, and a live loopback
  * tunnel port is present. An absent supervisor entry is never treated as connected.
  */
-import type { HostEntry, HostState } from '@open-mercato/cezar-contract/hosts';
+import type { HostEntry, HostState } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import type { Home } from '../../home/home.ts';
 import { getHostById } from './registry.ts';
 import { hostEntryFingerprint, type HostRuntimeSnapshot } from './supervisor.ts';

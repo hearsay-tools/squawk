@@ -13,11 +13,11 @@ import type {
   HostState,
   HostTruncatedProject,
   HostsRunsSearchResponse,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import {
   runsSearchResponseSchema,
   type RunsSearchQuery,
-} from '@open-mercato/cezar-contract/runs';
+} from '@hearsay-tools/squawk/plugin/contract/runs';
 import type { Home } from '../../home/home.ts';
 import {
   readResponseTextBounded,

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { previewStopRequestSchema, previewServeRequestSchema, type PreviewStopRequest, type PreviewStopResult, type PreviewServeRequest, type PreviewServeResult } from '@open-mercato/cezar-contract/preview';
+import { previewStopRequestSchema, previewServeRequestSchema, type PreviewStopRequest, type PreviewStopResult, type PreviewServeRequest, type PreviewServeResult } from '@hearsay-tools/squawk/plugin/contract/preview';
 import type { AgentToolSession } from '../../ci-wait/tool-registry.ts';
 import { previewStopResult, previewResult, validateRegistration, type PreviewHostLike } from './registration.ts';
 

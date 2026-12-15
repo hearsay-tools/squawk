@@ -12,7 +12,7 @@ import {
   hostsListResponseSchema,
   type HostEntry,
   type HostState,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';

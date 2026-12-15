@@ -20,7 +20,7 @@ import type {
   HostServerStatusResult,
   HostServerStopResult,
   HostServerResumeResult,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import { pidExists, processStartToken, sameIncarnation, type RecordedProcess } from '../../core/process-stat.ts';
 import type { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';

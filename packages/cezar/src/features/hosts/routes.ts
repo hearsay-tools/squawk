@@ -25,15 +25,15 @@ import {
   type HostSummary,
   type HostsRunsIndexResponse,
   type ProjectSignalsRecord,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import {
   emptyProjectSignal,
   isZeroProjectSignal,
   projectSignal,
   runSignalCategory,
-} from '@open-mercato/cezar-contract/project-signal';
-import { projectsResponseSchema, type ProjectListEntry } from '@open-mercato/cezar-contract/projects';
-import { runsSearchQuerySchema } from '@open-mercato/cezar-contract/runs';
+} from '@hearsay-tools/squawk/plugin/contract/project-signal';
+import { projectsResponseSchema, type ProjectListEntry } from '@hearsay-tools/squawk/plugin/contract/projects';
+import { runsSearchQuerySchema } from '@hearsay-tools/squawk/plugin/contract/runs';
 import type { ServerPluginContext, ServerProjectEntry } from '../../core/server-hook-registry.ts';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';

@@ -3,7 +3,7 @@ import { productEnvEntries } from '../../core/product-env.ts';
 import { previewStopResult } from './registration.ts';
 import { previewInvalidInput, previewOversized, previewRefusal } from './tool-errors.ts';
 import { servedPreviewEnabled } from './runtime.ts';
-import { previewStopRequestSchema, previewStopResultSchema, previewServeRequestSchema, previewServeResultSchema } from '@open-mercato/cezar-contract/preview';
+import { previewStopRequestSchema, previewStopResultSchema, previewServeRequestSchema, previewServeResultSchema } from '@hearsay-tools/squawk/plugin/contract/preview';
 import type { AgentToolDefinition } from '../../ci-wait/tool-registry.ts';
 
 import { PREVIEW_TOOL, PREVIEW_STOP_TOOL, formatPreviewTool, formatPreviewStopTool } from './tools.ts';

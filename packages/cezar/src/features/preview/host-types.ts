@@ -1,4 +1,4 @@
-import type { PreviewQuality, PreviewServer } from '@open-mercato/cezar-contract';
+import type { PreviewQuality, PreviewServer } from '@hearsay-tools/squawk/plugin/contract';
 import type { SpawnScope } from '../../core/spawn-scope.ts';
 import type { Home } from '../../home/home.ts';
 import type { RunAccess, RunEventLog, RunLookup, TaskExecutions, WorkerExecutions } from '../../runs/ports.ts';

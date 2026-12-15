@@ -1,7 +1,7 @@
 import { callTool } from '../../ci-wait/client.ts';
 import { previewRefusal } from './tool-errors.ts';
 import { previewStopResult } from './registration.ts';
-import { previewServeResultSchema, previewStopResultSchema, type PreviewStopResult, type PreviewServeResult } from '@open-mercato/cezar-contract/preview';
+import { previewServeResultSchema, previewStopResultSchema, type PreviewStopResult, type PreviewServeResult } from '@hearsay-tools/squawk/plugin/contract/preview';
 /**
  * hearsay-tools/cezarion#781: posts the arguments unparsed, so the server names the failing field in its hint. Every
  * transport failure, refusal or unreadable answer becomes the typed `unavailable` result; this

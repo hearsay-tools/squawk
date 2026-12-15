@@ -9,7 +9,7 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { workspaceIdentityResponseSchema, type WorkspaceIdentityResponse } from '@open-mercato/cezar-contract/workspace';
+import { workspaceIdentityResponseSchema, type WorkspaceIdentityResponse } from '@hearsay-tools/squawk/plugin/contract/workspace';
 import {
   SSH_TUNNEL_READY_TIMEOUT_MS,
   buildSshLocalEnv,

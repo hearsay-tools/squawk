@@ -13,7 +13,7 @@ import {
   slugHostId,
   updateHostInputSchema,
   type HostEntry,
-} from '@open-mercato/cezar-contract/hosts';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
 import type { Home } from '../../home/home.ts';
 import { HomeOutsideWriteError, HomeStore, readHomeFile } from '../../home/store.ts';
 

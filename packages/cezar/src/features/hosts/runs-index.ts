@@ -29,8 +29,8 @@ import type {
   HostSignalsEntry,
   HostState,
   HostsRunsIndexResponse,
-} from '@open-mercato/cezar-contract/hosts';
-import type { ProcessUsage } from '@open-mercato/cezar-contract/runs';
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
+import type { ProcessUsage } from '@hearsay-tools/squawk/plugin/contract/runs';
 import type {
   ServerPluginContext,
   ServerWorkspaceEventsPort,
