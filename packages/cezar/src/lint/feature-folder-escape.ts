@@ -2,7 +2,8 @@ import { isBuiltin } from 'node:module';
 import { posix } from 'node:path';
 import { bundledFeatureFolders } from '../plugin/bundled-features.ts';
 import { CONTRACT_ENTRIES, PLUGIN_CONTRACT } from '../plugin/contract-modules.ts';
-import type { AstRule, EsNode } from './ast-rule.ts';
+import { literal, unwrap } from './ast-syntax.ts';
+import { child, children, type AstRule, type EsNode } from './ast-rule.ts';
 import { classifyInFolder, folderCheck, normalizeUrlSegment, productionSource, type FolderScope } from './folder-escape.ts';
 import { featureDir as dir, isScreenSource } from './screen-source.ts';
 
@@ -26,12 +27,24 @@ function typeOnly(node: EsNode): boolean {
   return node.importKind === 'type' || node.exportKind === 'type' || node.type === 'TSImportType';
 }
 
+/** The shared scanner approximates dynamic segments with '*'. A screen needs a proven local target. */
+function staticText(node: EsNode | undefined): boolean {
+  const expr = unwrap(node);
+  if (expr?.type !== 'BinaryExpression' || expr.operator !== '+') return literal(expr) !== undefined;
+  return staticText(child(expr, 'left')) && staticText(child(expr, 'right'));
+}
+
+function computedImport(node: EsNode, spec: string | undefined): boolean {
+  if (node.type === 'ImportExpression') return spec === undefined || !staticText(child(node, 'source'));
+  return node.type === 'CallExpression' && (spec === undefined || !staticText(children(node, 'arguments')[0]));
+}
+
 function screenScope(file: string, folder: string): FolderScope {
   const test = /\.(?:test|testkit)\.tsx?$/.test(file);
   return {
     folder,
     classify(node, spec, mode) {
-      if (spec === undefined && (node.type === 'ImportExpression' || node.type === 'CallExpression')) return { kind: 'import', target: 'computed import' };
+      if (computedImport(node, spec)) return { kind: 'import', target: 'computed import' };
       if (spec?.startsWith('.') && !/^\.\.?\//.test(spec)) return { kind: 'import', target: spec };
       return classifyInFolder(folder, name => browser.has(name) || pureContracts.has(name)
         || (test && testOnly.has(name)) || (typeOnly(node) && CONTRACT_ENTRIES.has(name)), file, spec, mode);

@@ -134,6 +134,7 @@ describe('screen and server imports', () => {
     ],
     invalid: [...forbidden, ...imports(test), `import type { X } from '${contract}/unknown';`,
       `import { type X, schema } from '${contract}/reports';`, "export * from '../index';", "require('../index');", "require(name);", "import(name);",
+      "import('./' + name);", 'import(`./${name}`);', "require('./' + name);", 'require(`./${name}`);',
       "import('./%2e%2e/server');", "new URL('../asset', import.meta.url);"],
   });
   for (const suffix of ['test.ts', 'test.tsx', 'testkit.tsx']) {
