@@ -256,8 +256,9 @@ describe('DevServer', () => {
     const { pid, startToken } = pidRecord(supervisor);
     let memberRanAtStopped: boolean | undefined;
     supervisor.on('state', state => { if (state === 'stopped') memberRanAtStopped = groupRunning({ pid, start: startToken }); });
-    expect(await supervisor.stop('user')).toBe(true);
+    const stopped = await supervisor.stop('user');
     expect(memberRanAtStopped).toBe(false);
+    expect(stopped).toBe(true);
     expect(await probePort(fixturePort(supervisor))).toBe(false);
   });
 
