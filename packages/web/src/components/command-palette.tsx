@@ -147,8 +147,8 @@ function taskMatch(task: PaletteTask, projectName: string | null): PaletteMatch 
 }
 
 /** The `view` prefix keeps values unique across groups and gives "view git" a deterministic hit;
- *  the value is filter fodder, never rendered. */
-const viewMatch = (label: string): PaletteMatch => ({ value: `view ${label}` })
+ *  destinations distinguish plugin views that share a label. */
+const viewMatch = ({ to, label }: PaletteView): PaletteMatch => ({ value: `view ${to}`, keywords: [label] })
 
 /** The `project` prefix keeps values unique across groups; the id is what makes two same-named
  *  registry entries separately reachable. The root is how you tell apart two checkouts of one
@@ -509,7 +509,7 @@ function paletteGroups({
 }): PaletteGroup[] {
   const groups: PaletteGroup[] = [
     {
-      rows: views.map((view) => viewMatch(view.label)),
+      rows: views.map(viewMatch),
       node: (
         <CommandGroup key="views" heading="Views">
           {views.map((view) => {
@@ -517,7 +517,7 @@ function paletteGroups({
             return (
               <CommandItem
                 key={view.to}
-                {...viewMatch(view.label)}
+                {...viewMatch(view)}
                 data-slot="palette-view"
                 data-nav-to={view.to}
                 onSelect={() => (view.global ? goGlobal(view.to) : go(view.to, view.external))}

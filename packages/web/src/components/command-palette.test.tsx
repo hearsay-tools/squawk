@@ -292,6 +292,22 @@ describe('opening and closing', () => {
 })
 
 describe('Views group', () => {
+  it('opens the second of two same-labelled plugin views by keyboard after a label search', async () => {
+    const navigation = ['alpha', 'bravo'].map((id, order) => ({
+      id, order, scope: 'project', label: 'Help', icon: 'file-text',
+      target: { kind: 'route', path: `/api/v1/${id}` },
+    }))
+    renderPalette({ extraRoutes: { '/api/v1/health': { ...health(true), navigation } } })
+    openWith({ metaKey: true })
+    const input = await screen.findByRole('combobox')
+    fireEvent.change(input, { target: { value: 'view help' } })
+    expect(await screen.findAllByRole('option', { name: 'Help' })).toHaveLength(2)
+    using open = vi.spyOn(window, 'open').mockReturnValue(null)
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(open).toHaveBeenCalledWith('/api/v1/bravo', '_blank', 'noopener,noreferrer')
+  })
+
   it('opens All tasks outside the active project and closes the palette', async () => {
     renderPalette({
       projects: [project({ id: 'cezar' }), project({ id: 'shop' })],
