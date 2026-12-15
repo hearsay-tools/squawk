@@ -860,11 +860,12 @@ browser test harness; hearsay-tools/squawk#5381 weighs that cost.
 
 A count at `94ebd269d`: the feature folders hold 164 test files and 56 test helper files, and
 169 of these 220 files import a file outside their folder. `cez/feature-folder-escape` checks
-product files only. Reports has no test in its folder; its own tests are in `server/`. The
-package publishes no test entry. The browser tests are 130 files in `packages/web/e2e/`, with
-47 helper modules. Three things must exist before feature tests can move: a public test kit, the
-folder rule extended to tests, and a proof that the reports folder passes its tests against the
-installed package. No issue is filed for this yet.
+product files only, except in reports, where it also checks tests and test helpers. Reports has
+no test in its folder; its own tests are in `server/` and use core files. The package publishes
+no test entry. The browser tests are 130 files in `packages/web/e2e/`, with 47 helper modules.
+Three things must exist before feature tests can move: a public test kit, the folder rule
+extended to the tests of the other 11 features, and a proof that the reports folder passes its
+tests against the installed package. No issue is filed for this yet.
 
 After step 6 the order is (owner, 2026-12-15): first plugins that someone can install, with a
 trust decision; then more feature kit work on the 431 exceptions that
