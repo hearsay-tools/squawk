@@ -13,6 +13,7 @@ import { CONTRACT_ENTRIES } from './plugin/contract-modules.ts';
 /** The plugin entry and the runner kit subpaths `package.json` exports
  *  (spec 2026-11-24-plugin-loader-and-runner-kit § 2 and § 3). A host plugin imports them. */
 export const PLUGIN_ENTRY_FILES: readonly string[] = [
+  'dist/cockpit-kit.d.ts',
   'dist/plugin/index.js',
   'dist/plugin/runtime.js',
   'dist/plugin/model-settings.js',
@@ -45,6 +46,7 @@ export function findPackGaps(
   bundledRunnerIds: readonly string[],
   runnerAssetFiles: readonly string[] = [],
   bundledFeatureIds: readonly string[] = [],
+  screenFiles: readonly string[] = [],
 ): string[] {
   const gaps: string[] = [];
   if (!packedFiles.includes('web/dist/index.html')) {
@@ -67,6 +69,9 @@ export function findPackGaps(
   for (const id of bundledFeatureIds) {
     const entry = `dist/features/${id}/index.js`;
     if (!packedFiles.includes(entry)) gaps.push(`${entry} is missing — boot would not load the ${id} feature (run \`npm run build\`)`);
+  }
+  for (const file of screenFiles) {
+    if (!packedFiles.includes(file)) gaps.push(`${file} is missing — a bundled cockpit screen would not load`);
   }
   return gaps;
 }

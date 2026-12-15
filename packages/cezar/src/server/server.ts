@@ -35,6 +35,7 @@ import type { RunStore } from '../runs/store.ts';
 import { getRepoInfo, type RepoInfo } from '../core/git.ts';
 import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
+import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
 import { screenHealth } from '../core/cockpit-screen-registry.ts';
 import { cockpitNavigation } from '../core/cockpit-items.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
@@ -918,6 +919,7 @@ export function createApp(deps: ServerDeps) {
   }, { ...deps, version, localHandoff: () => capabilities().localHandoff });
   mountPluginLiveTopics({ socketHub: deps.socketHub, workspaceProjects, server: serverPluginHost.context, liveTopics: deps.liveTopics });
   const workspaceV1 = new Hono()
+    .route('/', createCockpitScreenRoutes())
     .route('/', liveRoutes)
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))
     .route('/', createModelsRoutes({ resolveWorkspaceProfile, modelCatalog }))
