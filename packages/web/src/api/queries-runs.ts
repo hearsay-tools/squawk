@@ -40,6 +40,7 @@ import {
   getArtifactMetadata,
   getArtifacts,
   getAutomations,
+  getCockpitTaskItems,
   getFileLink,
   getOpenTargets,
   getRun,
@@ -157,6 +158,16 @@ export function useRunRelationships(runId: string, options: { enabled?: boolean 
     queryKey: queryKeys.runs.relationships(runId),
     queryFn: ({ signal }) => getRunRelationships(runId, { signal }),
     enabled: options.enabled ?? true,
+  })
+}
+
+export function useCockpitTaskItems(id: string) {
+  const key = queryKeys.runs.cockpitItems(id)
+  const address = runAddress(id, { projectId: key[0], hostId: key[4] ?? undefined })
+  return useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => getCockpitTaskItems(address, { signal }),
+    retry: false,
   })
 }
 

@@ -3,6 +3,7 @@ import { CircleCheckIcon, CircleXIcon, FileDiffIcon, LayersIcon } from '@/compon
 import { ChartColumnIcon, CircleDollarSignIcon } from 'lucide-react'
 
 import type { ApiRun, StepState } from '@open-mercato/cezar-api-client'
+import { useCockpitTaskItems } from '@/api/queries'
 import { DiffStat } from '@/components/data-primitives'
 import { StatusDot, type StatusDotTone } from '@/components/status-dot'
 import { Link } from '@/lib/project-router'
@@ -11,7 +12,7 @@ import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { clockOf, fullTimeOf, span } from '@/routes/activity/activity-format'
 
-import { AutomationOrigin, WorkflowGlyph, activeWorkflowStep, statusTone, type SessionActivity } from './run-activity-dock'
+import { TaskLines, WorkflowGlyph, activeWorkflowStep, statusTone, type SessionActivity } from './run-activity-dock'
 import { WorkerWaitDetails, hasWorkerWaitDetails } from './run-relationships'
 import { ActivityWaits } from './activity-waits'
 import { stepGlyph, workflowStages, type StepGlyph, type WorkflowStage } from './step-rail'
@@ -40,6 +41,7 @@ const TRACK_MAX_STEPS = 6
  */
 export function ActivityHero({ run, activity, className }: { run: ApiRun; activity: SessionActivity; className?: string | undefined }) {
   const now = useNow(30_000)
+  const items = useCockpitTaskItems(run.id)
   const { line } = activity
   const active = activeWorkflowStep(run)
   // The step that failed now. A Continue adds a step and the earlier failed steps keep their errors,
@@ -83,7 +85,7 @@ export function ActivityHero({ run, activity, className }: { run: ApiRun; activi
           {workerWait ? <WorkerWaitDetails run={run} /> : null}
         </ActivityWaits>
         {stages.length > 1 ? <WorkflowTrack stages={stages} runStatus={run.status} now={now} /> : null}
-        <AutomationOrigin run={run} available={activity.automations} />
+        <TaskLines lines={items.data?.lines} />
       </div>
       <HeroTiles run={run} activity={activity} stages={stages} />
     </section>

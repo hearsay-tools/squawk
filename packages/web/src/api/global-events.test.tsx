@@ -13,7 +13,7 @@ import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { createQueryClient } from './query-client'
 import { resyncLive } from './live-coordinator'
 import { runsIndexSync } from './runs-index-sync'
-import { queryKeys, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
+import { queryKeys, useCockpitTaskItems, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
 import { TaskQuickList } from '../components/task-quick-list'
 import { NotifyingStatus } from '../routes/task-thread/handoff-action'
 import { seedHealthCapabilities } from '@/test/capabilities.testkit'
@@ -1782,6 +1782,23 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     await waitFor(() => expect(invalidatedKeys(invalidate)).toEqual([workspaceQueryKeys.runsIndex, queryKeys.health]))
   })
 
+
+  it('refreshes only the visible task lines on matching summaries and reconnect', async () => {
+    const { source } = mount()
+    await act(async () => source.open())
+    const reads = vi.fn(() => json({ lines: [] }))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/cockpit-items') ? reads() : json({})))
+    const view = renderHook(() => useCockpitTaskItems('visible'), { wrapper })
+    await waitFor(() => expect(view.result.current.isSuccess).toBe(true))
+    source.emit('run-summary', stampedRun(runRecord('other')))
+    source.emit('run-summary', stampedRun(runRecord('visible'), 'other-project'))
+    expect(reads).toHaveBeenCalledTimes(1)
+    source.emit('run-summary', stampedRun(runRecord('visible')))
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(2))
+    source.drop()
+    source.open()
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(3))
+  })
 
   it('refetches the authoritative endpoints on reconnect', async () => {
     const { source } = mount()
