@@ -38,8 +38,8 @@ async function fixture(absent = false, plugin?: string) {
     return cockpitTaskItemsSchema.parse(await response.json()).lines;
   };
   const run = store.createRun({ title: 'test', workflow: 'quick-task', task: 'test', steps: [] });
-  const automate = () => store.updateRun(run.id, { automationTrigger: {
-    automationId: 'nightly', automationRevision: 1, receiptId: 'r', trigger: 'schedule', occurrenceAt: run.createdAt,
+  const automate = (automationId = 'nightly') => store.updateRun(run.id, { automationTrigger: {
+    automationId, automationRevision: 1, receiptId: 'r', trigger: 'schedule', occurrenceAt: run.createdAt,
   } });
   return { store, navigation, read, lines, run, automate };
 }
@@ -64,6 +64,14 @@ it('serves the owning project’s lines and updates navigation and link state to
     expect(await lines(github.id)).toEqual(expected);
     vi.stubEnv('HSQ_AUTOMATIONS', '0');
     expect((await navigation()).map(item => item.label)).not.toContain('Automations');
+    expect(await lines(run.id)).toEqual([{ id: 'automation-origin', text: 'Launched by Automation' }]);
+  } finally { store.close(); }
+});
+
+it('keeps the origin as plain text when a saved automation ID cannot form a log link', async () => {
+  const { store, lines, run, automate } = await fixture();
+  try {
+    automate('nightly.v2');
     expect(await lines(run.id)).toEqual([{ id: 'automation-origin', text: 'Launched by Automation' }]);
   } finally { store.close(); }
 });
