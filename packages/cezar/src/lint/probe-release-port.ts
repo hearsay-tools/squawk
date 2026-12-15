@@ -1,5 +1,5 @@
 import { child, children, nameOf, type AstRule, type EsNode } from './ast-rule.ts';
-import { propertyName, unwrap, walk } from './ast-syntax.ts';
+import { offset, propertyName, unwrap, walk } from './ast-syntax.ts';
 
 const isFunction = (node: EsNode): boolean => /^(?:ArrowFunctionExpression|FunctionExpression|FunctionDeclaration)$/.test(node.type);
 
@@ -31,18 +31,45 @@ function declaration(node: EsNode): EsNode | undefined {
   return undefined;
 }
 
-interface Listener { nodes: EsNode[]; closed: boolean; names: Set<string> }
+interface Listener { nodes: EsNode[]; closed: boolean; closedEnd: number; callbacks: Array<[number, number]>; names: Set<string> }
 interface Helper {
   listeners: Map<string, Listener>;
   aliases: Array<{ name: string; from: string }>;
   returns: Set<string>;
   calls: Array<{ callee: string; argument: string }>;
   resolvers: Set<string>;
+  /** Identifiers read in this helper, with their offsets, for a port used after its listener closed. */
+  reads: Array<{ name: string; at: number }>;
+}
+
+const end = (node: EsNode): number => (node.range as [number, number])[1];
+
+/** Whether `node` is only written by a plain `=`, directly or inside a destructuring target. */
+function assigned(node: EsNode): boolean {
+  let current = node;
+  for (let parent = node.parent; parent; current = parent, parent = parent.parent) {
+    if (parent.type === 'AssignmentExpression') return parent.operator === '=' && child(parent, 'left') === current;
+    const target = (parent.type === 'Property' && (child(parent, 'value') === current || parent.shorthand === true))
+      || (parent.type === 'AssignmentPattern' && child(parent, 'left') === current)
+      || ['ObjectPattern', 'ArrayPattern', 'RestElement'].includes(parent.type);
+    if (!target) return false;
+  }
+  return false;
+}
+
+/** A name read as a value: not a declared property key, a non-computed member name or the target of `=`. */
+function readsValue(node: EsNode): boolean {
+  const parent = node.parent;
+  if (assigned(node)) return false;
+  if (parent?.type === 'MemberExpression') return child(parent, 'property') !== node || parent.computed === true;
+  if (parent?.type === 'Property') return child(parent, 'key') !== node || parent.shorthand === true;
+  return true;
 }
 
 const message = 'Bind port 0 in the listening process and report its bound port; do not release a probe port for another listener (hearsay-tools/squawk#3665).';
 
-/** Static syntax: local listener names, address/port captures, return and Promise resolution.
+/** Static syntax: local listener names, address/port captures, return, Promise resolution and
+ * reads of the port after the first close in the same helper.
  * No imports, aliases across helpers or dynamically computed property names are followed. */
 export const probeReleasePort: AstRule = {
   name: 'probe-release-port',
@@ -54,14 +81,14 @@ export const probeReleasePort: AstRule = {
       const owner = helper(node);
       let state = scopes.get(owner);
       if (!state) {
-        state = { listeners: new Map(), aliases: [], returns: new Set(), calls: [], resolvers: new Set() };
+        state = { listeners: new Map(), aliases: [], returns: new Set(), calls: [], resolvers: new Set(), reads: [] };
         scopes.set(owner, state);
       }
       return state;
     };
     const listener = (state: Helper, name: string): Listener => {
       let found = state.listeners.get(name);
-      if (!found) { found = { nodes: [], closed: false, names: new Set() }; state.listeners.set(name, found); }
+      if (!found) { found = { nodes: [], closed: false, closedEnd: Infinity, callbacks: [], names: new Set() }; state.listeners.set(name, found); }
       return found;
     };
     return {
@@ -86,7 +113,12 @@ export const probeReleasePort: AstRule = {
           case 'listen':
             if (unwrap(children(node, 'arguments')[0])?.value === 0) found.nodes.push(node);
             break;
-          case 'close': found.closed = true; break;
+          case 'close':
+            found.closed = true;
+            found.closedEnd = Math.min(found.closedEnd, end(node));
+            // A close callback runs once the port is released.
+            for (const argument of children(node, 'arguments')) if (isFunction(argument)) found.callbacks.push([offset(argument), end(argument)]);
+            break;
           case 'address': {
             const name = binding(child(declaration(node) ?? node, 'id'));
             if (name) found.names.add(name);
@@ -104,6 +136,10 @@ export const probeReleasePort: AstRule = {
           if (from) facts(node).aliases.push({ name, from });
         });
       },
+      Identifier(node) {
+        const name = nameOf(node);
+        if (name && readsValue(node)) facts(node).reads.push({ name, at: offset(node) });
+      },
       ReturnStatement(node) {
         const name = nameOf(unwrap(child(node, 'argument')));
         if (name) facts(node).returns.add(name);
@@ -113,8 +149,11 @@ export const probeReleasePort: AstRule = {
           for (const found of state.listeners.values()) {
             if (!found.closed || found.nodes.length === 0) continue;
             for (const alias of state.aliases) if (found.names.has(alias.from)) found.names.add(alias.name);
+            // The port leaves the helper, or the helper itself hands it on after the close.
             const escaped = [...found.names].some(name => state.returns.has(name)
-              || state.calls.some(call => call.argument === name && state.resolvers.has(call.callee)));
+              || state.calls.some(call => call.argument === name && state.resolvers.has(call.callee))
+              || state.reads.some(read => read.name === name && (read.at > found.closedEnd
+                || found.callbacks.some(([from, to]) => read.at > from && read.at < to))));
             if (escaped) for (const node of found.nodes) report(node, message);
           }
         }

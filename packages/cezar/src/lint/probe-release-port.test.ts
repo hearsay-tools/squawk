@@ -37,7 +37,19 @@ ruleCases(probeReleasePort, {
       await new Promise(resolve => probe.close(resolve));
       return port;
     }`,
-
+    `it('reuses a released port inline', async () => {
+      const listener = createServer();
+      await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+      const { port } = listener.address();
+      await new Promise(resolve => listener.close(() => resolve()));
+      const command = ['node', 'fixture.mjs', '--port', String(port)].join(' ');
+      await start(command);
+    });`,
+    `async function handOff() {
+      const server = createServer(); server.listen(0);
+      const { port } = server.address();
+      server.close(() => start(port));
+    }`,
   ],
   valid: [
     `const server = createServer(handler);
@@ -55,7 +67,21 @@ ruleCases(probeReleasePort, {
       const { port } = server.address(); request(port); server.close();
     }
     function unrelated() { const port = 123; return port; }`,
-
+    `async function closesLast() {
+      const server = createServer(); server.listen(0);
+      const { port } = server.address(); await request(port);
+      await new Promise(resolve => server.close(resolve));
+      const options = { port: 1 }; report(options.port);
+    }`,
+    `async function rebinds() {
+      const server = createServer(); server.listen(0);
+      let { port } = server.address(); await request(port);
+      server.close();
+      port = 5173;
+      ({ port } = replacement);
+      [port] = [5174];
+      ({ next: port = 0 } = replacement);
+    }`,
   ],
 });
 

@@ -64,6 +64,7 @@ export function pickFreeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
+    // oxlint-disable-next-line cez/probe-release-port -- ssh -L takes a numeric port; openSshTunnel reports a bind race and retries
     server.listen(0, '127.0.0.1', () => {
       const address = server.address();
       if (!address || typeof address === 'string') {

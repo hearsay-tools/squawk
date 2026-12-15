@@ -10,7 +10,8 @@ import type { PreviewServer } from '@open-mercato/cezar-contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { processStartToken } from '../../core/process-stat.ts';
-import { DevServer, probePort, sweepPreviewLeftovers, trimLog } from './dev-server.ts';
+import { DevServer, probePort, sweepPreviewLeftovers, trimLog, type DevServerState } from './dev-server.ts';
+import { groupRunning, stopGroup } from '../../detached-process.ts';
 import { forgetLegacyRunIds, LEGACY_RUNS_FILE } from '../../legacy-runs.ts';
 import { fixtureProcessGuard } from './preview.testkit.ts';
 import { shellQuote } from '../../core/shell-env.ts';
@@ -22,6 +23,11 @@ allowLaunches('dev-server');
 vi.mock('../../core/process-stat.ts', async importOriginal => {
   const actual = await importOriginal<typeof import('../../core/process-stat.ts')>();
   return { ...actual, processStartToken: vi.fn(actual.processStartToken) };
+});
+
+vi.mock('../../detached-process.ts', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../detached-process.ts')>();
+  return { ...actual, stopGroup: vi.fn(actual.stopGroup) };
 });
 
 const FIXTURE = fileURLToPath(new URL('./__fixtures__/fake-dev-server.mjs', import.meta.url));
@@ -89,17 +95,29 @@ function stateChanges(supervisor: DevServer): string[] {
   return seen;
 }
 
-/** The poll ends the moment `check` holds; the bound only ends a hang. */
-async function until(check: () => boolean, timeoutMs = 15_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error('timed out waiting for condition');
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
+/** Resolves once the supervisor is in `want` (or `want()` holds): checked now, then at each of its
+ *  own 'state' and 'attempt' events. The test timeout ends a hang. */
+function reached(supervisor: DevServer, want: DevServerState | (() => boolean)): Promise<void> {
+  const holds = typeof want === 'function' ? want : () => supervisor.state === want;
+  return new Promise(resolve => {
+    if (holds()) return resolve();
+    const check = () => {
+      if (!holds()) return;
+      supervisor.off('state', check).off('attempt', check);
+      resolve();
+    };
+    supervisor.on('state', check).on('attempt', check);
+  });
+}
+
+function pidRecord(supervisor: DevServer): { path: string; pid: number; startToken: string } {
+  const path = join(root, 'preview', `${registrations.get(supervisor)!.port}.pid.json`);
+  return { path, ...(JSON.parse(readFileSync(path, 'utf8')) as { pid: number; startToken: string }) };
 }
 
 describe('probePort', () => {
   it('is true for a listener on 127.0.0.1 and false for a closed port', async () => {
+    // oxlint-disable-next-line cez/probe-release-port -- the test probes the port it released; no other listener gets it
     const listener = createServer().listen(0, '127.0.0.1');
     await new Promise(resolve => listener.once('listening', resolve));
     const { port } = listener.address() as { port: number };
@@ -124,7 +142,7 @@ describe('DevServer', () => {
     const seen = stateChanges(supervisor);
     supervisor.start();
     expect(supervisor.state).toBe('starting');
-    await until(() => supervisor.state === 'up');
+    await reached(supervisor, 'up');
     expect(seen).toEqual(['up']);
     expect(supervisor.attempts).toBeGreaterThan(1);
   });
@@ -135,7 +153,7 @@ describe('DevServer', () => {
     const attempts: number[] = [];
     supervisor.on('attempt', attempt => attempts.push(attempt));
     supervisor.start();
-    await until(() => attempts.length >= 3);
+    await reached(supervisor, () => attempts.length >= 3);
     expect(attempts.slice(0, 3)).toEqual([1, 2, 3]);
   });
 
@@ -143,7 +161,7 @@ describe('DevServer', () => {
     const port = 0;
     const supervisor = supervise(port, ['--host', '::1'], { probeMs: 50 });
     supervisor.start();
-    await until(() => supervisor.state === 'up');
+    await reached(supervisor, 'up');
   });
 
   it('goes starting -> stalled after waitMs, and keepWaiting returns to starting with a fresh window', async () => {
@@ -178,7 +196,7 @@ describe('DevServer', () => {
     const port = 0;
     const supervisor = supervise(port, ['--lines', '7', '--exit-code', '1'], { probeMs: 50 });
     supervisor.start();
-    await until(() => supervisor.state === 'exited');
+    await reached(supervisor, 'exited');
     expect(supervisor.exitCode).toBe(1);
     expect(supervisor.logTail()).toEqual(['fake-dev-server line 4', 'fake-dev-server line 5', 'fake-dev-server line 6', 'fake-dev-server line 7']);
     expect(supervisor.logTail(2)).toEqual(['fake-dev-server line 6', 'fake-dev-server line 7']);
@@ -190,7 +208,7 @@ describe('DevServer', () => {
     const supervisor = new DevServer({ server, worktreePath: root, dir: join(root, 'preview') });
     supervisors.push(supervisor);
     supervisor.start();
-    await until(() => supervisor.state === 'exited');
+    await reached(supervisor, 'exited');
     expect(supervisor.logTail().join('\n')).toMatch(/ENOENT/);
   });
 
@@ -198,7 +216,7 @@ describe('DevServer', () => {
     const port = 0;
     const supervisor = supervise(port, ['--stdin-eof'], { probeMs: 50 });
     supervisor.start();
-    await until(() => supervisor.state === 'exited');
+    await reached(supervisor, 'exited');
     expect(supervisor.exitCode).toBe(0);
     expect(supervisor.logTail()).toContain('stdin-eof');
   });
@@ -207,7 +225,7 @@ describe('DevServer', () => {
     const port = 0;
     const supervisor = supervise(port, [], { probeMs: 50 });
     supervisor.start();
-    await until(() => supervisor.state === 'up');
+    await reached(supervisor, 'up');
     const recordPath = join(root, 'preview', `${registrations.get(supervisor)!.port}.pid.json`);
     const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { pid: number; pgid: number; startToken?: string };
     expect(record.pgid).toBe(record.pid);
@@ -222,18 +240,43 @@ describe('DevServer', () => {
     const supervisor = supervise(port, ['--fork'], { probeMs: 50 });
     const seen = stateChanges(supervisor);
     supervisor.start();
-    await until(() => supervisor.state === 'up');
+    await reached(supervisor, 'up');
     expect(await probePort(fixturePort(supervisor))).toBe(true);
     await supervisor.stop('user');
     expect(supervisor.state).toBe('stopped');
     expect(seen).toEqual(['up', 'stopped']);
-    // stop() resolves once no member of the group runs, so the first probe already finds the
-    // port free; the loop only absorbs the kernel's teardown lag, and the bound ends a hang.
-    const deadline = Date.now() + 10_000;
-    while (await probePort(fixturePort(supervisor))) {
-      if (Date.now() > deadline) throw new Error('port still held after stop');
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
+    // stop() resolves once no member of the group runs, and a process closes its sockets before it is a zombie.
+    expect(await probePort(fixturePort(supervisor))).toBe(false);
+  });
+
+  it('reports stopped only once no member runs, not when the leader exits on SIGTERM', async () => {
+    const supervisor = supervise(0, ['--fork', '--ignore-term'], { probeMs: 50 });
+    supervisor.start();
+    await reached(supervisor, 'up');
+    const { pid, startToken } = pidRecord(supervisor);
+    let memberRanAtStopped: boolean | undefined;
+    supervisor.on('state', state => { if (state === 'stopped') memberRanAtStopped = groupRunning({ pid, start: startToken }); });
+    const stopped = await supervisor.stop('user');
+    expect(memberRanAtStopped).toBe(false);
+    expect(stopped).toBe(true);
+    expect(await probePort(fixturePort(supervisor))).toBe(false);
+  });
+
+  it('a stop whose group outlives SIGKILL is not "stopped": the record and the log say so, and the next stop tries again', async () => {
+    const supervisor = supervise(0, ['--fork'], { probeMs: 50 });
+    const seen = stateChanges(supervisor);
+    supervisor.start();
+    await reached(supervisor, 'up');
+    const { path } = pidRecord(supervisor);
+    vi.mocked(stopGroup).mockResolvedValueOnce(false);
+    expect(await supervisor.stop('user')).toBe(false);
+    expect(supervisor.state).toBe('up');
+    expect(existsSync(path)).toBe(true);
+    expect(supervisor.logTail().join('\n')).toMatch(/still run after SIGKILL/);
+    expect(await supervisor.stop('user')).toBe(true);
+    expect(seen).toEqual(['up', 'stopped']);
+    expect(existsSync(path)).toBe(false);
+    expect(await probePort(fixturePort(supervisor))).toBe(false);
   });
 
   it('runs the command in the curated env: host secrets and session authority stay out (#427)', async () => {
@@ -249,7 +292,7 @@ describe('DevServer', () => {
       const supervisor = new DevServer({ server, worktreePath: root, dir: join(root, 'preview') });
       supervisors.push(supervisor);
       supervisor.start();
-      await until(() => supervisor.state === 'exited');
+      await reached(supervisor, 'exited');
       expect(supervisor.logTail()).toEqual(['gh=unset ant=unset tool=unset flag=kept path=set']);
     } finally {
       vi.unstubAllEnvs();
@@ -266,7 +309,7 @@ describe('DevServer', () => {
       const supervisor = new DevServer({ server, worktreePath: root, dir: join(root, 'preview') });
       supervisors.push(supervisor);
       supervisor.start();
-      await until(() => supervisor.state === 'exited');
+      await reached(supervisor, 'exited');
       expect(supervisor.logTail()).toEqual(['home=unset']);
     } finally { vi.unstubAllEnvs(); }
   });
@@ -275,7 +318,7 @@ describe('DevServer', () => {
     const port = 0;
     const supervisor = supervise(port, ['--fork', '--leader-exits', '--ignore-term'], { probeMs: 50 });
     supervisor.start();
-    await until(() => supervisor.state === 'exited');
+    await reached(supervisor, 'exited');
     const recordPath = join(root, 'preview', `${registrations.get(supervisor)!.port}.pid.json`);
     expect(supervisor.exitCode).toBe(3);
     expect(existsSync(recordPath)).toBe(true);
@@ -288,10 +331,10 @@ describe('DevServer', () => {
     const port = 0;
     const first = supervise(port, ['--lines', '3', '--exit-code', '1'], { probeMs: 50 });
     first.start();
-    await until(() => first.state === 'exited');
+    await reached(first, 'exited');
     const again = supervise(port, ['--exit-code', '2'], { probeMs: 50 });
     again.start();
-    await until(() => again.state === 'exited');
+    await reached(again, 'exited');
     expect(again.logTail()).toEqual([]);
   });
 
@@ -299,7 +342,7 @@ describe('DevServer', () => {
     const port = 0;
     const supervisor = supervise(port, ['--exit-code', '2'], { probeMs: 50 });
     supervisor.start();
-    await until(() => supervisor.state === 'exited');
+    await reached(supervisor, 'exited');
     await supervisor.stop('release');
     await supervisor.stop('release');
     expect(supervisor.state).toBe('exited');
@@ -348,6 +391,32 @@ describe('sweepPreviewLeftovers', () => {
     expect(await sweepPreviewLeftovers(root)).toBe(1);
     await exited(child);
     expect(existsSync(record)).toBe(false);
+  });
+
+  it('keeps the record of a group that outlived SIGKILL, so the next boot tries again', async () => {
+    const child = strayFixture();
+    const pid = child.pid!;
+    const record = writeRecord(root, 'run-g', 5181, { pid, pgid: pid, startToken: processStartToken(pid) });
+    vi.mocked(stopGroup).mockResolvedValueOnce(false);
+    expect(await sweepPreviewLeftovers(root)).toBe(1);
+    expect(existsSync(record)).toBe(true);
+    expect(await sweepPreviewLeftovers(root)).toBe(1);
+    await exited(child);
+    expect(existsSync(record)).toBe(false);
+  });
+
+  it('keeps the record a server started on the port wrote while the sweep stopped the old group', async () => {
+    const child = strayFixture();
+    const pid = child.pid!;
+    const record = writeRecord(root, 'run-k', 5182, { pid, pgid: pid, startToken: processStartToken(pid) });
+    vi.mocked(stopGroup).mockImplementationOnce(async (group, options) => {
+      const stopped = await vi.mocked(stopGroup).getMockImplementation()!(group, options);
+      writeFileSync(record, JSON.stringify({ pid: 1, pgid: 1, startToken: 'successor' }));
+      return stopped;
+    });
+    expect(await sweepPreviewLeftovers(root)).toBe(1);
+    await exited(child);
+    expect(JSON.parse(readFileSync(record, 'utf8'))).toMatchObject({ startToken: 'successor' });
   });
 
   it('sweeps the records of a task the project move left in .ai/cezar/ too', async () => {

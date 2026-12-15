@@ -35,7 +35,7 @@ import { chromiumMissingState, SharedDownload } from './host-download.ts';
 import type { AgentGrant, AgentRefusal, DownloadDemand, GrantEntry, OpenOptions, PreviewHostDeps, PreviewTarget, RunContext } from './host-types.ts';
 
 export class PreviewHost implements PreviewHostLike {
-  private readonly stopping = new Map<DevServerLike, Promise<void>>();
+  private readonly stopping = new Map<DevServerLike, Promise<boolean>>();
   private readonly entries = new Map<string, RunEntry>();
   private readonly grants = new Map<string, GrantEntry>();
   private readonly settledEnds = new SettledEnds();
@@ -221,8 +221,9 @@ export class PreviewHost implements PreviewHostLike {
     if (!entry) return;
     const current = entry.servers.get(port);
     entry.approvals.delete(port);
-    // Keep the old process reachable until teardown finishes: release must await it too.
-    if (owned(current)) await this.stopServer(current, 'release');
+    // Keep the old process reachable until teardown finishes: release must await it too. A group
+    // that outlived the stop stays on the entry, so release tries again.
+    if (owned(current) && !(await this.stopServer(current, 'release'))) return;
     if (entry.released) return;
     if (entry.servers.get(port) === current) entry.servers.delete(port);
     if (!entry.viewer || entry.port !== port) return;
@@ -232,12 +233,12 @@ export class PreviewHost implements PreviewHostLike {
     if (server) this.tell(entry, { t: 'state', stage: 'needs-approval', server, wasRunning: false });
   }
 
-  /** Stops a cezar-owned server. An adopted one is not Squawk's to stop: refused with `false`. */
+  /** Stops a cezar-owned server: true once its group is gone. An adopted one is not Squawk's to
+   *  stop: refused with `false`, as is a stop whose group outlived SIGKILL. */
   async stop(runId: string, port: number, reason: 'user' | 'idle'): Promise<boolean> {
     const dev = this.entries.get(runId)?.servers.get(port);
     if (!live(dev)) return false;
-    await this.stopServer(dev, reason);
-    return true;
+    return this.stopServer(dev, reason);
   }
 
   /** Whether the stop was overtaken by the run's release or an aborted request. */
@@ -280,14 +281,15 @@ export class PreviewHost implements PreviewHostLike {
     if (dev === 'adopted') return previewStopResult('adopted');
     const approval = entry.approvals.get(port);
     if (!owned(dev)) return previewStopResult('approval_required');
-    await this.stopServer(dev, 'user');
+    const stopped = await this.stopServer(dev, 'user');
     if (this.stopAborted(entry, signal)) return previewStopResult('unavailable');
+    if (!stopped) return previewStopResult('stop_failed');
     if (!restart) return previewStopResult('stopped');
     if (!this.approvalHolds(entry, port, approval)) return previewStopResult('approval_required');
     return this.restartAfterStop(runId, entry, port, dev, approval, signal);
   }
 
-  private stopServer(dev: DevServerLike, reason: 'user' | 'idle' | 'release'): Promise<void> {
+  private stopServer(dev: DevServerLike, reason: 'user' | 'idle' | 'release'): Promise<boolean> {
     const pending = this.stopping.get(dev);
     if (pending) return pending;
     const stop = dev.stop(reason).finally(() => { this.stopping.delete(dev); });
