@@ -1,6 +1,16 @@
 {
   // Packaged tests import built modules. CI checks them after the application build.
   "extends": "./tsconfig.test.json",
-  "include": ["test/e2e/**/*.ts"],
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "paths": {
+      "@hearsay-tools/squawk/cockpit-kit": ["./dist/cockpit-kit.d.ts"],
+      "react": ["../web/node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["../web/node_modules/@types/react/jsx-runtime.d.ts"],
+      "react-router": ["../web/node_modules/react-router/dist/development/index.d.ts"]
+    }
+  },
+  "include": ["test/e2e/**/*.ts", "test/e2e/**/*.tsx"],
   "exclude": []
 }

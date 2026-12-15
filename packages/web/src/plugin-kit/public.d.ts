@@ -1,0 +1,129 @@
+/** The browser API. Keep UI implementation dependencies private. The source kit must satisfy this surface. */
+import type { ComponentProps, ReactElement, ReactNode, Ref } from 'react'
+import type { LinkProps, NavigateFunction } from 'react-router'
+import type { ConfigResponse, RunnerModelCatalogResponse } from '@hearsay-tools/squawk/plugin/contract/workspace'
+import type { RunnerModelPreset, RunnersResponse } from '@hearsay-tools/squawk/plugin/contract/runners'
+import type { WorkflowsResponse } from '@hearsay-tools/squawk/plugin/contract/workflows'
+
+type View<P> = (props: P) => ReactNode
+type Toggle = { open?: boolean; defaultOpen?: boolean; onOpenChange?: (open: boolean) => void; disabled?: boolean }
+type ButtonProps = ComponentProps<'button'> & {
+  variant?: 'primary' | 'contrast' | 'outline' | 'ghost' | 'danger-ghost'
+  size?: 'default' | 'sm' | 'icon' | 'icon-sm' | 'block'
+  asChild?: boolean
+}
+export const Button: View<ButtonProps>
+export const Disclosure: View<ComponentProps<'div'> & Toggle>
+export const DisclosureButton: View<ComponentProps<'button'> & { open: boolean; controls?: string }>
+export const DisclosureContent: View<ComponentProps<'div'>>
+export const DisclosureSummary: View<ComponentProps<'summary'>>
+export const DisclosureTrigger: View<ComponentProps<'button'>>
+export const Input: View<ComponentProps<'input'>>
+export const Label: View<ComponentProps<'label'>>
+export const Select: View<Toggle & { children?: ReactNode; value?: string; defaultValue?: string; onValueChange?: (value: string) => void; name?: string; required?: boolean }>
+export const SelectContent: View<ComponentProps<'div'> & { position?: 'item-aligned' | 'popper'; align?: 'start' | 'center' | 'end' }>
+export const SelectItem: View<ComponentProps<'div'> & { value: string; disabled?: boolean }>
+export const SelectTrigger: View<ComponentProps<'button'>>
+export const SelectValue: View<ComponentProps<'span'> & { placeholder?: ReactNode }>
+export const Switch: View<ComponentProps<'button'> & { checked?: boolean; defaultChecked?: boolean; onCheckedChange?: (value: boolean) => void }>
+export const Textarea: View<ComponentProps<'textarea'>>
+
+export type StatusDotShape = 'filled' | 'ring' | 'workers'
+export type StatusDotTone = 'success' | 'pending' | 'danger' | 'accent' | 'info' | 'running' | 'neutral'
+export interface StatusPresentation {
+  category: 'execution' | 'attention' | 'review' | 'archive' | 'capability'
+  label: string
+  tone: StatusDotTone
+  shape: StatusDotShape
+  pulse: boolean
+}
+export const ARCHIVED_STATUS: StatusPresentation
+export const Pill: View<ComponentProps<'span'> & { dot?: StatusDotTone; shape?: StatusDotShape; pulse?: boolean }>
+export const CenteredState: View<{
+  icon: ReactNode; title: string; subtitle?: string; children?: ReactNode; actions?: ReactNode
+  backdrop?: boolean; heading?: 'h1' | 'h2'; tone?: 'neutral' | 'primary' | 'danger'; className?: string
+}>
+type Density = 'empty' | 'sparse' | 'full'
+export function pageShellDensity(count: number, sparseLimit?: number): Density
+type Page = View<{
+  route: string; density: Density; children?: ReactNode; className?: string; bodyClassName?: string
+  header?: {
+    title: ReactNode; scope?: ReactNode; subtitle?: ReactNode; status?: ReactNode; primaryAction?: ReactNode
+    secondaryActions?: ReactNode; headerExtra?: ReactNode; headerRef?: Ref<HTMLElement>; headerSlot?: string
+    scopeSlot?: string; subtitleSlot?: string; hideScopeOnMobile?: boolean; hideSubtitleOnMobile?: boolean
+    fullWidthActionsOnMobile?: boolean
+  }
+  headerSpacing?: 'default' | 'compact' | 'none'; fillHeight?: boolean; flushPadding?: boolean
+  beforeHeader?: ReactNode; emptyState?: ReactNode; sparseFooter?: ReactNode; rootRef?: Ref<HTMLDivElement>
+  rootProps?: Record<string, string | boolean | undefined>
+}>
+export const TablePage: Page
+export const ReadingPage: Page
+export const FormPage: Page
+export const PageShellActionButton: View<Omit<ButtonProps, 'size'>>
+export const PageShellSparseFooter: View<{ summary: ReactNode; actions?: ReactNode; slot?: string; className?: string }>
+export const PickerPillGroup: View<{ children: ReactNode; fill?: string }>
+export const PickerPill: View<{
+  slot: string; ariaLabel: string; label: ReactNode; value: string; onPick: (value: string) => void
+  options: readonly { value: string; label: string; desc?: string }[]; disabled?: boolean; choicesDisabled?: boolean
+  readOnly?: boolean; hint?: string; disabledHint?: string; status?: string; searchPlaceholder?: string
+  icon?: ReactNode; fieldLabel?: boolean; footer?: ReactNode; onOpenChange?: (open: boolean) => void
+}>
+export function SegmentedControl<T extends string>(props: {
+  slot: string; label: string; value: string; options: readonly { value: T; label: string; disabled?: boolean; title?: string }[]
+  onChange: (value: T) => void; size?: 'compact' | 'touch'
+}): ReactElement
+export const UnavailableRunnerLinks: View<{ uninstalled: readonly string[]; signedOut: readonly string[] }>
+type Icon = View<ComponentProps<'svg'> & { size?: number | string }>
+export const CheckIcon: Icon, CopyIcon: Icon, CpuIcon: Icon, FileTextIcon: Icon, GithubIcon: Icon,
+  PlusIcon: Icon, RefreshCwIcon: Icon, SlidersHorizontalIcon: Icon, TerminalIcon: Icon, WorkflowIcon: Icon, ZapIcon: Icon
+
+type Controls<T> = T & { disabled?: boolean; embedded?: boolean; onChange: (patch: Partial<T>) => void }
+export const CompletionControls: View<Controls<{ archiveWhenDone: boolean; autoMergePr: boolean }> & { disabledReason?: string }>
+type Availability = 'available' | 'absent' | 'unknown'
+export const TaskAccessControls: View<Controls<{ allowWorkers: boolean; allowMessaging: boolean }> & {
+  describedBy?: string; workers?: Availability; conversations?: Availability
+}>
+export const RUNNER_DEFAULT_LABEL: string
+export function agentCardPath(runner: string): string
+export function modelsForRunner(runner: string, runners: RunnersResponse | undefined, catalog?: RunnerModelCatalogResponse,
+  customIds?: readonly (string | null | undefined)[]): readonly RunnerModelPreset[]
+export function runnerPickerLabel(runners: RunnersResponse | undefined, id: string): string
+type Query<T> = { data: T | undefined; isPending: boolean; isLoading: boolean; isFetching: boolean; isError: boolean; error: Error | null; refetch(): Promise<unknown> }
+export function useConfig(projectId?: string, enabled?: boolean): Query<ConfigResponse>
+export function useResolvedRunner<T extends string>(stored: T): { runner: T; ready: boolean }
+export function useRunnerAvailability(projectId?: string): {
+  runners: string[]; signedOut: string[]; uninstalled: string[]
+  accounts: readonly { provider: string; id: string; label: string; configDir?: string | undefined; isDefault?: boolean | undefined }[]
+  accountFor(runner: string, picked: string | null | undefined): string | null
+  readyOn(runner: string, accountId: string | undefined): boolean
+  runnersOn(accountOf: (runner: string) => string | undefined): { runners: string[]; signedOut: string[] }
+}
+export function useRunnerModels(runner: string, enabled?: boolean, profileId?: string | null): Query<RunnerModelCatalogResponse>
+export function useRunners(): Query<RunnersResponse>
+export function useWorkflows(): Query<WorkflowsResponse>
+export const Link: View<LinkProps & { ref?: Ref<HTMLAnchorElement> }>
+export function useNavigate(): NavigateFunction
+export function useActiveProjectId(): string | null
+export function cn(...values: (string | boolean | null | undefined | Record<string, unknown>)[]): string
+export function productCommand(): string
+export function isHostPrefixed(): boolean
+export type CapabilityAvailability = Availability | 'disabled'
+export function useCapabilityAvailability(name: string): CapabilityAvailability
+export function useCapabilityAvailable(name: string): boolean
+export function onLiveReconcile(listener: (signal: AbortSignal, periodic: boolean) => void | Promise<void>): () => void
+export function onWorkspaceEvent(listener: (name: string, payload: unknown) => void): () => void
+export class ApiError extends Error {
+  constructor(status: number, message: string)
+  readonly status: number
+  readonly code?: string | undefined
+}
+export interface KitRequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | undefined
+  body?: unknown
+  query?: Record<string, string | undefined> | undefined
+  signal?: AbortSignal | undefined
+  scope?: 'project' | 'workspace' | undefined
+}
+export function pluginApiUrl(path: string, scope?: KitRequestOptions['scope'], query?: KitRequestOptions['query']): string
+export function pluginApiRequest<T>(path: string, opts?: KitRequestOptions): Promise<T>

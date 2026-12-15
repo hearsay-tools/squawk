@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"],
-  "exclude": ["test/e2e/**"]
+  "exclude": ["src/features/*/screen-src/**", "test/e2e/**"]
 }

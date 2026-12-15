@@ -11,6 +11,7 @@
   },
   "exports": {
     ".": "./dist/index.js",
+    "./cockpit-kit": { "types": "./dist/cockpit-kit.d.ts" },
     "./app-type": "./dist/server/app-type.js",
     "./plugin": "./dist/plugin/index.js",
     "./plugin/runtime": "./dist/plugin/runtime.js",
@@ -143,9 +144,9 @@
     "test:watch": "vitest",
     "test:unit": "node --import ../../scripts/test-home-env.mjs --import tsx --test test/unit/*.test.ts",
     "test:package": "node ../../scripts/test-package.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.scripts.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p tsconfig.screens.json",
     "typecheck:package": "tsc --noEmit -p tsconfig.package.json",
-    "postbuild": "node scripts/inline-contract.mjs && node scripts/copy-runner-assets.mjs && node scripts/build-plugin-screens.mjs",
+    "postbuild": "node scripts/inline-contract.mjs && node scripts/copy-runner-assets.mjs && node scripts/build-plugin-screens.mjs && node scripts/build-cockpit-kit-types.mjs",
     "bench:project-probes": "node --import tsx scripts/benchmark-project-probes.mjs"
   },
   "dependencies": {

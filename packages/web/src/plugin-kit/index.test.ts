@@ -20,3 +20,9 @@ it('shares the source runtime, router, project context and cockpit components', 
   expect(Object.keys(kit)).toHaveLength(64)
   expect(kit.pluginApiUrl('/demo', 'workspace', { q: 'a b', missing: undefined })).toBe('/api/v1/demo?q=a+b')
 })
+
+it('implements every declared public value without leaking extra runtime helpers', () => {
+  const surface: typeof import('./public') = kit
+  const allKeys: keyof typeof kit extends keyof typeof surface ? true : false = true
+  expect(allKeys).toBe(true)
+})
