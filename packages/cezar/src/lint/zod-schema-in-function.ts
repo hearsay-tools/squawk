@@ -9,9 +9,13 @@ import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './
  * Static scope: product files (not tests or testkits) under `packages/cezar/src/core/acp/` and
  * `packages/cezar/src/runners/`. The rule reports a call such as `z.object(…)` or `z.string()` on a
  * `z` imported from `zod` or `@hearsay-tools/squawk/plugin` when the call stands inside a function,
- * a method or an instance field initializer. It reports the outermost call once; the schemas nested
+ * a method or an instance field or accessor initializer, including namespace builders such as
+ * `z.coerce.string()`. It reports the outermost call once; the schemas nested
  * in its arguments are part of it. Helpers that build no schema are left out: error helpers such as
  * `z.prettifyError(…)`, and parse helpers such as `z.safeParse(schema, value)` that reuse one.
+ *
+ * It reads names, not bindings: a local variable or parameter named like the imported `z` inside a
+ * function counts as zod too. That is an accepted limit of a syntax rule; rename the local.
  */
 
 const MESSAGE = 'A zod schema built inside a function is built again on every call. Move it to a module-level constant (hearsay-tools/squawk#4066).';
@@ -29,15 +33,18 @@ function zodCall(node: EsNode, names: ReadonlySet<string>): boolean {
   const callee = child(node, 'callee');
   if (callee?.type !== 'MemberExpression' || callee.computed) return false;
   const method = nameOf(child(callee, 'property'));
-  return names.has(nameOf(child(callee, 'object')) ?? '') && method !== undefined && !NOT_BUILDERS.test(method);
+  // A namespace builder such as `z.coerce.string()` or `z.iso.date()` hangs off the same root.
+  let root = child(callee, 'object');
+  while (root?.type === 'MemberExpression' && !root.computed) root = child(root, 'object');
+  return names.has(nameOf(root) ?? '') && method !== undefined && !NOT_BUILDERS.test(method);
 }
 
-/** Whether the call runs per call or per instance: inside a function or a non-static class field. */
+/** Whether the call runs per call or per instance: inside a function or a non-static class field or accessor. */
 function perCall(node: EsNode, names: ReadonlySet<string>): boolean {
   for (let parent = node.parent; parent; parent = parent.parent) {
     if (zodCall(parent, names)) return false;
     if (FUNCTIONS.has(parent.type)) return true;
-    if (parent.type === 'PropertyDefinition' && !parent.static) return true;
+    if ((parent.type === 'PropertyDefinition' || parent.type === 'AccessorProperty') && !parent.static) return true;
   }
   return false;
 }

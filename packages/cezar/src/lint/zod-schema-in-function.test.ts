@@ -9,6 +9,7 @@ ruleCases(zodSchemaInFunction, {
   valid: [
     `${zod}const schema = z.object({ id: z.union([z.string(), z.number()]) });\nexport function f(v: unknown) { return schema.parse(v); }`,
     `${plugin}const schema = z.string().min(1);\nexport const f = (v: unknown) => schema.safeParse(v).success;`,
+    `${zod}const date = z.coerce.date();\nclass B { static accessor schema = z.string(); }`,
     `${zod}class A { static schema = z.string(); parse(v: unknown) { return A.schema.parse(v); } }`,
     `${zod}export function f(error: unknown) { return error instanceof z.ZodError ? z.prettifyError(error) : ''; }`,
     `${zod}const schema = z.string();\nexport function f(v: unknown) { return z.safeParse(schema, v).success && z.parse(schema, v) === z.decode(schema, v); }`,
@@ -23,6 +24,9 @@ ruleCases(zodSchemaInFunction, {
     `${zod}class A { schema = z.string(); }`,
     "import { z as zod } from 'zod';\nexport function f(v: unknown) { return zod.string().min(1).parse(v); }",
     "import * as zod from 'zod';\nexport function f(v: unknown) { return zod.string().parse(v); }",
+    `${zod}export function f(v: unknown) { return z.coerce.number().parse(v); }`,
+    `${plugin}export const f = (v: unknown) => z.iso.date().safeParse(v).success;`,
+    `${zod}class A { accessor schema = z.string(); }`,
     { code: `${zod}export function f(v: unknown) { z.string().parse(v); return z.number().parse(v); }`, errors: 2 },
   ],
 });
