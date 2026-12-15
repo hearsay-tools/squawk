@@ -186,7 +186,7 @@ Approved by the owner on 2026-12-15, in the design rounds of this spec's task:
 | D3 | The page as a mode | Every decision is settled on the page, in place, without opening a task. The next one opens after a settle. A sheet for the decision and a list with a detail column were not chosen. |
 | D4 | Peek | A read-only session sheet is part of the first build. |
 | D5 | The card is not pinned | One scroller: the context, then the card. The owner asked for it on 2026-12-15. The "Go to the answer" row of §2 is the author's proposal and is open for review. |
-| D6 | Failed tasks | A failed task with no open card is listed on the page in a last section and not counted; with an open card it is in the main list and counted, as in the sidebar. Author's proposal, open for review: the owner agreed that Activity loses its decision items, and a failed task is not in the sidebar's Needs you group. |
+| D6 | Failed tasks | A failed task with no open card is listed on the page in a last section and not counted; with an open card it is in the main list and counted, as in the sidebar. Author's proposal, open for review: the owner agreed that Activity loses its decision items, and a failed task without an open card is not in the sidebar's Needs you group. |
 | D7 | Order of work | Staged: the tab and the page first. Working and Finished pages are decided after use. |
 | D8 | Sidebar | Preferred rule for a later change: every task that needs the user, and from Working and Finished only pinned tasks; no separate Pinned section. Pages are reached by navigation items, not by the group headings. |
 | D9 | Aviation theme | In copy that cannot be misread: "Clear skies", "See what's in flight". |
