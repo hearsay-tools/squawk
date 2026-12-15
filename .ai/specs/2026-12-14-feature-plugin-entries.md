@@ -1,5 +1,5 @@
 # Use public plugin entries for bundled routes and contract schemas
-Status: active
+Status: done
 
 ## Goal
 
