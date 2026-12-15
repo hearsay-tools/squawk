@@ -68,7 +68,7 @@ describe('PreviewHost.settle', () => {
     await host.open(ctx, viewer, { port: 5173 });
     await host.run('run-1', 5173);
     let finish!: () => void;
-    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }).then(() => true));
     const settling = host.settle('run-1', ctx.dataDir, 0);
     const removing = host.release('run-1');
     finish();
@@ -83,7 +83,7 @@ describe('PreviewHost.settle', () => {
     await host.open(ctx, viewer, { port: 5173 });
     await host.run('run-1', 5173);
     let finish!: () => void;
-    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }).then(() => true));
     const settling = host.settle('run-1', ctx.dataDir, 0);
     const closing = host.close();
     finish();
@@ -224,7 +224,7 @@ describe('PreviewHost.settle', () => {
     await host.open(ctx, viewer, { port: 5173 });
     await host.run('run-1', 5173);
     let finishStop!: () => void;
-    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finishStop = resolve; }));
+    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finishStop = resolve; }).then(() => true));
     let finishProbe!: (answering: boolean) => void;
     probe.mockImplementationOnce(() => new Promise<boolean>(resolve => { finishProbe = resolve; }));
     devServers[0]!.set('exited');

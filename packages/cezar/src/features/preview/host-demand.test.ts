@@ -258,6 +258,7 @@ describe('PreviewHost relaunch and re-registration after awaits (review round 4)
     devServers[0]!.stop.mockImplementationOnce(async () => {
       await new Promise<void>(resolve => { finish = resolve; });
       devServers[0]!.set('stopped');
+      return true;
     });
     let before = 0;
     try {

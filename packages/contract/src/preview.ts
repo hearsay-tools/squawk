@@ -48,7 +48,7 @@ export const previewStopRequestSchema = z.object({
 export type PreviewStopRequest = z.infer<typeof previewStopRequestSchema>;
 export const previewStopResultSchema = z.object({
   ok: z.boolean(),
-  code: z.enum(['stopped', 'restarted', 'approval_required', 'adopted', 'not_registered', 'port_held', 'port_in_use', 'invalid_input', 'preview_disabled', 'headless', 'worktree_missing', 'unavailable']),
+  code: z.enum(['stopped', 'restarted', 'approval_required', 'adopted', 'not_registered', 'port_held', 'port_in_use', 'stop_failed', 'invalid_input', 'preview_disabled', 'headless', 'worktree_missing', 'unavailable']),
   message: z.string(),
   hint: z.string(),
 });

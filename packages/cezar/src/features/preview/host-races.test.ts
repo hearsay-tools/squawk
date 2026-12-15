@@ -18,6 +18,7 @@ describe('PreviewHost race boundaries', () => {
       devServers[0]!.set('stopped');
       if (action === 'abort') lifetime.abort();
       else releasing = host.release(ctx.runId);
+      return true;
     });
     const stopping = host.stopPreview(ctx.runId, { port: 5173, restart: false }, lifetime.signal);
     finish();
@@ -34,6 +35,7 @@ describe('PreviewHost race boundaries', () => {
     devServers[0]!.stop.mockImplementationOnce(async () => {
       await new Promise<void>(resolve => { finish = resolve; });
       devServers[0]!.set('stopped');
+      return true;
     });
     const restarting = host.stopPreview(ctx.runId, { port: 5173, restart: true });
     const replacing = host.replaced(ctx.runId, 5173);
@@ -82,6 +84,7 @@ describe('PreviewHost race boundaries', () => {
     devServers[0]!.stop.mockImplementationOnce(async () => {
       devServers[0]!.set('stopped');
       await new Promise<void>(resolve => { finish = resolve; });
+      return true;
     });
     const stopping = host.stop(ctx.runId, 5173, 'user');
     await host.open(ctx, viewer, { port: 5173 });
@@ -102,7 +105,7 @@ describe('PreviewHost race boundaries', () => {
     probe.mockImplementationOnce(() => new Promise<boolean>(resolve => { finishProbe = resolve; }));
     const opening = host.open(ctx, viewer, { port: 5173 });
     let finishStop!: () => void;
-    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finishStop = resolve; }));
+    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finishStop = resolve; }).then(() => true));
     const stopping = host.stopPreview(ctx.runId, { port: 5173 });
     finishProbe(true);
     await opening;

@@ -278,6 +278,7 @@ describe('PreviewHost', () => {
     devServers[0]!.stop.mockImplementationOnce(async () => {
       devServers[0]!.set('stopped');
       await new Promise<void>(resolve => { finish = resolve; });
+      return true;
     });
     const stopping = host.stop(ctx.runId, 5173, 'user');
     expect(host.portOwner(5173)).toEqual({ runId: ctx.runId, title: ctx.title });
@@ -422,7 +423,7 @@ describe('PreviewHost', () => {
     await host.run(ctx.runId, 5173);
     expect(host.ownsServer(ctx.runId, 5173)).toBe(true);
     let finish!: () => void;
-    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    devServers[0]!.stop.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }).then(() => true));
     const release = host.release(ctx.runId);
     const grant = host.grantAgent(ctx.runId, () => ctx);
     expect(await host.connectAgent(grant.token, fakeAgentClient()))
@@ -462,6 +463,7 @@ describe('PreviewHost', () => {
     devServers[0]!.stop.mockImplementationOnce(async () => {
       devServers[0]!.set('stopped');
       store.getRun(ctx.runId)!.previewServers = [server(5173, { command: 'changed' })];
+      return true;
     });
     probe.mockImplementationOnce(async () => {
       store.getRun(ctx.runId)!.previewServers = [server(5173)];
@@ -530,6 +532,7 @@ describe('PreviewHost', () => {
           devServers[0]!.stopReason = reason;
           devServers[0]!.set('stopped');
           changeRegistration();
+          return true;
         });
       } else {
         probe.mockImplementationOnce(async () => {
@@ -561,13 +564,25 @@ describe('PreviewHost', () => {
     expect(devServers).toHaveLength(1);
   });
 
+  it('agent stop reports a group that outlived the kill, and starts nothing over it', async () => {
+    const { host, ctx, devServers } = make();
+    await host.open(ctx, fakeViewer(), { port: 5173 });
+    await host.run('run-1', 5173);
+    devServers[0]!.set('up');
+    devServers[0]!.stop.mockImplementationOnce(async () => false);
+    expect(await host.stopPreview('run-1', { port: 5173, restart: true })).toMatchObject({ ok: false, code: 'stop_failed' });
+    expect(devServers).toHaveLength(1);
+    expect(devServers[0]!.state).toBe('up');
+    await host.close();
+  });
+
   it.each(['replace', 'release', 'revoke'] as const)('agent restart cannot outlive concurrent %s or orphan the stopping process', async action => {
     const { host, ctx, devServers, store } = make();
     await host.open(ctx, fakeViewer(), { port: 5173 });
     await host.run('run-1', 5173);
     const dev = devServers[0]!;
     let finish!: () => void;
-    dev.stop.mockImplementation(() => new Promise<void>(resolve => { finish = () => { dev.set('stopped'); resolve(); }; }));
+    dev.stop.mockImplementation(() => new Promise<boolean>(resolve => { finish = () => { dev.set('stopped'); resolve(true); }; }));
     const lifetime = new AbortController();
     const restarting = host.stopPreview('run-1', { port: 5173, restart: true }, lifetime.signal);
     await Promise.resolve();

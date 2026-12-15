@@ -19,9 +19,10 @@ export class FakeDevServer extends EventEmitter {
   start() { this.started = true; }
   keepWaiting() { if (this.state === 'stalled') this.set('starting'); }
   stop = vi.fn(async (reason: DevServerStopReason) => {
-    if (this.state === 'exited' || this.state === 'stopped') return;
+    if (this.state === 'exited' || this.state === 'stopped') return true;
     this.stopReason = reason;
     this.set('stopped');
+    return true;
   });
   logTail() { return ['ready in 300 ms']; }
   attempt() { this.attempts += 1; this.emit('attempt', this.attempts); }

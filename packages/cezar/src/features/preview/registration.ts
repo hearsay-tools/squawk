@@ -135,6 +135,7 @@ export function previewStopResult(code: PreviewStopResult['code']): PreviewStopR
     adopted: [`Squawk did not start this server and cannot stop it.`, 'Use the terminal or process owner that started it, or register a free port.'],
     not_registered: ['This port is not registered for your run.', 'Call squawk_preview_serve for your own server first.'],
     port_held: ['Another task owns this preview server.', "Do not stop the other task's server. Register your server on a free port."],
+    stop_failed: ['Processes of the preview server still run after Squawk killed them.', 'Do not restart it now. Report the command and port in your final message.'],
     port_in_use: ['The port still answers after this server stopped.', `Stop the process from the terminal that owns it, or register a free port; Squawk will not replace it.`],
     invalid_input: ['Invalid preview stop arguments.', 'Call with { "port": 5173, "restart": true }; port must be an integer from 1 to 65535 and restart must be a boolean.'],
     preview_disabled: ['Live preview is not enabled.', 'Do not retry. Report the command and port in your final message.'],

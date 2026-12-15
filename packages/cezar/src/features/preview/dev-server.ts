@@ -60,18 +60,18 @@ async function terminatePid(pid: number): Promise<void> {
 }
 
 /** SIGTERM the group, SIGKILL whatever is still there after the grace period. SIGKILL is delivered,
- *  not done: until the kernel tears the processes down they still hold their sockets, so the stop
- *  resolves once no member runs, and "stopped" means the port is free. On Windows, the leader's tree. */
-async function terminateGroup(leader: GroupLeader): Promise<void> {
-  await stopGroup(leader, { graceMs: KILL_GRACE_MS, killWaitMs: KILL_SETTLE_MS });
+ *  not done: until the kernel tears the processes down they still hold their sockets. True once no
+ *  member runs; false when one still runs `KILL_SETTLE_MS` after SIGKILL. On Windows, the leader's tree. */
+function terminateGroup(leader: GroupLeader): Promise<boolean> {
+  return stopGroup(leader, { graceMs: KILL_GRACE_MS, killWaitMs: KILL_SETTLE_MS });
 }
 
 /** Windows, once the shell leader exited on its own: `taskkill` the tree at its pid, as Squawk did
  *  before the detached-process helper. By then the pid names no process, or one that reused it;
  *  a Job Object per started server replaces this (hearsay-tools/cezarion#1876). */
-function endExitedLeaderTree(pid: number): Promise<void> {
+function endExitedLeaderTree(pid: number): Promise<boolean> {
   spawnSync('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true, timeout: 5_000 });
-  return Promise.resolve();
+  return Promise.resolve(true);
 }
 
 /** Keep the last 1 MiB once the log passes 5 MiB. The child holds the file open in append mode, so it keeps writing at the end. */
@@ -117,7 +117,9 @@ export class DevServer extends EventEmitter {
   private waitTimer?: NodeJS.Timeout | undefined;
   private logTimer?: NodeJS.Timeout;
   private probing = false;
-  private stopping?: Promise<void>;
+  private stopping?: Promise<boolean> | undefined;
+  /** A stop gave up while members of the group still ran: the next stop tries again. */
+  private leftover = false;
 
   constructor(opts: { server: PreviewServer; worktreePath: string; dir: string; probeMs?: number; waitMs?: number; scope?: SpawnScope | undefined }) {
     super();
@@ -183,13 +185,14 @@ export class DevServer extends EventEmitter {
         resolveExit();
         if (code !== null) this.exitCode = code;
         const pid = child.pid;
-        if (this.stopping || pid === undefined) return this.finish(this.stopping ? 'stopped' : 'exited');
+        // A stop in progress decides the state once the whole group is gone, not when the leader is.
+        if (this.stopping) return;
+        if (pid === undefined) return this.finish('exited');
         // A leader that dies on its own can leave a forked server holding the port. Reap the group
         // the way a stop does (SIGKILL after the grace period, so a holder that ignores SIGTERM goes
         // too), and keep the pid record until the group is gone: `stop()` awaits the same cleanup.
         this.finish('exited', { keepRecord: true });
-        const cleanup = process.platform === 'win32' ? endExitedLeaderTree(pid) : terminateGroup({ pid, child });
-        this.stopping = cleanup.finally(() => this.removeRecord(pid));
+        this.stopping = this.settleStop(pid, process.platform === 'win32' ? endExitedLeaderTree(pid) : terminateGroup({ pid, child }));
       });
     });
     if (child.pid !== undefined) {
@@ -207,10 +210,12 @@ export class DevServer extends EventEmitter {
     this.beginWaiting();
   }
 
-  stop(reason: DevServerStopReason): Promise<void> {
+  /** True once no member of the group runs. False when one outlived SIGKILL: the state stays as it
+   *  was, the pid record stays for the boot sweep, the log says so, and the next stop tries again. */
+  stop(reason: DevServerStopReason): Promise<boolean> {
     if (this.stopping) return this.stopping;
-    if (this.state === 'exited' || this.state === 'stopped') return Promise.resolve();
-    this.stopping ??= this.terminate(reason);
+    if (!this.leftover && (this.state === 'exited' || this.state === 'stopped')) return Promise.resolve(true);
+    this.stopping = this.terminate(reason);
     return this.stopping;
   }
 
@@ -218,13 +223,25 @@ export class DevServer extends EventEmitter {
     return readTail(this.logPath, lines);
   }
 
-  private async terminate(reason: DevServerStopReason): Promise<void> {
+  private async terminate(reason: DevServerStopReason): Promise<boolean> {
     this.stopReason = reason;
     const child = this.child;
-    if (child?.pid === undefined) { this.finish('stopped'); return; }
-    await terminateGroup({ pid: child.pid, child });
+    if (child?.pid === undefined) { this.finish('stopped'); return true; }
+    if (!(await this.settleStop(child.pid, terminateGroup({ pid: child.pid, child })))) return false;
     await this.childExited;
     this.finish('stopped');
+    return true;
+  }
+
+  /** The verdict of a group stop: a group that is gone takes its pid record with it; one that is
+   *  not keeps the record and leaves the next stop free to try again. */
+  private async settleStop(pid: number, stop: Promise<boolean>): Promise<boolean> {
+    const stopped = await stop;
+    this.leftover = !stopped;
+    if (stopped) { this.removeRecord(pid); return true; }
+    this.stopping = undefined;
+    try { appendFileSync(this.logPath, 'Squawk could not stop the command: its processes still run after SIGKILL.\n'); } catch { /* log is best effort */ }
+    return false;
   }
 
   private beginWaiting(): void {
