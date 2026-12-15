@@ -49,3 +49,15 @@ it('serves registered files only, and uses the same browser build in memory and 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it('omits empty styles and ignores utility names in screen tests', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-screen-'));
+  try {
+    const entry = join(dir, 'index.ts');
+    writeFileSync(entry, 'export default () => null');
+    writeFileSync(join(dir, 'index.test.ts'), 'const unused = "p-4"');
+    expect(await screenAssets('plain', entry)).toEqual(['dist/features/plain/screen.mjs']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

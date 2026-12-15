@@ -103,8 +103,8 @@ export async function pluginApiRequest<T>(path: string, opts: KitRequestOptions 
   const res = await fetch(url, {
     method: opts.method ?? 'GET',
     headers,
-    body,
-    signal: opts.signal,
+    body: body ?? null,
+    signal: opts.signal ?? null,
   })
   if (res.status === 204) return undefined as T
   if (!res.ok) throw errorFor(res.status, res.statusText, await res.text())

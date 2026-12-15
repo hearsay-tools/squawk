@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { setApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { PluginScreenHost } from './plugin-screen-host'
@@ -10,6 +10,7 @@ const link = () => document.querySelector<HTMLLinkElement>('link[rel=stylesheet]
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   setApiBaseUrl('')
 })
@@ -53,4 +54,13 @@ it('contains import and render failures and retries with a fresh module URL', as
   }
   await screen.findByText('Ready')
   expect(new Set(load.mock.calls.map(([url]) => url)).size).toBe(3)
+})
+
+it('mounts after three seconds when the stylesheet never answers', async () => {
+  vi.useFakeTimers()
+  render(<PluginScreenHost screen={notes} load={async () => ({ default: Ready })} />)
+  await act(() => vi.advanceTimersByTimeAsync(2999))
+  expect(screen.queryByText('Ready')).toBeNull()
+  await act(() => vi.advanceTimersByTimeAsync(1))
+  expect(screen.getByText('Ready')).toBeTruthy()
 })
