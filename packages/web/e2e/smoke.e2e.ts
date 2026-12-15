@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { visibilitySampleExpression, waitForSettledSample } from './visual-ready'
-import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { AgentBrowser, bootProjectForge, bootProjectId, readTestEnv } from './agent-browser'
 import { withFiniteLive } from './finite-live'
 import { readSharedProjects, writeSharedProjects } from './workspace-registry'
 import { pathShown } from './route-shown'
@@ -40,16 +40,12 @@ beforeAll(async () => {
   baseUrl = readTestEnv().baseUrl
   browser = AgentBrowser.open(runId)
   const health = (await fetch(`${baseUrl}/api/v1/health`).then((r) => r.json())) as {
-    forge: { available: boolean } | null
     capabilities: { automations: boolean }
   }
   automationsAvailable = health.capabilities.automations
   bootProject = await bootProjectId(baseUrl)
   writeSharedProjects(readSharedProjects().filter((project) => project.id === bootProject))
-  const registry = (await fetch(`${baseUrl}/api/v1/projects`).then((r) => r.json())) as {
-    projects: Array<{ id: string; forge?: string | null }>
-  }
-  forgeAvailable = registry.projects.find((project) => project.id === bootProject)?.forge === 'github'
+  forgeAvailable = (await bootProjectForge(baseUrl))?.kind === 'github'
 })
 
 /** Every available view is one labeled row, in nav order (hearsay-tools/squawk#5162). */

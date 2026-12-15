@@ -280,7 +280,7 @@ export function fixtureServeEnv(
     HSQ_LIVE_TRACE: extra.HSQ_LIVE_TRACE ?? join(serverHome, 'live-trace.ndjson'),
   }
 }
-export { bootProjectId } from './boot-project'
+export { bootProjectForge, bootProjectId } from './boot-project'
 export { getJson } from './get-json'
 
 export class AgentBrowser {

@@ -210,6 +210,19 @@ describe('sidebar wiring', () => {
     await waitFor(() => expect(inSidebar().queryByRole('link', { name: /GitHub/ })).toBeNull())
   })
 
+  // hearsay-tools/squawk#4516: a server started in a task worktree serves its repo without
+  // registering it. Health describes that boot project; the GitHub item follows it.
+  it('shows the GitHub nav item for an unregistered boot project on GitHub', async () => {
+    serve({
+      '/api/v1/health': { ...WITH_FORGE, bootProject: 'cezar' },
+      '/api/v1/projects': { projects: [], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
+    })
+    renderShell()
+
+    await waitFor(() => expect(versionChip()).not.toBeNull())
+    await waitFor(() => expect(inSidebar().getByRole('link', { name: /GitHub/ })).toBeTruthy())
+  })
+
   it('shows the Automations nav item once health reports the capability', async () => {
     serve({
       '/api/v1/health': { ...WITH_FORGE, capabilities: { ...HEALTH.capabilities, automations: true } },
