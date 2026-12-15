@@ -6,8 +6,8 @@ import type {
   SendAgentReportResponse,
   TestProjectWebhookResponse,
   UpdateProjectResponse,
-} from '@open-mercato/cezar-contract';
-import { PROJECT_WEBHOOKS_MAX } from '@open-mercato/cezar-contract/project-limits';
+} from '@hearsay-tools/squawk/plugin/contract';
+import { PROJECT_WEBHOOKS_MAX } from '@hearsay-tools/squawk/plugin/contract/project-limits';
 import {
   agentWebhookParamsSchema,
   createProjectWebhookInputSchema,
@@ -15,7 +15,7 @@ import {
   sendAgentReportInputSchema,
   updateProjectWebhookInputSchema,
   type NoBootProjectErrorCode,
-} from '@open-mercato/cezar-contract/projects';
+} from '@hearsay-tools/squawk/plugin/contract/projects';
 import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
 import type { Home } from '../../home/home.ts';

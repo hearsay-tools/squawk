@@ -6,8 +6,8 @@ import {
   agentWebhooksResponseSchema,
   sendAgentReportResponseSchema,
   type SendAgentReportInput,
-} from '@open-mercato/cezar-contract/projects';
-import { AGENT_REPORT_MESSAGE_MAX_LENGTH } from '@open-mercato/cezar-contract/project-limits';
+} from '@hearsay-tools/squawk/plugin/contract/projects';
+import { AGENT_REPORT_MESSAGE_MAX_LENGTH } from '@hearsay-tools/squawk/plugin/contract/project-limits';
 import { EXIT } from '../../task-cli/cli.ts';
 import { resolveCockpit, type DiscoverOptions } from '../../task-cli/discovery.ts';
 import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from '../../task-cli/http.ts';

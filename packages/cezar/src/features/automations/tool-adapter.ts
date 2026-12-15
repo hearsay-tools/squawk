@@ -1,15 +1,15 @@
 import { automationToolGithub } from './tool-github.ts';
 import { runnerFieldIssues } from '../../core/runner-fields.ts';
 import { withAutomationToolDeadline } from './tool-timeout.ts';
-import { automationToolRequestSchema, type AutomationToolAnswer, type AutomationToolRequest } from '@open-mercato/cezar-contract/automation-tool';
-import { nextOccurrence } from '@open-mercato/cezar-contract/automation-schedule';
+import { automationToolRequestSchema, type AutomationToolAnswer, type AutomationToolRequest } from '@hearsay-tools/squawk/plugin/contract/automation-tool';
+import { nextOccurrence } from '@hearsay-tools/squawk/plugin/contract/automation-schedule';
 import { ProjectAutomationScheduler } from './scheduler.ts';
 import type { GithubRepository } from './github-repository.ts';
 import type { GithubPoller } from './github-poller.ts';
-import { writableAutomationTask } from '@open-mercato/cezar-contract/automation-storage';
-import { automationCreateSchema, automationUpdateSchema } from '@open-mercato/cezar-contract/automation-requests';
-import { isValidTimeZone } from '@open-mercato/cezar-contract/zoned-time';
-import { onceInstant, unknownTimeZoneMessage } from '@open-mercato/cezar-contract/automation-schedule';
+import { writableAutomationTask } from '@hearsay-tools/squawk/plugin/contract/automation-storage';
+import { automationCreateSchema, automationUpdateSchema } from '@hearsay-tools/squawk/plugin/contract/automation-requests';
+import { isValidTimeZone } from '@hearsay-tools/squawk/plugin/contract/zoned-time';
+import { onceInstant, unknownTimeZoneMessage } from '@hearsay-tools/squawk/plugin/contract/automation-schedule';
 import {
   parseDurationMinutes,
   resolveDelay,
@@ -23,7 +23,7 @@ import {
   type ScheduledTaskRefusalCode,
   type ScheduledTasksAnswer,
   type ScheduledTasksRequest,
-} from '@open-mercato/cezar-contract/scheduled-tasks';
+} from '@hearsay-tools/squawk/plugin/contract/scheduled-tasks';
 import { projectPaths } from '../../project-paths.ts';
 import { withProjectAdmission } from '../../project-fence.ts';
 import { onceStatus, type AutomationService, type AutomationServiceProject } from './service.ts';

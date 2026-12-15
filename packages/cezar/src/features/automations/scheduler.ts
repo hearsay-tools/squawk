@@ -1,4 +1,4 @@
-import { AUTOMATION_LAST_ERROR_MAX } from '@open-mercato/cezar-contract/automations';
+import { AUTOMATION_LAST_ERROR_MAX } from '@hearsay-tools/squawk/plugin/contract/automations';
 import { githubBaselineState } from './github-baseline.ts';
 import type { AutomationCoordinator } from './coordinator.ts';
 import { AutomationCandidateChangedError, type GithubCandidate, type GithubPoller, type GithubPollResult } from './github-poller.ts';

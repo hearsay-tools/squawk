@@ -1,10 +1,10 @@
 import type { Home } from '../../home/home.ts';
 import type { z } from '@hearsay-tools/squawk/plugin';
-import { type AutomationKind, type AutomationListQuery, type OnceStatus } from '@open-mercato/cezar-contract/automations';
-import { writableAutomationTask } from '@open-mercato/cezar-contract/automation-storage';
-import { nextOccurrence, ONCE_PAST_DUE_MESSAGE, onceInstant } from '@open-mercato/cezar-contract/automation-schedule';
-import { automationCreateSchema, automationUpdateSchema, type AutomationEditable } from '@open-mercato/cezar-contract/automation-requests';
-import { SCHEDULED_TASK_NOTE } from '@open-mercato/cezar-contract/scheduled-tasks';
+import { type AutomationKind, type AutomationListQuery, type OnceStatus } from '@hearsay-tools/squawk/plugin/contract/automations';
+import { writableAutomationTask } from '@hearsay-tools/squawk/plugin/contract/automation-storage';
+import { nextOccurrence, ONCE_PAST_DUE_MESSAGE, onceInstant } from '@hearsay-tools/squawk/plugin/contract/automation-schedule';
+import { automationCreateSchema, automationUpdateSchema, type AutomationEditable } from '@hearsay-tools/squawk/plugin/contract/automation-requests';
+import { SCHEDULED_TASK_NOTE } from '@hearsay-tools/squawk/plugin/contract/scheduled-tasks';
 import { loadConfig } from '../../config.ts';
 import { missingModelChoices, type HostDiscovery } from '../../discovery/choices.ts';
 import type { RunStore } from '../../runs/store.ts';

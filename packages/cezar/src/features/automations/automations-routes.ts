@@ -9,9 +9,9 @@ import {
   automationCreateSchema,
   automationLogQuerySchema,
   automationUpdateSchema,
-} from '@open-mercato/cezar-contract/automation-requests';
-import { automationListQuerySchema } from '@open-mercato/cezar-contract/automations';
-import { localTimeZone } from '@open-mercato/cezar-contract/zoned-time';
+} from '@hearsay-tools/squawk/plugin/contract/automation-requests';
+import { automationListQuerySchema } from '@hearsay-tools/squawk/plugin/contract/automations';
+import { localTimeZone } from '@hearsay-tools/squawk/plugin/contract/zoned-time';
 import { AutomationCoordinator } from './coordinator.ts';
 import { GithubPoller } from './github-poller.ts';
 import { githubRepository, type GithubRepository } from './github-repository.ts';

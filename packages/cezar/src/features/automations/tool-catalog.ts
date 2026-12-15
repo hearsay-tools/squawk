@@ -1,6 +1,6 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import { automationToolRequestSchema } from '@open-mercato/cezar-contract/automation-tool';
-import { scheduleTaskRequestSchema, scheduledTasksRequestSchema } from '@open-mercato/cezar-contract/scheduled-tasks';
+import { automationToolRequestSchema } from '@hearsay-tools/squawk/plugin/contract/automation-tool';
+import { scheduleTaskRequestSchema, scheduledTasksRequestSchema } from '@hearsay-tools/squawk/plugin/contract/scheduled-tasks';
 
 /**
  * hearsay-tools/cezarion#1465: a one-time schedule starts later as an ordinary task, so the agent

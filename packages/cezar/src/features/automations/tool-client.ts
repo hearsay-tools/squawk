@@ -1,7 +1,7 @@
 import { callTool } from '../../ci-wait/client.ts';
 import { AUTOMATION_TOOL_CLIENT_TIMEOUT_MS } from '../../core/github-request-limits.ts';
-import { automationToolAnswerSchema, type AutomationToolAnswer } from '@open-mercato/cezar-contract/automation-tool';
-import { SCHEDULED_TASK_LIMITS, scheduleTaskAnswerSchema, scheduledTasksAnswerSchema, type ScheduleTaskAnswer, type ScheduledTasksAnswer } from '@open-mercato/cezar-contract/scheduled-tasks';
+import { automationToolAnswerSchema, type AutomationToolAnswer } from '@hearsay-tools/squawk/plugin/contract/automation-tool';
+import { SCHEDULED_TASK_LIMITS, scheduleTaskAnswerSchema, scheduledTasksAnswerSchema, type ScheduleTaskAnswer, type ScheduledTasksAnswer } from '@hearsay-tools/squawk/plugin/contract/scheduled-tasks';
 const SCHEDULE_UNAVAILABLE = `Squawk could not reach its scheduler: the owning session is closed or the private IPC connection failed.`;
 /**
  * hearsay-tools/cezarion#1465: unparsed too. A list of 50 schedules can pass the 32 KiB the

@@ -1,9 +1,9 @@
 import { automationSessionHandlers } from './tool-session.ts';
 import { productEnvEntries } from '../../core/product-env.ts';
-import { automationToolRequestSchema, automationToolAnswerSchema } from '@open-mercato/cezar-contract/automation-tool';
+import { automationToolRequestSchema, automationToolAnswerSchema } from '@hearsay-tools/squawk/plugin/contract/automation-tool';
 import { scheduleInvalidInput, scheduleRefusal } from './tool-errors.ts';
 import { automationsToolEnabled } from './tool-env.ts';
-import { SCHEDULED_TASK_LIMITS, scheduleTaskAnswerSchema, scheduleTaskRequestSchema, scheduledTasksAnswerSchema, scheduledTasksRequestSchema } from '@open-mercato/cezar-contract/scheduled-tasks';
+import { SCHEDULED_TASK_LIMITS, scheduleTaskAnswerSchema, scheduleTaskRequestSchema, scheduledTasksAnswerSchema, scheduledTasksRequestSchema } from '@hearsay-tools/squawk/plugin/contract/scheduled-tasks';
 import type { z } from '@hearsay-tools/squawk/plugin';
 import type { AgentToolDefinition } from '../../ci-wait/tool-registry.ts';
 import { SCHEDULE_TASK_TOOL, AUTOMATION_TOOL, SCHEDULED_TASKS_TOOL, formatScheduleTaskTool, formatAutomationTool, formatScheduledTasksTool } from './tools.ts';
