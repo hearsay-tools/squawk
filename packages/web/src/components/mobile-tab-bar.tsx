@@ -17,6 +17,14 @@ const DESKTOP_MEDIA_QUERY = '(min-width: 768px)'
 const TAB_COUNT = '-top-[4px] right-auto left-[22px]'
 const TAB_DOT = 'top-[15px] right-auto bottom-auto left-[26px]'
 
+// Five links plus More fit at 320px with 48px icon boxes. Keep existing page tabs
+// before allocating remaining slots to handler links, regardless of desktop order.
+function phoneItems(items: readonly NavItem[]) {
+  const requested = items.filter(item => item.mobile === 'tab')
+  const slots = new Set([...requested.filter(item => !item.external), ...requested.filter(item => item.external)].slice(0, 5))
+  return items.map(item => item.mobile === 'tab' && !slots.has(item) ? { ...item, mobile: 'more' as const } : item)
+}
+
 /**
  * The phone's view switcher (#621), mirroring the desktop view tabs: Tasks, Activity, GitHub (only
  * while the forge is available) and More, in the slot the shell reserves as grid row 4. It is
@@ -66,10 +74,11 @@ export function MobileTabBar({
     query.addEventListener('change', onChange)
     return () => query.removeEventListener('change', onChange)
   }, [])
-  const tabs = items.filter((item) => item.mobile === 'tab')
+  const placed = phoneItems(items)
+  const tabs = placed.filter((item) => item.mobile === 'tab')
   // Workspace Tools has no tab of its own; More is the bar's home for every view off the bar.
   const moreActive = isToolsPathname(pathname)
-    || (activeTo !== null && items.some((item) => item.to === activeTo && item.mobile !== 'tab'))
+    || (activeTo !== null && placed.some((item) => item.to === activeTo && item.mobile !== 'tab'))
   const tasksBadge = attentionBadgeParts(signal, FOR_YOU_CATEGORIES).primary !== null
 
   // The active tab: an accent pill inset 2px below the bar's top border, as wide as and centered
@@ -87,7 +96,7 @@ export function MobileTabBar({
 
   return (
     <>
-      <nav aria-label="Views" data-slot="mobile-tab-bar" className="flex h-[54px] items-stretch overflow-x-auto">
+      <nav aria-label="Views" data-slot="mobile-tab-bar" className="flex h-[54px] items-stretch">
         {tabs.map((item) => {
           const active = item.to === activeTo
           const Icon = item.icon
@@ -143,7 +152,7 @@ export function MobileTabBar({
           }
         }}
         projectName={projectName}
-        items={items}
+        items={placed}
         activeTo={activeTo}
       />
     </>

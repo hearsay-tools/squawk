@@ -164,7 +164,8 @@ The Notes link appears between Workflows and Reports, in the command palette and
 on phones. A `workspace` link belongs to the workspace rather than the selected project.
 Lower orders come first. IDs break ties. Use `activity`, `zap` or `file-text` for a shipped
 icon. An unknown name gets a generic icon. `mobile` defaults to `more`; `secondary` selects
-the group after the divider. Keep `tab` for the fixed phone tabs.
+the group after the divider. The phone shows at most five `tab` links plus More. Page tabs
+take priority over handler tabs. Extra tabs appear under More.
 
 Use a unique ID for each item across both kinds. Start with a lowercase letter, then use
 lowercase letters, digits, dots, underscores or hyphens, up to 80 characters. Do not claim

@@ -36,6 +36,17 @@ describe('MobileTabBar', () => {
     expect(tabLabels()).toEqual(['Tasks', 'Activity', 'GitHub', 'More'])
   })
 
+  it('keeps the fixed tabs and More on screen and moves excess tabs into the sheet', () => {
+    const extras = Array.from({ length: 8 }, (_, i) => ({
+      id: `notes-${i}`, label: `Notes ${i} link`, order: i, scope: 'project', icon: 'notes', mobile: 'tab',
+      target: { kind: 'route', path: `/api/v1/notes-${i}` },
+    } as const))
+    renderBar('/', { forge: true, navigation: [...extras, ...bundledNavigation()] })
+    expect(tabLabels()).toEqual(['Notes 0 link', 'Notes 1 link', 'Tasks', 'Activity', 'GitHub', 'More'])
+    fireEvent.click(within(bar()).getByRole('button', { name: 'More' }))
+    expect(screen.getByRole('link', { name: 'Notes 7 link' })).toBeTruthy()
+  })
+
   it('drops the GitHub tab without a forge, leaving three slots', () => {
     renderBar('/', { forge: false })
     expect(tabLabels()).toEqual(['Tasks', 'Activity', 'More'])

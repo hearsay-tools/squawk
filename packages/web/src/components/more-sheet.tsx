@@ -59,7 +59,7 @@ export function MoreSheet({
         onCloseAutoFocus={onCloseAutoFocus}
         // Nothing to describe beyond the rows; Radix warns when it cannot find a description.
         aria-describedby={undefined}
-        className="gap-0 rounded-t-[20px] border-border bg-sidebar px-[14px] pt-[10px] pb-[max(14px,env(safe-area-inset-bottom))] md:hidden"
+        className="max-h-dvh overflow-y-auto gap-0 rounded-t-[20px] border-border bg-sidebar px-[14px] pt-[10px] pb-[max(14px,env(safe-area-inset-bottom))] md:hidden"
       >
         <div className="mt-[14px] flex items-baseline gap-[10px] px-[10px] pb-[6px]">
           <SheetTitle className="text-[17px] leading-tight font-bold">More</SheetTitle>
