@@ -97,9 +97,8 @@ describe('projectSwitchTarget', () => {
     (pathname) => {
       const memory = saved(pathname, { search: '?x=1', hash: '#h' })
       expect(projectSwitchTarget('other', memory, ctx)).toEqual({ href: `${pathname}?x=1#h`, verify: false })
-      for (const navigation of [[], undefined]) {
-        expect(projectSwitchTarget('other', memory, { ...ctx, navigation })).toEqual({ href: '/p/other/', verify: false })
-      }
+      expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [] })).toEqual({ href: '/p/other/', verify: false })
+      expect(projectSwitchTarget('other', memory, { ...ctx, navigation: undefined })).toMatchObject({ href: '/p/other/', verify: true })
     },
   )
 

@@ -33,9 +33,9 @@ export type ProjectSwitchContext = {
 export type ProjectSwitchTarget = {
   /** Where a plain link goes: the remembered page when the router serves it, else the home. */
   href: string
-  /** Set when the page names an entity (task, commit, issue …) that may be gone. A click must
-   *  `resolveProjectSwitch` first; a new-tab gesture just uses `href`. */
+  /** A click must check registration or entity existence first; a new tab just uses `href`. */
   verify: boolean
+  pendingNavigation?: true
 }
 
 const homeOf = (projectId: string) => String(scopeTo(projectId, '/'))
@@ -54,7 +54,9 @@ export function projectSwitchTarget(
     decodeURI(pathname) // a malformed percent escape is no page; the router would only warn
     const route = context.matchRoute(pathname)
     if (route === null) return home
-    if (rememberedPageAvailability(route, context.navigation) !== 'available') return home
+    const availability = rememberedPageAvailability(route, context.navigation)
+    if (availability === 'absent') return home
+    if (availability === 'unknown') return { ...home, verify: true, pendingNavigation: true }
     return { href: page, verify: Object.keys(route.params).some((name) => name !== 'projectId') }
   } catch {
     // A saved path the router cannot decode (`%`, `%E0%A4%A`). This runs in the rail's render,
@@ -204,8 +206,15 @@ export async function resolveProjectSwitch(
   stored: unknown,
   context: ProjectSwitchContext,
 ): Promise<string> {
-  const target = projectSwitchTarget(projectId, stored, context)
-  if (!target.verify) return target.href
+  return verifyTarget(projectId, projectSwitchTarget(projectId, stored, context), context)
+}
+
+async function verifyTarget(
+  projectId: string,
+  target: ProjectSwitchTarget,
+  context: ProjectSwitchContext,
+): Promise<string> {
+  if (!target.verify || target.pendingNavigation) return target.href
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS)
   try {
@@ -235,7 +244,7 @@ export function reportSwitchHost(key: string, navigate: NavigateFunction): void 
   // Every CHANGED location supersedes a pending switch, so going away and back (history -1
   // restores the same router key) cannot let the old answer land. Several hosts reporting the
   // same location are one change.
-  if (key !== host.key) host.ticket++
+  if (key !== host.key) supersedeProjectSwitch()
   host.key = key
   host.navigate = navigate
 }
@@ -244,6 +253,14 @@ export function reportSwitchHost(key: string, navigate: NavigateFunction): void 
  *  supersedes whatever check is pending. */
 export function supersedeProjectSwitch(): void {
   host.ticket++
+  pendingSwitch = undefined
+}
+
+// A palette can unmount on selection. The location controller resumes its latest click.
+let pendingSwitch: ((navigation: NonNullable<HealthResponse['navigation']>) => void) | undefined
+
+export function resumeProjectSwitch(navigation: HealthResponse['navigation']): void {
+  if (navigation) pendingSwitch?.(navigation)
 }
 
 export async function switchToProject(
@@ -251,8 +268,14 @@ export async function switchToProject(
   stored: unknown,
   context: ProjectSwitchContext,
 ): Promise<void> {
-  const ticket = ++host.ticket
+  supersedeProjectSwitch()
+  const target = projectSwitchTarget(projectId, stored, context)
+  if (target.pendingNavigation) {
+    pendingSwitch = navigation => { void switchToProject(projectId, stored, { ...context, navigation }) }
+    return
+  }
+  const ticket = host.ticket
   const from = host.key
-  const to = await resolveProjectSwitch(projectId, stored, context)
+  const to = await verifyTarget(projectId, target, context)
   if (ticket === host.ticket && from === host.key) host.navigate?.(to)
 }

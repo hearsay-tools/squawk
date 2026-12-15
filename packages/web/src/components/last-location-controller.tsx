@@ -5,6 +5,7 @@ import { useSwitchHost } from '@/components/use-project-switch'
 
 import { useProjects } from '@/api/queries'
 import { rememberedPageAvailability, useNavigationItems } from '@/lib/capabilities'
+import { resumeProjectSwitch } from '@/lib/project-switch'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import {
   locationToSave,
@@ -45,6 +46,7 @@ export function LastLocationController(): null {
   // Lives as long as the app, so a project switch still pending after the palette unmounts is
   // cancelled by the next navigation.
   useSwitchHost()
+  useEffect(() => resumeProjectSwitch(navigation), [navigation])
 
   useEffect(() => {
     const next = locationToSave(location, projects.data)
