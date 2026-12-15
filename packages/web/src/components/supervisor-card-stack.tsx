@@ -39,6 +39,8 @@ import {
 } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
+import { ActionHeader, ActionView } from '@/routes/task-thread/action-view'
+import { NeedsYouPanePortal } from '@/routes/task-thread/needs-you-pane'
 import { Markdown } from '@/routes/task-thread/markdown'
 
 /**
@@ -54,7 +56,7 @@ export interface SupervisorCardStackProps {
   projectId?: string | undefined
   hostId?: string | undefined
   surface?: 'thread' | 'drawer'
-  /** Surface-owned data (pinned ask, reply delivery, besideQuestion, secondary actions) for registered views. */
+  /** Surface-owned data (pinned ask, reply delivery, besideNeedsYou, secondary actions) for registered views. */
   host?: CardViewHost | undefined
   /** Fired after the last open card settles cleanly without a resume refusal. */
   onAllResolved?: (() => void) | undefined
@@ -66,6 +68,15 @@ interface RefusalNotice {
 }
 
 type CardShellVariant = 'blocking' | 'operator' | 'checklist' | 'default'
+
+function stackClass(surface: 'thread' | 'drawer', host: CardViewHost | undefined, panelTab: DockTab | undefined) {
+  return cn(
+    'flex min-w-0 flex-col gap-1.5',
+    surface === 'thread' && 'min-h-0 flex-initial',
+    host?.needsYou && !host.besideNeedsYou && 'h-full flex-1 [&>[data-slot=card-dock-strip]]:px-3 [&>[data-slot=card-dock-strip]]:py-2',
+    surface === 'drawer' && panelTab !== undefined && panelScrollsItself(panelTab) && 'min-h-0 flex-1',
+  )
+}
 
 export function SupervisorCardStack({
   run,
@@ -168,8 +179,8 @@ export function SupervisorCardStack({
       dock.settleCard(card.id)
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
-        setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
-        if (surface === 'drawer') toast(message)
+        if (!host?.needsYou) setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
+        if (surface === 'drawer' || host?.needsYou) toast(message)
       } else if (totalItemCount <= 1) {
         onAllResolved?.()
       }
@@ -231,23 +242,35 @@ export function SupervisorCardStack({
     )
   }
 
-  const panelTab = dock.panelTab
+  const panelTab = host?.needsYou ? dock.activeTab : dock.panelTab
   const panelDomId = `${dockId}-panel`
   const activeTabDomId = dock.activeTab ? `${dockId}-tab-${dock.activeTab.id}` : undefined
   const barrierText = barrierCounterLabel(blockingCount)
+
+  const panel = panelTab !== undefined ? (
+    <CardDockPanel
+      panelDomId={panelDomId}
+      activeTabDomId={activeTabDomId}
+      tab={panelTab}
+      run={run}
+      projectId={projectId}
+      surface={surface}
+      compact={compact}
+      host={host}
+      totalItemCount={totalItemCount}
+      onAllResolved={onAllResolved}
+      renderCard={renderCard}
+    />
+  ) : null
 
   return (
     <CardEngineDraftContext.Provider value={engineDraftStore}>
       <section
         data-slot="supervisor-card-stack"
         data-surface={surface}
-        data-open-tab={panelTab?.id ?? undefined}
+        data-open-tab={dock.panelTab?.id}
         aria-label="Action items"
-        className={cn(
-          'flex min-w-0 flex-col gap-1.5',
-          surface === 'thread' && 'min-h-0 flex-initial',
-          surface === 'drawer' && panelTab !== undefined && panelScrollsItself(panelTab) && 'min-h-0 flex-1',
-        )}
+        className={stackClass(surface, host, panelTab)}
       >
         <CardResumeNotices
           notices={notices}
@@ -266,21 +289,7 @@ export function SupervisorCardStack({
           />
         ) : null}
 
-        {panelTab !== undefined ? (
-          <CardDockPanel
-            panelDomId={panelDomId}
-            activeTabDomId={activeTabDomId}
-            tab={panelTab}
-            run={run}
-            projectId={projectId}
-            surface={surface}
-            compact={compact}
-            host={host}
-            totalItemCount={totalItemCount}
-            onAllResolved={onAllResolved}
-            renderCard={renderCard}
-          />
-        ) : null}
+        {host?.besideNeedsYou ? <NeedsYouPanePortal>{panel}</NeedsYouPanePortal> : panel}
       </section>
     </CardEngineDraftContext.Provider>
   )
@@ -424,10 +433,31 @@ function CardDockPanel({
   onAllResolved: (() => void) | undefined
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
 }) {
+  const body = tab.kind === 'standalone-ask' && host !== undefined ? (
+    <StandaloneAskView
+      run={run}
+      projectId={projectId}
+      ask={tab.ask}
+      host={host}
+      surface={surface}
+      compact={compact}
+      onAnswered={totalItemCount <= 1 ? (host.onAnswered ?? onAllResolved) : undefined}
+    />
+  ) : tab.kind === 'todo' ? (
+    <div
+      data-slot="card-dock-todo"
+      className="flex shrink-0 flex-col divide-y divide-border overflow-clip rounded-xl border border-border bg-card"
+    >
+      {tab.cards.map((entry) => renderCard(entry.card, 'checklist'))}
+    </div>
+  ) : tab.kind === 'card' ? (
+    <SingleCardPanel tab={tab} renderCard={renderCard} />
+  ) : null
   const selfScrolling = panelScrollsItself(tab)
   const panelClass = cn(
     'flex min-w-0 flex-col',
-    surface === 'thread' && !selfScrolling && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
+    host?.needsYou && 'min-h-0 flex-1',
+    surface === 'thread' && !host?.needsYou && !selfScrolling && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
     surface === 'drawer' && selfScrolling && 'min-h-0 flex-1',
   )
 
@@ -435,31 +465,17 @@ function CardDockPanel({
     <div
       id={panelDomId}
       role="tabpanel"
+      tabIndex={host?.needsYou ? -1 : undefined}
       aria-labelledby={activeTabDomId}
       data-slot="card-dock-panel"
       data-tab-id={tab.id}
       className={panelClass}
     >
-      {tab.kind === 'standalone-ask' && host !== undefined ? (
-        <StandaloneAskView
-          run={run}
-          projectId={projectId}
-          ask={tab.ask}
-          host={host}
-          surface={surface}
-          compact={compact}
-          onAnswered={totalItemCount <= 1 ? (host.onAnswered ?? onAllResolved) : undefined}
-        />
-      ) : tab.kind === 'todo' ? (
-        <div
-          data-slot="card-dock-todo"
-          className="flex shrink-0 flex-col divide-y divide-border overflow-clip rounded-xl border border-border bg-card"
-        >
-          {tab.cards.map((entry) => renderCard(entry.card, 'checklist'))}
-        </div>
-      ) : tab.kind === 'card' ? (
-        <SingleCardPanel tab={tab} renderCard={renderCard} />
-      ) : null}
+      {host?.needsYou ? (
+        <ActionView tab={tab} runId={run.id} linkedCardId={host.needsYou.cardId} ask={host.ask}>
+          {body}
+        </ActionView>
+      ) : body}
     </div>
   )
 }
@@ -604,6 +620,7 @@ function DockCardShell({
     () => !cardViewProps.fields.some((field) => field.type === 'engine'),
   )
   const { run, card, fields, values, busy, error, submit, submitLabel, dismiss } = cardViewProps
+  const actionView = cardViewProps.host?.needsYou
   const serverSubmitting = card.phase === 'submitting'
   const submitting = inFlight === 'submit' || serverSubmitting
   const dismissing = inFlight === 'dismiss'
@@ -633,29 +650,39 @@ function DockCardShell({
         {...cardArticleAttrs(card, view.id, busy)}
         className="flex min-w-0 flex-col gap-2 px-3 py-2.5"
       >
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-[min(12rem,100%)] flex-1 items-start gap-2">
-            <CardLeadingGlyph variant={variant} busy={submitting} />
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <CardVariantBadge variant={variant} blocking={card.blocking} />
-                <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
-                  {view.cardName?.(card, values) ?? card.title}
-                </h3>
-                <CardLinkPill link={link} />
+        {actionView ? variant === 'checklist' && (
+          <>
+            <ActionHeader card={card} ui={ui} />
+            {card.context ? <div data-slot="card-context"><Markdown breaks>{card.context}</Markdown></div> : null}
+          </>
+        ) : (
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+            <div className="flex min-w-[min(12rem,100%)] flex-1 items-start gap-2">
+              <CardLeadingGlyph variant={variant} busy={submitting} />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <CardVariantBadge variant={variant} blocking={card.blocking} />
+                  <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
+                    {view.cardName?.(card, values) ?? card.title}
+                  </h3>
+                  <CardLinkPill link={link} />
+                </div>
+                {card.context ? <CardContext context={card.context} /> : null}
               </div>
-              {card.context ? <CardContext context={card.context} /> : null}
             </div>
+            {fields.length === 0 ? actions : null}
           </div>
-          {fields.length === 0 ? actions : null}
-        </div>
+        )}
 
         <ViewOpen {...cardViewProps} viewProps={viewProps} />
 
-        {fields.length > 0 ? (
+        {actionView || fields.length > 0 ? (
           <div
             data-slot="card-actions"
-            className="sticky bottom-0 -mx-3 -mb-2.5 flex flex-wrap items-center justify-end gap-2 rounded-b-xl bg-card px-3 py-2 max-md:border-t max-md:border-border"
+            className={cn(
+              'flex flex-wrap items-center justify-end gap-2',
+              !actionView && 'sticky bottom-0 -mx-3 -mb-2.5 rounded-b-xl bg-card px-3 py-2 max-md:border-t max-md:border-border',
+            )}
           >
             {actions}
           </div>

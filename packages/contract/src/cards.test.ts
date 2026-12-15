@@ -115,6 +115,20 @@ describe('Supervisor Cards contract', () => {
     expect(runIndexEntrySchema.parse({ projectId: 'p1', ...projected }).openCards).toHaveLength(1);
   });
 
+  it('keeps the original card creation time in run summaries and index entries', () => {
+    const card = makeCard(1, { updatedAt: '2026-12-06T11:00:00.000Z' });
+    const summary = toRunSummary(makeRunRecord({ cards: [card] }));
+    const entry = runIndexEntrySchema.parse({ projectId: 'p1', ...summary });
+    expect(entry.openCards?.[0]?.createdAt).toBe(card.createdAt);
+  });
+
+  it('reads saved index entries whose card summaries predate createdAt', () => {
+    const summary = toRunSummary(makeRunRecord());
+    const { id, kind, authority, blocking, notify, title } = makeCard(1);
+    const openCards = [{ id, kind, authority, blocking, notify, phase: CARD_OPEN, title }];
+    expect(runIndexEntrySchema.parse({ projectId: 'p1', ...summary, openCards }).openCards).toEqual(openCards);
+  });
+
   it('needsYou includes open cards while deriveAttention keeps real execution rung', () => {
     const running = makeRunRecord({ status: RUN_STATUS.running, cards: [makeCard(1)] });
     const done = makeRunRecord({ status: RUN_STATUS.done, cards: [makeCard(2)] });

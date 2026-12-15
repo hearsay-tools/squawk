@@ -57,11 +57,11 @@ function Probe() {
 
 /** `mobileActivity` stands in for Session's phone Activity trigger: as in the task layout, the
  *  header renders the status slot and Session portals the trigger into it (hearsay-tools/squawk#4695). */
-function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = 'session', mobileActivity?: ReactNode, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'questionTab' | 'sidePane'> = {}) {
+function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = 'session', mobileActivity?: ReactNode, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'needsYouTab' | 'sidePane'> = {}) {
   return render(screenTree(entry, run, tab, mobileActivity, extra))
 }
 
-function screenTree(entry: string, run: ApiRun, tab: RunTab, mobileActivity: ReactNode | undefined, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'questionTab' | 'sidePane'>) {
+function screenTree(entry: string, run: ApiRun, tab: RunTab, mobileActivity: ReactNode | undefined, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'needsYouTab' | 'sidePane'>) {
   const header = mobileActivity === undefined
     ? <RunHeader run={run} tab={tab} {...extra} />
     : (
@@ -302,14 +302,14 @@ describe('RunHeader below md on a pushed task screen', () => {
     expect(links[3]!.querySelector('[data-slot="tab-count"]')).toBeNull()
   })
 
-  it('places the Question tab directly after Session on the phone run-tabs while a question waits', () => {
-    renderScreen('/tasks/r1', record, 'session', undefined, { questionTab: true })
+  it('places the Needs you tab directly after Session on the phone run-tabs while a question waits', () => {
+    renderScreen('/tasks/r1', record, 'session', undefined, { needsYouTab: { count: 1, blocking: true } })
     const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
     const links = within(tabs).getAllByRole('link')
     expect(links.map((a) => a.getAttribute('aria-label') ?? a.textContent)).toEqual([
-      'Session', 'Question, waiting for an answer', 'Overview', 'Changes12', 'Commits', 'Files', 'Pull request #451',
+      'Session', 'Needs you, 1 item, blocking', 'Overview', 'Changes12', 'Commits', 'Files', 'Pull request #451',
     ])
-    expect(links[1]!.querySelector('[data-slot="question-tab-dot"]')?.getAttribute('data-tone')).toBe('pending')
+    expect(links[1]!.querySelector('[data-slot="needs-you-tab-dot"]')?.getAttribute('data-tone')).toBe('pending')
   })
 
 

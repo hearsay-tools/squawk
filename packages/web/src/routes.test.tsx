@@ -300,9 +300,9 @@ describe('scoped route map (/p/:projectId)', () => {
     }
   })
 
-  // hearsay-tools/squawk#4711: the Question tab has a route of its own under the task layout.
-  it('the Question tab has a route', () => {
-    expect(matchProjectRoute(`/p/${BOOT}/tasks/abc123/question`)?.pattern).toBe('/tasks/:id/question')
+  it('Needs you replaces the Question route', () => {
+    expect(matchProjectRoute(`/p/${BOOT}/tasks/abc123/needs-you`)?.pattern).toBe('/tasks/:id/needs-you')
+    expect(matchProjectRoute(`/p/${BOOT}/tasks/abc123/question`)).toBeNull()
   })
 
   // MCP lives inside Agent config; Keyboard has no settings page.

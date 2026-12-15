@@ -159,7 +159,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     expect(screen.getByText('Writing the fix.')).toBeTruthy()
   })
 
-  it('a supervised question stays read-only inside the Activity tab with Supervisor notified, and Open task goes to its Question tab', () => {
+  it('a supervised question stays read-only inside the Activity tab with Supervisor notified, and Open task goes to its Needs you tab', () => {
     fixture.runs[TASK] = record({ status: RUN_STATUS.waiting, waits: [openQuestionWait(2)] })
     fixture.events = [...started, ask(2), event(3, 'supervisor-question-notified', { askSeq: 2, supervisorRunId: PARENT, noticeId: 'n1' })]
     render(view(worker({ status: STATUS.waiting })))
@@ -170,7 +170,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     expect(screen.getByRole('link', { name: 'task\'s own page' }).getAttribute('href')).toBe(`/p/acme/tasks/${TASK}`)
     expect(screen.getByRole('region', { name: 'Context' }).textContent).toContain('212 duplicate rows')
     expect(screen.queryByRole('button', { name: /Keep the/ })).toBeNull()
-    expect(openTask()?.getAttribute('href')).toBe(`/p/acme/tasks/${TASK}/question`)
+    expect(openTask()?.getAttribute('href')).toBe(`/p/acme/tasks/${TASK}/needs-you`)
   })
 
   it('a question for the user shows read only, with a link to the task\'s own page', () => {

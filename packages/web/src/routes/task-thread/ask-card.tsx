@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ApiRun, AttachmentInput, UiAskQuestion } from '@open-mercato/cezar-api-client'
+import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import {
   MAX_ATTACHMENTS,
@@ -39,7 +40,7 @@ import type { AskClosedReason, ThreadAsk } from './thread-state'
 export type { FreeTextReplyRenderProps }
 
 /** Where a card shows: the transcript (context inline), Session's pinned card (`Show context` goes
- *  to the Question tab), or the Question view (the view shows the context above the card). */
+ *  to the Needs you tab), or a view that draws the context above the card. */
 export type AskCardSurface = 'transcript' | 'decision-zone' | 'question'
 
 /** Structured answers submitted from `AskCard` in Options mode (including one-tap selections). */
@@ -51,8 +52,7 @@ export interface AskOptionsAnswers {
 
 export type AskOptionsDelivery = (answers: AskOptionsAnswers) => Promise<string | undefined> | void
 
-/** The fold of the pinned card: on a phone (hearsay-tools/squawk#4584), and on desktop beside the
- *  side pane's Question view (hearsay-tools/squawk#4711). The host owns the state. */
+/** The host owns the fold state of a pinned card. */
 export interface AskCardFold {
   folded: boolean
   onFoldChange: (folded: boolean) => void
@@ -100,7 +100,7 @@ function isSupervisorNotified(ask: ThreadAsk, run: ApiRun): boolean {
  * The AskUser card (#473, unified decision surface in hearsay-tools/squawk#4374):
  * renders structured options (stepped `1 of N` for multi-question asks with an optional
  * trailing comment step), embeds free-text reply as a mode inside the same surface with one
- * send path, and sends long context to the Question tab, where the draft follows. The
+ * send path, and sends long context to the Needs you tab, where the draft follows. The
  * answer draft belongs to the question id (`useAnswerDraft`), so every card of one question
  * shows the same draft (hearsay-tools/squawk#4730).
  */
@@ -151,12 +151,11 @@ export function AskCard({
   optionsDelivery?: AskOptionsDelivery | undefined
   /** Optional submit button label replacing `Send answer` / `Send answer & reopen`. */
   sendLabel?: string | undefined
-  /** `decision-zone` pins the card at the viewport bottom and links its context to the Question
+  /** `decision-zone` pins the card at the viewport bottom and links its context to the Needs you
    *  tab; `question` leaves the context to the Question view and always offers `Show where it was
    *  asked`. */
   surface?: AskCardSurface | undefined
-  /** Given when the card folds to one row: on a phone in Session's dock, beside the side pane's
-   *  Question view, and in the Question view whenever context shows above it. */
+  /** Given when the host lets the card fold to one row. */
   fold?: AskCardFold | undefined
   /** The phone's one-row header and footer. Defaults to true when `fold` is given and `compact`
    *  is omitted. */
@@ -228,7 +227,7 @@ export function AskCard({
  * The draft, findings or evidence the agent sent with its question (hearsay-tools/cezarion#1458),
  * as an ordinary agent response, with its time and the same copy actions. The thread owns
  * scrolling, even for long context. It takes the agent response body size (hearsay-tools/squawk#5142),
- * except on a phone's Question tab, where it stands alone above the card and stays compact, so
+ * except in the phone Question view, where it stands alone above the card and stays compact, so
  * context, options and footer fit one 390 × 844 screen.
  */
 export function AskContext({ text, ts }: { text: string; ts?: string | undefined }) {
@@ -523,6 +522,15 @@ function revealStep(card: HTMLElement | null) {
   card?.querySelector('[data-slot="ask-step-start"]')?.scrollIntoView({ block: 'nearest' })
 }
 
+/** A card-backed draft uses the card id, even when the question does not block the task.
+ *  Standalone asks have no card to select; link only if the wait shows a question. */
+function askContextHref(run: ApiRun, draftKey: string): string | undefined {
+  const path = `/tasks/${run.id}/needs-you`
+  const card = run.cards?.find(item => item.id === draftKey && isOpenCardPhase(item.phase))
+  if (card) return `${path}?card=${encodeURIComponent(card.id)}`
+  return questionWaits({ waits: run.waits ?? [] }) ? path : undefined
+}
+
 /** The unanswered card: stepped multi-question options, optional comment step, and unified free-text mode. */
 function PendingAsk(props: PendingAskProps) {
   if (props.delivery !== undefined) {
@@ -572,10 +580,7 @@ function PendingAskContent({
   useOnHostRecover(() => {
     setActionErrorState((current) => (current?.clearOnHostRecovery ? undefined : current))
   })
-  // `Show context` goes to the Question tab, so it shows only where that tab does: a wait without
-  // a card (a native ask with no parsable questions) would send it to a route that redirects back.
-  // Recovered and legacy asks carry their card on the wait, as a live ask does (hearsay-tools/squawk#4798).
-  const contextRunId = surface === 'decision-zone' && ask.context && questionWaits(run) ? run.id : undefined
+  const contextHref = surface === 'decision-zone' && ask.context ? askContextHref(run, draftKey) : undefined
   const stepLabel = state.onCommentStep ? 'Comment (optional)' : `${state.stepIndex + 1} of ${state.questions.length}`
   const folded = fold?.folded === true
   const stopControl = (
@@ -609,7 +614,7 @@ function PendingAskContent({
           state={state}
           stepLabel={stepLabel}
           showModeSwitch={showModeSwitch}
-          contextRunId={contextRunId}
+          contextHref={contextHref}
           onShowOrigin={onShowOrigin}
           compact={compact}
           supervisorNotified={supervisorNotified}
@@ -630,7 +635,7 @@ function OpenPendingAsk({
   state,
   stepLabel,
   showModeSwitch,
-  contextRunId,
+  contextHref,
   onShowOrigin,
   compact,
   supervisorNotified,
@@ -644,7 +649,7 @@ function OpenPendingAsk({
   state: ReturnType<typeof usePendingAskState>
   stepLabel: string
   showModeSwitch: boolean
-  contextRunId: string | undefined
+  contextHref: string | undefined
   onShowOrigin: (() => void) | undefined
   compact: boolean
   supervisorNotified: boolean
@@ -664,8 +669,8 @@ function OpenPendingAsk({
         onModeChange={state.setMode}
         showModeSwitch={showModeSwitch}
         stepLabel={stepLabel}
-        contextRunId={contextRunId}
-        onShowOrigin={contextRunId === undefined ? onShowOrigin : undefined}
+        contextHref={contextHref}
+        onShowOrigin={contextHref === undefined ? onShowOrigin : undefined}
         compact={compact}
         onFold={onFold}
         supervisorNotified={supervisorNotified}

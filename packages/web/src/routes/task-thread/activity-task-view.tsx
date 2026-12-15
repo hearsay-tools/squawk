@@ -1,7 +1,6 @@
 import { useCallback, useMemo } from 'react'
 
 import type { ApiRun, RunRelationships, WorkerInspection } from '@open-mercato/cezar-api-client'
-import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { ApiError } from '@/api/client'
 import type { RunHistoryState } from '@/api/run-history'
 import { useRunRelationships } from '@/api/queries'
@@ -14,6 +13,7 @@ import { ActivityBackRow } from './activity-back-row'
 import { AskCard, AskContext } from './ask-card'
 import { viewerParentRunId } from './conversation-presentation'
 import { PermissionCard } from './permission-card'
+import { needsYouCapability } from './preview/needs-you'
 import { PreviewPaneContext } from './preview/preview-state'
 import { findSupervisedTask, listsWorkers, shownWorkerStatus, useRelatedRunTitle, WorkerGlyph, workerStatusLabel } from './run-relationships'
 import { SessionTranscript, mainTranscriptSections, pendingThreadAsk } from './session-transcript'
@@ -65,8 +65,7 @@ export function ActivityTaskView({ supervisorId, task, relationships }: {
   const status = run.data?.status ?? task.status
   const shown = shownWorkerStatus(status, run.data)
   const name = run.data ? runTitle(run.data) : titleOf(taskId) ?? `Task ${taskId.slice(0, 8)}`
-  // `Open task` goes where the task's page shows its question, as the drawer's does (task-page spec, Question).
-  const openPath = run.data && questionWaits(run.data) ? `/tasks/${taskId}/question` : `/tasks/${taskId}`
+  const openPath = needsYouCapability(run.data, run.isError) ? `/tasks/${taskId}/needs-you` : `/tasks/${taskId}`
   return (
     <div data-slot="activity-task" data-task-id={taskId} data-supervisor-id={supervisorId} className="flex min-h-0 flex-1 flex-col">
       <ActivityBackRow

@@ -218,7 +218,7 @@ vi.mock('../task-thread', () => ({ TaskThreadRoute: () => <SessionTab /> }))
 
 /** The header's props, as data the tests read. The real header has its own tests. */
 vi.mock('../run-header', () => ({
-  RunHeader: ({ run, tab, sessionBeside, pinned, activity, onMarkedUnread, sidePane, previewTab, questionTab, reportTabs }: {
+  RunHeader: ({ run, tab, sessionBeside, pinned, activity, onMarkedUnread, sidePane, previewTab, needsYouTab, reportTabs }: {
     run: { id: string }
     tab: string | { kind: string; number?: number; id?: string }
     sessionBeside?: boolean
@@ -227,7 +227,7 @@ vi.mock('../run-header', () => ({
     onMarkedUnread?: () => void
     sidePane?: { on: boolean; onChange: (on: boolean) => void }
     previewTab?: boolean
-    questionTab?: boolean
+    needsYouTab?: { count: number; blocking: boolean }
     reportTabs?: Array<{ id: string; title: string }>
   }) => {
     useEffect(() => void state.headerMounts.push(run.id), [])
@@ -239,7 +239,9 @@ vi.mock('../run-header', () => ({
       data-beside={String(Boolean(sessionBeside))}
       data-pinned={String(Boolean(pinned))}
       data-preview-tab={String(Boolean(previewTab))}
-      data-question-tab={String(Boolean(questionTab))}
+      data-needs-you-tab={String(Boolean(needsYouTab))}
+      data-count={needsYouTab?.count}
+      data-blocking={String(needsYouTab?.blocking)}
     >
       {activity ? <span data-testid="status-slot" ref={activity.desktop} /> : <span data-testid="static-chip" />}
       <button type="button" onClick={onMarkedUnread}>Mark unread</button>
@@ -381,7 +383,7 @@ function Probe() {
     <button type="button" onClick={() => navigate(-1)}>back</button>
     <button type="button" onClick={() => navigate(1)}>forward</button>
     <button type="button" onClick={() => navigate(`/tasks/r1/report/${DELETED_REPORT}`, { state: reportLinkState('Deleted findings') })}>read deleted</button>
-    {go('/tasks/r1')}{go('/tasks/r1/overview')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/files?path=src/a.ts')}{go('/tasks/r1/commits')}{go('/tasks/r1/commits/abc')}{go('/tasks/r1/question')}{go('/tasks/r1/report?path=a.html')}{go(`/tasks/r1/report/${REPORT_ID}`)}{go(`/tasks/r1/report/${OTHER_REPORT}`)}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
+    {go('/tasks/r1')}{go('/tasks/r1/overview')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/files?path=src/a.ts')}{go('/tasks/r1/commits')}{go('/tasks/r1/commits/abc')}{go('/tasks/r1/needs-you')}{go('/tasks/r1/report?path=a.html')}{go(`/tasks/r1/report/${REPORT_ID}`)}{go(`/tasks/r1/report/${OTHER_REPORT}`)}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
   </nav>
 }
 
@@ -392,7 +394,7 @@ function taskRoutes(path: string) {
     <Route path="overview/*" element={<TaskActivityView placement="page" />} />
     <Route path="changes" element={<Tab name="changes" />} />
     <Route path="files" element={<Tab name="files" />} />
-    <Route path="question" element={<Tab name="question" />} />
+    <Route path="needs-you" element={<Tab name="needs-you" />} />
     <Route path="commits" element={<Tab name="commits" />} />
     <Route path="commits/:sha" element={<Tab name="commits" />} />
     <Route path="report" element={<Tab name="reader" />} />
@@ -1253,29 +1255,48 @@ describe('the review strip (hearsay-tools/squawk#4375)', () => {
   })
 })
 
-describe('the Question tab (hearsay-tools/squawk#4711)', () => {
+describe('the Needs you tab (hearsay-tools/squawk#4711)', () => {
   const card = [{ header: 'Pick', question: 'Which way?' }]
   const waiting = (wait: ReturnType<typeof makeHumanWait>) => { state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [], waits: [wait] } }
   const asking = () => waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, questions: card, askSeq: 2 }))
 
-  it('Open /tasks/:id/question, a question waits, side pane off: the Question view on the whole page, bounded like Session, under the Question tab', async () => {
+  it('Open /tasks/:id/needs-you, a question waits, side pane off: the Needs you view on the whole page, bounded like Session, under the Needs you tab', async () => {
     asking()
     const setOwner = vi.fn()
-    renderAt('/tasks/r1/question', setOwner)
-    expect((await screen.findByTestId('tab')).textContent).toBe('question')
-    expect(header().dataset.tab).toBe('question')
-    expect(header().dataset.questionTab).toBe('true')
+    renderAt('/tasks/r1/needs-you', setOwner)
+    expect((await screen.findByTestId('tab')).textContent).toBe('needs-you')
+    expect(header().dataset.tab).toBe('needs-you')
+    expect(header().dataset.needsYouTab).toBe('true')
     expect(header().dataset.pinned).toBe('true')
     expect(document.querySelector('[data-slot="task-layout"]')?.hasAttribute('data-session-layout')).toBe(true)
     expect(setOwner).toHaveBeenLastCalledWith(true)
     expect(sessionMounts()).toBe(0)
   })
 
+  it.each([
+    { blocking: false, askSeq: undefined, count: 2, pending: false },
+    { blocking: true, askSeq: undefined, count: 2, pending: true },
+    { blocking: true, askSeq: 2, count: 2, pending: true },
+    { blocking: false, askSeq: 2, count: 2, pending: false },
+    { blocking: false, askSeq: 3, count: 3, pending: true },
+  ])('counts open items, counting an uncovered ask once: %o', async ({ blocking, askSeq, count, pending }) => {
+    state.runs.r1 = { id: 'r1', cards: [
+      // oxlint-disable-next-line cez/test-enum-literal -- Supervisor Card phase, not a wait phase
+      { kind: 'manual', phase: 'open', blocking: false },
+      { kind: askSeq ? 'question' : 'manual', phase: 'submitting', blocking, payload: { askSeq } },
+      { kind: 'manual', phase: 'submitted', blocking: true },
+    ], waits: askSeq ? [makeHumanWait({ questions: card, askSeq: 2 })] : [] }
+    renderAt('/tasks/r1/needs-you')
+    expect((await screen.findByTestId('tab')).textContent).toBe('needs-you')
+    expect(header().dataset.count).toBe(String(count))
+    expect(header().dataset.blocking).toBe(String(pending))
+  })
+
   it('shows the tab on every task tab while a question waits', async () => {
     asking()
     renderAt('/tasks/r1/changes')
     await screen.findByTestId('tab')
-    expect(header().dataset.questionTab).toBe('true')
+    expect(header().dataset.needsYouTab).toBe('true')
   })
 
   // Planner decision 2026-12-03 on hearsay-tools/squawk#4759: an open human wait without a card asks
@@ -1285,58 +1306,58 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
     { name: 'a monitoring-line wait', wait: { via: WAIT_VIA['monitoring-line'], askSeq: 2 } },
     { name: 'a native ask with no parsable questions', wait: { via: WAIT_VIA['native-ask'], askSeq: 2 } },
     { name: 'a squawk_ask wait before its turn end shows the card', wait: { questions: card } },
-  ])('Open /tasks/:id/question; no question waits ($name): no tab, and the page goes to /tasks/:id with a replaced entry', async ({ wait }) => {
+  ])('Open /tasks/:id/needs-you; no question waits ($name): no tab, and the page goes to /tasks/:id with a replaced entry', async ({ wait }) => {
     if (wait) waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...wait }))
-    renderAt('/tasks/r1/question')
+    renderAt('/tasks/r1/needs-you')
     expect((await screen.findByTestId('tab')).textContent).toBe('session')
     expect(path()).toBe('/tasks/r1')
     expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
-    expect(header().dataset.questionTab).toBe('false')
+    expect(header().dataset.needsYouTab).toBe('false')
   })
 
   // Planner decision 7: the old endless loading line. A wait with no card asks no question, so once
-  // the run has loaded, the Question view and its loading line never show, whole page or beside Session.
+  // the run has loaded, the Needs you view and its loading line never show, whole page or beside Session.
   it.each([
     { name: 'a monitoring-line wait', wait: { via: WAIT_VIA['monitoring-line'], askSeq: 2 } },
     { name: 'a native ask with no parsable questions', wait: { via: WAIT_VIA['native-ask'], askSeq: 2 } },
     { name: 'a squawk_ask wait before its turn end shows the card', wait: { questions: card } },
-  ].flatMap(row => [{ ...row, sidePane: false }, { ...row, sidePane: true }]))("State restore row 'Open /tasks/:id/question; no question waits' ($name, side pane on: $sidePane): 'Loading the question…' never shows once the run has loaded", async ({ wait, sidePane: on }) => {
+  ].flatMap(row => [{ ...row, sidePane: false }, { ...row, sidePane: true }]))("State restore row 'Open /tasks/:id/needs-you; no question waits' ($name, side pane on: $sidePane): 'Loading items…' never shows once the run has loaded", async ({ wait, sidePane: on }) => {
     rememberSidePane(on)
     waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...wait }))
     state.runLoading = true
-    const view = renderAt('/tasks/r1/question')
+    const view = renderAt('/tasks/r1/needs-you')
     expect((await screen.findAllByTestId('tab')).length).toBeGreaterThan(0)
     const seen: string[] = []
-    const observer = new MutationObserver(() => { if (document.body.textContent?.includes('Loading the question…')) seen.push(path() ?? '') })
+    const observer = new MutationObserver(() => { if (document.body.textContent?.includes('Loading items…')) seen.push(path() ?? '') })
     observer.observe(document.body, { childList: true, subtree: true, characterData: true })
     mounts.mockClear()
     state.runLoading = false
     view.rerenderAt()
-    expect(screen.queryByText('Loading the question…')).toBeNull()
+    expect(screen.queryByText('Loading items…')).toBeNull()
     await waitFor(() => expect(path()).toBe('/tasks/r1'))
     await act(async () => {})
     observer.disconnect()
     expect(seen).toEqual([])
-    expect(screen.queryByText('Loading the question…')).toBeNull()
-    // The Question route never mounts after the run has loaded, so its own loading line cannot show.
-    expect(mounts.mock.calls.filter(([name]) => name === 'question')).toEqual([])
+    expect(screen.queryByText('Loading items…')).toBeNull()
+    // The Needs you route never mounts after the run has loaded, so its own loading line cannot show.
+    expect(mounts.mock.calls.filter(([name]) => name === 'needs-you')).toEqual([])
   })
 
-  it('waits for the run before it decides, so a loading run does not leave /tasks/:id/question', async () => {
+  it('waits for the run before it decides, so a loading run does not leave /tasks/:id/needs-you', async () => {
     state.runLoading = true
-    renderAt('/tasks/r1/question')
-    expect((await screen.findByTestId('tab')).textContent).toBe('question')
-    expect(path()).toBe('/tasks/r1/question')
+    renderAt('/tasks/r1/needs-you')
+    expect((await screen.findByTestId('tab')).textContent).toBe('needs-you')
+    expect(path()).toBe('/tasks/r1/needs-you')
   })
 
-  it('Open /tasks/:id/question, a question waits, side pane on, saved tab Changes: the Question view beside Session; the saved tab stays Changes. Answered while it shows: /tasks/:id with Changes', async () => {
+  it('Open /tasks/:id/needs-you, a question waits, side pane on, saved tab Changes: the Needs you view beside Session; the saved tab stays Changes. Answered while it shows: /tasks/:id with Changes', async () => {
     asking()
     rememberSidePane(true)
     rememberSideTab('changes')
-    const view = renderAt('/tasks/r1/question')
+    const view = renderAt('/tasks/r1/needs-you')
     expect((await screen.findByTestId('tab')).textContent).toBe('session')
-    expect(sidePane()?.dataset.tab).toBe('question')
-    expect(header().dataset.tab).toBe('question')
+    expect(sidePane()?.dataset.tab).toBe('needs-you')
+    expect(header().dataset.tab).toBe('needs-you')
     expect(header().dataset.beside).toBe('true')
     expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('changes')
     state.runs = {}
@@ -1347,13 +1368,13 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
     expect(sessionMounts()).toBe(1)
   })
 
-  it('a click on the Question tab beside Session keeps Session mounted, and the switch turns it off to /tasks/:id', async () => {
+  it('a click on the Needs you tab beside Session keeps Session mounted, and the switch turns it off to /tasks/:id', async () => {
     asking()
     rememberSidePane(true)
     renderAt('/tasks/r1')
     expect(await screen.findByText('changes pane for r1')).toBeTruthy()
-    go('/tasks/r1/question')
-    await waitForQuestionSlot()
+    go('/tasks/r1/needs-you')
+    await waitForNeedsYouSlot()
     fireEvent.click(switchButton()!)
     expect(path()).toBe('/tasks/r1')
     expect(sidePane()).toBeNull()
@@ -1361,9 +1382,9 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
   })
 })
 
-async function waitForQuestionSlot() {
-  await screen.findByText('Loading the question…')
-  expect(sidePane()?.dataset.tab).toBe('question')
+async function waitForNeedsYouSlot() {
+  await waitFor(() => expect(sidePane()?.querySelector('[data-slot="needs-you-pane"]')).toBeTruthy())
+  expect(sidePane()?.dataset.tab).toBe('needs-you')
 }
 
 describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {

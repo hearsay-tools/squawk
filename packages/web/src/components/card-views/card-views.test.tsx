@@ -525,7 +525,7 @@ describe('SupervisorCardStack card views and question view', () => {
     fetchMock.mockImplementation(async () => jsonResponse({ delivered: true }))
 
     const zoneProps = {
-      thread: emptyThread, pinnedAsk: undefined, besideQuestion: false, pendingQuestions: 3,
+      thread: emptyThread, pinnedAsk: undefined, besideNeedsYou: false, pendingQuestions: 3,
       scroll: { pillVisible: false } as never, onJump: vi.fn(), onShowOrigin: vi.fn(), sessionOpen: true,
       attention: { bucket: 'waiting', tone: 'pending', shape: 'solid', pulse: false } as never, queued: false,
       continuable: false, continueAction: { startsNewConversation: false, providerPending: false, continueWith: vi.fn(), pills: null } as never,

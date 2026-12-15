@@ -18,12 +18,6 @@ const MEASURE = 'mx-auto w-full max-w-[var(--measure)] px-[14px] md:px-6'
 export const CONTEXT_EDGE = 'pb-7 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.75rem),transparent_calc(100%-0.5rem))]'
 
 /**
- * The Question view's two parts (spec 2026-12-02 "Question"): the context scrolls, and the card
- * slot stays pinned under it. With no context the card shows alone, at the top. The view owns
- * no scroll root of its host: it fills the height it is given. Below 768 px `question-view.css`
- * makes the view one scroller instead, card included (hearsay-tools/squawk#4933).
- */
-/**
  * Publish the card footer's height as `--ask-footer-block-size` on the view. On a phone the reply
  * mode pins the footer and pads the view's scroll by this height, so the typed line stays above
  * the footer even when a delivery notice makes it taller (hearsay-tools/squawk#5053). The footer
@@ -145,7 +139,7 @@ export type QuestionViewProps = Pick<
 }
 
 /**
- * What the Question tab and the triage drawer show for one pending question: its context, and
+ * The Activity triage drawer keeps its existing question layout: its context, and
  * the same answer controls as Session's pinned card. The answer draft belongs to the question id,
  * so this card and Session's show one draft.
  */

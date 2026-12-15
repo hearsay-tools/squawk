@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { RUN_STATUS, STEP_STATUS, STEP_KIND } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -13,21 +14,28 @@ import { captureFixtureServer, spawnFixtureServer, stopFixtureServer, waitForFix
 import { waitForStatus } from './poll'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
-import { waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
+import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
 // fixture-server starts: 1
 
 /**
- * The Question tab (hearsay-tools/squawk#4711): a task with a pending question shows the tab with
- * a dot. With the side pane off, below 1280 px and on a phone the Question view takes the whole
- * page; with the side pane on, it shows beside Session and Session's card folds to one row. Two
+ * The Needs you tab (hearsay-tools/squawk#5409) covers cards and standalone asks.
+ * With the side pane off, below 1280 px and on a phone the action view takes the whole
+ * page; with the side pane on, it shows beside Session and Session keeps only the strip. Two
  * dry-run tasks ask live questions, so an answer from the view is a real answer. A seeded worker
- * holds a question routed to its parent: the same tab shows its read-only card. jsdom has no
- * layout, so the scroll owners, the folded row and the page geometry are measured here.
+ * holds a question routed to its parent: the same tab shows its routed card. jsdom has no
+ * layout, so the scroll owners, the jump row and the page geometry are measured here.
  */
 
 // real-clock: the seeded records need a fixed createdAt; no check reads a date or an age.
 const now = '2026-12-03T10:00:00.000Z'
-const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/question-tab')
+const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/needs-you-tab')
+const CARD_OPEN: SupervisorCard['phase'] = 'open'
+const MIXED = randomUUID()
+const ASK = randomUUID()
+const MERGE = randomUUID()
+const SUPPORT = randomUUID()
+const CLOSED = randomUUID()
+const MERGE_TITLE = 'Merge the release after the staging checks pass'
 const WAITING = 'abababab-4711-4222-8333-000000000001'
 const WORKER = 'abababab-4711-4222-8333-000000000002'
 const PARENT = 'abababab-4711-4222-8333-000000000003'
@@ -35,11 +43,11 @@ const STEPPED = 'abababab-4711-4222-8333-000000000004'
 const SHORT = 'abababab-4711-4222-8333-000000000005'
 const CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${index + 1}: the proposal the question is about.`).join('\n\n')
 
-const VIEW = '[data-slot="question-view"]'
-const VIEW_CARD = `${VIEW} [data-slot="ask-card"]`
+const VIEW = '[data-slot="action-view"]'
+const VIEW_CARD = `${VIEW} [data-slot="action-view-card"] [data-slot="ask-card"]`
 const PINNED = '[data-slot="ask-card"][data-pinned="true"]'
 const SESSION = '[data-slot="task-main"] [data-slot="thread-transcript"]'
-const SIDE_QUESTION = '[data-slot="side-pane"][data-tab="question"]'
+const PANE = '[data-slot="needs-you-pane"]'
 
 function transcript(runId: string, sessionId: string, ask: Record<string, unknown>, after: Array<Record<string, unknown>> = []) {
   const lines: Array<Record<string, unknown>> = [
@@ -68,6 +76,28 @@ function waitingRun(id: string, title: string, sessionId: string, wait: Record<s
     waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn_1', ...wait }],
     ...extra,
   } satisfies Partial<RunRecord> & { id: string }
+}
+
+function releaseRun() {
+  const sessionId = randomUUID()
+  const questions = [{ header: 'Rollout', question: 'Where should we deploy first?', options: [{ label: 'Canary' }, { label: 'All regions' }] }]
+  const ask = transcript(MIXED, sessionId, { context: CONTEXT, questions })
+  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${MIXED}.ndjson`), ask.ndjson)
+  const card = (title: string, extra: Partial<SupervisorCard> = {}): SupervisorCard => ({
+    id: randomUUID(), title, createdAt: now, updatedAt: now, createdByRunId: MIXED,
+    phase: CARD_OPEN, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'while-open', payload: {}, ...extra,
+  })
+  return waitingRun(MIXED, 'Plan the release', sessionId, ask.wait, {
+    cards: [
+      card('Choose the deployment order', { id: ASK, kind: 'question', blocking: true, context: CONTEXT,
+        payload: { questions, askSeq: ask.wait.askSeq, askRequestId: `ask-${MIXED}` } }),
+      card(MERGE_TITLE, { id: MERGE, kind: 'merge_pr', authority: 'operator', pr: { owner: 'example', repo: 'release', number: 42 },
+        payload: { prNumber: 42, prUrl: 'https://github.com/example/release/pull/42' } }),
+      card('Verify the rollback plan', { blocking: true, context: CONTEXT }),
+      card('Notify support', { id: SUPPORT }),
+      card('Prepare the changelog', { id: CLOSED, phase: 'dismissed', resolvedAt: now }),
+    ],
+  })
 }
 
 let browser: AgentBrowser
@@ -137,6 +167,7 @@ beforeAll(async () => {
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WAITING}.ndjson`), waiting.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WORKER}.ndjson`), routed.ndjson)
   seedRuns(dataRoot, [
+    releaseRun(),
     waitingRun(WAITING, 'Answer a question with long context', 'a0000000-0000-4000-8000-000000004711', waiting.wait),
     waitingRun(STEPPED, 'Answer four questions with long context', 'a0000000-0000-4000-8000-000000004713', stepped.wait),
     waitingRun(SHORT, 'Answer four options with short context', 'a0000000-0000-4000-8000-000000004714', short.wait),
@@ -180,22 +211,22 @@ afterAll(async () => {
 })
 
 const path = (id: string, tab = '') => `/p/${project}/tasks/${id}${tab ? `/${tab}` : ''}`
-const questionTab = (id: string) => `[data-slot="run-tabs"] a[href="${path(id, 'question')}"]`
+const needsYouTab = (id: string) => `[data-slot="run-tabs"] a[href="${path(id, 'needs-you')}"]`
 
-/** Open a task with the side-pane switch set first: `off` (the default), or `on`. */
-/** On a phone Session's dock starts folded to the strip: tap the Question tab open. */
+/** On a phone Session's dock starts folded to the strip: tap the Question pill open. */
 function unfoldPinned() {
   browser.waitForFunction(`document.querySelector('[data-slot="card-dock-tab"]') !== null && document.querySelector(${JSON.stringify(PINNED)}) === null`)
   browser.click('[data-slot="card-dock-tab"]')
   browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
 }
 
+/** Open a task with the side-pane switch set first: `off` (the default), or `on`. */
 function open(id: string, width: number, height: number, pane: 'on' | 'off' = 'off', tab = '') {
   browser.setViewport(width, height)
   browser.goto(`${baseUrl}${path(id)}`)
   browser.evaluate(`(() => {
     localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab');
-    // The Question pane takes the task's shared width: the task's saved entry, else the last width.
+    // The Needs you pane takes the task's shared width: the task's saved entry, else the last width.
     localStorage.removeItem('cez-preview-tasks'); localStorage.removeItem('cez.preview.pane-width');
     ${pane === 'on' ? `localStorage.setItem('cez-side-pane', 'on');` : ''}
   })()`)
@@ -206,37 +237,40 @@ function open(id: string, width: number, height: number, pane: 'on' | 'off' = 'o
 /** The page shows `tab` of task `id`: its URL and the layout's rendered route in one snapshot.
  *  The router commits a navigation in a React transition, after the URL changes, so the URL alone
  *  can lead the page (hearsay-tools/squawk#5271). */
-function routeShown(id: string, tab: 'session' | 'question' = 'session') {
+function routeShown(id: string, tab: 'session' | 'needs-you' = 'session') {
   const expected = path(id, tab === 'session' ? '' : tab)
   return browser.waitForValue(`location.pathname === ${JSON.stringify(expected)} && document.querySelector('[data-slot="task-layout"]')?.dataset.taskRoute === ${JSON.stringify(tab)}`,
     (value): value is true => value === true, { failure: `the page did not show ${expected}` })
 }
 
-/** The Question view's box, its card's box and the window's own scroll. */
+/** The action view's box, its card's box and the window's own scroll. */
 interface ViewSample {
   view: { top: number; bottom: number }
   card: { top: number; bottom: number }
-  context: { scrolls: boolean; scrollTop: number; height: number } | null
+  context: { top: number; bottom: number } | null
+  scrollTop: number
+  control: { top: number; bottom: number } | null
   header: number
   windowScroll: number
   viewport: number
-  folded: string | null
 }
 
 const viewSample = `(() => {
   const view = document.querySelector(${JSON.stringify(VIEW)});
   const card = document.querySelector(${JSON.stringify(VIEW_CARD)});
   if (!view || !card || document.fonts.status !== 'loaded') return null;
-  const context = view.querySelector('[data-slot="question-view-context"]');
+  const context = view.querySelector('[data-slot="ask-context"]');
+  const control = card.querySelector('[data-slot="ask-question"] button:not(:disabled)');
   const header = document.querySelector('[data-slot="run-tabs"]');
   const box = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) } };
   return {
     view: box(view), card: box(card),
-    context: context ? { scrolls: context.scrollHeight > context.clientHeight + 1, scrollTop: Math.round(context.scrollTop), height: Math.round(context.getBoundingClientRect().height) } : null,
+    context: context ? box(context) : null,
     header: header ? Math.round(header.getBoundingClientRect().bottom) : 0,
     windowScroll: Math.round(document.scrollingElement.scrollTop),
     viewport: innerHeight,
-    folded: card.dataset.folded ?? null,
+    scrollTop: Math.round(view.scrollTop),
+    control: control ? box(control) : null,
   };
 })()`
 
@@ -261,10 +295,17 @@ function answerFromView(scope: string) {
   const label = browser.evaluate(`document.querySelector('${scope} [data-slot="ask-question"] button').textContent.trim()`) as string
   browser.click(`${scope} [data-slot="ask-question"] button`)
   browser.evaluate(`(() => {
-    const send = [...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.includes('Send answer'));
+    const send = [...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim().startsWith('Answer'));
     if (send && !send.disabled) send.click();
   })()`)
   return label
+}
+
+// Let the jump row settle after scrolling, before the browser aims the click.
+function clickInView(selector: string) {
+  browser.evaluate(`document.querySelector('${selector}').scrollIntoView({ block: 'center' })`)
+  settleVisual(browser, selector, { idle: true })
+  browser.click(selector)
 }
 
 const COMMENT = 'A comment typed in Session'
@@ -293,30 +334,175 @@ function pressedOptions(scope: string) {
   })()`, (value): value is string[] => Array.isArray(value), { failure: `no option is chosen in ${scope}` })
 }
 
-/** The view shows Session's choice and comment; its Send answer sends them, and Session shows the answer. */
+/** The view shows Session's choice and comment; its Answer button sends them, and Session shows the answer. */
 function answerChoiceFromView(id: string, scope: string, label: string) {
   expect(pressedOptions(scope)).toEqual([label])
   expect(browser.waitForValue(`document.querySelector('${scope} [data-slot="ask-additional-comment"]')?.value ?? null`, (value): value is string => value === COMMENT))
     .toBe(COMMENT)
-  browser.evaluate(`[...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim() === 'Send answer').click()`)
+  browser.evaluate(`[...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim().startsWith('Answer')).click()`)
   routeShown(id)
   browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}) && el.textContent.includes(${JSON.stringify(COMMENT)}))`)
 }
 
-describe('the Question tab', () => {
+const STRIP = '[data-slot="card-dock-strip"]'
+const pill = (id: string) => `${STRIP} [data-slot="card-dock-tab"][data-tab-id="${id}"]`
+const JUMP = '[data-slot="action-view-jump"]'
+
+function selected(id: string, text: string) {
+  browser.waitForFunction(`document.querySelector('${pill(id)}[aria-selected="true"]') && document.querySelector('${VIEW}')?.textContent.includes(${JSON.stringify(text)})`)
+  settleVisual(browser, VIEW, { idle: true })
+  expect(browser.count(STRIP)).toBe(1)
+  expect(browser.count(VIEW)).toBe(1)
+}
+
+describe('the Needs you tab', () => {
+  for (const [width, height] of [[1440, 1000], [360, 640]] as const) {
+    it(`scrolls the context and answer together at ${width} × ${height}`, () => {
+      open(MIXED, width, height, 'off', `needs-you?card=${ASK}`)
+      routeShown(MIXED, 'needs-you')
+      selected(ASK, 'Context paragraph 40:')
+      const tab = needsYouTab(MIXED)
+      expect(browser.text(tab)).toContain('Needs you')
+      expect(browser.text(`${tab} [data-slot="count"]`)).toBe('4')
+      expect(browser.count(`${tab} [data-tone="pending"]`)).toBe(1)
+      expect(browser.evaluate(`document.querySelector('${STRIP} [data-slot="card-dock-barrier"]')?.textContent`)).toContain('2 required')
+      if (width === 360) {
+        expect(browser.evaluate(`(() => {
+          const list = document.querySelector('${STRIP} [data-slot="card-dock-tablist"]');
+          return list.scrollWidth > list.clientWidth && getComputedStyle(list).overflowX === 'auto';
+        })()`)).toBe(true)
+      }
+      expect(browser.evaluate(`[...document.querySelectorAll('${STRIP} [data-slot="card-dock-tab"]')].map(el => el.dataset.tabId)`)).toEqual([ASK, MERGE, '__todo__'])
+      expect(browser.count(`[data-route="task-needs-you"] a[href*="/tasks/"]:not([href*="/tasks/${MIXED}"])`)).toBe(0)
+      settleVisual(browser, JUMP, { idle: true })
+      const before = sampleView()
+      expect(before.scrollTop).toBe(0)
+      expect(before.view.bottom).toBeLessThanOrEqual(before.viewport + 1)
+      expect(browser.evaluate(`document.querySelector('${VIEW}').scrollWidth <= document.querySelector('${VIEW}').clientWidth + 1`)).toBe(true)
+      expect(before.context!.top).toBeGreaterThanOrEqual(before.view.top - 1)
+      expect(before.context!.bottom).toBeLessThanOrEqual(before.card.top + 1)
+      expect(before.card.top).toBeGreaterThan(before.view.bottom)
+      for (const theme of ['dark', 'light'] as const) {
+        browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+        settleVisual(browser, VIEW, { theme, idle: true })
+        waitForVisibleTransitions(browser)
+        browser.screenshot(join(artifacts, `needs-you-${width}x${height}-${theme}.png`))
+      }
+      browser.evaluate(`document.documentElement.classList.remove('light')`)
+      waitForVisibleTransitions(browser)
+      expect(browser.text(JUMP)).toBe('Go to the answer')
+      expect(waitForSettledSample(browser, `(() => {
+        const jump = document.querySelector('${JUMP}');
+        const box = jump.getBoundingClientRect();
+        const x = box.left + box.width / 2, y = box.top + box.height / 2;
+        return box.top >= 0 && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1
+          && jump.contains(document.elementFromPoint(x, y));
+      })()`, undefined, JUMP)).toBe(true)
+      browser.click(JUMP)
+      browser.waitForFunction(`document.querySelector('${JUMP}') === null`)
+      const after = sampleView()
+      expect(after.scrollTop).toBeGreaterThan(0)
+      expect(after.windowScroll).toBe(0)
+      expect(Math.abs(before.context!.top - after.context!.top - after.scrollTop)).toBeLessThanOrEqual(1)
+      expect(Math.abs(before.card.top - after.card.top - after.scrollTop)).toBeLessThanOrEqual(1)
+      expect(after.control!.top).toBeGreaterThanOrEqual(after.view.top - 1)
+      expect(after.control!.bottom).toBeLessThanOrEqual(after.view.bottom + 1)
+      browser.evaluate(`document.querySelector('${VIEW}').scrollTop = 0`)
+      settleVisual(browser, JUMP, { idle: true })
+    })
+  }
+
+  it('shares the selected card with Session and opens each pill on the page', () => {
+    open(MIXED, 1440, 1000)
+    const context = `${PINNED} [data-slot="ask-show-context"]`
+    browser.waitForFunction(`document.querySelector('${context}') !== null`)
+    expect(browser.evaluate(`document.querySelector('${context}').getAttribute('href')`)).toBe(`${path(MIXED, 'needs-you')}?card=${ASK}`)
+    browser.goto(`${baseUrl}${path(MIXED, 'needs-you')}?card=${MERGE}`)
+    selected(MERGE, MERGE_TITLE)
+    const header = `${VIEW} [data-slot="action-header"]`
+    expect(browser.text(header)).toContain(MERGE_TITLE)
+    expect(browser.text(header)).toContain('Merge PR')
+    expect(browser.text(header)).toContain('does not block the task')
+    expect(browser.text(`${header} [data-slot="pr-chip"]`)).toContain('#42')
+    expect(browser.count(`${header} time[data-slot="relative-time"]`)).toBe(1)
+    browser.click(`[data-slot="run-tabs"] a[href="${path(MIXED)}"]`)
+    routeShown(MIXED)
+    browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"] [data-card-id="${MERGE}"]') !== null`)
+    browser.click(needsYouTab(MIXED))
+    selected(MERGE, MERGE_TITLE)
+    browser.click(pill('__todo__'))
+    selected('__todo__', 'Verify the rollback plan')
+    browser.waitForFunction(`document.querySelector('${VIEW}')?.textContent.includes('Notify support')`)
+    settleVisual(browser, JUMP, { idle: true })
+    browser.click(JUMP)
+    browser.waitForFunction(`document.querySelector('${JUMP}') === null`)
+    expect(waitForSettledSample(browser, `(() => {
+      const view = document.querySelector('${VIEW}');
+      const button = view.querySelector('[data-action="card-submit"]').getBoundingClientRect();
+      const frame = view.getBoundingClientRect();
+      return view.scrollTop > 0 && button.top >= frame.top - 1 && button.bottom <= frame.bottom + 1;
+    })()`, undefined, VIEW)).toBe(true)
+    browser.click(pill(ASK))
+    selected(ASK, 'Where should we deploy first?')
+    browser.waitForFunction(`document.querySelector('${VIEW}')?.textContent.includes('Required')`)
+    browser.click(pill(MERGE))
+    selected(MERGE, MERGE_TITLE)
+  })
+
+  it('keeps the dock closed and moves focus to the pane for every pill at 1280 px', () => {
+    open(MIXED, 1280, 900, 'on', `needs-you?card=${ASK}`)
+    selected(ASK, 'Context paragraph 40:')
+    for (const [id, title] of [[MERGE, MERGE_TITLE], ['__todo__', 'Verify the rollback plan'], [ASK, 'Where should we deploy first?']] as const) {
+      browser.click(pill(id))
+      selected(id, title)
+      browser.waitForFunction(`document.querySelectorAll('${PANE} ${VIEW}').length === 1`)
+      expect(browser.count('[data-slot="thread-dock"] [data-slot="card-dock-panel"]')).toBe(0)
+      expect(waitForSettledSample(browser, `document.querySelector('${PANE}').contains(document.activeElement)`, undefined, VIEW)).toBe(true)
+    }
+  })
+
+  it('scrolls to a linked manual item inside the To do group', () => {
+    open(MIXED, 360, 640, 'off', `needs-you?card=${SUPPORT}`)
+    selected('__todo__', 'Notify support')
+    const item = `${VIEW} [data-card-id="${SUPPORT}"]`
+    expect(waitForSettledSample(browser, `(() => {
+      const view = document.querySelector('${VIEW}');
+      const frame = view.getBoundingClientRect();
+      const title = document.querySelector('${item} [data-slot="action-header"]').getBoundingClientRect();
+      return view.scrollTop > 0 && title.top >= frame.top - 1 && title.bottom <= frame.bottom + 1;
+    })()`, undefined, item)).toBe(true)
+  })
+
+  it('drops closed and unknown card ids and applies the first blocking arrival rule', () => {
+    for (const id of [CLOSED, randomUUID()]) {
+      open(MIXED, 1440, 1000, 'off', `needs-you?card=${id}`)
+      selected(ASK, 'Where should we deploy first?')
+      browser.waitForFunction(`!new URLSearchParams(location.search).has('card') && document.querySelector('${VIEW}') !== null`)
+    }
+  })
+
+  it('replaces an empty tab with Session rather than leaving a redirect in history', () => {
+    open(WAITING, 1440, 1000)
+    routeShown(WAITING)
+    browser.goto(`${baseUrl}${path(PARENT, 'needs-you')}`)
+    routeShown(PARENT)
+    browser.waitForFunction(`document.querySelector('${needsYouTab(PARENT)}') === null`)
+    browser.evaluate('history.back()')
+    routeShown(WAITING)
+  })
+
   it('answers a live question from the whole-page view at 1440 px with the side pane off', () => {
     open(livePage, 1440, 900, 'off')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
-    expect(browser.count(`${questionTab(livePage)} [data-slot="question-tab-dot"]`)).toBe(1)
-    browser.click(questionTab(livePage))
-    routeShown(livePage, 'question')
+    expect(browser.count(`${needsYouTab(livePage)} [data-tone="pending"]`)).toBe(1)
+    browser.click(needsYouTab(livePage))
+    routeShown(livePage, 'needs-you')
     const view = sampleView()
     // The view takes the page under the header; Session is not mounted.
     expect(view.view.top).toBeGreaterThanOrEqual(view.header)
     expect(view.view.bottom).toBeLessThanOrEqual(view.viewport + 1)
-    expect(view.folded).toBe(view.context !== null ? 'false' : null)
     expect(browser.count(SESSION)).toBe(0)
-    expect(browser.evaluate(`document.querySelector('${questionTab(livePage)}').getAttribute('aria-current')`)).toBe('page')
+    expect(browser.evaluate(`document.querySelector('${needsYouTab(livePage)}').getAttribute('aria-current')`)).toBe('page')
     shootBothThemes('question-1440-pane-off')
     const label = answerFromView(VIEW)
     routeShown(livePage)
@@ -324,35 +510,35 @@ describe('the Question tab', () => {
     expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).toBeNull()
   })
 
-  it('answers a live question from the side pane at 1440 px: Session stays mounted, its card folds to one row', () => {
+  it('answers a live question from the side pane at 1440 px: Session stays mounted, its dock shows only the strip', () => {
     open(liveSide, 1440, 900, 'on')
     browser.waitForFunction(`document.querySelector('${SESSION}') !== null && document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     expect(browser.evaluate(`(window.__sessionMount = document.querySelector('${SESSION}')) !== null`)).toBe(true)
-    browser.click(questionTab(liveSide))
-    routeShown(liveSide, 'question')
-    browser.waitForFunction(`document.querySelector('${SIDE_QUESTION} ${VIEW}') !== null`)
+    browser.click(needsYouTab(liveSide))
+    routeShown(liveSide, 'needs-you')
+    browser.waitForFunction(`document.querySelector('${PANE} ${VIEW}') !== null`)
     // Session's dock shows only the strip with Question active; one answer form shows, in the side pane.
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) === null && document.querySelector('[data-slot="card-dock-tab"][aria-selected="true"]') !== null`)
     expect(browser.count('[data-slot="ask-question"]')).toBe(1)
-    expect(browser.count(`${SIDE_QUESTION} [data-slot="ask-question"]`)).toBe(1)
+    expect(browser.count(`${PANE} [data-slot="ask-question"]`)).toBe(1)
     expect(browser.evaluate(`document.querySelector('${SESSION}') === window.__sessionMount`)).toBe(true)
-    // An open tab: the side tab is never saved as Question.
-    expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).not.toBe('question')
+    // An open tab: the side tab is never saved as Needs you.
+    expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).not.toBe('needs-you')
     shootBothThemes('question-1440-pane-on')
-    const label = answerFromView(SIDE_QUESTION)
+    const label = answerFromView(PANE)
     routeShown(liveSide)
     browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
     expect(browser.evaluate(`document.querySelector('${SESSION}') === window.__sessionMount && window.__sessionMount.isConnected`)).toBe(true)
-    expect(browser.count(SIDE_QUESTION)).toBe(0)
-    expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).not.toBe('question')
+    expect(browser.count(PANE)).toBe(0)
+    expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).not.toBe('needs-you')
   })
 
   it('answers from the whole-page view at 1440 px with the side pane off, after it chose an option in Session', () => {
     open(chosenPage, 1440, 900, 'off')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     const label = chooseInSession()
-    browser.click(questionTab(chosenPage))
-    routeShown(chosenPage, 'question')
+    browser.click(needsYouTab(chosenPage))
+    routeShown(chosenPage, 'needs-you')
     browser.waitForFunction(`document.querySelector('${VIEW_CARD}') !== null`)
     expect(browser.count(SESSION)).toBe(0)
     answerChoiceFromView(chosenPage, VIEW, label)
@@ -362,14 +548,14 @@ describe('the Question tab', () => {
     open(chosenSide, 1440, 900, 'on')
     browser.waitForFunction(`document.querySelector('${SESSION}') !== null && document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     const label = chooseInSession()
-    browser.click(questionTab(chosenSide))
-    routeShown(chosenSide, 'question')
-    browser.waitForFunction(`document.querySelector('${SIDE_QUESTION} ${VIEW_CARD}') !== null`)
+    browser.click(needsYouTab(chosenSide))
+    routeShown(chosenSide, 'needs-you')
+    browser.waitForFunction(`document.querySelector('${PANE} ${VIEW_CARD}') !== null`)
     // One answer form: Session's dock shows only the strip with Question active, the view beside it holds the choice.
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) === null && document.querySelector('[data-slot="card-dock-tab"][aria-selected="true"]') !== null`)
     expect(browser.count('[data-slot="ask-question"]')).toBe(1)
-    answerChoiceFromView(chosenSide, SIDE_QUESTION, label)
-    expect(browser.count(SIDE_QUESTION)).toBe(0)
+    answerChoiceFromView(chosenSide, PANE, label)
+    expect(browser.count(PANE)).toBe(0)
   })
 
   it('keeps the reply text typed in Session\'s question card as the view\'s reply', () => {
@@ -378,57 +564,40 @@ describe('the Question tab', () => {
     browser.click(`${PINNED} [data-slot="ask-mode-reply"]`)
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-free-text"] textarea') !== null`)
     browser.fill(`${PINNED} [data-slot="ask-free-text"] textarea`, 'A reply typed in Session')
-    browser.click(questionTab(WAITING))
-    routeShown(WAITING, 'question')
+    browser.click(needsYouTab(WAITING))
+    routeShown(WAITING, 'needs-you')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-mode-reply"]') !== null`)
     if (browser.count(`${VIEW} textarea`) === 0) browser.click(`${VIEW} [data-slot="ask-mode-reply"]`)
     expect(browser.waitForValue(`document.querySelector('${VIEW} textarea')?.value ?? null`, (value): value is string => value === 'A reply typed in Session'))
       .toBe('A reply typed in Session')
   })
 
-  it('walks the tab at 1024 px with no side pane: the context scrolls and the card stays in view', () => {
+  it('walks the tab at 1024 px with no side pane: Show context opens the page and origin returns to Session', () => {
     open(WAITING, 1024, 768, 'on')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     // Below 1280 px the side pane cannot show, so Session's card starts open in the dock.
     expect(browser.evaluate(`document.querySelector('[data-slot="card-dock-tab"]')?.getAttribute('aria-selected') ?? null`)).toBe('true')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
-    routeShown(WAITING, 'question')
+    routeShown(WAITING, 'needs-you')
     const before = sampleView((value) => value.context !== null)
-    expect(before.context?.scrolls).toBe(true)
-    expect(before.context?.scrollTop).toBe(0)
-    expect(before.folded).toBe('false')
-    expect(before.card.bottom).toBeLessThanOrEqual(before.viewport + 1)
-    expect(before.view.top).toBeGreaterThanOrEqual(before.header)
+    expect(before.scrollTop).toBe(0)
+    expect(before.card.top).toBeGreaterThan(before.view.bottom)
     expect(browser.text(`${VIEW} [data-slot="ask-context"]`)).toContain('Context paragraph 40:')
-    shootBothThemes('question-1024')
-    // Folding the Question view card on desktop gives the long context almost the full pane.
-    browser.click(`${VIEW} [data-slot="ask-fold"]`)
-    const foldedDesktop = sampleView((value) => value.folded === 'true')
-    expect(foldedDesktop.card.bottom - foldedDesktop.card.top).toBeLessThanOrEqual(60)
-    expect(foldedDesktop.context!.height).toBeGreaterThan(before.context!.height + 100)
-    shootBothThemes('question-1024-folded')
-    browser.click(`${VIEW} [data-slot="ask-folded-row"]`)
-    sampleView((value) => value.folded === 'false')
-    browser.evaluate(`(() => { const context = document.querySelector('${VIEW} [data-slot="question-view-context"]'); context.scrollTop = context.scrollHeight })()`)
-    const after = sampleView((value) => (value.context?.scrollTop ?? 0) > 0)
-    // The context scrolled inside its own region; the card and the page did not move.
-    expect(after.card).toEqual(before.card)
-    expect(after.windowScroll).toBe(0)
     // `Show where it was asked` goes back to Session at the question's place.
-    browser.click(`${VIEW} [data-slot="ask-show-origin"]`)
+    clickInView(`${VIEW} [data-slot="ask-show-origin"]`)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(path(WAITING))} && document.querySelector('[data-slot="ask-origin"]') !== null`)
     browser.waitForValue(`document.activeElement === document.querySelector('[data-slot="ask-origin"]')`,
       (value): value is true => value === true, { failure: 'Session did not focus the place the question was asked' })
   })
 
-  it('walks the tab at 390 px: Question tab is reachable without scrolling, Context opens the view, and its card folds to read the context', () => {
+  it('walks the tab at 390 px: Needs you tab is reachable without scrolling, Context opens the view, and the footer is reachable', () => {
     open(WAITING, 390, 844, 'on')
     browser.waitForFunction(`document.querySelector('[data-slot="card-dock-strip"]') !== null`)
     // Directly after Session and wholly inside the phone tab row without horizontal scrolling.
     expect(browser.waitForValue(`(() => {
       if (document.fonts.status !== 'loaded') return null;
       const row = document.querySelector('[data-slot="run-tabs"]');
-      const question = row?.querySelector(${JSON.stringify(questionTab(WAITING))});
+      const question = row?.querySelector(${JSON.stringify(needsYouTab(WAITING))});
       if (!row || !question) return null;
       const links = [...row.querySelectorAll(':scope > a')];
       const rowBox = row.getBoundingClientRect();
@@ -442,26 +611,25 @@ describe('the Question tab', () => {
       };
     })()`)).toEqual({ index: 1, scrollLeft: 0, visibleWithoutScroll: true, touchHeight: true, touchWidth: true })
     shootBothThemes('question-tab-session-390')
-    // Tapping the Question tab directly opens the view without scrolling the tab row.
-    browser.click(questionTab(WAITING))
-    routeShown(WAITING, 'question')
+    // Tapping the Needs you tab directly opens the view without scrolling the tab row.
+    browser.click(needsYouTab(WAITING))
+    routeShown(WAITING, 'needs-you')
     sampleView((value) => value.context !== null)
-    // Back on Session, Context opens the same Question view under the header.
+    // Back on Session, Context opens the same action view under the header.
     browser.click(`[data-slot="run-tabs"] a[href="${path(WAITING)}"]`)
     routeShown(WAITING)
-    unfoldPinned()
+    // Returning to Session keeps the same selected question, even on a phone.
+    browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-show-context"]') !== null`)
     expect(browser.text(`${PINNED} [data-slot="ask-show-context"]`)).toBe('Context')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
-    routeShown(WAITING, 'question')
+    routeShown(WAITING, 'needs-you')
     const view = sampleView((value) => value.context !== null)
     expect(view.view.top).toBeGreaterThanOrEqual(view.header)
-    expect(view.folded).toBe('false')
-    expect(browser.count(`${VIEW} [data-slot="ask-fold"]`)).toBe(1)
     expect(view.windowScroll).toBe(0)
     // hearsay-tools/squawk#4933: on a phone the view scrolls as one page; the context does not
     // scroll on its own, and at the end of the scroll the whole card, its last option and its
     // footer are in view, the last option above the footer.
-    expect(view.context?.scrolls).toBe(false)
+    expect(view.context!.bottom).toBeLessThanOrEqual(view.card.top + 1)
     // Below 768 px the question's tag sits above its heading, so the heading keeps the full width.
     expect(browser.evaluate(`(() => { const start = document.querySelector('${VIEW} [data-slot="ask-step-start"]');
       const [tag, heading] = start.children; return { stacked: tag.getBoundingClientRect().bottom <= heading.getBoundingClientRect().top + 1,
@@ -485,17 +653,7 @@ describe('the Question tab', () => {
         rowsFit: [...card.querySelectorAll('[data-slot="ask-header"], [data-slot="ask-footer"]')].every(el => el.scrollWidth <= el.clientWidth) };
     })()`)).toEqual({ compact: 'true', header: 1, footer: 1, rowsFit: true })
     shootBothThemes('question-390')
-    // Fold the card so the reader gets the screen for the context, then reopen it.
-    browser.click(`${VIEW} [data-slot="ask-fold"]`)
-    const folded = sampleView((value) => value.folded === 'true')
-    expect(folded.card.bottom - folded.card.top).toBeLessThanOrEqual(60)
-    expect(folded.card.bottom - folded.card.top).toBeGreaterThanOrEqual(44)
-    expect(folded.context!.height).toBeGreaterThan(844 * 0.6)
-    shootBothThemes('question-390-folded')
-    browser.click(`${VIEW} [data-slot="ask-folded-row"]`)
-    sampleView((value) => value.folded === 'false')
   })
-
 
   // A step change shows the new step on a phone: the footer stays on the screen when the step
   // fits, and the step's first line is in view in the scroller that holds it.
@@ -513,45 +671,46 @@ describe('the Question tab', () => {
   const tapNext = (scope: string) => {
     const next = `${scope} [data-slot="ask-step-actions"] > button:first-child`
     expect(browser.text(next)).toBe('Next')
-    browser.click(next)
+    clickInView(next)
   }
 
-  it('fits short context, four described options and the footer inside 390 × 844 at the top of the page', () => {
-    open(SHORT, 390, 844, 'off', 'question')
-    sampleView((value) => value.context !== null && value.folded === 'false')
-    expect(browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = 0;
+  it('keeps the footer reachable after short context and four described options at 390 × 844', () => {
+    open(SHORT, 390, 844, 'off', 'needs-you')
+    sampleView((value) => value.context !== null)
+    expect(browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight;
       const buttons = [...view.querySelectorAll('[data-slot="ask-footer"] button')].filter(el => el.checkVisibility());
-      return { top: view.scrollTop, labels: buttons.map(el => el.textContent.trim()),
+      return { labels: buttons.map(el => el.textContent.trim()),
         footerInView: buttons.length > 0 && buttons.every(el => el.getBoundingClientRect().bottom <= innerHeight),
         cardInView: view.querySelector('[data-slot="ask-card"]').getBoundingClientRect().bottom <= innerHeight } })()`))
-      .toMatchObject({ top: 0, labels: expect.arrayContaining(['Stop']), footerInView: true, cardInView: true })
+      .toMatchObject({ labels: expect.arrayContaining(['Stop']), footerInView: true, cardInView: true })
     shootBothThemes('question-390-short')
   })
 
   // hearsay-tools/squawk#5053: 390 × 500 is a phone with its keyboard open (the viewport shrinks
-  // under the keyboard). A growing reply keeps the footer on the screen and the typed line above it.
-  it('keeps the reply footer and the typed line in view as a long reply grows at 390 × 500', () => {
-    open(WAITING, 390, 500, 'off', 'question')
-    sampleView((value) => value.context !== null && value.folded === 'false')
+  // under the keyboard). The footer follows the reply in the same scroller, without covering text.
+  it('keeps the reply footer reachable below the typed line as a long reply grows at 390 × 500', () => {
+    open(WAITING, 390, 500, 'off', 'needs-you')
+    sampleView((value) => value.context !== null)
     browser.click(`${VIEW} [data-slot="ask-mode-reply"]`)
     const reply = `${VIEW} [data-slot="ask-free-text"] textarea`
     browser.fill(reply, Array.from({ length: 14 }, (_, index) => `Reply line ${index + 1}`).join('\n'))
     // Enter types a new line at the caret, so the browser scrolls the caret into view.
     browser.press('Enter')
-    expect(browser.waitForValue(`(() => {
+    browser.waitForFunction(`document.querySelector('${reply}')?.value.endsWith('14\\n')`)
+    browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight })()`)
+    expect(waitForSettledSample(browser, `(() => {
       const view = document.querySelector('${VIEW}'), area = document.querySelector('${reply}');
-      if (!area?.value.endsWith('14\\n')) return null;
       const box = view.getBoundingClientRect(), footer = view.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
       const send = [...view.querySelectorAll('[data-slot="ask-footer"] button')].find(el => el.textContent.includes('Send'));
       return { scrolled: view.scrollTop > 0, footerInView: footer.top >= box.top - 1 && footer.bottom <= Math.min(innerHeight, box.bottom) + 1,
         sendShown: send !== undefined && send.getBoundingClientRect().bottom <= innerHeight + 1,
         typedLineAboveFooter: area.getBoundingClientRect().bottom <= footer.top + 1 };
-    })()`, (value): value is object => value !== null)).toEqual({ scrolled: true, footerInView: true, sendShown: true, typedLineAboveFooter: true })
+    })()`, undefined, VIEW)).toEqual({ scrolled: true, footerInView: true, sendShown: true, typedLineAboveFooter: true })
     shootBothThemes('question-reply-390x500')
   })
 
-  it('shows the new step after Next at 390 px: the one-page view keeps the footer and the question in view', () => {
-    open(STEPPED, 390, 844, 'off', 'question')
+  it('shows the new step after Next at 390 px: the page shows the question first and scrolls to the footer', () => {
+    open(STEPPED, 390, 844, 'off', 'needs-you')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-step-start"]') !== null`)
     tapNext(VIEW)
     tapNext(VIEW)
@@ -559,9 +718,11 @@ describe('the Question tab', () => {
     // The reader scrolls to the end of the page, where the short third question and its footer are.
     browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight })()`)
     tapNext(VIEW)
-    // The fourth question is taller: before the fix the page kept its offset, and its footer fell below the screen.
+    // The fourth question exceeds the viewport. Its footer scrolls with the options, never over them.
     expect(browser.waitForValue(stepInView(VIEW), (value): value is object => (value as { step: string } | null)?.step === '4 of 4'))
-      .toEqual({ step: '4 of 4', startInView: true, footerInView: true })
+      .toEqual({ step: '4 of 4', startInView: true, footerInView: false })
+    browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight })()`)
+    browser.waitForFunction(`(${stepInView(VIEW)})?.footerInView === true`)
     shootBothThemes('question-step-390')
   })
 
@@ -581,9 +742,9 @@ describe('the Question tab', () => {
   it('shows a supervised task\'s question in the same tab, interactive with Supervisor notified', () => {
     open(WORKER, 1440, 900, 'off')
     browser.waitForFunction(`document.querySelector('[data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)
-    expect(browser.count(`${questionTab(WORKER)} [data-slot="question-tab-dot"]`)).toBe(1)
-    browser.click(questionTab(WORKER))
-    routeShown(WORKER, 'question')
+    expect(browser.count(`${needsYouTab(WORKER)} [data-tone="pending"]`)).toBe(1)
+    browser.click(needsYouTab(WORKER))
+    routeShown(WORKER, 'needs-you')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)
     sampleView()
     expect(browser.text(`${VIEW} [data-slot="ask-context"]`)).toContain('The worker found two ways to split the module.')

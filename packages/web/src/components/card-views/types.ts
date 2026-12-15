@@ -11,9 +11,10 @@ export interface CardViewHost {
   onShowOrigin?: ((ask?: ThreadAsk) => void) | undefined
   stop?: { onStop: () => void | Promise<unknown>; stopping: boolean } | undefined
   finish?: { onFinish: () => void | Promise<unknown>; finishing: boolean } | undefined
-  /** True while the side pane shows the Question view beside Session: the Question link focuses it instead of opening in the dock. */
-  besideQuestion?: boolean | undefined
-  onFocusQuestionView?: (() => void) | undefined
+  /** A task action view renders either on the whole page or beside Session. */
+  needsYou?: { key: string; cardId: string | null; clear: () => void } | undefined
+  besideNeedsYou?: boolean | undefined
+  onFocusNeedsYou?: (() => void) | undefined
   onAnswered?: (() => void) | undefined
 }
 

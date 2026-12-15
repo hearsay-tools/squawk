@@ -233,8 +233,8 @@ describe('live preview', () => {
     ) as string
     expect(registered).toContain(`:${appPort}`)
     // The turn then ends without a wait, and the mock answers Squawk's nudge with a question. Its
-    // Question tab mounts before Preview in the tab row, so the tab clicks below wait for it.
-    browser.waitForFunction(`document.querySelector('[data-slot="run-tabs"] > a[href$="/tasks/${runId}/question"] [data-slot="question-tab-dot"]') !== null`)
+    // Needs you tab mounts before Preview in the tab row, so the tab clicks below wait for it.
+    browser.waitForFunction(`document.querySelector('[data-slot="run-tabs"] > a[href$="/tasks/${runId}/needs-you"] [data-tone="pending"]') !== null`)
 
     // Open Preview beside Session (hearsay-tools/squawk#4695): the side-pane switch, then the
     // Preview tab, and approve the run there (spec 5.16). The thread card's Run and open also goes

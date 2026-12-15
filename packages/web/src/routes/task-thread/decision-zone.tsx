@@ -1,14 +1,9 @@
 import { useMemo, useRef } from 'react'
 
-import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
+import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { hasOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
-import {
-  matchesQuestionCardAsk,
-  threadAskFromQuestionCard,
-  useQuestionCardOptionsDelivery,
-  type CardViewHost,
-} from '@/components/card-views'
+import type { CardViewHost } from '@/components/card-views'
 import { Composer } from '@/components/composer/composer'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
@@ -16,7 +11,7 @@ import { ReferenceList } from '@/components/reference-overflow'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
-import { openDockQuestion, useCardDockState, type DockTab } from '@/lib/card-dock-state'
+import { openDockQuestion, buildDockModel, type DockTab } from '@/lib/card-dock-state'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
@@ -39,17 +34,16 @@ import type { useStopAction } from './stop-action'
 import { JumpToLatestPill, type ThreadScrollControls } from './thread-scroller'
 import { threadFilePaths, type ThreadAsk, type ThreadState } from './thread-state'
 import type { useFinishRun } from './use-finish-run'
-import { firstAnswerControl } from './pending-ask-navigation'
-import { QuestionPanePortal, useLeaveQuestionTab } from './question-pane'
-import { QuestionView } from './question-view'
+import { firstActionControl } from './action-view'
+import { useLeaveNeedsYouTab, useNeedsYouLink } from './needs-you-pane'
 import type { useSendMessage } from '@/api/queries'
 
 export interface ThreadDecisionZoneProps {
   run: ApiRun
   thread: ThreadState
   pinnedAsk: ThreadAsk | undefined
-  /** The side pane shows the Question view beside Session (hearsay-tools/squawk#4711). */
-  besideQuestion: boolean
+  /** The side pane shows Needs you beside Session (hearsay-tools/squawk#4711). */
+  besideNeedsYou: boolean
   pendingQuestions: number
   scroll: ThreadScrollControls
   onJump: () => void
@@ -69,52 +63,12 @@ export interface ThreadDecisionZoneProps {
   removedRunnerNotice: string | undefined
 }
 
-/** The side pane's Question view: its card's first answer control, in the mode it shows. If the
- *  view's card is folded to read context, open it synchronously first so focus lands on the form. */
-export function questionViewControl(): HTMLElement | null {
-  const card = document.querySelector<HTMLElement>('[data-slot="side-pane"][data-tab="question"] [data-slot="ask-card"]')
-  if (!card) return null
-  if (card.dataset.folded === 'true') {
-    card.querySelector<HTMLElement>('[data-slot="ask-folded-row"]')?.click()
-  }
-  const reply = card.dataset.askMode === 'reply' ? card.querySelector<HTMLElement>('textarea:not(:disabled)') : null
-  return reply ?? firstAnswerControl(card)
+export function actionViewControl(): HTMLElement | null {
+  const panel = document.querySelector<HTMLElement>('[data-slot="needs-you-pane"] [data-slot="action-view-card"]')
+  return panel ? firstActionControl(panel) ?? panel.closest<HTMLElement>('[role="tabpanel"]') : null
 }
 
-function buildThreadCardHost(
-  pinnedAsk: ThreadAsk | undefined,
-  cardReply: ReturnType<typeof useAskAnswer>,
-  onShowOrigin: (ask?: ThreadAsk) => void,
-  besideQuestion: boolean,
-): CardViewHost {
-  return {
-    ask: pinnedAsk,
-    replyDelivery: cardReply,
-    onShowOrigin,
-    besideQuestion,
-    onFocusQuestionView: () => questionViewControl()?.focus(),
-  }
-}
-
-/** Resolve the question shown in the side pane's Question view: follows the active question dock tab. */
-function sidePaneQuestionOf(
-  tabs: readonly DockTab[],
-  activeTab: DockTab | undefined,
-  run: ApiRun,
-  pinnedAsk: ThreadAsk | undefined,
-): { ask: ThreadAsk; draftKey: string; card?: SupervisorCard | undefined } | undefined {
-  const chosen = activeTab?.isQuestion ? activeTab : tabs.find((tab) => tab.isQuestion)
-  if (chosen?.kind === 'standalone-ask') return { ask: chosen.ask, draftKey: chosen.ask.id }
-  if (chosen?.kind === 'card') {
-    const ask = (pinnedAsk && matchesQuestionCardAsk(chosen.card, pinnedAsk))
-      ? pinnedAsk
-      : threadAskFromQuestionCard(chosen.card, run)
-    if (ask) return { ask, draftKey: chosen.card.id, card: chosen.card }
-  }
-  return pinnedAsk ? { ask: pinnedAsk, draftKey: pinnedAsk.id } : undefined
-}
-
-function openQuestionDraftKeys(
+export function openQuestionDraftKeys(
   tabs: readonly DockTab[],
   pinnedAsk: ThreadAsk | undefined,
   waiting: boolean,
@@ -134,44 +88,6 @@ function openQuestionDraftKeys(
   return waiting
 }
 
-function SidePaneQuestionPortal({
-  run,
-  question,
-  cardReply,
-  onShowOrigin,
-  onAnswered,
-}: {
-  run: ApiRun
-  question: { ask: ThreadAsk; draftKey: string; card?: SupervisorCard | undefined }
-  cardReply: ReturnType<typeof useAskAnswer>
-  onShowOrigin: (ask?: ThreadAsk) => void
-  onAnswered: (() => void) | undefined
-}) {
-  const cardOptions = useQuestionCardOptionsDelivery(run, question.card, question.ask)
-  const delivery = question.card
-    ? {
-        ...cardReply,
-        isPending: cardReply.isPending || cardOptions.isPending,
-        error: cardOptions.error ?? cardReply.error,
-      }
-    : cardReply
-  return (
-    <QuestionPanePortal>
-      <QuestionView
-        key={question.draftKey}
-        run={run}
-        ask={question.ask}
-        draftKey={question.draftKey}
-        delivery={delivery}
-        optionsDelivery={cardOptions.optionsDelivery}
-        allowReply={question.card === undefined || question.ask.askSeq !== undefined}
-        onShowOrigin={() => onShowOrigin(question.ask)}
-        onAnswered={onAnswered}
-      />
-    </QuestionPanePortal>
-  )
-}
-
 /**
  * Region 2 of the task thread (hearsay-tools/squawk#4374, unified with Supervisor Cards in
  * hearsay-tools/squawk#5232): fixed bottom decision zone rendering the card dock and the
@@ -181,24 +97,29 @@ function SidePaneQuestionPortal({
  */
 export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const {
-    run, thread, pinnedAsk, besideQuestion, pendingQuestions, scroll, onJump, onShowOrigin,
+    run, thread, pinnedAsk, besideNeedsYou, pendingQuestions, scroll, onJump, onShowOrigin,
     sessionOpen, attention, queued, continuable, continueAction,
     stopAction, finishAction, needsAnswer, sendMessage, reply,
     providerBlocked, providerReason, removedRunnerNotice,
   } = props
   const dockRef = useRef<HTMLDivElement>(null)
-  const compact = !useIsDesktop()
 
   const workersLive = useWorkersLive(run)
   const canStop = runActionFlags(run, workersLive).cancel
-  const leaveQuestion = useLeaveQuestionTab(run.id)
   // Card replies (`Write a reply` on a question card) own their own delivery state so errors and
   // in-flight locks never cross-talk with plain messages sent from the thread composer below.
   const cardReply = useAskAnswer(run)
-  const cardHost = buildThreadCardHost(pinnedAsk, cardReply, onShowOrigin, besideQuestion)
-  const dock = useCardDockState(run, 'thread', compact, cardHost)
-
-  const questionTabs = dock.model.tabs.filter((tab) => tab.isQuestion)
+  const leave = useLeaveNeedsYouTab(run.id)
+  const cardHost: CardViewHost = {
+    ask: pinnedAsk,
+    replyDelivery: cardReply,
+    onShowOrigin,
+    needsYou: useNeedsYouLink(besideNeedsYou),
+    besideNeedsYou,
+    onFocusNeedsYou: () => actionViewControl()?.focus({ preventScroll: true }),
+    onAnswered: besideNeedsYou ? leave : undefined,
+  }
+  const questionTabs = buildDockModel(run, cardHost).tabs.filter((tab) => tab.isQuestion)
   const hasOpenQuestion = questionTabs.length > 0 || pinnedAsk !== undefined
   const isReviewGate = showsReviewGate(run, hasOpenQuestion)
   const composerHidden = isReviewGate
@@ -212,7 +133,6 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   )
   useDropAnsweredDraft(run.id, openDraftKeys)
 
-  const sidePaneQuestion = besideQuestion ? sidePaneQuestionOf(dock.model.tabs, dock.activeTab, run, pinnedAsk) : undefined
   const hasOpenCards = hasOpenCard(run)
 
   return (
@@ -263,16 +183,6 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
         ) : null}
 
         <SupervisorCardStack run={run} surface="thread" host={cardHost} />
-
-        {sidePaneQuestion !== undefined ? (
-          <SidePaneQuestionPortal
-            run={run}
-            question={sidePaneQuestion}
-            cardReply={cardReply}
-            onShowOrigin={onShowOrigin}
-            onAnswered={questionTabs.length <= 1 ? leaveQuestion : undefined}
-          />
-        ) : null}
 
         <div
           data-slot="thread-composer-slot"

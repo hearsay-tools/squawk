@@ -23,7 +23,9 @@ import { ReferenceInline } from '@/components/reference-chip'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TabLink } from '@/components/tab-link'
 import { MobileRunBarPortal, useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
+import { Count } from '@/components/data-primitives'
 import { StatusDot } from '@/components/status-dot'
+import type { NeedsYouTab } from './preview/needs-you'
 import { usePreviewPane } from './preview/preview-state'
 import { useStickyRunHeader } from './sticky-run-header'
 import type { SessionHeaderRegister } from './session-header'
@@ -95,7 +97,7 @@ export type ItemTab = TaskItemTab | ReportItemTab
 /** Which run-detail tab this header instance sits above — drives the active underline.
  *  A prop rather than a route match so the header stays testable with a bare render. An object
  *  is one of the task's linked items: an issue, a PR (hearsay-tools/cezarion#692) or a report. */
-export type RunTab = 'session' | 'overview' | 'changes' | 'commits' | 'files' | 'preview' | 'question' | TaskItemTab | ReportTabRef
+export type RunTab = 'session' | 'overview' | 'changes' | 'commits' | 'files' | 'preview' | 'needs-you' | TaskItemTab | ReportTabRef
 
 const itemTabPath = (runId: string, tab: ItemTab) => `/tasks/${runId}/${tab.kind}/${tab.kind === 'report' ? encodeURIComponent(tab.id) : tab.number}`
 
@@ -361,11 +363,35 @@ function ReportsTab({ runId, reports, active, replace }: { runId: string; report
   )
 }
 
-/** The Session | [Question] | Activity | Changes | Commits | Files | Preview tab row plus the
+function NeedsYouLink({ runId, active, replace, needsYouTab }: {
+  runId: string
+  active: boolean
+  replace: boolean
+  needsYouTab: NeedsYouTab
+}) {
+  return (
+    <TabLink
+      to={`/tasks/${runId}/needs-you`}
+      active={active}
+      replace={replace}
+      label={`Needs you, ${needsYouTab.count} ${needsYouTab.count === 1 ? 'item' : 'items'}${needsYouTab.blocking ? ', blocking' : ''}`}
+    >
+      Needs you
+      <Count value={needsYouTab.count} variant="badge" className="ml-1.5" />
+      {needsYouTab.blocking ? <StatusDot tone="pending" aria-hidden="true" data-slot="needs-you-tab-dot" className="ml-1.5" /> : null}
+    </TabLink>
+  )
+}
+
+function badgeSignature(items: NeedsYouTab | undefined) {
+  return items ? `${items.count}:${String(items.blocking)}` : ''
+}
+
+/** The Session | [Needs you] | Activity | Changes | Commits | Files | Preview tab row plus the
  *  linked item tabs (hearsay-tools/cezarion#692): the inline tabs and the "+N" overflow menu,
  *  with scroll-into-view for the active tab, which can sit past the right edge of the
  *  sideways-scrolling row. */
-function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem, itemTabs, reports, phoneBar, isDesktop, actions, sidePaneOn }: {
+function RunTabs({ run, tab, sessionBeside, previewTab, needsYouTab, activeItem, itemTabs, reports, phoneBar, isDesktop, actions, sidePaneOn }: {
   run: ApiRun
   /** The side-pane switch at the row's end (hearsay-tools/squawk#4695): the only control there. */
   actions?: ReactNode
@@ -374,8 +400,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   sessionBeside: boolean
   /** The Preview tab shows: the run has a worktree and the host can preview. */
   previewTab: boolean
-  /** The Question tab shows: a question waits (`questionWaits`). */
-  questionTab: boolean
+  needsYouTab: NeedsYouTab | undefined
   activeItem: TaskItemTab | ReportTabRef | null
   /** The linked items in tab order: they fold into "+N" together. */
   itemTabs: ItemTab[]
@@ -391,7 +416,8 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   const tabRowRef = useRef<HTMLDivElement>(null)
   // From md the row stays on one line (hearsay-tools/squawk#4799): the linked items fold into
   // "+N" by the room the row has, up to the count rule; the parts before and after them never fold.
-  const layout = `${String(tab)}|${String(previewTab)}|${String(questionTab)}|${run.diffStat?.files ?? 0}|${actions ? String(sidePaneOn) : 'none'}|${reports.length}`
+  const itemBadge = badgeSignature(needsYouTab)
+  const layout = `${String(tab)}|${String(previewTab)}|${itemBadge}|${run.diffStat?.files ?? 0}|${actions ? String(sidePaneOn) : 'none'}|${reports.length}`
   const fit = useItemTabFit(tabRowRef, itemTabs, activeItem, layout, isDesktop)
   const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem, fit.max)
   // The row scrolls sideways below md, and on desktop when it does not fit even after the fold.
@@ -407,7 +433,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
     row.addEventListener('scroll', update, { passive: true })
     update()
     return () => { observer.disconnect(); row.removeEventListener('scroll', update) }
-  }, [scrolls, inlineItemTabs, overflowItemTabs, run.diffStat?.files, previewTab, questionTab])
+  }, [scrolls, inlineItemTabs, overflowItemTabs, run.diffStat?.files, previewTab, itemBadge])
   // The header stays mounted across a task's tabs, so the row keeps its scroll: whichever tab is
   // active comes into view, at either end (a linked item or Preview past the edge, Session back
   // from there). Keyed by the inline tab set and Preview's presence too: a URL-only reference
@@ -415,7 +441,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   // link can appear after mount (review g3 #2). Each active link scrolls into view once: a tab
   // that joins later leaves the row where the reader put it (hearsay-tools/squawk#4908).
   const activeKey = activeItem ? itemKey(activeItem) : String(tab)
-  const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${String(questionTab)}|${reports.length}`
+  const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${itemBadge}|${reports.length}`
   const scrolledTab = useRef<Element | null>(null)
   useEffect(() => {
     if (!scrolls) { scrolledTab.current = null; return }
@@ -439,7 +465,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
     >
       {/* Below md (hearsay-tools/cezarion#621): 13.5px labels and quiet counts, tabs spread across the row. The 44px
           floor stays — the touch-target sweep measures these links — so the design's 40px is the
-          visual weight of the row, not a smaller hit area. The count is phone-only (desktop tabs are unchanged). Counts come only from data the record
+          visual weight of the row, not a smaller hit area. The Changes count is phone-only (desktop tabs are unchanged). Counts come only from data the record
           already carries: the changed-file tally. A commit count is not on the record, and one
           more query for a badge is not worth it, so Commits shows none. */}
       {/* Below md the row scrolls sideways instead of wrapping (hearsay-tools/cezarion#692): item tabs can push it past
@@ -447,15 +473,8 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
       <TabLink to={`/tasks/${run.id}`} active={tab === 'session'} replace={phoneBar} className={sessionBeside ? 'border-soft-foreground text-foreground' : undefined}>
         Session
       </TabLink>
-      {/* The open tab (hearsay-tools/squawk#4711): directly after Session while a question waits so
-          it stays visible and reachable without horizontal scrolling on phones and narrow desktops.
-          Its dot shows the question from every tab of the task. */}
-      {questionTab ? (
-        <TabLink to={`/tasks/${run.id}/question`} active={tab === 'question'} replace={phoneBar} label="Question, waiting for an answer">
-          Question
-          <StatusDot tone="pending" aria-hidden="true" data-slot="question-tab-dot" className="ml-1.5" />
-        </TabLink>
-      ) : null}
+      {/* Directly after Session so it stays reachable without scrolling on narrow screens. */}
+      {needsYouTab ? <NeedsYouLink runId={run.id} active={tab === 'needs-you'} replace={phoneBar} needsYouTab={needsYouTab} /> : null}
       <TabLink to={`/tasks/${run.id}/overview`} active={tab === 'overview'} replace={phoneBar}>
         Overview
       </TabLink>
@@ -499,7 +518,7 @@ export function RunHeader({
   activity,
   sidePane,
   previewTab,
-  questionTab,
+  needsYouTab,
   reportTabs,
 }: {
   run: ApiRun
@@ -519,8 +538,7 @@ export function RunHeader({
   sidePane?: { on: boolean; onChange: (on: boolean) => void } | undefined
   /** The Preview tab shows: the run has a worktree and the host can preview. */
   previewTab?: boolean
-  /** The Question tab shows: a question waits, whoever answers it. */
-  questionTab?: boolean
+  needsYouTab?: NeedsYouTab | undefined
   /** One tab per report the task published, newest first (hearsay-tools/squawk#4744). */
   reportTabs?: ItemTab[] | undefined
 }) {
@@ -645,7 +663,7 @@ export function RunHeader({
           tab={tab}
           sessionBeside={sessionBeside === true}
           previewTab={previewTab === true}
-          questionTab={questionTab === true}
+          needsYouTab={needsYouTab}
           activeItem={activeItem}
           itemTabs={itemTabs}
           reports={reports}

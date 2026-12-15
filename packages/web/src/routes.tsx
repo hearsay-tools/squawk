@@ -55,9 +55,9 @@ const TaskFilesRoute = lazy(() =>
 const TaskActivityRoute = lazy(() =>
   import('./routes/task-thread/activity-tab').then((m) => ({ default: () => <m.TaskActivityView placement="page" /> })),
 )
-/** The Question tab's whole-page view (hearsay-tools/squawk#4711), from the thread chunk. */
-const TaskQuestionRoute = lazy(() =>
-  import('./routes/task-thread/question-tab').then((m) => ({ default: m.TaskQuestionRoute })),
+/** The Needs you tab's whole-page view (hearsay-tools/squawk#4711), from the thread chunk. */
+const TaskNeedsYouRoute = lazy(() =>
+  import('./routes/task-thread/needs-you-tab').then((m) => ({ default: m.TaskNeedsYouRoute })),
 )
 const TaskReportRoute = lazy(async () => {
   const { TaskReportRoute: route } = await import('./routes/task-git/report-reader')
@@ -454,12 +454,12 @@ function projectScopeRoute() {
             </Suspense>
           }
         />
-        {/* The open tab: shows while a question waits; the layout sends it to Session otherwise. */}
+        {/* The open tab: shows while a card or standalone ask is open; the layout sends it to Session otherwise. */}
         <Route
-          path="question"
+          path="needs-you"
           element={
-            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading the question…</p>}>
-              <TaskQuestionRoute />
+            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading items…</p>}>
+              <TaskNeedsYouRoute />
             </Suspense>
           }
         />

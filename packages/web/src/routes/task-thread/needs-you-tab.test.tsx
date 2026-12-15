@@ -14,7 +14,7 @@ import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
 import { openQuestionWait } from '@/test/run-summary-fixture'
 import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
 
-/** What the whole-page Question tab reads: the run record and its history. */
+/** What the whole-page Needs you tab reads: the run record and its history. */
 const fixture = vi.hoisted(() => ({ run: undefined as unknown, events: [] as unknown[] }))
 vi.mock('@/api/queries', async (original) => ({
   ...(await original<typeof import('@/api/queries')>()),
@@ -30,9 +30,9 @@ vi.mock('@/api/live-workspace-source', () => ({
 
 import { PreviewSplit } from './preview/preview-split'
 import { deriveTaskPage } from './preview/task-page'
-import { questionCapability } from './preview/task-preview-layout'
-import { QuestionPaneContext, QuestionPaneSlot } from './question-pane'
-import { TaskQuestionRoute } from './question-tab'
+import { needsYouCapability } from './preview/task-preview-layout'
+import { NeedsYouPaneContext, NeedsYouPaneSlot } from './needs-you-pane'
+import { TaskNeedsYouRoute } from './needs-you-tab'
 import { resetActivityDisclosureForTests } from './run-activity-dock'
 import { SessionHeaderHarness } from './session-header.testkit'
 import { ThreadView } from './task-thread'
@@ -103,35 +103,35 @@ function page(ui: ReactNode, path: string) {
   )
 }
 
-/** Session beside the side pane's Question view, as the task layout renders it with the side pane on. */
+/** Session beside the side pane's action view, as the task layout renders it with the side pane on. */
 function SidePane({ run, events }: { run: ApiRun; events: RunEvent[] }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   return (
-    <QuestionPaneContext.Provider value={slot}>
-      <PreviewSplit kind="question" pane={<QuestionPaneSlot register={setSlot} />} percent={40} setPercent={() => {}} sessionLayout>
+    <NeedsYouPaneContext.Provider value={slot}>
+      <PreviewSplit kind="needs-you" pane={<NeedsYouPaneSlot register={setSlot} />} percent={40} setPercent={() => {}} sessionLayout>
         <SessionHeaderHarness run={run} pinned>
           <ThreadView run={run} thread={reduceThread(events)} />
         </SessionHeaderHarness>
       </PreviewSplit>
-    </QuestionPaneContext.Provider>
+    </NeedsYouPaneContext.Provider>
   )
 }
 
-/** Session at `/tasks/:id` and the whole-page Question tab at `/tasks/:id/question`: one mounts at a time. */
+/** Session at `/tasks/:id` and the whole-page Needs you tab at `/tasks/:id/needs-you`: one mounts at a time. */
 function WholePage({ run, events }: { run: ApiRun; events: RunEvent[] }) {
   return (
     <SessionHeaderHarness run={run}>
       <Routes>
         <Route path="/tasks/:id" element={<ThreadView run={run} thread={reduceThread(events)} />} />
-        <Route path="/tasks/:id/question" element={<TaskQuestionRoute />} />
+        <Route path="/tasks/:id/needs-you" element={<TaskNeedsYouRoute />} />
       </Routes>
     </SessionHeaderHarness>
   )
 }
 
 const dock = () => document.querySelector<HTMLElement>('[data-slot="thread-dock"]')!
-const sidePane = () => document.querySelector<HTMLElement>('[data-slot="side-pane"][data-tab="question"]')!
-const view = () => document.querySelector<HTMLElement>('[data-slot="question-view"]')!
+const sidePane = () => document.querySelector<HTMLElement>('[data-slot="side-pane"][data-tab="needs-you"]')!
+const view = () => document.querySelector<HTMLElement>('[data-slot="action-view"]')!
 
 function serve(run: ApiRun, events: RunEvent[]) {
   fixture.run = run
@@ -154,10 +154,10 @@ afterEach(() => {
 })
 
 /** Rows of the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
-describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
+describe('the Needs you tab beside Session (hearsay-tools/squawk#4711)', () => {
   it('Beside Session: Session shows the dock strip with Question active, the view holds the one answer form, and clicking Question moves focus to it', async () => {
     const run = taskRun()
-    render(page(<SidePane run={run} events={oneQuestion} />, '/tasks/r1/question'))
+    render(page(<SidePane run={run} events={oneQuestion} />, '/tasks/r1/needs-you'))
     await waitFor(() => expect(view()).not.toBeNull())
     // One answer form: Session's dock shows the strip only with Question active; the options are in the side pane.
     expect(dock().querySelector('[data-slot="card-dock-strip"]')).not.toBeNull()
@@ -166,20 +166,14 @@ describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
     expect(questionTab.getAttribute('aria-selected')).toBe('true')
     expect(screen.getAllByRole('button', { name: /Keep the newest/ })).toHaveLength(1)
     expect(within(sidePane()).getByRole('region', { name: 'Context' }).textContent).toContain('212 duplicate rows')
-    // The Question tab moves focus to the first option in the side pane.
+    // The Needs you tab moves focus to the first option in the side pane.
     fireEvent.click(questionTab)
     expect(document.activeElement).toBe(within(sidePane()).getByRole('button', { name: /Keep the newest/ }))
-    // Folding the side pane's Question card lets you read context; clicking Session's Question tab
-    // reopens the side pane's card and focuses its first option.
-    fireEvent.click(within(sidePane()).getByRole('button', { name: /^Needs your answer/ }))
-    expect(sidePane().querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
-    fireEvent.click(questionTab)
-    expect(sidePane().querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('false')
-    expect(document.activeElement).toBe(within(sidePane()).getByRole('button', { name: /Keep the newest/ }))
+    expect(sidePane().querySelector('[data-slot="ask-fold"]')).toBeNull()
   })
 
   it('Send, or an option that sends, beside Session: Session\'s delivery sends it once, and the page goes to /tasks/:id', async () => {
-    render(page(<SidePane run={taskRun()} events={oneQuestion} />, '/tasks/r1/question'))
+    render(page(<SidePane run={taskRun()} events={oneQuestion} />, '/tasks/r1/needs-you'))
     await waitFor(() => expect(view()).not.toBeNull())
     const option = within(sidePane()).getByRole('button', { name: /Keep the newest/ }) as HTMLButtonElement
     await waitFor(() => expect(option.disabled).toBe(false))
@@ -189,7 +183,7 @@ describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
   })
 
   it('A supervised question waits, side pane on: Session shows only the dock strip; the view shows the interactive card with Supervisor notified', async () => {
-    render(page(<SidePane run={taskRun()} events={routed} />, '/tasks/r1/question'))
+    render(page(<SidePane run={taskRun()} events={routed} />, '/tasks/r1/needs-you'))
     await waitFor(() => expect(view()).not.toBeNull())
     expect(dock().querySelector('[data-slot="card-dock-strip"]')).not.toBeNull()
     expect(dock().querySelector('[data-slot="ask-card"]')).toBeNull()
@@ -203,8 +197,8 @@ describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
   })
 })
 
-describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () => {
-  it('Options chosen in Session\'s pinned card; then Show context: the Question view shows the same chosen options, mode and step', async () => {
+describe('the Needs you tab on the whole page (hearsay-tools/squawk#4711)', () => {
+  it('Options chosen in Session\'s pinned card; then Show context: the action view shows the same chosen options, mode and step', async () => {
     const run = taskRun()
     serve(run, twoQuestions)
     render(page(<WholePage run={run} events={twoQuestions} />, '/tasks/r1'))
@@ -213,7 +207,7 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     fireEvent.click(newest)
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     fireEvent.click(screen.getByRole('link', { name: /Show context/ }))
-    expect(where()).toBe('/tasks/r1/question')
+    expect(where()).toBe('/tasks/r1/needs-you')
     await waitFor(() => expect(view()).not.toBeNull())
     expect(view().querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('2 of 2')
     expect(view().querySelector('[data-slot="ask-card"]')?.getAttribute('data-ask-mode')).toBe('options')
@@ -221,7 +215,7 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     expect(within(view()).getByRole('button', { name: /Keep the newest/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('Reply text typed in Session\'s question card in Write a reply mode; then Show context: the Question view\'s reply field shows the text', async () => {
+  it('Reply text typed in Session\'s question card in Write a reply mode; then Show context: the action view\'s reply field shows the text', async () => {
     const run = taskRun()
     serve(run, oneQuestion)
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
@@ -268,13 +262,13 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     expect(screen.queryByLabelText('Remove rows.png')).toBeNull()
   })
 
-  it('A second question arrives while /tasks/:id/question shows the first, now answered: the new question with an empty draft, no navigation', async () => {
+  it('A second question arrives while /tasks/:id/needs-you shows the first, now answered: the new question with an empty draft, no navigation', async () => {
     const run = taskRun()
     serve(run, twoQuestions)
     const client = seedRunners(createQueryClient())
     const ui = () => (
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/tasks/r1/question']}><WholePage run={run} events={twoQuestions} /><Where /></MemoryRouter>
+        <MemoryRouter initialEntries={['/tasks/r1/needs-you']}><WholePage run={run} events={twoQuestions} /><Where /></MemoryRouter>
       </QueryClientProvider>
     )
     const screenView = render(ui())
@@ -289,12 +283,12 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     await waitFor(() => expect(view()?.textContent).toContain('Which columns should stay?'))
     expect(within(view()).getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('false')
     expect(view().querySelector('[data-slot="ask-step-indicator"]')).toBeNull()
-    expect(where()).toBe('/tasks/r1/question')
+    expect(where()).toBe('/tasks/r1/needs-you')
   })
 
 })
 
-describe('the answer draft reads the Question tab\'s rule, questionWaits (hearsay-tools/squawk#4711)', () => {
+describe('the answer draft reads the Needs you tab\'s rule, questionWaits (hearsay-tools/squawk#4711)', () => {
   it('keeps the answer draft while Session\'s context loads and the record\'s wait carries the card', async () => {
     const run = taskRun()
     const client = seedRunners(createQueryClient())
@@ -312,7 +306,7 @@ describe('the answer draft reads the Question tab\'s rule, questionWaits (hearsa
     await waitFor(() => expect(newest.disabled).toBe(false))
     fireEvent.click(within(dock()).getByRole('button', { name: '+ Add comment' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
-    // Session comes back from the Question tab: its context loads, so it cannot name the card yet.
+    // Session comes back from the Needs you tab: its context loads, so it cannot name the card yet.
     view.rerender(session(history([], { contextPending: true }), run))
     expect(dock().querySelector('[data-slot="ask-card"]')).toBeNull()
     view.rerender(session(history(oneQuestion), run))
@@ -335,20 +329,20 @@ const closedWorker = () => taskRun({
   delegation: WORKER,
   waits: [{ ...openQuestionWait(2), phase: WAIT_PHASE.cancelled, cancelledAt: '2026-12-03T12:01:00.000Z' }],
 })
-/** What the task layout derives for `/tasks/:id/question` (`TaskPreviewLayout`). */
+/** What the task layout derives for `/tasks/:id/needs-you` (`TaskPreviewLayout`). */
 const questionRoute = (run: ApiRun) => {
-  const question = questionCapability(run, false)
-  return { question, layout: deriveTaskPage({ route: 'question', sidePane: false, savedSideTab: null, wide: true, preview: true, report: undefined, question }) }
+  const question = needsYouCapability(run, false)
+  return { question, layout: deriveTaskPage({ route: 'needs-you', sidePane: false, savedSideTab: null, wide: true, preview: true, report: undefined, needsYou: question }) }
 }
 
 describe('a worker question that closed unanswered (hearsay-tools/squawk#4797)', () => {
-  it('shows the Question tab while the routed question waits', () => {
+  it('shows the Needs you tab while the routed question waits', () => {
     const { question, layout } = questionRoute(taskRun({ delegation: WORKER }))
     expect(question).toBe(true)
-    expect(layout).toMatchObject({ route: 'question', redirect: false, main: 'route' })
+    expect(layout).toMatchObject({ route: 'needs-you', redirect: false, main: 'route' })
   })
 
-  it('shows no Question tab once the close settled its wait, and /tasks/:id/question goes to Session', () => {
+  it('shows no Needs you tab once the close settled its wait, and /tasks/:id/needs-you goes to Session', () => {
     const { question, layout } = questionRoute(closedWorker())
     expect(question).toBe(false)
     expect(layout).toMatchObject({ route: 'session', redirect: true, main: 'session', side: null })
@@ -371,18 +365,18 @@ const adoptedWait = (turnId: 'recovered' | 'legacy', card = true) => ({
 })
 
 describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
-  it.each(['recovered', 'legacy'] as const)('a %s ask\'s wait with its card shows the Question tab and Show context, as a live ask does', async (turnId) => {
+  it.each(['recovered', 'legacy'] as const)('a %s ask\'s wait with its card shows the Needs you tab and Show context, as a live ask does', async (turnId) => {
     const run = taskRun({ waits: [adoptedWait(turnId)] })
-    expect(questionRoute(run)).toMatchObject({ question: true, layout: { route: 'question', redirect: false, main: 'route' } })
+    expect(questionRoute(run)).toMatchObject({ question: true, layout: { route: 'needs-you', redirect: false, main: 'route' } })
     serve(run, oneQuestion)
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
     fireEvent.click(await screen.findByRole('link', { name: /Show context/ }))
-    expect(where()).toBe('/tasks/r1/question')
+    expect(where()).toBe('/tasks/r1/needs-you')
     await waitFor(() => expect(view()).not.toBeNull())
     expect(within(view()).getByRole('region', { name: 'Context' }).textContent).toContain('212 duplicate rows')
   })
 
-  it('a wait without a card shows no Question tab and no Show context', async () => {
+  it('a wait without a card shows no Needs you tab and no Show context', async () => {
     const run = taskRun({ waits: [adoptedWait('recovered', false)] })
     expect(questionRoute(run).question).toBe(false)
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
@@ -390,7 +384,7 @@ describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
     expect(screen.queryByRole('link', { name: /Show context/ })).toBeNull()
   })
 
-  it('submits card-backed Question tab options via card submit even without askSeq, hides Write a reply, and surfaces resume refusals', async () => {
+  it('submits card-backed Needs you tab options via card submit even without askSeq, hides Write a reply, and surfaces resume refusals', async () => {
     const cardSubmitCalls: Array<{ path: string; body: unknown }> = []
     const cardId = '00000000-0000-4000-8000-000000000099'
     const openCard: SupervisorCard = {
@@ -425,9 +419,10 @@ describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
     const cardRun = taskRun({
       waits: [],
       cards: [openCard],
+      cardUis: { [cardId]: { view: { id: 'question' }, tabLabel: 'Question', submitLabel: 'Answer', fields: [] } },
     })
     serve(cardRun, started)
-    render(page(<><WholePage run={cardRun} events={started} /><Toaster /></>, '/tasks/r1/question'))
+    render(page(<><WholePage run={cardRun} events={started} /><Toaster /></>, '/tasks/r1/needs-you'))
     await waitFor(() => expect(view()).not.toBeNull())
     expect(within(view()).queryByRole('button', { name: 'Write a reply' })).toBeNull()
     fireEvent.click(within(view()).getByRole('button', { name: /Keep the newest/ }))
