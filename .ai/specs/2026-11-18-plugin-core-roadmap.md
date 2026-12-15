@@ -57,7 +57,7 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
 | 5 | Move features out of the core, smallest first | Done. First epic: hearsay-tools/squawk#4309 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Final epic done: hearsay-tools/squawk#5014 ([spec](2026-12-12-empty-layer-baseline.md), [ADR 0079](../../docs/adr/0079-enforce-the-core-layer-without-exceptions.md)), no layer exceptions |
-| 6 | Cockpit items as data | First epic done: hearsay-tools/squawk#5382 ([spec](2026-12-15-cockpit-items.md), [ADR 0082](../../docs/adr/0082-cockpit-items.md)), the navigation and the activity section of a task. The way for a rich screen is open: the [comparison](2026-12-15-plugin-rich-screens-comparison.md) is done (hearsay-tools/squawk#5381), and a proof of screen components on a custom screen is filed: hearsay-tools/squawk#5394 |
+| 6 | Cockpit items as data | First epic done: hearsay-tools/squawk#5382 ([spec](2026-12-15-cockpit-items.md), [ADR 0082](../../docs/adr/0082-cockpit-items.md)), the navigation and the activity section of a task. The way for a rich screen is decided (owner, 2026-12-15): screen components on a cockpit UI kit, after the [comparison](2026-12-15-plugin-rich-screens-comparison.md) (hearsay-tools/squawk#5381) and the proof (hearsay-tools/squawk#5394). Second epic: hearsay-tools/squawk#5397, first issue hearsay-tools/squawk#5398 |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
 Step 4 is the first step that only an outside plugin needs.
@@ -757,8 +757,8 @@ The second epic (hearsay-tools/squawk#5353): **Done** on 2026-12-15. The other 1
 now use public plugin entries for routes, validation and shared schemas. The
 [design](2026-12-14-feature-plugin-entries.md) and
 [ADR 0081](../../docs/adr/0081-expose-the-running-contract-through-mirrored-plugin-subpaths.md)
-keep feature schemas in the running contract until their cockpit views move. Step 6 leaves
-open how a rich screen moves (hearsay-tools/squawk#5394).
+keep feature schemas in the running contract until their cockpit views move. Step 6 moves
+a rich screen as a component on a cockpit UI kit (hearsay-tools/squawk#5397).
 The release tarball proof validates the `text-files` host plugin's response with the artifact
 schema without a `node_modules` ancestor. Reports still owns its schemas. No second bundled
 feature moved outside the product.
@@ -805,8 +805,8 @@ release, so a plugin in `<config>/plugins/` cannot add code to it; data reaches 
 server API while the product runs. A sandboxed frame
 ([ADR 0057](../../docs/adr/0057-run-report-scripts-in-a-nested-opaque-frame.md)) is a last
 resort for content that data cannot describe, not the main tool. The model first excluded
-every outside React component from the cockpit. For a whole screen that point is open again;
-the rich screen paragraphs below give the state.
+every outside React component from the cockpit. For a whole screen the owner changed that on
+2026-12-15; the rich screen paragraphs below give the decision.
 
 Two parts of the product already work this way. A plugin wait kind shows in a task's activity
 from a summary text (`packages/contract/src/waits.ts`, `kind: 'plugin'`). A Supervisor Card
@@ -843,35 +843,49 @@ supervises, from a core route, and it has no gate on the workers plugin. It is t
 for a second shape of the task activity place, a list section with rows and actions. The first
 epic adds the line shape only.
 
-A rich screen is the open question. The Reports list or the Activity board is React code that
+A rich screen was the open question. The Reports list or the Activity board is React code that
 is built into the cockpit, so it does not travel with a plugin that moves out. The
 [comparison](2026-12-15-plugin-rich-screens-comparison.md) (hearsay-tools/squawk#5381, done on
 2026-12-15) built the Reports page in two ways, each with the reports plugin in
 `<config>/plugins/`: general views that the cockpit ships and a plugin fills with data, and a
 screen file that the plugin ships and the cockpit loads. Both worked. Its paper study found
 that Activity, Automations, GitHub and the Workers section do not fit general views, because
-each has logic of its own that runs in the browser. It recommends general views for plugin
+each has logic of its own that runs in the browser. It recommended general views for plugin
 screens, with those custom screens kept in the cockpit.
 
-The owner has not decided (2026-12-15). The owner does not treat the rule on outside React
-code in `VISION.md` as a blocker for a plugin that the user installs; the sandboxed frame for
-HTML that an agent wrote stays. `VISION.md` is unchanged: it still excludes outside React
-components from the cockpit bundle, and that rule applies to `main` until the owner decides.
-Three shapes are open:
+The proof (hearsay-tools/squawk#5394, done on 2026-12-15) then moved a custom screen on a
+prototype branch. The Automations screen left the cockpit as a browser module that loads
+through an import map and uses one cockpit UI kit entry, and its four browser test files did
+not change. Reports became one ready-made kit component of 69 lines. The same note records the
+result and the costs that the proof did not solve.
+
+The owner decided on 2026-12-15: components. A plugin ships a screen as a browser module on
+the cockpit UI kit. A simple screen uses a ready-made kit component, so no screen format in
+JSON is built. Small items stay data
+([ADR 0082](../../docs/adr/0082-cockpit-items.md)). Three shapes were compared:
 
 | Shape | A simple screen | A custom screen |
 | --- | --- | --- |
 | Data only | A data descriptor | Stays cockpit code |
-| Components | One ready-made component of a cockpit UI kit | Kit parts and the plugin's own code |
+| Components (chosen) | One ready-made component of a cockpit UI kit | Kit parts and the plugin's own code |
 | Both | A data descriptor | A component |
 
-The comparison tested both ways on Reports only, and Reports fits both. hearsay-tools/squawk#5394
-proves the component way on a custom screen: the Automations screen as a module that loads
-through an import map, with the list of what a cockpit UI kit must hold, and Reports as one
-ready-made kit component. A count at `b3cb3accc`: the screens of Reports, Activity, Automations
-and GitHub import 89 cockpit modules from outside their folders. The owner decides after that
-proof. Pages stay built into the cockpit until then. The Reports page is not the only reports
-code in the cockpit: the report tabs of a task page read the reports API too
+The owner also approved a change of the rule in `VISION.md`. The rule will exclude untrusted
+UI code, not every outside React component: HTML that an agent wrote stays in a sandboxed
+frame, and a plugin that the host operator installs may ship screen modules. The change is
+hearsay-tools/squawk#5399, and the owner merges it. The old rule applies to `main` until then.
+
+The second epic (hearsay-tools/squawk#5397) delivers the decision in this order: a spec and an
+ADR (hearsay-tools/squawk#5398), lint for screen code in a feature folder, the loader and the
+kit, a ready-made list and reader screen with a test helper, the Reports screen, then the
+Automations screen with its unit tests. A page stays built into the cockpit until its slice
+lands. The proof left points that the spec must decide. The prototype deleted the 10 unit test
+files of the Automations screen and moved none. Its kit entry has 85 exports, and some are
+application parts, not only buttons and inputs. One contract import pulled Zod into the
+browser module (327 KB of 409 KB). A count at `b3cb3accc`: the screens of Reports, Activity,
+Automations and GitHub import 89 cockpit modules from outside their folders. The Activity and
+GitHub screens and the Workers section of a task are later epics. The Reports page is not the
+only reports code in the cockpit: the report tabs of a task page read the reports API too
 (`task-thread/preview/task-preview-layout.tsx`).
 
 Where tests live (owner, 2026-12-15): a test lives with the thing it proves. A feature test
@@ -881,9 +895,11 @@ that a place in the core works for any plugin: a navigation item that the cockpi
 cockpit with a feature absent. It stays in the core and uses a small test plugin. A product test
 proves the assembled product: each feature tool on each runner, route parity, boot. It stays at
 product level in this repository. Browser tests follow the code that draws. With items as data
-and with general views that code is the cockpit, so those tests stay with it and a plugin tests
-its data. A screen file that a plugin ships needs browser tests of its own and a published
-browser test harness; the comparison weighs that cost.
+that code is the cockpit, so those tests stay with it and a plugin tests its data. A screen
+module that a plugin ships has unit tests of its own in its feature folder, on a kit test
+helper. By this rule its browser tests move with it too. They stay in `packages/web/e2e/`
+while the feature ships in this repository, because a published browser test harness waits
+for plugins installed from npm or git (hearsay-tools/squawk#5397).
 
 A count at `94ebd269d`: the feature folders hold 164 test files and 56 test helper files, and
 169 of these 220 files import a file outside their folder. `cez/feature-folder-escape` checks
@@ -1208,7 +1224,7 @@ The owner decides each of these in the spec of the step that needs it.
 | --- | --- | --- |
 | Who writes plugins: only this team, or other people | Step 4 | Only this team: the plan ends after step 3 plus step 5 inside the repository, with no loader, trust gate or API promise |
 | Do plugins run inside the Squawk process or in a child process | Step 4 | pi runs an extension with all of pi's permissions. Squawk runs unattended and holds logins, so that answer does not transfer |
-| Is the cockpit part of the core | Step 6 | Decided on 2026-11-26: the shell and the basics are core, and feature views move to their plugins in step 6. Refined on 2026-12-15: step 6 starts with items that a plugin describes as data (hearsay-tools/squawk#5382), and how a rich screen moves is open until the proof in hearsay-tools/squawk#5394. The other answer made the core `hsq run` and the API, with the cockpit as the largest built-in plugin |
+| Is the cockpit part of the core | Step 6 | Decided on 2026-11-26: the shell and the basics are core, and feature views move to their plugins in step 6. Refined on 2026-12-15: step 6 starts with items that a plugin describes as data (hearsay-tools/squawk#5382), and a rich screen moves as a component on a cockpit UI kit (owner, 2026-12-15; hearsay-tools/squawk#5397). The other answer made the core `hsq run` and the API, with the cockpit as the largest built-in plugin |
 | Which shape comes next after the MCP server: a view over several Squawk hosts, an execution host, or both | Remote execution | Decided on 2026-11-30: a view over several Squawk servers. It needs no change to the run engine. The execution host is not planned ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-multi-host-cockpit.md)) |
 | How the cockpit reaches another host, and who may add one | Remote execution | Decided on 2026-11-30: the cockpit's own server forwards the calls through an SSH tunnel, and adding a host needs the settings-administration right of ADR 0055 |
 | What a task does while its host is unreachable | Remote execution | Decided on 2026-11-30: it continues to run on its host, whose server holds the run engine. The cockpit marks the host offline |
