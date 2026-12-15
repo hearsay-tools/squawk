@@ -3,8 +3,8 @@
  * what the CI watcher reads of one PR, from the forge whose host the PR URL names. The watcher
  * keeps deadlines, the queued-check clock and progress; the forge answers the reads.
  */
-import { ciPrIdentitySchema, type CiPrIdentity, type PrWaitUntil, type PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
-import { pullRequestUrlParts } from '@open-mercato/cezar-contract/pull-request-urls';
+import { ciPrIdentitySchema, type CiPrIdentity, type PrWaitUntil, type PrWatchTrigger } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
+import { pullRequestUrlParts } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
 import { forgeForPullRequest, ForgeRateLimitedError, type ForgeDefinition, type ForgePullRequest } from '../../core/forge-registry.ts';
 import { PrWaitError, PrWaitRefusal, type ForgeMergeState, type PrWaitPort, type ForgeWorkflowRuns } from '../../core/forge-pr-wait.ts';
 export type { PrWaitPort } from '../../core/forge-pr-wait.ts';

@@ -23,7 +23,7 @@ import {
   type ParsedLevel2Response,
 } from './feedback.ts';
 import { GITHUB_REQUEST_LIMIT, GithubRequestGate, isGithubRateLimit } from '../../../core/github-request-gate.ts';
-import { ciPrIdentitySchema, ciWaitRequestSchema, type CiPrIdentity, type CiWaitErrorCode } from '@open-mercato/cezar-contract/ci-wait';
+import { ciPrIdentitySchema, ciWaitRequestSchema, type CiPrIdentity, type CiWaitErrorCode } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 import {
   PrWaitError,
   type ForgeCheck,

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type CiWaitResult, type PrWaitUntil, type PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
-import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type CiWaitResult, type PrWaitUntil, type PrWatchTrigger } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
+import type { PrWaitEntry } from '@hearsay-tools/squawk/plugin/contract/waits';
 import { RequestPermits } from '../../core/github-request-gate.ts';
 import { PrWaitError, PrWaitRefusal, type ForgeCheck, type ForgeMergeState } from '../../core/forge-pr-wait.ts';
 import type { StandingWatchHostContext, StandingWatchOutcome } from '../../ci-wait/watch-port.ts';

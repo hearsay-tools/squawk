@@ -1,5 +1,5 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import type { CiPrIdentity } from '@open-mercato/cezar-contract/ci-wait';
+import type { CiPrIdentity } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 
 const cleanReason = z.string().transform(value => value
   .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')

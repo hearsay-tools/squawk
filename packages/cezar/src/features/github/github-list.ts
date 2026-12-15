@@ -1,5 +1,5 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import { GITHUB_SEARCH_MAX } from '@open-mercato/cezar-contract/github';
+import { GITHUB_SEARCH_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 import { gh, githubContext, parseOwnerName, type GithubContext } from '../../server/github-cli.ts';

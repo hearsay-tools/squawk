@@ -1,5 +1,5 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract/runs';
+import type { ArchivePullRequestIdentity } from '@hearsay-tools/squawk/plugin/contract/runs';
 import type { GraphqlRunner } from './github.ts';
 
 /** A missing alias must not poison unrelated families. Discard partial data and requery only

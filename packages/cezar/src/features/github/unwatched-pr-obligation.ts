@@ -1,6 +1,6 @@
-import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract';
-import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
-import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { ArchivePullRequestIdentity } from '@hearsay-tools/squawk/plugin/contract';
+import { DEFAULT_PULL_REQUEST_HOST } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
+import type { PrWaitEntry } from '@hearsay-tools/squawk/plugin/contract/waits';
 import { doneErrorMessage } from '../../ci-wait/errors.ts';
 import type { CompletionObligationDefinition } from '../../core/completion-obligation-registry.ts';
 import { parsePullRequestUrl, pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';

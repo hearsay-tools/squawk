@@ -3,7 +3,7 @@ import {
   GITHUB_COMMENT_COUNTS_MAX,
   type GithubCommentCountsData,
   type GithubItemResponse,
-} from '@open-mercato/cezar-contract/github';
+} from '@hearsay-tools/squawk/plugin/contract/github';
 import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
 import { gh, githubContext } from '../../server/github-cli.ts';

@@ -1,5 +1,5 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import { archivePullRequestIdentitySchema, mergedPullRequestSchema, type ArchivePullRequestIdentity, type MergedPullRequest } from '@open-mercato/cezar-contract/runs';
+import { archivePullRequestIdentitySchema, mergedPullRequestSchema, type ArchivePullRequestIdentity, type MergedPullRequest } from '@hearsay-tools/squawk/plugin/contract/runs';
 import { archivePullRequests, pullRequestKey } from '../../runs/pull-requests.ts';
 
 const observationSchema = z.object({

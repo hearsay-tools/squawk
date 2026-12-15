@@ -11,7 +11,7 @@ export const CACHE_MS = 60_000;
 /** One GitHub issue or pull request, flattened for the cockpit's GitHub tab. */
 export type GithubItem = ForgeItem;
 
-export type GithubData = import('@open-mercato/cezar-contract').GithubData;
+export type GithubData = import('@hearsay-tools/squawk/plugin/contract').GithubData;
 
 /** owner/repo parsed out of the origin remote — feeds `viewUrl`. Reads that name the repository
  *  use `canonicalRepoRef` instead, which follows a rename. */

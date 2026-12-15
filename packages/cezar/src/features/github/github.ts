@@ -38,7 +38,7 @@ export {
   TIMELINE_MAX_PAGES,
   TIMELINE_MIN_PAGE_MS,
 } from './github-timeline.ts';
-export { refNumberFromUrl } from '@open-mercato/cezar-contract/run-search';
+export { refNumberFromUrl } from '@hearsay-tools/squawk/plugin/contract/run-search';
 export {
   detectGithubCached,
   ghCheckRunSchema,

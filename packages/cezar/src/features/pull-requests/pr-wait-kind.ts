@@ -1,9 +1,9 @@
 import { guidance, prInputHelp } from './guidance.ts';
 import { findMergeInFlightStandingWatch, PENDING_FINISH_REQUIRED_TRIGGERS, upgradedPendingFinishWakeOn } from './pr-watch-obligation.ts';
 import { randomUUID } from 'node:crypto';
-import { ciWaitResultSchema, type CiPrIdentity, type CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
-import { prWaitEndsAt } from '@open-mercato/cezar-contract/waiting-on';
-import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, CiWait, PrWaitEntry, Wait, WaitVia } from '@open-mercato/cezar-contract';
+import { ciWaitResultSchema, type CiPrIdentity, type CiWaitResult } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
+import { prWaitEndsAt } from '@hearsay-tools/squawk/plugin/contract/waiting-on';
+import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, CiWait, PrWaitEntry, Wait, WaitVia } from '@hearsay-tools/squawk/plugin/contract';
 import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
 import type { WaitKindRegistration, WaitLifecycle, WaitRequestContext, WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
 import { builtInWaitInputs } from '../../workflows/run/wait-input-descriptors.ts';

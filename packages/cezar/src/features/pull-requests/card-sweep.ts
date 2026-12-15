@@ -1,5 +1,5 @@
-import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract';
-import { cardPullRequestFromRecord, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import type { ArchivePullRequestIdentity } from '@hearsay-tools/squawk/plugin/contract';
+import { cardPullRequestFromRecord, type SupervisorCard } from '@hearsay-tools/squawk/plugin/contract/cards';
 import type { CardSweep } from '../../core/card-kind-registry.ts';
 import { mergedPullRequestsByHost } from '../../core/merged-pull-requests.ts';
 import { pullRequestKey } from '../../runs/pull-requests.ts';
