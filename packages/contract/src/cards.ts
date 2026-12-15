@@ -164,6 +164,8 @@ export const supervisorCardSummarySchema = z.object({
   blocking: z.boolean(),
   notify: cardNotifySchema,
   phase: cardOpenPhaseSchema,
+  // Older saved index entries omit the card creation time.
+  createdAt: z.string().optional(),
   title: z.string().min(1).max(CARD_TITLE_MAX),
   pr: cardPullRequestIdentitySchema.optional(),
 }).strict();
@@ -339,6 +341,7 @@ export function toSupervisorCardSummary(card: SupervisorCard): SupervisorCardSum
     blocking: card.blocking,
     notify: card.notify,
     phase: card.phase,
+    createdAt: card.createdAt,
     title: card.title,
     ...(pr ? { pr } : {}),
   };
