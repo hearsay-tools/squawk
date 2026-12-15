@@ -1,11 +1,10 @@
 import { CockpitLink } from '@/components/cockpit-link'
-import { workspaceNavItems } from '@/components/nav-items'
+import { workspaceNavItems, type Navigation } from '@/components/nav-items'
 import { NavLink, useLocation } from 'react-router'
 import {
   SIDEBAR_LIST_BODY_CLASS, SIDEBAR_LIST_GROUP_CLASS, SIDEBAR_LIST_GROUP_LABEL_CLASS, SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_SELECTED_CLASS,
 } from '@/components/nav-row-styles'
 import { SettingsIcon } from '@/components/design-icons'
-import { useNavigationItems } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 import { visibleSettingsSections, type SettingsScope } from './registry'
 
@@ -23,7 +22,8 @@ import { visibleSettingsSections, type SettingsScope } from './registry'
  * A global settings page sits under the `Workspace / All projects` header, so it shows no project
  * group; a Workspace group follows the global one instead (hearsay-tools/squawk#5163).
  */
-export function SettingsSidebar({ projectId, projectName }: {
+export function SettingsSidebar({ projectId, projectName, navigation }: {
+  navigation?: Navigation
   projectId: string | null
   projectName: string | null
 }) {
@@ -56,14 +56,14 @@ export function SettingsSidebar({ projectId, projectName }: {
           </nav>
         )
       })}
-      {scopes.includes('project') ? null : <SettingsWorkspaceNav />}
+      {scopes.includes('project') ? null : <SettingsWorkspaceNav navigation={navigation} />}
     </div>
   )
 }
 
 /** Links back to the workspace pages, below a hairline divider. */
-function SettingsWorkspaceNav() {
-  const links = workspaceNavItems(useNavigationItems()).filter(item => item.to !== '/settings/global/appearance')
+function SettingsWorkspaceNav({ navigation }: { navigation: Navigation }) {
+  const links = workspaceNavItems(navigation).filter(item => item.to !== '/settings/global/appearance')
   return (
     <nav aria-label="Workspace" data-slot="settings-workspace-nav" className={cn(SIDEBAR_LIST_GROUP_CLASS, 'mt-[6px] border-t border-border pt-[12px]')}>
       <h3 className={SIDEBAR_LIST_GROUP_LABEL_CLASS}>Workspace</h3>

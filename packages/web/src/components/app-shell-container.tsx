@@ -129,6 +129,7 @@ function shellViewSidebar(
   if (/^\/settings(?:\/|$)/.test(flatPathname)) {
     return (
       <SettingsSidebar
+        navigation={health?.navigation}
         projectId={sidebarProjectId}
         projectName={
           sidebarProjectId === null
@@ -355,7 +356,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     sidebarProjectId,
     sidebarBoot,
     registry,
-    health.data,
+    shellHealth,
   )
   const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
   const navPending = shellNavPending(shellHealth, health, projectsQuery)

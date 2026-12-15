@@ -1,4 +1,3 @@
-import { bundledNavigation } from '@/test/navigation.testkit'
 import type { QueryClient } from '@tanstack/react-query'
 import type { Capabilities } from '@open-mercato/cezar-api-client'
 
@@ -19,6 +18,6 @@ export function seedHealthCapabilities<Client extends QueryClient>(
   capabilities: Partial<Capabilities> = BUNDLED_FEATURE_CAPABILITIES,
   scope?: string | null,
 ): Client {
-  queryClient.setQueryData(scope ? [scope, 'health'] : queryKeys.health, { capabilities, navigation: bundledNavigation({ activity: !!capabilities.activity, reports: !!capabilities.reports, automations: !!capabilities.automations }) })
+  queryClient.setQueryData(scope ? [scope, 'health'] : queryKeys.health, { capabilities })
   return queryClient
 }

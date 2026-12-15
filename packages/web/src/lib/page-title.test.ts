@@ -25,7 +25,7 @@ describe('pageTitleContext for Git sections', () => {
     ['/p/acme-api/git/changes', 'Git / Uncommitted changes'],
     ['/p/acme-api/git/cleanup', 'Git / Cleanup'],
   ])('labels %s as %s', (pathname, pageLabel) => {
-    expect(pageTitleContext(pathname, bundledNavigation())).toEqual({ pageLabel, taskId: null })
+    expect(pageTitleContext(pathname)).toEqual({ pageLabel, taskId: null })
   })
 })
 
@@ -38,7 +38,7 @@ describe('pageTitleContext for Reports', () => {
   })
 
   it('labels /reports unless the reports plugin is absent', () => {
-    expect(pageTitleContext('/p/acme-api/reports', bundledNavigation())).toEqual({ pageLabel: 'Reports', taskId: null })
+    expect(pageTitleContext('/p/acme-api/reports')).toEqual({ pageLabel: null, taskId: null })
     expect(pageTitleContext('/p/acme-api/reports', bundledNavigation())).toEqual({ pageLabel: 'Reports', taskId: null })
     expect(pageTitleContext('/p/acme-api/reports', [])).toEqual({ pageLabel: null, taskId: null })
   })
@@ -52,6 +52,6 @@ describe('pageTitleContext for GitHub detail', () => {
     ['/p/acme-api/github', 'GitHub'],
     ['/p/acme-api/github/prs', 'GitHub'],
   ])('labels %s as %s', (pathname, pageLabel) => {
-    expect(pageTitleContext(pathname, bundledNavigation())).toEqual({ pageLabel, taskId: null })
+    expect(pageTitleContext(pathname)).toEqual({ pageLabel, taskId: null })
   })
 })

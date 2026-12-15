@@ -9,5 +9,5 @@ export function CockpitLink({ to, external, workspace, ...props }: Omit<Componen
   workspace?: boolean
 }) {
   if (external) return <a {...props} href={cockpitRouteHref(to)} target="_blank" rel="noopener noreferrer" />
-  return workspace ? <RouterLink {...props} to={to} /> : <Link {...props} to={to} />
+  return workspace ? <RouterLink {...props} to={to} /> : <Link {...props} ref={props.ref ?? null} to={to} />
 }

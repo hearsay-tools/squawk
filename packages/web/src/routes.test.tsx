@@ -172,7 +172,7 @@ describe('pageTitleContext', () => {
     ['/p/cezar/', 'Tasks'],
     ['/new', 'New task'],
     ['/p/cezar/activity', 'Activity'],
-    ['/activity', 'Activity'],
+    ['/activity', 'All activity'],
     ['/p/cezar/git', 'Git'],
     ['/p/cezar/git/commits/abc123', 'Git'],
     ['/p/cezar/github/issues/543', 'GitHub / #543'],
@@ -186,7 +186,7 @@ describe('pageTitleContext', () => {
     ['/p/cezar/settings/projects', 'Settings'],
     ['/settings/global/agent-defaults', 'Settings'],
   ])('labels %s as %s', (pathname, pageLabel) => {
-    expect(pageTitleContext(pathname)).toEqual({ pageLabel, taskId: null })
+    expect(pageTitleContext(pathname, bundledNavigation())).toEqual({ pageLabel, taskId: null })
   })
 
   it.each([

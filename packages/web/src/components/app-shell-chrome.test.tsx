@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -71,7 +72,7 @@ describe('desktop breadcrumb', () => {
   })
 
   it.each(['/tasks', '/activity', '/tools', '/settings/global/projects'])('names no project and no branch from the repo on the global route %s', (entry) => {
-    renderShell(entry, { repo: { name: 'demo', branch: 'main' }, breadcrumb: { project: 'Workspace', page: 'All tasks' } })
+    renderShell(entry, { navigation: bundledNavigation(), repo: { name: 'demo', branch: 'main' }, breadcrumb: { project: 'Workspace', page: 'All tasks' } })
     expect(slot('desktop-breadcrumb')?.textContent).toBe('Workspace/All tasks')
   })
 
@@ -111,11 +112,11 @@ describe('mobile top bar title', () => {
 
   it.each([
     ['/tasks', 'All tasks'],
-    ['/activity', 'Activity'],
+    ['/activity', 'All activity'],
     ['/tools', 'Tools'],
     ['/settings/global/projects', 'Settings'],
   ])('shows workspace scope instead of repo and branch on global route %s', (entry, expectedTitle) => {
-    renderShell(entry, { repo: { name: 'demo', branch: 'main' } })
+    renderShell(entry, { navigation: bundledNavigation(), repo: { name: 'demo', branch: 'main' } })
     const bar = slot('mobile-top-bar') as HTMLElement
     expect(slot('mobile-project-picker', bar)).toBeNull()
     expect(bar.textContent).not.toContain('demo')

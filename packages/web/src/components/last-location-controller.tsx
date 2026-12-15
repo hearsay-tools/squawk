@@ -8,6 +8,7 @@ import { rememberedPageAvailability, useNavigationItems } from '@/lib/capabiliti
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import {
   locationToSave,
+  parsedLastLocation,
   readStoredLastLocation,
   readStoredProjectLocation,
   sameLastLocation,
@@ -48,12 +49,21 @@ export function LastLocationController(): null {
   useEffect(() => {
     const next = locationToSave(location, projects.data)
     if (next === null) return
-    if (rememberedPageAvailability(matchRoute(next.pathname), navigation) !== 'available') return
+    const route = matchRoute(next.pathname)
+    if (rememberedPageAvailability(route, navigation) !== 'available') return
+    const last = readStoredLastLocation()
+    const project = readStoredProjectLocation(next.projectId)
+    // A failed launch or a switch before health answers can send us home temporarily.
+    // Do not file that fallback over either remembered plugin page.
+    if (route?.pattern === '/' && navigation === undefined && [last, project].some(stored => {
+      const page = parsedLastLocation(stored)
+      return page && matchRoute(page.pathname)?.navigationPage
+    })) return
     // Cheap, but not free: skipping the equal write keeps a re-render storm off the disk-backed
     // storage, and keeps the stored JSON byte-identical across a reload.
-    if (!sameLastLocation(readStoredLastLocation(), next)) writeStoredLastLocation(next)
+    if (!sameLastLocation(last, next)) writeStoredLastLocation(next)
     // The same settled page, filed under its own project so a switch back can return to it.
-    if (!sameLastLocation(readStoredProjectLocation(next.projectId), next)) writeStoredProjectLocation(next)
+    if (!sameLastLocation(project, next)) writeStoredProjectLocation(next)
   }, [
     location.hash,
     location.pathname,

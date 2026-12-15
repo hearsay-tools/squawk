@@ -9,10 +9,10 @@ export type MobileWorkspaceScopeInfo = {
 }
 
 /** Fallback page labels for direct `<AppShell>` mounts on global routes without `breadcrumb`. */
-export function globalRouteFallbackLabel(pathname: string): string | null {
+export function globalRouteFallbackLabel(pathname: string, navigation?: Navigation): string | null {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
   if (clean === '/tasks') return 'All tasks'
-  if (clean.toLowerCase() === WORKSPACE_PLUGIN_PAGE) return 'Not found'
+  if (clean.toLowerCase() === WORKSPACE_PLUGIN_PAGE) return activeNavItem(clean, workspaceNavItems(navigation))?.label ?? 'Not found'
   if (isToolsPathname(clean)) return 'Tools'
   if (clean === '/settings/global' || clean.startsWith('/settings/global/')) return 'Settings'
   return null
@@ -27,8 +27,6 @@ export function mobileWorkspaceScope(
 ): MobileWorkspaceScopeInfo | null {
   if (currentProjectId !== null) return null
   if (breadcrumb?.project) return { scope: breadcrumb.project, page: breadcrumb.page }
-  const fallback = globalRouteFallbackLabel(pathname)
-  if (!fallback) return null
-  const item = activeNavItem(pathname, workspaceNavItems(navigation))
-  return { scope: 'Workspace', page: item?.label ?? fallback }
+  const page = globalRouteFallbackLabel(pathname, navigation)
+  return page ? { scope: 'Workspace', page } : null
 }
