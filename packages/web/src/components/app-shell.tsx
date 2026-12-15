@@ -22,7 +22,7 @@ import { ProjectScopeContext, useProjectScope } from '@/api/project-scope-contex
 import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { pushedRouteList, visibleNavItems, type NavItem } from '@/components/nav-items'
+import { pushedRouteList, visibleNavItems, type Navigation, type NavItem } from '@/components/nav-items'
 import { isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
 import { globalRouteFallbackLabel, mobileWorkspaceScope, type MobileWorkspaceScopeInfo } from '@/components/app-shell-workspace-scope'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
@@ -77,17 +77,7 @@ export type AppShellProps = {
    *  Defaults to shown so the presentational shell stays renderable alone; the container
    *  passes the health payload's truth. */
   forgeAvailable?: boolean
-  /** Automations gating (#801): `false` drops the Automations nav item — GitHub automations are
-   *  on unless `CEZ_AUTOMATIONS=0`. Defaults to shown for the same reason as `forgeAvailable`;
-   *  the container passes the health payload's truth. */
-  automationsAvailable?: boolean
-  /** Reports gating (hearsay-tools/squawk#4570): `false` drops the Reports nav item when the
-   *  bundled reports feature is absent. Defaults to shown so presentational mounts and loading
-   *  states match a default install. */
-  reportsAvailable?: boolean
-  /** Activity gating (hearsay-tools/squawk#5313): `false` drops the Activity nav item and tab when
-   *  the bundled Activity feature is absent. Defaults to shown, as `reportsAvailable`. */
-  activityAvailable?: boolean
+  navigation?: Navigation
   /** True until the server has said which views exist (see `SidebarViewTabs`): the view rows, the
    *  phone tab bar and the sidebar list below the rows wait, so they commit together. */
   navPending?: boolean
@@ -133,12 +123,6 @@ export function scrollArrivalKey(pathname: string, desktop: boolean): string {
   return list.endsWith('/git/commits') ? list.slice(0, -'/commits'.length) : list
 }
 
-/** The nav item that owns the route, unless its feature is absent: an absent feature's route
- *  renders Not Found, which no nav item owns. */
-function gatedActiveItem(current: NavItem | null, items: readonly NavItem[]): NavItem | null {
-  return current && (current.reports || current.activity) && !items.includes(current) ? null : current
-}
-
 /**
  * The cockpit's app shell: a fixed sidebar plus a single scrolling main region.
  *
@@ -171,9 +155,7 @@ export function AppShell({
   sessionScope,
   toolsMenu,
   forgeAvailable = true,
-  automationsAvailable = true,
-  reportsAvailable = true,
-  activityAvailable = true,
+  navigation,
   navPending = false,
   banner,
   mobileProjects,
@@ -190,7 +172,8 @@ export function AppShell({
   // source `--kb` is published from. A pinch-zoom also leaves the visual viewport shorter than
   // the layout one, so a real keyboard is the bottom inset that is both large and seen at scale ~1.
   const keyboardOpen = useKeyboardOpen()
-  const { activeTo, current, currentProjectId, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen)
+  const items = visibleNavItems({ forge: forgeAvailable, navigation })
+  const { activeTo, current: activeItem, currentProjectId, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, items)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [sessionLayoutOwned, setSessionLayoutOwned] = React.useState(false)
   // On the pushed task screen the routed `RunHeader` fills the top bar's slot through
@@ -246,17 +229,10 @@ export function AppShell({
     return () => query.removeEventListener('change', onChange)
   }, [])
 
-  const items = visibleNavItems({
-    forge: forgeAvailable,
-    automations: automationsAvailable,
-    reports: reportsAvailable,
-    activity: activityAvailable,
-  })
-  const activeItem = gatedActiveItem(current, items)
   // The running and newest versions, as the footer chip and the drawer identity row show them.
   const release: ReleaseInfo = { version, latestVersion }
   const scopedRepo = currentProjectId === null ? null : repo
-  const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb, activityAvailable)
+  const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb, navigation)
   const sidebarWorkspace = isDesktopWorkspaceRoute(pathname, currentProjectId)
 
   return (
@@ -273,6 +249,7 @@ export function AppShell({
           projectRail={projectRail}
           activeTo={activeTo}
           items={items}
+          navigation={navigation}
           repo={repo}
           release={release}
           sidebarList={sidebarList}
@@ -398,6 +375,7 @@ function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, current
 type ReleaseInfo = { version: string | null; latestVersion: string | null }
 
 type NavProps = {
+  navigation: Navigation
   activeTo: string | null
   items: NavItem[]
   repo: RepoChip | null
@@ -653,6 +631,7 @@ function SidebarNavigationScope({ projectId, onNavigate, children }: {
  * `Sidebar`, desktop only since #621. The phone drawer reuses the task list (#811).
  */
 function SidebarContent({
+  navigation,
   activeTo,
   items,
   repo,
@@ -725,7 +704,7 @@ function SidebarContent({
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
           {/* A global route lists the workspace pages, never one project's tasks (hearsay-tools/squawk#4913). */}
-          {views === 'pending' ? null : sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} activity={items.some((item) => item.to === '/activity')} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
+          {views === 'pending' ? null : sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} navigation={navigation} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
             <div data-slot="sidebar-empty-projects" className="px-2 py-4 text-xs text-soft-foreground">
               Add a repository from the main view or project rail to see its tasks here.
             </div>

@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { Link as RouterLink, MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router'
@@ -34,7 +35,7 @@ function renderShell(entry = '/', props: Partial<AppShellProps> = {}, children: 
   return render(
     <ThemeProvider>
       <MemoryRouter initialEntries={[entry]}>
-        <AppShell {...props}>
+        <AppShell navigation={bundledNavigation()} {...props}>
           {children}
           <LocationProbe />
         </AppShell>
@@ -56,7 +57,7 @@ const allNavLinks = (root = sidebar()) => Array.from(root.querySelectorAll<HTMLA
 
 describe('AppShell', () => {
   it('lists every available view as a labeled row and marks the current one, with no More menu (hearsay-tools/squawk#5162)', () => {
-    renderShell('/automations', { automationsAvailable: true })
+    renderShell('/automations', { navigation: bundledNavigation() })
     expect(allNavLinks(nav()).map(a => a.textContent)).toEqual([
       'Tasks', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
@@ -73,7 +74,7 @@ describe('AppShell', () => {
     ['/workflows', 'Workflows'],
     ['/reports', 'Reports'],
   ])('lights the %s row itself, never a detached pill', (entry, label) => {
-    renderShell(entry, { automationsAvailable: true })
+    renderShell(entry, { navigation: bundledNavigation() })
     const current = nav().querySelectorAll('[aria-current="page"]')
     expect(Array.from(current).map(el => el.textContent)).toEqual([label])
     expect(current[0]?.className).toContain('bg-sidebar-row-selected')
@@ -99,7 +100,7 @@ describe('AppShell', () => {
   })
 
   it.each([false, true])('lists Reports after Workflows with automations=%s', automationsAvailable => {
-    renderShell('/reports', { automationsAvailable })
+    renderShell('/reports', { navigation: bundledNavigation({ automations: automationsAvailable }) })
     expect(allNavLinks(nav()).map(a => a.getAttribute('aria-label'))).toEqual([
       'Tasks', 'Activity', 'Git', 'GitHub', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
@@ -107,14 +108,14 @@ describe('AppShell', () => {
   })
 
   it('drops the Reports row and clears the /reports active state when reportsAvailable is false', () => {
-    renderShell('/reports', { automationsAvailable: false, reportsAvailable: false })
+    renderShell('/reports', { navigation: bundledNavigation({ automations: false, reports: false }) })
     expect(within(nav()).queryByRole('link', { name: 'Reports' })).toBeNull()
     expect(nav().querySelector('[aria-current="page"]')).toBeNull()
     expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
   })
 
   it('drops the Activity view and clears its active state when activityAvailable is false (hearsay-tools/squawk#5313)', () => {
-    renderShell('/p/acme/activity', { activityAvailable: false })
+    renderShell('/p/acme/activity', { navigation: bundledNavigation({ activity: false }) })
     expect(within(nav()).queryByRole('link', { name: 'Activity' })).toBeNull()
     expect(nav().querySelector('[aria-current="page"]')).toBeNull()
     // The active item is cleared, not only hidden: no phone title names the absent view.
@@ -122,7 +123,7 @@ describe('AppShell', () => {
   })
 
   it('names a direct /activity mount Not found, not Activity, when activityAvailable is false (hearsay-tools/squawk#5313)', () => {
-    renderShell('/activity', { activityAvailable: false })
+    renderShell('/activity', { navigation: bundledNavigation({ activity: false }) })
     const scope = document.querySelector('[data-slot="mobile-workspace-scope"]') as HTMLElement
     expect(scope.querySelector('[data-slot="mobile-route-title"]')?.textContent).toBe('Not found')
     // The route still sits in the workspace: the sidebar lists the workspace pages, without All activity.
@@ -132,7 +133,7 @@ describe('AppShell', () => {
   })
 
   it('keeps the Reports row without optional views and keeps version in footer', () => {
-    renderShell('/', { automationsAvailable: false, forgeAvailable: false, version: '1.2.3' })
+    renderShell('/', { navigation: bundledNavigation({ automations: false }), forgeAvailable: false, version: '1.2.3' })
     expect(within(nav()).getByRole('link', { name: 'Reports' })).not.toBeNull()
     expect(within(nav()).queryByRole('link', { name: 'GitHub' })).toBeNull()
     expect(footer().querySelector('[data-slot="version-chip"]')?.textContent).toBe('v1.2.3')
@@ -140,7 +141,7 @@ describe('AppShell', () => {
 
   // A schedule needs no GitHub remote (#766): the opt-in alone makes Automations a view.
   it('lists Automations alone, with no forge', () => {
-    renderShell('/', { automationsAvailable: true, forgeAvailable: false })
+    renderShell('/', { navigation: bundledNavigation(), forgeAvailable: false })
     expect(within(nav()).getByRole('link', { name: 'Automations' })).not.toBeNull()
     expect(within(nav()).queryByRole('link', { name: 'GitHub' })).toBeNull()
   })
@@ -305,7 +306,7 @@ describe('AppShell', () => {
   })
 
   it('renders every view as a named router link', () => {
-    renderShell('/', { automationsAvailable: false })
+    renderShell('/', { navigation: bundledNavigation({ automations: false }) })
     const links = allNavLinks(nav())
     expect(links.map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Activity', 'Git', 'GitHub', 'Skills', 'Workflows', 'Reports', 'Settings'])
     expect(links.map(a => a.getAttribute('href'))).toEqual(['/', '/activity', '/git', '/github', '/skills', '/workflows', '/reports', '/settings'])
@@ -314,14 +315,14 @@ describe('AppShell', () => {
   // R6 Step 1.1: no forge, no GitHub tab — the nav item disappears entirely (spec's
   // degradation table); it does not render disabled.
   it('drops the GitHub item when the forge is unavailable', () => {
-    renderShell('/', { forgeAvailable: false, automationsAvailable: false })
+    renderShell('/', { forgeAvailable: false, navigation: bundledNavigation({ automations: false }) })
     const hrefs = allNavLinks(nav()).map((a) => a.getAttribute('href'))
     expect(hrefs).not.toContain('/github')
     expect(hrefs).toEqual(['/', '/activity', '/git', '/skills', '/workflows', '/reports', '/settings'])
   })
 
   it('shows the Automations row once the capability is on', () => {
-    renderShell('/', { automationsAvailable: true })
+    renderShell('/', { navigation: bundledNavigation() })
     expect(within(nav()).getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/automations')
   })
 

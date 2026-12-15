@@ -1,19 +1,13 @@
-import { ActivityIcon } from 'lucide-react'
-import { Link, NavLink, useLocation } from 'react-router'
+import { CockpitLink } from '@/components/cockpit-link'
+import { workspaceNavItems } from '@/components/nav-items'
+import { NavLink, useLocation } from 'react-router'
 import {
   SIDEBAR_LIST_BODY_CLASS, SIDEBAR_LIST_GROUP_CLASS, SIDEBAR_LIST_GROUP_LABEL_CLASS, SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_SELECTED_CLASS,
 } from '@/components/nav-row-styles'
-import { LayersIcon, SettingsIcon, WrenchIcon } from '@/components/design-icons'
-import { useActivityAvailability } from '@/lib/capabilities'
+import { SettingsIcon } from '@/components/design-icons'
+import { useNavigationItems } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 import { visibleSettingsSections, type SettingsScope } from './registry'
-
-/** The workspace pages, with the labels and icons of the Workspace sidebar on `/tasks`. */
-const WORKSPACE_LINKS = [
-  { to: '/tasks', label: 'All tasks', icon: LayersIcon },
-  { to: '/activity', label: 'All activity', icon: ActivityIcon },
-  { to: '/tools', label: 'Tools', icon: WrenchIcon },
-] as const
 
 /**
  * Desktop view navigation; mobile keeps its section disclosure and index cards.
@@ -69,17 +63,15 @@ export function SettingsSidebar({ projectId, projectName }: {
 
 /** Links back to the workspace pages, below a hairline divider. */
 function SettingsWorkspaceNav() {
-  // All activity leaves once health says the Activity feature is absent (hearsay-tools/squawk#5313).
-  const activityAbsent = useActivityAvailability() === 'absent'
-  const links = activityAbsent ? WORKSPACE_LINKS.filter(({ to }) => to !== '/activity') : WORKSPACE_LINKS
+  const links = workspaceNavItems(useNavigationItems()).filter(item => item.to !== '/settings/global/appearance')
   return (
     <nav aria-label="Workspace" data-slot="settings-workspace-nav" className={cn(SIDEBAR_LIST_GROUP_CLASS, 'mt-[6px] border-t border-border pt-[12px]')}>
       <h3 className={SIDEBAR_LIST_GROUP_LABEL_CLASS}>Workspace</h3>
-      {links.map(({ to, label, icon: Icon }) => (
-        <Link key={to} to={to} className={cn(SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS)}>
+      {links.map(({ to, label, icon: Icon, external }) => (
+        <CockpitLink workspace external={external} key={to} to={to} className={cn(SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS)}>
           <Icon aria-hidden="true" className={SIDEBAR_LIST_ICON_CLASS} />
           <span className="truncate">{label}</span>
-        </Link>
+        </CockpitLink>
       ))}
     </nav>
   )

@@ -1,3 +1,5 @@
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -5,8 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { visibleNavItems } from './nav-items'
 import { SidebarViewTabs } from './sidebar-view-tabs'
 
-const ALL_ITEMS = visibleNavItems({ forge: true, automations: true, reports: true })
-const MINIMAL_ITEMS = visibleNavItems({ forge: false, automations: false, reports: false })
+const ALL_ITEMS = visibleNavItems({ forge: true, navigation: bundledNavigation() })
+const MINIMAL_ITEMS = visibleNavItems({ forge: false, navigation: bundledNavigation({ automations: false, reports: false }) })
 
 afterEach(cleanup)
 
@@ -85,4 +87,18 @@ describe('SidebarViewTabs (hearsay-tools/squawk#5162)', () => {
     fireEvent.keyDown(links[2]!, { key: 'a' })
     expect(document.activeElement).toBe(links[2])
   })
+})
+
+it('opens a literal handler on the owning host without a project prefix or opener', () => {
+  initHostContext({ pathname: '/h/other/p/demo/' })
+  try {
+    renderTabs(null, visibleNavItems({ navigation: [{ id: 'help', scope: 'project', label: '<Help>', icon: 'missing', order: 12, target: { kind: 'route', path: '/api/v1/help' } }] }))
+    const link = screen.getByRole('link', { name: '<Help>' })
+    expect(link.getAttribute('href')).toBe('/api/v1/hosts/other/api/v1/help')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+    expect(link.querySelector('svg')).not.toBeNull()
+  } finally {
+    resetHostContextForTests()
+  }
 })

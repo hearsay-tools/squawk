@@ -9,8 +9,8 @@ import {
   getWorkflows,
 } from '@/api/client'
 import type { NavigateFunction } from 'react-router'
-import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
-import { rememberedPageAvailability, type FeatureAvailability } from '@/lib/capabilities'
+import type { HealthResponse, ProjectsResponse } from '@open-mercato/cezar-api-client'
+import { rememberedPageAvailability } from '@/lib/capabilities'
 import { rememberedProjectPage } from '@/lib/last-location'
 import { taskItemTabs } from '@/lib/tasks-table'
 import { scopeTo } from '@/lib/project-router'
@@ -27,9 +27,7 @@ export type ProjectSwitchContext = {
   /** The router's own matcher (`matchProjectRoute`), injected so this module does not load the
    *  route tree. */
   matchRoute: ProjectRouteMatcher
-  /** `useActivityAvailability`'s answer. A remembered Activity page is the home until it is
-   *  `available`. */
-  activity: FeatureAvailability
+  navigation: HealthResponse['navigation']
 }
 
 export type ProjectSwitchTarget = {
@@ -56,7 +54,7 @@ export function projectSwitchTarget(
     decodeURI(pathname) // a malformed percent escape is no page; the router would only warn
     const route = context.matchRoute(pathname)
     if (route === null) return home
-    if (rememberedPageAvailability(route, context.activity) !== 'available') return home
+    if (rememberedPageAvailability(route, context.navigation) !== 'available') return home
     return { href: page, verify: Object.keys(route.params).some((name) => name !== 'projectId') }
   } catch {
     // A saved path the router cannot decode (`%`, `%E0%A4%A`). This runs in the rail's render,

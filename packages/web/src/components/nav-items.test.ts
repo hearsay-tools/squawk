@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { NAV_ITEMS, activeNavItem, activeNavPath, isPushedRoute, pushedRouteList, visibleNavItems } from './nav-items'
-import { activityAvailable, automationsAvailable, reportsAvailable } from '@/lib/capabilities'
+import { bundledNavigation } from '@/test/navigation.testkit'
 
 /** Which nav item owns a URL. This is the rule that decides what the user sees lit up, and it
  *  is not a plain equality check — items own areas, and the Settings area nests. */
@@ -40,7 +40,7 @@ describe('activeNavPath', () => {
 
   for (const [pathname, active] of cases) {
     it(`${pathname} → ${active ?? 'no active item'}`, () => {
-      expect(activeNavPath(pathname)).toBe(active)
+      expect(activeNavPath(pathname, visibleNavItems({ forge: true, navigation: bundledNavigation() }))).toBe(active)
     })
   }
 
@@ -67,107 +67,22 @@ describe('NAV_ITEMS', () => {
   })
 })
 
-/** The gates: the GitHub item exists exactly while health reports the forge driver (R6 Step 1.1),
- *  and the Automations item exactly while it reports `capabilities.automations` (#801; no forge
- *  needed since schedules, #766). Each gate owns ONLY its own item, and all default to absent while health is unknown. */
 describe('visibleNavItems', () => {
-  const labelsOf = (opts?: Parameters<typeof visibleNavItems>[0]) =>
-    visibleNavItems(opts).map((item) => item.label)
-
-  // A schedule needs no GitHub remote (#766), so a forge-less repo keeps the Automations item.
-  it('without a forge, only the GitHub item drops out; Automations stays', () => {
-    expect(labelsOf({ forge: false, automations: true })).toEqual([
-      'Tasks',
-      'Activity',
-      'Git',
-      'Automations',
-      'Skills',
-      'Workflows',
-      'Reports',
-      'Settings',
-    ])
+  it('starts with core only and clears contributions on an empty answer', () => {
+    for (const navigation of [undefined, []]) {
+      expect(visibleNavItems({ navigation }).map(item => item.label)).toEqual(['Tasks', 'Git', 'Skills', 'Workflows', 'Settings'])
+    }
   })
 
-  it('keeps Inbox out of the full navigation', () => {
-    expect(labelsOf({ forge: true, automations: true })).toEqual([
-      'Tasks',
-      'Activity',
-      'Git',
-      'GitHub',
-      'Automations',
-      'Skills',
-      'Workflows',
-      'Reports',
-      'Settings',
-    ])
+  it('merges by order and id, isolates scopes, and never selects a handler as a page', () => {
+    const navigation = bundledNavigation()
+    for (const id of ['z', 'a']) navigation.push({ id, label: id, order: 15, scope: 'project', icon: 'unknown', target: { kind: 'route', path: `/api/v1/${id}` } })
+    const items = visibleNavItems({ navigation, forge: true })
+    expect(items.map(item => item.label)).toEqual(['Tasks', 'a', 'z', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings'])
+    expect(activeNavItem('/automations/a/log', items)?.label).toBe('Automations')
+    expect(activeNavItem('/automations-extra', items)).toBeNull()
+    expect(activeNavItem('/api/v1/z', items)).toBeNull()
   })
-
-  it('with automations disabled, exactly the Automations item drops out (#801)', () => {
-    expect(labelsOf({ forge: true, automations: false })).toEqual([
-      'Tasks',
-      'Activity',
-      'Git',
-      'GitHub',
-      'Skills',
-      'Workflows',
-      'Reports',
-      'Settings',
-    ])
-  })
-
-  // The opt-in is the item's only gate: a forge alone does not resurrect it, which is the whole
-  // point of #801 — every project with a GitHub remote used to see the tab.
-  it('a forge alone does not bring Automations back', () => {
-    expect(labelsOf({ forge: true, })).not.toContain('Automations')
-  })
-
-  it('drops gated items when nothing is available', () => {
-    expect(labelsOf({ forge: false, automations: false })).toEqual([
-      'Tasks',
-      'Activity',
-      'Git',
-      'Skills',
-      'Workflows',
-      'Reports',
-      'Settings',
-    ])
-  })
-
-  it('defaults to absent — the nav claims nothing before health answers', () => {
-    expect(labelsOf()).toEqual(labelsOf({ forge: false, automations: false }))
-  })
-
-  it('shows Automations only for a payload that says automations: true (hearsay-tools/squawk#1401)', () => {
-    const shown = (health: Parameters<typeof automationsAvailable>[0]) =>
-      labelsOf({ forge: true, automations: automationsAvailable(health) }).includes('Automations')
-    expect(shown({ capabilities: { automations: true } })).toBe(true)
-    expect(shown({ capabilities: { automations: false } })).toBe(false)
-    expect(shown({ capabilities: {} })).toBe(false)
-    expect(shown(undefined)).toBe(false)
-  })
-
-  it('drops Reports when reports is false and keeps it by default (hearsay-tools/squawk#4570)', () => {
-    expect(labelsOf({ forge: true, automations: true, reports: false })).toEqual([
-      'Tasks',
-      'Activity',
-      'Git',
-      'GitHub',
-      'Automations',
-      'Skills',
-      'Workflows',
-      'Settings',
-    ])
-    expect(labelsOf({ reports: reportsAvailable({ capabilities: { reports: true } }) })).toContain('Reports')
-    expect(labelsOf({ reports: reportsAvailable({ capabilities: {} }) })).not.toContain('Reports')
-  })
-
-  it('drops Activity when activity is false and keeps it by default (hearsay-tools/squawk#5313)', () => {
-    expect(labelsOf({ forge: true, automations: true, activity: false })).not.toContain('Activity')
-    expect(labelsOf({ forge: true, automations: true })).toContain('Activity')
-    expect(labelsOf({ activity: activityAvailable({ capabilities: { activity: true } }) })).toContain('Activity')
-    expect(labelsOf({ activity: activityAvailable({ capabilities: {} }) })).not.toContain('Activity')
-  })
-
 })
 
 describe('isPushedRoute', () => {

@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from 'react'
 import type { NavItem } from './nav-items'
-import { Link } from '@/lib/project-router'
+import { CockpitLink } from './cockpit-link'
 import { cn } from '@/lib/utils'
 import { SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_SELECTED_CLASS } from './nav-row-styles'
 
@@ -57,12 +57,12 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
       const active = item.to === activeTo
       const Icon = item.icon
       const dot = item.to === '/' && needsYou && !active
-      return <Link key={item.to} to={item.to} onClick={onNavigate} data-view-tab aria-label={item.label} aria-current={active ? 'page' : undefined}
+      return <CockpitLink external={item.external} key={item.to} to={item.to} onClick={onNavigate} data-view-tab aria-label={item.label} aria-current={active ? 'page' : undefined}
         className={cn(VIEW_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, active && SIDEBAR_SELECTED_CLASS)}>
         <Icon className={SIDEBAR_LIST_ICON_CLASS} aria-hidden="true" />
         <span className="truncate">{item.label}</span>
         {dot ? <span aria-label="Tasks need you" data-slot="nav-needs-you-dot" className="ml-auto size-[7px] shrink-0 rounded-full bg-pending-strong" /> : null}
-      </Link>
+      </CockpitLink>
     })}
   </nav>
 }

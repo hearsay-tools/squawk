@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,7 +17,7 @@ const registry = {
 } as ProjectsResponse
 const OWN = 'https://github.com/acme/widgets'
 const go = (pathname: string, repoBaseOf: ((id: string) => string | undefined) | undefined = () => OWN) =>
-  resolveProjectSwitch('other', { projectId: 'other', pathname }, { registry, repoBaseOf, matchRoute: matchProjectRoute, activity: 'available' })
+  resolveProjectSwitch('other', { projectId: 'other', pathname }, { registry, repoBaseOf, matchRoute: matchProjectRoute, navigation: bundledNavigation() })
 
 function answer(routes: Record<string, { status?: number | undefined; body: unknown }>) {
   vi.stubGlobal(

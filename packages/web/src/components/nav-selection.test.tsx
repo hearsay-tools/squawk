@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,7 +27,7 @@ function renderShell(entry: string, props: Partial<AppShellProps> = {}) {
   return render(
     <ThemeProvider>
       <MemoryRouter initialEntries={[entry]}>
-        <AppShell {...props}><p>route</p></AppShell>
+        <AppShell navigation={bundledNavigation()} {...props}><p>route</p></AppShell>
       </MemoryRouter>
     </ThemeProvider>,
   )
@@ -55,7 +56,7 @@ describe('sidebar nav selection (#619)', () => {
     ['/p/acme/reports', 'Reports'],
     ['/p/acme/settings', 'Settings'],
   ])('lists every view as a compact labeled row on %s, with no More menu or pill (hearsay-tools/squawk#5162)', (entry, label) => {
-    renderShell(entry, { automationsAvailable: true })
+    renderShell(entry, { navigation: bundledNavigation() })
     const rows = within(nav()).getAllByRole('link')
     expect(rows.map((row) => row.textContent)).toEqual(['Tasks', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings'])
     for (const row of rows) {

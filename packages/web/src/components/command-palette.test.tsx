@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import type { RunnerSkill as Skill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import {
   RUN_STATUS,
@@ -118,6 +119,7 @@ function project(overrides: Partial<ProjectListEntry> & { id: string }): Project
 /** Health with/without a working forge — what gates the Views group's GitHub row (R6 1.1). */
 function health(forgeAvailable: boolean, automations = false, reports = true, activity = true): HealthResponse {
   return {
+    navigation: bundledNavigation({ automations, reports, activity }),
     version: '0.0.0-test',
     projects: [],
     bootProject: 'default',

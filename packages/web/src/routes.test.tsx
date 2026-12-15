@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -44,6 +45,7 @@ const BOOT = 'boot'
  *  behind it (/new) read `capabilities` — a partial seed would crash what a real health
  *  payload never crashes. */
 const HEALTH = {
+  navigation: bundledNavigation(),
   version: '0.0.0-test',
   repoRoot: '/home/u/cezar',
   repo: null,
@@ -621,7 +623,7 @@ describe('legacy flat URLs redirect to the boot project', () => {
 
   // hearsay-tools/squawk#5313: without the Activity feature, a remembered Activity page is
   // Not Found, so the bare root falls back to the boot project like any unusable location.
-  const NO_ACTIVITY_HEALTH = { ...HEALTH, capabilities: { ...HEALTH.capabilities, activity: false } }
+  const NO_ACTIVITY_HEALTH = { ...HEALTH, navigation: [], capabilities: { ...HEALTH.capabilities, activity: false } }
   it.each(['/p/other/activity', '/p/other/activity/', '/p/other/Activity'])(
     'falls back to the boot project for a remembered %s without the Activity feature',
     (pathname) => {

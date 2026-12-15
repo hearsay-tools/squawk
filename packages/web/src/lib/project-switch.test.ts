@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { runAddress } from '@/api/run-address'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,7 +31,7 @@ const registry = {
     status: 'ok',
   })),
 } as ProjectsResponse
-const ctx = { registry, matchRoute: matchProjectRoute, activity: 'available' as const }
+const ctx = { registry, matchRoute: matchProjectRoute, navigation: bundledNavigation() }
 const saved = (pathname: string, extra: object = {}) => ({ projectId: 'other', pathname, ...extra })
 const apiError = (status: number, message = `HTTP ${status}`) => new client.ApiError(status, message)
 
@@ -96,14 +97,20 @@ describe('projectSwitchTarget', () => {
     (pathname) => {
       const memory = saved(pathname, { search: '?x=1', hash: '#h' })
       expect(projectSwitchTarget('other', memory, ctx)).toEqual({ href: `${pathname}?x=1#h`, verify: false })
-      for (const activity of ['absent', 'unknown'] as const) {
-        expect(projectSwitchTarget('other', memory, { ...ctx, activity })).toEqual({ href: '/p/other/', verify: false })
+      for (const navigation of [[], undefined]) {
+        expect(projectSwitchTarget('other', memory, { ...ctx, navigation })).toEqual({ href: '/p/other/', verify: false })
       }
     },
   )
 
+  it.each(['/p/other/reports', '/p/other/automations/a/log'])('restores %s only with its project contribution', pathname => {
+    const memory = saved(pathname, { search: '?x=1' })
+    expect(projectSwitchTarget('other', memory, ctx).href).toBe(`${pathname}?x=1`)
+    expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [] }).href).toBe('/p/other/')
+  })
+
   it('keeps every other remembered page while Activity is absent', () => {
-    const absent = { ...ctx, activity: 'absent' as const }
+    const absent = { ...ctx, navigation: [] }
     expect(projectSwitchTarget('other', saved('/p/other/git', { search: '?q=x' }), absent).href).toBe('/p/other/git?q=x')
     expect(projectSwitchTarget('other', saved('/p/other/tasks/run-1'), absent)).toEqual({ href: '/p/other/tasks/run-1', verify: true })
   })

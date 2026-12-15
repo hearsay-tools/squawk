@@ -2,15 +2,14 @@ import { useEffect, useRef } from 'react'
 import type { HealthResponse } from '@open-mercato/cezar-api-client'
 
 import { useHealth } from '@/api/queries'
-import { isHostPrefixed } from './host-context'
+import { getActiveHostId, isHostPrefixed } from './host-context'
 import type { ProjectRouteMatcher } from './project-route-matcher'
 
 type HealthCapabilities = { capabilities?: Partial<HealthResponse['capabilities']> | undefined } | null | undefined
 
 /**
- * The one browser-side reading of `capabilities.automations` (hearsay-tools/squawk#1401). Every
- * Automations entry asks here: the nav item, the ⌘K view, the sidebar tab, the Tasks-page origin
- * chip, the prompt templates, the automation names and the Automations page.
+ * The one browser-side reading of `capabilities.automations` (hearsay-tools/squawk#1401).
+ * Used by the Tasks-page origin chip, the prompt templates, the automation names and the Automations page.
  *
  * Only a health payload that says `automations: true` makes them available. A payload without
  * the field, `false`, and no payload yet all read as unavailable, so no entry appears before the
@@ -41,11 +40,11 @@ export type FeatureAvailability = 'unknown' | 'available' | 'absent'
  * until the payload returns. Only a committed render records the payload: a render React discards
  * leaves the kept answer alone.
  */
-function useLastKnownHealth(): HealthResponse | undefined {
-  const health = useHealth().data
-  const lastKnown = useRef<HealthResponse | undefined>(undefined)
-  useEffect(() => { if (health) lastKnown.current = health }, [health])
-  return health ?? lastKnown.current
+export function useHostHealth(health: HealthResponse | undefined): HealthResponse | undefined {
+  const host = getActiveHostId()
+  const lastKnown = useRef<{ host: string | null; health: HealthResponse } | undefined>(undefined)
+  useEffect(() => { if (health) lastKnown.current = { host, health } }, [host, health])
+  return health ?? (lastKnown.current?.host === host ? lastKnown.current.health : undefined)
 }
 
 /**
@@ -55,7 +54,7 @@ function useLastKnownHealth(): HealthResponse | undefined {
  * render React discards leaves the kept answer alone.
  */
 export function useAutomationsAvailability(): AutomationsAvailability {
-  const known = useLastKnownHealth()
+  const known = useHostHealth(useHealth().data)
   if (!known) return 'unknown'
   const flag = known.capabilities?.automations
   if (flag === true) return 'available'
@@ -85,7 +84,7 @@ export function reportsAvailable(health: HealthCapabilities): boolean {
 
 /** Reports availability from the last committed health payload. */
 export function useReportsAvailability(): FeatureAvailability {
-  return reportsAvailability(useLastKnownHealth())
+  return reportsAvailability(useHostHealth(useHealth().data))
 }
 
 /**
@@ -106,23 +105,24 @@ export function activityAvailable(health: HealthCapabilities): boolean {
 
 /** Activity availability from the last committed health payload. */
 export function useActivityAvailability(): FeatureAvailability {
-  return activityAvailability(useLastKnownHealth())
+  return activityAvailability(useHostHealth(useHealth().data))
 }
 
-/**
- * Whether a remembered project page can render, judged by the bundled feature that serves it. A
- * remembered location (the bare-root restore, the rail and the palette) is usable only while this
- * is `available`: `absent` would land on Not Found, and `unknown` cannot promise anything else.
- * `route` is the router's own match (`matchProjectRoute`), so every spelling it routes
- * (`Activity`, a trailing slash) is judged alike; the caller matches once and passes it in. A page
- * no bundled feature serves and an unrouted path (`null`) are `available` here; their own checks
- * decide them.
- */
+/** Undefined means no snapshot yet. An answered host without registrations has none. */
+export function useNavigationItems(): HealthResponse['navigation'] {
+  const health = useHostHealth(useHealth().data)
+  return health && (health.navigation ?? [])
+}
+
+/** The route table marks each plugin page and its children with their owning destination. */
 export function rememberedPageAvailability(
   route: ReturnType<ProjectRouteMatcher>,
-  activity: FeatureAvailability,
+  navigation: HealthResponse['navigation'],
 ): FeatureAvailability {
-  return route?.pattern === '/activity' ? activity : 'available'
+  if (!route?.navigationPage) return 'available'
+  if (!navigation) return 'unknown'
+  return navigation.some(item => item.scope === 'project' && item.target.kind === 'page' && item.target.path === route.navigationPage)
+    ? 'available' : 'absent'
 }
 
 /**
@@ -142,7 +142,7 @@ export function webhooksAvailable(health: HealthCapabilities): boolean {
 
 /** Webhooks availability from the last committed health payload. */
 export function useWebhooksAvailability(): FeatureAvailability {
-  return webhooksAvailability(useLastKnownHealth())
+  return webhooksAvailability(useHostHealth(useHealth().data))
 }
 
 /**
@@ -162,7 +162,7 @@ export function workersAvailable(health: HealthCapabilities): boolean {
 
 /** Workers availability from the last committed health payload. */
 export function useWorkersAvailability(): FeatureAvailability {
-  return workersAvailability(useLastKnownHealth())
+  return workersAvailability(useHostHealth(useHealth().data))
 }
 
 /**
@@ -182,7 +182,7 @@ export function conversationsAvailable(health: HealthCapabilities): boolean {
 
 /** Conversations availability from the last committed health payload. */
 export function useConversationsAvailability(): FeatureAvailability {
-  return conversationsAvailability(useLastKnownHealth())
+  return conversationsAvailability(useHostHealth(useHealth().data))
 }
 
 /**

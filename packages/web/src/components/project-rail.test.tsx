@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -62,6 +63,7 @@ function renderRail(props: Partial<ProjectRailProps> = {}, entry = '/p/toolkit-d
         <ProjectRail
           projects={[project('toolkit-dev'), project('open_mercato')]}
           signals={new Map()}
+          navigation={bundledNavigation()}
           version="0.15.0"
           {...props}
         />
@@ -152,7 +154,7 @@ describe('ProjectRail layout', () => {
   })
 
   it('drops All activity when the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
-    renderRail({ activityAvailable: false })
+    renderRail({ navigation: [] })
     const links = [...document.querySelectorAll('[data-slot="rail-bottom"] a')].map((link) => link.getAttribute('href'))
     expect(links).toEqual(['/tasks', '/settings/global/appearance'])
   })

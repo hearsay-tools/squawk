@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -17,9 +18,10 @@ function renderBar(
   props: Partial<React.ComponentProps<typeof MobileTabBar>> = {},
 ) {
   const path = entry.replace(/^\/p\/[^/]+/, '') || '/'
+  const items = visibleNavItems({ navigation: bundledNavigation({ automations: false }), ...availability })
   return render(
     <MemoryRouter initialEntries={[entry]}>
-      <MobileTabBar items={visibleNavItems(availability)} activeTo={activeNavPath(path)} projectName="cezarion" {...props} />
+      <MobileTabBar items={items} activeTo={activeNavPath(path, items)} projectName="cezarion" {...props} />
       <Location />
     </MemoryRouter>,
   )
@@ -40,7 +42,7 @@ describe('MobileTabBar', () => {
   })
 
   it('never puts flag-gated or More views in the bar, even with every flag on', () => {
-    renderBar('/', { forge: true, automations: true })
+    renderBar('/', { forge: true, navigation: bundledNavigation() })
     expect(tabLabels()).toEqual(['Tasks', 'Activity', 'GitHub', 'More'])
   })
 
@@ -171,7 +173,7 @@ describe('More sheet', () => {
   })
 
   it('omits Reports from the More sheet and does not light More on /reports when reports is false', () => {
-    renderBar('/reports', { forge: true, reports: false })
+    renderBar('/reports', { forge: true, navigation: bundledNavigation({ reports: false, automations: false }) })
     expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
     open()
     expect(within(sheet()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Git', 'Skills', 'Workflows', 'Project settings'])

@@ -1,3 +1,4 @@
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router'
@@ -227,7 +228,7 @@ describe('LastLocationController', () => {
     expect(stored()).toBeNull()
     expect(projectMemories()).toBeNull()
 
-    act(() => client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: { activity: true } }))
+    act(() => client.setQueryData(queryKeys.health, { bootProject: 'boot', navigation: bundledNavigation(), capabilities: { activity: true } }))
 
     const page = { projectId: 'other', pathname: '/p/other/activity', search: '?x=1', hash: '#h' }
     await waitFor(() => expect(stored()).toEqual(page))

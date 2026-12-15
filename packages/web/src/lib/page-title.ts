@@ -1,3 +1,4 @@
+import { activeNavItem, visibleNavItems, workspaceNavItems, type Navigation } from '@/components/nav-items'
 import { matchPath } from 'react-router'
 
 import { stripProjectPrefix } from './project-router'
@@ -15,8 +16,6 @@ export const PAGE_TITLE_ROUTES = [
   { pattern: '/tasks', pageLabel: 'All tasks' },
   { pattern: '/tools', pageLabel: 'Workspace tools' },
   { pattern: '/new', pageLabel: 'New task' },
-  // The project view and the global `/activity` share one row: the global path has no prefix.
-  { pattern: '/activity', pageLabel: 'Activity' },
   // A Git section names itself after `Git`; bare `/git` and a commit keep `Git`, because the
   // table does not know the base branch that titles Recently on <branch>.
   { pattern: '/git/not-landed', pageLabel: 'Git / Not landed' },
@@ -25,12 +24,7 @@ export const PAGE_TITLE_ROUTES = [
   { pattern: '/git/cleanup', pageLabel: 'Git / Cleanup' },
   { pattern: '/git/*', pageLabel: 'Git' },
   { pattern: '/github/*', pageLabel: 'GitHub' },
-  // The editor names what it edits; `new` is listed before `:id` so it is not read as an id.
-  { pattern: '/automations/new', pageLabel: 'Automations / New automation' },
-  { pattern: '/automations/:automationId', pageLabel: 'Automations / Edit automation' },
-  { pattern: '/automations/*', pageLabel: 'Automations' },
   { pattern: '/skills', pageLabel: 'Skills' },
-  { pattern: '/reports', pageLabel: 'Reports' },
   { pattern: '/workflows/*', pageLabel: 'Workflows' },
   { pattern: '/settings/*', pageLabel: 'Settings' },
 ] as const
@@ -38,7 +32,7 @@ export const PAGE_TITLE_ROUTES = [
 /** Browser-title context from the project-relative route map; raw ids are lookup keys only. */
 export function pageTitleContext(
   pathname: string,
-  availability: { reports?: boolean; activity?: boolean } = {},
+  navigation?: Navigation,
 ): PageTitleContext {
   const projectPath = stripProjectPrefix(pathname)
   const task = matchPath({ path: '/tasks/:id/*', end: true }, projectPath)
@@ -52,11 +46,14 @@ export function pageTitleContext(
   const settings = settingsPageLabel(projectPath)
   if (settings !== null) return { pageLabel: settings, taskId: null }
 
-  // An absent feature's page is Not Found: it takes no page label.
-  const absent = (pattern: string) =>
-    (pattern === '/reports' && availability.reports === false) || (pattern === '/activity' && availability.activity === false)
-  const route = PAGE_TITLE_ROUTES.find(({ pattern }) => !absent(pattern) && matchPath({ path: pattern, end: true }, projectPath))
-  return { pageLabel: route?.pageLabel ?? null, taskId: null }
+  const route = PAGE_TITLE_ROUTES.find(({ pattern }) => matchPath({ path: pattern, end: true }, projectPath))
+  if (route) return { pageLabel: route.pageLabel, taskId: null }
+  const items = projectPath === pathname ? workspaceNavItems(navigation) : visibleNavItems({ navigation })
+  const owner = activeNavItem(projectPath, items)
+  if (!owner) return { pageLabel: null, taskId: null }
+  const suffix = matchPath('/automations/new', projectPath) ? ' / New automation'
+    : matchPath('/automations/:automationId', projectPath) ? ' / Edit automation' : ''
+  return { pageLabel: owner.label + suffix, taskId: null }
 }
 
 /** A Settings page names its section after `Settings`, as a Git page names its view: the project
