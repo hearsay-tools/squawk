@@ -2,7 +2,7 @@
 
 A plugin adds a runner, an agent tool, a wait kind, a workflow step kind, a CLI command, an HTTP
 route or Hono route bundle, a server lifecycle hook, a `/api/v1/health` capability, a launch part,
-a run removal slot, a run-lifecycle listener or a git forge to Squawk. Squawk loads plugins from one folder on the
+a cockpit item, a run removal slot, a run-lifecycle listener or a git forge to Squawk. Squawk loads plugins from one folder on the
 host: `<config>/plugins/` (see the [platform roots](migration.md#home-directories); with
 `HSQ_HOME` set, `$HSQ_HOME/config/plugins/`). Nothing needs to be configured: a folder that is
 not there loads nothing.
@@ -71,7 +71,7 @@ The fields of each registration are in the types that `@hearsay-tools/squawk/plu
 (`packages/cezar/src/plugin/index.ts`). The API object has `registerRunner`,
 `registerAgentTool`, `registerWaitKind`, `registerStepKind`, `registerCliCommand`,
 `registerHttpRoute`, `registerLiveTopic`, `registerServerHook`, `registerCapability`,
-`registerForge`, `registerRemovalSlots`, `registerLaunchPart`, `registerCompletionObligation`,
+`registerCockpitNavigation`, `registerCockpitTaskLine`, `registerForge`, `registerRemovalSlots`, `registerLaunchPart`, `registerCompletionObligation`,
 `registerTaskSpawnGate`, `registerActivityRequestReader`, `registerSessionRoute`,
 `registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
 
@@ -137,6 +137,52 @@ object for every project on that forge; the types are `ForgeDefinition` and its 
 
 `packages/cezar/src/plugin/__fixtures__/external-forge/` is a complete forge plugin in plain
 JavaScript. It implements the required members plus `prMergeState` and `mergePR` for merge cards.
+
+## Cockpit items
+
+To add a project link and a line in a task's Workflow section, save this example as
+`<config>/plugins/notes/index.mjs` and restart Squawk:
+
+```js
+export default function setup(api) {
+  const target = { kind: 'route', path: '/api/v1/notes' }
+  api.registerHttpRoute({
+    id: 'notes', method: 'GET', path: target.path,
+    handle: () => new Response('Project notes'),
+  })
+  api.registerCockpitNavigation({
+    id: 'notes', scope: 'project', label: 'Notes', icon: 'file-text', order: 75, target,
+  })
+  api.registerCockpitTaskLine({
+    id: 'notes-line',
+    render: run => ({ text: `Task status: ${run.status}`, link: { label: 'Notes', target } }),
+  })
+}
+```
+
+The Notes link appears between Workflows and Reports, in the command palette and under More
+on phones. A `workspace` link belongs to the workspace rather than the selected project.
+Lower orders come first. IDs break ties. Use `activity`, `zap` or `file-text` for a shipped
+icon. An unknown name gets a generic icon. `mobile` defaults to `more`; `secondary` selects
+the group after the divider. Keep `tab` for the fixed phone tabs.
+
+Use a unique ID for each item across both kinds. Start with a lowercase letter, then use
+lowercase letters, digits, dots, underscores or hyphens, up to 80 characters. Do not claim
+the same destination twice in one scope. The server rejects the whole setup on a conflict.
+Navigation labels can contain up to 80 characters. Keep navigation public: health exposes
+the label and destination. An optional synchronous `enabled(env)` predicate can hide the link.
+
+A `route` opens a new tab. Register the exact GET handler in the same setup. Use literal
+segments under `/api/v1/` with letters, digits, underscores and hyphens. No URL parameters,
+patterns or arbitrary URLs. A `page` target opens an existing cockpit page in place:
+`/reports`, `/activity` or `/automations`. Task links can also open an automation log.
+Registering a link does not add a page to the cockpit.
+
+`render(run, env)` runs synchronously on the server. It receives the task ID, status and
+optional `automationId`. Return `null` to omit the line or `{ text, link? }` to show it.
+Use plain text, at most 240 characters including the space before the link and its label.
+If a provider throws or returns an invalid line, other lines still appear. Removing the plugin
+and restarting removes both items without editing any task. See [ADR 0082](adr/0082-cockpit-items.md).
 
 ## Feature routes and contract schemas
 

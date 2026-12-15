@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { promisify } from 'node:util';
+import { healthResponseSchema } from '@open-mercato/cezar-contract/health';
 import { reportsResponseSchema } from '@open-mercato/cezar-contract/reports';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import '../../src/core-registries.testkit.ts';
@@ -110,7 +111,12 @@ test('installed features share the artifact index without bundled reports', { ti
     // Boot the default install on a separate copy so it cannot warm the host's index.
     await cp(host.cwd, bundled.cwd, { recursive: true });
     const reports = async (project: string) => reportsResponseSchema.parse(await get(project, 'reports'));
-    const expected = await withServer(bundled, reports);
+    const reportsNav = async (project: string) => {
+      const health = healthResponseSchema.parse(await get(new URL('/api/v1', project).href, 'health'));
+      return health.navigation?.filter(item => item.target.path === '/reports') ?? [];
+    };
+    const expected = await withServer(bundled, async project => ({ items: await reportsNav(project), ...await reports(project) }));
+    assert.deepEqual(expected.items.map(item => item.label), ['Reports']);
     assert.equal(expected.total, 1);
     assert.deepEqual(expected.reports.map(({ id, name, title, versionIds }) => ({ id, name, title, versionIds })), [
       { id: html.id, name: 'release.html', title: 'Release notes', versionIds: [html.id] },
@@ -127,6 +133,7 @@ test('installed features share the artifact index without bundled reports', { ti
     await checkPlugins(host, ['text-files']);
     await withServer(host, async project => {
       await get(project, 'reports', 404);
+      assert.deepEqual(await reportsNav(project), []);
       assert.deepEqual(await get(project, 'text-files'), expectedText);
     });
 
@@ -135,7 +142,7 @@ test('installed features share the artifact index without bundled reports', { ti
     assertNoNodeModulesAncestor(copy);
     await checkPlugins(host, ['reports', 'text-files']);
     await withServer(host, async project => {
-      assert.deepEqual(await reports(project), expected);
+      assert.deepEqual({ items: await reportsNav(project), ...await reports(project) }, expected);
       assert.deepEqual(await get(project, 'text-files'), expectedText);
     });
   } finally {
