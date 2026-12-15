@@ -56,11 +56,11 @@ Why **B (Components)** wins over **A (Data only)** and **C (Both)**:
 
 ---
 
-## Part I — Earlier #5381 comparison (Reports only: General views vs. Global-bridge module)
+## Part I — Earlier hearsay-tools/squawk#5381 comparison (Reports only: General views vs. Global-bridge module)
 
-### 1. Prototype verification from `<config>/plugins/` (#5381)
+### 1. Prototype verification from `<config>/plugins/` (hearsay-tools/squawk#5381)
 
-Both #5381 prototypes deleted `packages/web/src/routes/reports.tsx` (384 lines) and `packages/web/src/routes/reports.css` (24 lines) from `packages/web` and imported nothing from `packages/web/src/api/reports.ts` or `reports-live.ts` for the `/reports` screen.
+Both hearsay-tools/squawk#5381 prototypes deleted `packages/web/src/routes/reports.tsx` (384 lines) and `packages/web/src/routes/reports.css` (24 lines) from `packages/web` and imported nothing from `packages/web/src/api/reports.ts` or `reports-live.ts` for the `/reports` screen.
 
 Each prototype was built (`npm run build:server && npm run build:web`), copied into an isolated temporary package directory with `dist/features/reports/` **moved out** into `<home>/plugins/reports/` (verified to have zero `node_modules` ancestors), booted with `hsq serve --port 0 --no-open`, and driven in headless Chromium (`agent-browser`, `1280×800`) against a fixture repository seeded with two tasks and two HTML reports (`Architecture Review` with 2 versions and `Release Notes` with 1 version).
 
@@ -74,7 +74,7 @@ Each prototype was built (`npm run build:server && npm run build:web`), copied i
 | Full-screen reader + `Source` toggle | Pass — opened `/p/default/reports/item`, rendered `HtmlReportFrame`, `Source` showed raw HTML | Pass — opened `?reader=...&run=...`, rendered `HtmlReportFrame`, version `<select>`, `Source` showed raw HTML |
 | Uncaught browser errors | `none` | `none` |
 
-### 2. What today's Reports page does that each #5381 prototype loses or changes
+### 2. What today's Reports page does that each hearsay-tools/squawk#5381 prototype loses or changes
 
 Today's Reports experience spans `packages/web/src/routes/reports.tsx` (384 lines), `reports.css` (24 lines), `api/reports.ts` (135 lines), `api/reports-live.ts` (162 lines), `lib/report-title.ts` (1 line), `routes/task-git/report-reader.tsx` (224 lines), and `components/html-report-frame.tsx` (133 lines). Notably, `packages/web/src/routes/task-thread/preview/task-preview-layout.tsx` also imports `useTaskReports` from `api/reports.ts` to populate report tabs on task pages and validate `/tasks/:id/report/:reportId`. Moving `/reports` alone does not remove that task-page coupling.
 
@@ -91,7 +91,7 @@ Today's Reports experience spans `packages/web/src/routes/reports.tsx` (384 line
 | **Sandboxed HTML rendering, Paper/Dark surface toggle, blocked-content notice, pinned Tailwind/Mermaid** (`HtmlReportFrame`, ADR 0057) | **Preserved verbatim:** cockpit renders `HtmlReportFrame` directly. | **Preserved only because host bridge exported `HtmlReportFrame`:** requires locking `HtmlReportFrame` props as a public plugin SDK surface. |
 | **Task-page report tabs (`useTaskReports`)** | **Unchanged (still in cockpit):** `task-preview-layout.tsx` still reads `api/reports.ts`. | **Unchanged (still in cockpit):** moving task-thread report tabs would require a second plugin UI seam on task pages. |
 
-### 3. Side-by-side comparison (#5381)
+### 3. Side-by-side comparison (hearsay-tools/squawk#5381)
 
 | Dimension | Prototype A — General views | Prototype B — Shipped module (global bridge) |
 | --- | --- | --- |
