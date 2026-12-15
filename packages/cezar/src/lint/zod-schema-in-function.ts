@@ -10,12 +10,14 @@ import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './
  * `packages/cezar/src/runners/`. The rule reports a call such as `z.object(…)` or `z.string()` on a
  * `z` imported from `zod` or `@hearsay-tools/squawk/plugin` when the call stands inside a function,
  * a method or an instance field initializer. It reports the outermost call once; the schemas nested
- * in its arguments are part of it. Error helpers such as `z.prettifyError(…)` build no schema and
- * are left out.
+ * in its arguments are part of it. Helpers that build no schema are left out: error helpers such as
+ * `z.prettifyError(…)`, and parse helpers such as `z.safeParse(schema, value)` that reuse one.
  */
 
 const MESSAGE = 'A zod schema built inside a function is built again on every call. Move it to a module-level constant (hearsay-tools/squawk#4066).';
 const ZOD_SOURCES = new Set(['zod', '@hearsay-tools/squawk/plugin']);
+/** Calls that read or use a schema, or format an error, and build none. */
+const NOT_BUILDERS = /^(?:parse|decode|encode|safeParse|safeDecode|safeEncode)(?:Async)?$|Error$/;
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
 const inScope = (file: string) => /^packages\/cezar\/src\/(?:core\/acp|runners)\/.+\.[cm]?tsx?$/.test(file)
@@ -27,7 +29,7 @@ function zodCall(node: EsNode, names: ReadonlySet<string>): boolean {
   const callee = child(node, 'callee');
   if (callee?.type !== 'MemberExpression' || callee.computed) return false;
   const method = nameOf(child(callee, 'property'));
-  return names.has(nameOf(child(callee, 'object')) ?? '') && method !== undefined && !method.endsWith('Error');
+  return names.has(nameOf(child(callee, 'object')) ?? '') && method !== undefined && !NOT_BUILDERS.test(method);
 }
 
 /** Whether the call runs per call or per instance: inside a function or a non-static class field. */

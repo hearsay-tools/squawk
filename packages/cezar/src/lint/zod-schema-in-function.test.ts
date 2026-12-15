@@ -11,6 +11,7 @@ ruleCases(zodSchemaInFunction, {
     `${plugin}const schema = z.string().min(1);\nexport const f = (v: unknown) => schema.safeParse(v).success;`,
     `${zod}class A { static schema = z.string(); parse(v: unknown) { return A.schema.parse(v); } }`,
     `${zod}export function f(error: unknown) { return error instanceof z.ZodError ? z.prettifyError(error) : ''; }`,
+    `${zod}const schema = z.string();\nexport function f(v: unknown) { return z.safeParse(schema, v).success && z.parse(schema, v) === z.decode(schema, v); }`,
     `${zod}type T = z.infer<typeof schema>; const schema = z.object({});`,
     "import { z } from './local.ts';\nexport function f(v: unknown) { return z.object({}).parse(v); }",
     "const z = { object: (v: object) => v };\nexport function f() { return z.object({}); }",
