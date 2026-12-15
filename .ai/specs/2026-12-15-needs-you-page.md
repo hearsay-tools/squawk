@@ -93,6 +93,7 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 - **Staying on the page:** no control in the settle path changes the route. The page keeps its scroll position while rows close.
 - **Filters:** `PillTab`s with a `Count`: All, Required, then one for each kind present. The filter is in the URL (`?kind=`).
 - **Workspace page:** the same view, grouped by project first, as the workspace Activity page groups today. Every read and write passes `projectId`.
+- **A read that failed:** the empty state shows only after a complete read. On the project page a failed run list shows an error line with **Retry**. For the workspace page the runs index gains `unread`, the ids of the projects whose runs it could not read; today it leaves such a project out and only logs a warning (`packages/cezar/src/server/workspace-routes.ts:269-270`). While `unread` is not empty the page shows "Could not read N projects" with their names above the list, and never the empty state.
 - **Empty state:** the heading "Clear skies", the line "N agents are working. You get a notification when one needs you." and a button **See what's in flight** that goes to Activity.
 - **A phone:** the same list; an open row takes the full width.
 
@@ -123,7 +124,7 @@ Four slices. Each keeps `main` green and usable.
 1. **The action view and the tab.** `createdAt` on the card summary; the action view with one scroller and the header line; the tab rule, label, count and route; the redirect; the side-pane rule for every kind; the links of Evidence. Removes the Question tab.
 2. **The page.** `lib/needs-you-model.ts`; the project page with groups, rows, in-place open for cards, review, failure and reply; filters; the empty state; the navigation item and its count.
 3. **Permission in place and Peek.** `PermissionCard` on the page; the read-only session sheet; the named sheet size.
-4. **The workspace page and Activity.** `/needs-you`; the queue and the triage drawer leave the Activity pages; the summary cell and the badges link to the page.
+4. **The workspace page and Activity.** `/needs-you`; `unread` on the runs index; the queue and the triage drawer leave the Activity pages; the summary cell and the badges link to the page.
 
 ## Removed rule text
 
@@ -171,7 +172,7 @@ Four slices. Each keeps `main` green and usable.
 | The open item closes in another window | An item id that is no longer open | The dock's after-settle rule for a card that closed another way: the next blocking item, else the strip with no open item. |
 | The last item closes while the tab is open | None | The route goes to `/tasks/:id`. |
 | Open the Needs you page | None: the page keeps no memory of the open row | First row open at 768 px and wider; none on a phone. |
-| Reload the Needs you page with a filter | `?kind=` | The filter applies; the first row of the filtered list is open. |
+| Reload the Needs you page with a filter | `?kind=` | The filter applies. At 768 px and wider the first row of the filtered list is open; on a phone none is, as on arrival. |
 | A filter whose kind has no row any more | `?kind=` | All rows show and the parameter is removed. |
 | The open row's task leaves the page (answered elsewhere, archived) | None | The row shows "This no longer needs you" until the user moves on; no other row opens. |
 
