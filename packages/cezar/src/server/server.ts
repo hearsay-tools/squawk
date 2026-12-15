@@ -36,6 +36,7 @@ import { getRepoInfo, type RepoInfo } from '../core/git.ts';
 import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
 import { cockpitNavigation } from '../core/cockpit-items.ts';
+import { createCockpitModuleRoutes } from './cockpit-module-serve.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
 import { createBackendChecks } from './backend-checks.ts';
 import { type BranchForge } from './repo-branches.ts';
@@ -926,7 +927,8 @@ export function createApp(deps: ServerDeps) {
     .route('/', workspaceConfigRoutes)
     .route('/', fsBrowseRoutes)
     .route('/', runsIndexRoutes)
-    .route('/', workspaceEventsRoutes);
+    .route('/', workspaceEventsRoutes)
+    .route('/', createCockpitModuleRoutes());
 
   // Mount project- and workspace-scoped plugin bundles onto `v1` and `workspaceV1` AFTER their
   // TypeScript types are fixed (keeping plugin routes out of `AppType`) and BEFORE `app.route(...)`

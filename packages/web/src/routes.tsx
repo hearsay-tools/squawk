@@ -38,7 +38,7 @@ import { TasksOverviewRoute } from './routes/tasks-overview'
 import { GlobalTasksRoute } from './routes/global-tasks'
 
 // Keep section metadata eager for navigation; load secondary route bodies on entry.
-const AutomationsRoute = lazy(() => import('./routes/automations/automations-route').then((m) => ({ default: m.AutomationsRoute })))
+const PluginScreenHost = lazy(() => import('./routes/plugin-screens/plugin-screen-host').then((m) => ({ default: m.PluginScreenHost })))
 const WorkspaceToolsRoute = lazy(() => import('./routes/workspace-tools').then((m) => ({ default: m.WorkspaceToolsRoute })))
 const SettingsIndexRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsIndexRoute })))
 const SettingsSectionRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsSectionRoute })))
@@ -90,7 +90,6 @@ const GithubRoute = lazy(() =>
 
 /** Lazy because the builder carries dnd-kit (R6 Step 1.6) — drag machinery only this surface
  *  uses, so only this surface pays for it. */
-const ReportsRoute = lazy(() => import('./routes/reports').then(m => { return { default: m.ReportsRoute }; }))
 const WorkflowsRoute = lazy(() =>
   import('./routes/workflows/workflows').then((m) => ({ default: m.WorkflowsRoute })),
 )
@@ -642,10 +641,10 @@ function projectScopeRoute() {
           </Suspense>
         }
       />
-      <Route path="automations" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute /></Suspense>} />
-      <Route path="automations/new" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="new" /></Suspense>} />
-      <Route path="automations/:automationId" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="edit" /></Suspense>} />
-      <Route path="automations/:automationId/log" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="log" /></Suspense>} />
+      <Route path="automations" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><PluginScreenHost moduleId="automations" screenProps={{ mode: 'list' }} /></Suspense>} />
+      <Route path="automations/new" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><PluginScreenHost moduleId="automations" screenProps={{ mode: 'new' }} /></Suspense>} />
+      <Route path="automations/:automationId" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><PluginScreenHost moduleId="automations" screenProps={{ mode: 'edit' }} /></Suspense>} />
+      <Route path="automations/:automationId/log" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><PluginScreenHost moduleId="automations" screenProps={{ mode: 'log' }} /></Suspense>} />
       {/* The skills catalog (R6 Step 1.4) — its own top-level surface, no settings sub-nav.
           `/settings/skills` redirects here (below) so pasted links keep working. */}
       <Route
@@ -660,7 +659,7 @@ function projectScopeRoute() {
           saved chain, /workflows/:name deep-links a specific one. */}
       <Route
         path="reports" handle={{ navigationPage: '/reports' }}
-        element={<Suspense fallback={<p role="status">Loading reports…</p>}><ReportsRoute /></Suspense>}
+        element={<Suspense fallback={<p role="status">Loading reports…</p>}><PluginScreenHost moduleId="reports" /></Suspense>}
       />
       <Route
         path="workflows"

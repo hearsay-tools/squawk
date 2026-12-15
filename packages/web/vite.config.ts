@@ -41,11 +41,55 @@ export function e2eBuildMarker(): Plugin {
   }
 }
 
+export function cockpitImportMapPlugin(): Plugin {
+  let isBuild = false
+  return {
+    name: 'cez-cockpit-import-map',
+    configResolved(config) {
+      isBuild = config.command === 'build'
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        const imports: Record<string, string> = isBuild
+          ? {}
+          : {
+              react: '/src/plugin-kit/react-shim.ts',
+              'react/jsx-runtime': '/src/plugin-kit/jsx-runtime-shim.ts',
+              'react-router': '/src/plugin-kit/react-router-shim.ts',
+              '@hearsay-tools/squawk/cockpit-kit': '/src/plugin-kit/index.ts',
+            }
+        if (isBuild && ctx.bundle) {
+          const entryToSpecifier: Record<string, string> = {
+            'plugin-react': 'react',
+            'plugin-jsx-runtime': 'react/jsx-runtime',
+            'plugin-react-router': 'react-router',
+            'cockpit-kit': '@hearsay-tools/squawk/cockpit-kit',
+          }
+          for (const chunk of Object.values(ctx.bundle)) {
+            if (chunk.type === 'chunk' && chunk.isEntry && chunk.name in entryToSpecifier) {
+              imports[entryToSpecifier[chunk.name]!] = `/${chunk.fileName}`
+            }
+          }
+        }
+        return [
+          {
+            tag: 'script',
+            attrs: { type: 'importmap' },
+            children: JSON.stringify({ imports }),
+            injectTo: 'head-prepend',
+          },
+        ]
+      },
+    },
+  }
+}
+
 export default defineConfig({
   root: appDir,
   base: '/',
   // Tailwind v4 is CSS-first: the whole theme lives in src/styles/index.css, there is no tailwind.config.js.
-  plugins: [react(), tailwindcss(), e2eBuildMarker(), productIdentityPlugin()],
+  plugins: [react(), tailwindcss(), e2eBuildMarker(), productIdentityPlugin(), cockpitImportMapPlugin()],
   // `@/…` → packages/web/src — the alias shadcn/ui components import `cn` through. Mirrored in
   // tsconfig.json `paths`.
   //
@@ -74,7 +118,15 @@ export default defineConfig({
     outDir: resolve(packagesDir, 'cezar/web/dist'),
     emptyOutDir: true,
     rolldownOptions: {
-      input: { index: resolve(appDir, 'index.html'), 'live-worker': resolve(appDir, 'src/api/live-worker.ts') },
+      preserveEntrySignatures: 'exports-only',
+      input: {
+        index: resolve(appDir, 'index.html'),
+        'live-worker': resolve(appDir, 'src/api/live-worker.ts'),
+        'plugin-react': resolve(appDir, 'src/plugin-kit/react-shim.ts'),
+        'plugin-jsx-runtime': resolve(appDir, 'src/plugin-kit/jsx-runtime-shim.ts'),
+        'plugin-react-router': resolve(appDir, 'src/plugin-kit/react-router-shim.ts'),
+        'cockpit-kit': resolve(appDir, 'src/plugin-kit/index.ts'),
+      },
       output: {
         entryFileNames: chunk => chunk.name === 'live-worker' ? 'live-worker.js' : 'assets/[name]-[hash].js',
         codeSplitting: {

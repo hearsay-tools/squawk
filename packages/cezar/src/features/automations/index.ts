@@ -11,6 +11,7 @@ import { automationAgentTools } from './agent-tools.ts';
 import { automationsCapability } from './capability.ts';
 import { automationCliCommand } from './cli-command.ts';
 import { automationsLaunchPart } from './launch-part.ts';
+import { automationsCockpitModule } from './module.ts';
 import {
   automationChecksHttpRoute,
   automationsHttpRoute,
@@ -35,6 +36,7 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerCapability(automationsCapability);
   for (const tool of automationAgentTools) api.registerAgentTool(tool);
   api.registerLaunchPart(automationsLaunchPart);
+  api.registerCockpitModule(automationsCockpitModule);
   api.registerCockpitNavigation({
     id: 'automations', label: 'Automations', icon: 'zap', scope: 'project', order: 50, mobile: 'secondary',
     target: { kind: 'page', path: '/automations' }, enabled: automationsEnabled,

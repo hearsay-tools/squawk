@@ -10,6 +10,7 @@ import { checkCapabilityRegistration, FEATURE_CAPABILITY_OWNERS, registerCapabil
 import { checkCardKindRegistration, registerCardKind, type AnyCardKindDefinition } from '../core/card-kind-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
 import { prepareCockpitItems, type CockpitNavigationDefinition, type CockpitTaskLineDefinition } from '../core/cockpit-items.ts';
+import { checkCockpitModuleRegistration, registerCockpitModule, type CockpitModuleDefinition } from '../core/cockpit-module-registry.ts';
 import { checkCompletionObligationRegistration, registerCompletionObligation, type CompletionObligationDefinition } from '../core/completion-obligation-registry.ts';
 import { checkFamilyReconcileParticipantRegistration, registerFamilyReconcileParticipant, type FamilyReconcileParticipantDefinition } from '../core/family-reconcile-registry.ts';
 import { checkForgeRegistration, registerForge, type ForgeDefinition } from '../core/forge-registry.ts';
@@ -39,6 +40,8 @@ export interface SquawkPluginApi {
   registerCockpitNavigation(item: CockpitNavigationDefinition): void;
   /** Return text with an optional link to a page or your own GET handler, or null to omit the line. */
   registerCockpitTaskLine(provider: CockpitTaskLineDefinition): void;
+  /** Register a plugin-shipped browser ES module screen (spike hearsay-tools/squawk#5394). */
+  registerCockpitModule(mod: CockpitModuleDefinition): void;
   registerLiveTopic(topic: LiveTopicDefinition): void;
   registerServerHook(hook: ServerHookDefinition): void;
   registerCapability(capability: CapabilityDefinition): void;
@@ -138,6 +141,9 @@ const familyReconcileParticipants: KeyedTable<FamilyReconcileParticipantDefiniti
 const cardKinds: KeyedTable<AnyCardKindDefinition> = {
   name: 'Card kinds', key: value => value.kind, check: checkCardKindRegistration, commit: registerCardKind,
 };
+const cockpitModules: KeyedTable<CockpitModuleDefinition> = {
+  name: 'Cockpit modules', key: value => value.id, check: checkCockpitModuleRegistration, commit: registerCockpitModule,
+};
 
 /** What one plugin's setup staged, in call order per registry. */
 interface StagedPlugin {
@@ -149,6 +155,7 @@ interface StagedPlugin {
   httpRoutes: HttpRouteDefinition[];
   cockpitNavigation: CockpitNavigationDefinition[];
   cockpitTaskLines: CockpitTaskLineDefinition[];
+  cockpitModules: CockpitModuleDefinition[];
   liveTopics: LiveTopicDefinition[];
   serverHooks: ServerHookDefinition[];
   capabilities: CapabilityDefinition[];
@@ -238,6 +245,7 @@ function checkStaged(staged: StagedPlugin, owner: PluginSetupOwner): void {
   checkStagedSessionPrefixes(staged.sessionRoutes);
   checkKeyed(familyReconcileParticipants, staged.familyReconcileParticipants);
   checkKeyed(cardKinds, staged.cardKinds);
+  checkKeyed(cockpitModules, staged.cockpitModules);
   for (const slots of staged.removalSlots) checkSlots(slots);
   for (const handlers of staged.lifecycle) {
     if (typeof handlers !== 'object' || handlers === null) throw new Error('Run lifecycle listeners: handlers must be an object.');
@@ -263,6 +271,7 @@ function commitStaged(staged: StagedPlugin, owner: PluginSetupOwner): void {
   for (const value of staged.sessionRoutes) sessionRoutes.commit(value);
   for (const value of staged.familyReconcileParticipants) familyReconcileParticipants.commit(value);
   for (const value of staged.cardKinds) cardKinds.commit(value);
+  for (const value of staged.cockpitModules) cockpitModules.commit(value);
   for (const slots of staged.removalSlots) registerRunSlots(slots);
   for (const handlers of staged.lifecycle) registerRunLifecycleListener(handlers);
 }
@@ -281,6 +290,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerHttpRoute: stage(staged.httpRoutes),
     registerCockpitNavigation: stage(staged.cockpitNavigation),
     registerCockpitTaskLine: stage(staged.cockpitTaskLines),
+    registerCockpitModule: stage(staged.cockpitModules),
     registerLiveTopic: stage(staged.liveTopics),
     registerServerHook: stage(staged.serverHooks),
     registerCapability: stage(staged.capabilities),
@@ -307,6 +317,7 @@ export interface PluginContributions {
   httpRoutes: string[];
   cockpitNavigation: string[];
   cockpitTaskLines: string[];
+  cockpitModules: string[];
   liveTopics: string[];
   serverHooks: string[];
   capabilities: string[];
@@ -332,6 +343,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     httpRoutes: staged.httpRoutes.map(value => value.id),
     cockpitNavigation: staged.cockpitNavigation.map(value => value.id),
     cockpitTaskLines: staged.cockpitTaskLines.map(value => value.id),
+    cockpitModules: staged.cockpitModules.map(value => value.id),
     liveTopics: [...new Set(staged.liveTopics.map(value => value.id))],
     serverHooks: staged.serverHooks.map(value => value.id),
     capabilities: staged.capabilities.map(value => value.name),
@@ -355,7 +367,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwner = {}): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitNavigation: [], cockpitTaskLines: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitModules: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

@@ -9,6 +9,7 @@ import { reportsCapability } from './capability.ts';
 import { reportsLiveTopic } from './live-topic.ts';
 import { reportsHttpRoute } from './routes.ts';
 import { reportsServerHook } from './server-hook.ts';
+import { reportsCockpitModule } from './module.ts';
 
 export {
   reportsCapability,
@@ -22,6 +23,7 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerLiveTopic(reportsLiveTopic);
   api.registerServerHook(reportsServerHook);
   api.registerCapability(reportsCapability);
+  api.registerCockpitModule(reportsCockpitModule);
   api.registerCockpitNavigation({
     id: 'reports', label: 'Reports', icon: 'file-text', scope: 'project', order: 80,
     target: { kind: 'page', path: '/reports' },
