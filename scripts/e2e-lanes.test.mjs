@@ -370,6 +370,22 @@ test('a checkout with no remote gets the fixed GitHub origin', (t) => {
   assert.equal(gitText(lane, 'remote', 'get-url', 'origin'), FALLBACK_ORIGIN);
 });
 
+test('a rewrite of the fixed GitHub origin refuses and cleans the partial lane', (t) => {
+  const { root, repo } = fixture(t);
+  const globalConfig = join(root, 'fixture-global.gitconfig');
+  writeFileSync(globalConfig, '[url "https://mirror.example.test/"]\n\tinsteadOf = https://github.com/\n');
+  const script = join(root, 'probe.mjs');
+  const scratch = join(root, 'scratch');
+  writeFileSync(script, `import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { createLane } from ${JSON.stringify(new URL('../.ai/scripts/e2e-lanes.mjs', import.meta.url).href)};
+assert.throws(() => createLane({repoRoot:${JSON.stringify(repo)},scratchRoot:${JSON.stringify(scratch)},index:1}), /unsupported effective E2E remote rewrite/);
+assert.equal(existsSync(${JSON.stringify(join(scratch, 'lane-1'))}), false);
+`);
+  const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig } });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 test('public fallback remotes and effective core settings stay exact without copying unrelated config', (t) => {
   const { root, repo } = fixture(t);
   gitText(repo, 'remote', 'add', 'upstream', 'https://github.com/wjarka/cezar');
