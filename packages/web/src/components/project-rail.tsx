@@ -301,7 +301,7 @@ function RailLink({
       data-slot={slot}
       aria-label={label}
       aria-current={active ? 'page' : undefined}
-      className={cn('group', bottomItemClass(expanded), active && FOOTER_ICON_ACTIVE_CLASS)}
+      className={cn('group', bottomItemClass(expanded), 'focus-visible:-outline-offset-2!', active && FOOTER_ICON_ACTIVE_CLASS)}
     >
       {children}
       {expanded ? <span className={BOTTOM_LABEL}>{label}</span> : null}
@@ -450,7 +450,7 @@ function RailBottom({ roomToExpand, expanded, toggle, railId, page, links }: {
 }) {
   const { theme } = useTheme()
   return (
-    <TooltipProvider><div data-slot="rail-bottom" className={cn('flex shrink-0 flex-col gap-0.5 pt-2', expanded ? 'items-stretch' : 'items-center')}>
+    <TooltipProvider><div data-slot="rail-bottom" className={cn('flex max-h-1/2 shrink-0 flex-col gap-0.5 pt-2', expanded ? 'items-stretch' : 'items-center')}>
       {roomToExpand ? (
         // Hidden, not disabled, while the window cannot fit the expanded rail: a toggle that
         // does nothing would be a lie. The stored choice waits for the window to widen.
@@ -469,15 +469,20 @@ function RailBottom({ roomToExpand, expanded, toggle, railId, page, links }: {
           </button>
         </RailTip>
       ) : null}
-      {links.map(({ to, label, icon: Icon, external }) => {
-        const name = to === '/tasks' ? 'All projects' : label
-        const slot = to === '/tasks' ? 'rail-all-projects' : to === '/settings/global/appearance' ? 'rail-global-settings' : `rail-all-${to.slice(1)}`
-        return <RailTip key={to} label={name} expanded={expanded}>
-          <RailLink to={to} external={external} label={name} slot={slot} active={page === to} expanded={expanded}>
-            <Icon className="size-4 shrink-0" aria-hidden="true" />
-          </RailLink>
-        </RailTip>
-      })}
+      <div className={cn(
+        'flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain [scrollbar-width:none]',
+        expanded ? 'items-stretch' : 'items-center',
+      )}>
+        {links.map(({ to, label, icon: Icon, external }) => {
+          const name = to === '/tasks' ? 'All projects' : label
+          const slot = to === '/tasks' ? 'rail-all-projects' : to === '/settings/global/appearance' ? 'rail-global-settings' : `rail-all-${to.slice(1)}`
+          return <RailTip key={to} label={name} expanded={expanded}>
+            <RailLink to={to} external={external} label={name} slot={slot} active={page === to} expanded={expanded}>
+              <Icon className="size-4 shrink-0" aria-hidden="true" />
+            </RailLink>
+          </RailTip>
+        })}
+      </div>
       <RailTip label={`Theme: ${theme}`} expanded={expanded}>
         <ThemeToggle
           showLabel={expanded}
@@ -580,7 +585,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
     >
       <RailIdentity expanded={expanded} resolvedTheme={resolvedTheme} version={version} />
 
-      {/* The only part that scrolls, so the app mark and the bottom group stay pinned. */}
+      {/* Projects scroll independently of workspace links. */}
       <div
         ref={projectsRef}
         data-slot="rail-projects"

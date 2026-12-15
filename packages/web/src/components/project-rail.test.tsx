@@ -97,6 +97,23 @@ describe('ProjectRail layout', () => {
     expect(within(nav).getByRole('button', { name: 'Add project' })).toBeTruthy()
   })
 
+  it('bounds workspace link scrolling separately from projects and the theme control', () => {
+    const navigation = bundledNavigation()
+    for (let i = 0; i < 20; i++) {
+      navigation.push({
+        id: `tool-${i}`, order: 40 + i, scope: 'workspace', label: `Tool ${i}`, icon: 'zap',
+        target: { kind: 'route', path: `/api/v1/tool-${i}` },
+      })
+    }
+    renderRail({ navigation })
+    const links = screen.getByRole('link', { name: 'Tool 19' }).closest('.overflow-y-auto')
+    expect(links).toBeTruthy()
+    expect(links?.contains(screen.getByRole('link', { name: 'Tool 0' }))).toBe(true)
+    expect(links?.contains(mark('toolkit-dev'))).toBe(false)
+    expect(links?.contains(screen.getByRole('button', { name: /^Theme:/ }))).toBe(false)
+    expect(links?.parentElement?.classList.contains('max-h-1/2')).toBe(true)
+  })
+
   it('names the app without a version until health has one', () => {
     renderRail({ version: null })
     expect(screen.getByAltText(`Squawk`)).toBeTruthy()
