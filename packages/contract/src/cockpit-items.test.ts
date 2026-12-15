@@ -1,0 +1,28 @@
+import { expect, it } from 'vitest';
+import { cockpitNavigationItemSchema, cockpitTaskLineSchema } from './cockpit-items.ts';
+
+const item = {
+  id: 'notes', scope: 'project', icon: 'unknown', order: 75, label: 'Notes',
+  target: { kind: 'route', path: '/api/v1/notes' },
+};
+
+it('bounds labels and only accepts a literal handler path or a built-in destination', () => {
+  const accepts = (patch: object) => cockpitNavigationItemSchema.safeParse({ ...item, ...patch }).success;
+  expect(accepts({ label: '📝'.repeat(80) })).toBe(true);
+  expect(accepts({ target: { kind: 'page', path: '/reports' } })).toBe(true);
+  for (const label of [null, '', '  ', 'a'.repeat(81), 'a\nb']) expect(accepts({ label })).toBe(false);
+  for (const path of ['//example.org', '/api/v1/../secret', '/api/v1/*', '/api/v1/:id', '/api/v1/a?b']) {
+    expect(accepts({ target: { kind: 'route', path } })).toBe(false);
+  }
+  expect(accepts({ target: { kind: 'page', path: '/settings' } })).toBe(false);
+  expect(accepts({ order: true })).toBe(false);
+});
+
+it('counts link text and its separator in the line limit', () => {
+  const link = { label: 'Automation', target: { kind: 'page', path: '/automations/abc-123/log' } };
+  const accepts = (text: string) => cockpitTaskLineSchema.safeParse({ id: 'source', text, link }).success;
+  expect(accepts('a'.repeat(229))).toBe(true);
+  expect(accepts('a'.repeat(230))).toBe(false);
+  link.target.path = '/automations/../log';
+  expect(accepts('Origin')).toBe(false);
+});
