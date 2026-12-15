@@ -8,7 +8,7 @@ import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
 import { clickInView, waitForSettledSample } from './visual-ready'
-import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
+import { AgentBrowser, bootProjectForge, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
@@ -193,8 +193,8 @@ beforeAll(async () => {
   })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
-  const health = (await fetch(`${base}/api/v1/health`).then((response) => response.json())) as { forge: { available: boolean } | null }
-  if (health.forge?.available !== true) throw new Error('cezar e2e: the dry-run fixture server must report an available forge')
+  const forge = await bootProjectForge(base)
+  if (forge?.kind !== 'github' || !forge.available) throw new Error('cezar e2e: the dry-run fixture server must report an available forge')
   mkdirSync(artifactsDir, { recursive: true })
   browser = AgentBrowser.open(`gh-sidebar-${process.pid}`)
   browser.setViewport(DESKTOP.width, DESKTOP.height)
