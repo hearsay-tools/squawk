@@ -709,7 +709,7 @@ describe('the Needs you tab', () => {
     shootBothThemes('question-reply-390x500')
   })
 
-  it('shows the new step after Next at 390 px: the one-page view keeps the footer and the question in view', () => {
+  it('shows the new step after Next at 390 px: the page shows the question first and scrolls to the footer', () => {
     open(STEPPED, 390, 844, 'off', 'needs-you')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-step-start"]') !== null`)
     tapNext(VIEW)
@@ -718,9 +718,11 @@ describe('the Needs you tab', () => {
     // The reader scrolls to the end of the page, where the short third question and its footer are.
     browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight })()`)
     tapNext(VIEW)
-    // The fourth question is taller: before the fix the page kept its offset, and its footer fell below the screen.
+    // The fourth question exceeds the viewport. Its footer scrolls with the options, never over them.
     expect(browser.waitForValue(stepInView(VIEW), (value): value is object => (value as { step: string } | null)?.step === '4 of 4'))
-      .toEqual({ step: '4 of 4', startInView: true, footerInView: true })
+      .toEqual({ step: '4 of 4', startInView: true, footerInView: false })
+    browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight })()`)
+    browser.waitForFunction(`(${stepInView(VIEW)})?.footerInView === true`)
     shootBothThemes('question-step-390')
   })
 
