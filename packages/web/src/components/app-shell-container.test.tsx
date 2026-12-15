@@ -258,6 +258,7 @@ describe('sidebar wiring', () => {
     renderShell('/p/cezar/reports')
 
     expect(document.title).not.toContain('Reports')
+    expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('Loading…')
   })
 
   it('shows no chips at all while health has not answered', () => {

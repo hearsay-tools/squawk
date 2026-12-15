@@ -169,12 +169,13 @@ function shellBreadcrumb(
   titleContext: PageTitleContext,
   pageLabel: string | null,
   hasProjects: boolean,
+  loadingNavigation: boolean,
 ) {
   const global = pathnameProjectId(pathname) === null
   const page = titleRun ? `Tasks / ${pageLabel}`
     : isToolsPathname(pathname) ? 'Tools'
     : !hasProjects && pathname === '/' ? 'Projects'
-    : pageLabel ?? (titleContext.taskId !== null ? 'Tasks' : 'Not found')
+    : pageLabel ?? (titleContext.taskId !== null ? 'Tasks' : loadingNavigation ? 'Loading…' : 'Not found')
   return { project: global ? 'Workspace' : projectName, page, branch: titleRun?.worktreePath ? 'Isolated worktree' : undefined }
 }
 
@@ -369,7 +370,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     <SidebarOriginProvider>
       <AppShell
         repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
-        breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects)}
+        breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects, !shellHealth && unanswered(health))}
         version={version}
         latestVersion={latestVersion}
         // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
