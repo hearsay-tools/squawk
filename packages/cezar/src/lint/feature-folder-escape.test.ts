@@ -146,8 +146,9 @@ describe('screen and server imports', () => {
     file: `${screen}nested/view.ts`, valid: ["import '../local';"], invalid: ["import '../../server';"],
   });
   ruleCases(featureFolderEscape, {
-    file: `${reports}nested/server.ts`, valid: ["import '../screen-src-other'; import 'node:fs';"],
+    file: `${reports}nested/server.ts`, valid: ["import '../screen-src-other'; import 'node:fs';", "require('../%73creen-src/view');"],
     invalid: [...imports([...browser, test[2]!, '../screen-src', '../screen-src/view', '../x/../screen-src/view']),
+      "import '../%73creen-src/view.mjs';", "import('../screen%2Dsrc/view?raw');", "export * from '../%73creen-src/view';",
       "import('../screen-src/view');", "require('../screen-src/view');", "export * from '../screen-src/view';"],
   });
   ruleCases(featureFolderEscape, {

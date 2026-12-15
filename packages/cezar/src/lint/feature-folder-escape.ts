@@ -4,7 +4,7 @@ import { bundledFeatureFolders } from '../plugin/bundled-features.ts';
 import { CONTRACT_ENTRIES, PLUGIN_CONTRACT } from '../plugin/contract-modules.ts';
 import { literal, unwrap } from './ast-syntax.ts';
 import { child, children, type AstRule, type EsNode } from './ast-rule.ts';
-import { classifyInFolder, folderCheck, normalizeUrlSegment, productionSource, type FolderScope } from './folder-escape.ts';
+import { classifyInFolder, folderCheck, productionSource, type FolderScope } from './folder-escape.ts';
 import { featureDir as dir, isScreenSource } from './screen-source.ts';
 
 const kit = '@hearsay-tools/squawk/cockpit-kit';
@@ -52,11 +52,16 @@ function screenScope(file: string, folder: string): FolderScope {
   };
 }
 
-function importsScreen(file: string, spec: string): boolean {
+function importsScreen(file: string, spec: string, mode: 'esm' | 'cjs'): boolean {
   if (!spec.startsWith('.')) return false;
-  const path = spec.split(/[?#]/, 1)[0]!.split(/[/\\]/).map(normalizeUrlSegment);
-  const target = posix.join(posix.dirname(file), ...path);
-  return isScreenSource(`${target}/`);
+  if (mode === 'cjs') return isScreenSource(`${posix.join(posix.dirname(file), spec.replaceAll('\\', '/'))}/`);
+  // ESM resolves URL dot segments before decoding file names. CommonJS uses literal names.
+  try {
+    const path = new URL(spec, `file:///${file}`).pathname.slice(1);
+    return isScreenSource(`${decodeURIComponent(path)}/`);
+  } catch {
+    return true; // An invalid URL or percent escape cannot prove a server-local target.
+  }
 }
 
 /** Outside Reports, server tests and fixtures retain their exemptions except for the browser boundary. */
@@ -67,7 +72,7 @@ function featureScope(file: string, folder: string, allowed: (name: string) => b
     folder,
     importsOnly: !full,
     classify(_, spec, mode) {
-      if (spec && importsScreen(file, spec)) return { kind: 'import', target: spec };
+      if (spec && importsScreen(file, spec, mode)) return { kind: 'import', target: spec };
       if (!full && !(spec && (browser.has(spec) || spec === `${kit}/test`))) return undefined;
       return classifyInFolder(folder, allowed, file, spec, mode);
     },
