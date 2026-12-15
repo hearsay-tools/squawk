@@ -67,8 +67,8 @@ it.each(['release', 'replacement'] as const)('reopening during real process tear
     if (action === 'replacement') run.previewServers = [{ ...registration, command: 'changed' }];
     let settled = false;
     cleanup = (action === 'release' ? host.release(run.id) : host.replaced(run.id, port)).then(() => { settled = true; });
-    // The holder ignores TERM, so the real teardown is still waiting out its grace before KILL: the
-    // reopen and the cleanup above came during it.
+    // bound: the product's 5 s KILL grace. The holder ignores TERM, so the real teardown still waits
+    // it out before KILL: the reopen and the cleanup above came during it.
     expect(tornDownSettled).toBe(false);
     // A cleanup that did not wait for the stop has only promise work left, so it would have settled
     // before the timer-driven teardown resolves.
