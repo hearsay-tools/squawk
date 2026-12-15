@@ -327,7 +327,7 @@ function previewRunDirectories(dataDir: string): Array<{ runId: string; director
  * Returns how many processes were killed.
  */
 export async function sweepPreviewLeftovers(dataDir: string, opts: { keep?: ((runId: string, what: number | 'browser') => boolean) | undefined } = {}): Promise<number> {
-  const kills: Promise<void>[] = [];
+  const kills: Promise<unknown>[] = [];
   for (const { runId, directory } of previewRunDirectories(dataDir)) {
     for (const file of readdirSync(directory)) {
       if (!file.endsWith('.pid.json')) continue;
