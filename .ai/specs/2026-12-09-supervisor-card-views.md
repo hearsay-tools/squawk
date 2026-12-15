@@ -15,7 +15,7 @@ It extends [Supervisor Cards](2026-12-06-supervisor-cards.md) §5. The card reco
 
 ## Out of scope
 
-- **Views from outside the cockpit bundle.** A plugin kind picks a shipped view by id or gets the generic field grid. A sandboxed frame view stays deferred, as in Supervisor Cards "Out of scope" (`VISION.md`: no untrusted React in the cockpit bundle).
+- **Views from outside the cockpit bundle.** A plugin kind picks a shipped view by id or gets the generic field grid. A sandboxed frame view stays deferred, as in Supervisor Cards "Out of scope" (`VISION.md`: no untrusted UI code in the cockpit page).
 - **A `merge_pr` view.** `merge_pr` keeps the generic field grid. A `pull-request` view can follow on this seam.
 - **New submit values.** The `task-launch` view submits the values `start_task` accepts today. A skill pick, **Plan first**, attachments and completion controls are not added to the card.
 - **The Question tab and the side-pane Question view.** They behave as today. `AskCard` gains the two props of Design §2 and no other change.
