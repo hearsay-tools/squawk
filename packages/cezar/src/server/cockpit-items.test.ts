@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -13,13 +13,18 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { force: true, recursive: true });
 });
 
-async function fixture(absent = false) {
+async function fixture(absent = false, plugin?: string) {
   vi.resetModules();
   const repoRoot = mkdtempSync(join(tmpdir(), 'cockpit-items-'));
   roots.push(repoRoot);
   vi.stubEnv('HSQ_AUTOMATIONS', '1');
   const { bootRuntime } = await import('../boot.ts');
-  await bootRuntime(absent ? { bundledFeaturesDir: join(repoRoot, 'empty') } : {});
+  const pluginsDir = join(repoRoot, 'plugins');
+  if (plugin) {
+    mkdirSync(join(pluginsDir, 'links'), { recursive: true });
+    writeFileSync(join(pluginsDir, 'links/index.mjs'), plugin);
+  }
+  await bootRuntime({ pluginsDir, ...(absent ? { bundledFeaturesDir: join(repoRoot, 'empty') } : {}) });
   const { testHome } = await import('../home/test-home.testkit.ts');
   const { RunStore } = await import('../runs/store.ts');
   const { createApp } = await import('./server.ts');
@@ -70,5 +75,20 @@ it('keeps saved provenance but contributes no links or lines without the plugins
     expect(await navigation()).toEqual([]);
     expect(await lines(run.id)).toEqual([]);
     expect(store.getRun(run.id)?.automationTrigger?.automationId).toBe('nightly');
+  } finally { store.close(); }
+});
+
+it('omits handler links shadowed by literal or parameterized core GET routes', async () => {
+  const { store, navigation, lines, run } = await fixture(true, `export default function setup(api) {
+    for (const [id, path] of Object.entries({ health: '/api/v1/health', run: '/api/v1/runs/demo', notes: '/api/v1/notes' })) {
+      const target = { kind: 'route', path }
+      api.registerHttpRoute({ id, path, method: 'GET', handle: () => new Response(id) })
+      api.registerCockpitNavigation({ id, scope: 'workspace', label: id, order: 1, icon: 'notes', target })
+      api.registerCockpitTaskLine({ id: id + '-line', render: () => ({ text: 'Open', link: { label: id, target } }) })
+    }
+  }`);
+  try {
+    expect((await navigation()).map(item => item.id)).toEqual(['notes']);
+    expect((await lines(run.id)).map(line => line.id)).toEqual(['notes-line']);
   } finally { store.close(); }
 });

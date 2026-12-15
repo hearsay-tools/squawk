@@ -6,6 +6,8 @@
  * touches a route: every route family keeps its chain in `server.ts`, which is what keeps it in
  * `AppType`.
  */
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createProjectPluginState } from '../core/server-hook-registry.ts';
 import { detectEnvironment } from '../core/backend-detect.ts';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
@@ -194,4 +196,10 @@ function cockpitHost(bindHost: string | undefined): string {
 /** The origin a local client reaches this cockpit at: `CEZ_COCKPIT_URL` and thread links (hearsay-tools/cezarion#774, hearsay-tools/cezarion#594). */
 export function cockpitOriginFor(bindHost: string | undefined, port: number): string {
   return `http://${cockpitHost(bindHost)}:${port}`;
+}
+
+export function resolveWebDir(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  // here = <pkg>/dist/server (built) or <pkg>/src/server (tsx dev).
+  return join(here, '..', '..', 'web');
 }

@@ -175,7 +175,8 @@ the label and destination. An optional synchronous `enabled(env)` predicate can 
 
 A `route` opens a new tab. Register the exact GET handler in the same setup. Use literal
 segments under `/api/v1/` with letters, digits, underscores and hyphens. No URL parameters,
-patterns or arbitrary URLs. A `page` target opens an existing cockpit page in place:
+patterns or arbitrary URLs. If another route handles the GET first, the server omits the
+navigation item or task line. A `page` target opens an existing cockpit page in place:
 `/reports`, `/activity` or `/automations`. Task links can also open an automation log.
 Registering a link does not add a page to the cockpit.
 

@@ -7,7 +7,7 @@ import type { ProjectApiEnv } from './server-types.ts';
 import { paramZodValidator } from './validators.ts';
 
 /** Mounted after the same actor and run controls as the other cockpit reads. */
-export function createCockpitItemsRoutes() {
+export function createCockpitItemsRoutes(servesCockpitLink?: (path: string) => boolean) {
   return new Hono<ProjectApiEnv>()
     .get('/runs/:id/cockpit-items', paramZodValidator(runIdParamSchema), (c) => {
       const { store } = c.get('project');
@@ -15,6 +15,8 @@ export function createCockpitItemsRoutes() {
       const run = store.getRun(id);
       if (!run) return c.json({ error: store.isUnreadable(id) ? UNREADABLE_RUN_ERROR : 'not found' }, 404);
       const task = { id, status: run.status, automationId: automationIdOf(run) };
-      return c.json({ lines: cockpitTaskLines(task, process.env) });
+      const lines = cockpitTaskLines(task, process.env).filter(({ link }) =>
+        link?.target.kind !== 'route' || servesCockpitLink?.(link.target.path));
+      return c.json({ lines });
     });
 }

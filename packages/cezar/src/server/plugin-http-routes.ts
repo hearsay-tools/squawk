@@ -184,17 +184,28 @@ export function createPluginHandlerMiddlewareGates() {
  * Mount single-path plugin HTTP handlers (hearsay-tools/squawk#4402) outside the `AppType` RPC
  * chain, after the global `/api/*` request-origin guard and before the SPA catch-all.
  */
-export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): void {
+export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): (path: string) => boolean {
   const pluginHttpRoutes = input.httpRoutes ?? (httpRoutesSealed() ? registeredHttpRoutes() : []);
   const handlers = pluginHttpRoutes.filter((route) => !isHttpBundleRoute(route));
-  if (handlers.length === 0) return;
+  if (handlers.length === 0) return () => false;
+  const gets = new Map<string, unknown>();
 
   const routeContext = buildRouteContext(input.routed, input, input.server);
   for (const route of handlers) {
     const handler = (c: Context) => route.handle(c.req.raw, routeContext);
+    if (route.method === 'GET') gets.set(route.path, handler);
     if (route.managesBodyLimit) input.onManagedBodyLimitMounted?.(handler);
     if (route.skipCompression) input.onSkipCompressionMounted?.(handler);
     if (route.method === 'ALL') input.routed.all(route.path, handler);
     else input.routed.on(route.method, route.path, handler);
   }
+  // Resolve only after mounting finishes: Hono freezes its router on the first match.
+  // Use the same terminal-handler rule as the middleware gates, including earlier
+  // parameterized and wildcard routes. Never dispatch a request to test ownership.
+  return path => {
+    const expected = gets.get(path);
+    if (!expected) return false;
+    const matches = input.routed.router.match('GET', path)[0];
+    return matches.find(([[handler]]) => handler.length < 2)?.[0][0] === expected;
+  };
 }

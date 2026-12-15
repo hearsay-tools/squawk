@@ -140,6 +140,7 @@ import type { WorkspaceProjects } from './workspace-projects.ts';
 export { withLiveUsage } from './runs-routes-helpers.ts';
 
 export interface RunsRouteDeps {
+  servesCockpitLink?: (path: string) => boolean;
   home: Home;
   /** A project's forge; defaults to the forge registry. */
   projectForge?: ProjectForgeResolver | undefined;
@@ -247,7 +248,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const body: ArchivedRunsResponse = { ...page, runs: page.runs.map(withLiveUsage) };
       return c.json(body);
     })
-    .route('/', createCockpitItemsRoutes())
+    .route('/', createCockpitItemsRoutes(deps.servesCockpitLink))
     .get('/runs/:id/relationships', paramZodValidator(runIdParamSchema), queryZodValidator(workerEmptyRequestSchema), (c) => {
       const { store } = c.get('project');
       const run = store.getRun(c.req.valid('param').id);
