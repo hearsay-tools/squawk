@@ -69,12 +69,14 @@ it('scans nested styles as route CSS and excludes screens from server wait basel
   writeFileSync(join(root, screen, 'probe.test.ts'), '');
   expect(scannedFiles(join(root, 'packages/cezar/src'))).toEqual(['features/automations/server.test.ts']);
   const css = join(root, screen, 'probe.css');
-  writeFileSync(css, '/* :root {} */ .item { color: var(--foreground); }');
+  writeFileSync(css, '/* :root {} */ .title::after { content: ":root {"; } .item { color: var(--foreground); }');
   expect(guardianCssProblems(root)).toEqual([]);
   writeFileSync(css, `@layer components {
+    .item::before { content: "/*"; }
     :root { --spacing-tap: 1px; }
     [data-slot="status-dot"] { display: none; }
     [data-slot="page-shell"] { max-width: 900px; color: #ff0000; }
+    .item::after { content: "*/"; }
   }`);
   const problems = guardianCssProblems(root);
   for (const marker of ['no-raw-hex-colors', ':root', 'status-style', 'page-shell-style']) {

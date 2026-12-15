@@ -1,7 +1,7 @@
 import { cockpitRoute, featureDir, isScreenSource } from './screen-source.ts';
 import { globSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { guardianFile, guardianFindings } from './design-guardian.ts';
+import { guardianFile, guardianFindings, stripComments } from './design-guardian.ts';
 import { repoRoot } from './source-rule.ts';
 
 /** Stylesheets oxlint cannot read, including nested styles and e2e fixtures. */
@@ -43,7 +43,7 @@ export function pageShellStyleProblems(file: string, source: string): string[] {
   const input = guardianFile(file, source);
   if (!input || input.ext !== '.css') return [];
   const offenders: string[] = [];
-  const css = input.lines.join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = input.lines.join('\n');
   const shellSlot = /data-slot=["']page-shell(?:-(?:frame|header|header-title|header-actions))?["']/;
   const shellProp = /--page-shell-(?:max-w|gutter)|(?:^|[;\s])(?:max-width|max-inline-size|width|inline-size|padding(?:-(?:inline|block|left|right|top|bottom|inline-start|inline-end|block-start|block-end))?|margin-inline(?:-(?:start|end))?|margin-left|margin-right|height|min-height|max-height|block-size|min-block-size|max-block-size|font-size)\s*:/;
   const routeRoot = /(?:^|,)\s*\[data-route=[^\]]+\](?:\[[^\]]+\])*\s*(?:,|$)/;
@@ -78,6 +78,6 @@ export function guardianCssProblems(root = repoRoot): string[] {
 /** Screen styles share the host document. They must not redefine its theme. */
 function rootStyleProblems(file: string, source: string): string[] {
   if (!isScreenSource(file)) return [];
-  const css = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/"[^"\n]*"|'[^'\n]*'/g, '');
+  const css = stripComments(source, false).replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g, '');
   return /:root(?![\w-])[^{};]*\{/i.test(css) ? [`${file}: :root overrides are forbidden in screen styles`] : [];
 }
