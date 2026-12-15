@@ -89,7 +89,7 @@ const GithubRoute = lazy(() =>
 
 /** Lazy because the builder carries dnd-kit (R6 Step 1.6) — drag machinery only this surface
  *  uses, so only this surface pays for it. */
-const ReportsRoute = lazy(() => import('./routes/reports').then(m => { return { default: m.ReportsRoute }; }))
+const PluginScreenHost = lazy(() => import('./routes/plugin-screens/plugin-screen-host').then(m => ({ default: m.PluginScreenHost })))
 const WorkflowsRoute = lazy(() =>
   import('./routes/workflows/workflows').then((m) => ({ default: m.WorkflowsRoute })),
 )
@@ -658,8 +658,8 @@ function projectScopeRoute() {
       {/* The workflow builder (R6 Step 1.6): /workflows opens the canvas on the repo's first
           saved chain, /workflows/:name deep-links a specific one. */}
       <Route
-        path="reports"
-        element={<Suspense fallback={<p role="status">Loading reports…</p>}><ReportsRoute /></Suspense>}
+        path="reports/*"
+        element={<Suspense fallback={<p role="status">Loading…</p>}><PluginScreenHost moduleId="reports" /></Suspense>}
       />
       <Route
         path="workflows"

@@ -34,6 +34,8 @@ import { createProviderSignInRoutes } from './provider-sign-in-routes.ts';
 import { allUsage, onUsage } from '../core/process-usage.ts';
 import type { RunStore } from '../runs/store.ts';
 import { getRepoInfo, type RepoInfo } from '../core/git.ts';
+import { readFile } from 'node:fs/promises';
+import { getCockpitModule, registeredCockpitModules } from '../core/cockpit-module-registry.ts';
 import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
@@ -920,7 +922,28 @@ export function createApp(deps: ServerDeps) {
     .route('/', workspaceConfigRoutes)
     .route('/', fsBrowseRoutes)
     .route('/', runsIndexRoutes)
-    .route('/', workspaceEventsRoutes);
+    .route('/', workspaceEventsRoutes)
+    .get('/cockpit/modules', (c) => c.json({
+      modules: registeredCockpitModules().map(m => ({
+        id: m.id,
+        route: m.route,
+        title: m.title ?? m.id,
+        entryUrl: `/api/v1/cockpit/modules/${encodeURIComponent(m.id)}/entry.mjs`,
+      })),
+    }))
+    .get('/cockpit/modules/:id/entry.mjs', async (c) => {
+      const mod = getCockpitModule(c.req.param('id'));
+      if (!mod) return c.json({ error: 'Unknown cockpit module' }, 404);
+      const source = await readFile(mod.entryPath, 'utf8');
+      return new Response(source, {
+        status: 200,
+        headers: {
+          'content-type': 'text/javascript; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        },
+      });
+    });
 
   // Mount project- and workspace-scoped plugin bundles onto `v1` and `workspaceV1` AFTER their
   // TypeScript types are fixed (keeping plugin routes out of `AppType`) and BEFORE `app.route(...)`
