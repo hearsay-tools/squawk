@@ -173,7 +173,7 @@ it('treats a module without a default export as failed and recovers on retry', a
   const load = vi.fn(async (_url: string) => ({ default: Ready }))
     .mockResolvedValueOnce({} as unknown as { default: typeof Ready })
   const { styleUrl: _style, ...plain } = notes
-  render(<PluginScreenHost screen={plain} load={load} />)
+  renderHost(<PluginScreenHost screen={plain} load={load} />)
   const alert = await screen.findByRole('alert')
   expect(alert.textContent).toContain('Could not open Notes')
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
