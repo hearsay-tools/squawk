@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { PermissionDecision } from '@open-mercato/cezar-api-client'
+import { projectCacheScopes } from './project-cache'
 import { decidePermission } from './client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
@@ -10,6 +11,10 @@ export function usePermissionDecision(runId: string, projectId = queryScope()) {
     mutationFn: (decision: PermissionDecision) => decidePermission(runId, decision, projectId),
     retry: false,
     networkMode: 'always',
-    onSettled: () => { void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] }) },
+    onSettled: () => {
+      for (const scope of projectCacheScopes(queryClient, projectId)) {
+        void queryClient.invalidateQueries({ queryKey: [scope, 'runs'] })
+      }
+    },
   })
 }

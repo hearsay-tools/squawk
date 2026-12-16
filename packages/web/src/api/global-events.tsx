@@ -1,3 +1,4 @@
+import { bootProjectOf } from './project-cache'
 import { projectAddress } from './run-address'
 import { LiveWorkspaceSource } from './live-workspace-source'
 import { onLiveReconcile, onLiveResync } from './live-coordinator'
@@ -31,10 +32,8 @@ import {
 } from './runs-index-sync'
 import type {
   ArchivedRunsResponse,
-  HealthResponse,
   HostsProjectsResponse,
   ProcessUsage,
-  ProjectsResponse,
   ProviderStatusResponse,
   RunSummary,
 } from '@open-mercato/cezar-api-client'
@@ -220,19 +219,6 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
  */
 function activeProject(queryClient: QueryClient): string | undefined {
   return getApiScope() ?? bootProjectOf(queryClient)
-}
-
-function bootProjectOf(queryClient: QueryClient): string | undefined {
-  // Registry first: sidebar groups key boot as `'default'` from `projects.bootProject`, and
-  // that cache is workspace-led. Health is scope-led, so a mounted non-boot project reads a
-  // different entry than the unscoped bootstrap — fall back to `'default'` health last.
-  const registry = queryClient.getQueryData<ProjectsResponse>(workspaceQueryKeys.projects)
-  if (registry?.bootProject === null) return undefined
-  if (typeof registry?.bootProject === 'string' && registry.bootProject !== '') return registry.bootProject
-  const healthBoot =
-    queryClient.getQueryData<HealthResponse>(queryKeys.health)?.bootProject ??
-    queryClient.getQueryData<HealthResponse>(['default', 'health'])?.bootProject
-  return healthBoot ?? undefined
 }
 
 /** Sidebar groups key the boot project as `'default'` (`useProjectRuns(..., boot)`); every other
