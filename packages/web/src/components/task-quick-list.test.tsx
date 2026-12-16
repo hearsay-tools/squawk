@@ -322,11 +322,11 @@ describe('TaskQuickList', () => {
     expect(screen.getByRole('link', { name: 'Finished: showing 0 of 1, see all' })).toBeTruthy()
   })
 
-  it('puts the code first on the metadata line without changing the title', () => {
+  it('keeps the code beside the title and out of the reference width budget', () => {
     renderList({ runs: [run({ title: 'Review changes', squawkCode: '0814', status: RUN_STATUS.running })] })
-    const meta = document.querySelector('[data-slot="task-row-meta"]')
-    expect(meta?.textContent).toMatch(/^0814.+/)
-    expect(document.querySelector('[data-slot="task-row-title"]')?.textContent).toBe('Review changes')
+    const code = document.querySelector('[data-slot="task-row"] [data-slot="squawk-code"]')
+    expect(code?.textContent).toBe('0814')
+    expect(code?.nextElementSibling?.querySelector('[data-slot="task-row-title"]')?.textContent).toBe('Review changes')
   })
 
   it('wraps a title to two lines before the ellipsis, beside the actions on its first line', () => {
