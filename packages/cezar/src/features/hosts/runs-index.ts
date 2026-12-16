@@ -14,7 +14,7 @@
  *   monotonic `seq`) and live usage ticks (`host-usage`, unnumbered) to `?runs=summary` clients
  *   only via `ServerWorkspaceSummaryFeedPort`, leaving local `workspaceRunFeed` `seq` untouched.
  * - Emits `hosts-changed` on `workspaceEvents` only for host state, `stale`/`loaded`, registry
- *   membership, or full host row replacement (snapshot install / remote project removal).
+ *   membership, project changes, or full host row replacement (snapshot install / remote project removal).
  * - Runs a bounded periodic backstop reconciliation (`HOST_INDEX_BACKSTOP_MS`, 60 s) while
  *   connected so foreign-process writes and warmed reference statuses converge; a no-op backstop
  *   emits no event.
@@ -731,7 +731,15 @@ export class HostRunsIndexManager {
       case 'usage':
         this.handleUsageEvent(tracked, reader, parsed.project, parsed.usage);
         return;
+      case 'project-updated':
+        this.events.scheduleProjectsChanged(tracked.id);
+        return;
+      case 'project-added':
+        this.events.scheduleProjectsChanged(tracked.id);
+        this.triggerSnapshotRefresh(tracked, reader);
+        return;
       case 'project-removed':
+        this.events.scheduleProjectsChanged(tracked.id);
         this.handleProjectRemovedEvent(tracked, reader, parsed.projectId);
         return;
       case 'project-refresh':

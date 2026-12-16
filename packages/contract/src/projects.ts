@@ -273,8 +273,8 @@ export const testProjectWebhookResponseSchema = z.object({
 export type TestProjectWebhookResponse = z.infer<typeof testProjectWebhookResponseSchema>;
 
 /**
- * `PATCH /api/v1/projects/:projectId` body — the two per-project registry fields the cockpit
- * edits. Each key is optional and a body may carry either or both: a PATCH names the fields it
+ * `PATCH /api/v1/projects/:projectId` body — per-project registry edits.
+ * Each key is optional: a PATCH names the fields it
  * changes, and an absent key must stay distinguishable from one set to `null` (which CLEARS). A
  * `{ maxParallel }`-only body — every pre-tags client sends exactly that — therefore still means
  * what it always did. An EMPTY body is still refused, as it was before tags existed: a request
@@ -294,6 +294,8 @@ export type TestProjectWebhookResponse = z.infer<typeof testProjectWebhookRespon
  */
 export const updateProjectInputSchema = z
   .object({
+    // Display name only. The id and checkout path remain stable.
+    name: z.string().trim().min(1).max(200).optional(),
     maxParallel: z.number().int().min(1).max(16).nullable().optional(),
     tags: z
       .array(z.string().trim().min(1).max(PROJECT_TAG_MAX_LENGTH))
@@ -308,8 +310,8 @@ export const updateProjectInputSchema = z
     webhook: projectWebhookInputSchema.nullable().optional(),
   })
   .refine(
-    (body) => body.maxParallel !== undefined || body.tags !== undefined || body.webhook !== undefined,
-    'specify maxParallel, tags or webhook',
+    (body) => body.name !== undefined || body.maxParallel !== undefined || body.tags !== undefined || body.webhook !== undefined,
+    'specify name, maxParallel, tags or webhook',
   );
 export type UpdateProjectInput = z.infer<typeof updateProjectInputSchema>;
 

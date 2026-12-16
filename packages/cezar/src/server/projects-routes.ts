@@ -259,7 +259,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
       if ('error' in resolved) return c.json({ error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) }, resolved.code ? 409 : 404);
       const parsed = { data: c.req.valid('json') };
       const { id } = resolved;
-      const { maxParallel, tags, webhook } = parsed.data;
+      const { name, maxParallel, tags, webhook } = parsed.data;
 
       let known = false;
       try {
@@ -274,6 +274,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
         await mergeWriteWorkspaceConfig((config) => {
           const entry = config.projects.find((p) => p.id === id);
           if (!entry) return;
+          if (name !== undefined) entry.name = name;
           if (maxParallel !== undefined) {
             if (maxParallel === null) delete entry.maxParallel;
             else entry.maxParallel = maxParallel;
@@ -293,6 +294,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
       }
       if (!updated) return c.json({ error: `unknown project: ${id}` }, 404);
 
+      workspaceEvents.emit('project-updated', { id });
       await deps.semaphore?.refresh();
       const body: UpdateProjectResponse = {
         project: toProjectListEntry(updated, await probeProjectStatus(updated.root)),

@@ -82,7 +82,7 @@ export function attachHostWorkspaceListeners(
           void refreshMainQuery(queryClient, mainQueryKeys.hosts)
           void Promise.all(refreshIdleHostSearches(queryClient))
         }
-        if (parsed.stateChanged || parsed.indexChanged) {
+        if (parsed.stateChanged || parsed.indexChanged || parsed.projectsChanged) {
           void refreshMainQuery(queryClient, mainQueryKeys.hostsProjects)
         }
         if (parsed.indexChanged) {

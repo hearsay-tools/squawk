@@ -106,7 +106,7 @@ describe('hosts-changed routing, prefix isolation, and zero-host request log', (
 
 describe('topics transport polling, cold bootstrap retry, detail invalidation, and finite sequential refresh', () => {
   it.each([
-    { label: 'root topics healthy stops 30 s /hosts poll', hostPrefix: null, warning: undefined, expectedHostsCalls: 1, expectedProjectsCalls: 2 },
+    { label: 'root topics replaces both polls with events', hostPrefix: null, warning: undefined, expectedHostsCalls: 1, expectedProjectsCalls: 1 },
     { label: 'root topics warning keeps 30 s /hosts retry', hostPrefix: null, warning: 'corrupt hosts.json', expectedHostsCalls: 2, expectedProjectsCalls: 2 },
     { label: 'host prefix keeps 30 s finite reads', hostPrefix: 'h1', warning: undefined, expectedHostsCalls: 2, expectedProjectsCalls: 2 },
   ])('$label', async ({ hostPrefix, warning, expectedHostsCalls, expectedProjectsCalls }) => {
@@ -133,7 +133,27 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
     expect(hostsCalls).toBe(expectedHostsCalls)
     expect(projectsCalls).toBe(expectedProjectsCalls)
+    if (expectedProjectsCalls === 1) {
+      const source = new EventTarget() as unknown as LiveWorkspaceSource
+      attachHostWorkspaceListeners(source, client, hostsRunsIndexSync(client))
+      emitHostEvent(source, 'hosts-changed', { hostIds: ['h1'], stateChanged: false, indexChanged: false, projectsChanged: true })
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      expect(hostsCalls).toBe(1)
+    }
     expect(result.current.projects.data?.hosts[0]?.projects?.[0]?.tags).toEqual(['new'])
+    session.unsubscribe()
+  })
+
+  it('retries a missing project list once and stops when the connected host answers', async () => {
+    const session = mountLiveTestSession()
+    client = session.client
+    let reads = 0
+    stubFetchUrls(() => jsonResponse(makeHostsProjectsResponse({
+      hosts: [makeHostProjectsEntry('h1', 'connected', ++reads === 1 ? null : [])],
+    })))
+    renderHook(() => useMainHostsProjects(), { wrapper })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * HOSTS_REFRESH_MS + 100) })
+    expect(reads).toBe(2)
     session.unsubscribe()
   })
 

@@ -865,7 +865,7 @@ export type ParsedWorkspaceSseEvent =
   | { type: 'change'; change: HostIndexChange }
   | { type: 'usage'; project: string; usage: Readonly<Record<string, ProcessUsage>> }
   | { type: 'project-removed'; projectId: string }
-  | { type: 'project-refresh' }
+  | { type: 'project-added' | 'project-updated' | 'project-refresh' }
   | { type: 'ignore' };
 
 export function parseWorkspaceSseEvent(sse: ParsedSseEvent): ParsedWorkspaceSseEvent {
@@ -900,7 +900,13 @@ export function parseWorkspaceSseEvent(sse: ParsedSseEvent): ParsedWorkspaceSseE
       const projectId = parseProjectIdField(sse.data);
       return projectId ? { type: 'project-removed', projectId } : { type: 'ignore' };
     }
-    case 'project-added':
+    case 'project-updated':
+      return parseProjectIdField(sse.data) ? { type: 'project-updated' } : { type: 'ignore' };
+    case 'project-added': {
+      const data = parseJsonSafe(sse.data) as { project?: { id?: unknown } } | null;
+      const id = data?.project?.id;
+      return typeof id === 'string' && id.length > 0 ? { type: 'project-added' } : { type: 'ignore' };
+    }
     case 'project-ready':
       return { type: 'project-refresh' };
     default:

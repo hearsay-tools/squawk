@@ -555,6 +555,20 @@ describe('workspace projects API', () => {
       };
     };
 
+    it('renames in place and publishes only the id after a successful edit', async () => {
+      const other = await registerProject(otherRoot, undefined, testHome());
+      const workspaceEvents = new WorkspaceEventBus();
+      const seen: unknown[] = [];
+      workspaceEvents.on((event, data) => seen.push({ event, data }));
+      for (const name of ['', '  ', 1, null, 'x'.repeat(201)]) {
+        expect((await patch(other.id, { name }, { workspaceEvents })).status).toBe(400);
+      }
+      const result = await patch(other.id, { name: '  My repo  ' }, { workspaceEvents });
+      expect(result.status).toBe(200);
+      expect((await getProjects()).projects.find((p) => p.id === other.id)).toMatchObject({ name: 'My repo', root: other.root });
+      expect(seen).toEqual([{ event: 'project-updated', data: { id: other.id } }]);
+    });
+
     it('sets the per-project value, persists it, and refreshes the semaphore', async () => {
       const other = await registerProject(otherRoot, undefined, testHome());
       const { semaphore, refreshes } = countingSemaphore();
