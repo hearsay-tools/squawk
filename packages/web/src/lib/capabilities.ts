@@ -8,18 +8,6 @@ import type { ProjectRouteMatcher } from './project-route-matcher'
 type HealthCapabilities = { capabilities?: Partial<HealthResponse['capabilities']> | undefined } | null | undefined
 
 /**
- * The one browser-side reading of `capabilities.automations` (hearsay-tools/squawk#1401).
- * Used by the Tasks-page origin chip, the prompt templates, the automation names and the Automations page.
- *
- * Only a health payload that says `automations: true` makes them available. A payload without
- * the field, `false`, and no payload yet all read as unavailable, so no entry appears before the
- * server has answered and none of them disappears again once it has.
- */
-export function automationsAvailable(health: HealthCapabilities): boolean {
-  return health?.capabilities?.automations === true
-}
-
-/**
  * `unknown` until this component has seen a health payload; after that:
  * - `available`: `capabilities.automations === true`
  * - `disabled`: `capabilities.automations === false` (`HSQ_AUTOMATIONS=0`)
@@ -75,11 +63,6 @@ export function useAutomationsAvailable(): boolean {
 export function reportsAvailability(health: HealthCapabilities): FeatureAvailability {
   if (!health) return 'unknown'
   return health.capabilities?.reports === true ? 'available' : 'absent'
-}
-
-/** True only when a health payload explicitly says `capabilities.reports === true`. */
-export function reportsAvailable(health: HealthCapabilities): boolean {
-  return reportsAvailability(health) === 'available'
 }
 
 /** Reports availability from the last committed health payload. */

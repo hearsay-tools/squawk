@@ -10,7 +10,6 @@ import type {
 } from '@open-mercato/cezar-api-client'
 
 import {
-  buildAutomationTask,
   availableRunners,
   buildCreateRunBody,
   effortOptionsForModel,
@@ -49,7 +48,6 @@ describe('completion choices in create bodies', () => {
     expect(buildCreateRunBody(input)).not.toHaveProperty('autoMergePr')
     expect(buildCreateRunBody({ ...input, archiveWhenDone: true, autoMergePr: false })).toMatchObject({ archiveWhenDone: true })
     expect(buildCreateRunBody({ ...input, archiveWhenDone: true, autoMergePr: true })).toMatchObject({ archiveWhenDone: true, autoMergePr: true })
-    expect(buildAutomationTask({ ...input, autoMergePr: true })).toMatchObject({ autoMergePr: true })
   })
 })
 
@@ -60,7 +58,6 @@ describe('task access in create bodies (hearsay-tools/cezarion#2784)', () => {
     expect(buildCreateRunBody({ ...input, allowWorkers: true, allowMessaging: true })).not.toHaveProperty('allowMessaging')
     expect(buildCreateRunBody({ ...input, allowWorkers: false, allowMessaging: true })).toMatchObject({ allowWorkers: false })
     expect(buildCreateRunBody({ ...input, allowWorkers: true, allowMessaging: false })).toMatchObject({ allowMessaging: false })
-    expect(buildAutomationTask({ ...input, allowWorkers: false })).toMatchObject({ allowWorkers: false })
   })
 })
 
@@ -413,7 +410,7 @@ describe('buildCreateRunBody — the exact POST /api/v1/runs payloads legacy sen
     })
   })
 
-  it('keeps a locked native default visible while omitting it from direct and automation requests', () => {
+  it('keeps a locked native default visible while omitting it from direct requests', () => {
     const model = resolveModel(null, 'claude', RUNNERS_RESPONSE, { claude: 'native-sonnet' })
     expect(model).toBe('native-sonnet')
 
@@ -427,7 +424,6 @@ describe('buildCreateRunBody — the exact POST /api/v1/runs payloads legacy sen
       images: [],
     }
     expect(buildCreateRunBody(opts).model).toBeUndefined()
-    expect(buildAutomationTask(opts).model).toBeUndefined()
   })
 
   it('omits runner when the chosen connected runner equals the server default', () => {
@@ -510,25 +506,6 @@ describe('pushRecentSource (recency, #picker)', () => {
 
   it('handles an undefined starting list', () => {
     expect(pushRecentSource(undefined, s('a'))).toEqual([s('a')])
-  })
-})
-
-describe('buildAutomationTask', () => {
-  it('uses the New task serializer while dropping one-shot transport fields', () => {
-    expect(buildAutomationTask({
-      task: 'Review {{github.url}}',
-      source: { source: 'skill', ref: 'om-code-review' },
-      model: 'opus',
-      runner: 'claude',
-      defaultRunner: 'claude',
-      images: [{ mediaType: 'image/png', data: 'ignored' }],
-      autonomous: true,
-    })).toEqual({
-      prompt: 'Review {{github.url}}',
-      steps: [{ id: 'task', name: 'om-code-review', skill: 'om-code-review', prompt: '{{task}}' }],
-      model: 'opus',
-      autonomous: true,
-    })
   })
 })
 
