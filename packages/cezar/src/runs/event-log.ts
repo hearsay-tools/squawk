@@ -175,11 +175,11 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
   }
 
   hasProjection(runId: string, projectionId: string, pass?: Map<string, Readonly<TranscriptFacts>>): boolean {
-    let facts = pass?.get(runId);
-    if (!facts) {
-      facts = this.state.transcriptFacts.transcriptFacts(runId);
-      pass?.set(runId, facts);
-    }
+    const cached = pass?.get(runId);
+    if (cached && hasProjectionId(cached, projectionId)) return true;
+    // A peer owner can append between lookups. Only a fresh miss permits a repair.
+    const facts = this.state.transcriptFacts.transcriptFacts(runId);
+    pass?.set(runId, facts);
     return hasProjectionId(facts, projectionId);
   }
 

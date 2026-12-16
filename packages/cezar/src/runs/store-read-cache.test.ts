@@ -115,6 +115,18 @@ describe('store.queries.withReadCache', () => {
     });
   });
 
+  it('rechecks a projection miss when a peer owner appended during the pass', () => {
+    const owner = open();
+    const reader = open();
+    const pass = new Map();
+    const first = 'conversation-message:m:queued';
+    const second = 'request-outcome:m';
+    owner.eventLog.appendEvent(run.id, { type: 'conversation-message', projectionId: first });
+    expect(reader.eventLog.hasProjection(run.id, first, pass)).toBe(true);
+    owner.eventLog.appendEvent(run.id, { type: 'request-outcome', projectionId: second });
+    expect(reader.eventLog.hasProjection(run.id, second, pass)).toBe(true);
+  });
+
   it('fetches and decodes each cold worker once per family pass', () => {
     const root = record({ delegation: rootDelegation() });
     const id = randomUUID();
