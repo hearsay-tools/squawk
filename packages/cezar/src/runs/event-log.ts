@@ -18,7 +18,7 @@ import { originatingIssue, refUrlNumber, referencedPrDeclaration, resolveIssueRe
 import type { RepoHandle, RunEvent, RunRecord } from './store.ts';
 import { isRepoScopedRef, promptNamesRepo } from './task-refs.ts';
 import type { RunTranscriptFacts } from './transcript-facts-topic.ts';
-import { hasProjectionId } from './transcript-facts.ts';
+import { hasProjectionId, type TranscriptFacts } from './transcript-facts.ts';
 
 /** NDJSON transcript text to events; a damaged line is skipped, never fatal. */
 function parseEvents(raw: string): RunEvent[] {
@@ -174,8 +174,13 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
     return full;
   }
 
-  hasProjection(runId: string, projectionId: string): boolean {
-    return hasProjectionId(this.state.transcriptFacts.transcriptFacts(runId), projectionId);
+  hasProjection(runId: string, projectionId: string, pass?: Map<string, Readonly<TranscriptFacts>>): boolean {
+    const cached = pass?.get(runId);
+    if (cached && hasProjectionId(cached, projectionId)) return true;
+    // A peer owner can append between lookups. Only a fresh miss permits a repair.
+    const facts = this.state.transcriptFacts.transcriptFacts(runId);
+    pass?.set(runId, facts);
+    return hasProjectionId(facts, projectionId);
   }
 
   /** `readEvents` off the event loop (async read and async brotli), for collection paths. */

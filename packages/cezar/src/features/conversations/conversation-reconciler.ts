@@ -12,6 +12,7 @@ import {
   reconcileConversationState,
   rootsAwaitingPeer,
 } from './conversations.ts';
+import { reservedReplies } from './questions.ts';
 import { closeLegacyRoutedQuestionOutcome } from './legacy-routed-question.ts';
 
 const RETRY_DELAY_MS = 1_000;
@@ -109,6 +110,17 @@ export function createConversationReconciler(project: FamilyReconcileProject): F
   };
 
   const participant: FamilyReconcileParticipant = {
+    canReuseRecovery(family) {
+      const delegation = family[0]?.delegation;
+      if (delegation?.role !== 'root' || delegation.historyDeletion) return false;
+      const state = delegation.conversation;
+      if (!state || reservedReplies(state) || earliestOpenRequestDeadline(state) !== undefined) return false;
+      // Peer participants and amendments to archived requests have dependencies outside this pass.
+      const members = new Set(family.map(run => run.id));
+      const messages = new Set(state.messages.map(message => message.id));
+      return state.messages.every(m => members.has(m.senderRunId) && members.has(m.recipientRunId)) &&
+        state.outcomes.every(outcome => messages.has(outcome.requestId));
+    },
     beforeFamilyPass(family, ctx) {
       for (const root of family) reconcileRoot(root, ctx);
     },

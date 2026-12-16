@@ -82,6 +82,82 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     for (const family of [a, b]) expect(store.eventLog.readEvents(family.parentId).some(e => e.type === 'conversation-message')).toBe(true);
   });
 
+  const reopen = () => {
+    manager.dispose(); store.close();
+    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    openManager();
+    return vi.spyOn(store.transcriptFacts, 'prepareRecoveryFacts');
+  };
+
+  const verifySettled = async () => {
+    for (const { workerId } of [a, b]) {
+      const generation = store.workerExecutions.commitWorkerExecutionStart(workerId);
+      expect(store.workerExecutions.commitWorkerExecutionComplete(workerId, generation)).toBe(true);
+    }
+    // First repair the missing projections. Only a subsequent clean pass can certify them.
+    await manager.recover();
+    const prepare = reopen();
+    await manager.recover();
+    expect(prepare.mock.calls).toContainEqual([a.parentId]);
+  };
+
+  it('never certifies a terminal worker whose execution is still queued', async () => {
+    await manager.recover();
+    reopen();
+    await manager.recover();
+    const prepare = reopen();
+    await manager.recover();
+    expect(prepare.mock.calls).toContainEqual([a.parentId]);
+  });
+
+  it('skips verified cold families across restarts but not a changed worker or resumed parent', async () => {
+    await verifySettled();
+    const clean = reopen();
+    await manager.recover();
+    expect(clean.mock.calls).not.toContainEqual([a.parentId]);
+    expect(clean.mock.calls).not.toContainEqual([b.parentId]);
+    store.updateRun(a.workerId, { title: 'changed' });
+    const changed = reopen();
+    await manager.recover();
+    expect(changed.mock.calls).toContainEqual([a.parentId]);
+    expect(changed.mock.calls).not.toContainEqual([b.parentId]);
+    setRunStatus(store, b.parentId, RUN_STATUS.running);
+    const resumed = reopen();
+    vi.spyOn(manager, 'continueRun').mockReturnValue({ ok: false, error: 'stop fixture launch' });
+    await manager.recover();
+    expect(resumed.mock.calls).toContainEqual([b.parentId]);
+  });
+
+  it.each(['plain', 'facts', 'damaged facts'] as const)('rechecks a verified family after losing %s', async which => {
+    await verifySettled();
+    const paths = historyPaths(join(root, '.ai/cezar'), a.workerId);
+    if (which === 'damaged facts') writeFileSync(paths.facts, 'invalid');
+    else rmSync(paths[which]);
+    const prepare = reopen();
+    await manager.recover();
+    expect(prepare.mock.calls).toContainEqual([a.parentId]);
+    expect(prepare.mock.calls).not.toContainEqual([b.parentId]);
+    expect(store.eventLog.hasProjection(a.workerId, `conversation-message:${a.messageId}:not-delivered`)).toBe(true);
+  });
+
+  it('repairs messages and outcomes committed after verification but not projected before exit', async () => {
+    await verifySettled();
+    manager.dispose();
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    store.commitConversation(a.parentId, { messages: [{ id, senderRunId: a.parentId, recipientRunId: a.workerId,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+      kind: 'request', text: 'result?', createdAt: now, requestHash: 'a'.repeat(64), state: 'accepted' }],
+      outcomes: [{ requestId: id, status: 'completed-without-reply', observedAt: now }] });
+    expect(store.eventLog.hasProjection(a.workerId, `request-outcome:${id}`)).toBe(false);
+    reopen();
+    await manager.recover();
+    for (const member of [a.parentId, a.workerId]) {
+      expect(store.eventLog.hasProjection(member, `conversation-message:${id}:not-delivered`)).toBe(true);
+      expect(store.eventLog.hasProjection(member, `request-outcome:${id}`)).toBe(true);
+    }
+  });
+
   it('leaves fallback conversation families readable and unchanged during boot recovery', async () => {
     manager.dispose(); store.close();
     renameSync(join(root, '.ai/cezar'), join(root, '.ai/squawk'));
