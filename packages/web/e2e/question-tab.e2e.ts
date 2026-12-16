@@ -463,9 +463,8 @@ describe('the Needs you tab', () => {
     open(MIXED, 360, 640, 'off', `needs-you?card=${MERGE}`)
     selected(MERGE, MERGE_TITLE)
     const sample = waitForSettledSample<{
-      card: { x: number; w: number }
       select: { x: number; w: number; h: number }
-      toggles: { y: number; h: number }[]
+      toggles: { x: number; y: number; w: number; h: number }[]
       fold: { y: number; h: number; open: boolean; fields: string[] }
       lastControl: number
     } | null>(browser, `(() => {
@@ -477,14 +476,14 @@ describe('the Needs you tab', () => {
       const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
       const summary = fold.querySelector(':scope > summary');
       return {
-        card: box(card),
         select: box(select),
         toggles: rows.map(box),
         fold: { ...box(summary), open: fold.open, fields: [...fold.querySelectorAll('[data-field-id]')].map((el) => el.getAttribute('data-field-id')) },
         lastControl: Math.max(...rows.map((row) => row.getBoundingClientRect().bottom)),
       };
     })()`, (value) => value !== null, `${VIEW} [data-slot="action-view-card"]`)!
-    expect(sample.select.w).toBeGreaterThanOrEqual(sample.card.w - 2)
+    expect(sample.select.w).toBeGreaterThanOrEqual(sample.toggles[0]!.w - 1)
+    expect(sample.select.x).toBeCloseTo(sample.toggles[0]!.x, 0)
     expect(sample.select.h).toBeGreaterThanOrEqual(44)
     expect(sample.toggles[1]!.y).toBeGreaterThanOrEqual(sample.toggles[0]!.y + sample.toggles[0]!.h - 1)
     expect(sample.fold.open).toBe(false)
