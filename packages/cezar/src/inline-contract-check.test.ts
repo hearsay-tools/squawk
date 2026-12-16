@@ -27,6 +27,24 @@ function inline(files: Record<string, string>, scriptPath = script): { dist: str
   return { dist, status: result.status, stderr: result.stderr };
 }
 
+function contractFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'hsq-host-contract-'));
+  roots.push(root);
+  const fixture = join(root, 'cezar/scripts/inline-contract.mjs');
+  cpSync(script, fixture);
+  for (const dir of ['node_modules', 'src']) symlinkSync(join(import.meta.dirname, '..', dir), join(root, 'cezar', dir), 'junction');
+  cpSync(join(import.meta.dirname, '../../contract/src'), join(root, 'contract/src'), { recursive: true });
+  return { root, fixture };
+}
+
+it('refuses even a transitive schema dependency in a browser module', () => {
+  const { root, fixture } = contractFixture();
+  appendFileSync(join(root, 'contract/src/zoned-time.ts'), "\nimport './reports.ts';\n");
+  const result = inline({ 'app.js': "import '@hearsay-tools/squawk/plugin/contract/activity';" }, fixture);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('pure contract');
+});
+
 describe('inline-contract fails the build on a contract import the bundle lacks (hearsay-tools/cezarion#1431)', () => {
   it('links even a plugin-only importer against the bundle', () => {
     const { status, stderr } = inline({
@@ -38,12 +56,7 @@ describe('inline-contract fails the build on a contract import the bundle lacks 
 
   it('checks even a host-only export with no emitted importer of its module', () => {
     // Copy the build inputs, not the checkout: the new value is intentionally absent from index.ts.
-    const root = mkdtempSync(join(tmpdir(), 'hsq-host-contract-'));
-    roots.push(root);
-    const fixture = join(root, 'cezar/scripts/inline-contract.mjs');
-    cpSync(script, fixture);
-    for (const dir of ['node_modules', 'src']) symlinkSync(join(import.meta.dirname, '..', dir), join(root, 'cezar', dir), 'junction');
-    cpSync(join(import.meta.dirname, '../../contract/src'), join(root, 'contract/src'), { recursive: true });
+    const { root, fixture } = contractFixture();
     appendFileSync(join(root, 'contract/src/runner.ts'), '\nexport const hostOnly = true;\n');
     const { status, stderr } = inline({ 'app.js': "import '@hearsay-tools/squawk/plugin/contract/activity';" }, fixture);
     expect(status, stderr).toBe(1);
@@ -65,6 +78,11 @@ describe('inline-contract fails the build on a contract import the bundle lacks 
     expect(decl).toContain("from './contract/index.js'");
     expect(decl).toContain("from './plugin/feature.js'");
     expect(decl).toContain("import('./contract/activity.js')");
+    for (const name of ['automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time']) {
+      for (const ext of ['js', 'd.ts']) {
+        expect(readFileSync(join(dist, `contract/pure/${name}.${ext}`), 'utf8')).not.toMatch(/zod|index\.js/);
+      }
+    }
     expect(readFileSync(join(dist, 'contract/activity.d.ts'), 'utf8')).toContain('ActivityTool');
 
     // Use the published name, without any workspace aliases. Node loads the shared bundle;

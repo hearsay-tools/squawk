@@ -25,6 +25,10 @@ it.each(['ts', 'js'])('resolves only public contract modules before load in a .%
     const path = extension === 'ts' ? `../../../contract/src/${name}.ts` : '../contract/index.js';
     expect(resolvePluginEntry(`${root}/${name}`, hook)).toBe(new URL(path, hook).href);
   }
+  for (const name of ['automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time']) {
+    const path = extension === 'ts' ? `../../../contract/src/${name}.ts` : `../contract/pure/${name}.js`;
+    expect(resolvePluginEntry(`${root}/${name}`, hook)).toBe(new URL(path, hook).href);
+  }
   for (const name of ['ask-schema', 'per-runner-optional-strings', 'utf8', 'index', 'activity.test', 'test-factories.testkit',
     'missing', 'constructor', 'activity.ts', '', '..', '/activity', 'x/../activity', '..\\activity', '%2e%2e%2factivity']) {
     expect(() => resolvePluginEntry(`${root}/${name}`, hook)).toThrow('Cannot import');

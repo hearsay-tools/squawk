@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { runStatusSchema } from './runs.ts';
+import { REPORTS_QUERY_MAX } from './reports-constants.ts';
 
-export const REPORTS_QUERY_MAX = 1000;
+export * from './reports-constants.ts';
+
 const cursorSchema = z.string().min(1).max(1024);
 
 export const reportsQuerySchema = z.object({
@@ -26,14 +28,6 @@ export const reportsResponseSchema = z.object({
   total: z.number().int().nonnegative(),
 }).strict();
 export type Report = z.infer<typeof reportSchema>;
-
-/** Find the grouped report whose latest snapshot or version history contains `reportId`. */
-export function findReportById<T extends Pick<Report, 'id' | 'versionIds'>>(
-  reports: readonly T[],
-  reportId: string,
-): T | undefined {
-  return reports.find(report => report.id === reportId || (Array.isArray(report.versionIds) && report.versionIds.includes(reportId)));
-}
 export type ReportsResponse = z.infer<typeof reportsResponseSchema>;
 export type ReportsQuery = z.infer<typeof reportsQuerySchema>;
 

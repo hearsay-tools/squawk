@@ -1,4 +1,4 @@
-import { CONTRACT_ENTRIES } from './plugin/contract-modules.ts';
+import { PURE_CONTRACT_MODULES, CONTRACT_ENTRIES } from './plugin/contract-modules.ts';
 
 /** Tarball bundle check — the pure half of `scripts/check-pack.mjs`.
  *
@@ -22,6 +22,7 @@ export const PLUGIN_ENTRY_FILES: readonly string[] = [
   'dist/plugin/feature.js',
   'dist/plugin/acp.js',
   'dist/contract/index.js',
+  ...PURE_CONTRACT_MODULES.flatMap(name => [`dist/contract/pure/${name}.js`, `dist/contract/pure/${name}.d.ts`]),
   ...Array.from(CONTRACT_ENTRIES.values(), name => `dist/contract/${name}.d.ts`),
 ];
 

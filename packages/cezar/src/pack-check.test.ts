@@ -14,6 +14,7 @@ const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.me
 const RUNNERS = ['alpha', 'beta'];
 const RUNNER_ENTRIES = RUNNERS.map(id => `dist/runners/${id}/index.js`);
 /** `files` plus every plugin and runner entry, so a case about the UI sees only UI gaps. */
+const pure = ['automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time'];
 const withEntries = (files: readonly string[]) => [...files, ...PLUGIN_ENTRY_FILES, ...RUNNER_ENTRIES];
 
 // The decision behind `npm run check:pack` (scripts/check-pack.mjs): would the
@@ -84,7 +85,8 @@ describe('findPackGaps', () => {
     ]);
   });
 
-  it.each(['dist/cockpit-kit.d.ts', 'dist/contract/index.js', 'dist/contract/index.d.ts', 'dist/contract/activity.d.ts'])(
+  it.each([...pure.flatMap(name => [`dist/contract/pure/${name}.js`, `dist/contract/pure/${name}.d.ts`]),
+    'dist/cockpit-kit.d.ts', 'dist/contract/index.js', 'dist/contract/index.d.ts', 'dist/contract/activity.d.ts'])(
     'requires %s in the tarball', file => {
       expect(findPackGaps(goodPack.filter(path => path !== file), RUNNERS)).toEqual([expect.stringContaining(`${file} is missing`)]);
     },
@@ -100,7 +102,9 @@ describe('findPackGaps', () => {
     const key = (specifier: string) => specifier.replace('@hearsay-tools/squawk', '.');
     for (const [specifier, stem] of Object.entries(PLUGIN_ENTRY_SUBPATHS)) expected.set(key(specifier), `./dist/plugin/${stem}.js`);
     for (const [specifier, name] of CONTRACT_ENTRIES) {
-      expected.set(key(specifier), { types: `./dist/contract/${name}.d.ts`, default: './dist/contract/index.js' });
+      expected.set(key(specifier), pure.includes(name)
+        ? { types: `./dist/contract/pure/${name}.d.ts`, default: `./dist/contract/pure/${name}.js` }
+        : { types: `./dist/contract/${name}.d.ts`, default: './dist/contract/index.js' });
     }
     expect(exported).toEqual(Object.fromEntries(expected));
     expect(PLUGIN_ENTRY_FILES).toEqual(expect.arrayContaining([...CONTRACT_ENTRIES.values()].map(name => `dist/contract/${name}.d.ts`)));

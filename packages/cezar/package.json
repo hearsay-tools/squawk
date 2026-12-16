@@ -110,7 +110,10 @@
     "./plugin/contract/workflows": { "types": "./dist/contract/workflows.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/workspace": { "types": "./dist/contract/workspace.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/workspace-events": { "types": "./dist/contract/workspace-events.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/zoned-time": { "types": "./dist/contract/zoned-time.d.ts", "default": "./dist/contract/index.js" },
+    "./plugin/contract/automation-constants": { "types": "./dist/contract/pure/automation-constants.d.ts", "default": "./dist/contract/pure/automation-constants.js" },
+    "./plugin/contract/automation-schedule-math": { "types": "./dist/contract/pure/automation-schedule-math.d.ts", "default": "./dist/contract/pure/automation-schedule-math.js" },
+    "./plugin/contract/reports-constants": { "types": "./dist/contract/pure/reports-constants.d.ts", "default": "./dist/contract/pure/reports-constants.js" },
+    "./plugin/contract/zoned-time": { "types": "./dist/contract/pure/zoned-time.d.ts", "default": "./dist/contract/pure/zoned-time.js" },
     "./package.json": "./package.json"
   },
   "files": [

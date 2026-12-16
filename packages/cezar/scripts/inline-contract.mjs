@@ -3,7 +3,7 @@
  * rewrite emitted root and subpath references. Keep source imports unchanged. Remove this step
  * when private runtime resolution is no longer needed.
  *
- * Every subpath repoints to one bundle of `packages/contract/src/index.ts`, so it exports only
+ * Every private subpath repoints to one bundle of `packages/contract/src/index.ts`, so it exports only
  * the names that index re-exports. A module the index reaches through a named re-export (`ask.ts`
  * names a few of `ask-schema.ts`'s) keeps only those names in the bundle. The build fails when an
  * emitted import names a contract value the bundle lacks (hearsay-tools/cezarion#1431).
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
 import { traverse } from '@babel/types';
 import { build } from 'esbuild';
-import { CONTRACT_ENTRIES, PLUGIN_CONTRACT } from '../src/plugin/contract-modules.ts';
+import { CONTRACT_ENTRIES, PLUGIN_CONTRACT, PURE_CONTRACT_MODULES } from '../src/plugin/contract-modules.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = process.argv[2] ? resolve(process.argv[2]) : join(here, '..', 'dist');
@@ -200,6 +200,20 @@ for (const output of Object.values(publicModules.metafile.outputs)) {
   }
 }
 
+// A browser import must not pull in the schema barrel, even through a local re-export.
+// Check the input graph before tree shaking and the emitted module edges after it.
+const pureDir = join(outdir, 'pure');
+const pureSources = PURE_CONTRACT_MODULES.map(name => join(contractRoot, 'src', `${name}.ts`));
+const pure = await build({
+  entryPoints: pureSources, outdir: pureDir, bundle: true, metafile: true,
+  format: 'esm', platform: 'browser', target: 'es2022', packages: 'external',
+});
+for (const [file, input] of Object.entries(pure.metafile.inputs)) {
+  if (!pureSources.includes(resolve(file)) || input.imports.some(edge => edge.external)) {
+    throw new Error(`Unexpected dependency in pure contract: ${file} (${input.imports.map(edge => edge.path).join(', ')})`);
+  }
+}
+
 // `tsc` is located through the module graph rather than a guessed `node_modules` path, because
 // `typescript` is a devDependency of THIS package and may sit here or be hoisted to the workspace
 // root. Via the manifest's own `bin` entry: TypeScript 7's `exports` map does not publish
@@ -232,6 +246,19 @@ for (const name of CONTRACT_ENTRIES.values()) {
   if (existsSync(join(outdir, `${name}.d.ts`))) continue;
   console.error(`inline-contract: tsc emitted no ${name}.d.ts — the bundled contract would ship untyped`);
   process.exit(1);
+}
+
+for (const name of PURE_CONTRACT_MODULES) {
+  const decl = `${name}.d.ts`;
+  writeFileSync(join(pureDir, decl), readFileSync(join(outdir, decl)));
+}
+for (const file of readdirSync(pureDir)) {
+  const text = readFileSync(join(pureDir, file), 'utf8');
+  for (const { value } of declarationSpecifiers(text)) {
+    if (!PURE_CONTRACT_MODULES.some(name => value === `./${name}.js`)) {
+      throw new Error(`Unexpected import in pure contract ${file}: ${value}`);
+    }
+  }
 }
 
 for (const p of referrers) {
