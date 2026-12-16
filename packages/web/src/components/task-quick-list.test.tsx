@@ -44,7 +44,7 @@ const ago = (ms: number) => new Date(NOW - ms).toISOString()
 
 let seq = 0
 
-/** A task matched by the Automations plugin filter and row-label provider (hearsay-tools/squawk#5459, #5460). */
+/** A task matched by the Automations plugin filter and row-label provider (hearsay-tools/squawk#5459, hearsay-tools/squawk#5460). */
 function auto(over: Partial<RunRecord> = {}): RunSummary {
   return {
     ...run(over),
