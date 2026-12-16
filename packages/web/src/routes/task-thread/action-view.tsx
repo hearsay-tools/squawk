@@ -1,7 +1,7 @@
 import './question-view.css'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
-import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
+import type { SupervisorCard } from '@open-mercato/cezar-api-client'
+import { toSupervisorCardSummary, type CardPullRequestIdentity } from '@open-mercato/cezar-api-client/contract/cards'
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 
 import { matchesQuestionCardAsk } from '@/components/card-views'
@@ -13,14 +13,12 @@ import type { DockStandaloneAskTab, DockTab } from '@/lib/card-dock-state'
 import { cardLinkPill } from '@/lib/supervisor-cards'
 import { cn } from '@/lib/utils'
 import { AskContext } from './ask-card'
-import { Markdown } from './markdown'
 import { firstAnswerControl } from './pending-ask-navigation'
 import { TaskFileScope } from './task-file-scope'
 import type { ThreadAsk } from './thread-state'
 
-function HeaderLine({ title, kind, blocking, createdAt, children }: {
+function HeaderLine({ title, blocking, createdAt, children }: {
   title: string
-  kind: string
   blocking: boolean
   createdAt: string | undefined
   children?: ReactNode
@@ -28,7 +26,6 @@ function HeaderLine({ title, kind, blocking, createdAt, children }: {
   return (
     <header data-slot="action-header" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <h3 className="min-w-0 text-base font-semibold wrap-anywhere text-foreground">{title}</h3>
-      <Pill className="min-w-0 wrap-anywhere whitespace-normal">{kind}</Pill>
       {children}
       <RelativeTime iso={createdAt} ago />
       {blocking ? <Pill className="bg-inbox-count text-inbox-count-foreground">Required</Pill> : <span>does not block the task</span>}
@@ -36,16 +33,23 @@ function HeaderLine({ title, kind, blocking, createdAt, children }: {
   )
 }
 
-export function ActionHeader({ card, ui }: { card: SupervisorCard; ui: CardUiDescriptor | undefined }) {
+/** The pull request a card names, as the shared reference chip. */
+export function CardPullRequestChip({ title, pr }: { title: string; pr: CardPullRequestIdentity }) {
+  return (
+    <ReferenceChip
+      taskTitle={title}
+      reference={{ kind: 'PR', number: pr.number, url: `https://${pr.host ?? DEFAULT_PULL_REQUEST_HOST}/${pr.owner}/${pr.repo}/pull/${pr.number}` }}
+    />
+  )
+}
+
+export function ActionHeader({ card }: { card: SupervisorCard }) {
   const { pr } = toSupervisorCardSummary(card)
   const link = cardLinkPill(card)
   return (
-    <HeaderLine title={card.title} kind={ui?.tabLabel?.trim() || card.kind} blocking={card.blocking} createdAt={card.createdAt}>
+    <HeaderLine title={card.title} blocking={card.blocking} createdAt={card.createdAt}>
       {pr ? (
-        <ReferenceChip
-          taskTitle={card.title}
-          reference={{ kind: 'PR', number: pr.number, url: `https://${pr.host ?? DEFAULT_PULL_REQUEST_HOST}/${pr.owner}/${pr.repo}/pull/${pr.number}` }}
-        />
+        <CardPullRequestChip title={card.title} pr={pr} />
       ) : link ? (
         <a href={link.href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap min-w-0 items-center wrap-anywhere text-link-foreground underline focus-visible:outline-2 active:opacity-75">
           {link.label}
@@ -62,7 +66,7 @@ function StandaloneIntro({ tab, ask }: { tab: DockStandaloneAskTab; ask: ThreadA
   const ts = live?.ts ?? tab.ask.ts
   return (
     <>
-      <HeaderLine title={question?.header || question?.question || tab.label} kind={tab.label} blocking createdAt={ts} />
+      <HeaderLine title={question?.header || question?.question || tab.label} blocking createdAt={ts} />
       {context ? <AskContext text={context} ts={ts} /> : null}
     </>
   )
@@ -73,12 +77,10 @@ function ActionIntro({ tab, ask }: { tab: DockTab; ask: ThreadAsk | undefined })
   if (tab.kind === 'standalone-ask') return <StandaloneIntro tab={tab} ask={ask} />
   const live = ask && matchesQuestionCardAsk(tab.card, ask) ? ask : undefined
   const context = live?.context ?? tab.card.context
-  const question = tab.isQuestion || live !== undefined
   return (
     <>
-      <ActionHeader card={tab.card} ui={tab.ui} />
-      {context && question ? <AskContext text={context} ts={live?.ts ?? tab.card.createdAt} /> : null}
-      {context && !question ? <div data-slot="card-context"><Markdown breaks>{context}</Markdown></div> : null}
+      <ActionHeader card={tab.card} />
+      {context ? <AskContext text={context} ts={live?.ts ?? tab.card.createdAt} /> : null}
     </>
   )
 }

@@ -7,7 +7,9 @@ import {
   type SupervisorCard,
 } from '@open-mercato/cezar-api-client/contract/cards'
 import type { RunStatus } from '@open-mercato/cezar-api-client'
+import { pullRequestUrlParts } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 import { ApiError, formatApiError } from '@/api/client'
+import { shortSha } from '@/components/data-primitives'
 import { isHttpUrl } from '@/lib/utils'
 
 /**
@@ -130,6 +132,55 @@ export function layoutCardFields(fields: readonly CardField[]): CardFieldItem[] 
     else items.push({ kind: 'field', field })
   }
   return items
+}
+
+type SingleSelectCardField = Extract<CardField, { type: 'single_select' }>
+
+/**
+ * True when a `single_select` is drawn as the shared select: no option carries a `description`
+ * and the field takes no free text. Every other select field draws option buttons.
+ */
+export function drawsAsSelect(field: CardField): field is SingleSelectCardField {
+  return field.type === 'single_select' && field.allowFreeText !== true && field.options.every((option) => !option.description)
+}
+
+const GIT_SHA = /^[0-9a-f]{40}$/i
+
+/** A text value for a summary line: a 40-hex git SHA is cut to the shared short SHA, a pull request URL to `owner/repo#n`. */
+function shortCardText(text: string): string {
+  if (GIT_SHA.test(text)) return shortSha(text)
+  const pr = pullRequestUrlParts(text)
+  return pr ? `${pr.owner}/${pr.repo}#${pr.number}` : text
+}
+
+/** A chosen value as its button or select item names it; a free-text value stands for itself. */
+function optionText(field: Extract<CardField, { type: 'single_select' | 'multi_select' }>, value: string): string {
+  return field.options.find((option) => option.value === value)?.label ?? value.trim()
+}
+
+function foldedFieldText(field: CardField, value: unknown): string {
+  switch (field.type) {
+    case 'text':
+      return typeof value === 'string' ? shortCardText(value.trim()) : ''
+    case 'single_select':
+      return typeof value === 'string' ? optionText(field, value) : ''
+    case 'multi_select':
+      return Array.isArray(value) ? value.map((entry) => optionText(field, String(entry))).filter((text) => text !== '').join(', ') : ''
+    case 'toggle':
+      return value === true ? field.label : ''
+    case 'display':
+      return field.value
+    case 'engine':
+      return ''
+  }
+}
+
+/** The current non-empty values of the folded fields, joined for the disclosure's summary line. */
+export function advancedFieldsSummary(
+  fields: readonly CardField[],
+  values: Readonly<Record<string, unknown>>,
+): string {
+  return fields.map((field) => foldedFieldText(field, values[field.id])).filter((text) => text !== '').join(' · ')
 }
 
 /** The submitted value of an `engine` field; a missing key means "use the default". */

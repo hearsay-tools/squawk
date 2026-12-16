@@ -337,47 +337,42 @@ function buildPrTargetFields(input: MergePrCardInput, cardPr: CardPullRequestIde
   const pr = cardPr ?? cardPullRequestFromRecord(input);
   const initialUrl = pr ? pullRequestWebUrl(pr) : optionalTrimmed(input.prUrl ?? input.url);
   const initialNumber = pr?.number ?? input.prNumber ?? input.number;
-  const linkValue = pr ? pullRequestKey(pr) : initialUrl ?? (initialNumber ? `#${initialNumber}` : 'Pull request');
-  const fields: CardField[] = [
-    {
-      id: 'prLink',
-      type: 'display',
-      label: 'Pull request',
-      value: linkValue,
-      ...(initialUrl ? { href: initialUrl } : {}),
-    },
-  ];
   if (initialUrl) {
-    fields.push({
+    return [{
       id: 'prUrl',
       type: 'text',
       label: 'PR URL',
       defaultValue: initialUrl,
       placeholder: 'https://github.com/owner/repo/pull/123',
       required: true,
-    });
-  } else if (initialNumber !== undefined) {
-    fields.push({
-      id: 'prNumber',
-      type: 'text',
-      label: 'PR number',
-      defaultValue: String(initialNumber),
-      placeholder: '123',
-      required: true,
-    });
+      advanced: true,
+    }];
   }
-  return fields;
+  if (initialNumber === undefined) return [];
+  return [{
+    id: 'prNumber',
+    type: 'text',
+    label: 'PR number',
+    defaultValue: String(initialNumber),
+    placeholder: '123',
+    required: true,
+    advanced: true,
+  }];
+}
+
+function requirePassingChecksHint(input: MergePrCardInput): string {
+  return input.requirePassingChecks === false
+    ? 'The agent proposed off. Branch rules still apply.'
+    : 'Merge only when CI checks are present and pass';
 }
 
 function buildMergePrFields(input: MergePrCardInput, ctx: CardUiContext): CardField[] {
   const defaultBranch = payloadHeadRef(input) ?? '';
   return [
-    ...buildPrTargetFields(input, ctx.card.pr),
     {
       id: 'method',
       type: 'single_select',
       label: 'Merge method',
-      header: 'Method',
       options: [
         { value: DEFAULT_METHOD_SENTINEL, label: 'Repository default' },
         { value: 'squash', label: 'Squash' },
@@ -387,11 +382,27 @@ function buildMergePrFields(input: MergePrCardInput, ctx: CardUiContext): CardFi
       defaultValue: input.method ?? DEFAULT_METHOD_SENTINEL,
     },
     {
+      id: 'requirePassingChecks',
+      type: 'toggle',
+      label: 'Require passing checks',
+      description: requirePassingChecksHint(input),
+      defaultValue: input.requirePassingChecks ?? true,
+    },
+    {
+      id: 'markReady',
+      type: 'toggle',
+      label: 'Mark draft ready',
+      description: 'Promote a draft before the merge',
+      defaultValue: input.markReady ?? true,
+    },
+    ...buildPrTargetFields(input, ctx.card.pr),
+    {
       id: 'expectedHeadRef',
       type: 'text',
       label: 'Expected branch',
       defaultValue: defaultBranch,
       placeholder: 'PR branch',
+      advanced: true,
     },
     {
       id: 'expectedHeadSha',
@@ -399,20 +410,7 @@ function buildMergePrFields(input: MergePrCardInput, ctx: CardUiContext): CardFi
       label: 'Expected head SHA',
       defaultValue: optionalTrimmed(input.expectedHeadSha) ?? '',
       placeholder: 'Current PR head',
-    },
-    {
-      id: 'requirePassingChecks',
-      type: 'toggle',
-      label: 'Require passing checks',
-      description: 'Require CI checks to be present and passing before merging',
-      defaultValue: input.requirePassingChecks ?? true,
-    },
-    {
-      id: 'markReady',
-      type: 'toggle',
-      label: 'Mark draft ready',
-      description: 'Promote a draft pull request to ready for review before merging',
-      defaultValue: input.markReady ?? true,
+      advanced: true,
     },
   ];
 }
@@ -884,6 +882,7 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
     return {
       fields: buildMergePrFields(input, ctx),
       tabLabel: 'Merge PR',
+      advancedLabel: 'Merge target',
       submitLabel: willContinue ? 'Merge & continue' : 'Merge',
       dismissLabel: 'Dismiss',
     };

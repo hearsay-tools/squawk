@@ -51,8 +51,13 @@ export const cardSelectOptionSchema = z.object({
 }).strict();
 export type CardSelectOption = z.infer<typeof cardSelectOptionSchema>;
 
-const cardSelectFieldBase = {
+const cardFieldBase = {
   id: z.string().min(1).max(64),
+  advanced: z.boolean().optional(),
+} as const;
+
+const cardSelectFieldBase = {
+  ...cardFieldBase,
   label: z.string().min(1).max(ASK_LIMITS.question),
   header: z.string().min(1).max(ASK_LIMITS.header).optional(),
   options: z.array(cardSelectOptionSchema).min(1),
@@ -60,9 +65,14 @@ const cardSelectFieldBase = {
   required: z.boolean().optional(),
 } as const;
 
+/**
+ * Card fields, drawn by the `fields` view in descriptor order. `advanced: true` marks a field an
+ * operator seldom edits: the view folds every advanced field behind one disclosure after the other
+ * fields, labelled by the descriptor's `advancedLabel`. A required advanced field that is empty opens it.
+ */
 export const cardFieldSchema = z.discriminatedUnion('type', [
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardFieldBase,
     type: z.literal('text'),
     label: z.string().min(1).max(ASK_LIMITS.question),
     header: z.string().min(1).max(ASK_LIMITS.header).optional(),
@@ -82,7 +92,7 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
     defaultValues: z.array(z.string()).optional(),
   }).strict(),
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardFieldBase,
     type: z.literal('toggle'),
     label: z.string().min(1).max(160),
     description: z.string().max(ASK_LIMITS.description).optional(),
@@ -93,7 +103,7 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
    * value is `{ runner?, model?, effort? }` and a missing key means "use the default".
    */
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardFieldBase,
     type: z.literal('engine'),
     label: z.string().min(1).max(160),
     runner: z.string().min(1).max(64).optional(),
@@ -101,7 +111,7 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
     effort: z.string().min(1).max(32).optional(),
   }).strict(),
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardFieldBase,
     type: z.literal('display'),
     label: z.string().min(1).max(160),
     value: z.string().max(2_048),
@@ -120,10 +130,15 @@ export type CardView = z.infer<typeof cardViewSchema>;
 export const emptyCardViewPropsSchema = z.object({}).strict();
 export type EmptyCardViewProps = z.infer<typeof emptyCardViewPropsSchema>;
 
+/**
+ * What a kind returns from `describeUi`. `advancedLabel` names the disclosure that holds the fields
+ * marked `advanced`; without it the cockpit says "More options".
+ */
 export const cardUiDescriptorSchema = z.object({
   fields: z.array(cardFieldSchema),
   view: cardViewSchema.optional(),
   tabLabel: z.string().min(1).max(CARD_TAB_LABEL_MAX).optional(),
+  advancedLabel: z.string().min(1).max(60).optional(),
   submitLabel: z.string().min(1).max(60).optional(),
   dismissLabel: z.string().min(1).max(60).optional(),
 }).strict();

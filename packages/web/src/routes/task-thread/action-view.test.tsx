@@ -27,20 +27,22 @@ afterEach(() => {
 })
 
 describe('ActionView', () => {
-  it('keeps the full title, kind, PR, age and Markdown before the controls in one scroller', async () => {
+  it('keeps the full title, PR, age and the agent-framed context before the controls in one scroller', async () => {
     const ui = { fields: [], submitLabel: 'Merge', tabLabel: 'Merge PR' }
     const merge = { ...card, pr: { owner: 'org', repo: 'repo', number: 42 } }
     const tab = buildDockModel({ cards: [merge], cardUis: { m: ui } }).tabs[0]!
     const { container } = render(<ActionView {...props} tab={tab}><button>Merge</button></ActionView>)
     const view = container.querySelector('[data-slot="action-view"]')!
     expect(view.contains(screen.getByRole('heading', { name: card.title }))).toBe(true)
-    expect(view.querySelector('[data-slot="pill"]')?.textContent).toBe('Merge PR')
+    expect(view.querySelector('[data-slot="action-header"] [data-slot="pill"]')).toBeNull()
     expect(view.querySelector('[data-slot="pr-chip"]')?.textContent).toContain('#42')
     expect(view.querySelector('time')?.dateTime).toBe(createdAt)
     expect(view.textContent).toContain('does not block the task')
     const panel = view.querySelector('[data-slot="action-view-card"]')!
     const report = await screen.findByText('the report')
     expect(view.contains(report)).toBe(true)
+    expect(report.closest('article[data-role="agent"] [data-slot="ask-context"]')).not.toBeNull()
+    expect(view.querySelector('[data-slot="card-context"]')).toBeNull()
     expect(report.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(firstActionControl(container)).toBe(screen.getByRole('button', { name: 'Merge' }))
   })
@@ -102,7 +104,7 @@ describe('ActionView', () => {
       <ActionView {...props} tab={tab} linkedCardId={id}>
         {cards.map(item => (
           <article key={item.id} data-card-id={item.id}>
-            <ActionHeader card={item} ui={ui} />
+            <ActionHeader card={item} />
             <button>Done {item.id}</button>
           </article>
         ))}

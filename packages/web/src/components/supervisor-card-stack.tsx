@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
+import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
 import {
   CardDockReadyContext,
@@ -39,7 +40,7 @@ import {
 } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
-import { ActionHeader, ActionView } from '@/routes/task-thread/action-view'
+import { ActionHeader, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
 import { NeedsYouPanePortal } from '@/routes/task-thread/needs-you-pane'
 import { Markdown } from '@/routes/task-thread/markdown'
 
@@ -642,6 +643,7 @@ function DockCardShell({
   )
   const { run, card, fields, values, busy, error, submit, submitLabel, dismiss } = cardViewProps
   const actionView = inActionView(cardViewProps.host)
+  const { pr } = toSupervisorCardSummary(card)
   const serverSubmitting = card.phase === 'submitting'
   const submitting = inFlight === 'submit' || serverSubmitting
   const dismissing = inFlight === 'dismiss'
@@ -673,7 +675,7 @@ function DockCardShell({
       >
         {actionView ? variant === 'checklist' && (
           <>
-            <ActionHeader card={card} ui={ui} />
+            <ActionHeader card={card} />
             {card.context ? <div data-slot="card-context"><Markdown breaks>{card.context}</Markdown></div> : null}
           </>
         ) : (
@@ -686,7 +688,7 @@ function DockCardShell({
                   <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
                     {view.cardName?.(card, values) ?? card.title}
                   </h3>
-                  <CardLinkPill link={link} />
+                  {pr ? <CardPullRequestChip title={card.title} pr={pr} /> : <CardLinkPill link={link} />}
                 </div>
                 {card.context ? <CardContext context={card.context} /> : null}
               </div>
@@ -750,6 +752,7 @@ function SupervisorCardItem({
     projectId,
     card,
     fields,
+    advancedLabel: ui?.advancedLabel,
     values,
     setValue: onFieldChange,
     submit: (explicitValues) => onSubmit(fields, explicitValues),

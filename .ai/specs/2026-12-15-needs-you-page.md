@@ -63,7 +63,8 @@ Verified against `main` at `939a8c8fe`:
 One component draws one decision in both places. It replaces `QuestionViewLayout`.
 
 - **One scroller.** The context comes first and the card follows it, in one scroll area. No part is pinned. This is the phone rule of today, used at every width.
-- **Header line:** the card's full title, a neutral `Pill` with the kind's tab label, a `ReferenceChip` when the card has a pull request, a `RelativeTime` for its age, and the words "does not block the task" for a non-blocking card. The `Required` chip marks a blocking card.
+- **Header line:** the card's full title, a `ReferenceChip` when the card has a pull request, a `RelativeTime` for its age, and the words "does not block the task" for a non-blocking card. The `Required` chip marks a blocking card. The selected tab names the kind, so the line carries no kind `Pill`.
+- **Context:** the context of every card, of every kind, is drawn with `AskContext`, the agent response frame with its time and copy actions. The view draws no bare Markdown for a context.
 - **Body:** the card's own view from the card view registry (`question`, `task-launch`, `checklist`, the field grid). The view gets the props it gets in the dock.
 - **Arrival:** when the context and the card do not fit, the view opens at the top of the context and shows one row at the bottom edge, "Go to the answer", that scrolls to the card. The row goes away while the card's first control is in view. This is the folded row of `AskCard` today, used for every kind.
 - **A pending question without a card** (a run saved before `hearsay-tools/squawk#5114`, or a run whose card slots were full) is drawn in the same view from the ask, as the dock does today.

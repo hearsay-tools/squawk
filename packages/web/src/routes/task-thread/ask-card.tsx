@@ -224,11 +224,12 @@ export function AskCard({
 }
 
 /**
- * The draft, findings or evidence the agent sent with its question (hearsay-tools/cezarion#1458),
- * as an ordinary agent response, with its time and the same copy actions. The thread owns
- * scrolling, even for long context. It takes the agent response body size (hearsay-tools/squawk#5142),
- * except in the phone Question view, where it stands alone above the card and stays compact, so
- * context, options and footer fit one 390 × 844 screen.
+ * The draft, findings or evidence the agent sent with a decision (hearsay-tools/cezarion#1458),
+ * as an ordinary agent response, with its time and the same copy actions. It is the one way to
+ * draw a decision's context on the Needs you action view, for a question and for every other card
+ * kind. The thread owns scrolling, even for long context. It takes the agent response body size
+ * (hearsay-tools/squawk#5142), except in the phone Question view, where it stands alone above the
+ * card and stays compact, so context, options and footer fit one 390 × 844 screen.
  */
 export function AskContext({ text, ts }: { text: string; ts?: string | undefined }) {
   const { markdownRef, actions, error } = useReplyCopy(text)

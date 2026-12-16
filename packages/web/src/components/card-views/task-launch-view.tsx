@@ -1,15 +1,14 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { SlidersHorizontalIcon } from '@/components/design-icons'
 import type { CardField, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { emptyCardViewPropsSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { useUiState } from '@/api/queries'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
 import { PromptTemplateMenu } from '@/components/prompt-template-menu'
 import { CardEngineField, CardFieldControl } from '@/components/supervisor-card-fields'
-import { DisclosureSummary } from '@/components/ui/disclosure'
 import { normalizePromptTemplates } from '@/lib/prompt-templates'
 import { hasMissingRequiredField } from '@/lib/supervisor-cards'
 import { CardDetailSheet } from './card-detail-sheet'
+import { CardOptions } from './card-options'
 import { CardDockReadyContext } from './fields-view'
 import type { CardViewDefinition, CardViewProps } from './types'
 
@@ -96,26 +95,24 @@ function ExecutionSettings({
   const workflow = textField(fields, WORKFLOW_FIELD)
   const toggles = [toggleField(fields, WORKTREE_FIELD), toggleField(fields, AUTONOMOUS_FIELD)]
   if (!title && !workflow && toggles.every((toggle) => toggle === undefined)) return null
-  const summary = settingsSummary(values)
   return (
-    <details data-slot="execution-options" className="group rounded-lg border border-border bg-background">
-      <DisclosureSummary className="min-h-9 gap-2 px-2.5 py-1 text-xs text-muted-foreground max-md:min-h-tap pointer-hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-link-foreground">
-        <SlidersHorizontalIcon aria-hidden="true" className="size-4 shrink-0 text-accent-text" />
-        <span className="font-medium text-foreground">Execution settings</span>
-        {summary ? <span data-slot="execution-summary" className="min-w-0 flex-1 truncate">{summary}</span> : null}
-      </DisclosureSummary>
-      <div className="flex flex-col gap-2 border-t border-border px-2.5 py-2">
-        {title || workflow ? (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {control(title)}
-            {control(workflow)}
-          </div>
-        ) : null}
-        <div data-slot="card-toggles" className="grid min-w-0 grid-cols-1 gap-x-4 divide-y divide-border sm:grid-cols-2 sm:divide-y-0">
-          {toggles.map(control)}
+    <CardOptions
+      slot="execution-options"
+      summarySlot="execution-summary"
+      label="Execution settings"
+      summary={settingsSummary(values)}
+      bodyClassName="flex flex-col gap-2"
+    >
+      {title || workflow ? (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {control(title)}
+          {control(workflow)}
         </div>
+      ) : null}
+      <div data-slot="card-toggles" className="grid min-w-0 grid-cols-1 gap-x-4 divide-y divide-border sm:grid-cols-2 sm:divide-y-0">
+        {toggles.map(control)}
       </div>
-    </details>
+    </CardOptions>
   )
 }
 
