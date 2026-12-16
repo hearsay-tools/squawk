@@ -10,6 +10,7 @@ import { DEFAULT_PULL_REQUEST_HOST, pullRequestUrlParts } from './pull-request-u
 export const CARD_OPEN_LIMIT = 5;
 export const CARD_CLOSED_RETENTION_LIMIT = 16;
 export const CARD_TITLE_MAX = 160;
+export const CARD_PREVIEW_MAX = 200;
 export const CARD_CONTEXT_MAX = ASK_LIMITS.context;
 export const CARD_OUTCOME_SUMMARY_MAX = 1_000;
 export const CARD_KEY_MAX = 128;
@@ -182,6 +183,7 @@ export const supervisorCardSummarySchema = z.object({
   // Older saved index entries omit the card creation time.
   createdAt: z.string().optional(),
   title: z.string().min(1).max(CARD_TITLE_MAX),
+  preview: z.string().min(1).max(CARD_PREVIEW_MAX).optional(),
   pr: cardPullRequestIdentitySchema.optional(),
 }).strict();
 export type SupervisorCardSummary = z.infer<typeof supervisorCardSummarySchema>;
@@ -341,6 +343,90 @@ export function cardPullRequestFromRecord(source: Record<string, unknown> | unde
   return undefined;
 }
 
+function collapseWhitespace(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function stripHighSurrogateTail(value: string): string {
+  if (value.length === 0) return value;
+  const code = value.charCodeAt(value.length - 1);
+  return code >= 0xd800 && code <= 0xdbff ? value.slice(0, -1) : value;
+}
+
+function truncatePreview(text: string, max: number, suffix = ''): string {
+  if (text.length + suffix.length <= max) return `${text}${suffix}`;
+  const budget = max - suffix.length - 1;
+  if (budget <= 0) return stripHighSurrogateTail(`${text}${suffix}`.slice(0, max)).trimEnd();
+  let cut = stripHighSurrogateTail(text.slice(0, budget)).trimEnd();
+  if (text[budget] !== undefined && !/\s/.test(text[budget]!)) {
+    const lastSpace = cut.lastIndexOf(' ');
+    if (lastSpace >= Math.floor(budget * 0.6)) {
+      cut = cut.slice(0, lastSpace).trimEnd();
+    }
+  }
+  return `${cut}…${suffix}`;
+}
+
+function plainTextSnippet(markdown: string): string {
+  const lines = markdown.split(/\r?\n/);
+  const cleaned: string[] = [];
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (/^(?:```|~~~)/.test(trimmed)) continue;
+    if (/^(?:[-*_]\s*){3,}$/.test(trimmed)) continue;
+    const withoutPrefix = trimmed
+      .replace(/^(?:>\s*)+/, '')
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
+      .trim();
+    if (withoutPrefix) cleaned.push(withoutPrefix);
+  }
+  const inline = cleaned
+    .join(' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`+([^`]+)`+/g, '$1')
+    .replace(/`+/g, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/(?<![A-Za-z0-9])__([^_]+)__(?![A-Za-z0-9])/g, '$1')
+    .replace(/(?<![A-Za-z0-9])\*([^*]+)\*(?![A-Za-z0-9])/g, '$1')
+    .replace(/(?<![A-Za-z0-9])_([^_]+)_(?![A-Za-z0-9])/g, '$1');
+  return collapseWhitespace(inline);
+}
+
+function questionPreview(payload: Record<string, unknown>): string | undefined {
+  const { questions } = payload;
+  if (!Array.isArray(questions) || questions.length === 0) return undefined;
+  const first = questions[0];
+  if (!first || typeof first !== 'object' || typeof (first as { question?: unknown }).question !== 'string') {
+    return undefined;
+  }
+  const text = collapseWhitespace((first as { question: string }).question);
+  if (!text) return undefined;
+  const suffix = questions.length > 1 ? ` (+${questions.length - 1} more)` : '';
+  return truncatePreview(text, CARD_PREVIEW_MAX, suffix);
+}
+
+function cardPreview(card: SupervisorCard): string | undefined {
+  let preview: string | undefined;
+  if (card.kind === 'question') {
+    preview = questionPreview(card.payload);
+  }
+  if (!preview && typeof card.context === 'string') {
+    const snippet = plainTextSnippet(card.context);
+    if (snippet) preview = truncatePreview(snippet, CARD_PREVIEW_MAX);
+  }
+  if (!preview && card.kind === 'start_task' && typeof card.payload.task === 'string') {
+    const snippet = plainTextSnippet(card.payload.task);
+    if (snippet) preview = truncatePreview(snippet, CARD_PREVIEW_MAX);
+  }
+  if (!preview) return undefined;
+  if (preview.trim().toLowerCase() === card.title.trim().toLowerCase()) return undefined;
+  return preview;
+}
+
 /** Slim projection carried on `RunSummary.openCards`, `RunIndexEntry`, and `ActivityRun`. */
 export function toSupervisorCardSummary(card: SupervisorCard): SupervisorCardSummary {
   if (!isOpenCardPhase(card.phase)) {
@@ -349,6 +435,7 @@ export function toSupervisorCardSummary(card: SupervisorCard): SupervisorCardSum
   const pr = cardPullRequestFromRecord(card.effectiveTarget)
     ?? (card.pr ? normalizeCardPr(card.pr) : undefined)
     ?? cardPullRequestFromRecord(card.payload);
+  const preview = cardPreview(card);
   return {
     id: card.id,
     kind: card.kind,
@@ -358,6 +445,7 @@ export function toSupervisorCardSummary(card: SupervisorCard): SupervisorCardSum
     phase: card.phase,
     createdAt: card.createdAt,
     title: card.title,
+    ...(preview ? { preview } : {}),
     ...(pr ? { pr } : {}),
   };
 }

@@ -23,6 +23,12 @@ export interface GroupedSupervisorCards {
   supervisor: SupervisorCard[]
 }
 
+/** Human-readable card or decision kind label shared across the Needs you page and Task tab. */
+export function cardKindLabel(kind: string): string {
+  if (kind === 'merge_pr') return 'Merge PR'
+  return kind.charAt(0).toUpperCase() + kind.slice(1).replaceAll('_', ' ')
+}
+
 const SETTLED_CONTINUABLE_STATUSES: ReadonlySet<RunStatus> = new Set(['done', 'review', 'failed'])
 
 /** Open or submitting cards partitioned into the three spec display tiers in creation order. */

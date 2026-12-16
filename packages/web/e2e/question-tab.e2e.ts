@@ -143,14 +143,14 @@ beforeAll(async () => {
     context: 'The worker found two ways to split the module.',
     questions: [{ header: 'Split', question: 'Which split should the worker take?', options: [{ label: 'By route' }, { label: 'By feature' }] }],
   }, [{ type: 'supervisor-question-notified', stepId: 'task', supervisorRunId: PARENT, noticeId: randomUUID() }])
-  const tall = (text: string) => `${text}: ${'The description runs over several lines on a phone so the option is tall. '.repeat(3)}`
+  const tall = (text: string) => `${text}: ${'The description runs over several lines on a phone so the option is tall. '.repeat(3)}Pushes the footer below the fold.`
   const stepped = transcript(STEPPED, 'a0000000-0000-4000-8000-000000004713', {
     context: CONTEXT,
     questions: [
       { header: 'Scope', question: 'How wide should the change be?', options: ['Minimal', 'Expanded', 'Rewrite', 'Split'].map(label => ({ label, description: tall(label) })) },
       { header: 'Risk', question: 'How should I land it?', options: ['Flag', 'Direct', 'Staged', 'Revert plan'].map(label => ({ label, description: tall(label) })) },
       { header: 'Tests', question: 'Which tests should I add?', options: [{ label: 'Unit' }, { label: 'E2E' }] },
-      { header: 'Docs', question: 'Where should the notes go?', options: ['Spec', 'ADR', 'README', 'Guide'].map(label => ({ label, description: tall(label) })) },
+      { header: 'Docs', question: 'Where should the release notes, migration guide, and rollback checklist live for this change?', options: ['Spec', 'ADR', 'README', 'Guide'].map(label => ({ label, description: tall(label) })) },
     ],
   })
   // Rubric v3 round 6: short context and four described options, the cockpit audit's question.
@@ -421,14 +421,14 @@ describe('the Needs you tab', () => {
     browser.waitForFunction(`document.querySelector('${context}') !== null`)
     expect(browser.evaluate(`document.querySelector('${context}').getAttribute('href')`)).toBe(`${path(MIXED, 'needs-you')}?card=${ASK}`)
     browser.goto(`${baseUrl}${path(MIXED, 'needs-you')}?card=${MERGE}`)
-    selected(MERGE, MERGE_TITLE)
+    selected(MERGE, 'The staging checks passed on the release branch.')
     const header = `${VIEW} [data-slot="action-header"]`
-    expect(browser.text(header)).toContain(MERGE_TITLE)
+    expect(browser.text(pill(MERGE))).toContain(MERGE_TITLE)
     expect(browser.text(pill(MERGE))).toContain('Merge PR')
+    expect(browser.count(`${header} h3`)).toBe(0)
     expect(browser.count(`${header} [data-slot="pill"]`)).toBe(0)
-    expect(browser.text(header)).toContain('does not block the task')
     expect(browser.text(`${header} [data-slot="pr-chip"]`)).toContain('#42')
-    expect(browser.count(`${header} time[data-slot="relative-time"]`)).toBe(1)
+    expect(browser.count(`${pill(MERGE)} time[data-slot="relative-time"]`)).toBe(1)
     expect(browser.text(`${VIEW} article[data-role="agent"] [data-slot="ask-context"]`)).toContain('The staging checks passed on the release branch.')
     expect(browser.count(`${VIEW} [data-slot="card-context"]`)).toBe(0)
     const card = `${VIEW} [data-slot="action-view-card"]`
@@ -439,7 +439,7 @@ describe('the Needs you tab', () => {
     routeShown(MIXED)
     browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"] [data-card-id="${MERGE}"]') !== null`)
     browser.click(needsYouTab(MIXED))
-    selected(MERGE, MERGE_TITLE)
+    selected(MERGE, 'The staging checks passed on the release branch.')
     browser.click(pill('__todo__'))
     selected('__todo__', 'Verify the rollback plan')
     browser.waitForFunction(`document.querySelector('${VIEW}')?.textContent.includes('Notify support')`)
@@ -454,14 +454,14 @@ describe('the Needs you tab', () => {
     })()`, undefined, VIEW)).toBe(true)
     browser.click(pill(ASK))
     selected(ASK, 'Where should we deploy first?')
-    browser.waitForFunction(`document.querySelector('${VIEW}')?.textContent.includes('Required')`)
+    browser.waitForFunction(`document.querySelector('${pill(ASK)}')?.textContent.includes('Required')`)
     browser.click(pill(MERGE))
-    selected(MERGE, MERGE_TITLE)
+    selected(MERGE, 'The staging checks passed on the release branch.')
   })
 
   it('lays out the merge card on a phone with a full-width method select, stacked toggles and one folded Merge target', () => {
     open(MIXED, 360, 640, 'off', `needs-you?card=${MERGE}`)
-    selected(MERGE, MERGE_TITLE)
+    selected(MERGE, 'The staging checks passed on the release branch.')
     const sample = waitForSettledSample<{
       select: { x: number; w: number; h: number }
       toggles: { x: number; y: number; w: number; h: number }[]
@@ -495,7 +495,7 @@ describe('the Needs you tab', () => {
   it('keeps the dock closed and moves focus to the pane for every pill at 1280 px', () => {
     open(MIXED, 1280, 900, 'on', `needs-you?card=${ASK}`)
     selected(ASK, 'Context paragraph 40:')
-    for (const [id, title] of [[MERGE, MERGE_TITLE], ['__todo__', 'Verify the rollback plan'], [ASK, 'Where should we deploy first?']] as const) {
+    for (const [id, title] of [[MERGE, 'The staging checks passed on the release branch.'], ['__todo__', 'Verify the rollback plan'], [ASK, 'Where should we deploy first?']] as const) {
       browser.click(pill(id))
       selected(id, title)
       browser.waitForFunction(`document.querySelectorAll('${PANE} ${VIEW}').length === 1`)

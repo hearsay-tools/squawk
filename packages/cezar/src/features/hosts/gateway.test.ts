@@ -129,6 +129,43 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
   });
 
   it.each([
+    { label: 'entry module', path: '/api/v1/hosts/host-a/api/v1/cockpit/screens/notes/entry.mjs' },
+    { label: 'entry module with query', path: '/api/v1/hosts/host-a/api/v1/cockpit/screens/notes/entry.mjs?retry=1' },
+    { label: 'stylesheet', path: '/api/v1/hosts/host-a/api/v1/cockpit/screens/notes/style.css' },
+    { label: 'screens root', path: '/api/v1/hosts/host-a/api/v1/cockpit/screens' },
+    { label: 'screens trailing slash', path: '/api/v1/hosts/host-a/api/v1/cockpit/screens/' },
+    { label: 'encoded %63ockpit/%73creens', path: '/api/v1/hosts/host-a/api/v1/%63ockpit/%73creens/notes/entry.mjs' },
+    { label: 'mixed-case hex', path: '/api/v1/hosts/host-a/api/v1/c%6Fckpit/scr%65ens/notes/entry.mjs' },
+    { label: 'uppercase segments', path: '/api/v1/hosts/host-a/api/v1/COCKPIT/SCREENS/notes/entry.mjs' },
+    { label: 'dot segment traversal', path: '/api/v1/hosts/host-a/api/v1/other/../cockpit/screens/notes/entry.mjs' },
+    { label: 'double slash', path: '/api/v1/hosts/host-a/api/v1//cockpit/screens/notes/entry.mjs' },
+  ])('refuses cockpit screen asset path ($label) with 404 before connect', async ({ path }) => {
+    const { app, supervisor } = await rig.makeHostApp('host-a', { state: 'unreachable' });
+    const res = await apiRequest(app, path);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(supervisor.ensureCalls).toEqual([]);
+  });
+
+  it('refuses cockpit screen assets even on a connected host without forwarding upstream', async () => {
+    const receivedPaths: string[] = [];
+    const { app } = await rig.makeConnectedApp((req, res) => {
+      receivedPaths.push(req.url ?? '');
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
+      res.end('export default () => null;');
+    }, { hostId: 'host-a' });
+
+    const screenRes = await apiRequest(app, '/api/v1/hosts/host-a/api/v1/cockpit/screens/notes/entry.mjs');
+    expect(screenRes.status).toBe(404);
+    expect(screenRes.headers.get('cache-control')).toBe('no-store');
+    expect(receivedPaths).toEqual([]);
+
+    const apiRes = await apiRequest(app, '/api/v1/hosts/host-a/api/v1/cockpit/other');
+    expect(apiRes.status).toBe(200);
+    expect(receivedPaths).toEqual(['/api/v1/cockpit/other']);
+  });
+
+  it.each([
     { label: 'plain hosts route', reqPath: '/api/v1/hosts/host-a/api/v1/hosts', expectedUpstream: '/api/v1/hosts' },
     { label: 'encoded main %68osts', reqPath: '/api/v1/%68osts/host-a/api/v1/hosts', expectedUpstream: '/api/v1/hosts' },
     { label: 'encoded remote %61pi/v%31', reqPath: '/api/v1/hosts/host-a/%61pi/v%31/hosts', expectedUpstream: '/%61pi/v%31/hosts' },

@@ -5,7 +5,7 @@ import { cardOpenPhaseSchema, type SupervisorCardSummary } from '@open-mercato/c
 import { runSummarySchema, toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND, makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
-import { needsYouGroups } from './needs-you-model.ts'
+import { needsYouDecisionCount, needsYouGroups } from './needs-you-model.ts'
 import { listCounts } from '@/lib/task-groups'
 
 const early = new Date(0).toISOString()
@@ -129,4 +129,22 @@ it('orders human decisions by the wait, not by the age of the task', () => {
   ])
   expect(groups.map(group => group.run.id)).toEqual(['first wait', 'old task'])
   expect(groups[1]?.since).toBe(late)
+})
+
+describe('needsYouDecisionCount', () => {
+  it('counts every decision row in non-failed groups and excludes cardless failures', () => {
+    const startA = card('start_task', { id: 'start-a', title: 'Start A' })
+    const startB = card('start_task', { id: 'start-b', title: 'Start B' })
+    const runs = [
+      run('two-cards', { status: RUN_STATUS.running, openCards: [startA, startB] }),
+      run('perm-and-card', { status: RUN_STATUS.waiting, hasPendingPermission: true, openCards: [question] }),
+      run('cardless-failure', { status: RUN_STATUS.failed }),
+      run('failure-with-card', { status: RUN_STATUS.failed, openCards: [manual] }),
+      run('archived', { archived: true, openCards: [merge] }),
+      run('worker', { delegation: { role: 'worker', parentRunId: 'parent' }, openCards: [merge] }),
+      run('running', { status: RUN_STATUS.running }),
+    ]
+    // two-cards (2) + perm-and-card (2) + failure-with-card (2: failed state + manual card) = 6
+    expect(needsYouDecisionCount(runs)).toBe(6)
+  })
 })

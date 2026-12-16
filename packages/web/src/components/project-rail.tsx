@@ -388,6 +388,8 @@ export type ProjectRailProps = {
 
   /** Local and saved remote hosts from `GET /api/v1/hosts/projects` on the main server. */
   hostsData?: RailHostsData | undefined
+  /** Workspace-wide Needs you decision count for the rail's Needs you link. */
+  workspaceNeedsYou?: number | undefined
 }
 
 const homeOf = (projectId: string): ProjectSwitchTarget => ({ href: String(scopeTo(projectId, '/')), verify: false })
@@ -513,7 +515,7 @@ function StaticRailProjects({ children, rememberFocus, restoreFocus }: {
   return <>{children}</>
 }
 
-export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData, navigation }: ProjectRailProps) {
+export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData, navigation, workspaceNeedsYou }: ProjectRailProps) {
   const { pathname } = useLocation()
   const { resolvedTheme } = useTheme()
   const sidebarWidth = React.useContext(ShellSidebarWidthContext)
@@ -530,7 +532,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
   // none, so no mark is current there: the bottom group's link is, or the sidebar footer's Tools.
   const currentProjectId = pathnameProjectId(pathname)
   const total = scopedSignal({ projects, signals }, { kind: 'workspaceNeedsYou' })
-  const links = workspaceNavItems(navigation, total?.needsYou).filter(item => item.to !== '/tools')
+  const links = workspaceNavItems(navigation, workspaceNeedsYou ?? total?.needsYou).filter(item => item.to !== '/tools')
   const workspacePage = activeNavPath(pathname, links)
   const railId = React.useId()
   const projectsRef = React.useRef<HTMLDivElement>(null)

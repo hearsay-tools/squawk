@@ -17,6 +17,8 @@
  *   `content-security-policy` and `x-content-type-options` are never lost.
  * - 3xx responses from the remote other than `304 Not Modified` are refused
  *   (`502 host-unexpected-redirect`).
+ * - Cockpit screen asset paths (`/api/v1/cockpit/screens/...`) are refused with `404` before any
+ *   connect attempt so remote plugin code never loads into the main cockpit origin.
  * - WebSocket upgrades are never forwarded: real upgrade sockets are closed by
  *   `server/upgrade-router.ts` before reaching Hono; in-process or non-upgrade requests carrying
  *   `Upgrade` or `Connection: upgrade` receive `400 host-upgrade-unsupported`.
@@ -266,6 +268,28 @@ export function isNestedGatewayPath(normalizedPath: string): boolean {
     && segments[4]!.length > 0
     && segments[5] === 'api'
     && segments[6] === 'v1'
+  );
+}
+
+/**
+ * True when an upstream path targets remote cockpit screen assets (`/api/v1/cockpit/screens/...`),
+ * evaluated on decoded non-empty segments after dot-segment resolution so encoded, uppercase,
+ * dot-segment, and double-slash variants never reach a remote server.
+ */
+export function isCockpitScreenAssetPath(normalizedPath: string): boolean {
+  let resolvedPath: string;
+  try {
+    resolvedPath = new URL(`http://127.0.0.1${normalizedPath}`).pathname;
+  } catch {
+    return false;
+  }
+  const segments = resolvedPath.split('/').filter(Boolean).map((segment) => tryDecodeSegment(segment).toLowerCase());
+  return (
+    segments.length >= 4
+    && segments[0] === 'api'
+    && segments[1] === 'v1'
+    && segments[2] === 'cockpit'
+    && segments[3] === 'screens'
   );
 }
 
@@ -904,6 +928,11 @@ export async function handleHostGatewayRequest(
     return gatewayErrorResponse(404, {
       code: 'host-nested-gateway-unsupported',
       error: 'Nested host gateway requests are not supported.',
+    });
+  }
+  if (isCockpitScreenAssetPath(target.normalizedPath)) {
+    return gatewayErrorResponse(404, {
+      error: 'Cockpit screen assets are not served through the host gateway.',
     });
   }
   if (isGatewayUpgradeRequest(request)) {

@@ -122,6 +122,15 @@ error offers Retry. The host removes the stylesheet on exit or a host switch.
 session. It has no iframe or Shadow DOM boundary. Agent HTML still belongs in
 the sandboxed reader, never in the screen DOM.
 
+**Remote hosts (`/h/<hostId>/…`).** The cockpit loads screen modules and
+stylesheets only from the main server, never through the host gateway. The
+host gateway answers `404` for `/api/v1/cockpit/screens/` paths. When both the
+main server and the remote host register a screen with the same `id`, `scope`
+and `route` (bundled screens such as Reports and Automations, or a host plugin
+installed on both machines), the cockpit runs the main server's module against
+the remote host's API. A screen registered only on the remote host loads no
+code and shows a notice in its place.
+
 #### Build and compose a screen
 
 For `registerCockpitScreen`, bundle all screen-local code into one browser ESM file
