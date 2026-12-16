@@ -41,12 +41,20 @@ const MIN_SECRET_LEN = 12;
 /** Squawk MCP HTTP bearer token shape (always scrubbed, even when host redaction is disabled). */
 export const MCP_TOKEN_PATTERN = /hsq_mcp_[A-Za-z0-9_-]{20,}/g;
 
+/**
+ * `sk-` also ends ordinary words (`ask-`, `task-`, `disk-`), so these shapes skip a match that
+ * follows a letter or digit (hearsay-tools/squawk#5426). A complete escape that ends in a letter
+ * or digit (`\n`, `\u0020`, `\x3D`, `%3D`) still counts as a boundary, so a key in escaped
+ * JSON or a URL is still redacted.
+ */
+const SK_BOUNDARY = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[bfnrtv]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}))`;
+
 /** Well-known credential shapes, independent of the host env. */
 const TOKEN_PATTERNS: readonly RegExp[] = [
   /gh[pousr]_[A-Za-z0-9]{20,}/g, // GitHub PAT / OAuth / server / user / refresh
   /github_pat_[A-Za-z0-9_]{20,}/g, // GitHub fine-grained PAT
-  /sk-ant-[A-Za-z0-9-_]{20,}/g, // Anthropic
-  /sk-[A-Za-z0-9-_]{20,}/g, // OpenAI & compatible
+  new RegExp(`${SK_BOUNDARY}sk-ant-[A-Za-z0-9-_]{20,}`, 'g'), // Anthropic
+  new RegExp(`${SK_BOUNDARY}sk-[A-Za-z0-9-_]{20,}`, 'g'), // OpenAI & compatible
   /AKIA[0-9A-Z]{16}/g, // AWS access key id
   /ASIA[0-9A-Z]{16}/g, // AWS temporary access key id
   /AIza[0-9A-Za-z_-]{35}/g, // Google API key
