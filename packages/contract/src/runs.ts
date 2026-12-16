@@ -753,7 +753,7 @@ function addDecisionPreview(summary: Record<string, unknown>, run: RunRecord, wa
   if (waitingOn?.kind === 'human' && Array.isArray(run.waits)) {
     const human = run.waits.find(wait => wait?.phase === 'open' && wait.kind === 'human'
       && (!waitingOn.shown || wait.askSeq !== undefined));
-    if (human?.registeredAt) summary.humanWaitSince = human.registeredAt;
+    if (typeof human?.registeredAt === 'string' && human.registeredAt) summary.humanWaitSince = human.registeredAt;
   }
   const statePreview = deriveRunStatePreview(run, waitingOn);
   if (statePreview) summary.statePreview = statePreview;

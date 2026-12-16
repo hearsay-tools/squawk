@@ -215,6 +215,14 @@ describe('toRunSummary', () => {
     expect(runSummarySchema.parse(summary)).toEqual(summary);
   });
 
+  it('omits a malformed human wait timestamp from a streamed summary', () => {
+    const waits = [{ ...makeHumanWait(), registeredAt: 123 }] as unknown as RunRecord['waits'];
+    const summary = toRunSummary(record({ status: RUN_STATUS.waiting, waits }));
+    expect(summary.waitingOn).toEqual({ kind: WAIT_KIND.human });
+    expect(summary).not.toHaveProperty('humanWaitSince');
+    expect(runSummarySchema.parse(summary)).toEqual(summary);
+  });
+
   it('flags a resolved wait as an owed wake, and only then', () => {
     const resolved = [makeTimerWait({
       id: '44444444-4444-4444-8444-444444444444', source: WAIT_SOURCE.cezar,
