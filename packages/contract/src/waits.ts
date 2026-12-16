@@ -688,6 +688,51 @@ function completionWaitState(entry: TaskWaitEntry | RequestWaitEntry, run: Parti
   };
 }
 
+export const waitDisplayIconSchema = z.enum(['pr', 'timer', 'task', 'request', 'process', 'subagent', 'plugin']);
+export type WaitDisplayIcon = z.infer<typeof waitDisplayIconSchema>;
+
+export const waitDisplayToneSchema = z.enum(['success', 'danger']);
+export type WaitDisplayTone = z.infer<typeof waitDisplayToneSchema>;
+
+export const waitDisplayLinkSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('external'),
+    label: z.string().min(1).max(240).optional(),
+    url: z.string().min(1).max(2048),
+  }).strict(),
+  z.object({
+    kind: z.literal('run'),
+    runId: z.uuid(),
+    inActivity: z.boolean().optional(),
+  }).strict(),
+]);
+export type WaitDisplayLink = z.infer<typeof waitDisplayLinkSchema>;
+
+/** Read-time projected wait line for the cockpit Overview card (hearsay-tools/squawk#5421). */
+export const waitDisplayRowSchema = z.object({
+  id: z.string().min(1).max(256),
+  waitId: z.uuid(),
+  icon: waitDisplayIconSchema,
+  slot: z.string().min(1).max(64),
+  kind: z.string().min(1).max(64),
+  label: z.string().min(1).max(240),
+  detail: z.string().min(1).max(240).optional(),
+  link: waitDisplayLinkSchema.optional(),
+  at: z.iso.datetime().optional(),
+  owed: z.boolean().optional(),
+  tone: waitDisplayToneSchema.optional(),
+}).strict();
+export type WaitDisplayRow = z.infer<typeof waitDisplayRowSchema>;
+
+export const waitDisplaySchema = z.object({
+  open: z.array(waitDisplayRowSchema).max(512),
+  /** Number of additional open rows omitted when open exceeds the 512-row wire cap. */
+  openTruncated: z.number().int().positive().optional(),
+  settled: z.array(waitDisplayRowSchema).max(8),
+  error: z.string().max(1024).optional(),
+}).strict();
+export type WaitDisplay = z.infer<typeof waitDisplaySchema>;
+
 /**
  * Squawk's completion wait as inspection and the relationships view show it, read from the list
  * like `workerWaitView` (hearsay-tools/cezarion#1301): its phases map as the legacy shape's do.

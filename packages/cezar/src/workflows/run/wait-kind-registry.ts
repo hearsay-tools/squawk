@@ -1,6 +1,6 @@
 import type { CiWatchPort, PrLifecycle } from '../../ci-wait/watch-port.ts';
 import { createKeyedRegistry } from '../../core/registry.ts';
-import type { Wait, PluginWaitEntry, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { Wait, PluginWaitEntry, RequestWaitEntry, TaskWaitEntry, WaitDisplayRow } from '@open-mercato/cezar-contract/waits';
 import type { z } from 'zod';
 import type { BuiltInWaitKindRow } from './wait-kinds.ts';
 import type { AskErrorCode, BuiltInSquawkWaitRequest, WaitErrorCode, WaitVia } from '@open-mercato/cezar-contract';
@@ -114,6 +114,16 @@ export interface WaitLifecycle {
   /** Park only while the store still lists the wait: its open hook can settle it. */
   parkOnlyWhileListed?: boolean;
 }
+/** Read-time context passed to a wait kind's `describe` projector (hearsay-tools/squawk#5421). */
+export interface WaitDisplayContext {
+  readonly run: RunRecord;
+  readonly settled: boolean;
+  readonly owed: boolean;
+  readonly store?: RunLookup | undefined;
+  readonly clip: (text: string, max?: number) => string;
+  readonly owedLabel: (prefix: string) => string;
+  readonly titleOf: (run: Pick<RunRecord, 'title' | 'titleSummary' | 'titleOrigin'>) => string;
+}
 type Policy = Omit<BuiltInWaitKindRow<Wait['kind']>, 'entry' | 'registration' | 'chargesWake' | 'answerKind' | 'requestKinds'>;
 export type WaitKindRegistration = Policy & {
   kind: string;
@@ -135,6 +145,14 @@ export type WaitKindRegistration = Policy & {
   registerRequest?: (request: BuiltInSquawkWaitRequest, context: WaitRequestContext) => Wait | Promise<Wait>;
   /** Whether an open wait of this kind is waiting on `taskId`, for supervisor park/hold notices. */
   awaitsTask?: (wait: Wait, taskId: string, store: RunLookup) => boolean;
+  /** Read-time projection of this wait into display rows for the cockpit Overview card. */
+  describe?: (wait: Wait, context: WaitDisplayContext) => WaitDisplayRow[];
+  /** Whether a resolved wait of this kind shows as an owed result while waiting for delivery.
+   *  Defaults to `true` for plugin wait kinds and `false` for built-in kinds. */
+  displayOwesResult?: boolean;
+  /** Shows the newest settled wait of this kind under "Last result" when none is open. `order` sorts kinds
+   *  there; `clearedByError` hides it while a wait error is retained, and an open wait of this kind hides that error. */
+  displayLastSettled?: { order: number; clearedByError?: boolean };
 };
 export type WaitKindRow = WaitKindRegistration;
 const registry = createKeyedRegistry<string, WaitKindRow>({

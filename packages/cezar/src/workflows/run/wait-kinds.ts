@@ -1,4 +1,5 @@
-import { waitKindRow, registeredWaitKinds, registerWaitKind, waitKindForWait, type WaitLifecycle, type WaitRegistryPort, type WaitWatchContext } from './wait-kind-registry.ts';
+import { waitKindRow, registeredWaitKinds, registerWaitKind, waitKindForWait, type WaitDisplayContext, type WaitLifecycle, type WaitRegistryPort, type WaitWatchContext } from './wait-kind-registry.ts';
+import { clipDisplayText, describePluginWait, owedDisplayLabel } from './wait-display.ts';
 import { builtInWaitInputs } from './wait-input-descriptors.ts';
 import type { WaitResult } from '../waits.ts';
 import type { ProcessWaitResult, SubagentWaitResult } from '@open-mercato/cezar-contract';
@@ -24,7 +25,7 @@ import type {
   SubagentChild,
   RequestOutcome,
 } from '@open-mercato/cezar-contract';
-import type { Wait, BuiltInSquawkWaitRequest as SquawkWaitRequest } from '@open-mercato/cezar-contract';
+import type { Wait, BuiltInSquawkWaitRequest as SquawkWaitRequest, WaitDisplayRow } from '@open-mercato/cezar-contract';
 import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation';
 import type { FiredBy } from '../run-states.ts';
@@ -113,6 +114,9 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   userAnswers: boolean;
   holdsConversationInput: boolean | ((wait: Wait) => boolean);
   runnerResumeCancels: readonly Wait['phase'][];
+  describe?: (wait: Wait, context: WaitDisplayContext) => WaitDisplayRow[];
+  displayOwesResult?: boolean;
+  displayLastSettled?: { order: number; clearedByError?: boolean };
 } & {
   pr: {};
   process: {};
@@ -196,7 +200,24 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     failedResult: () => false,
     deadline: 'required', keepsSlot: true, cancels: [...ENDS_WAITS, 'the wake budget is spent at its deadline'], resolves: [
     { trigger: 'the deadline (60 to 7,200 s)', firedBy: 'timer' },
-  ] },
+  ],
+    displayOwesResult: true,
+    describe: (wait, context) => {
+      if (context.settled) return [];
+      const timer = wait as TimerWaitEntry;
+      const detail = timer.note ? clipDisplayText(timer.note) : undefined;
+      return [{
+        id: timer.id,
+        waitId: timer.id,
+        icon: 'timer',
+        slot: 'monitoring-schedule',
+        kind: 'timer',
+        label: context.owed ? owedDisplayLabel('Automatic check due', context.run) : 'Next automatic check',
+        ...(detail ? { detail } : {}),
+        ...(context.owed ? { owed: true } : { at: timer.deadline }),
+      }];
+    },
+  },
   process: {
     ...waitSelectors('process'),
     capNote: (wait, maxAutoContinues) => `automatic ${wait.kind} wake-up cap reached (${maxAutoContinues}); ${wait.kind} wait ${wait.id} cancelled`,
@@ -221,7 +242,11 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     failedResult: wait => { const result = (wait as ProcessWaitEntry).result; return result === undefined || result.outcome === 'deadline' || result.outcome === 'error' || (result.exitCode ?? 0) !== 0; },
     deadline: 'required', keepsSlot: true, cancels: [...ENDS_WAITS, 'the process is not signalled'], resolves: [
     { trigger: 'the exit file, the process gone, the deadline (up to 7,200 s) or a probe error, polled every 5 s', firedBy: 'watcher' },
-  ] },
+  ],
+    displayOwesResult: true,
+    displayLastSettled: { order: 2 },
+    describe: (wait, context) => describeProcessWait(wait as ProcessWaitEntry, context),
+  },
   subagent: {
     ...waitSelectors('subagent'),
     capNote: (wait, maxAutoContinues) => `automatic ${wait.kind} wake-up cap reached (${maxAutoContinues}); ${wait.kind} wait ${wait.id} cancelled`,
@@ -249,7 +274,26 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     { trigger: 'every child ended and no parent turn started within 15 s', firedBy: 'runner' },
     { trigger: 'the deadline, 30 minutes after the last child event', firedBy: 'timer' },
     { trigger: 'a restart or a lost session: the children stopped', firedBy: 'recovery' },
-  ] },
+  ],
+    describe: (wait, context) => {
+      if (context.settled) return [];
+      const sub = wait as SubagentWaitEntry;
+      const running = runningSubagents(sub);
+      const total = Array.isArray(sub.children) ? sub.children.length : running;
+      const label = total > running
+        ? `${running} of ${total} native subagents running`
+        : `${running} ${running === 1 ? 'native subagent' : 'native subagents'} running`;
+      return [{
+        id: sub.id,
+        waitId: sub.id,
+        icon: 'subagent',
+        slot: 'subagent-wait-status',
+        kind: 'subagent',
+        label,
+        at: sub.deadline,
+      }];
+    },
+  },
   // Stored plugin rows remain readable before B2 supplies registered watch adapters.
   plugin: {
     ...waitSelectors('plugin'),
@@ -270,6 +314,8 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     chargesWake: false, refusesSpentBudget: false, holdsSession: false, cancellable: true, timersDisabled: false,
     failedResult: () => false,
     deadline: 'none', keepsSlot: true, humanOnly: 'Without a registered adapter the stored wait remains open until cancelled.', cancels: ENDS_WAITS, resolves: [],
+    displayOwesResult: true,
+    describe: (wait, context) => describePluginWait(wait as Extract<Wait, { kind: 'plugin' }>, context),
   },
 
   human: {
@@ -301,7 +347,9 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     failedResult: () => false,
     deadline: 'none', keepsSlot: false, humanOnly: 'The question is the user\'s gate.',
     cancels: [`the agent's own wait replaces Squawk's`, 'a done in the same turn', 'Stop', 'Finish', 'an authored step timeoutMs'],
-    resolves: [{ trigger: 'an answer; the parent\'s for a routed worker question', firedBy: 'human' }] },
+    resolves: [{ trigger: 'an answer; the parent\'s for a routed worker question', firedBy: 'human' }],
+    describe: () => [],
+  },
 
   card: {
     ...waitSelectors('card'),
@@ -345,8 +393,65 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     deadline: 'none', keepsSlot: false, humanOnly: 'Blocking supervisor cards wait for the supervisor or operator.',
     cancels: ['squawk_action clear on the last open blocking card', 'Stop', 'delete'],
     resolves: [{ trigger: 'all open blocking cards close', firedBy: 'human' }],
+    describe: () => [],
   },
 };
+
+function processDisplayOutcome(wait: ProcessWaitEntry): string {
+  const result = wait.result;
+  if (!result) return `PID ${wait.pid} still running at the deadline`;
+  if (result.outcome === 'exit_file') {
+    return result.exitCode !== undefined
+      ? `PID ${wait.pid} exited with code ${result.exitCode}`
+      : `PID ${wait.pid} wrote an exit file that is not an exit code`;
+  }
+  if (result.outcome === 'exited') {
+    if (wait.startToken === undefined && result.observedAt === wait.registeredAt) {
+      return `PID ${wait.pid} was not running when the wait was registered`;
+    }
+    return `PID ${wait.pid} exited, code unknown`;
+  }
+  if (result.outcome === 'deadline') return `PID ${wait.pid} still running at the deadline`;
+  return `PID ${wait.pid} could not be checked`;
+}
+
+function describeProcessWait(wait: ProcessWaitEntry, context: WaitDisplayContext): WaitDisplayRow[] {
+  if (context.settled) {
+    const label = wait.phase === 'cancelled'
+      ? `Process wait on PID ${wait.pid} cancelled`
+      : processDisplayOutcome(wait);
+    return [{
+      id: wait.id,
+      waitId: wait.id,
+      icon: 'process',
+      slot: 'process-wait-status',
+      kind: 'process',
+      label: clipDisplayText(label),
+    }];
+  }
+  if (context.owed) {
+    return [{
+      id: wait.id,
+      waitId: wait.id,
+      icon: 'process',
+      slot: 'process-wait-status',
+      kind: 'process',
+      label: owedDisplayLabel(processDisplayOutcome(wait), context.run),
+      owed: true,
+    }];
+  }
+  const detail = wait.note ? clipDisplayText(wait.note) : undefined;
+  return [{
+    id: wait.id,
+    waitId: wait.id,
+    icon: 'process',
+    slot: 'process-wait-status',
+    kind: 'process',
+    label: `PID ${wait.pid}`,
+    ...(detail ? { detail } : {}),
+    at: wait.deadline,
+  }];
+}
 
 
 export function timerWaitEntry(parsed: Extract<SquawkWaitRequest, { kind: 'timer' }>, via: WaitVia, turnId: string, now: number) {

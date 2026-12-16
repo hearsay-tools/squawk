@@ -324,7 +324,7 @@ function ProcessWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: 
   )
 }
 
-/** One wait as the Activity tab's status card lists it: one line. */
+/** One wait as the header strip builds it. */
 export interface WaitRow {
   id: string
   kind: ListedWait['kind']
@@ -339,19 +339,6 @@ export interface WaitRow {
   owed: boolean
   /** A settled CI wait's outcome, for its glyph. A cancelled wait has none: its label says cancelled. */
   outcome?: NonNullable<CiWait['result']>['outcome'] | undefined
-}
-
-/** The run's waits as rows, from the same view as `RunWaitDetails`: the open waits, owed results
- *  first and then the nearest deadline, and the last settled results. */
-export function waitRows(run: ApiRun): { open: WaitRow[]; settled: WaitRow[]; error: string | undefined } | undefined {
-  const view = waitView(run)
-  if (!view) return undefined
-  const order = (row: WaitRow) => row.owed ? Number.NEGATIVE_INFINITY : row.at ? Date.parse(row.at) || Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY
-  return {
-    open: view.open.map(wait => waitRow(run, wait, false)).sort((a, b) => order(a) - order(b)),
-    settled: [view.error ? undefined : view.lastCi, view.lastProcess].filter(wait => wait !== undefined).map(wait => waitRow(run, wait, true)),
-    error: view.error,
-  }
 }
 
 const WAIT_SLOT: Record<ListedWait['kind'], string> = {

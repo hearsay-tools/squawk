@@ -1,42 +1,58 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { cleanup, fireEvent, render } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ApiRun } from '@open-mercato/cezar-api-client'
+import type { ApiRun, WaitDisplay, WaitDisplayRow } from '@open-mercato/cezar-api-client'
+import { ProjectScopeProvider } from '@/api/project-scope-context'
 
 import { ActivityWaits, WAIT_FOLD } from './activity-waits'
 
 /**
- * The status card's wait list: every open wait on one line, owed results first and then the
- * nearest deadline, and the last settled result apart from them. The words of each line are the
- * popover's (`run-waits.test.tsx`).
+ * The status card's wait list: a dumb renderer over server-projected `run.waitDisplay` rows
+ * (hearsay-tools/squawk#5421). It renders each row's icon, label or link, optional detail, and
+ * time without branching on wait kind or substituting "Deadline" for any label.
  */
 
-type Entry<Kind extends string> = Extract<NonNullable<ApiRun['waits']>[number], { kind: Kind }>
-type CiResult = NonNullable<Entry<'pr'>['result']>
-const OUTCOME = { merged: 'merged', failed: 'failed', passed: 'passed' } as const satisfies Partial<Record<CiResult['outcome'], CiResult['outcome']>>
-
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const base = { source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, turnId: 'turn-1', registeredAt: '2026-09-22T12:00:00.000Z', phase: WAIT_PHASE.open } as const
 const minute = (n: number) => `2026-09-22T12:${String(n).padStart(2, '0')}:00.000Z`
 
-const ci = (n: number, extra: Partial<Entry<'pr'>> = {}): Entry<'pr'> => ({
-  ...base, id: uuid(n), kind: WAIT_KIND.pr, generation: 'session-1', timeoutSeconds: 1800, until: 'checks', wakeOnConflict: true,
-  prUrl: `https://github.com/owner/repo/pull/${n}`, repository: 'owner/repo', prNumber: n, headSha: '123456789abcdef', deadline: minute(30), ...extra,
-})
-const timer = (n: number, extra: Partial<Entry<'timer'>> = {}): Entry<'timer'> => ({ ...base, id: uuid(n), kind: WAIT_KIND.timer, seconds: 300, deadline: minute(5), ...extra })
-const workers = (n: number, extra: Partial<Entry<'task'>> = {}): Entry<'task'> => ({
-  ...base, via: WAIT_VIA['cez-worker-wait'], id: uuid(n), kind: WAIT_KIND.task, timeoutSeconds: 600, mode: 'any', deadline: minute(10),
-  ids: [uuid(901)], for: ['settled'], relation: 'supervised', revisions: [{ taskId: uuid(901), revision: 0 }], outcomes: [], ...extra,
-})
-const observed = (outcome: CiResult['outcome']): CiResult => ({
-  outcome, headSha: '123456789abcdef', observedHeadSha: '123456789abcdef', observedAt: minute(2), checks: [], totalChecks: 0, truncated: false,
+const timerRow = (n: number, extra: Partial<WaitDisplayRow> = {}): WaitDisplayRow => ({
+  id: uuid(n), waitId: uuid(n), icon: WAIT_KIND.timer, slot: 'monitoring-schedule', kind: WAIT_KIND.timer,
+  label: 'Next automatic check', at: minute(5), ...extra,
 })
 
-const run = (extra: Partial<ApiRun>): ApiRun => ({
-  id: uuid(1), title: 'Task', task: 'Do task', workflow: 'quick-task', status: RUN_STATUS.waiting, createdAt: minute(0), tokensUsed: 0, archived: false, steps: [], ...extra,
+const workerRow = (n: number, targetId = uuid(901), extra: Partial<WaitDisplayRow> = {}): WaitDisplayRow => ({
+  id: `${uuid(n)}:${targetId}`, waitId: uuid(n), icon: WAIT_KIND.task, slot: 'worker-wait-status', kind: WAIT_KIND.task,
+  label: 'Fix review for #5382', link: { kind: 'run', runId: targetId, inActivity: true }, at: minute(10), ...extra,
+})
+
+const peerRow = (n: number, targetId = uuid(902), extra: Partial<WaitDisplayRow> = {}): WaitDisplayRow => ({
+  id: `${uuid(n)}:${targetId}`, waitId: uuid(n), icon: WAIT_KIND.task, slot: 'peer-wait-status', kind: WAIT_KIND.task,
+  label: '5014: emptying layer-import baseline', link: { kind: 'run', runId: targetId }, at: minute(58), ...extra,
+})
+
+const prRow = (n: number, extra: Partial<WaitDisplayRow> = {}): WaitDisplayRow => ({
+  id: uuid(n), waitId: uuid(n), icon: WAIT_KIND.pr, slot: 'ci-wait-status', kind: WAIT_KIND.pr,
+  label: 'Waiting for CI', link: { kind: 'external', label: `owner/repo#${n}`, url: `https://github.com/owner/repo/pull/${n}` },
+  at: minute(30), ...extra,
+})
+
+const run = (waitDisplay?: WaitDisplay, extra: Partial<ApiRun> = {}): ApiRun => ({
+  id: uuid(1), title: 'Task', task: 'Do task', workflow: 'quick-task', status: RUN_STATUS.waiting,
+  createdAt: minute(0), tokensUsed: 0, archived: false, steps: [],
+  ...(waitDisplay ? { waitDisplay } : {}),
+  ...extra,
 }) as ApiRun
+
+const renderWaits = (record: ApiRun, extra?: { lead?: React.ReactNode; children?: React.ReactNode }) => render(
+  <ProjectScopeProvider projectId="sample">
+    <MemoryRouter initialEntries={[`/p/sample/tasks/${record.id}/overview`]}>
+      <ActivityWaits run={record} lead={extra?.lead}>{extra?.children}</ActivityWaits>
+    </MemoryRouter>
+  </ProjectScopeProvider>,
+)
 
 const groups = () => [...document.querySelectorAll<HTMLElement>('[data-slot="activity-wait-group"]')]
 const lines = (group: HTMLElement) => [...group.querySelectorAll<HTMLElement>('li[data-wait-kind]')]
@@ -49,52 +65,70 @@ afterEach(() => {
 })
 
 describe('ActivityWaits', () => {
-  it('renders nothing for a run with no wait', () => {
-    const { container } = render(<ActivityWaits run={run({ waits: [] })} />)
+  it('renders nothing for a run with no projected waitDisplay', () => {
+    const { container } = renderWaits(run(undefined))
     expect(container.firstChild).toBeNull()
   })
 
-  it('lists every open wait on one line, the nearest deadline first', () => {
-    render(<ActivityWaits run={run({ waits: [ci(474), workers(61), timer(5, { note: 'Re-check the threads' })] })} />)
+  it('renders open rows with internal activity/task links, external PR links, details, and deadlines', () => {
+    renderWaits(run({
+      open: [
+        timerRow(5, { detail: 'Re-check the threads' }),
+        workerRow(61, uuid(901)),
+        peerRow(62, uuid(902)),
+      ],
+      settled: [],
+    }))
     const [open] = groups()
     expect(groups()).toHaveLength(1)
     expect(open!.closest('[role="status"]')!.getAttribute('aria-live')).toBe('polite')
     expect(open!.querySelector('h4')!.textContent).toBe('Waiting on3')
-    expect(lines(open!).map(line => line.dataset.waitKind)).toEqual([WAIT_KIND.timer, WAIT_KIND.task, WAIT_KIND.pr])
-    expect(lines(open!).map(line => line.dataset.slot)).toEqual(['monitoring-schedule', 'worker-wait-status', 'ci-wait-status'])
+    expect(lines(open!).map(line => line.dataset.waitKind)).toEqual([WAIT_KIND.timer, WAIT_KIND.task, WAIT_KIND.task])
+    expect(lines(open!).map(line => line.dataset.slot)).toEqual(['monitoring-schedule', 'worker-wait-status', 'peer-wait-status'])
     expect(lines(open!)[0]!.textContent).toContain('Next automatic check — Re-check the threads')
-    expect(lines(open!)[1]!.textContent).toContain('Waiting for 1 worker')
+
+    const workerLink = lines(open!)[1]!.querySelector('a')!
+    expect(workerLink.textContent).toBe('Fix review for #5382')
+    expect(workerLink.getAttribute('href')).toBe(`/p/sample/tasks/${uuid(1)}/overview/task/${uuid(901)}`)
+    expect(workerLink.className).toContain('touch:min-h-tap')
     expect(lines(open!)[1]!.querySelector('time')!.getAttribute('datetime')).toBe(minute(10))
     expect(lines(open!)[1]!.querySelector('time')!.textContent).toMatch(/\(in 9m\)$/)
-    const link = lines(open!)[2]!.querySelector('a')!
-    expect(link.textContent).toBe('owner/repo#474')
-    expect(link.getAttribute('href')).toBe('https://github.com/owner/repo/pull/474')
+
+    const peerLink = lines(open!)[2]!.querySelector('a')!
+    expect(peerLink.textContent).toBe('5014: emptying layer-import baseline')
+    expect(peerLink.getAttribute('href')).toBe(`/p/sample/tasks/${uuid(902)}`)
     expect(toggle()).toBeNull()
   })
 
-  it('shows only the deadline of a wait whose words are the card heading (hearsay-tools/squawk#5142)', () => {
-    render(<ActivityWaits run={run({ waits: [workers(61), timer(5)] })} heading="Waiting for 1 worker" />)
-    const [next, echoed] = lines(groups()[0]!)
-    expect(next!.textContent).toContain('Next automatic check')
-    expect(echoed!.querySelector('[data-slot="activity-wait-echo"]')!.textContent).toBe('Deadline')
-    expect(echoed!.querySelector('.sr-only')!.textContent).toBe('Waiting for 1 worker')
-    expect(echoed!.querySelector('time')!.getAttribute('datetime')).toBe(minute(10))
-    const drawn = [...echoed!.querySelectorAll('span')].filter(span => !span.closest('.sr-only') && span.children.length === 0).map(span => span.textContent)
-    expect(drawn).not.toContain('Waiting for 1 worker')
+  it('never substitutes Deadline for any projected wait label', () => {
+    renderWaits(run({ open: [workerRow(61), workerRow(62, uuid(903), { label: 'Independent review for #5382' })], settled: [] }))
+    const open = groups()[0]!
+    expect(open.textContent).not.toContain('Deadline')
+    expect(open.querySelector('[data-slot="activity-wait-echo"]')).toBeNull()
+    expect(lines(open).map(line => line.querySelector('a')?.textContent)).toEqual([
+      'Fix review for #5382',
+      'Independent review for #5382',
+    ])
   })
 
-  it('puts a result the agent has not read first, with no time', () => {
-    render(<ActivityWaits run={run({ waits: [timer(5), ci(474, { phase: WAIT_PHASE.resolved, result: observed(OUTCOME.passed) })] })} />)
-    const [first, second] = lines(groups()[0]!)
-    expect(first!.dataset.owed).toBe('true')
-    expect(first!.textContent).toContain('CI result ready — waiting for capacity')
-    expect(first!.querySelector('time')).toBeNull()
-    expect(second!.dataset.owed).toBeUndefined()
+  it('renders an owed row with data-owed and no time, and renders no-deadline when at is absent', () => {
+    renderWaits(run({
+      open: [
+        prRow(474, { label: 'CI result ready — waiting for capacity', owed: true, at: undefined }),
+        workerRow(61, uuid(901), { at: undefined }),
+      ],
+      settled: [],
+    }))
+    const [owedLine, noDeadlineLine] = lines(groups()[0]!)
+    expect(owedLine!.dataset.owed).toBe('true')
+    expect(owedLine!.textContent).toContain('CI result ready — waiting for capacity')
+    expect(owedLine!.querySelector('time')).toBeNull()
+    expect(noDeadlineLine!.textContent).toContain('no deadline')
   })
 
-  it('folds the waits after the first ones behind one button', () => {
-    const waits = Array.from({ length: WAIT_FOLD + 2 }, (_, index) => timer(10 + index, { deadline: minute(10 + index) }))
-    render(<ActivityWaits run={run({ waits })} />)
+  it('folds open waits after WAIT_FOLD behind one toggle button', () => {
+    const open = Array.from({ length: WAIT_FOLD + 2 }, (_, index) => timerRow(10 + index, { at: minute(10 + index) }))
+    renderWaits(run({ open, settled: [] }))
     expect(lines(groups()[0]!)).toHaveLength(WAIT_FOLD)
     expect(toggle()!.textContent).toBe(`Show all ${WAIT_FOLD + 2}`)
     expect(toggle()!.getAttribute('aria-expanded')).toBe('false')
@@ -104,45 +138,68 @@ describe('ActivityWaits', () => {
     expect(toggle()!.getAttribute('aria-expanded')).toBe('true')
   })
 
-  it('keeps the last settled result apart from the open waits', () => {
-    render(<ActivityWaits run={run({
-      waits: [workers(61)],
-      lastWaits: [ci(474, { phase: WAIT_PHASE.delivered, until: 'merge', result: observed(OUTCOME.merged) })],
-    })} />)
+  it('keeps settled results under Last result with success, danger, and neutral icon tones', () => {
+    renderWaits(run({
+      open: [workerRow(61)],
+      settled: [
+        prRow(474, { label: 'PR merged', at: minute(2), tone: 'success' }),
+        prRow(475, { label: 'CI checks failed', at: minute(3), tone: 'danger' }),
+        prRow(476, { label: 'CI wait cancelled', at: minute(4) }),
+      ],
+    }))
     const [open, last] = groups()
     expect(open!.querySelector('h4')!.textContent).toBe('Waiting on')
-    expect(lines(open!)).toHaveLength(1)
     expect(last!.querySelector('h4')!.textContent).toBe('Last result')
-    expect(lines(last!)).toHaveLength(1)
-    expect(lines(last!)[0]!.textContent).toContain('PR merged owner/repo#474')
-    expect(lines(last!)[0]!.querySelector('time')!.getAttribute('datetime')).toBe(minute(2))
-    expect(lines(last!)[0]!.querySelector('svg')!.getAttribute('class')).toContain('text-success')
+    const [merged, failed, cancelled] = lines(last!)
+    expect(merged!.textContent).toContain('PR merged owner/repo#474')
+    expect(merged!.querySelector('svg')!.getAttribute('class')).toContain('text-success')
+    expect(merged!.querySelector('time')!.getAttribute('datetime')).toBe(minute(2))
+    expect(failed!.querySelector('svg')!.getAttribute('class')).toContain('text-danger')
+    expect(cancelled!.querySelector('svg')!.getAttribute('class')).toContain('text-soft-foreground')
   })
 
-  it('marks a failed last result in the danger ink', () => {
-    render(<ActivityWaits run={run({ status: RUN_STATUS.running, lastWaits: [ci(474, { phase: WAIT_PHASE.delivered, result: observed(OUTCOME.failed) })] })} />)
-    expect(lines(groups()[0]!)[0]!.querySelector('svg')!.getAttribute('class')).toContain('text-danger')
+  it('renders external links with touch targets and guards non-HTTP URLs', () => {
+    renderWaits(run({
+      open: [
+        prRow(474),
+        {
+          id: uuid(70), waitId: uuid(70), icon: WAIT_KIND.plugin, slot: 'plugin-wait-status', kind: WAIT_KIND.plugin,
+          label: 'GitHub Actions run 42', link: { kind: 'external', url: 'https://github.com/owner/repo/actions/runs/42' },
+          at: minute(20),
+        },
+        {
+          id: uuid(71), waitId: uuid(71), icon: WAIT_KIND.plugin, slot: 'plugin-wait-status', kind: WAIT_KIND.plugin,
+          label: 'Unsafe link', link: { kind: 'external', url: 'javascript:void(0)' }, at: minute(25),
+        },
+      ],
+      settled: [],
+    }))
+    const [prLine, pluginLine, unsafeLine] = lines(groups()[0]!)
+    const prLink = prLine!.querySelector('a')!
+    expect(prLink.textContent).toBe('owner/repo#474')
+    expect(prLink.className).toContain('touch:min-h-tap')
+    const pluginLink = pluginLine!.querySelector('a')!
+    expect(pluginLink.textContent).toBe('GitHub Actions run 42')
+    expect(pluginLink.getAttribute('href')).toBe('https://github.com/owner/repo/actions/runs/42')
+    expect(unsafeLine!.querySelector('a')).toBeNull()
+    expect(unsafeLine!.textContent).toContain('Unsafe link')
   })
 
-  it('a cancelled last result keeps the kind icon, whatever it observed before', () => {
-    render(<ActivityWaits run={run({
-      status: RUN_STATUS.running,
-      lastWaits: [ci(474, { phase: WAIT_PHASE.cancelled, cancelledAt: minute(3), result: observed(OUTCOME.passed) })],
-    })} />)
-    const [line] = lines(groups()[0]!)
-    expect(line!.textContent).toContain('CI wait cancelled')
-    expect(line!.querySelector('svg')!.getAttribute('class')).toContain('text-soft-foreground')
+  it('shows total open count and overflow note when openTruncated is set', () => {
+    const open = Array.from({ length: WAIT_FOLD + 1 }, (_, index) => timerRow(20 + index, { at: minute(10 + index) }))
+    renderWaits(run({ open, openTruncated: 7, settled: [] }))
+    expect(groups()[0]!.querySelector('h4')!.textContent).toBe(`Waiting on${open.length + 7}`)
+    expect(toggle()!.textContent).toBe(`Show all ${open.length + 7}`)
+    expect(document.querySelector('[data-slot="activity-waits-truncated"]')).toBeNull()
+    fireEvent.click(toggle()!)
+    expect(document.querySelector('[data-slot="activity-waits-truncated"]')!.textContent).toBe('+7 more not shown')
   })
 
-  it('gives the pull request link a touch target on a touch screen', () => {
-    render(<ActivityWaits run={run({ waits: [ci(474)] })} />)
-    expect(document.querySelector('[data-slot="ci-wait-status"] a')!.className).toContain('touch:min-h-tap')
-  })
-
-  it('shows the lead and the children in the same box, with or without waits', () => {
-    render(<ActivityWaits run={run({ waits: [] })} lead={<p>failed step</p>}><p>worker note</p></ActivityWaits>)
+  it('renders retained error and shows lead and children with or without waits', () => {
+    renderWaits(run({ open: [], settled: [], error: 'GitHub rate limited' }), { lead: <p>failed step</p>, children: <p>worker note</p> })
     const box = document.querySelector('[data-slot="activity-hero-note"]')!
-    expect(box.textContent).toBe('failed stepworker note')
-    expect(box.querySelector('[data-slot="open-waits"]')).toBeNull()
+    expect(box.textContent).toContain('failed step')
+    expect(box.textContent).toContain('GitHub rate limited')
+    expect(box.textContent).toContain('worker note')
   })
 })
