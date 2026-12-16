@@ -92,6 +92,30 @@ describe('redactSecrets', () => {
     expect(redactSecrets(`sk-xxxx${gh}`, [])).toBe(`sk-xxxx${REDACTED}`);
   });
 
+  /** hearsay-tools/squawk#5426: `ask-`, `task-` and `disk-` end in `sk-`; the OpenAI shapes must not match inside a word. */
+  it('keeps identifiers whose word ends in sk- intact', () => {
+    for (const id of [
+      'ask-0b8f1c9e-3a1d-4f5e-9c2b-7d6e5f4a3b21',
+      'task-0b8f1c9e-3a1d-4f5e-9c2b-7d6e5f4a3b21',
+      'antigravity-ask-call_17972712994380128963',
+      '35-task-detail-light-desktop.png',
+      'disk-abcdefghijklmnopqrstuvwx',
+      'mask-ant-abcdefghijklmnopqrstuvwx',
+    ]) expect(redactSecrets(id, [])).toBe(id);
+  });
+
+  it('still redacts sk- and sk-ant- keys at a token boundary or after an escape', () => {
+    const body = 'abcdefghijklmnopqrstuvwx';
+    for (const key of [`sk-${body}`, `sk-proj-${body}`, `sk-ant-api03-${body}`]) {
+      for (const [before, after] of [
+        ['', ''], ['Authorization: Bearer ', ''], ['OPENAI_API_KEY=', ''], ['{"key":"', '"}'],
+        ['x-', ''], ['key_', ''], ['line\\n', ''], ['q%3D', ''], ['q%22', ''],
+      ] as const) {
+        expect(redactSecrets(`${before}${key}${after}`, [])).toBe(`${before}${REDACTED}${after}`);
+      }
+    }
+  });
+
   it('leaves non-secret text untouched', () => {
     expect(redactSecrets('the quick brown fox', [])).toBe('the quick brown fox');
   });
