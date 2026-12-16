@@ -124,12 +124,13 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
 
     const tabs = [
       { to: '/', route: 'tasks' },
+      { to: '/needs-you', route: 'needs-you' },
       { to: '/activity', route: 'activity' },
       ...(forge ? [{ to: '/github', route: 'github' }] : []),
     ]
     // The tab bar carries exactly the views it promises (GitHub only with a forge) plus More.
     expect(browser.waitForValue(`[...document.querySelectorAll('${TAB_BAR} [data-tab]')].map((tab) => tab.getAttribute('data-tab'))`))
-      .toEqual(['/', '/needs-you', ...tabs.slice(1).map((tab) => tab.to), 'more'])
+      .toEqual([...tabs.map((tab) => tab.to), 'more'])
     expect(browser.waitForValue(`document.querySelector('${TAB_BAR} a[data-tab="/needs-you"]')?.getAttribute('href')`)).toBe(scoped('/needs-you'))
     for (const { to, route } of tabs) {
       browser.click(`${TAB_BAR} a[data-tab="${to}"]`)
