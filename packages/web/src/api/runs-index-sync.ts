@@ -7,6 +7,7 @@ import type {
   RunsIndexResponse,
 } from '@open-mercato/cezar-api-client'
 
+import { isHostPrefixed } from '@/lib/host-context'
 import { getMainHostsRunsIndex } from './client-hosts'
 import { createWorkspaceSeqFence, type HostRunDeltaEvent, type WorkspaceRunEvent } from './events'
 import {
@@ -163,6 +164,14 @@ export function mergeRunsIndexRead(value: unknown, queryClient: QueryClient): un
 function registryOf(queryClient: QueryClient): ReadonlySet<string> | undefined {
   const projects = queryClient.getQueryData<ProjectsResponse>(PROJECTS_QUERY_KEY)?.projects
   return projects ? new Set(projects.map((project) => project.id)) : undefined
+}
+
+// A local CLI edit bypasses SSE. Reuse the root task snapshot, not another host poll.
+function refreshLocalProjectLists(client: QueryClient, before: RunsIndexResponse | undefined, after: RunsIndexResponse): void {
+  if (!before?.projectsDigest || !after.projectsDigest || before.projectsDigest === after.projectsDigest) return
+  if (isHostPrefixed() || !client.getQueryData<HostsProjectsResponse>(HOSTS_PROJECTS_QUERY_KEY)?.hosts.length) return
+  void client.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY })
+  void client.invalidateQueries({ queryKey: HOSTS_PROJECTS_QUERY_KEY, exact: true })
 }
 
 function hostProjectsLookup(queryClient: QueryClient): HostProjectKnown | undefined {
@@ -390,7 +399,9 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
       for (const project of removed) result.index = dropIndexProject(result.index, project)
       // The snapshot is still being written; the next reconciliation must start after it.
       if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
-      return newerCached(current, snapshot, overlay.stream) ?? reuseSnapshotIdentity(current, result.index)
+      const next = newerCached(current, snapshot, overlay.stream) ?? reuseSnapshotIdentity(current, result.index)
+      refreshLocalProjectLists(queryClient, current, next)
+      return next
     },
     reconcile: reconciler.reconcile,
     flush,

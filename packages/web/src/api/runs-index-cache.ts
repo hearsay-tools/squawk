@@ -788,6 +788,7 @@ export function reuseSnapshotIdentity(
     && referenceStatuses === previous.referenceStatuses
     && truncated === previous.truncated
     && unread === previous.unread
+    && incoming.projectsDigest === previous.projectsDigest
     && incoming.perProjectLimit === previous.perProjectLimit
     && incoming.eventSeq === previous.eventSeq
   ) {

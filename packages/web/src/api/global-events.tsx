@@ -68,7 +68,7 @@ const EVENT_NAMES = ['run-summary', 'run-deleted', 'usage', 'ping', 'ready'] as 
  * projects query (the sidebar grows/loses a group without a reload) and fan out to whoever
  * subscribed via `onWorkspaceEvent`.
  */
-const WORKSPACE_EVENT_NAMES = ['project-added', 'project-removed', 'checkout-progress', 'automation-change', 'project-ready'] as const
+const WORKSPACE_EVENT_NAMES = ['project-added', 'project-updated', 'project-removed', 'checkout-progress', 'automation-change', 'project-ready'] as const
 
 type WorkspaceEventName = (typeof WORKSPACE_EVENT_NAMES)[number]
 

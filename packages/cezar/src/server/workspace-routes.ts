@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -267,7 +268,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
       const owned = bootContext && bootId !== null && project.id === bootId ? bootContext : contexts.peek(project.id);
       sources.push({ project, store: owned?.store, dataDir: projectPaths(project.root).write, handle: owned ? undefined : coldRepoHandles.get(project.root) });
     }
-    return { sources, unread };
+    return { sources, unread, projects };
   };
 
   const readProjectRuns = (projectId: string, read: () => ColdRunIndex) => {
@@ -284,7 +285,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
       const runs: RunIndexEntry[] = [];
       const truncated: string[] = [];
       const referenceStatuses: RunsIndexResponse['referenceStatuses'] = {};
-      const { sources, unread } = await projectRunSources();
+      const { sources, unread, projects } = await projectRunSources();
       const eventSeq = workspaceRunFeed.seq();
       for (const { project, store: owned, dataDir, handle } of sources) {
         const window = readProjectRuns(project.id, () => owned
@@ -308,7 +309,14 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
         }
       }
       runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      // CLI writes bypass the workspace bus. Reuse the registry read above, including
+      // idle and missing projects, without exposing project data in the task index.
+      const metadata = projects.map((project) => [
+        project.id, project.name, project.root, project.tags, project.status, project.branch, project.maxParallel,
+        project.forge, project.repoUrl, project.repoIdentity,
+      ]);
       const body: RunsIndexResponse = {
+        projectsDigest: createHash('sha256').update(JSON.stringify(metadata)).digest('hex'),
         runs,
         perProjectLimit: RUNS_INDEX_PER_PROJECT,
         truncated,

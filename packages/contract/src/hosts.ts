@@ -563,7 +563,7 @@ export type HostsRunsSearchResponse = z.infer<typeof hostsRunsSearchResponseSche
 
 /**
  * Workspace SSE event emitted on the main server's `/api/v1/workspace/events` stream when a saved
- * host's state, `stale`/`loaded` status, registry entry, or full host row set changes (snapshot
+ * host's state, `stale`/`loaded` status, registry entry, project list, or full host row set changes (snapshot
  * replacement or remote project removal; never single-row or usage deltas, which stream through
  * `host-run-summary`, `host-run-deleted`, and `host-usage` on `?runs=summary`).
  * Safe for every session: carries only host ids and invalidation booleans.
@@ -574,6 +574,7 @@ export const hostsChangedEventSchema = z.object({
   hostIds: z.array(hostIdSchema).min(1),
   stateChanged: z.boolean(),
   indexChanged: z.boolean(),
+  projectsChanged: z.boolean().optional(),
 });
 export type HostsChangedEvent = z.infer<typeof hostsChangedEventSchema>;
 

@@ -161,13 +161,6 @@ export function shouldRefreshHostsProjects(data: HostsProjectsResponse | undefin
   return data.hosts.length > 0 || Boolean(data.warning)
 }
 
-/**
- * Local projects plus each saved host's state and project list from the main server
- * (`GET /api/v1/hosts/projects`). Keeps its 30 s read while at least one host is saved (or on
- * error/warning) because remote project metadata edits (`PATCH /projects/:projectId`) do not yet
- * emit a workspace push event; a clean zero-host response (`hosts: []`, no `warning`) stops at
- * one load read.
- */
 const trailingHostSearchRefreshes = new WeakMap<QueryClient, Set<string>>()
 const lastHostsProjectsStates = new WeakMap<QueryClient, Map<string, HostState>>()
 
@@ -234,10 +227,13 @@ function notifyFiniteHostsProjectsState(
   if (hostStatesChanged(prev, next)) void Promise.all(refreshIdleHostSearches(queryClient))
 }
 
+/** The root feed announces project edits even when no task row changes. Keep finite
+ * reads for tabs without that feed and retry failed or partial reads. */
 export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   const { enabled = true } = options
   const pageActive = usePageActive()
   const queryClient = useQueryClient()
+  const pushDriven = hasMainWorkspaceFeed(useLiveTransport())
   return useQuery({
     queryKey: mainQueryKeys.hostsProjects,
     queryFn: async ({ signal }) => {
@@ -257,7 +253,9 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
     refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
     refetchInterval: (query) => {
       if (!enabled || !pageActive) return false
-      if (!shouldRefreshHostsProjects(query.state.data, query.state.status === 'error')) return false
+      const { data, status } = query.state
+      if (!shouldRefreshHostsProjects(data, status === 'error')) return false
+      if (pushDriven && status !== 'error' && !data?.warning && !data?.hosts.some((h) => h.projects === null)) return false
       return liveRefetchInterval(HOSTS_REFRESH_MS)
     },
   })

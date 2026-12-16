@@ -54,6 +54,7 @@ export function compareCreatedAtDesc(a: { createdAt: string }, b: { createdAt: s
 
 /** Already-validated, host-stamped snapshot ready to install into `HostIndexStore`. */
 export interface PreparedHostSnapshot {
+  readonly projectsDigest?: string | undefined;
   readonly runs: HostRunIndexEntry[];
   readonly referenceStatuses: RunsIndexResponse['referenceStatuses'];
   readonly perProjectLimit: number;
@@ -500,6 +501,26 @@ export class HostStreamOverlay {
   lastSeq: number | undefined;
   private readonly changes = new Map<string, HostIndexChange>();
 
+  private projectsDigest: string | symbol | undefined;
+
+  recordProjectEvent(event: ParsedWorkspaceSseEvent): boolean {
+    if (event.type !== 'project-updated' && event.type !== 'project-added' && event.type !== 'project-removed') return false;
+    // A CLI edit may undo this push before the next snapshot, restoring the old digest.
+    // A unique marker also fences any snapshot that started before this event.
+    this.projectsDigest = Symbol();
+    return true;
+  }
+
+  /** The first snapshot establishes the baseline. A concurrent push wins over a late read. */
+  beginProjectSnapshot(): (digest: string | undefined) => boolean {
+    const previous = this.projectsDigest;
+    return (digest) => {
+      if (digest === undefined || previous !== this.projectsDigest) return false;
+      this.projectsDigest = digest;
+      return previous !== undefined && previous !== digest;
+    };
+  }
+
   get pendingChangeCount(): number {
     return this.changes.size;
   }
@@ -812,6 +833,7 @@ export async function parseHostSnapshotInSlices(
     truncated: header.data.truncated,
     generation: header.data.generation,
     eventSeq: header.data.eventSeq,
+    projectsDigest: header.data.projectsDigest,
   };
 }
 
@@ -865,7 +887,7 @@ export type ParsedWorkspaceSseEvent =
   | { type: 'change'; change: HostIndexChange }
   | { type: 'usage'; project: string; usage: Readonly<Record<string, ProcessUsage>> }
   | { type: 'project-removed'; projectId: string }
-  | { type: 'project-refresh' }
+  | { type: 'project-added' | 'project-updated' | 'project-refresh' }
   | { type: 'ignore' };
 
 export function parseWorkspaceSseEvent(sse: ParsedSseEvent): ParsedWorkspaceSseEvent {
@@ -900,7 +922,13 @@ export function parseWorkspaceSseEvent(sse: ParsedSseEvent): ParsedWorkspaceSseE
       const projectId = parseProjectIdField(sse.data);
       return projectId ? { type: 'project-removed', projectId } : { type: 'ignore' };
     }
-    case 'project-added':
+    case 'project-updated':
+      return parseProjectIdField(sse.data) ? { type: 'project-updated' } : { type: 'ignore' };
+    case 'project-added': {
+      const data = parseJsonSafe(sse.data) as { project?: { id?: unknown } } | null;
+      const id = data?.project?.id;
+      return typeof id === 'string' && id.length > 0 ? { type: 'project-added' } : { type: 'ignore' };
+    }
     case 'project-ready':
       return { type: 'project-refresh' };
     default:

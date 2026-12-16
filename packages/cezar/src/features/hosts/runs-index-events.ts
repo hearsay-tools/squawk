@@ -6,7 +6,7 @@
  *   `host-usage` (unnumbered) exclusively to `?runs=summary` clients via
  *   `ServerWorkspaceSummaryFeedPort`.
  * - Emits `hosts-changed` on `workspaceEvents` for state/stale/loaded/membership transitions
- *   immediately and coalesces bursts of full-host snapshot replacements in one non-restarting
+ *   immediately and coalesces bursts of project changes and full-host snapshot replacements in one non-restarting
  *   window.
  */
 import { randomUUID } from 'node:crypto';
@@ -48,6 +48,7 @@ export class HostIndexEventPublisher {
   private pendingHostIds = new Set<string>();
   private pendingStateChanged = false;
   private pendingIndexChanged = false;
+  private pendingProjectsChanged = false;
   private coalesceTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -77,6 +78,7 @@ export class HostIndexEventPublisher {
     this.pendingHostIds.clear();
     this.pendingStateChanged = false;
     this.pendingIndexChanged = false;
+    this.pendingProjectsChanged = false;
   }
 
   publishRowDelta(hostId: string, change: HostIndexChange): void {
@@ -112,8 +114,17 @@ export class HostIndexEventPublisher {
   }
 
   scheduleCoalescedIndexEvent(hostId: string): void {
-    this.pendingHostIds.add(hostId);
     this.pendingIndexChanged = true;
+    this.scheduleFlush(hostId);
+  }
+
+  scheduleProjectsChanged(hostId: string): void {
+    this.pendingProjectsChanged = true;
+    this.scheduleFlush(hostId);
+  }
+
+  private scheduleFlush(hostId: string): void {
+    this.pendingHostIds.add(hostId);
     if (this.coalesceMs <= 0) {
       this.flushPending();
       return;
@@ -136,10 +147,12 @@ export class HostIndexEventPublisher {
       hostIds: [...this.pendingHostIds],
       stateChanged: this.pendingStateChanged,
       indexChanged: this.pendingIndexChanged,
+      ...(this.pendingProjectsChanged ? { projectsChanged: true } : {}),
     };
     this.pendingHostIds.clear();
     this.pendingStateChanged = false;
     this.pendingIndexChanged = false;
+    this.pendingProjectsChanged = false;
     this.workspaceEvents.emit(HOSTS_CHANGED_EVENT, payload);
   }
 }

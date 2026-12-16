@@ -14,7 +14,7 @@
  *   monotonic `seq`) and live usage ticks (`host-usage`, unnumbered) to `?runs=summary` clients
  *   only via `ServerWorkspaceSummaryFeedPort`, leaving local `workspaceRunFeed` `seq` untouched.
  * - Emits `hosts-changed` on `workspaceEvents` only for host state, `stale`/`loaded`, registry
- *   membership, or full host row replacement (snapshot install / remote project removal).
+ *   membership, project changes, or full host row replacement (snapshot install / remote project removal).
  * - Runs a bounded periodic backstop reconciliation (`HOST_INDEX_BACKSTOP_MS`, 60 s) while
  *   connected so foreign-process writes and warmed reference statuses converge; a no-op backstop
  *   emits no event.
@@ -717,6 +717,7 @@ export class HostRunsIndexManager {
 
   private handleSseEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, sse: ParsedSseEvent): void {
     const parsed = parseWorkspaceSseEvent(sse);
+    if (reader.overlay.recordProjectEvent(parsed)) this.events.scheduleProjectsChanged(tracked.id);
     switch (parsed.type) {
       case 'invalid-ready':
         reader.readyTimer = clearTimer(reader.readyTimer);
@@ -731,9 +732,12 @@ export class HostRunsIndexManager {
       case 'usage':
         this.handleUsageEvent(tracked, reader, parsed.project, parsed.usage);
         return;
+      case 'project-updated':
+        return;
       case 'project-removed':
         this.handleProjectRemovedEvent(tracked, reader, parsed.projectId);
         return;
+      case 'project-added':
       case 'project-refresh':
         this.triggerSnapshotRefresh(tracked, reader);
         return;
@@ -839,6 +843,7 @@ export class HostRunsIndexManager {
       for (;;) {
         reader.refreshTrailing = false;
         reader.removedProjectsDuringFetch.clear();
+        const projectsChanged = reader.overlay.beginProjectSnapshot();
         const snapshot = await this.fetchHostSnapshot(tracked, reader);
         if (!this.isCurrentReader(tracked.id, reader.token) || reader.abort.signal.aborted) return;
         if (!snapshot) {
@@ -850,6 +855,7 @@ export class HostRunsIndexManager {
           this.failReaderRefresh(tracked, reader);
           return;
         }
+        if (projectsChanged(snapshot.projectsDigest)) this.events.scheduleProjectsChanged(tracked.id);
         const postChanged = this.applyPendingPostSnapshot(tracked, reader);
         if (reconciled.needsRefresh) {
           tracked.loaded = true;

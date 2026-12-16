@@ -11,6 +11,8 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { createQueryClient } from './query-client'
+import { mainQueryKeys } from './hosts'
+import { makeHostProjectsEntry, makeHostsProjectsResponse, makeProject } from './hosts-sync.testkit'
 import { resyncLive } from './live-coordinator'
 import { runsIndexSync } from './runs-index-sync'
 import { queryKeys, useCockpitTaskItems, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
@@ -1955,6 +1957,41 @@ describe('useGlobalEvents — runs index patches (hearsay-tools/cezarion#2729)',
       ],
       referenceStatuses: { other: { prs: {}, issues: {} } }, perProjectLimit: 200, truncated: ['other'], generation: 'g1', eventSeq: 0,
     })
+  })
+
+  it('refreshes both project lists on a local edit with a saved host, without reading tasks', () => {
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({
+      localProjects: [makeProject(BOOT)], hosts: [makeHostProjectsEntry('h1', 'connected', [])],
+    }))
+    const { source } = mount()
+    source.emit('ready', streamReady())
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    source.emit('project-updated', JSON.stringify({ id: BOOT }))
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: mainQueryKeys.hostsProjects, exact: true })
+    act(() => void vi.advanceTimersByTime(400))
+    expect(indexInvalidations(invalidate)).toBe(0)
+  })
+
+  it('refreshes project lists once when a local CLI tag edit changes only the snapshot digest', () => {
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({
+      localProjects: [makeProject(BOOT)], hosts: [makeHostProjectsEntry('h1', 'connected', [])],
+    }))
+    const before = { ...client.getQueryData<RunsIndexResponse>(workspaceQueryKeys.runsIndex)!, projectsDigest: 'a'.repeat(64) }
+    client.setQueryData(workspaceQueryKeys.runsIndex, before)
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const edited = { ...before, projectsDigest: 'b'.repeat(64) }
+    const sync = runsIndexSync(client)
+    const next = sync.merge(edited)
+    expect(next.projectsDigest).toBe(edited.projectsDigest)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: mainQueryKeys.hostsProjects, exact: true })
+    client.setQueryData(workspaceQueryKeys.runsIndex, next)
+    invalidate.mockClear()
+    sync.merge(edited)
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({ hosts: [] }))
+    sync.merge(before)
+    expect(invalidate).not.toHaveBeenCalled()
   })
 
   it('a removed project leaves the index whole at once, with no request', () => {
