@@ -309,16 +309,6 @@ export function withNotify(body: CreateRunInput, notify: boolean): CreateRunInpu
   return notify ? { ...body, notify: true } : body
 }
 
-/** The automation editor persists the exact New task serialization, with only the transport-
- * specific `task` key renamed to `prompt`. Images and inbox provenance are deliberately absent:
- * an automation is a reusable template, not one browser submission. */
-export function buildAutomationTask(
-  opts: Parameters<typeof buildCreateRunBody>[0],
-): Omit<CreateRunInput, 'task' | 'images'> & { prompt: string } {
-  const { task, images: _images, ...body } = buildCreateRunBody(opts)
-  return { prompt: task, ...body, ...(body.steps ? { steps: body.steps.map(({ skillPath: _path, ...step }) => step) } : {}) }
-}
-
 /** Open the newly created task. */
 export function startedRunPath(response: CreateRunResponse): string {
   return `/tasks/${response.id}`

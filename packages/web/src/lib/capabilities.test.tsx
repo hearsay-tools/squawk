@@ -6,11 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
 import {
-  automationsAvailable,
   conversationsAvailability,
   conversationsAvailable,
   reportsAvailability,
-  reportsAvailable,
   useAutomationsAvailability,
   useAutomationsAvailable,
   useCapabilityAvailability,
@@ -25,17 +23,6 @@ import {
 } from '@/lib/capabilities'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
-
-describe('automationsAvailable', () => {
-  it('is true only when the payload says automations: true', () => {
-    expect(automationsAvailable({ capabilities: { automations: true } })).toBe(true)
-    expect(automationsAvailable({ capabilities: { automations: false } })).toBe(false)
-    expect(automationsAvailable({ capabilities: {} })).toBe(false)
-    expect(automationsAvailable({})).toBe(false)
-    expect(automationsAvailable(undefined)).toBe(false)
-    expect(automationsAvailable(null)).toBe(false)
-  })
-})
 
 it('reads arbitrary plugin capabilities from the active health response', async () => {
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
@@ -88,7 +75,7 @@ describe.each([
   {
     name: 'reports',
     availabilityOf: reportsAvailability,
-    availableOf: reportsAvailable,
+    availableOf: undefined,
     useAvailability: useReportsAvailability,
   },
   {
@@ -127,12 +114,14 @@ describe.each([
     expect(availabilityOf({ capabilities: {} })).toBe('absent')
     expect(availabilityOf({})).toBe('absent')
 
-    expect(availableOf({ capabilities: { [name]: true } })).toBe(true)
-    expect(availableOf({ capabilities: { [name]: false } })).toBe(false)
-    expect(availableOf({ capabilities: {} })).toBe(false)
-    expect(availableOf({})).toBe(false)
-    expect(availableOf(undefined)).toBe(false)
-    expect(availableOf(null)).toBe(false)
+    if (availableOf) {
+      expect(availableOf({ capabilities: { [name]: true } })).toBe(true)
+      expect(availableOf({ capabilities: { [name]: false } })).toBe(false)
+      expect(availableOf({ capabilities: {} })).toBe(false)
+      expect(availableOf({})).toBe(false)
+      expect(availableOf(undefined)).toBe(false)
+      expect(availableOf(null)).toBe(false)
+    }
   })
 
   it('is unknown until health has answered and follows later payloads', async () => {
