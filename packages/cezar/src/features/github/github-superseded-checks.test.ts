@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SUPERSEDED_NAME_LIMIT,
   isSupersededRun,
+  supersedingRun,
   parseSupersededRuns,
   supersededChecksArgs,
   type CheckRun,
@@ -10,8 +11,18 @@ import {
 
 /** hearsay-tools/squawk#5425: one rule says when a later run of a check replaced a cancelled one. */
 const run = (over: Partial<CheckRun> = {}): CheckRun =>
-  ({ name: 'signal', workflow: 'Review signal', startedAt: '2026-12-12T09:00:00Z', cancelled: true, ...over });
-const later = (over: Partial<CheckRun> = {}): CheckRun => run({ startedAt: '2026-12-12T09:01:00Z', cancelled: false, ...over });
+  ({ name: 'signal', workflow: 'Review signal', startedAt: '2026-12-12T09:00:00Z', cancelled: true, status: 'COMPLETED', conclusion: 'CANCELLED', link: '', ...over });
+const later = (over: Partial<CheckRun> = {}): CheckRun => run({ startedAt: '2026-12-12T09:01:00Z', cancelled: false, conclusion: 'SUCCESS', ...over });
+
+describe('supersedingRun', () => {
+  it('returns the newest replacing run, so a reader can show its state', () => {
+    const cancelled = run();
+    const first = later();
+    const newest = later({ startedAt: '2026-12-12T09:03:00Z', conclusion: 'FAILURE' });
+    expect(supersedingRun(cancelled, [cancelled, newest, first])).toBe(newest);
+    expect(supersedingRun(cancelled, [cancelled])).toBeUndefined();
+  });
+});
 
 describe('isSupersededRun', () => {
   it('replaces a cancelled run by a later run, whatever event started it', () => {
@@ -86,16 +97,16 @@ describe('supersededChecksArgs', () => {
 describe('parseSupersededRuns', () => {
   it('reads each tuple, with a cancelled conclusion or status as cancelled', () => {
     const text = JSON.stringify([
-      ['signal', 'Review signal', 'COMPLETED', 'CANCELLED', '2026-12-12T09:00:00Z'],
-      ['signal', 'Review signal', 'IN_PROGRESS', '', '2026-12-12T09:01:00Z'],
+      ['signal', 'Review signal', 'COMPLETED', 'CANCELLED', '2026-12-12T09:00:00Z', 'https://ci.example/1'],
+      ['signal', 'Review signal', 'IN_PROGRESS', '', '2026-12-12T09:01:00Z', ''],
     ]);
     expect(parseSupersededRuns(text)).toEqual([
-      { name: 'signal', workflow: 'Review signal', startedAt: '2026-12-12T09:00:00Z', cancelled: true },
-      { name: 'signal', workflow: 'Review signal', startedAt: '2026-12-12T09:01:00Z', cancelled: false },
+      { name: 'signal', workflow: 'Review signal', startedAt: '2026-12-12T09:00:00Z', cancelled: true, status: 'COMPLETED', conclusion: 'CANCELLED', link: 'https://ci.example/1' },
+      { name: 'signal', workflow: 'Review signal', startedAt: '2026-12-12T09:01:00Z', cancelled: false, status: 'IN_PROGRESS', conclusion: '', link: '' },
     ]);
   });
 
-  it.each(['', '{bad', '{}', '[["a"]]', '[[1,2,3,4,5]]'])('gives nothing for malformed data %j', (text) => {
+  it.each(['', '{bad', '{}', '[["a"]]', '[[1,2,3,4,5,6]]', '[["a","b","c","d","e"]]'])('gives nothing for malformed data %j', (text) => {
     expect(parseSupersededRuns(text)).toBeUndefined();
   });
 });

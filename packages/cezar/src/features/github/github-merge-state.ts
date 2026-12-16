@@ -1,6 +1,6 @@
 import { z } from '@hearsay-tools/squawk/plugin';
 import type { GithubMergeRequirements } from './github-merge-requirements.ts';
-import { isSupersededRun, type CheckRun } from './github-superseded-checks.ts';
+import { supersedingRun, type CheckRun } from './github-superseded-checks.ts';
 import type { ForgeMergeMethod, ForgePrCheck, ForgePrMergeState } from './types.ts';
 
 const mergeCheckSchema = z.object({
@@ -111,7 +111,13 @@ function isCancelled(check: MergeCheck): boolean {
 }
 
 function mergeCheckRun(check: MergeCheck): CheckRun {
-  return { name: check.name ?? '', workflow: check.workflowName ?? '', startedAt: check.startedAt ?? '', cancelled: isCancelled(check) };
+  return { name: check.name ?? '', workflow: check.workflowName ?? '', startedAt: check.startedAt ?? '', cancelled: isCancelled(check),
+    status: check.status ?? check.state ?? '', conclusion: check.conclusion ?? '', link: check.detailsUrl ?? check.targetUrl ?? '' };
+}
+
+/** The rollup entry a replacing run shows in place of a cancelled one. */
+function replacementCheck(run: CheckRun): MergeCheck {
+  return { name: run.name, workflowName: run.workflow, startedAt: run.startedAt, status: run.status, conclusion: run.conclusion, ...(run.link ? { detailsUrl: run.link } : {}) };
 }
 
 /** The names of the rollup's cancelled runs; the head's other runs of these names can replace them. */
@@ -123,10 +129,15 @@ function mergePrChecks(pr: MergePr, requirements: GithubMergeRequirements, extra
   const rollup = pr.statusCheckRollup ?? [];
   // A cancelled run that a later run of its check and workflow replaced, such as a `cancel-in-progress`
   // run, stays on the head (hearsay-tools/squawk#5289). The rollup omits some runs, so `extraRuns` joins it.
-  const runs = [...rollup.map(mergeCheckRun), ...extraRuns];
-  const checks: ForgePrCheck[] = rollup
-    .filter((check) => !isSupersededRun(mergeCheckRun(check), runs))
-    .map((check) => mergePrCheckRow(check, requirements));
+  // A replacement already in the rollup drops the cancelled entry; one only `extraRuns` shows takes its place.
+  const rollupRuns = new Map(rollup.map((check): [MergeCheck, CheckRun] => [check, mergeCheckRun(check)]));
+  const fromRollup = new Set(rollupRuns.values());
+  const runs = [...fromRollup, ...extraRuns];
+  const checks: ForgePrCheck[] = rollup.flatMap((check) => {
+    const replacement = supersedingRun(rollupRuns.get(check)!, runs);
+    if (!replacement) return [mergePrCheckRow(check, requirements)];
+    return fromRollup.has(replacement) ? [] : [mergePrCheckRow(replacementCheck(replacement), requirements)];
+  });
   for (const name of requirements.requiredChecks) {
     if (!checks.some((check) => check.name === name)) checks.push({ name, state: 'pending', required: true });
   }

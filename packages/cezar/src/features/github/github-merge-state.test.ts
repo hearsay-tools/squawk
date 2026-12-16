@@ -176,16 +176,32 @@ describe('normalizeMergeState', () => {
   it('drops a cancelled rollup run that a run the rollup omits replaced, so the pull request can merge', () => {
     const cancelled = { __typename: 'CheckRun', name: 'signal', workflowName: 'Review signal', status: 'COMPLETED', conclusion: 'CANCELLED', startedAt: '2026-12-12T09:00:00Z' };
     const pr = { ...readyPr, statusCheckRollup: [...readyPr.statusCheckRollup, cancelled] };
-    const replacement = { name: 'signal', workflow: 'Review signal', startedAt: '2026-12-12T09:01:00Z', cancelled: false };
+    const replacement = { name: 'signal', workflow: 'Review signal', startedAt: '2026-12-12T09:01:00Z', cancelled: false, status: 'COMPLETED', conclusion: 'SUCCESS', link: 'https://ci.example/2' };
     const alone = normalizeMergeState(pr, allMethodsPolicy, readableRules);
     expect(alone.canMerge).toBe(false);
     expect(alone.blockers).toEqual([{ code: 'checks-failing', message: 'Failing checks: signal.' }]);
     const joined = normalizeMergeState(pr, allMethodsPolicy, readableRules, [replacement]);
-    expect(joined.checks.map((check) => check.name)).toEqual(['test']);
+    expect(joined.checks).toEqual([
+      { name: 'test', state: 'passing', required: true },
+      { name: 'signal', state: 'passing', required: false, url: 'https://ci.example/2' },
+    ]);
     expect(joined).toMatchObject({ eligibility: 'ready', canMerge: true, blockers: [] });
     // A replacement that was cancelled too, or began earlier, replaces nothing.
     expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [{ ...replacement, cancelled: true }]).canMerge).toBe(false);
     expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [{ ...replacement, startedAt: '2026-12-12T08:59:00Z' }]).canMerge).toBe(false);
+  });
+
+  it('keeps a required check whose only rollup run was cancelled: the replacing run decides its state', () => {
+    const cancelled = { __typename: 'CheckRun', name: 'test', workflowName: 'CI', status: 'COMPLETED', conclusion: 'CANCELLED', startedAt: '2026-12-12T09:00:00Z' };
+    const pr = { ...readyPr, statusCheckRollup: [cancelled] };
+    const run = (status: string, conclusion: string) =>
+      ({ name: 'test', workflow: 'CI', startedAt: '2026-12-12T09:01:00Z', cancelled: false, status, conclusion, link: '' });
+    expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [run('COMPLETED', 'SUCCESS')]))
+      .toMatchObject({ checks: [{ name: 'test', state: 'passing', required: true }], canMerge: true });
+    expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [run('IN_PROGRESS', '')]))
+      .toMatchObject({ checks: [{ name: 'test', state: 'pending', required: true }], canMerge: false });
+    expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [run('COMPLETED', 'FAILURE')]).blockers)
+      .toEqual([{ code: 'checks-failing', message: 'Failing checks: test.' }]);
   });
 
   it('names at most five failing checks, then how many more', () => {

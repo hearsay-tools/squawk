@@ -2,7 +2,7 @@ import { productEnv } from '../../../core/product-env.ts';
 import { spawn } from 'node:child_process';
 import { z } from '@hearsay-tools/squawk/plugin';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merge-observations.ts';
-import { isSupersededRun, parseSupersededRuns, supersededChecksArgs, type CheckRun } from '../github-superseded-checks.ts';
+import { parseSupersededRuns, supersededChecksArgs, supersedingRun, type CheckRun } from '../github-superseded-checks.ts';
 import { mergeProgressArgs, mergeProgressResponseSchema, mergeRequestObservation, type GithubMergeRequest } from './merge-progress.ts';
 import {
   MAX_THREAD_PAGES,
@@ -276,12 +276,30 @@ export function parseChecksObservation(text: string): GithubChecksObservation {
 export function cancelledCheckNames(checks: readonly GithubCheck[]): string[] {
   return [...new Set(checks.filter(check => check.bucket === 'cancel' && check.workflow).map(check => check.name))];
 }
-/** `checks` without each cancelled row that a later run replaced, judged over its own rows and `extra` runs. */
-export function dropSupersededChecks(checks: GithubCheck[], extra: readonly CheckRun[]): GithubCheck[] {
-  const rowRuns = new Map(checks.map((check): [GithubCheck, CheckRun] => [check,
-    { name: check.name, workflow: check.workflow ?? '', startedAt: check.startedAt ?? '', cancelled: check.bucket === 'cancel' }]));
-  const runs = [...rowRuns.values(), ...extra];
-  return checks.filter(check => !isSupersededRun(rowRuns.get(check)!, runs));
+function rowRun(check: GithubCheck): CheckRun {
+  return { name: check.name, workflow: check.workflow ?? '', startedAt: check.startedAt ?? '', cancelled: check.bucket === 'cancel',
+    status: check.state, conclusion: check.state, link: check.link };
+}
+/** The row a replacing run shows in place of the cancelled `check`, with its required flag. */
+function replacementRow(check: GithubCheck, run: CheckRun): GithubCheck {
+  const state = run.conclusion || run.status;
+  return { name: check.name, state, link: run.link, bucket: bucketOf(state), workflow: run.workflow, startedAt: run.startedAt,
+    ...(check.required !== undefined ? { required: check.required } : {}),
+    ...(run.conclusion && run.status !== 'COMPLETED' ? { stale: true } : {}) };
+}
+/**
+ * Each cancelled row that a later run replaced, judged over its own rows and `extra` runs: dropped when
+ * the replacement is a row already, else shown as the replacement, so a required check stays present.
+ */
+export function replaceSupersededChecks(checks: GithubCheck[], extra: readonly CheckRun[]): GithubCheck[] {
+  const rowRuns = new Map(checks.map((check): [GithubCheck, CheckRun] => [check, rowRun(check)]));
+  const fromRows = new Set(rowRuns.values());
+  const runs = [...fromRows, ...extra];
+  return checks.flatMap(check => {
+    const replacement = supersedingRun(rowRuns.get(check)!, runs);
+    if (!replacement) return [check];
+    return fromRows.has(replacement) ? [] : [replacementRow(check, replacement)];
+  });
 }
 
 /** The GitHub PR wait reads (hearsay-tools/squawk#4474). A test passes the client as the watcher's port. */
@@ -402,7 +420,7 @@ export class GithubCiClient implements PrWaitPort {
     try {
       const result = await this.query(args, signal);
       const extra = result.code === 0 ? parseSupersededRuns(result.stdout) : undefined;
-      return extra ? dropSupersededChecks(checks, extra) : checks;
+      return extra ? replaceSupersededChecks(checks, extra) : checks;
     } catch (error) {
       if (signal.aborted) throw error;
       return checks;
