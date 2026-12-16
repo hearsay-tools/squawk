@@ -301,7 +301,7 @@ function CardSingleSelect({
         options={field.options.map((option) => ({ value: option.value, label: option.label }))}
         disabled={disabled}
         placeholder="Choose one"
-        className="w-full min-w-0 bg-background data-[size=default]:h-9 max-md:data-[size=default]:h-tap touch:data-[size=default]:h-tap"
+        className="w-full min-w-0 bg-background md:text-[13px] data-[size=default]:h-9 max-md:data-[size=default]:h-tap touch:data-[size=default]:h-tap"
       />
     </div>
   )
