@@ -1,7 +1,7 @@
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,11 @@ import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
 import { recordedHolders, taskResourceAuthorized } from './task-resource-holders.ts';
 import { admissibleExecution, controllerRefusal, holderRefusal, workerExecutionSchema, workerIdentityFileState, type WorkerExecution } from './worker-execution.ts';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, realpathSync: vi.fn(fs.realpathSync) };
+});
 
 // Core taskExecutions needs no worker-executions factory registered.
 sealTestRunSlots();
@@ -139,6 +144,41 @@ describe('RunStore.taskExecutions core topic', () => {
     setHostScope(undefined);
     store.close();
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('checks each source directory once per scan and retains starting and unsafe proofs', () => {
+    const topic = store.taskExecutions;
+    const complete = randomUUID(), starting = randomUUID(), linked = randomUUID(), legacy = randomUUID();
+    const malformed = randomUUID(), oversized = randomUUID(), exposed = randomUUID();
+    const proof = { generation: randomUUID(), phase: 'complete' } as const;
+    topic.writeTaskExecution(complete, proof);
+    topic.writeTaskExecution(starting, { ...proof, phase: 'starting' });
+    symlinkSync(topic.executionPath(complete), topic.executionPath(linked));
+    writeFileSync(topic.executionPath(malformed), '{}', { mode: 0o600 });
+    writeFileSync(topic.executionPath(oversized), JSON.stringify(proof) + ' '.repeat(16384), { mode: 0o600 });
+    topic.writeTaskExecution(exposed, proof);
+    chmodSync(topic.executionPath(exposed), 0o644);
+    const other = join(dataDir, 'legacy');
+    mkdirSync(join(other, 'runs'), { recursive: true });
+    vi.spyOn(store.claims, 'sourceDataDir').mockImplementation(id => id === legacy ? other : dataDir);
+    writeFileSync(topic.executionPath(legacy), 'not JSON', { mode: 0o600 });
+    const pending = [starting, linked, malformed, oversized, exposed, legacy];
+    vi.mocked(realpathSync).mockClear();
+    expect(topic.undecidedExecutionIds(new Set([complete, randomUUID(), '../bad', ...pending]))).toEqual(pending);
+    expect(vi.mocked(realpathSync).mock.calls).toEqual([[join(dataDir, 'runs')], [join(other, 'runs')]]);
+    expect(() => topic.executionPath('../bad')).toThrow();
+  });
+
+  it('rechecks runs on the next scan and refuses a symlink even to valid proofs', () => {
+    const topic = store.taskExecutions;
+    const id = randomUUID(), ids = new Set([id, randomUUID()]);
+    topic.writeTaskExecution(id, { generation: randomUUID(), phase: 'complete' });
+    expect(topic.undecidedExecutionIds(ids)).toEqual([]);
+    const runs = join(dataDir, 'runs'), moved = join(dataDir, 'moved');
+    renameSync(runs, moved);
+    symlinkSync(moved, runs, 'dir');
+    expect(topic.undecidedExecutionIds(ids)).toEqual([...ids]);
+    expect(topic.readTaskExecutionState(id)).toBe('unknown');
   });
 
   it('reads tri-state execution records and returns spawnScope for plain, project, shared, and worker tasks', () => {

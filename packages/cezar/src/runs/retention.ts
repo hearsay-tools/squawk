@@ -48,12 +48,12 @@ export function workerFamilyEnded(run: RunRecord, lookup: (id: string) => RunRec
 export function isReclaimable(run: RunRecord, lookup: (id: string) => RunRecord | undefined = () => undefined,
   workersOf?: (rootId: string) => readonly RunRecord[]): boolean {
   if (run.delegation?.role === 'invalid') return false;
-  if (workersOf && hostsLiveSharedWorker(run, workersOf)) return false;
   if (run.delegation?.role === 'worker' && run.delegation.destroy) return false;
   if (run.workspaceRemoval) return false;
   // The record's own fields first: a store lookup decodes the parent's whole record.
   if (!FINISHED.has(run.status) && run.status !== 'review') return false;
   if (!run.worktreePath || run.worktreeReclaimedAt || !existsSync(run.worktreePath)) return false;
+  if (workersOf && hostsLiveSharedWorker(run, workersOf)) return false;
   if (run.delegation?.role === 'worker') {
     const parent = lookup(run.delegation.parentRunId);
     if (parent && !FINISHED.has(parent.status)) return false;

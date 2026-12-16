@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { convertSavedAsks, demoteRecoveredNativeCards } from './saved-ask-conversion.ts';
 import { restoreUnsavedAskCards } from './unsaved-ask-cards.ts';
 import { isPrWait } from '../../runs/wait-helpers.ts';
@@ -47,9 +46,6 @@ interface RunRecoveryHost {
   reconcileCards?(family?: string): Promise<void>;
   pump(): Promise<void>; recover(family?: string): Promise<void>;
 }
-
-const uuidSchema = z.uuid();
-function isUuid(id: string): boolean { return uuidSchema.safeParse(id).success; }
 
 export class RunRecovery {
   /** What the recovery in progress covers: every run at boot (`family` undefined), or the one
@@ -196,9 +192,8 @@ export class RunRecovery {
       : new Set(this.context.store.queries.listFamilyRunIds(familyRootId));
     const orphanIds: string[] = [];
     const orphanFactIds = new Set<string>();
-    for (const id of candidateIds) {
-      if (!isUuid(id)) continue;
-      if (!this.proofUndecided(id) || this.context.store.claims.writeRefusal(id)) continue;
+    for (const id of this.context.store.taskExecutions.undecidedExecutionIds(candidateIds)) {
+      if (this.context.store.claims.writeRefusal(id)) continue;
       const run = this.context.store.getRun(id);
       if (!run || run.delegation?.role === 'invalid' || !inScope(run)) continue;
       orphanIds.push(id);
@@ -245,15 +240,9 @@ export class RunRecovery {
     for (const id of orphanIds) {
       const run = this.context.store.getRun(id);
       if (!run || !inScope(run)) continue;
-      if (this.proofUndecided(id) && !this.context.store.claims.writeRefusal(id) &&
+      if (this.context.store.taskExecutions.proofUndecided(id) && !this.context.store.claims.writeRefusal(id) &&
         !this.host.settleOrphanedWorkerExecution(id)) this.host.orphans.armOrphanReprobe(id);
     }
-  }
-
-  /** A proof still `starting`, or one unreadable now, may hold a crashed generation: the reprobe owns it. */
-  private proofUndecided(id: string): boolean {
-    const proof = this.context.store.taskExecutions.readTaskExecutionState(id);
-    return proof === 'unknown' || (proof !== 'absent' && proof.phase === 'starting');
   }
 
   /** Restart sweeps every worker's scratch; an adopted family schedules only its own members. */
