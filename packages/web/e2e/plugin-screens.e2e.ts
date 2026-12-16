@@ -6,6 +6,7 @@ import { afterAll, expect, it } from 'vitest'
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { focusWithKeyboard } from './contrast'
 import { settleVisual } from './visual-ready'
 // fixture-server starts: 1
 
@@ -20,12 +21,16 @@ const setup = `export default function setup(api) {
 const screen = `import { useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 import { useLocation } from 'react-router'
-import { Button, useActiveProjectId, useRunners } from '@hearsay-tools/squawk/cockpit-kit'
+import { Button, ListDetailScreen, useActiveProjectId, useRunners } from '@hearsay-tools/squawk/cockpit-kit'
 export default function Notes() {
   const [count, setCount] = useState(0)
   const project = useActiveProjectId()
   const location = useLocation()
   const runners = useRunners()
+  if (location.pathname.endsWith('/list')) return jsx(ListDetailScreen, {
+    title: 'Notes', route: 'notes', fetchDetail: async () => '<p>Draft</p>',
+    fetchPage: async () => ({ items: [{ id: 'a', title: 'Draft', subtitle: 'Source', subtitleTo: '/p/notes' }] })
+  })
   return jsxs('section', { id: 'notes', 'aria-label': 'Project notes', children: [
     jsx('h1', { children: 'Notes for ' + project }),
     jsx('p', { children: location.pathname }),
@@ -82,6 +87,21 @@ it('shares the built cockpit runtime with a host screen and forgets the screen o
   settleVisual(browser, '#note:enabled', { idle: true })
   expect(browser.text('#notes p')).toBe(`/p/${project}/p/notes/detail`)
   expect(browser.evaluate(`document.querySelector('#note').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44)
+  browser.goto(`${url}/p/notes/list`)
+  const row = '[data-slot="list-detail-row"]'
+  settleVisual(browser, row, { idle: true })
+  focusWithKeyboard(browser, '[data-item-id="a"]')
+  const hit = browser.evaluate(`(() => {
+    const row = document.querySelector('${row}')
+    const sub = row.querySelector('.list-detail-sublink').getBoundingClientRect()
+    const x = row.getBoundingClientRect().right - 10, y = sub.top + sub.height / 2
+    return { x, y, height: sub.height, outline: getComputedStyle(row).outlineStyle,
+      overlay: getComputedStyle(row.querySelector('[data-item-id]'), '::after').position }
+  })()`) as { x: number; y: number; height: number; outline: string; overlay: string }
+  expect(hit).toMatchObject({ outline: 'solid', overlay: 'absolute' })
+  expect(hit.height).toBeGreaterThanOrEqual(44)
+  browser.tapAt(hit.x, hit.y)
+  settleVisual(browser, '[data-slot="list-detail-reader"] iframe', { idle: true })
   browser.goto('about:blank')
   await stopFixtureServer(server)
   rmSync(plugin, { recursive: true })

@@ -4,6 +4,8 @@ import { resolveBuildApiBase } from './lib/build-env'
 import { initHostContext } from './lib/host-context'
 import { App } from './app'
 import './styles/index.css'
+// Import-map consumers load only the kit JavaScript. Link its extracted CSS from the shell.
+import './plugin-kit/list-detail-screen.css'
 import './styles/accessibility.css'
 
 /**
