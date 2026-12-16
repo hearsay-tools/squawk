@@ -78,7 +78,8 @@ it('waits for placeholder rows to settle before restoring scroll and focus on Ba
     return <button onClick={() => navigate('/p/shop/reports?q=other', { replace: true })}>Other search</button>
   }
   const state = { projectId: 'shop', capabilities: { reports: true } }
-  const pending = Promise.withResolvers<unknown>()
+  let finish!: (value: unknown) => void
+  const pending = new Promise(resolve => { finish = resolve })
   let returning = false
   function Back() {
     const navigate = useNavigate()
@@ -92,7 +93,7 @@ it('waits for placeholder rows to settle before restoring scroll and focus on Ba
     </Routes>,
     onPluginApi: ({ url }) => {
       if (url.endsWith('q=other')) return { reports: [entry('other')] }
-      return returning ? pending.promise : { reports: [entry('first')] }
+      return returning ? pending : { reports: [entry('first')] }
     },
   })
   const row = await screen.findByRole('link', { name: 'Report first' })
@@ -108,7 +109,7 @@ it('waits for placeholder rows to settle before restoring scroll and focus on Ba
   await waitFor(() => expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe(''))
   expect(screen.getByRole('link', { name: 'Report other' })).toBeTruthy()
   expect(list().scrollTop).toBe(0)
-  pending.resolve({ reports: [entry('first')] })
+  finish({ reports: [entry('first')] })
   await waitFor(() => expect(list().scrollTop).toBe(320))
   expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Report first' }))
 })
