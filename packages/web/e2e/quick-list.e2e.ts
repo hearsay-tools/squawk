@@ -1143,7 +1143,7 @@ describe('a row under width contention, in a column the user can widen', () => {
             task: 'hand off',
             status: RUN_STATUS.review,
             createdAt: ago(2 * 3_600_000),
-            finishedAt: ago(3_600_000),
+            finishedAt: ago(3_660_000),
             tokensUsed: 0,
             notify: true,
             pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/12345',
@@ -1260,7 +1260,14 @@ describe('a row under width contention, in a column the user can widen', () => {
     expect(sidebarWidth()).toBe(420)
   })
 
-  it('drops the age whole before anything else, keeps the glyph, and restores the age wider, without flicker (#729)', () => {
+  // Dragging the sidebar resize handle is a desktop pointer affordance (`hover: hover`). With the
+  // Squawk code chip leading line 2, a row carrying notify + code + state + two 5-digit references
+  // + a two-unit age (`1h 1m`, ~315px) fits at 420px on a desktop pointer (~355px meta width) while
+  // a `(hover: none)` session reserves a 44px touch pin slot (~301px) and keeps `1h 1m` dropped.
+  it('drops the age whole before anything else, keeps the glyph, and restores the age wider, without flicker (#729)', () => withHoverBrowser(() => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${wideUrl}/p/${wideProject}/`)
+    browser.waitForFunction(`document.querySelector('${ROW_ID}') !== null`)
     const META_ROW = '[data-slot="task-row"][data-run-id="meta-load"]'
     type Meta = { age: string | null; text: string; glyphInside: boolean; ageInside: boolean; glyphFirst: boolean }
     const read = () =>
@@ -1316,7 +1323,7 @@ describe('a row under width contention, in a column the user can widen', () => {
     expect(sidebarWidth()).toBe(264)
     browser.waitForValue(`document.querySelector('${META_ROW} [data-slot="task-row-age"]') === null`)
     expect(read().glyphInside).toBe(true)
-  })
+  }))
 
   it('clamps at both ends — the column can never collapse or swallow the view', () => {
     dragHandle(4000)
