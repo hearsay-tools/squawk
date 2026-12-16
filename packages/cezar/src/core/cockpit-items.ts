@@ -51,6 +51,8 @@ export interface CockpitTaskRowLabelDefinition {
 }
 
 export interface PreparedCockpitTaskRowLabels {
+  /** True when at least one enabled provider returned a resolver for this project batch. */
+  readonly hasProviders: boolean;
   project(run: CockpitTaskSummary): CockpitTaskRowLabel[] | undefined;
 }
 
@@ -313,7 +315,7 @@ export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv
   return lines;
 }
 
-const EMPTY_ROW_LABELS: PreparedCockpitTaskRowLabels = { project: () => undefined };
+const EMPTY_ROW_LABELS: PreparedCockpitTaskRowLabels = { hasProviders: false, project: () => undefined };
 
 /**
  * Prepare every enabled task-row label provider once for a single project batch (open or cold),
@@ -353,6 +355,7 @@ export function prepareCockpitTaskRowLabels(
   }
   if (resolvers.length === 0) return EMPTY_ROW_LABELS;
   return {
+    hasProviders: true,
     project(run: CockpitTaskSummary): CockpitTaskRowLabel[] | undefined {
       const summary = freezeTaskSummary(run);
       const labels: CockpitTaskRowLabel[] = [];

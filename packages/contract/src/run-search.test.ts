@@ -195,6 +195,13 @@ describe('searchTokens / sqlPrefilterTokens', () => {
     expect(sqlPrefilterTokens('Bump login', { automationNames: new Map([['auto-7f3', 'Dependency bump']]) })).toEqual(['login']);
   });
 
+  it('widens prefilter and matches projected row labels in stored scope when dynamicRowLabels is enabled', () => {
+    expect(sqlPrefilterTokens('Gold login', { dynamicRowLabels: true })).toEqual([]);
+    const run = summary({ title: 'Plain task' });
+    expect(matchesRunSearch(run, 'Gold', { rowLabels: ['Gold'] })).toBe(true);
+    expect(matchesRunSearch({ ...run, cockpitRowLabels: [{ id: 'tier', text: 'VIP', searchText: 'Platinum' }] }, 'Platinum')).toBe(true);
+  });
+
   it('drops a token that is only #', () => {
     expect(sqlPrefilterTokens('# fix')).toEqual(['fix']);
   });

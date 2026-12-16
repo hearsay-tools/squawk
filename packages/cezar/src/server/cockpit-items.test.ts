@@ -462,3 +462,64 @@ it('calls a fixture plugin row-label prepare() exactly once per project across o
     store.close();
   }
 });
+
+it('searches archived tasks beyond the recent window by projected custom row-label text and searchText with one prepare()', async () => {
+  const { app, store, run } = await fixture(true, `
+    globalThis.__archivedLabelPrepares = 0;
+    globalThis.__archivedLabelTargets = {};
+    export default function setup(api) {
+      api.registerCockpitTaskRowLabel({
+        id: 'tier',
+        order: 5,
+        prepare() {
+          globalThis.__archivedLabelPrepares += 1;
+          return (task) => globalThis.__archivedLabelTargets[task.id] ?? null;
+        },
+      });
+    }
+  `, null);
+  const g = globalThis as { __archivedLabelPrepares?: number; __archivedLabelTargets?: Record<string, { text: string; searchText?: string }> };
+  try {
+    const archive = (id: string) => {
+      setRunStatus(store, id, 'done');
+      store.archive.setArchived(id, true);
+    };
+    archive(run.id);
+    const targetB = store.createRun({ title: 'plain-b', workflow: 'quick-task', task: 'b', steps: [] });
+    archive(targetB.id);
+    for (let i = 0; i < 6; i++) {
+      const filler = store.createRun({ title: `newer-${i}`, workflow: 'quick-task', task: `n-${i}`, steps: [] });
+      archive(filler.id);
+    }
+    g.__archivedLabelTargets = {
+      [run.id]: { text: 'Gold' },
+      [targetB.id]: { text: 'VIP', searchText: 'Platinum' },
+    };
+
+    g.__archivedLabelPrepares = 0;
+    const byText = await (await apiRequest(app, '/api/v1/run-summaries/archived?q=Gold&limit=2')).json() as {
+      runs: RunSummary[];
+      total: number;
+      nextCursor: string | null;
+    };
+    expect(byText.total).toBe(1);
+    expect(byText.nextCursor).toBeNull();
+    expect(byText.runs.map(r => r.id)).toEqual([run.id]);
+    expect(byText.runs[0]?.cockpitRowLabels).toEqual([{ id: 'tier', text: 'Gold' }]);
+    expect(g.__archivedLabelPrepares).toBe(1);
+
+    g.__archivedLabelPrepares = 0;
+    const bySearchText = await (await apiRequest(app, '/api/v1/run-summaries/archived?q=Platinum&limit=2')).json() as {
+      runs: RunSummary[];
+      total: number;
+    };
+    expect(bySearchText.total).toBe(1);
+    expect(bySearchText.runs.map(r => r.id)).toEqual([targetB.id]);
+    expect(bySearchText.runs[0]?.cockpitRowLabels).toEqual([{ id: 'tier', text: 'VIP', searchText: 'Platinum' }]);
+    expect(g.__archivedLabelPrepares).toBe(1);
+  } finally {
+    delete g.__archivedLabelPrepares;
+    delete g.__archivedLabelTargets;
+    store.close();
+  }
+});
