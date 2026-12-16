@@ -44,7 +44,7 @@ function fixture() {
     compilerOptions: { ...options, declaration: true, rootDir: 'src', outDir: 'dist' }, include: ['src/**/*.ts'],
   });
   write('packages/cezar/src/server/app-type.ts', "export type AppType = 'current';");
-  for (const [config, file] of [['test', 'test/assertion.ts'], ['scripts', 'scripts/probe.ts'], ['package', 'test/e2e/package.ts']]) {
+  for (const [config, file] of [['test', 'test/assertion.ts'], ['scripts', 'scripts/probe.ts'], ['screens', 'screens/index.ts'], ['package', 'test/e2e/package.ts']]) {
     write(`packages/cezar/tsconfig.${config}.json`, { compilerOptions: options, files: [file] });
     write(`packages/cezar/${file}`, 'export {};');
   }
@@ -122,7 +122,7 @@ test('root typecheck checks every workspace without building', () => {
     for (const path of [
       'packages/web/src.ts', 'packages/contract/src.ts',
       'packages/api-client/src.ts', 'packages/cezar/src/server/app-type.ts',
-      'packages/cezar/test/assertion.ts', 'packages/cezar/scripts/probe.ts',
+      'packages/cezar/test/assertion.ts', 'packages/cezar/scripts/probe.ts', 'packages/cezar/screens/index.ts',
     ]) {
       const source = readFileSync(join(f.root, path), 'utf8');
       f.write(path, source + "\nconst broken: number = 'not a number';");

@@ -288,7 +288,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   // Read here, at the shell, so the runners list is in the cache before any runner picker opens.
   const runners = useRunners()
   const shellHealth = useHostHealth(health.data)
-  const navigation = shellHealth?.navigation
+  const { navigation, cockpitScreens } = shellHealth ?? {}
   const projectsQuery = useProjects()
   const registry = projectsQuery.data
   // The registry and every project's counts, read once: the rail (md+) and the phone's menu button
@@ -311,7 +311,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   )
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
-  const titleContext = pageTitleContext(pathname, navigation)
+  const titleContext = pageTitleContext(pathname, navigation, cockpitScreens)
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)

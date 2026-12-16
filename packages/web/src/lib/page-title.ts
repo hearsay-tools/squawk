@@ -1,3 +1,5 @@
+import { matchScreen } from './plugin-screens'
+import type { HealthResponse } from '@open-mercato/cezar-api-client'
 import { activeNavItem, visibleNavItems, workspaceNavItems, type Navigation } from '@/components/nav-items'
 import { matchPath } from 'react-router'
 
@@ -33,6 +35,7 @@ export const PAGE_TITLE_ROUTES = [
 export function pageTitleContext(
   pathname: string,
   navigation?: Navigation,
+  screens?: HealthResponse['cockpitScreens'],
 ): PageTitleContext {
   const projectPath = stripProjectPrefix(pathname)
   const task = matchPath({ path: '/tasks/:id/*', end: true }, projectPath)
@@ -50,7 +53,7 @@ export function pageTitleContext(
   if (route) return { pageLabel: route.pageLabel, taskId: null }
   const items = projectPath === pathname ? workspaceNavItems(navigation) : visibleNavItems({ navigation })
   const owner = activeNavItem(projectPath, items)
-  if (!owner) return { pageLabel: null, taskId: null }
+  if (!owner) return { pageLabel: matchScreen(projectPath, projectPath === pathname ? 'workspace' : 'project', screens)?.title ?? null, taskId: null }
   const suffix = matchPath('/automations/new', projectPath) ? ' / New automation'
     : matchPath('/automations/:automationId', projectPath) ? ' / Edit automation' : ''
   return { pageLabel: owner.label + suffix, taskId: null }

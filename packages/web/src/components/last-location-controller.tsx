@@ -4,7 +4,7 @@ import { useLocation } from 'react-router'
 import { useSwitchHost } from '@/components/use-project-switch'
 
 import { useProjects } from '@/api/queries'
-import { rememberedPageAvailability, useNavigationItems } from '@/lib/capabilities'
+import { rememberedPageAvailability, useCockpitScreens, useNavigationItems } from '@/lib/capabilities'
 import { resumeProjectSwitch } from '@/lib/project-switch'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import {
@@ -43,17 +43,18 @@ export function LastLocationController(): null {
   const matchRoute = useContext(ProjectRouteMatcherContext)
   if (matchRoute === null) throw new Error('LastLocationController needs a ProjectRouteMatcherContext provider (App provides matchProjectRoute)')
   const navigation = useNavigationItems()
+  const screens = useCockpitScreens()
   // Lives as long as the app, so a project switch still pending after the palette unmounts is
   // cancelled by the next navigation.
   useSwitchHost()
-  useEffect(() => resumeProjectSwitch(navigation), [navigation])
+  useEffect(() => resumeProjectSwitch(navigation, screens), [navigation, screens])
 
   useEffect(() => {
     // A timed-out switch is not an explicit home visit, even after health recovers.
     if (location.state?.projectSwitchFallback === true) return
     const next = locationToSave(location, projects.data)
     if (next === null) return
-    const route = matchRoute(next.pathname)
+    const route = matchRoute(next.pathname, screens)
     if (rememberedPageAvailability(route, navigation) !== 'available') return
     const last = readStoredLastLocation()
     const project = readStoredProjectLocation(next.projectId)
@@ -61,7 +62,9 @@ export function LastLocationController(): null {
     // Do not file that fallback over either remembered plugin page.
     if (route?.pattern === '/' && navigation === undefined && [last, project].some(stored => {
       const page = parsedLastLocation(stored)
-      return page && matchRoute(page.pathname)?.navigationPage
+      if (!page) return false
+      const saved = matchRoute(page.pathname, screens)
+      return !saved || saved.navigationPage
     })) return
     // Cheap, but not free: skipping the equal write keeps a re-render storm off the disk-backed
     // storage, and keeps the stored JSON byte-identical across a reload.
@@ -75,6 +78,7 @@ export function LastLocationController(): null {
     location.search,
     projects.data,
     matchRoute,
+    screens,
     navigation,
   ])
 

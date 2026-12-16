@@ -33,6 +33,12 @@ describe('findPackGaps', () => {
     expect(findPackGaps(goodPack, RUNNERS)).toEqual([]);
   });
 
+  it('requires screen entries and generated styles', () => {
+    const assets = ['dist/features/demo/screen.mjs', 'dist/features/demo/style.css'];
+    expect(findPackGaps(goodPack, RUNNERS, [], [], assets)).toEqual(assets.map(path => expect.stringContaining(path)));
+    expect(findPackGaps([...goodPack, ...assets], RUNNERS, [], [], assets)).toEqual([]);
+  });
+
   it('requires the built entry of every bundled feature', () => {
     expect(findPackGaps([...goodPack, 'dist/features/jobs/index.js'], RUNNERS, [], ['jobs'])).toEqual([]);
     expect(findPackGaps(goodPack, RUNNERS, [], ['jobs'])).toEqual([
@@ -78,7 +84,7 @@ describe('findPackGaps', () => {
     ]);
   });
 
-  it.each(['dist/contract/index.js', 'dist/contract/index.d.ts', 'dist/contract/activity.d.ts'])(
+  it.each(['dist/cockpit-kit.d.ts', 'dist/contract/index.js', 'dist/contract/index.d.ts', 'dist/contract/activity.d.ts'])(
     'requires %s in the tarball', file => {
       expect(findPackGaps(goodPack.filter(path => path !== file), RUNNERS)).toEqual([expect.stringContaining(`${file} is missing`)]);
     },

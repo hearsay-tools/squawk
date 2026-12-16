@@ -838,6 +838,13 @@ needs them, move them into a shared module rather than copying them.
 Its private fixture boots production server modules and exposes test control on a
 separate loopback listener. CDP observation stays inside `AgentBrowser.withCdp`.
 
+CDP work on the session's own tab goes through `browser.withOwnPage`. Never pick "the first
+page target": Chrome also starts a `chrome://newtab/` tab, and fronting or navigating it hides
+the agent-browser tab. The next frame wait then hangs, and every later agent-browser command
+times out behind it (hearsay-tools/squawk#5379). The helper picks the tab by its URL, turns
+browser-wide auto-attach off and releases paused workers on exit, and fails when the tab is no
+longer visible.
+
 For an additional tab that a separate CDP connection will navigate, `browser.newTab()`
 returns the target ID after the provider initializes it. The provider pauses new targets
 until its daemon enables their domains and resumes them; raw `Target.createTarget` can

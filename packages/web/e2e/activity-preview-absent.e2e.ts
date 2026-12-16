@@ -103,13 +103,10 @@ async function startScenarioServer(scenario: Scenario) {
   }
 }
 
-/** Navigate to `path` and record every Activity request and `activity:` subscription the page and
- *  its live SharedWorker send until `ready` holds and the page is idle. */
+/** Navigate the agent-browser tab to `path` and record every Activity request and `activity:`
+ *  subscription the page and its live SharedWorker send until `ready` holds and the page is idle. */
 async function observeActivityTraffic(url: string, ready: string): Promise<{ requests: string[]; topics: string[] }> {
-  return browser.withCdp(async (request, subscribe) => {
-    const targets = await request('Target.getTargets')
-    const page = targets.targetInfos.find((target: { type: string }) => target.type === 'page')
-    const { sessionId: pageSession } = await request('Target.attachToTarget', { targetId: page.targetId, flatten: true })
+  return browser.withOwnPage(async ({ targetId, sessionId: pageSession }, request, subscribe) => {
     const tracked = new Set<string>([pageSession])
     const requests: string[] = []
     const topics: string[] = []
@@ -147,7 +144,7 @@ async function observeActivityTraffic(url: string, ready: string): Promise<{ req
         filter: [{ type: 'shared_worker', exclude: false }, { exclude: true }],
       })
       // The live coordinator starts its worker only for an active page.
-      await request('Target.activateTarget', { targetId: page.targetId })
+      await request('Target.activateTarget', { targetId })
       await request('Page.navigate', { url }, pageSession)
       await pollFor(async () => {
         const value = (await request('Runtime.evaluate', { expression: `Boolean((${ready}) && window.__cezIdle === true)`, returnByValue: true }, pageSession)).result.value
@@ -197,8 +194,9 @@ it('boots, answers health and tools, completes a task and gates every Activity a
       expect(tools.includes('squawk_preview_stop'), `${scenario.name}: squawk_preview_stop`).toBe(preview)
 
       // 3. Navigation: desktop view rows and rail, phone tab bar.
-      browser.setViewport(1440, 900)
+      // Each scenario starts from a fresh document: the previous scenario's server is gone.
       browser.goto(`${base}/p/${project}/`)
+      browser.setViewport(1440, 900)
       browser.waitForFunction(
         `document.querySelector('[data-slot="version-chip"]') !== null`
         + ` && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"]') !== null`,
@@ -246,6 +244,7 @@ it('boots, answers health and tools, completes a task and gates every Activity a
         expect(browser.count('[data-slot="side-pane"][data-tab="preview"]'), `${scenario.name}: no Preview pane`).toBe(0)
         expect(browser.count(`[data-slot="run-tabs"] > a[href$="/tasks/${runId}/preview"]`), `${scenario.name}: no Preview tab`).toBe(0)
       }
+      browser.goto('about:blank')
     } finally {
       await stop()
     }

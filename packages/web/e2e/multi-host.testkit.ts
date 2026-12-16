@@ -120,14 +120,7 @@ export async function withHostNetworkTrace(
   browser: AgentBrowser,
   work: (log: HostNetworkLog) => Promise<void>,
 ): Promise<void> {
-  const currentUrl = browser.url()
-  await browser.withCdp(async (request, subscribe) => {
-    const { targetInfos } = await request('Target.getTargets')
-    const page =
-      targetInfos.find((t: { type: string; url: string }) => t.type === 'page' && t.url === currentUrl)
-      ?? targetInfos.find((t: { type: string }) => t.type === 'page')
-    if (!page) throw new Error('No page target for multi-host network trace')
-    const { sessionId } = await request('Target.attachToTarget', { targetId: page.targetId, flatten: true })
+  await browser.withOwnPage(async ({ sessionId }, request, subscribe) => {
     const log: HostNetworkLog = {
       apiPaths: [],
       webSockets: [],
@@ -148,7 +141,6 @@ export async function withHostNetworkTrace(
       await work(log)
     } finally {
       unsubscribe()
-      await request('Target.detachFromTarget', { sessionId })
     }
   })
 }

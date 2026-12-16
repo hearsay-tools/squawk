@@ -81,9 +81,10 @@ describe('launchChromium leak-detection Chromium regression (hearsay-tools/cezar
     const { proc, browser } = await launchChromium(bin, profile, { CEZ_PREVIEW_NO_SANDBOX: '1' })
     procs.push(proc)
     const root = browser.session(undefined)
-    const { targetInfos } = await root.send<{ targetInfos: Array<{ type: string; targetId: string }> }>('Target.getTargets')
-    const page = targetInfos.find(target => target.type === 'page')
-    if (!page) throw new Error('Chromium opened no page')
+    const { targetInfos } = await root.send<{ targetInfos: Array<{ type: string; targetId: string; url: string }> }>('Target.getTargets')
+    // launchChromium opens about:blank; match it, not whichever page target comes first.
+    const page = targetInfos.find(target => target.type === 'page' && target.url === 'about:blank')
+    if (!page) throw new Error('Chromium opened no about:blank page')
     const { sessionId } = await root.send<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true })
     const cdp = browser.session(sessionId)
     try {

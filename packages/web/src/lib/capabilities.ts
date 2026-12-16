@@ -108,6 +108,11 @@ export function useActivityAvailability(): FeatureAvailability {
   return activityAvailability(useHostHealth(useHealth().data))
 }
 
+export function useCockpitScreens(): HealthResponse['cockpitScreens'] {
+  const health = useHostHealth(useHealth().data)
+  return health && (health.cockpitScreens ?? [])
+}
+
 /** Undefined means no snapshot yet. An answered host without registrations has none. */
 export function useNavigationItems(): HealthResponse['navigation'] {
   const health = useHostHealth(useHealth().data)
@@ -119,7 +124,8 @@ export function rememberedPageAvailability(
   route: ReturnType<ProjectRouteMatcher>,
   navigation: HealthResponse['navigation'],
 ): FeatureAvailability {
-  if (!route?.navigationPage) return 'available'
+  if (!route) return navigation ? 'absent' : 'unknown'
+  if (!route.navigationPage) return 'available'
   if (!navigation) return 'unknown'
   return navigation.some(item => item.scope === 'project' && item.target.kind === 'page' && item.target.path === route.navigationPage)
     ? 'available' : 'absent'
@@ -192,4 +198,21 @@ export function useConversationsAvailability(): FeatureAvailability {
  */
 export function previewAvailable(health: HealthCapabilities): boolean {
   return !isHostPrefixed() && health?.capabilities?.preview === true
+}
+
+export type CapabilityAvailability = 'unknown' | 'available' | 'disabled' | 'absent'
+
+/** Read any registered feature capability from the cockpit's committed `/api/v1/health` snapshot. */
+export function useCapabilityAvailability(name: string): CapabilityAvailability {
+  const known = useHostHealth(useHealth().data)
+  if (!known) return 'unknown'
+  const caps = known.capabilities as Record<string, boolean | undefined> | undefined
+  const flag = caps?.[name]
+  if (flag === true) return 'available'
+  if (flag === false) return 'disabled'
+  return 'absent'
+}
+
+export function useCapabilityAvailable(name: string): boolean {
+  return useCapabilityAvailability(name) === 'available'
 }

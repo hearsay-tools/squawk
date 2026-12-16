@@ -1,0 +1,111 @@
+import type { KitRequestOptions } from './public'
+import { ApiError, errorFor, fetchOrThrow, parseJson } from '@/api/client-core'
+import { useResolvedRunner as useCockpitRunner } from '@/api/runners'
+import { getApiBaseUrl, queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+
+// ---- UI primitives (components/ui/*) -------------------------------------------------------
+export { Button } from '@/components/ui/button'
+export {
+  Disclosure,
+  DisclosureButton,
+  DisclosureContent,
+  DisclosureSummary,
+  DisclosureTrigger,
+} from '@/components/ui/disclosure'
+export { Input } from '@/components/ui/input'
+export { Label } from '@/components/ui/label'
+export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+export { Switch } from '@/components/ui/switch'
+export { Textarea } from '@/components/ui/textarea'
+
+// ---- Shared cockpit components (components/*) ----------------------------------------------
+export { CenteredState } from '@/components/centered-state'
+export { CompletionControls } from '@/components/completion-controls'
+export { SegmentedControl } from '@/components/facet-filter'
+export {
+  FormPage,
+  PageShellActionButton,
+  PageShellSparseFooter,
+  ReadingPage,
+  TablePage,
+  pageShellDensity,
+} from '@/components/page-shell'
+export { PickerPill, PickerPillGroup, UnavailableRunnerLinks } from '@/components/picker-pill'
+export { Pill } from '@/components/pill'
+export type { StatusDotShape, StatusDotTone } from '@/components/status-dot'
+export { TaskAccessControls } from '@/components/task-access-controls'
+
+// ---- Icons (cockpit design icons + shared Lucide glyphs) -----------------------------------
+export {
+  CpuIcon,
+  GithubIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SlidersHorizontalIcon,
+  TerminalIcon,
+  WorkflowIcon,
+  ZapIcon,
+} from '@/components/design-icons'
+export { CheckIcon, CopyIcon, FileTextIcon } from 'lucide-react'
+
+// ---- Cockpit lib helpers (router, host, labels, styling) -----------------------------------
+export { agentCardPath } from '@/lib/agents-settings-path'
+export { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
+export { isHostPrefixed } from '@/lib/host-context'
+export { productCommand } from '@/lib/product-name'
+export { Link, useActiveProjectId, useNavigate } from '@/lib/project-router'
+export { ARCHIVED_STATUS, type StatusPresentation } from '@/lib/status-semantics'
+export { cn } from '@/lib/utils'
+export { modelsForRunner } from '@/lib/runner-models'
+
+// ---- Capabilities (generic by capability name; no feature-specific names in kit) -----------
+export { useCapabilityAvailability, useCapabilityAvailable, type CapabilityAvailability } from '@/lib/capabilities'
+
+// ---- Shared cockpit queries, runners, accounts, and live events ----------------------------
+export { useRunnerAvailability } from '@/api/agent-accounts'
+export { onWorkspaceEvent } from '@/api/global-events'
+export { onLiveReconcile } from '@/api/live-coordinator'
+export { useConfig, useRunnerModels, useWorkflows } from '@/api/queries'
+export { runnerPickerLabel, useRunners } from '@/api/runners'
+// A stored runner may resolve to another registered runner after discovery.
+export const useResolvedRunner: typeof import('./public').useResolvedRunner = useCockpitRunner
+export { ApiError }
+
+// ---- Generic HTTP transport for plugin-owned endpoints -------------------------------------
+export type { KitRequestOptions }
+
+/** Build a scoped API URL for a plugin-owned route. */
+export function pluginApiUrl(path: string, scope: 'project' | 'workspace' = 'project', query?: Record<string, string | undefined>): string {
+  const base = getApiBaseUrl()
+  const prefix = scope === 'workspace' ? `${base}/api/v1` : `${base}/api/v1/p/${encodeURIComponent(queryScope())}`
+  const qs = new URLSearchParams()
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined) qs.set(k, v)
+    }
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return `${prefix}${path}${suffix}`
+}
+
+/** Call a plugin-owned JSON endpoint and unwrap responses into the cockpit's `ApiError` contract. */
+export async function pluginApiRequest<T>(path: string, opts: KitRequestOptions = {}): Promise<T> {
+  const url = pluginApiUrl(path, opts.scope ?? 'project', opts.query)
+  const headers: Record<string, string> = {}
+  let body: string | undefined
+  if (opts.body !== undefined) {
+    headers['content-type'] = 'application/json'
+    body = JSON.stringify(opts.body)
+  }
+  const res = await fetchOrThrow(url, {
+    method: opts.method ?? 'GET',
+    headers,
+    body: body ?? null,
+    signal: opts.signal ?? null,
+  })
+  if (res.status === 204) return undefined as T
+  if (!res.ok) throw errorFor(res.status, res.statusText, await res.text())
+  const parsed = parseJson(await res.text())
+  if (parsed === undefined) throw new ApiError(res.status, `The plugin endpoint ${path} returned a non-JSON body`)
+  return parsed as T
+}

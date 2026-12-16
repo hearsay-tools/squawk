@@ -9,6 +9,7 @@ export { lastAttachedBrowser } from './browser-page'
 import { visualSampleExpression } from './visual-ready'
 import { OPEN_OVERLAY_PROBE } from './open-overlay-probe'
 import { clearField } from './clear-field'
+import { onOwnPage, type OwnPageWork } from './own-page'
 import { type FailureReason, layoutScript, probeScript } from './failure-probe'
 import { blockedStateExpression, type InteractOptions, interactableExpression, isCssSelector } from './interactable'
 import { tmpdirExceedsSocketBudget } from '../../../.ai/scripts/resolve-browser-launch.mjs'
@@ -847,17 +848,15 @@ export class AgentBrowser {
     }
   }
 
-  /** One flattened CDP session on this page for input the CLI cannot express. */
-  private async withPageSession<T>(fn: (request: (method: string, params: object) => Promise<any>) => Promise<T>): Promise<T> {
+  /** CDP access to this session's own tab, picked by URL; see `onOwnPage`. */
+  async withOwnPage<T>(work: OwnPageWork<T>): Promise<T> {
     const url = this.url()
-    return this.withCdp(async request => {
-      const { targetInfos } = await request('Target.getTargets')
-      const target = targetInfos.find((entry: { type: string; url: string }) => entry.type === 'page' && entry.url === url)
-      if (!target) throw new Error(`No agent-browser page at ${url}`)
-      const { sessionId } = await request('Target.attachToTarget', { targetId: target.targetId, flatten: true })
-      try { return await fn((method, params) => request(method, params as Record<string, unknown>, sessionId)) }
-      finally { await request('Target.detachFromTarget', { sessionId }) }
-    })
+    return this.withCdp((request, subscribe) => onOwnPage(url, request, subscribe, work))
+  }
+
+  /** `withOwnPage` with every request bound to this tab, for input the CLI cannot express. */
+  private async withPageSession<T>(fn: (request: (method: string, params: object) => Promise<any>) => Promise<T>): Promise<T> {
+    return this.withOwnPage(({ sessionId }, request) => fn((method, params) => request(method, params as Record<string, unknown>, sessionId)))
   }
 
   /** Move a real pointer without clicking, for hover targets whose bounding-box center is covered. */
