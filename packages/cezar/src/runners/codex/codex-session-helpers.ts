@@ -26,6 +26,23 @@ export const NON_TOOL_ITEMS = new Set(['agentMessage', 'userMessage', 'reasoning
  *  dropped so a sub-agent turn can't be mistaken for the parent's (#600). */
 export const TURN_LIFECYCLE_METHODS = new Set(['turn/started', 'turn/completed', 'turn/failed']);
 
+/** True when a turn notification belongs to a sub-agent CHILD thread rather than this run's
+ *  own main thread — its lifecycle must not start or end the parent turn (#600). Fail-open:
+ *  an absent `threadId` (the single-thread wire shape) or our own id counts as ours. */
+export function isForeignThreadTurn(params: Record<string, unknown>, threadId: string | undefined): boolean {
+  const eventThreadId = stringField(params, 'threadId');
+  return !!eventThreadId && !!threadId && eventThreadId !== threadId;
+}
+
+/** A `turn/started|completed|failed` notification for a sub-agent child thread — dropped
+ *  before either channel processes it (#600). Only turn lifecycle is filtered; child item
+ *  events still map, so nested sub-agent activity keeps rendering. */
+export function isForeignTurnLifecycle(msg: { method?: string; params?: Record<string, unknown> }, threadId: string | undefined): boolean {
+  const method = typeof msg.method === 'string' ? msg.method : undefined;
+  if (!method || !TURN_LIFECYCLE_METHODS.has(method)) return false;
+  return isForeignThreadTurn(msg.params ?? {}, threadId);
+}
+
 export function textOf(content: ContentBlock[]): string {
   const parts: string[] = [];
   for (const block of content) {

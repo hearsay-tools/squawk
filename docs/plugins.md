@@ -151,7 +151,7 @@ not require these packages from users who install it.
 The kit supplies types at build time and shares React, project context, routing
 and the query cache at runtime. Its API may change before package installation
 ships. Use the kit's `Link` and `useNavigate` for project links. Use
-`pluginApiRequest` for JSON or `pluginApiUrl` to build a URL. Pass a path such
+`pluginApiRequest` for JSON requests. Pass a path such
 as `/notes` without the API prefix. The default scope is the current project;
 pass `workspace` for a workspace endpoint.
 

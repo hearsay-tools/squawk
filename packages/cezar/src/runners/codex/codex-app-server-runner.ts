@@ -12,11 +12,13 @@ import { codexStreamError } from './codex-stream-error.ts';
 import { codexTurnOutcome } from './codex-turn-outcome.ts';
 import { codexNetworkIsRestricted, codexMinimalSandbox, codexPermissionOverrides } from './codex-permissions.ts';
 import { codexApproval, isCodexApprovalRequest, type CodexApproval } from './codex-approvals.ts';
+import { codexNotificationImage, sanitizeCodexToolItem } from './codex-generated-image.ts';
 import { codexAskQuestions, userInputAnswers } from './codex-questions.ts';
 import {
   NON_TOOL_ITEMS,
-  TURN_LIFECYCLE_METHODS,
   clean,
+  isForeignThreadTurn,
+  isForeignTurnLifecycle,
   isStreamProgress,
   safeStringify,
   textOf,
@@ -157,6 +159,7 @@ class CodexSession implements AgentSession {
   private readonly pendingApprovals = new Map<string, CodexApproval>();
   private readonly toolCalls: AgentToolCallRecord[] = [];
   private readonly textChunks: string[] = [];
+  private readonly emittedImageIds = new Set<string>();
   /** Streamed agentMessage deltas buffered per item — v1 `text` is emitted
    *  once per completed item (claude parity: one event per complete block),
    *  never per delta, so the persisted transcript and the headless CLI get
@@ -794,7 +797,7 @@ class CodexSession implements AgentSession {
   private admitsNotification(msg: CodexAppServerMessage): boolean {
     if (!this.open && !drainsAfterClose(msg, () => this.stdinOpen && this.hasExited())) return false;
     // Child turns do not reach either channel.
-    if (this.isForeignTurnLifecycle(msg)) return false;
+    if (isForeignTurnLifecycle(msg, this.threadId)) return false;
     // The UI mapper must not retire a live approval on an older turn's tail.
     if (isStaleTurnOutcome(msg, this.activeTurnId)) return false;
     // Stale/child retry errors must neither fail nor warn on this turn.
@@ -917,23 +920,8 @@ class CodexSession implements AgentSession {
     this.rpc.respond({ id: pending.rpcId, error: { code: -32000, message } });
   }
 
-  /** True when a turn notification belongs to a sub-agent CHILD thread rather than this run's
-   *  own main thread — its lifecycle must not start or end the parent turn (#600). The app-server
-   *  multiplexes every thread over one connection, so a spawned skill's child `turn/completed`
-   *  would otherwise emit a `turn-end` and park the actively-working run under "Needs you".
-   *  Fail-open: an absent `threadId` (the single-thread wire shape) or our own id counts as ours. */
   private isForeignThreadTurn(params: Record<string, unknown>): boolean {
-    const eventThreadId = stringField(params, 'threadId');
-    return !!eventThreadId && !!this.threadId && eventThreadId !== this.threadId;
-  }
-
-  /** A `turn/started|completed|failed` notification for a sub-agent child thread — dropped
-   *  before either channel processes it (#600). Only turn lifecycle is filtered; child item
-   *  events still map, so nested sub-agent activity keeps rendering. */
-  private isForeignTurnLifecycle(msg: CodexAppServerMessage): boolean {
-    const method = typeof msg.method === 'string' ? msg.method : undefined;
-    if (!method || !TURN_LIFECYCLE_METHODS.has(method)) return false;
-    return this.isForeignThreadTurn((msg.params ?? {}) as Record<string, unknown>);
+    return isForeignThreadTurn(params, this.threadId);
   }
 
   private isCurrentTurn(params: Record<string, unknown>): boolean {
@@ -973,6 +961,10 @@ class CodexSession implements AgentSession {
   private handleNotification(method: string, params: Record<string, unknown>): void {
     if (this.streamRetryTimer && this.isCurrentTurn(params) && isStreamProgress(method, params)) {
       this.clearStreamRetry();
+    }
+    if (!this.isForeignThreadTurn(params)) {
+      const image = codexNotificationImage(method, params, this.emittedImageIds);
+      if (image) this.emit({ type: 'image', ...image });
     }
     if (method === 'serverRequest/resolved') this.noteServerRequestResolved(params);
     else if (method === 'error') this.handleStreamError(params);
@@ -1035,8 +1027,9 @@ class CodexSession implements AgentSession {
     // Only tool-like items become tool events; message/reasoning stream as text.
     if (!type || NON_TOOL_ITEMS.has(type)) return;
     const id = stringField(item, 'id') ?? `item-${this.rpc.allocateId()}`;
-    this.toolCalls.push({ id, name: type, input: item });
-    this.emit({ type: 'tool-call', id, tool: type, input: item });
+    const storedItem = sanitizeCodexToolItem(item);
+    this.toolCalls.push({ id, name: type, input: storedItem });
+    this.emit({ type: 'tool-call', id, tool: type, input: storedItem });
   }
 
   private noteItemCompleted(params: Record<string, unknown>): void {
@@ -1052,8 +1045,8 @@ class CodexSession implements AgentSession {
       this.emit({
         type: 'tool-result',
         toolCallId: id,
-        result: safeStringify(item),
-        isError: /error|failed/i.test(stringField(item, 'status') ?? ''),
+        result: safeStringify(sanitizeCodexToolItem(item)),
+        isError: /error|failed/i.test(stringField(item, 'status') ?? '') || (type === 'imageGeneration' && item.failure != null),
       });
     }
   }

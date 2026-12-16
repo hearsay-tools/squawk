@@ -2,8 +2,9 @@ import { automationsScreen, bundledNavigation } from '@/test/navigation.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router'
+import { createRoutesFromElements, MemoryRouter, useLocation, useNavigate, type RouteObject } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cockpitScreenSchema, RESERVED_SCREEN_SEGMENTS } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 
 import { createQueryClient } from './api/query-client'
 import { queryKeys, workspaceQueryKeys } from './api/queries'
@@ -977,4 +978,38 @@ it('offers Retry on a cold project screen until health can confirm the screen is
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   await screen.findByText('Page not found')
   expect(health).toHaveBeenCalledTimes(2)
+})
+
+describe('reserved plugin screen routes match static cockpit routes', () => {
+  function firstSegment(path: string | undefined): string | null {
+    if (!path || path === '*') return null
+    const segment = path.replace(/^\/+/, '').split('/')[0]
+    return segment || null
+  }
+
+  function staticSegments(routes: RouteObject[]): string[] {
+    const projectLayout = routes.find((route) => route.path === '/p/:projectId')
+    expect(projectLayout?.children?.length).toBeGreaterThan(0)
+    const segments = new Set<string>()
+    for (const route of routes) {
+      const seg = firstSegment(route.path)
+      if (seg && seg !== 'p') segments.add(seg)
+    }
+    for (const route of projectLayout?.children ?? []) {
+      const seg = firstSegment(route.path)
+      if (seg) segments.add(seg)
+    }
+    return [...segments].sort()
+  }
+
+  it('refuses every static cockpit route segment and keeps the reserved list in sync', () => {
+    const tree = createRoutesFromElements(AppRoutes().props.children)
+    const segments = staticSegments(tree)
+    expect(segments).toContain('needs-you')
+    for (const segment of segments) {
+      expect(cockpitScreenSchema.shape.route.safeParse(`/${segment}`).success, `/${segment} must be reserved`).toBe(false)
+      expect(cockpitScreenSchema.shape.route.safeParse(`/${segment}/sub`).success, `/${segment}/sub must be reserved`).toBe(false)
+    }
+    expect([...RESERVED_SCREEN_SEGMENTS].sort()).toEqual(['api', ...segments].sort())
+  })
 })

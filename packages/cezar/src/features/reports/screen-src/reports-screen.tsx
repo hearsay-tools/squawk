@@ -65,8 +65,16 @@ export default function ReportsScreen() {
       sparseSummary={sparseSummary}
       emptyState={{
         title: 'No published reports yet',
-        description: <>Publish an HTML snapshot with <code>{productCommand()} artifact publish</code> to list it here.</>,
-        actions: <Button asChild><Link to="/new">Start a task</Link></Button>,
+        description: (
+          <>
+            Publish an HTML snapshot with{' '}
+            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+              {productCommand()} artifact publish
+            </code>{' '}
+            to list it here.
+          </>
+        ),
+        actions: <Button variant="outline" asChild><Link to="/new">Start a task</Link></Button>,
       }}
     />
   )

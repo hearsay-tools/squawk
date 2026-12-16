@@ -20,7 +20,7 @@ it('checks files, names and static route boundaries before publishing any item',
     { id: 'Bad' }, { title: '' }, { title: ' x' }, { title: 'x\ny' }, { title: 'x'.repeat(81) },
     { entryPath: 'local.js' }, { entryPath: import.meta.filename }, { entryPath: `${entryPath}.js` },
     { entryPath: import.meta.dirname }, { stylePath: entryPath }, { stylePath: `${entryPath}.css` },
-    ...['/', '/tasks/foo', '/api', '/activity', '/git', '/github', '/new',
+    ...['/', '/tasks/foo', '/api', '/activity', '/git', '/github', '/needs-you', '/needs-you/sub', '/new',
       '/settings', '/skills', '/tools', '/workflows', '/notes/', '/a//b', '/a?b'].map(route => ({ route })),
     { scope: 'workspace' as const, route: '/p/project' },
   ]) {
@@ -78,4 +78,20 @@ it('requires local screen ownership at setup for navigation and at render for ta
   expect(lines('/notes')).toEqual(['own']);
   expect(lines('/notes-other')).toEqual([]);
   expect(lines('/automations/A_1/log')).toEqual([]);
+});
+
+it('rejects .ts and .tsx entries in a built package even for bundled features', async () => {
+  const { prepareCockpitScreens } = await fresh();
+  const tsxEntry = join(import.meta.dirname, '../features/reports/screen-src/index.tsx');
+  const tsEntry = import.meta.filename;
+  for (const entryPath of [tsxEntry, tsEntry]) {
+    expect(() => prepareCockpitScreens([{ ...screen, entryPath }], 'reports', { sourceCheckout: false }))
+      .toThrow(/requires a \.js or \.mjs entry/);
+    expect(() => prepareCockpitScreens([{ ...screen, entryPath }], undefined, { sourceCheckout: true }))
+      .toThrow(/requires a \.js or \.mjs entry/);
+    expect(() => prepareCockpitScreens([{ ...screen, entryPath }], undefined, { sourceCheckout: false }))
+      .toThrow(/requires a \.js or \.mjs entry/);
+  }
+  const staged = prepareCockpitScreens([{ ...screen, entryPath: tsxEntry }], 'reports', { sourceCheckout: true });
+  expect(staged.entries).toHaveLength(1);
 });

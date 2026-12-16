@@ -7,7 +7,9 @@ import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { focusWithKeyboard } from './contrast'
+import { pollFor } from './poll'
 import { settleVisual } from './visual-ready'
+import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
 // fixture-server starts: 1
 
 const setup = `export default function setup(api) {
@@ -40,12 +42,14 @@ export default function Notes() {
 }`
 
 let server: ChildProcess | undefined
+let viteServer: ChildProcess | undefined
 let browser: AgentBrowser
 let root: string
 
 afterAll(async () => {
   browser?.close()
   await stopFixtureServer(server)
+  await stopViteFixture(viteServer)
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
@@ -110,4 +114,77 @@ it('shares the built cockpit runtime with a host screen and forgets the screen o
   browser.waitForFunction(`document.body.innerText.includes('Page not found')`)
   expect(browser.count('#notes')).toBe(0)
   expect((await fetch(`${base}/api/v1/cockpit/screens/notes/entry.mjs`)).status).toBe(404)
+}, 120_000)
+
+it('loads a plugin screen through the Vite dev import map with one shared React instance', async () => {
+  const html = '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>'
+  const moduleSource = `import React, { useState } from 'react'
+import { jsx, jsxs } from 'react/jsx-runtime'
+import { useLocation } from 'react-router'
+import { Button, useActiveProjectId, useRunners } from '@hearsay-tools/squawk/cockpit-kit'
+export default function DevNotes() {
+  globalThis.__screenReact = React
+  const [count, setCount] = useState(0)
+  const project = useActiveProjectId()
+  const location = useLocation()
+  const runners = useRunners()
+  return jsxs('section', { id: 'dev-notes', children: [
+    jsx('h1', { children: 'Dev notes for ' + project }),
+    jsx('p', { children: location.pathname }),
+    jsx(Button, { id: 'dev-note', onClick: () => setCount(count + 1), disabled: !runners.isSuccess,
+      children: 'Add note (' + count + ')' }),
+  ] })
+}`
+  const entryUrl = `data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`
+  const tsx = `
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { QueryClientProvider } from '@tanstack/react-query'
+    import { MemoryRouter, Route, Routes } from 'react-router'
+    import { ProjectScopeProvider } from '../../src/api/project-scope-context'
+    import { createQueryClient } from '../../src/api/query-client'
+    import { PluginScreenHost } from '../../src/routes/plugin-screens/plugin-screen-host'
+    ;(globalThis as Record<string, unknown>).__hostReact = React
+    window.fetch = async (input) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname
+      if (path.endsWith('/runners')) return new Response(JSON.stringify({ runners: [] }), { headers: { 'content-type': 'application/json' } })
+      return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
+    }
+    const client = createQueryClient()
+    const devScreen = { id: 'dev-notes', scope: 'project' as const, title: 'Dev notes', route: '/dev-notes', entryUrl: ${JSON.stringify(entryUrl)} }
+    createRoot(document.getElementById('root')!).render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/p/demo/dev-notes']}>
+          <Routes>
+            <Route path="/p/:projectId/*" element={<ProjectScopeProvider projectId="demo"><PluginScreenHost screen={devScreen} /></ProjectScopeProvider>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  `
+  viteServer = spawnViteFixture({ name: 'plugin-screen-source-mode', html, tsx })
+  const origin = await waitForViteFixture(viteServer)
+  const pageUrl = `${origin}${viteFixturePath({ name: 'plugin-screen-source-mode' })}`
+  await pollFor(async signal => (await fetch(pageUrl, { signal })).ok || undefined, () => 'source-mode vite fixture did not start', { tries: 60 })
+  if (!browser) browser = AgentBrowser.open(`plugin-screens-${process.pid}`)
+  browser.setViewport(1440, 900)
+  browser.goto(pageUrl)
+  browser.waitForFunction(`document.querySelector('#dev-note:enabled') !== null`)
+  const proof = browser.evaluate(`(() => ({
+    importMap: JSON.parse(document.querySelector('script[type="importmap"]')?.textContent ?? '{}'),
+    sameReact: globalThis.__hostReact === globalThis.__screenReact && typeof globalThis.__hostReact?.useState === 'function',
+    heading: document.querySelector('#dev-notes h1')?.textContent,
+    pathname: document.querySelector('#dev-notes p')?.textContent,
+  }))()`) as { importMap: { imports?: Record<string, string> }; sameReact: boolean; heading: string; pathname: string }
+  expect(proof.importMap.imports).toEqual({
+    react: '/src/plugin-kit/react-shim.ts',
+    'react/jsx-runtime': '/src/plugin-kit/jsx-runtime-shim.ts',
+    'react-router': '/src/plugin-kit/react-router-shim.ts',
+    '@hearsay-tools/squawk/cockpit-kit': '/src/plugin-kit/index.ts',
+  })
+  expect(proof.sameReact).toBe(true)
+  expect(proof.heading).toBe('Dev notes for demo')
+  expect(proof.pathname).toBe('/p/demo/dev-notes')
+  browser.click('#dev-note')
+  browser.waitForFunction(`document.querySelector('#dev-note')?.textContent === 'Add note (1)'`)
 }, 120_000)

@@ -75,7 +75,7 @@ export function SegmentedControl<T extends string>(props: {
 }): ReactElement
 export const UnavailableRunnerLinks: View<{ uninstalled: readonly string[]; signedOut: readonly string[] }>
 type Icon = View<ComponentProps<'svg'> & { size?: number | string }>
-export const CheckIcon: Icon, CopyIcon: Icon, CpuIcon: Icon, FileTextIcon: Icon, GithubIcon: Icon,
+export const CheckIcon: Icon, CopyIcon: Icon, CpuIcon: Icon, GithubIcon: Icon,
   PlusIcon: Icon, RefreshCwIcon: Icon, SlidersHorizontalIcon: Icon, TerminalIcon: Icon, WorkflowIcon: Icon, ZapIcon: Icon
 
 type Controls<T> = T & { disabled?: boolean; embedded?: boolean; onChange: (patch: Partial<T>) => void }
@@ -127,7 +127,6 @@ export interface KitRequestOptions {
   /** Default 'project' prefixes /api/v1/p/<scope>; 'workspace' uses /api/v1. */
   scope?: 'project' | 'workspace' | undefined
 }
-export function pluginApiUrl(path: string, scope?: KitRequestOptions['scope'], query?: KitRequestOptions['query']): string
 export function pluginApiRequest<T>(path: string, opts?: KitRequestOptions): Promise<T>
 
 export interface ListDetailItem {
