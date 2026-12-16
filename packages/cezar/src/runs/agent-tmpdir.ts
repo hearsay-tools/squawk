@@ -384,8 +384,12 @@ function ownerDataDirGone(dir: string, owner: string): boolean {
  * whatever env a later reap or sweep runs under, it can find the directory.
  */
 function fallbackTmpDir(root: string, dataDir: string, runId: string): string {
+  return join(root, fallbackName(dataDir, runId));
+}
+
+function fallbackName(dataDir: string, runId: string): string {
   const digest = createHash('sha256').update(`${runDataDir(dataDir, runId)}:${runId}`).digest('hex');
-  return join(root, FALLBACK_PREFIX + digest.slice(0, FALLBACK_NAME_LENGTH));
+  return FALLBACK_PREFIX + digest.slice(0, FALLBACK_NAME_LENGTH);
 }
 
 /** Persist the selected fallback in the task's local scratch directory. The
@@ -720,7 +724,8 @@ export function agentTmpEnv(
 /** Reading a persisted location is not deletion authority. Keep it in holder scans even
  * when its ownership marker is unreadable, so evidence cannot disappear from the proof. */
 function fallbackLocations(dataDir: string, runId: string): { paths: string[]; removals: FallbackRemoval[]; complete: boolean } {
-  const paths = new Set(fallbackRoots().flatMap(root => dataDirIdentities(dataDir).map(id => fallbackTmpDir(root, id, runId))));
+  const names = dataDirIdentities(dataDir).map(id => fallbackName(id, runId));
+  const paths = new Set(fallbackRoots().flatMap(root => names.map(name => join(root, name))));
   let complete = true, removals: FallbackRemoval[] = [];
   for (const file of [LOCATION_FILE, PREVIOUS_LOCATION_FILE]) {
     try {
@@ -773,20 +778,31 @@ export function agentTmpDirLocations(dataDir: string, runId: string): string[] {
  * from ownership: neither this list nor a known reboot authorizes resource deletion/reuse. */
 export function agentTmpDirLocationEvidence(dataDir: string, runId: string): { paths: string[]; complete: boolean } {
   if (!safeRunId(runId)) return { paths: [], complete: false };
+  const { paths, complete } = scratchLocations(dataDir, runId);
+  return { paths, complete };
+}
+
+function scratchLocations(dataDir: string, runId: string) {
   const { paths, complete } = fallbackLocations(dataDir, runId);
   // The short directory is listed unless its marker positively names another
   // run: an unreadable marker is uncertainty, and uncertainty stays in scans.
   const short = agentShortTmpDir(dataDir, runId);
-  const shorts = shortTmpDirClaim(short, runId) === 'other' ? [] : [short];
-  return { paths: [agentTmpDir(dataDir, runId), ...shorts, ...paths], complete };
+  const claim = shortTmpDirClaim(short, runId);
+  const shorts = claim === 'other' ? [] : [short];
+  return { paths: [agentTmpDir(dataDir, runId), ...shorts, ...paths], complete, claim };
 }
 
 /** Only ENOENT proves cleanup finished. Permission/read errors retain the durable intent. */
 export function agentTmpDirMayExist(dataDir: string, runId: string): boolean {
-  if (!agentTmpDirOwnershipProven(dataDir, runId)) return true;
-  return agentTmpDirLocations(dataDir, runId).some(path => {
-    try { lstatSync(path); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
-  });
+  if (!safeRunId(runId)) return true;
+  try {
+    const { paths, complete, claim } = scratchLocations(dataDir, runId);
+    // Any fallback (even foreign or a symlink) retains intent. Only deletion/reuse
+    // needs to distinguish an owned directory from another entry at that path.
+    return !complete || claim === 'unknown' || paths.some(path => {
+      try { lstatSync(path); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
+    });
+  } catch { return true; }
 }
 
 /**
