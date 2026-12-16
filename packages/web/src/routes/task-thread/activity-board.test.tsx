@@ -1,6 +1,7 @@
 import { TOOL_STATUSES, PLAN_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
 import { workerInspectionSchema } from '@open-mercato/cezar-api-client/contract/delegation'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_KIND, makePluginWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -203,6 +204,38 @@ describe('ActivityBoard — status card', () => {
     first.unmount()
     renderBoard(run({ diffStat: { adds: 0, dels: 0, files: 0 } }))
     expect(hero().queryByRole('link', { name: /Changes/ })).toBeNull()
+  })
+
+  it('keeps Waiting on in the heading and renders a clickable GitHub Actions link for workflow_run waits', () => {
+    renderBoard(run({
+      status: RUN_STATUS.waiting,
+      waits: [makePluginWait({
+        id: '00000000-0000-4000-8000-000000000099',
+        pluginKind: 'workflow_run',
+        summary: 'GitHub Actions · hearsay-tools/squeal · run 49751582274 attempt ≥2',
+        deadline: '2026-09-06T12:00:00.000Z',
+      })],
+      waitDisplay: {
+        open: [{
+          id: '00000000-0000-4000-8000-000000000099',
+          waitId: '00000000-0000-4000-8000-000000000099',
+          icon: WAIT_KIND.plugin,
+          slot: 'plugin-wait-status',
+          kind: WAIT_KIND.plugin,
+          label: 'GitHub Actions',
+          link: {
+            kind: 'external',
+            label: 'hearsay-tools/squeal · run 49751582274 attempt ≥2',
+            url: 'https://github.com/hearsay-tools/squeal/actions/runs/49751582274',
+          },
+          at: '2026-09-06T12:00:00.000Z',
+        }],
+        settled: [],
+      },
+    }))
+    expect(slot('run-activity-status')!.textContent).toBe('Waiting on GitHub Actions · hearsay-tools/squeal · run 49751582274 attempt ≥2')
+    const link = hero().getByRole('link', { name: 'hearsay-tools/squeal · run 49751582274 attempt ≥2' })
+    expect(link.getAttribute('href')).toBe('https://github.com/hearsay-tools/squeal/actions/runs/49751582274')
   })
 })
 

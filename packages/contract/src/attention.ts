@@ -245,13 +245,23 @@ export function deriveAttention(run: AttentionInput): Attention {
   return labelledAttention(run, attentionRung(run, waitingOn), waitingOn);
 }
 
+const PLUGIN_STATUS_PREFIX = /^(?:waiting|watching|checking|monitoring)\b/i;
+
+/** Keep plugin summaries that already read as a status phrase; prefix target noun phrases so
+ *  headings never drop "Waiting on" (e.g. `GitHub Actions · org/repo · run 42`). */
+function pluginAttentionLabel(summary: string): string {
+  const trimmed = summary.trim();
+  if (!trimmed) return 'waiting';
+  return PLUGIN_STATUS_PREFIX.test(trimmed) ? trimmed : `waiting on ${trimmed}`;
+}
+
 /** The rung's presentation, with the label a worker, peer, subagent, plugin or PR wait names. */
 function labelledAttention(run: AttentionInput, rung: AttentionRung, waitingOn: WaitingOn | undefined): Attention {
   if (rung === 'waiting-on-workers' && waitingOn?.kind === 'workers') return workerAttention(run, waitingOn);
   if (rung === 'waiting-on-workers' && waitingOn?.kind === 'peers') return peerAttention(waitingOn);
   if (rung === 'waiting-on-subagents' && waitingOn?.kind === 'subagents') return subagentAttention(waitingOn);
   if (rung !== 'monitoring') return attentionOfRung(rung);
-  if (waitingOn?.kind === 'plugin') return { ...attentionOfRung('monitoring'), label: waitingOn.summary || 'waiting' };
+  if (waitingOn?.kind === 'plugin') return { ...attentionOfRung('monitoring'), label: pluginAttentionLabel(waitingOn.summary) };
   if (waitingOn?.kind === 'pr') return { ...attentionOfRung('monitoring'), label: `watching PR #${waitingOn.prNumber}` };
   return attentionOfRung(rung);
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { WAIT_VIA, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_KIND, WAIT_VIA, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 
 beforeEach(() => vi.resetModules());
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
@@ -65,6 +65,7 @@ it('pins a branch before runs appear, deduplicates and resumes that commit after
   expect((await register()).answer).toMatchObject({ deduplicated: true, wait_id: id });
   expect((await register({ timeout_seconds: 45 })).answer).toMatchObject({ code: 'duplicate_deadline' });
   const { attentionFields } = await import('../../task-cli/projections.ts');
+  expect(attentionFields({ status: RUN_STATUS.waiting, waits: [current()] }).attentionLabel).toContain('waiting on GitHub Actions');
   expect(attentionFields({ status: RUN_STATUS.waiting, waits: [current()] }).attentionLabel).toContain('cand/v1');
   f.restart();
   f.engine.rearm(f.store.getRun(f.run.id)!);
@@ -208,4 +209,103 @@ it('retries a failed branch checkpoint without looking up a moving head again', 
   await vi.advanceTimersByTimeAsync(30_000);
   expect(read.mock.calls[2]![0]).toContain(`head_sha=${sha}`);
   expect(current()).toMatchObject({ payload: { sha }, result: { outcome: 'passed' } });
+});
+
+it('projects open, owed, and settled GitHub Actions wait display rows with external links', async () => {
+  const { current, f } = await watch(
+    { repository: 'hearsay-tools/squeal', run_id: 49751582274, run_attempt: 2, until: 'fail_fast' },
+    { ...running, id: 49751582274, run_attempt: 2 },
+    { total_count: 0, jobs: [] },
+  );
+  const { projectWaitDisplay } = await import('../../workflows/run/wait-display.ts');
+  const { makeRunRecord } = await import('@open-mercato/cezar-contract/test-factories.testkit');
+  const { makePluginWait } = await import('@open-mercato/cezar-contract/wait-factories.testkit');
+
+  const openWait = current();
+  if (openWait.kind !== WAIT_KIND.plugin) throw new Error('expected plugin wait');
+  const openDisplay = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.waiting, waits: [openWait] }));
+  expect(openDisplay?.open).toEqual([expect.objectContaining({
+    id: openWait.id,
+    icon: WAIT_KIND.plugin,
+    kind: WAIT_KIND.plugin,
+    label: 'GitHub Actions',
+    detail: 'fail-fast',
+    link: {
+      kind: 'external',
+      label: 'hearsay-tools/squeal · run 49751582274 attempt ≥2',
+      url: 'https://github.com/hearsay-tools/squeal/actions/runs/49751582274',
+    },
+    at: openWait.deadline,
+  })]);
+
+  const owedWait = { ...openWait, phase: WAIT_PHASE.resolved, resolvedAt: '2026-12-16T09:00:00Z', result: { outcome: 'passed' } };
+  const owedDisplay = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.waiting, waits: [owedWait] }));
+  expect(owedDisplay?.open[0]).toMatchObject({
+    label: 'GitHub Actions result ready — waiting for capacity',
+    owed: true,
+    link: { url: 'https://github.com/hearsay-tools/squeal/actions/runs/49751582274' },
+  });
+  expect(owedDisplay?.open[0]?.at).toBeUndefined();
+
+  const failedWait = {
+    ...openWait,
+    phase: WAIT_PHASE.delivered,
+    resolvedAt: '2026-12-16T09:05:00Z',
+    result: { outcome: 'failed', runs: [{ run_id: 49751582274, failed_jobs: ['shard 2', 'lint'] }] },
+  };
+  const settledFailed = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.running, waits: [failedWait] }));
+  expect(settledFailed?.settled).toEqual([expect.objectContaining({
+    label: 'GitHub Actions failed',
+    detail: 'failed: shard 2, lint',
+    tone: 'danger',
+    at: '2026-12-16T09:05:00Z',
+    link: {
+      kind: 'external',
+      label: 'hearsay-tools/squeal · run 49751582274 attempt ≥2',
+      url: 'https://github.com/hearsay-tools/squeal/actions/runs/49751582274',
+    },
+  })]);
+
+  const passedWait = { ...openWait, phase: WAIT_PHASE.delivered, resolvedAt: '2026-12-16T09:06:00Z', result: { outcome: 'passed' } };
+  const settledPassed = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.running, waits: [passedWait] }));
+  expect(settledPassed?.settled[0]).toMatchObject({ label: 'GitHub Actions passed', tone: 'success', at: '2026-12-16T09:06:00Z' });
+
+  const cancelledWait = { ...openWait, phase: WAIT_PHASE.cancelled, cancelledAt: '2026-12-16T09:07:00Z' };
+  const settledCancelled = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.running, waits: [cancelledWait] }));
+  expect(settledCancelled?.settled[0]).toMatchObject({ label: 'GitHub Actions wait cancelled', at: '2026-12-16T09:07:00Z' });
+  expect(settledCancelled?.settled[0]?.tone).toBeUndefined();
+
+  const malformed = makePluginWait({ pluginKind: 'workflow_run', summary: 'GitHub Actions · fallback', payload: {} });
+  const fallbackDisplay = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.waiting, waits: [malformed] }));
+  expect(fallbackDisplay?.open[0]).toMatchObject({ label: 'GitHub Actions · fallback' });
+});
+
+it('builds workflow, commit, and repo Actions URLs when no run_id is known yet', async () => {
+  await runtime();
+  const { projectWaitDisplay } = await import('../../workflows/run/wait-display.ts');
+  const { makeRunRecord } = await import('@open-mercato/cezar-contract/test-factories.testkit');
+  const { makePluginWait } = await import('@open-mercato/cezar-contract/wait-factories.testkit');
+
+  const workflowTarget = makePluginWait({
+    pluginKind: 'workflow_run',
+    summary: 'GitHub Actions · acme/demo · ci.yml · main',
+    payload: { target: { kind: 'workflow_run', repository: 'acme/demo', branch: 'main', workflow: 'ci.yml', until: 'completed', timeout_seconds: 1800 } },
+  });
+  const commitTarget = makePluginWait({
+    pluginKind: 'workflow_run',
+    summary: `GitHub Actions · acme/demo · ${sha.slice(0, 12)}`,
+    payload: { target: { kind: 'workflow_run', repository: 'acme/demo', head_sha: sha, until: 'completed', timeout_seconds: 1800 } },
+  });
+  const branchTarget = makePluginWait({
+    pluginKind: 'workflow_run',
+    summary: 'GitHub Actions · acme/demo · main',
+    payload: { target: { kind: 'workflow_run', repository: 'acme/demo', branch: 'main', until: 'completed', timeout_seconds: 1800 } },
+  });
+
+  const display = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [workflowTarget, commitTarget, branchTarget] }));
+  expect(display?.open.map(row => row.link?.kind === 'external' ? row.link.url : undefined)).toEqual([
+    'https://github.com/acme/demo/actions/workflows/ci.yml',
+    `https://github.com/acme/demo/commit/${sha}`,
+    'https://github.com/acme/demo/actions',
+  ]);
 });

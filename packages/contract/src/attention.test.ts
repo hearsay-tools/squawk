@@ -660,9 +660,26 @@ describe('plugin wait attention', () => {
     expect(deriveWebhookState(input)).toBe('waiting-other');
   });
 
-  it('uses waiting for an empty plugin summary', () => {
+  it('uses waiting for an empty or whitespace-only plugin summary', () => {
     expect(deriveAttention(run({ status: RUN_STATUS.waiting, waits: [makePluginWait({ summary: '' })] })))
       .toMatchObject({ rung: 'monitoring', label: 'waiting' });
+    expect(deriveAttention(run({ status: RUN_STATUS.waiting, waits: [makePluginWait({ summary: '   ' })] })))
+      .toMatchObject({ rung: 'monitoring', label: 'waiting' });
+  });
+
+  it('prefixes target-only plugin summaries with waiting on while preserving status phrases', () => {
+    const actions = run({
+      status: RUN_STATUS.waiting,
+      waits: [makePluginWait({ pluginKind: 'workflow_run', summary: 'GitHub Actions · hearsay-tools/squeal · run 49751582274 attempt ≥2' })],
+    });
+    expect(deriveAttention(actions)).toMatchObject({
+      rung: 'monitoring',
+      label: 'waiting on GitHub Actions · hearsay-tools/squeal · run 49751582274 attempt ≥2',
+    });
+    const deploy = run({ status: RUN_STATUS.waiting, waits: [makePluginWait({ summary: 'deploy to staging' })] });
+    expect(deriveAttention(deploy)).toMatchObject({ rung: 'monitoring', label: 'waiting on deploy to staging' });
+    const alreadyPrefixed = run({ status: RUN_STATUS.waiting, waits: [makePluginWait({ summary: 'Waiting for example check' })] });
+    expect(deriveAttention(alreadyPrefixed)).toMatchObject({ rung: 'monitoring', label: 'Waiting for example check' });
   });
 
   it('keeps a resolved plugin result on the capacity rung until delivered', () => {

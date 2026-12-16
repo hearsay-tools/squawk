@@ -27,6 +27,14 @@ export const workflowRequest = z.object({
 });
 export type WorkflowRequest = z.infer<typeof workflowRequest>;
 
+export const workflowPayloadSchema = z.object({
+  target: workflowRequest,
+  sha: commitSha.optional(),
+  selected: id.optional(),
+  since: z.iso.datetime().optional(),
+});
+export type WorkflowPayload = z.infer<typeof workflowPayloadSchema>;
+
 export const workflowInput: WaitInputDescriptor = {
   kind: 'workflow_run', order: 10, inputSchema: workflowRequest,
   properties: z.toJSONSchema(workflowRequest, { io: 'input' }).properties ?? {},
