@@ -159,7 +159,7 @@ it('boot, recovery, reconcilers and background sweeps never copy or change a fal
     await store.archive.historyIdle();
     await reclaimWorktrees(root, store, 0);
     await pruneOrphans(root, new Set(store.queries.listRunIds()));
-    store.archive.archiveFinished(undefined, true);
+    store.archive.archiveFinished(undefined, (run) => run.automationId !== undefined);
     store.createRun({ title: 'triggers count retention', task: 'r', workflow: 'quick-task', steps: [] });
     store.persistence.flush();
 

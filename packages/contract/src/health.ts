@@ -1,4 +1,4 @@
-import { cockpitNavigationItemSchema, cockpitScreenSchema } from './cockpit-items.ts';
+import { cockpitNavigationItemSchema, cockpitScreenSchema, cockpitTaskFilterItemSchema } from './cockpit-items.ts';
 import { z } from 'zod';
 import { repoInfoSchema } from './repo-info.ts';
 import { runnerSchema } from './runner.ts';
@@ -132,6 +132,7 @@ export const healthResponseSchema = z.object({
   capabilities: capabilitiesSchema,
   cockpitScreens: z.array(cockpitScreenSchema).optional(),
   navigation: z.array(cockpitNavigationItemSchema).optional(),
+  cockpitTaskFilters: z.array(cockpitTaskFilterItemSchema).optional(),
   // Always sent: `workspaceSummary()` returns both unconditionally, and an unreadable workspace
   // degrades to `projects: []` rather than to an absent key. `bootProject` is `null` when started
   // with no boot project (`--no-project`).

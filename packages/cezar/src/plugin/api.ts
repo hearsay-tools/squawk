@@ -10,7 +10,12 @@ import { checkCapabilityRegistration, FEATURE_CAPABILITY_OWNERS, registerCapabil
 import { checkCardKindRegistration, registerCardKind, type AnyCardKindDefinition } from '../core/card-kind-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
 import { prepareCockpitScreens, type CockpitScreenDefinition } from '../core/cockpit-screen-registry.ts';
-import { prepareCockpitItems, type CockpitNavigationDefinition, type CockpitTaskLineDefinition } from '../core/cockpit-items.ts';
+import {
+  prepareCockpitItems,
+  type CockpitNavigationDefinition,
+  type CockpitTaskFilterDefinition,
+  type CockpitTaskLineDefinition,
+} from '../core/cockpit-items.ts';
 import { checkCompletionObligationRegistration, registerCompletionObligation, type CompletionObligationDefinition } from '../core/completion-obligation-registry.ts';
 import { checkFamilyReconcileParticipantRegistration, registerFamilyReconcileParticipant, type FamilyReconcileParticipantDefinition } from '../core/family-reconcile-registry.ts';
 import { checkForgeRegistration, registerForge, type ForgeDefinition } from '../core/forge-registry.ts';
@@ -41,6 +46,8 @@ export interface SquawkPluginApi {
   registerCockpitNavigation(item: CockpitNavigationDefinition): void;
   /** Return text with an optional link to a page or your own GET handler, or null to omit the line. */
   registerCockpitTaskLine(provider: CockpitTaskLineDefinition): void;
+  /** Add a server-applied task-list filter chip and bulk-route filter predicate. */
+  registerCockpitTaskFilter(filter: CockpitTaskFilterDefinition): void;
   registerLiveTopic(topic: LiveTopicDefinition): void;
   registerServerHook(hook: ServerHookDefinition): void;
   registerCapability(capability: CapabilityDefinition): void;
@@ -152,6 +159,7 @@ interface StagedPlugin {
   cockpitScreens: CockpitScreenDefinition[];
   cockpitNavigation: CockpitNavigationDefinition[];
   cockpitTaskLines: CockpitTaskLineDefinition[];
+  cockpitTaskFilters: CockpitTaskFilterDefinition[];
   liveTopics: LiveTopicDefinition[];
   serverHooks: ServerHookDefinition[];
   capabilities: CapabilityDefinition[];
@@ -285,6 +293,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerCockpitScreen: stage(staged.cockpitScreens),
     registerCockpitNavigation: stage(staged.cockpitNavigation),
     registerCockpitTaskLine: stage(staged.cockpitTaskLines),
+    registerCockpitTaskFilter: stage(staged.cockpitTaskFilters),
     registerLiveTopic: stage(staged.liveTopics),
     registerServerHook: stage(staged.serverHooks),
     registerCapability: stage(staged.capabilities),
@@ -312,6 +321,7 @@ export interface PluginContributions {
   cockpitScreens: string[];
   cockpitNavigation: string[];
   cockpitTaskLines: string[];
+  cockpitTaskFilters: string[];
   liveTopics: string[];
   serverHooks: string[];
   capabilities: string[];
@@ -338,6 +348,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     cockpitScreens: staged.cockpitScreens.map(value => value.id),
     cockpitNavigation: staged.cockpitNavigation.map(value => value.id),
     cockpitTaskLines: staged.cockpitTaskLines.map(value => value.id),
+    cockpitTaskFilters: staged.cockpitTaskFilters.map(value => value.id),
     liveTopics: [...new Set(staged.liveTopics.map(value => value.id))],
     serverHooks: staged.serverHooks.map(value => value.id),
     capabilities: staged.capabilities.map(value => value.name),
@@ -361,7 +372,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwner = {}): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitNavigation: [], cockpitTaskLines: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskFilters: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

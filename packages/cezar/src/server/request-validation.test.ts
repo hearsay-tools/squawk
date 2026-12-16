@@ -280,12 +280,15 @@ describe('request validation bounds (#429)', () => {
       expect(all.status).toBe(200);
       expect(await all.json()).toEqual({ archived: 1, ids: [loose], pinnedIds: [] });
 
-      // #1332: the sidebar's per-tab sweep narrows by automation origin.
+      // Generic task-filter sweep: rejects legacy automation key, wrong types, and unknown filters.
       store.archive.setArchived(loose, false);
-      expect((await postJson(path, { automation: 'yes' })).status).toBe(400);
-      const automations = await postJson(path, { scope: 'unpinned', automation: true });
-      expect(await automations.json()).toEqual({ archived: 0, ids: [], pinnedIds: [] });
-      const manual = await postJson(path, { scope: 'unpinned', automation: false });
+      expect((await postJson(path, { automation: true })).status).toBe(400);
+      expect((await postJson(path, { filter: 123 })).status).toBe(400);
+      const unknown = await postJson(path, { scope: 'unpinned', filter: 'unknown' });
+      expect(unknown.status).toBe(400);
+      expect(await unknown.json()).toMatchObject({ code: 'unknown_filter' });
+      const manual = await postJson(path, { scope: 'unpinned', filter: 'direct' });
+      expect(manual.status).toBe(200);
       expect(await manual.json()).toEqual({ archived: 1, ids: [loose], pinnedIds: [] });
     },
   );

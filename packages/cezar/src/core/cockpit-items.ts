@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import {
-  builtInPage, cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitTaskLineSchema,
-  type CockpitNavigationItem, type CockpitTaskLine,
+  builtInPage, cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitTaskFilterItemSchema, cockpitTaskLineSchema,
+  type CockpitNavigationItem, type CockpitTaskFilterItem, type CockpitTaskLine,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import type { RegisteredScreen } from './cockpit-screen-registry.ts';
 import type { HttpRouteDefinition } from './http-route-registry.ts';
 import { createKeyedRegistry, runPluginSeam } from './registry.ts';
+
+export const MAX_COCKPIT_TASK_FILTERS = 16;
 
 export type CockpitNavigationDefinition = CockpitNavigationItem & {
   enabled?: (env: NodeJS.ProcessEnv) => boolean;
@@ -14,6 +16,7 @@ export type CockpitNavigationDefinition = CockpitNavigationItem & {
 export interface CockpitTaskSummary {
   readonly id: string;
   readonly status: string;
+  readonly archived: boolean;
   readonly automationId?: string | undefined;
 }
 
@@ -21,6 +24,11 @@ export interface CockpitTaskLineDefinition {
   id: string;
   render: (run: CockpitTaskSummary, env: NodeJS.ProcessEnv) => Omit<CockpitTaskLine, 'id'> | null;
 }
+
+export type CockpitTaskFilterDefinition = CockpitTaskFilterItem & {
+  enabled?: (env: NodeJS.ProcessEnv) => boolean;
+  matches: (run: CockpitTaskSummary, env: NodeJS.ProcessEnv) => boolean;
+};
 
 function synchronous(value: unknown): boolean {
   return typeof value === 'function' && value.constructor?.name !== 'AsyncFunction';
@@ -33,12 +41,25 @@ const providerSchema = z.strictObject({
   id: cockpitItemIdSchema,
   render: z.custom<CockpitTaskLineDefinition['render']>(synchronous, 'expected synchronous render function'),
 });
+const taskFilterSchema = cockpitTaskFilterItemSchema.extend({
+  enabled: z.custom<NonNullable<CockpitTaskFilterDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
+  matches: z.custom<CockpitTaskFilterDefinition['matches']>(synchronous, 'expected synchronous matches function'),
+});
 
 type Entry =
   | { item: CockpitNavigationItem; enabled: CockpitNavigationDefinition['enabled'] }
   | { provider: CockpitTaskLineDefinition; paths: ReadonlySet<string>; pages: string[] };
 
+type TaskFilterEntry = {
+  item: CockpitTaskFilterItem;
+  enabled: CockpitTaskFilterDefinition['enabled'];
+  matches: CockpitTaskFilterDefinition['matches'];
+};
+
+export type ActiveCockpitTaskFilters = readonly TaskFilterEntry[];
+
 const items = createKeyedRegistry<string, Entry>({ name: 'Cockpit items', bootHint: 'Call sealCockpitItems() at boot.' });
+const taskFilters = createKeyedRegistry<string, TaskFilterEntry>({ name: 'Cockpit task filters', bootHint: 'Call sealCockpitItems() at boot.' });
 const destinations = new Set<string>();
 
 /** Resolve ownership from this setup alone, including handlers staged after their links. */
@@ -46,10 +67,12 @@ export function prepareCockpitItems(staged: {
   httpRoutes: HttpRouteDefinition[];
   cockpitNavigation: CockpitNavigationDefinition[];
   cockpitTaskLines: CockpitTaskLineDefinition[];
+  cockpitTaskFilters?: CockpitTaskFilterDefinition[];
 }, screens: readonly RegisteredScreen[]): () => void {
   const pages = screens.filter(screen => screen.scope === 'project').map(screen => screen.route);
   const paths = new Set(staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
   const pending = new Map<string, Entry>();
+  const pendingFilters = new Map<string, TaskFilterEntry>();
   const claimed = new Set<string>();
   function add(id: string, entry: Entry) {
     items.check(id, entry);
@@ -77,13 +100,26 @@ export function prepareCockpitItems(staged: {
     if (!result.success) throw new Error(`Cockpit task line: ${result.error.message}`);
     add(result.data.id, { provider: result.data, paths, pages });
   }
+  for (const definition of staged.cockpitTaskFilters ?? []) {
+    const result = taskFilterSchema.safeParse(definition);
+    if (!result.success) throw new Error(`Cockpit task filter: ${result.error.message}`);
+    const { enabled, matches, ...item } = result.data;
+    const entry: TaskFilterEntry = { item, enabled, matches };
+    taskFilters.check(item.id, entry);
+    if (pendingFilters.has(item.id)) throw new Error(`Cockpit task filters: the plugin registers '${item.id}' twice.`);
+    pendingFilters.set(item.id, entry);
+  }
+  if (taskFilters.peekKeys().length + pendingFilters.size > MAX_COCKPIT_TASK_FILTERS) {
+    throw new Error(`Cockpit task filters: at most ${MAX_COCKPIT_TASK_FILTERS} filters per host.`);
+  }
   return () => {
     for (const [id, entry] of pending) items.register(id, entry);
+    for (const [id, entry] of pendingFilters) taskFilters.register(id, entry);
     for (const destination of claimed) destinations.add(destination);
   };
 }
 
-export function sealCockpitItems(): void { items.seal(); }
+export function sealCockpitItems(): void { items.seal(); taskFilters.seal(); }
 export function cockpitItemsSealed(): boolean { return items.isSealed(); }
 
 // A non-async function can still return a promise. Consume its rejection before omitting the item.
@@ -91,6 +127,92 @@ function isAsyncResult(value: unknown): boolean {
   if (!value || typeof value !== 'object' || !('then' in value) || typeof value.then !== 'function') return false;
   void Promise.resolve(value).catch(() => undefined);
   return true;
+}
+
+function freezeTaskSummary(run: CockpitTaskSummary): Readonly<CockpitTaskSummary> {
+  const { id, status, archived, automationId } = run;
+  return Object.freeze({ id, status, archived, automationId });
+}
+
+export function activeTaskFilters(env: NodeJS.ProcessEnv): ActiveCockpitTaskFilters {
+  if (!taskFilters.isSealed()) return [];
+  const visible: TaskFilterEntry[] = [];
+  for (const entry of taskFilters.values()) {
+    const { enabled, item } = entry;
+    runPluginSeam('Cockpit task filter', item.id, () => {
+      const show = enabled ? enabled(env) : true;
+      if (!isAsyncResult(show) && show === true) visible.push(entry);
+    }, undefined);
+  }
+  return visible
+    .sort((a, b) => a.item.order - b.item.order || (a.item.id < b.item.id ? -1 : Number(a.item.id > b.item.id)))
+    .slice(0, MAX_COCKPIT_TASK_FILTERS);
+}
+
+export function cockpitTaskFilters(env: NodeJS.ProcessEnv): CockpitTaskFilterItem[] {
+  return activeTaskFilters(env).map(entry => structuredClone(entry.item));
+}
+
+function evaluateTaskFilter(
+  entry: TaskFilterEntry,
+  summary: Readonly<CockpitTaskSummary>,
+  env: NodeJS.ProcessEnv,
+): boolean | 'unknown' {
+  return runPluginSeam('Cockpit task filter', entry.item.id, () => {
+    const matched = entry.matches(summary, env);
+    if (isAsyncResult(matched) || typeof matched !== 'boolean') {
+      console.warn(`Cockpit task filter '${entry.item.id}' returned a non-boolean result`);
+      return 'unknown' as const;
+    }
+    return matched;
+  }, 'unknown' as const);
+}
+
+export function projectCockpitTaskFilters(
+  run: CockpitTaskSummary,
+  env: NodeJS.ProcessEnv,
+  active: ActiveCockpitTaskFilters = activeTaskFilters(env),
+): { cockpitFilters?: string[]; cockpitFilterUnknown?: true } {
+  if (active.length === 0) return {};
+  const summary = freezeTaskSummary(run);
+  const matched: string[] = [];
+  let unknown = false;
+  for (const entry of active) {
+    const outcome = evaluateTaskFilter(entry, summary, env);
+    if (outcome === 'unknown') unknown = true;
+    else if (outcome === true) matched.push(entry.item.id);
+  }
+  return {
+    ...(matched.length > 0 ? { cockpitFilters: matched } : {}),
+    ...(unknown ? { cockpitFilterUnknown: true as const } : {}),
+  };
+}
+
+/**
+ * Resolve a bulk route's `filter` argument into a run predicate:
+ * - `undefined`: no filter (returns `undefined` so every eligible run matches).
+ * - `'direct'`: matches only runs where every active registered filter returned `false` without error.
+ * - `<filterId>`: matches runs where that active enabled filter returns `true`; returns `null` if unknown or disabled.
+ */
+export function resolveCockpitTaskFilterPredicate(
+  filter: string | undefined,
+  env: NodeJS.ProcessEnv,
+): ((run: CockpitTaskSummary) => boolean) | undefined | null {
+  if (filter === undefined) return undefined;
+  const active = activeTaskFilters(env);
+  if (filter === 'direct') {
+    return (run: CockpitTaskSummary): boolean => {
+      if (active.length === 0) return true;
+      const summary = freezeTaskSummary(run);
+      for (const entry of active) {
+        if (evaluateTaskFilter(entry, summary, env) !== false) return false;
+      }
+      return true;
+    };
+  }
+  const entry = active.find(candidate => candidate.item.id === filter);
+  if (!entry) return null;
+  return (run: CockpitTaskSummary): boolean => evaluateTaskFilter(entry, freezeTaskSummary(run), env) === true;
 }
 
 export function cockpitNavigation(env: NodeJS.ProcessEnv): CockpitNavigationItem[] {
@@ -109,8 +231,7 @@ export function cockpitNavigation(env: NodeJS.ProcessEnv): CockpitNavigationItem
 
 export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv): CockpitTaskLine[] {
   if (!items.isSealed()) return [];
-  const { id, status, automationId } = run;
-  const summary = Object.freeze({ id, status, automationId });
+  const summary = freezeTaskSummary(run);
   const lines: CockpitTaskLine[] = [];
   for (const entry of items.values()) {
     if (!('provider' in entry)) continue;

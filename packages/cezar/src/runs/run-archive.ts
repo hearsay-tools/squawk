@@ -8,6 +8,7 @@
 import type { ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
 import { hasCardArchiveBlocker, openCardsOf } from '@open-mercato/cezar-contract/cards';
 import { automationIdOf, mergedPullRequestSchema } from '@open-mercato/cezar-contract/runs';
+import type { CockpitTaskSummary } from '../core/cockpit-items.ts';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { isSweepable, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
 import { createHash } from 'node:crypto';
@@ -393,18 +394,24 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
   /** Bulk-archive finished runs (#780). `isSweepable` decides which; `archived` counts every
    *  record that flipped (cascaded workers included), `ids` lists the top-level runs picked and
    *  `pinnedIds` the subset that carried a pin before `clearPin` dropped it. */
-  archiveFinished(scope?: ArchiveFinishedScope, automation?: boolean): { archived: number; ids: string[]; pinnedIds: string[] } {
+  archiveFinished(
+    scope?: ArchiveFinishedScope,
+    predicate?: (run: CockpitTaskSummary) => boolean,
+  ): { archived: number; ids: string[]; pinnedIds: string[] } {
     let archived = 0;
+    const matchRecord = predicate
+      ? (run: RunRecord) => predicate({ id: run.id, status: run.status, archived: run.archived, automationId: automationIdOf(run) })
+      : undefined;
     // Snapshot first: cascade may archive still-live workers, mutating the held set, and the pin
     // has to be read before `applyArchived` clears it. Runs not in memory are picked off their
     // stored summary, which carries every field `isSweepable` reads.
     const picked: Array<readonly [Parameters<typeof isSweepable>[0] & { id: string }, ListOrder]> =
-      [...this.state.held.values()].filter((run) => SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, automation))
+      [...this.state.held.values()].filter((run) => SWEEPABLE_RUN_RULE.matches(run, scope, matchRecord))
         .map((run) => [run, this.state.listOrder(run)]);
     for (const row of this.state.db()?.listWhere(guardedJsonSql(SWEEPABLE_RUN_RULE.sql, 0)) ?? []) {
       if (this.state.held.has(row.id) || this.state.deleted.has(row.id)) continue;
       const summary = parseStoredSummary(row.summary);
-      if (summary && SWEEPABLE_RUN_RULE.matches(summary, scope, automation)) picked.push([summary, row]);
+      if (summary && SWEEPABLE_RUN_RULE.matches(summary, scope, predicate)) picked.push([summary, row]);
     }
     // Another process's runs are not this store's to archive (#779, plan step 3): they stay out.
     // A sweepable run is never a worker (`isSweepable`), so each is its own family.
@@ -416,7 +423,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       // Re-check after claiming: another process may have pinned, resumed or archived it,
       // or a prior cascade may already have archived this id.
       const run = this.state.record(candidate.id);
-      if (!run || !SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, automation)) continue;
+      if (!run || !SWEEPABLE_RUN_RULE.matches(run, scope, matchRecord)) continue;
       if (this.state.listWorkersOf(run.id).some((worker) => hasCardArchiveBlocker(worker))) continue;
       ids.push(run.id);
       if (run.pinned) pinnedIds.push(run.id);

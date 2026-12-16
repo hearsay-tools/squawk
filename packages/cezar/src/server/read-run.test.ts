@@ -84,31 +84,27 @@ describe('read receipts (#unread-done-items)', () => {
       expect((await res.json()) as { read: number }).toEqual({ read: 0 });
     });
 
-    it('narrows the sweep to the origin the Tasks filter names (hearsay-tools/cezarion#1616)', async () => {
+    it('sweeps direct runs with { filter: "direct" } and rejects unknown or legacy bodies with 400', async () => {
       const direct = finished('done');
-      const automated = finished('done');
-      store.updateRun(automated, {
-        automationTrigger: { automationId: 'nightly', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: '2026-08-01T09:00:00.000Z' },
-      });
-      // A direct autonomous task stays direct: origin is the recorded provenance, not the flag.
       const autonomous = finished('failed');
       store.updateRun(autonomous, { autonomous: true });
 
-      const automations = await postJson('/api/v1/runs/read-all', { automation: true });
-      expect((await automations.json()) as { read: number }).toEqual({ read: 1 });
-      expect(store.getRun(automated)?.seenAt).toBeDefined();
+      const unknown = await postJson('/api/v1/runs/read-all', { filter: 'unknown' });
+      expect(unknown.status).toBe(400);
+      expect(await unknown.json()).toMatchObject({ code: 'unknown_filter' });
       expect(store.getRun(direct)?.seenAt).toBeUndefined();
-      expect(store.getRun(autonomous)?.seenAt).toBeUndefined();
 
-      const directOnly = await postJson('/api/v1/runs/read-all', { automation: false });
+      const directOnly = await postJson('/api/v1/runs/read-all', { filter: 'direct' });
+      expect(directOnly.status).toBe(200);
       expect((await directOnly.json()) as { read: number }).toEqual({ read: 2 });
       expect(store.getRun(direct)?.seenAt).toBeDefined();
+      expect(store.getRun(autonomous)?.seenAt).toBeDefined();
     });
 
-    it('refuses a wrong-typed origin rather than sweeping everything', async () => {
+    it('refuses a wrong-typed or removed automation field rather than sweeping everything', async () => {
       const id = finished('done');
-      const res = await postJson('/api/v1/runs/read-all', { automation: 'yes' });
-      expect(res.status).toBe(400);
+      expect((await postJson('/api/v1/runs/read-all', { automation: true })).status).toBe(400);
+      expect((await postJson('/api/v1/runs/read-all', { filter: 123 })).status).toBe(400);
       expect(store.getRun(id)?.seenAt).toBeUndefined();
     });
   });

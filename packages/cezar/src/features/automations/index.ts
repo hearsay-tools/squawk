@@ -50,6 +50,14 @@ export default function setup(api: SquawkPluginApi): void {
     id: 'automations', label: 'Automations', icon: 'zap', scope: 'project', order: 50, mobile: 'secondary',
     target: { kind: 'page', path: '/automations' }, enabled: automationsEnabled,
   });
+  api.registerCockpitTaskFilter({
+    id: 'automations',
+    label: 'Automations',
+    emptyText: 'No automation started a task here.',
+    order: 10,
+    enabled: automationsEnabled,
+    matches: (run) => run.automationId !== undefined,
+  });
   api.registerCockpitTaskLine({
     id: 'automation-origin',
     render({ automationId }, env) {

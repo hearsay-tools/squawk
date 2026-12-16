@@ -1,3 +1,17 @@
+import type { Context, Next } from 'hono';
+
+/** CORS middleware for `GET /api/v1/health` ONLY; every other route stays same-origin. */
+export async function healthCors(c: Context, next: Next): Promise<Response | void> {
+  c.header('access-control-allow-origin', '*');
+  if (c.req.method === 'OPTIONS') {
+    // Preflight (e.g. Chrome Private Network Access) — allow the plain GET.
+    c.header('access-control-allow-methods', 'GET');
+    c.header('access-control-allow-private-network', 'true');
+    return c.body(null, 204);
+  }
+  await next();
+}
+
 /**
  * Server-side health cache (stale-while-revalidate). The snapshot reads Git and workspace state,
  * and each Git read spawns a child process on the server loop. Paying that on the browser's FIRST

@@ -6,6 +6,7 @@
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { automationIdOf } from '@open-mercato/cezar-contract/runs';
 import { UNREAD_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
+import type { CockpitTaskSummary } from '../core/cockpit-items.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import { snapshotRun } from './lifecycle.ts';
 import type { RunReadFlags } from './ports.ts';
@@ -75,10 +76,10 @@ export class RunReadFlagsTopic implements RunReadFlags {
   /**
    * Stamp unread finished runs in bulk and return the count. Keep the rule aligned with cockpit
    * isUnread: done/failed, finished since seen, not archived; cancelled and usage-limit waiting
-   * runs are excluded. `automation` narrows it to one origin, as in `archiveFinished`
-   * (hearsay-tools/cezarion#1616); absent stamps both.
+   * runs are excluded. `predicate` narrows it to one task filter, as in `archiveFinished`;
+   * absent stamps every eligible run.
    */
-  markAllRead(automation?: boolean): number {
+  markAllRead(predicate?: (run: CockpitTaskSummary) => boolean): number {
     let count = 0;
     // Runs not in memory are picked by the same rule over their stored summary, then re-checked
     // on the record before they are stamped.
@@ -93,7 +94,7 @@ export class RunReadFlagsTopic implements RunReadFlags {
     for (const run of candidates) {
       const unread = UNREAD_RUN_RULE.matches(run);
       if (!unread) continue;
-      if (automation !== undefined && (automationIdOf(run) !== undefined) !== automation) continue;
+      if (predicate && !predicate({ id: run.id, status: run.status, archived: run.archived, automationId: automationIdOf(run) })) continue;
       const before = snapshotRun(run);
       const now = new Date().toISOString();
       run.seenAt = run.finishedAt !== undefined && now < run.finishedAt ? run.finishedAt : now;
