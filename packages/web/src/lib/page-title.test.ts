@@ -55,3 +55,7 @@ describe('pageTitleContext for GitHub detail', () => {
     expect(pageTitleContext(pathname)).toEqual({ pageLabel, taskId: null })
   })
 })
+
+it.each(['/needs-you', '/p/acme-api/needs-you'])('labels %s without an Activity plugin', pathname => {
+  expect(pageTitleContext(pathname, [])).toEqual({ pageLabel: 'Needs you', taskId: null })
+})

@@ -12,7 +12,7 @@ const page = '[data-slot="needs-you-page"]'
 const group = `${page} [data-slot="needs-you-group"]`
 const row = `${page} [data-slot="needs-you-row"]`
 const kind = (name: string) => `${row}[data-kind="${name}"]`
-const expanded = 'button[aria-expanded="true"]'
+const expanded = '> div > button[aria-expanded="true"]'
 const permission = `${kind('permission')} [data-slot="permission-card"][data-state="pending"]`
 let browser: AgentBrowser
 let base: string

@@ -1,5 +1,5 @@
 # Needs you: one tab in a task, one page in a project
-Status: draft
+Status: done
 
 ## Goal
 

@@ -47,3 +47,11 @@ it('shows missing project names instead of a false empty state', () => {
   expect(screen.getByRole('alert').textContent).toContain('Alpha')
   expect(screen.queryByText('Clear skies')).toBeNull()
 })
+
+it('links the complete empty workspace to workspace Activity', () => {
+  render(<MemoryRouter initialEntries={['/needs-you']}>
+    <NeedsYouPage projects={[]} workspace refresh={() => undefined} />
+  </MemoryRouter>)
+  expect(screen.getByText('Clear skies')).toBeTruthy()
+  expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/activity')
+})
