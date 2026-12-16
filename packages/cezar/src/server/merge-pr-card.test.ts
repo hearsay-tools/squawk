@@ -381,7 +381,7 @@ describe('merge_pr operator card kind', () => {
     const unreadableFail = normalizeMergeState(ghBasePr, ghPolicy, { readable: false as const, requiredChecks: [] });
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: unreadableFail })) });
     await expect(controller.submitCard(run.id, created.card.id, { requirePassingChecks: false }, OPERATOR_ACTOR))
-      .rejects.toMatchObject({ status: 409, code: 'merge_blocked', message: 'Failing checks: optional-lint.' });
+      .rejects.toMatchObject({ status: 409, code: 'merge_blocked', message: 'Failing checks: optional-lint. GitHub could not confirm which checks are required.' });
     const requiredReviewBlocked = normalizeMergeState({ ...ghBasePr, reviewDecision: 'REVIEW_REQUIRED' }, ghPolicy, ghRules);
     expect(requiredReviewBlocked.canMergeWithoutOptionalChecks).toBeUndefined();
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: requiredReviewBlocked })) });
