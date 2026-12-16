@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useInfiniteQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigationType } from 'react-router'
 import { ArrowUpRightIcon, ChevronRightIcon, EyeIcon, FileTextIcon } from 'lucide-react'
@@ -14,12 +14,12 @@ import { Link } from '@/lib/project-router'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
 import { NotFoundRoute } from '@/routes/not-found'
-import { DetailBody, ListDetailReader } from './list-detail-reader'
+import { DetailBody, ListDetailReader, ReaderBack } from './list-detail-reader'
 import { useListFence, type LiveListFence } from './live-list-fence'
 import type { ListDetailItem, ListDetailScreenProps as Props } from './public'
 import './list-detail-screen.css'
 
-type Position = { scroll: number; row: string; pages: number }
+type Position = { entry: string; scroll: number; row: string; pages: number }
 const positions = new WeakMap<QueryClient, Map<string, Position>>()
 const scrollClass = 'min-h-0 flex-1 overflow-y-auto overscroll-contain'
 
@@ -71,13 +71,15 @@ function usePosition<T extends ListDetailItem>(result: ReturnType<typeof usePage
   const location = useLocation()
   const key = location.pathname + location.search
   const navigation = useNavigationType()
+  // useLeaveReader pushes the recorded source when the browser cannot skip frame history.
+  const fallback = (location.state as { filesRestoreKey?: unknown } | null)?.filesRestoreKey
   const restored = useRef('')
   const pages = result.data?.pages.length
   useLayoutEffect(() => {
     if (!pages || result.isPlaceholderData || restored.current === location.key || !scroller.current) return
     const saved = positions.get(client)?.get(key)
     const list = scroller.current
-    if (!saved || navigation !== 'POP' || result.isFetchNextPageError) {
+    if (!saved || (navigation !== 'POP' && saved.entry !== fallback) || result.isFetchNextPageError) {
       restored.current = location.key
       list.scrollTop = 0
       return
@@ -90,11 +92,11 @@ function usePosition<T extends ListDetailItem>(result: ReturnType<typeof usePage
     restored.current = location.key
     list.scrollTop = row ? saved.scroll : 0
     row?.focus({ preventScroll: true })
-  }, [client, key, location.key, navigation, pages, result, scroller])
+  }, [client, fallback, key, location.key, navigation, pages, result, scroller])
   return {
     remember(row: string) {
       const entries = positions.get(client) ?? new Map<string, Position>()
-      entries.set(key, { row, pages: pages ?? 1, scroll: scroller.current?.scrollTop ?? 0 })
+      entries.set(key, { entry: location.key, row, pages: pages ?? 1, scroll: scroller.current?.scrollTop ?? 0 })
       positions.set(client, entries)
     },
     clear(next: URLSearchParams) {
@@ -114,9 +116,28 @@ function Shelf<T extends ListDetailItem>(config: Props<T>) {
   const result = usePages(config, q, fence)
   const items = result.data?.pages.flatMap(page => page.items) ?? []
   const reader = !config.openTo && params.get('reader')
-  const opened = reader && items.find(item => item.id === reader)
-  if (opened) return <ListDetailReader key={opened.id} item={opened} config={config} base={base} />
+  if (reader) {
+    const opened = !result.isPlaceholderData && items.find(item => item.id === reader)
+    return opened ? <ListDetailReader key={opened.id} item={opened} config={config} base={base} />
+      : <ResolveReader result={result} />
+  }
   return <ShelfContent config={config} items={items} base={base} result={result} q={q} write={write} />
+}
+
+/** Cold links have no cached page count. Resolve the id until the cursor ends or a read fails. */
+function ResolveReader<T extends ListDetailItem>({ result }: { result: ReturnType<typeof usePages<T>> }) {
+  const { isPlaceholderData, hasNextPage, isFetching, isError, isFetchNextPageError, fetchNextPage } = result
+  useEffect(() => {
+    if (!isPlaceholderData && hasNextPage && !isFetching && !isError) void fetchNextPage({ cancelRefetch: false })
+  }, [isPlaceholderData, hasNextPage, isFetching, isError, fetchNextPage, result.data])
+  const missing = result.isSuccess && !isPlaceholderData && !hasNextPage && !isFetching
+  return (
+    <section className="flex flex-col items-start gap-3 p-4">
+      <ReaderBack />
+      {missing ? <p role="status">Item not found</p> : <Status errorTitle="Could not load item"
+        result={{ error: result.error, isFetching, refetch: isFetchNextPageError ? fetchNextPage : result.refetch }} />}
+    </section>
+  )
 }
 
 type ShelfProps<T extends ListDetailItem> = {
@@ -195,7 +216,10 @@ function useOpen<T extends ListDetailItem>({ item, config, remember }: Entry<T>)
   params.set('reader', item.id)
   return {
     to: config.openTo?.(item) ?? { pathname: location.pathname, search: `?${params}` },
-    state: config.openState?.(item), onClick: () => remember(item.id),
+    state: config.openTo ? config.openState?.(item) : {
+      readerFrom: location.pathname + location.search + location.hash, filesRestoreKey: location.key,
+    },
+    onClick: () => remember(item.id),
   }
 }
 

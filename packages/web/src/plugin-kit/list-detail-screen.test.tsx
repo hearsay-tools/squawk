@@ -200,3 +200,44 @@ it('defers the search scroll reset until placeholder rows have been replaced', a
   await screen.findByRole('link', { name: 'Second' })
   expect(list().scrollTop).toBe(0)
 })
+
+it('returns past frame history to the recorded list and restores focus without Navigation API', async () => {
+  vi.stubGlobal('navigation', undefined)
+  function FrameEntry() {
+    const location = useLocation()
+    const navigate = useNavigate()
+    return <button onClick={() => navigate(location, { state: location.state })}>Frame anchor</button>
+  }
+  renderWithCockpitKit(<><FrameEntry /><ListDetailScreen {...props} /></>, { initialEntries: ['/notes?q=test'] })
+  const row = await screen.findByRole('link', { name: 'Second' })
+  list().scrollTop = 90
+  fireEvent.click(row)
+  await screen.findByRole('button', { name: 'Back' })
+  fireEvent.click(screen.getByText('Frame anchor'))
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect(await screen.findByRole('link', { name: 'Second' })).toBe(document.activeElement)
+  expect(list().scrollTop).toBe(90)
+})
+
+it('resolves a cold reader URL beyond page one and keeps the filter on Back', async () => {
+  const fetchPage = vi.fn(async (_q: string, before: string | undefined) => before ? { items: [two] } : { items: [one], nextCursor: 'next' })
+  renderWithCockpitKit(<ListDetailScreen {...props} fetchPage={fetchPage} />, { initialEntries: ['/notes?q=test&reader=b'] })
+  expect(await screen.findByTitle('Second')).toBeTruthy()
+  const back = screen.getByRole('button', { name: 'Back' })
+  expect(fetchPage).toHaveBeenCalledTimes(2)
+  fireEvent.click(back)
+  expect(await screen.findByDisplayValue('test')).toBeTruthy()
+})
+
+it('stops at a failed reader page, retries manually and reports a missing item at the end', async () => {
+  const fetchPage = vi.fn().mockResolvedValueOnce({ items: [one], nextCursor: 'next' })
+    .mockRejectedValueOnce(new Error('page offline')).mockResolvedValue({ items: [two] })
+  renderWithCockpitKit(<ListDetailScreen {...props} fetchPage={fetchPage} />, { initialEntries: ['/notes?reader=c'] })
+  await screen.findByText('page offline')
+  expect(fetchPage).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await screen.findByText('Item not found')
+  expect(fetchPage).toHaveBeenCalledTimes(3)
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  await screen.findByRole('link', { name: 'First' })
+})

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useArtifact } from '@/api/queries'
 import { HtmlReportFrame } from '@/components/html-report-frame'
@@ -37,12 +38,25 @@ export function DetailBody<T extends ListDetailItem>({ item, config, base, reade
   </>
 }
 
-export function ListDetailReader<T extends ListDetailItem>(props: Detail<T>) {
+export function ReaderBack() {
   const leave = useLeaveReader()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const back = () => {
+    // A cold reader has no previous list. Keep the route and filters, dropping only its selection.
+    if (location.key !== 'default' && window.history.state?.idx !== 0) return leave()
+    const params = new URLSearchParams(location.search)
+    params.delete('reader')
+    void navigate({ pathname: location.pathname, search: params.toString() }, { replace: true })
+  }
+  return <Button variant="outline" onClick={back}><ArrowLeftIcon aria-hidden="true" />Back</Button>
+}
+
+export function ListDetailReader<T extends ListDetailItem>(props: Detail<T>) {
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-3 p-4" data-slot="list-detail-reader">
       <div className="flex items-center gap-3">
-        <Button variant="outline" onClick={leave}><ArrowLeftIcon aria-hidden="true" />Back</Button>
+        <ReaderBack />
         <h1 className="truncate text-lg font-semibold">{props.item.title}</h1>
       </div>
       <DetailBody {...props} reader />
