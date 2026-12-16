@@ -5,8 +5,9 @@ import type { ProjectApiEnv } from './server-types.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 import { taskFailure } from './runs-routes-helpers.ts';
 import { parseSquawkCode } from '@open-mercato/cezar-contract/run-limits';
-import { squawkLookupRequestSchema, squawkResolveQuerySchema, toRunSummary, type SquawkLookupResponse, type SquawkOperation } from '@open-mercato/cezar-contract/runs';
-import { isTaskActor, authorizeTaskAnswer, authorizeTaskContinue, authorizeTaskOperation } from '../core/task-actor-policy.ts';
+import { squawkLookupRequestSchema, toRunSummary, type SquawkLookupResponse } from '@open-mercato/cezar-contract/runs';
+import { squawkResolveQuerySchema, type AddressOperation } from '@open-mercato/cezar-contract/run-requests';
+import { isTaskActor, authorizeTaskAnswer, authorizeTaskOperation } from '../core/task-actor-policy.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import type { ProjectContext } from './project-context.ts';
 
@@ -25,15 +26,13 @@ export function addressedWait(project: Project, input: TaskWaitHttpRequest): Tas
 
 /** Resolving a code must not require inspect in addition to the requested operation. The
  * eventual write still authorizes the caller again against the current task state. */
-function authorizeResolution(project: Project, caller: Caller, id: string, operation: SquawkOperation): void {
+function authorizeResolution(project: Project, caller: Caller, id: string, operation: AddressOperation): void {
   const actor = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
-  if (operation === 'continue') {
-    authorizeTaskContinue(caller, actor, target, project.id, key => project.store.getRun(key));
-  } else if (operation === 'answer') {
+  if (operation === 'answer') {
     authorizeTaskAnswer(caller, actor, target, project.id);
   } else {
-    authorizeTaskOperation(caller, actor, target, project.id, operation);
+    authorizeTaskOperation(caller, actor, target, project.id, operation === 'continue' ? 'steer' : operation, { resolveOnly: true });
   }
 }
 

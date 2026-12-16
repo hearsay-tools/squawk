@@ -943,7 +943,3 @@ export const squawkLookupResponseSchema = z.array(z.union([
   z.object({ ...assignment, deleted: z.literal(true) }),
 ]));
 export type SquawkLookupResponse = z.infer<typeof squawkLookupResponseSchema>;
-export const squawkResolveQuerySchema = z.object({
-  operation: z.enum(['inspect', 'steer', 'stop', 'destroy', 'diff', 'continue', 'answer']),
-}).strict();
-export type SquawkOperation = z.infer<typeof squawkResolveQuerySchema>['operation'];
