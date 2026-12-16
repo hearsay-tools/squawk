@@ -7,7 +7,14 @@ import { loadConfig } from '../config.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { profileEnv } from '../core/agent-profiles.ts';
 import { cardKind, cardKindsSealed } from '../core/card-kind-registry.ts';
-import { activeTaskFilters, projectCockpitTaskFilters, type ActiveCockpitTaskFilters } from '../core/cockpit-items.ts';
+import {
+  activeTaskFilters,
+  prepareCockpitTaskRowLabels,
+  projectCockpitTaskFilters,
+  type ActiveCockpitTaskFilters,
+  type CockpitTaskRowLabelProject,
+  type PreparedCockpitTaskRowLabels,
+} from '../core/cockpit-items.ts';
 import { delegationFailure } from '../core/delegation-error.ts';
 import { currentUsage } from '../core/process-usage.ts';
 import type { ProviderId } from '../core/provider-auth.ts';
@@ -69,29 +76,48 @@ export function foldedLength(task: string, stack: Array<{ text: string }>): numb
     .join('\n\n').length;
 }
 
-function withRunSummaryProjections(summary: RunSummary, active: ActiveCockpitTaskFilters): RunSummary {
+function withRunSummaryProjections(
+  summary: RunSummary,
+  active: ActiveCockpitTaskFilters,
+  rowLabels: PreparedCockpitTaskRowLabels | undefined,
+): RunSummary {
   const usage = currentUsage(summary.id);
   const projected = projectCockpitTaskFilters(summary, process.env, active);
-  if (!usage && !projected.cockpitFilters && !projected.cockpitFilterUnknown) {
-    if (summary.cockpitFilters === undefined && summary.cockpitFilterUnknown === undefined) return summary;
-    const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, ...rest } = summary;
+  const cockpitRowLabels = rowLabels?.project(summary);
+  if (!usage && !projected.cockpitFilters && !projected.cockpitFilterUnknown && !cockpitRowLabels) {
+    if (
+      summary.cockpitFilters === undefined
+      && summary.cockpitFilterUnknown === undefined
+      && summary.cockpitRowLabels === undefined
+    ) return summary;
+    const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, cockpitRowLabels: _labels, ...rest } = summary;
     return rest;
   }
-  const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, ...base } = summary;
+  const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, cockpitRowLabels: _labels, ...base } = summary;
   return {
     ...base,
     ...(usage ? { usage } : {}),
     ...projected,
+    ...(cockpitRowLabels ? { cockpitRowLabels } : {}),
   };
 }
 
-export function withLiveUsage(summary: RunSummary): RunSummary {
-  return withRunSummaryProjections(summary, activeTaskFilters(process.env));
+export function withLiveUsage(
+  summary: RunSummary,
+  project?: CockpitTaskRowLabelProject,
+): RunSummary {
+  const rowLabels = project ? prepareCockpitTaskRowLabels(project, process.env) : undefined;
+  return withRunSummaryProjections(summary, activeTaskFilters(process.env), rowLabels);
 }
 
-export function withLiveUsageList(summaries: readonly RunSummary[]): RunSummary[] {
+export function withLiveUsageList(
+  summaries: readonly RunSummary[],
+  project?: CockpitTaskRowLabelProject,
+): RunSummary[] {
+  if (summaries.length === 0) return [];
   const active = activeTaskFilters(process.env);
-  return summaries.map((summary) => withRunSummaryProjections(summary, active));
+  const rowLabels = project ? prepareCockpitTaskRowLabels(project, process.env) : undefined;
+  return summaries.map((summary) => withRunSummaryProjections(summary, active, rowLabels));
 }
 
 export function projectCardUis(run: RunRecord): Record<string, CardUiDescriptor> | undefined {

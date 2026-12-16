@@ -17,6 +17,7 @@ import type { RunSummary } from './runs.ts';
 /** The fields of a run the search reads. A list row, an index row and a full record all fit. */
 export type RunSearchRun = Pick<RunSummary,
   | 'id' | 'squawkCode' | 'title' | 'titleSummary' | 'branch' | 'workflow' | 'workflowLabel' | 'automationId'
+  | 'cockpitRowLabels'
   | 'pullRequestUrl' | 'referencedPullRequestUrl' | 'referencedIssueUrl' | 'pullRequests'
   | 'prNumber' | 'issueNumber' | 'markerRefs'>;
 
@@ -42,8 +43,8 @@ export type AutomationNames = ReadonlyMap<string, string>;
 export interface RunSearchExtras {
   /** The title the row prints. */
   displayTitle?: string | undefined;
-  /** The origin line's automation: its name, or its recorded id. */
-  automation?: string | undefined;
+  /** Plugin-projected task-row label texts shown on the row (or resolved stored origin names). */
+  rowLabels?: readonly string[] | undefined;
   projectName?: string | undefined;
   tags?: readonly string[] | undefined;
   /** The reference numbers the row shows. Called only when a token is a number. */
@@ -120,8 +121,8 @@ export const RUN_SEARCH_FIELDS = [
   { id: 'workflow', kind: 'text', scopes: ['stored', 'shown'], source: 'summary', texts: (run) => [run.workflow] },
   { id: 'workflowLabel', kind: 'text', scopes: ['stored', 'shown'], source: 'summary', texts: (run) => [run.workflowLabel] },
   {
-    id: 'automation', kind: 'text', scopes: ['stored', 'shown'], source: 'reader',
-    texts: (_run, extras) => [extras.automation],
+    id: 'rowLabels', kind: 'text', scopes: ['stored', 'shown'], source: 'reader',
+    texts: (_run, extras) => extras.rowLabels ?? [],
     universe: (options) => [...(options.automationNames?.values() ?? [])],
   },
   { id: 'projectName', kind: 'text', scopes: ['shown'], source: 'reader', texts: (_run, extras) => [extras.projectName] },
@@ -163,8 +164,9 @@ interface SearchText {
 
 function searchText(run: RunSearchRun, options: RunSearchOptions): SearchText {
   const scope = options.scope ?? 'stored';
+  const storedLabel = options.scope === 'shown' ? undefined : storedOrigin(run, options.automationNames);
   const extras: RunSearchExtras = options.scope === 'shown'
-    ? options.extras : { automation: storedOrigin(run, options.automationNames) };
+    ? options.extras : storedLabel === undefined ? {} : { rowLabels: [storedLabel] };
   const prose: string[] = [];
   const ids: string[] = [];
   const links: string[] = [];

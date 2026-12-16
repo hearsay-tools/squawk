@@ -111,6 +111,14 @@ export class AutomationStore {
     return store;
   }
 
+  /** Read `automationId -> name` (including archived definitions) without creating files or reading state. */
+  static readNames(dataDir: string): Map<string, string> {
+    if (!dataReadDirs(dataDir).some((directory) => existsSync(join(directory, DEFINITIONS)))) {
+      return new Map();
+    }
+    return new Map(AutomationStore.open(dataDir).list().map((automation) => [automation.id, automation.name] as const));
+  }
+
   private constructor(
     readonly dataDir: string,
     private readonly options: AutomationStoreOptions,

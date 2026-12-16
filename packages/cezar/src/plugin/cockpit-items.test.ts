@@ -203,3 +203,109 @@ it('projects active filters, marks throwing or invalid predicates unknown, and e
   expect(flakyPredicate(throwingRun)).toBe(false);
   expect(flakyPredicate(directRun)).toBe(false);
 });
+
+it('registers task-row labels in their own namespace, validates bounds, rolls back failures atomically, and seals at boot', async () => {
+  const { runPluginSetup, sealCockpitItems, prepareCockpitTaskRowLabels, cockpitNavigation, cockpitTaskFilters } = await fresh();
+  const project = { id: 'demo', root: '/repo', dataDir: '/repo/.ai/squawk' };
+  // Same ID reused across navigation, taskFilter, and taskRowLabel namespaces is accepted.
+  const contributions = await runPluginSetup(api => {
+    api.registerHttpRoute(route);
+    api.registerCockpitNavigation({ ...item, id: 'shared' });
+    api.registerCockpitTaskFilter({ id: 'shared', label: 'Shared', order: 10, matches: () => false });
+    api.registerCockpitTaskRowLabel({
+      id: 'shared',
+      order: 20,
+      prepare: () => () => ({ text: 'Shared label' }),
+    });
+  });
+  expect(contributions.cockpitTaskRowLabels).toEqual(['shared']);
+  expect(prepareCockpitTaskRowLabels(project, {}).project(run)).toBeUndefined();
+
+  // Bad IDs, duplicates, float order, unknown keys, and async callbacks roll back the whole plugin setup.
+  for (const bad of [
+    { id: 'Bad Id', order: 1, prepare: () => null },
+    { id: 'shared', order: 1, prepare: () => null },
+    { id: 'float-order', order: 1.5, prepare: () => null },
+    { id: 'async-prepare', order: 1, prepare: (async () => null) as unknown as () => null },
+    { id: 'async-enabled', order: 1, enabled: (async () => true) as unknown as () => boolean, prepare: () => null },
+    { id: 'extra-key', order: 1, prepare: () => null, unknown: true },
+  ]) {
+    await expect(runPluginSetup(api => {
+      api.registerCockpitTaskRowLabel({ id: 'innocent', order: 99, prepare: () => () => ({ text: 'Nope' }) });
+      api.registerCockpitTaskRowLabel(bad as Parameters<typeof api.registerCockpitTaskRowLabel>[0]);
+    })).rejects.toThrow(/Cockpit task row label/);
+  }
+  await expect(runPluginSetup(api => {
+    api.registerCockpitTaskRowLabel({ id: 'dup', order: 1, prepare: () => null });
+    api.registerCockpitTaskRowLabel({ id: 'dup', order: 2, prepare: () => null });
+  })).rejects.toThrow(/twice/);
+
+  sealCockpitItems();
+  expect(cockpitNavigation({}).map(link => link.id)).toEqual(['shared']);
+  expect(cockpitTaskFilters({}).map(filter => filter.id)).toEqual(['shared']);
+  expect(prepareCockpitTaskRowLabels(project, {}).project(run)).toEqual([{ id: 'shared', text: 'Shared label' }]);
+  await expect(runPluginSetup(api => api.registerCockpitTaskRowLabel({ id: 'late', order: 1, prepare: () => null }))).rejects.toThrow(/sealed/);
+});
+
+it('prepares once per project batch (500 runs), sorts by (order, id), caps at 4 labels, and isolates broken providers', async () => {
+  const { runPluginSetup, sealCockpitItems, prepareCockpitTaskRowLabels } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const seenProjects: unknown[] = [];
+  const seenSummaries: unknown[] = [];
+  const prepareCount = vi.fn((project: unknown) => {
+    seenProjects.push(project);
+    return (summary: { id: string }) => {
+      seenSummaries.push(summary);
+      return {
+        text: `Row ${summary.id}`,
+        icon: 'zap',
+        title: `Title ${summary.id}`,
+        sidebarMark: false,
+        searchText: `Search ${summary.id}`,
+      };
+    };
+  });
+
+  await runPluginSetup(api => {
+    api.registerCockpitTaskRowLabel({ id: 'disabled', order: 1, enabled: env => env.ON === '1', prepare: () => () => ({ text: 'Off' }) });
+    api.registerCockpitTaskRowLabel({ id: 'throws-enabled', order: 2, enabled: () => { throw new Error('enabled boom'); }, prepare: () => () => ({ text: 'No' }) });
+    api.registerCockpitTaskRowLabel({ id: 'async-enabled-ret', order: 3, enabled: () => Promise.resolve(true) as unknown as boolean, prepare: () => () => ({ text: 'No' }) });
+    api.registerCockpitTaskRowLabel({ id: 'throws-prepare', order: 4, prepare: () => { throw new Error('prepare boom'); } });
+    api.registerCockpitTaskRowLabel({ id: 'async-prepare-ret', order: 5, prepare: () => Promise.resolve(() => ({ text: 'No' })) as unknown as () => null });
+    api.registerCockpitTaskRowLabel({ id: 'async-resolver', order: 6, prepare: () => (async () => ({ text: 'No' })) as unknown as () => null });
+    api.registerCockpitTaskRowLabel({ id: 'skips-project', order: 7, prepare: () => null });
+    api.registerCockpitTaskRowLabel({ id: 'throws-row', order: 8, prepare: () => () => { throw new Error('row boom'); } });
+    api.registerCockpitTaskRowLabel({ id: 'async-row', order: 9, prepare: () => () => Promise.resolve({ text: 'No' }) as unknown as { text: string } });
+    api.registerCockpitTaskRowLabel({ id: 'spoof-id', order: 10, prepare: () => () => ({ id: 'other', text: 'Spoofed' } as unknown as { text: string }) });
+    api.registerCockpitTaskRowLabel({ id: 'too-long', order: 11, prepare: () => () => ({ text: 'x'.repeat(81) }) });
+    api.registerCockpitTaskRowLabel({ id: 'control-chars', order: 12, prepare: () => () => ({ text: 'bad\ntext' }) });
+    api.registerCockpitTaskRowLabel({ id: 'zeta', order: 20, prepare: () => () => ({ text: 'Zeta', sidebarMark: true }) });
+    api.registerCockpitTaskRowLabel({ id: 'alpha', order: 20, prepare: prepareCount });
+    api.registerCockpitTaskRowLabel({ id: 'third', order: 30, prepare: () => () => ({ text: 'Third' }) });
+    api.registerCockpitTaskRowLabel({ id: 'fourth', order: 40, prepare: () => () => ({ text: 'Fourth' }) });
+    api.registerCockpitTaskRowLabel({ id: 'fifth-capped', order: 50, prepare: () => () => ({ text: 'Fifth' }) });
+  });
+  sealCockpitItems();
+
+  const project = { id: 'demo', root: '/repo', dataDir: '/repo/.ai/squawk', secret: 'strip-me' };
+  const batch = prepareCockpitTaskRowLabels(project as { id: string; root: string; dataDir: string }, {});
+  const results = Array.from({ length: 500 }, (_, i) =>
+    batch.project({ id: `r-${i}`, status: RUN_STATUS.done, archived: false, extra: 'strip-me' } as unknown as typeof run));
+
+  expect(prepareCount).toHaveBeenCalledTimes(1);
+  expect(seenProjects).toEqual([{ id: 'demo', root: '/repo', dataDir: '/repo/.ai/squawk' }]);
+  expect(Object.isFrozen(seenProjects[0])).toBe(true);
+  expect(seenSummaries).toHaveLength(500);
+  expect(seenSummaries[0]).toEqual({ id: 'r-0', status: RUN_STATUS.done, archived: false, automationId: undefined });
+  expect(Object.isFrozen(seenSummaries[0])).toBe(true);
+  expect(results[0]).toEqual([
+    { id: 'alpha', text: 'Row r-0', icon: 'zap', title: 'Title r-0', searchText: 'Search r-0' },
+    { id: 'zeta', text: 'Zeta', sidebarMark: true },
+    { id: 'third', text: 'Third' },
+    { id: 'fourth', text: 'Fourth' },
+  ]);
+  expect(results[0]![0]).not.toHaveProperty('sidebarMark');
+  expect(results[499]!.map(label => label.id)).toEqual(['alpha', 'zeta', 'third', 'fourth']);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("'throws-prepare' failed"));
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("'throws-row' failed"));
+});

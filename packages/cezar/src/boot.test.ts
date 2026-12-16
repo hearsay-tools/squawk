@@ -443,6 +443,7 @@ it('loads the shipped automations feature as a bundled plugin with its routes, t
     serverHooks: ['automations'],
     capabilities: ['automations'],
     cockpitTaskFilters: ['automations'],
+    cockpitTaskRowLabels: ['automation'],
     agentTools: ['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'],
     launchParts: ['automations'],
   });

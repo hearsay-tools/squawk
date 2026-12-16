@@ -78,7 +78,8 @@ import { createOpenTargetsRoutes, createRepoRoutes, createWorktreesRoutes } from
 import { createFsBrowseRoutes, createRunsIndexRoutes, createWorkspaceConfigRoutes, createWorkspaceEventsRoutes } from './workspace-routes.ts';
 import { createSessionContextRoutes } from './session-context-routes.ts';
 import { createAgentConfigRoutes, createConfigRoutes, createPlanRoutes, createSkillsRoutes, createSseRoutes, createUiStateRoutes, createWorkflowsRoutes } from './project-settings-routes.ts';
-import { createRunsRoutes, withLiveUsage } from './runs-routes.ts';
+import { createRunsRoutes, withLiveUsage, withLiveUsageList } from './runs-routes.ts';
+import type { AppType } from './app-type.ts';
 export interface ServerDeps {
   home: Home;
   /** A project's forge; defaults to the forge registry. Embedded servers and tests inject one. */
@@ -245,11 +246,8 @@ export type { ProjectsResponse, RegisterProjectResponse, RemoveProjectResponse, 
 // images at ~7 MB base64 each); the ui-state PUT gets a much tighter cap since
 // it only ever carries small GUI prefs.
 const GLOBAL_BODY_LIMIT = 32 * 1024 * 1024; // 32 MiB
-// The return type is INFERRED on purpose: it is the chained app type built at the bottom of
-// this function, and `AppType` (src/server/app-type.ts) is `ReturnType<typeof createApp>`.
-// Annotating it `Hono` here would erase every route from the type and leave the typed client
-// with nothing to offer. See the `routed` assembly at the end of the function.
-export function createApp(deps: ServerDeps) {
+// Explicit `AppType` keeps `server.d.ts` compact (TS7056) while preserving every chained route.
+export function createApp(deps: ServerDeps): AppType {
   const { version, update, bindHost, bootProjectId } = deps;
   const resolveProjectForge = deps.projectForge ?? resolveRegistryForge;
   // Boot singletons keep DELIBERATELY distinct names (`boot*`): every
@@ -788,7 +786,10 @@ export function createApp(deps: ServerDeps) {
   // One run feed for every workspace stream connection (hearsay-tools/cezarion#2730): one store
   // subscription per project, one process-wide `seq`, each frame built once per mode.
   const workspaceRunFeed = createWorkspaceRunFeed({
-    bootStore: bootContext?.store, contexts, onWorkspaceEvent: (listener) => workspaceEvents.on(listener),
+    bootStore: bootContext?.store,
+    bootProject: bootContext ? { root: bootContext.root, dataDir: bootContext.dataDir } : undefined,
+    contexts,
+    onWorkspaceEvent: (listener) => workspaceEvents.on(listener),
     onUsage, allUsage, withLiveUsage,
   });
 
@@ -806,6 +807,9 @@ export function createApp(deps: ServerDeps) {
         generation: serverGeneration,
         emitSummary: (event, data) => workspaceRunFeed.emitSummary(event, data),
         hasSummarySubscribers: () => workspaceRunFeed.hasSummarySubscribers(),
+      },
+      notifyCockpitTaskRowLabelsChanged: (projectId) => {
+        workspaceEvents.emit('cockpit-row-labels-changed', { projectId });
       },
       projects: {
         boot: bootContext,
@@ -902,7 +906,7 @@ export function createApp(deps: ServerDeps) {
     workspaceProjects,
     workspaceRunFeed,
     serverGeneration,
-    withLiveUsage,
+    withLiveUsageList,
   });
 
   // Workspace-level families answer for the whole workspace, so they are single-mount: never a

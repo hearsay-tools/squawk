@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { agentInputSchema } from './agent-input.ts';
-import { cockpitItemIdSchema } from './cockpit-items.ts';
+import {
+  cockpitItemIdSchema,
+  cockpitTaskRowLabelSchema,
+  MAX_COCKPIT_TASK_ROW_LABELS,
+  type CockpitTaskRowLabel,
+} from './cockpit-items.ts';
 import { projectDelegationSummary, delegationStateSchema, runDelegationSummarySchema, workerContextSchema, workerDestroyRetrySchema } from './delegation.ts';
 import { runnerSchema } from './runner.ts';
 import { runStatusSchema, stepKindSchema, stepStatusSchema } from './run-status.ts';
@@ -651,8 +656,14 @@ export const runSummarySchema = z.object({
   cockpitFilters: z.array(cockpitItemIdSchema).optional(),
   /** Present when at least one active task-list filter predicate failed for this run; projected in memory, never persisted. */
   cockpitFilterUnknown: z.boolean().optional(),
+  /** Active plugin task-row labels for this run; projected in memory, never persisted. */
+  cockpitRowLabels: z.array(cockpitTaskRowLabelSchema).max(MAX_COCKPIT_TASK_ROW_LABELS).optional(),
 });
-export type RunSummary = z.infer<typeof runSummarySchema>;
+type RunSummaryShape = z.infer<typeof runSummarySchema>;
+/** Named interface so `AppType` serializes `RunSummary` by name rather than expanding every field inline (TS7056). */
+export interface RunSummary extends Omit<RunSummaryShape, 'cockpitRowLabels'> {
+  cockpitRowLabels?: CockpitTaskRowLabel[] | undefined;
+}
 
 /** The workspace index row: a run summary plus the project it belongs to.
  *
@@ -758,7 +769,7 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
   if (run.usage) summary.usage = run.usage;
   const automationId = automationIdOf(run);
   if (automationId !== undefined) summary.automationId = automationId;
-  return summary as RunSummary;
+  return summary as unknown as RunSummary;
 }
 
 function addDecisionPreview(summary: Record<string, unknown>, run: RunRecord, waitingOn: WaitingOn | undefined): void {

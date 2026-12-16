@@ -15,7 +15,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { force: true, recursive: true });
 });
 
-async function fixture(absent = false, plugin?: string) {
+async function fixture(absent = false, plugin?: string, bootProjectId: string | null = 'demo') {
   vi.resetModules();
   const repoRoot = mkdtempSync(join(tmpdir(), 'cockpit-items-'));
   roots.push(repoRoot);
@@ -32,9 +32,9 @@ async function fixture(absent = false, plugin?: string) {
   const { RunStore } = await import('../runs/store.ts');
   const { createApp } = await import('./server.ts');
   const home = Home.sandbox(join(repoRoot, 'home'));
-  await registerProject(repoRoot, undefined, home);
+  const openEntry = await registerProject(repoRoot, undefined, home);
   const store = RunStore.open(join(repoRoot, '.ai/squawk'));
-  const app = createApp({ home, repoRoot, store, manager: {} as RunManager, version: 'test', bootProjectId: 'demo' });
+  const app = createApp({ home, repoRoot, store, manager: {} as RunManager, version: 'test', ...(bootProjectId ? { bootProjectId } : {}) });
   const navigation = async () => healthResponseSchema.parse(await (await apiRequest(app, '/api/v1/health')).json()).navigation ?? [];
   const taskFilters = async () => healthResponseSchema.parse(await (await apiRequest(app, '/api/v1/health')).json()).cockpitTaskFilters ?? [];
   const read = (id: string, prefix = '/api/v1') => apiRequest(app, `${prefix}/runs/${id}/cockpit-items`);
@@ -47,7 +47,7 @@ async function fixture(absent = false, plugin?: string) {
   const automate = (automationId = 'nightly') => store.updateRun(run.id, { automationTrigger: {
     automationId, automationRevision: 1, receiptId: 'r', trigger: 'schedule', occurrenceAt: run.createdAt,
   } });
-  return { app, store, navigation, taskFilters, read, lines, run, automate };
+  return { app, store, home, repoRoot, openEntry, navigation, taskFilters, read, lines, run, automate };
 }
 
 it('serves the owning project’s lines and updates navigation and link state together', async () => {
@@ -245,6 +245,220 @@ it('supports fixture plugin filters and treats throwing predicates as unknown on
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("'nightly' failed"));
   } finally {
     warn.mockRestore();
+    store.close();
+  }
+});
+
+it('projects Automations row labels across list, archived, open+cold runs-index, and SSE, emits cockpit-row-labels-changed, and omits when disabled/absent', async () => {
+  const { app, store, home, repoRoot: openRoot, run, automate } = await fixture(false, undefined, null);
+  const { AutomationStore } = await import('../features/automations/store.ts');
+  const { registerProject } = await import('../workspace/projects.ts');
+  const { RunStore } = await import('../runs/store.ts');
+  const coldRoot = mkdtempSync(join(tmpdir(), 'cockpit-items-cold-'));
+  roots.push(coldRoot);
+  const coldEntry = await registerProject(coldRoot, undefined, home);
+  const coldStore = RunStore.open(join(coldRoot, '.ai/squawk'));
+  try {
+    // Seed an active automation and an archived automation in the open project.
+    const openAutoStore = AutomationStore.open(join(openRoot, '.ai/squawk'));
+    const activeAuto = openAutoStore.create({
+      name: 'Nightly sweep',
+      kind: 'schedule',
+      enabled: false,
+      schedule: { type: 'daily', hour: 4, minute: 0 },
+      task: { prompt: 'Sweep' },
+    } as Parameters<typeof openAutoStore.create>[0], 'nightly-active');
+    const archivedAuto = openAutoStore.create({
+      name: 'One-off migration',
+      kind: 'schedule',
+      enabled: false,
+      archived: { at: run.createdAt, outcome: 'cancelled' },
+      schedule: { type: 'daily', hour: 3, minute: 0 },
+      task: { prompt: 'Migrate' },
+    } as Parameters<typeof openAutoStore.create>[0], 'once-archived');
+
+    // Seed a cold project on disk (never opened as a ProjectContext in this app).
+    const coldAutoStore = AutomationStore.open(join(coldRoot, '.ai/squawk'));
+    coldAutoStore.create({
+      name: 'Cold repo triage',
+      kind: 'schedule',
+      enabled: false,
+      schedule: { type: 'daily', hour: 5, minute: 0 },
+      task: { prompt: 'Triage' },
+    } as Parameters<typeof coldAutoStore.create>[0], 'cold-triage');
+    const coldRun = coldStore.createRun({
+      title: 'cold-task', workflow: 'quick-task', task: 'cold-task', steps: [],
+      automationTrigger: {
+        automationId: 'cold-triage', automationRevision: 1, receiptId: 'r-cold', trigger: 'schedule', occurrenceAt: run.createdAt,
+      },
+    });
+    coldStore.close();
+
+    automate(activeAuto.id);
+    const archivedRun = store.createRun({
+      title: 'archived-once', workflow: 'quick-task', task: 'archived-once', steps: [],
+      automationTrigger: {
+        automationId: archivedAuto.id, automationRevision: 1, receiptId: 'r-arch', trigger: 'schedule', occurrenceAt: run.createdAt,
+      },
+    });
+    const fallbackRun = store.createRun({
+      title: 'deleted-auto', workflow: 'quick-task', task: 'deleted-auto', steps: [],
+      automationTrigger: {
+        automationId: 'removed-id', automationRevision: 1, receiptId: 'r-rem', trigger: 'schedule', occurrenceAt: run.createdAt,
+      },
+    });
+    const directRun = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'plain', steps: [] });
+    setRunStatus(store, archivedRun.id, 'done', { finishedAt: archivedRun.createdAt });
+    store.archive.setArchived(archivedRun.id, true);
+
+    // 1. GET /run-summaries
+    const summaries = await (await apiRequest(app, '/api/v1/run-summaries')).json() as RunSummary[];
+    expect(summaries.find(r => r.id === run.id)?.cockpitRowLabels).toEqual([{
+      id: 'automation', text: 'Nightly sweep', icon: 'zap', title: 'Automation: Nightly sweep', sidebarMark: true, searchText: 'Nightly sweep',
+    }]);
+    expect(summaries.find(r => r.id === fallbackRun.id)?.cockpitRowLabels).toEqual([{
+      id: 'automation', text: 'removed-id', icon: 'zap', title: 'Automation: removed-id', sidebarMark: true, searchText: 'removed-id',
+    }]);
+    expect(summaries.find(r => r.id === directRun.id)).not.toHaveProperty('cockpitRowLabels');
+
+    // 2. GET /run-summaries/archived (matches archived automation definition too)
+    const archived = await (await apiRequest(app, '/api/v1/run-summaries/archived')).json() as { runs: RunSummary[] };
+    expect(archived.runs.find(r => r.id === archivedRun.id)?.cockpitRowLabels).toEqual([{
+      id: 'automation', text: 'One-off migration', icon: 'zap', title: 'Automation: One-off migration', sidebarMark: true, searchText: 'One-off migration',
+    }]);
+
+    // 3. GET /workspace/runs-index (both open AND cold projects!)
+    const index = await (await apiRequest(app, '/api/v1/workspace/runs-index')).json() as { runs: Array<RunSummary & { projectId: string }> };
+    expect(index.runs.find(r => r.id === run.id)?.cockpitRowLabels?.[0]?.text).toBe('Nightly sweep');
+    expect(index.runs.find(r => r.id === coldRun.id && r.projectId === coldEntry.id)?.cockpitRowLabels).toEqual([{
+      id: 'automation', text: 'Cold repo triage', icon: 'zap', title: 'Automation: Cold repo triage', sidebarMark: true, searchText: 'Cold repo triage',
+    }]);
+
+    // Never persisted in SQLite summary JSON.
+    const storedRow = store.persistence.artifactSource().db?.get(run.id);
+    expect(JSON.parse(storedRow!.summary)).not.toHaveProperty('cockpitRowLabels');
+
+    // 4. WorkspaceRunFeed SSE frame + live cockpit-row-labels-changed event on automation rename.
+    const controller = new AbortController();
+    const sseRes = await apiRequest(app, '/api/v1/workspace/events?runs=summary', { signal: controller.signal });
+    const reader = sseRes.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      while (!buffer.includes('event: ready')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      const streamed = store.createRun({
+        title: 'streamed-auto', workflow: 'quick-task', task: 'streamed-auto', steps: [],
+        automationTrigger: {
+          automationId: activeAuto.id, automationRevision: 1, receiptId: 'r-stream', trigger: 'schedule', occurrenceAt: run.createdAt,
+        },
+      });
+      while (!buffer.includes(streamed.id)) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      const runLine = buffer.split('\n').filter(line => line.startsWith('data: ') && line.includes(streamed.id)).at(-1);
+      expect(JSON.parse(runLine!.slice(6))).toMatchObject({
+        run: {
+          id: streamed.id,
+          cockpitRowLabels: [{ id: 'automation', text: 'Nightly sweep', icon: 'zap', title: 'Automation: Nightly sweep', sidebarMark: true, searchText: 'Nightly sweep' }],
+        },
+      });
+
+      const renameRes = await apiRequest(app, `/api/v1/automations/${activeAuto.id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          expectedRevision: activeAuto.revision,
+          name: 'Morning sweep',
+          kind: 'schedule',
+          enabled: false,
+          schedule: { type: 'daily', hour: 4, minute: 0 },
+          task: { prompt: 'Sweep' },
+        }),
+      });
+      expect(renameRes.status).toBe(200);
+      while (!buffer.includes('event: cockpit-row-labels-changed')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      const renamedSummaries = await (await apiRequest(app, '/api/v1/run-summaries')).json() as RunSummary[];
+      expect(renamedSummaries.find(r => r.id === run.id)?.cockpitRowLabels?.[0]?.text).toBe('Morning sweep');
+    } finally {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+    }
+
+    // 5. HSQ_AUTOMATIONS=0 omits automation row labels completely.
+    vi.stubEnv('HSQ_AUTOMATIONS', '0');
+    const disabledSummaries = await (await apiRequest(app, '/api/v1/run-summaries')).json() as RunSummary[];
+    expect(disabledSummaries.find(r => r.id === run.id)).not.toHaveProperty('cockpitRowLabels');
+    const disabledIndex = await (await apiRequest(app, '/api/v1/workspace/runs-index')).json() as { runs: RunSummary[] };
+    expect(disabledIndex.runs.find(r => r.id === coldRun.id)).not.toHaveProperty('cockpitRowLabels');
+  } finally {
+    store.close();
+  }
+});
+
+it('calls a fixture plugin row-label prepare() exactly once per project across open and cold multi-run batches', async () => {
+  const { app, store, home, openEntry, run } = await fixture(true, `
+    globalThis.__rowLabelPrepareCalls = [];
+    export default function setup(api) {
+      api.registerCockpitTaskRowLabel({
+        id: 'tier',
+        order: 5,
+        prepare(project) {
+          globalThis.__rowLabelPrepareCalls.push(project.id);
+          return (task) => ({
+            text: project.id + ':' + task.status,
+            icon: 'zap',
+            title: 'Tier ' + project.id,
+            sidebarMark: true,
+          });
+        },
+      });
+    }
+  `, null);
+  const { registerProject } = await import('../workspace/projects.ts');
+  const { RunStore } = await import('../runs/store.ts');
+  const coldRoot = mkdtempSync(join(tmpdir(), 'cockpit-items-cold-batch-'));
+  roots.push(coldRoot);
+  const coldEntry = await registerProject(coldRoot, undefined, home);
+  const coldStore = RunStore.open(join(coldRoot, '.ai/squawk'));
+  const calls = (globalThis as { __rowLabelPrepareCalls?: string[] }).__rowLabelPrepareCalls!;
+  try {
+    for (let i = 0; i < 9; i++) {
+      store.createRun({ title: `open-${i}`, workflow: 'quick-task', task: `open-${i}`, steps: [] });
+    }
+    for (let i = 0; i < 6; i++) {
+      coldStore.createRun({ title: `cold-${i}`, workflow: 'quick-task', task: `cold-${i}`, steps: [] });
+    }
+    coldStore.close();
+
+    calls.length = 0;
+    const summaries = await (await apiRequest(app, '/api/v1/run-summaries')).json() as RunSummary[];
+    expect(summaries).toHaveLength(10);
+    expect(calls).toEqual(['default']);
+    expect(summaries.find(r => r.id === run.id)?.cockpitRowLabels).toEqual([
+      { id: 'tier', text: 'default:queued', icon: 'zap', title: 'Tier default', sidebarMark: true },
+    ]);
+
+    calls.length = 0;
+    const index = await (await apiRequest(app, '/api/v1/workspace/runs-index')).json() as {
+      runs: Array<RunSummary & { projectId: string }>;
+      unread?: string[];
+    };
+    expect(index.unread).toEqual([]);
+    expect(index.runs).toHaveLength(16);
+    expect(calls.sort()).toEqual([coldEntry.id, openEntry.id].sort());
+    expect(index.runs.find(r => r.projectId === coldEntry.id)?.cockpitRowLabels?.[0]?.text).toBe(`${coldEntry.id}:queued`);
+  } finally {
+    delete (globalThis as { __rowLabelPrepareCalls?: string[] }).__rowLabelPrepareCalls;
     store.close();
   }
 });

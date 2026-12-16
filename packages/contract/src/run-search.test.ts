@@ -106,7 +106,7 @@ describe('matchesRunSearch (shown scope)', () => {
 
   it('searches branch, workflow, workflow label and what the reader adds', () => {
     const run = summary({ branch: 'cez/e5f6a7b8', workflow: 'plan-then-do', workflowLabel: 'om-fix' });
-    const extras = { displayTitle: 'T', automation: 'Nightly health check', projectName: 'Storefront', tags: ['frontend'] };
+    const extras = { displayTitle: 'T', rowLabels: ['Nightly health check'], projectName: 'Storefront', tags: ['frontend'] };
     for (const query of ['e5f6', 'plan-then', 'om-fix', 'nightly', 'storefront', 'frontend']) {
       expect(matchesRunSearch(run, query, shown(extras)), query).toBe(true);
     }
@@ -173,7 +173,7 @@ describe('RUN_SEARCH_FIELDS', () => {
 
   it('gives every reader-sourced field of the stored scope a universe for the prefilter to leave out', () => {
     const readerSourced = fields.filter((field) => field.scopes.includes('stored') && field.source === 'reader');
-    expect(readerSourced.map((field) => field.id)).toEqual(['automation']);
+    expect(readerSourced.map((field) => field.id)).toEqual(['rowLabels']);
     for (const field of readerSourced) expect(field.universe, field.id).toBeTypeOf('function');
   });
 });

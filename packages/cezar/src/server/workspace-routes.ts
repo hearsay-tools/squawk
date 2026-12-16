@@ -9,6 +9,7 @@ import { RUNS_SEARCH_PER_PROJECT_MAX, runsSearchQuerySchema, type RunIndexEntry 
 import { setWorkspaceConfigInputSchema as workspaceConfigUpdateSchema, setWorkspaceUiStateInputSchema } from '@open-mercato/cezar-contract/workspace';
 import { workspaceEventsQuerySchema, type RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
 import { resolveGlobalArchiveOnMerge } from '../archive-on-merge-setting.ts';
+import type { CockpitTaskRowLabelProject } from '../core/cockpit-items.ts';
 import { isAbsoluteHostPath } from '../core/host-path.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
@@ -214,7 +215,7 @@ export interface RunsIndexRouteDeps {
   workspaceProjects: WorkspaceProjects;
   workspaceRunFeed: ReturnType<typeof createWorkspaceRunFeed>;
   serverGeneration: string;
-  withLiveUsage: (summary: RunSummary) => RunSummary;
+  withLiveUsageList: (summaries: readonly RunSummary[], project?: CockpitTaskRowLabelProject) => RunSummary[];
 }
 
 const RUNS_INDEX_PER_PROJECT = ARCHIVED_WINDOW;
@@ -240,7 +241,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
     workspaceProjects,
     workspaceRunFeed,
     serverGeneration,
-    withLiveUsage,
+    withLiveUsageList,
   } = deps;
   const { resolveBootProject } = workspaceProjects;
   const coldRepoHandles = new ColdRepoHandles(projectForge);
@@ -266,7 +267,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
         continue;
       }
       const owned = bootContext && bootId !== null && project.id === bootId ? bootContext : contexts.peek(project.id);
-      sources.push({ project, store: owned?.store, dataDir: projectPaths(project.root).write, handle: owned ? undefined : coldRepoHandles.get(project.root) });
+      sources.push({ project, store: owned?.store, dataDir: owned?.dataDir ?? projectPaths(project.root).write, handle: owned ? undefined : coldRepoHandles.get(project.root) });
     }
     return { sources, unread, projects };
   };
@@ -293,7 +294,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
           : readRunIndexFromDisk(dataDir, { handle, archivedWindow: RUNS_INDEX_PER_PROJECT, roots: true }));
         if (window.unreadable) unread.push(project.id);
         if (window.truncated) truncated.push(project.id);
-        const recent = window.runs.map(withLiveUsage);
+        const recent = withLiveUsageList(window.runs, { id: project.id, root: project.root, dataDir });
         const mentioned: number[] = [];
         for (const run of recent) {
           runs.push({ projectId: project.id, ...run });
@@ -340,7 +341,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
         const scoped = rest.join(' ');
         const found = readProjectRuns(project.id, () => owned ? owned.queries.searchRunSummaries(scoped, limit) : searchRunIndexFromDisk(dataDir, scoped, { handle, limit }));
         if (found.truncated) truncated.push(project.id);
-        for (const run of found.runs) runs.push({ projectId: project.id, ...withLiveUsage(run) });
+        for (const run of withLiveUsageList(found.runs, { id: project.id, root: project.root, dataDir })) runs.push({ projectId: project.id, ...run });
       }
       runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       const body: RunsSearchResponse = { runs, truncated };

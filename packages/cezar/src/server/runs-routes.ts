@@ -133,7 +133,6 @@ import {
   continueQuestionCardAnswer,
   continuePick,
   liveNativeQuestionMessageRefusal,
-  withLiveUsage,
   withLiveUsageList,
   withUsage,
 } from './runs-routes-helpers.ts';
@@ -231,12 +230,13 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
     .get('/run-summaries', queryZodValidator(runSummariesQuerySchema), (c) => {
       const project = c.get('project');
+      const projectInfo = { id: project.id, root: project.root, dataDir: project.dataDir };
       if (isTaskActor(c.get('actor'))) {
-        try { return c.json(listTaskActorSummaries(project, c.get('caller')!, withLiveUsage)); }
+        try { return c.json(withLiveUsageList(listTaskActorSummaries(project, c.get('caller')!, summary => summary), projectInfo)); }
         catch (error) { return taskFailure(c, error); }
       }
       const archivedWindow = c.req.valid('query').archived === 'recent' ? ARCHIVED_WINDOW : undefined;
-      return c.json(withLiveUsageList(project.store.queries.listRunSummaries({ archivedWindow }).runs));
+      return c.json(withLiveUsageList(project.store.queries.listRunSummaries({ archivedWindow }).runs, projectInfo));
     })
     .get('/run-summaries/archived', queryZodValidator(archivedRunsQuerySchema), (c) => {
       const { before, limit, q } = c.req.valid('query');
@@ -249,7 +249,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         ...(q !== undefined ? { q } : {}),
       });
       if ('error' in page) return c.json({ error: page.error }, 400);
-      const body: ArchivedRunsResponse = { ...page, runs: withLiveUsageList(page.runs) };
+      const projectInfo = { id: project.id, root: project.root, dataDir: project.dataDir };
+      const body: ArchivedRunsResponse = { ...page, runs: withLiveUsageList(page.runs, projectInfo) };
       return c.json(body);
     })
     .route('/', createCockpitItemsRoutes(deps.servesCockpitLink))

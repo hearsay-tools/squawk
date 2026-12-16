@@ -14,11 +14,19 @@ import { automationAgentTools } from './agent-tools.ts';
 import { automationsCapability } from './capability.ts';
 import { automationCliCommand } from './cli-command.ts';
 import { automationsLaunchPart } from './launch-part.ts';
+import { AutomationStore } from './store.ts';
 import {
   automationChecksHttpRoute,
   automationsHttpRoute,
   automationsServerHook,
 } from './server-plugin.ts';
+
+function cleanRowLabelText(value: string, max: number): string {
+  const clean = value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+  const chars = [...clean];
+  if (chars.length <= max) return clean;
+  return `${chars.slice(0, max - 1).join('').trimEnd()}…`;
+}
 
 export {
   automationAgentTools,
@@ -57,6 +65,27 @@ export default function setup(api: SquawkPluginApi): void {
     order: 10,
     enabled: automationsEnabled,
     matches: (run) => run.automationId !== undefined,
+  });
+  api.registerCockpitTaskRowLabel({
+    id: 'automation',
+    order: 10,
+    enabled: automationsEnabled,
+    prepare(project) {
+      const names = AutomationStore.readNames(project.dataDir);
+      return (run) => {
+        if (!run.automationId) return null;
+        const raw = names.get(run.automationId) ?? run.automationId;
+        const text = cleanRowLabelText(raw, 80);
+        if (!text) return null;
+        return {
+          text,
+          icon: 'zap',
+          title: cleanRowLabelText(`Automation: ${raw}`, 160),
+          sidebarMark: true,
+          searchText: cleanRowLabelText(raw, 160),
+        };
+      };
+    },
   });
   api.registerCockpitTaskLine({
     id: 'automation-origin',

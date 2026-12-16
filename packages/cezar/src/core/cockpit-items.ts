@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import {
   builtInPage, cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitTaskFilterItemSchema, cockpitTaskLineSchema,
-  type CockpitNavigationItem, type CockpitTaskFilterItem, type CockpitTaskLine,
+  cockpitTaskRowLabelSchema, MAX_COCKPIT_TASK_ROW_LABELS,
+  type CockpitNavigationItem, type CockpitTaskFilterItem, type CockpitTaskLine, type CockpitTaskRowLabel,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import type { RegisteredScreen } from './cockpit-screen-registry.ts';
 import type { HttpRouteDefinition } from './http-route-registry.ts';
@@ -30,6 +31,29 @@ export type CockpitTaskFilterDefinition = CockpitTaskFilterItem & {
   matches: (run: CockpitTaskSummary, env: NodeJS.ProcessEnv) => boolean;
 };
 
+export interface CockpitTaskRowLabelProject {
+  readonly id: string;
+  readonly root: string;
+  readonly dataDir: string;
+}
+
+export type CockpitTaskRowLabelOutput = Omit<CockpitTaskRowLabel, 'id'>;
+
+export type CockpitTaskRowLabelResolver = (
+  run: CockpitTaskSummary,
+) => CockpitTaskRowLabelOutput | null;
+
+export interface CockpitTaskRowLabelDefinition {
+  id: string;
+  order: number;
+  enabled?: ((env: NodeJS.ProcessEnv) => boolean) | undefined;
+  prepare: (project: CockpitTaskRowLabelProject, env: NodeJS.ProcessEnv) => CockpitTaskRowLabelResolver | null;
+}
+
+export interface PreparedCockpitTaskRowLabels {
+  project(run: CockpitTaskSummary): CockpitTaskRowLabel[] | undefined;
+}
+
 function synchronous(value: unknown): boolean {
   return typeof value === 'function' && value.constructor?.name !== 'AsyncFunction';
 }
@@ -44,6 +68,12 @@ const providerSchema = z.strictObject({
 const taskFilterSchema = cockpitTaskFilterItemSchema.extend({
   enabled: z.custom<NonNullable<CockpitTaskFilterDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
   matches: z.custom<CockpitTaskFilterDefinition['matches']>(synchronous, 'expected synchronous matches function'),
+});
+const taskRowLabelSchema = z.strictObject({
+  id: cockpitItemIdSchema,
+  order: z.int(),
+  enabled: z.custom<NonNullable<CockpitTaskRowLabelDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
+  prepare: z.custom<CockpitTaskRowLabelDefinition['prepare']>(synchronous, 'expected synchronous prepare function'),
 });
 
 type Entry =
@@ -60,26 +90,17 @@ export type ActiveCockpitTaskFilters = readonly TaskFilterEntry[];
 
 const items = createKeyedRegistry<string, Entry>({ name: 'Cockpit items', bootHint: 'Call sealCockpitItems() at boot.' });
 const taskFilters = createKeyedRegistry<string, TaskFilterEntry>({ name: 'Cockpit task filters', bootHint: 'Call sealCockpitItems() at boot.' });
+const taskRowLabels = createKeyedRegistry<string, CockpitTaskRowLabelDefinition>({ name: 'Cockpit task row labels', bootHint: 'Call sealCockpitItems() at boot.' });
 const destinations = new Set<string>();
 
-/** Resolve ownership from this setup alone, including handlers staged after their links. */
-export function prepareCockpitItems(staged: {
-  httpRoutes: HttpRouteDefinition[];
-  cockpitNavigation: CockpitNavigationDefinition[];
-  cockpitTaskLines: CockpitTaskLineDefinition[];
-  cockpitTaskFilters?: CockpitTaskFilterDefinition[];
-}, screens: readonly RegisteredScreen[]): () => void {
-  const pages = screens.filter(screen => screen.scope === 'project').map(screen => screen.route);
-  const paths = new Set(staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
-  const pending = new Map<string, Entry>();
-  const pendingFilters = new Map<string, TaskFilterEntry>();
-  const claimed = new Set<string>();
-  function add(id: string, entry: Entry) {
-    items.check(id, entry);
-    if (pending.has(id)) throw new Error(`Cockpit items: the plugin registers '${id}' twice.`);
-    pending.set(id, entry);
-  }
-  for (const definition of staged.cockpitNavigation) {
+function stageNavigationItems(
+  definitions: readonly CockpitNavigationDefinition[],
+  paths: ReadonlySet<string>,
+  screens: readonly RegisteredScreen[],
+  claimed: Set<string>,
+  add: (id: string, entry: Entry) => void,
+): void {
+  for (const definition of definitions) {
     const result = navigationSchema.safeParse(definition);
     if (!result.success) throw new Error(`Cockpit navigation: ${result.error.message}`);
     const { enabled, ...item } = result.data;
@@ -95,12 +116,11 @@ export function prepareCockpitItems(staged: {
     claimed.add(key);
     add(item.id, { item, enabled });
   }
-  for (const definition of staged.cockpitTaskLines) {
-    const result = providerSchema.safeParse(definition);
-    if (!result.success) throw new Error(`Cockpit task line: ${result.error.message}`);
-    add(result.data.id, { provider: result.data, paths, pages });
-  }
-  for (const definition of staged.cockpitTaskFilters ?? []) {
+}
+
+function stageTaskFilters(definitions: readonly CockpitTaskFilterDefinition[]): Map<string, TaskFilterEntry> {
+  const pendingFilters = new Map<string, TaskFilterEntry>();
+  for (const definition of definitions) {
     const result = taskFilterSchema.safeParse(definition);
     if (!result.success) throw new Error(`Cockpit task filter: ${result.error.message}`);
     const { enabled, matches, ...item } = result.data;
@@ -112,14 +132,56 @@ export function prepareCockpitItems(staged: {
   if (taskFilters.peekKeys().length + pendingFilters.size > MAX_COCKPIT_TASK_FILTERS) {
     throw new Error(`Cockpit task filters: at most ${MAX_COCKPIT_TASK_FILTERS} filters per host.`);
   }
+  return pendingFilters;
+}
+
+function stageTaskRowLabels(definitions: readonly CockpitTaskRowLabelDefinition[]): Map<string, CockpitTaskRowLabelDefinition> {
+  const pendingRowLabels = new Map<string, CockpitTaskRowLabelDefinition>();
+  for (const definition of definitions) {
+    const result = taskRowLabelSchema.safeParse(definition);
+    if (!result.success) throw new Error(`Cockpit task row label: ${result.error.message}`);
+    const entry = result.data;
+    taskRowLabels.check(entry.id, entry);
+    if (pendingRowLabels.has(entry.id)) throw new Error(`Cockpit task row labels: the plugin registers '${entry.id}' twice.`);
+    pendingRowLabels.set(entry.id, entry);
+  }
+  return pendingRowLabels;
+}
+
+/** Resolve ownership from this setup alone, including handlers staged after their links. */
+export function prepareCockpitItems(staged: {
+  httpRoutes: HttpRouteDefinition[];
+  cockpitNavigation: CockpitNavigationDefinition[];
+  cockpitTaskLines: CockpitTaskLineDefinition[];
+  cockpitTaskFilters?: CockpitTaskFilterDefinition[];
+  cockpitTaskRowLabels?: CockpitTaskRowLabelDefinition[];
+}, screens: readonly RegisteredScreen[]): () => void {
+  const pages = screens.filter(screen => screen.scope === 'project').map(screen => screen.route);
+  const paths = new Set(staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
+  const pending = new Map<string, Entry>();
+  const claimed = new Set<string>();
+  function add(id: string, entry: Entry) {
+    items.check(id, entry);
+    if (pending.has(id)) throw new Error(`Cockpit items: the plugin registers '${id}' twice.`);
+    pending.set(id, entry);
+  }
+  stageNavigationItems(staged.cockpitNavigation, paths, screens, claimed, add);
+  for (const definition of staged.cockpitTaskLines) {
+    const result = providerSchema.safeParse(definition);
+    if (!result.success) throw new Error(`Cockpit task line: ${result.error.message}`);
+    add(result.data.id, { provider: result.data, paths, pages });
+  }
+  const pendingFilters = stageTaskFilters(staged.cockpitTaskFilters ?? []);
+  const pendingRowLabels = stageTaskRowLabels(staged.cockpitTaskRowLabels ?? []);
   return () => {
     for (const [id, entry] of pending) items.register(id, entry);
     for (const [id, entry] of pendingFilters) taskFilters.register(id, entry);
+    for (const [id, entry] of pendingRowLabels) taskRowLabels.register(id, entry);
     for (const destination of claimed) destinations.add(destination);
   };
 }
 
-export function sealCockpitItems(): void { items.seal(); taskFilters.seal(); }
+export function sealCockpitItems(): void { items.seal(); taskFilters.seal(); taskRowLabels.seal(); }
 export function cockpitItemsSealed(): boolean { return items.isSealed(); }
 
 // A non-async function can still return a promise. Consume its rejection before omitting the item.
@@ -249,4 +311,63 @@ export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv
     }, undefined);
   }
   return lines;
+}
+
+const EMPTY_ROW_LABELS: PreparedCockpitTaskRowLabels = { project: () => undefined };
+
+/**
+ * Prepare every enabled task-row label provider once for a single project batch (open or cold),
+ * returning an `O(1)` per-row projector. Throws, Promises, invalid schemas, and spoofed IDs omit
+ * only that provider's label without affecting sibling providers or the row.
+ */
+export function prepareCockpitTaskRowLabels(
+  project: CockpitTaskRowLabelProject,
+  env: NodeJS.ProcessEnv,
+): PreparedCockpitTaskRowLabels {
+  if (!taskRowLabels.isSealed()) return EMPTY_ROW_LABELS;
+  const active: CockpitTaskRowLabelDefinition[] = [];
+  for (const entry of taskRowLabels.values()) {
+    runPluginSeam('Cockpit task row label', entry.id, () => {
+      const show = entry.enabled ? entry.enabled(env) : true;
+      if (!isAsyncResult(show) && show === true) active.push(entry);
+    }, undefined);
+  }
+  if (active.length === 0) return EMPTY_ROW_LABELS;
+  active.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : Number(a.id > b.id)));
+  const frozenProject: Readonly<CockpitTaskRowLabelProject> = Object.freeze({
+    id: project.id,
+    root: project.root,
+    dataDir: project.dataDir,
+  });
+  const resolvers: Array<{ id: string; resolve: CockpitTaskRowLabelResolver }> = [];
+  for (const entry of active) {
+    runPluginSeam('Cockpit task row label', entry.id, () => {
+      const resolver = entry.prepare(frozenProject, env);
+      if (resolver === null || resolver === undefined) return;
+      if (isAsyncResult(resolver) || typeof resolver !== 'function' || resolver.constructor?.name === 'AsyncFunction') {
+        console.warn(`Cockpit task row label '${entry.id}' prepare returned an invalid resolver`);
+        return;
+      }
+      resolvers.push({ id: entry.id, resolve: resolver });
+    }, undefined);
+  }
+  if (resolvers.length === 0) return EMPTY_ROW_LABELS;
+  return {
+    project(run: CockpitTaskSummary): CockpitTaskRowLabel[] | undefined {
+      const summary = freezeTaskSummary(run);
+      const labels: CockpitTaskRowLabel[] = [];
+      for (const { id, resolve } of resolvers) {
+        if (labels.length >= MAX_COCKPIT_TASK_ROW_LABELS) break;
+        runPluginSeam('Cockpit task row label', id, () => {
+          const output = resolve(summary);
+          if (!output || isAsyncResult(output) || typeof output !== 'object' || 'id' in output) return;
+          const parsed = cockpitTaskRowLabelSchema.safeParse({ ...output, id });
+          if (!parsed.success) return;
+          const { sidebarMark, ...rest } = parsed.data;
+          labels.push(sidebarMark ? { ...rest, sidebarMark: true } : rest);
+        }, undefined);
+      }
+      return labels.length > 0 ? labels : undefined;
+    },
+  };
 }
