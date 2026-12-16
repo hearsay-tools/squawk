@@ -151,6 +151,7 @@ describe('ProjectRail layout', () => {
   // hearsay-tools/squawk#4881: each global route lights its own bottom-group link and no project.
   it.each([
     ['/tasks', 'All projects'],
+    ['/needs-you', 'Needs you'],
     ['/activity', 'All activity'],
     ['/settings/global/appearance', 'Global settings'],
     ['/settings/global/agents', 'Global settings'],
@@ -163,17 +164,23 @@ describe('ProjectRail layout', () => {
     expect(current).toEqual(lit ? [lit] : [])
   })
 
+  it('shows the workspace total on the Needs you rail link', () => {
+    renderRail({ signals: new Map([['toolkit-dev', signal({ needsYou: 2 })], ['open_mercato', signal({ needsYou: 1 })]]) })
+    const link = screen.getByRole('link', { name: 'Needs you' })
+    expect(link.querySelector('[data-slot="count"]')?.textContent).toBe('3')
+  })
+
   it('links All activity to the global Activity page, between All projects and Global settings', () => {
     renderRail()
     const links = [...document.querySelectorAll('[data-slot="rail-bottom"] a')].map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])
-    expect(links).toEqual([['All projects', '/tasks'], ['All activity', '/activity'], ['Global settings', '/settings/global/appearance']])
+    expect(links).toEqual([['All projects', '/tasks'], ['Needs you', '/needs-you'], ['All activity', '/activity'], ['Global settings', '/settings/global/appearance']])
     expect(screen.getByRole('link', { name: 'All activity' }).getAttribute('aria-current')).toBeNull()
   })
 
   it('drops All activity when the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
     renderRail({ navigation: [] })
     const links = [...document.querySelectorAll('[data-slot="rail-bottom"] a')].map((link) => link.getAttribute('href'))
-    expect(links).toEqual(['/tasks', '/settings/global/appearance'])
+    expect(links).toEqual(['/tasks', '/needs-you', '/settings/global/appearance'])
   })
 
   it('names each collapsed bottom item in a tooltip on keyboard focus, not a native title (hearsay-tools/squawk#4947)', async () => {

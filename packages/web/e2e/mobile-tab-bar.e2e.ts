@@ -59,7 +59,7 @@ beforeAll(async () => {
   git('-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', 'commit', '--allow-empty', '-m', 'fixture')
   git('remote', 'add', 'origin', 'https://github.com/example/tab-bar-fixture.git')
   mkdirSync(join(root, '.ai/cezar'), { recursive: true })
-  // A run in review (the Tasks tab's amber "needs you" badge) and a finished one; the reviewed run
+  // A run in review (the Needs you tab's amber "needs you" badge) and a finished one; the reviewed run
   // carries a changed-file tally, which is the Changes tab's count.
   seedRuns(root, [
     record(RUN_ID, RUN_STATUS.review, { diffStat: { adds: 12, dels: 3, files: 3 } }),

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
-import { useRuns } from '@/api/queries'
+import { useProjects, useRuns, useRunsIndex } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
 import { TablePage, pageShellDensity, PageShellEmptyState } from '@/components/page-shell'
 import { PillTab } from '@/components/pill-tab'
@@ -105,4 +105,23 @@ function ClearSkies({ working }: { working: number }) {
   return <PageShellEmptyState title="Clear skies"
     description={`${working} ${working === 1 ? 'agent is' : 'agents are'} working. You get a notification when one needs you.`}
     actions={activity === 'available' ? <Button asChild variant="outline"><Link to="../activity" relative="path">See what's in flight</Link></Button> : null} />
+}
+
+export function WorkspaceNeedsYouRoute() {
+  const registry = useProjects()
+  const index = useRunsIndex()
+  const refresh = () => { void index.refetch(); void registry.refetch() }
+  if (index.isError || registry.isError) return <ReadError refresh={refresh} />
+  if (!index.data || !registry.data) return <Loading />
+  const names = new Map(registry.data.projects.map(project => [project.id, project.name]))
+  const byProject = new Map<string, RunSummary[]>()
+  for (const run of index.data.runs) {
+    const existing = byProject.get(run.projectId)
+    if (existing) existing.push(run)
+    else byProject.set(run.projectId, [run])
+    if (!names.has(run.projectId)) names.set(run.projectId, run.projectId)
+  }
+  const projects = Array.from(names, ([id, name]) => ({ id, name, runs: byProject.get(id) ?? [] }))
+  const unread = (index.data.unread ?? []).map(id => names.get(id) ?? id)
+  return <NeedsYouPage workspace projects={projects} unread={unread} refresh={refresh} />
 }

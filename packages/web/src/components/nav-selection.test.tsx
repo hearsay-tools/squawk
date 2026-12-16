@@ -126,7 +126,7 @@ describe('desktop sidebar scope on global routes (hearsay-tools/squawk#4881)', (
   const projectHeader = <div data-slot="project-header"><span data-slot="project-header-name">acme</span><span>main</span></div>
   const props: Partial<AppShellProps> = { projectHeader, repo: { name: 'acme', branch: 'main' }, sidebarProjectId: 'acme' }
 
-  it.each(['/tasks', '/activity', '/tools', '/settings/global/appearance', '/settings/global/agents'])(
+  it.each(['/tasks', '/needs-you', '/activity', '/tools', '/settings/global/appearance', '/settings/global/agents'])(
     'names the workspace, no branch and no project shortcuts on %s (hearsay-tools/squawk#4947)',
     (entry) => {
       renderShell(entry, props)
@@ -143,6 +143,7 @@ describe('desktop sidebar scope on global routes (hearsay-tools/squawk#4881)', (
 
   it.each([
     ['/tasks', 'All tasks'],
+    ['/needs-you', 'Needs you'],
     ['/activity', 'All activity'],
     ['/tools', 'Tools'],
     ['/settings/global/agents', 'Global settings'],
@@ -154,6 +155,7 @@ describe('desktop sidebar scope on global routes (hearsay-tools/squawk#4881)', (
     const links = within(workspace).getAllByRole('link')
     expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
       ['All tasks', '/tasks'],
+      ['Needs you', '/needs-you'],
       ['All activity', '/activity'],
       ['Tools', '/tools'],
       ['Global settings', '/settings/global/appearance'],

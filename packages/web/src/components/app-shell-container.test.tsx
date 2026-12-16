@@ -1182,7 +1182,7 @@ it('shows the global Settings group and the workspace pages, and no project grou
   expect(screen.queryByRole('navigation', { name: /^This project/ })).toBeNull()
   const workspace = screen.getByRole('navigation', { name: 'Workspace' })
   await within(workspace).findByRole('link', { name: 'All activity' })
-  expect([...workspace.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['All tasks', '/tasks'], ['All activity', '/activity'], ['Tools', '/tools']])
+  expect([...workspace.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['All tasks', '/tasks'], ['Needs you', '/needs-you'], ['All activity', '/activity'], ['Tools', '/tools']])
 })
 
 describe('GitHub view sidebar list (#622)', () => {

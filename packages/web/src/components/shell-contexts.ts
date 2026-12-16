@@ -2,6 +2,9 @@ import * as React from 'react'
 
 import { DEFAULT_SIDEBAR_WIDTH } from '@/lib/sidebar-width'
 
+/** Shared by the workspace sidebar and the same links inside the global settings slot. */
+export const WorkspaceNeedsYouContext = React.createContext<number | undefined>(undefined)
+
 /** The desktop sidebar's current width, for the project rail (#711): it may unfold only while the
  *  main column keeps its floor, and the sidebar's width is part of that sum. The shell owns the
  *  width, so it provides it; outside a shell the rail reads the default. */

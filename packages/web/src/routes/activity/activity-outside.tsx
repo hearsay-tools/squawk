@@ -5,10 +5,10 @@ import { cn } from '@/lib/utils'
 
 import { LineText } from './activity-card'
 import type { BehindRecord, OutsideRecord } from './activity-flow-model'
-import { BehindRows, OpenPeerLinks, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
+import { ActionBadge, BehindRows, OpenPeerLinks, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
 import { lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, passedChecks, type MotionState } from './activity-motion'
-import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps } from './activity-queue'
+import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps } from './activity-project-groups'
 import { NOW_ICON, RunShape, TONE_INK } from './activity-tone'
 import { rootNow, type NowBox, type NowContext } from './now-box'
 import { CheckSegments } from './now-box-view'
@@ -62,6 +62,7 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
           <h3 className="flex min-w-0 text-[13px] font-semibold text-foreground">
             <TaskTitleLink projectId={record.projectId} runId={record.runId} title={task.title} global={global} className="min-w-0 md:truncate" />
           </h3>
+          <ActionBadge task={task} />
           {global ? <ProjectBadge name={record.projectName} /> : null}
         </span>
         <div data-slot="activity-now-line" className="col-span-2 col-start-2 flex min-w-0 items-center gap-2 text-[12.5px] text-muted-foreground md:col-span-1 md:col-start-3">

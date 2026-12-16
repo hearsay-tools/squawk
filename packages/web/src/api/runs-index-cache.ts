@@ -536,15 +536,21 @@ function applyLocalUsage(
   return nextRuns === index.runs ? index : withRuns(index, nextRuns)
 }
 
-/** A removed project leaves the index whole: its rows, its `truncated` entry and its statuses. */
+/** A removed project leaves the index whole: its rows, its read and truncation flags, and its statuses. */
 export function dropIndexProject(index: RunsIndexResponse, project: string): RunsIndexResponse {
   const runs = index.runs.filter((row) => row.projectId !== project)
   const truncated = index.truncated.filter((id) => id !== project)
+  const unread = index.unread?.filter((id) => id !== project)
   const hasStatuses = Object.prototype.hasOwnProperty.call(index.referenceStatuses, project)
-  if (runs.length === index.runs.length && truncated.length === index.truncated.length && !hasStatuses) return index
+  if (
+    runs.length === index.runs.length
+    && truncated.length === index.truncated.length
+    && unread?.length === index.unread?.length
+    && !hasStatuses
+  ) return index
   const referenceStatuses = { ...index.referenceStatuses }
   delete referenceStatuses[project]
-  return { ...index, runs, truncated, referenceStatuses }
+  return { ...index, runs, truncated, unread, referenceStatuses }
 }
 
 /** A recorded frame and the generation of the stream that delivered it. */
@@ -767,7 +773,7 @@ function reuseUnchangedRuns<R extends RunIndexEntry>(
   return reusedAny ? out : incoming
 }
 
-/** Preserve unchanged row, status-map, and truncated-list references across local index HTTP polls. */
+/** Preserve unchanged row and metadata references across local index HTTP polls. */
 export function reuseSnapshotIdentity(
   previous: RunsIndexResponse | undefined,
   incoming: RunsIndexResponse,
@@ -776,19 +782,26 @@ export function reuseSnapshotIdentity(
   const runs = reuseUnchangedRuns(previous.runs, incoming.runs, localRowScope)
   const referenceStatuses = replaceEqualDeep(previous.referenceStatuses, incoming.referenceStatuses)
   const truncated = replaceEqualDeep(previous.truncated, incoming.truncated)
+  const unread = replaceEqualDeep(previous.unread, incoming.unread)
   if (
     runs === previous.runs
     && referenceStatuses === previous.referenceStatuses
     && truncated === previous.truncated
+    && unread === previous.unread
     && incoming.perProjectLimit === previous.perProjectLimit
     && incoming.eventSeq === previous.eventSeq
   ) {
     return previous
   }
-  if (runs === incoming.runs && referenceStatuses === incoming.referenceStatuses && truncated === incoming.truncated) {
+  if (
+    runs === incoming.runs
+    && referenceStatuses === incoming.referenceStatuses
+    && truncated === incoming.truncated
+    && unread === incoming.unread
+  ) {
     return incoming
   }
-  return { ...incoming, runs, referenceStatuses, truncated }
+  return { ...incoming, runs, referenceStatuses, truncated, unread }
 }
 
 /** Preserve unchanged row and host-state references across remote-hosts index HTTP polls and slices. */

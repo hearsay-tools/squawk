@@ -23,7 +23,7 @@ It extends [Supervisor Cards](2026-12-06-supervisor-cards.md) §5. The card reco
 
 ## Done when
 
-- **Outcome:** In the task thread and in the Activity drawer, a task with open cards shows one strip with a link for each card that has a form and one **To do** link for its manual items, and at most one open card. An open `question` card is the question card of before `hearsay-tools/squawk#5114`. An open `start_task` card is the Composer with the New Task pickers and Execution settings. On a 360 × 640 phone a task arrives with the strip only.
+- **Outcome:** In the task thread, a task with open cards shows one strip with a link for each card that has a form and one **To do** link for its manual items, and at most one open card. An open `question` card is the question card of before `hearsay-tools/squawk#5114`. An open `start_task` card is the Composer with the New Task pickers and Execution settings. On a 360 × 640 phone a task arrives with the strip only.
 - **Proof:** Contract and cockpit unit tests for the descriptor, the registry and its fallback; browser E2E screenshots of the dock at desktop size and at 360 × 640, in light and dark, for a task with a question, a `start_task` card and three manual items.
 - **Failure:** A descriptor that names an unknown view id, or whose `props` fail the view's schema, draws the generic field grid for that card and the card still submits. A submit from any view with values that fail the kind's `submitSchema` is refused by the server as today.
 
@@ -132,7 +132,7 @@ The kind checks of §Evidence leave the generic code: the question draft binding
 Rules:
 - **Link label:** the view's `cardName` when it has one (`task-launch`: the task name, with no kind prefix), else `tabLabel`, else the card title cut to 24 characters. A label is cut to 24 characters. Two cards with the same label get `tabLabel` and a short title.
 - **Order:** blocking cards, then non-blocking `operator` cards, then other non-blocking cards outside the `todo` group, then **To do**. A blocking card of the `todo` group counts under **To do** and gives that link its dot.
-- **Arrival:** in the thread on desktop the first blocking card is open; with no blocking card the first card is open. In the thread on a phone no card is open. In the Activity drawer the first card is open at every width.
+- **Arrival:** in the thread on desktop the first blocking card is open; with no blocking card the first card is open. In the thread on a phone no card is open.
 - **Fold:** a click on the active link folds the card; the strip stays. Clicking the active strip tab is the single fold control for every open card in the dock, including `question` (`AskCard` omits its internal fold chevron inside the dock; D5).
 - **After a submit or dismiss (general tab-level rule, D3):** card-type-agnostic across every ungrouped card and grouped view: (1) if the active tab still exists and still holds a blocking card, keep it open; (2) else if any tab holds a blocking card, open the first blocking tab in strip order; (3) else if the active tab still exists (a grouped tab with remaining items), keep it open; (4) else, when the user submitted or dismissed the open card, open the next tab in strip order, or the first tab when the settled one was last; a card that closes another way (the agent clears it, another window settles it) follows rules 1–3 and else folds to the strip. With no open card left the dock is not drawn, except while a resume-refusal notice is pending: the notice stays until the user dismisses it, as today (`supervisor-card-stack.tsx`).
 - **Memory:** the dock keeps the open card per run for the page's life, as `askFolds` does today (see State restore cases).
@@ -173,7 +173,7 @@ Paragraphs of [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 that the sl
 
 | Path or trigger | Restored value | Displayed value |
 | --- | --- | --- |
-| Open a task with cards, no card opened before | None | Arrival rule: first blocking card on desktop, strip only on a phone, first card in the drawer. |
+| Open a task with cards, no card opened before | None | Arrival rule: first blocking card on desktop, strip only on a phone. |
 | Session remounts (history reload, Jump to latest) | The card id recorded for the run | That card, open or folded as the user left it. |
 | Switch between two tasks that each have a recorded card | The card id recorded for each run | Each task shows its own card. |
 | The recorded card closed meanwhile (submitted, dismissed, cleared, auto-cleared) | A card id that is no longer open | Rule "after a submit or dismiss": the next blocking card, else the strip. |

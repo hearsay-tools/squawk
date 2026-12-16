@@ -11,6 +11,7 @@ export type MobileWorkspaceScopeInfo = {
 /** Fallback page labels for direct `<AppShell>` mounts on global routes without `breadcrumb`. */
 export function globalRouteFallbackLabel(pathname: string, navigation?: Navigation): string | null {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  if (clean.toLowerCase() === '/needs-you') return 'Needs you'
   if (clean === '/tasks') return 'All tasks'
   if (clean.toLowerCase() === WORKSPACE_PLUGIN_PAGE) return activeNavItem(clean, workspaceNavItems(navigation))?.label ?? 'Not found'
   if (isToolsPathname(clean)) return 'Tools'

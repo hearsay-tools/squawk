@@ -234,7 +234,7 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
       const fb = outside?.querySelector('[data-activity-row="${ids.feedbackRun}"]');
       const pf = outside?.querySelector('[data-activity-row="${ids.pendingFinishRun}"]');
       const rt = working?.querySelector('[data-activity-row="${ids.runningWatchRun}"]');
-      if (!outside || !working || !attention || !fb || !pf || !rt) return null;
+      if (!outside || !working || !fb || !pf || !rt) return null;
       return {
         fbRung: fb.getAttribute('data-rung'), fbVerb: fb.querySelector('[data-slot="activity-verb"]')?.textContent?.trim(),
         fbMain: fb.querySelector('[data-slot="activity-main"]')?.textContent?.trim(),
@@ -244,11 +244,11 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
         pfPill: pf.querySelector('[data-slot="pending-finish-pill"]')?.textContent?.trim(),
         pfFacts: pf.querySelector('[data-slot="activity-watch-facts"]')?.textContent?.trim(),
         runningPill: rt.querySelector('[data-slot="watching-pr-pill"]')?.textContent?.trim(),
-        inAttention: Boolean(attention.querySelector('[data-activity-row="${ids.feedbackRun}"]') || attention.querySelector('[data-activity-row="${ids.pendingFinishRun}"]')),
+        hasQueue: attention !== null,
       };
     })()`) as Record<string, string | boolean>
 
-    expect(summary).toMatchObject({ fbRung: 'waiting-for-feedback', fbVerb: 'Waiting for feedback', pfPending: 'true', pfVerb: 'Waiting for merge', pfPill: 'Will finish on merge', runningPill: 'Watching PR #5194', inAttention: false })
+    expect(summary).toMatchObject({ fbRung: 'waiting-for-feedback', fbVerb: 'Waiting for feedback', pfPending: 'true', pfVerb: 'Waiting for merge', pfPill: 'Will finish on merge', runningPill: 'Watching PR #5194', hasQueue: false })
     expect(String(summary.fbMain)).toContain('PR #5191')
     expect(String(summary.fbFacts)).toContain('Changes requested')
     expect(String(summary.fbFacts)).toContain('2 unresolved')

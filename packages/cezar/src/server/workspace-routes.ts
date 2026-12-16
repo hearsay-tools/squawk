@@ -14,7 +14,7 @@ import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import { projectPaths } from '../project-paths.ts';
 import { REMOVED_RUNNER_IDS } from '../runs/legacy-run-rows.ts';
-import { ARCHIVED_WINDOW, readRunIndexFromDisk, searchRunIndexFromDisk } from '../runs/run-index.ts';
+import { ARCHIVED_WINDOW, type ColdRunIndex, readRunIndexFromDisk, searchRunIndexFromDisk } from '../runs/run-index.ts';
 import type { RepoHandle, RunStore } from '../runs/store.ts';
 import {
   effectiveComposerDefault,
@@ -263,12 +263,12 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
     });
   };
 
-  const readProjectRuns = (projectId: string, read: () => { runs: RunSummary[]; truncated: boolean }) => {
+  const readProjectRuns = (projectId: string, read: () => ColdRunIndex) => {
     try {
       return read();
     } catch (error) {
       console.warn(`[hsq] runs of project ${projectId} could not be read for the workspace run index: ${error instanceof Error ? error.message : String(error)}`);
-      return { runs: [], truncated: false };
+      return { runs: [], truncated: false, unreadable: true };
     }
   };
 
@@ -276,6 +276,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
     .get('/workspace/runs-index', async (c) => {
       const runs: RunIndexEntry[] = [];
       const truncated: string[] = [];
+      const unread: string[] = [];
       const referenceStatuses: RunsIndexResponse['referenceStatuses'] = {};
       const sources = await projectRunSources();
       const eventSeq = workspaceRunFeed.seq();
@@ -283,6 +284,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
         const window = readProjectRuns(project.id, () => owned
           ? owned.queries.listRunSummaries({ archivedWindow: RUNS_INDEX_PER_PROJECT, roots: true })
           : readRunIndexFromDisk(dataDir, { handle, archivedWindow: RUNS_INDEX_PER_PROJECT, roots: true }));
+        if (window.unreadable) unread.push(project.id);
         if (window.truncated) truncated.push(project.id);
         const recent = window.runs.map(withLiveUsage);
         const mentioned: number[] = [];
@@ -304,6 +306,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
         runs,
         perProjectLimit: RUNS_INDEX_PER_PROJECT,
         truncated,
+        unread,
         referenceStatuses,
         generation: serverGeneration,
         eventSeq,

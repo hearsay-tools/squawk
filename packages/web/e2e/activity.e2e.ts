@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit';
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -13,9 +13,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { pollFor, waitForStatus } from './poll'
 import { chooseSelectOption } from './settings-control'
 import { seedRuns } from './seed-runs'
-import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
-import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -23,7 +21,7 @@ import { pathShown } from './route-shown'
  * dry-run cockpit. The store holds a peer request between two root tasks, a root that waits on a
  * peer (`cez message wait --peer`) and a worker that asks its parent; a live task runs and holds
  * its turn. The test reads the cards' now-box verbs, the text form of the lines (never their
- * geometry), whether the waiter is listed behind the task it waits for, and the rail's open requests. Then it closes the peer
+ * geometry), and the rail's open requests. Then it closes the peer
  * request through the cockpit's own route and waits until the view drops the line and the rail
  * entry, with no reload: the activity topic carries the change.
  *
@@ -45,27 +43,7 @@ const minuteAgo = new Date(Date.now() - 60_000).toISOString()
 const hoursAgo = new Date(Date.now() - 5.5 * 3_600_000).toISOString()
 const WAIT_SECONDS = 1800
 
-const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/activity-drawer')
-/** A question with a context far longer than the drawer: its transcript holds the card, and its
- *  open wait carries it (`questionWaits`), so `Open task` goes to the Needs you tab. */
-const askerId = randomUUID()
-const askerSession = randomUUID()
-const CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${index + 1}: the proposal the question is about.`).join('\n\n')
-const ASKER_QUESTIONS = [{ header: 'Approach', question: 'Which approach should I take?', options: [{ label: 'Minimal', description: 'Small change' }, { label: 'Expanded', description: 'Wider change' }] }]
-
-function askerTranscript(): { askSeq: number; ndjson: string } {
-  const lines: Array<Record<string, unknown>> = [
-    { type: 'step-start', stepId: 'task', name: 'Do the task', kind: STEP_KIND.agent, iteration: 1 },
-    { type: 'session.started', sessionId: askerSession, backend: 'claude', stepId: 'task' },
-    { type: 'turn.started', turnId: 'turn-1', stepId: 'task' },
-    { type: 'ask.requested', stepId: 'task', requestId: `ask-${askerId}`, context: CONTEXT, questions: ASKER_QUESTIONS },
-  ]
-  return {
-    askSeq: lines.length,
-    ndjson: lines.map((line, index) => JSON.stringify({ ...line, seq: index + 1, ts: new Date(Date.parse(minuteAgo) + index * 10).toISOString(), runId: askerId })).join('\n') + '\n',
-  }
-}
-
+const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/activity')
 const senderId = randomUUID()
 const recipientId = randomUUID()
 const parentId = randomUUID()
@@ -110,8 +88,6 @@ let base: string
 let project: string
 let browser: AgentBrowser
 let runningId: string
-/** A dry-run task waiting on a live question: an answer from the drawer is a real answer. */
-let liveAskId: string
 let releaseHold: (() => void) | undefined
 
 beforeAll(async () => {
@@ -126,19 +102,12 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-qm', 'init')
   mkdirSync(join(root, '.ai/cezar/runs'), { recursive: true })
-  const asker = askerTranscript()
-  seedTranscript(join(root, '.ai/cezar/runs', `${askerId}.ndjson`), asker.ndjson)
   const seedNow = Date.now()
   const fiveMinutesAgo = new Date(seedNow - 5 * 60_000).toISOString()
   const fourMinutesAgo = new Date(seedNow - 4 * 60_000).toISOString()
   const ninetyMinutesAgo = new Date(seedNow - 90 * 60_000).toISOString()
   const fifteenMinutesAhead = new Date(seedNow + 15 * 60_000).toISOString()
   seedRuns(root, [
-    record(askerId, 'Answer a question with long context', {
-      steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.running, iterations: 1, tokensUsed: 0, sessionId: askerSession }],
-      waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'], registeredAt: minuteAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
-        askSeq: asker.askSeq, context: CONTEXT, questions: ASKER_QUESTIONS }],
-    }),
     // Waits for the peer's reply: "Waiting for reply".
     record(senderId, titles.sender, {
       delegation: { role: 'root', permissions: [], receipts: [], conversation: { messages: [peerRequest], outcomes: [] }, wait: parked({ workerIds: [], requestIds: [peerRequest.id] }) },
@@ -149,7 +118,7 @@ beforeAll(async () => {
       waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'], registeredAt: minuteAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
         questions: [{ header: 'Scope', question: 'Ship the contract before the migration?' }] }],
     }),
-    // Waits for the recipient to write or settle: "Waiting for a peer", listed behind the recipient.
+    // Waits for the recipient to write or settle: "Waiting for a peer".
     record(waiterId, titles.waiter, {
       delegation: { role: 'root', permissions: [], receipts: [] },
       waits: [{ id: randomUUID(), kind: WAIT_KIND.task, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: minuteAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
@@ -199,12 +168,6 @@ beforeAll(async () => {
   runningId = ((await created.json()) as { id: string }).id
   await waitForStatus(base, runningId, ['running'], { deadline })
   await pollFor(async () => control.held() || undefined, () => 'cezar e2e: the running task never reached its held turn', { deadline })
-  const asked = await fetch(`${base}/api/v1/runs`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ task: 'Ask how to go on. mock:md', workflow: 'quick-task' }),
-  })
-  liveAskId = ((await asked.json()) as { id: string }).id
-  await waitForStatus(base, liveAskId, ['waiting'], { deadline })
   mkdirSync(artifacts, { recursive: true })
   browser = AgentBrowser.open(`e2e-activity-${process.pid}`)
   browser.setViewport(1440, 900)
@@ -220,15 +183,13 @@ afterAll(async () => {
 type CardFacts = { verb: string | null; lines: string[] }
 type BoardFacts = {
   cards: Record<'sender' | 'recipient' | 'waiter' | 'parent' | 'running', CardFacts | null>
-  /** The waiter is listed behind the task it waits for. */
-  waitsBehind: boolean
   worker: { line: string; lines: string[] } | null
   rail: { id: string; text: string }[]
   openChip: string | null
 }
 
 /** One page read of the project board: each card's verb and the text form of its own lines (not
- *  its workers'), whether the waiter is listed behind its peer, the worker row, the rail's open requests
+ *  its workers'), the worker row, the rail's open requests
  *  and the open-requests chip. */
 const board = () => {
   return `(() => {
@@ -244,7 +205,6 @@ const board = () => {
   const row = document.querySelector('[data-slot="activity-worker"][data-run="${workerId}"]');
   return {
     cards: Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, card(id)])),
-    waitsBehind: document.querySelector('[data-behind="${recipientId}"] [data-activity-card="${waiterId}"]') !== null,
     worker: row ? {
       line: row.querySelector('[data-slot="activity-worker-line"]')?.textContent?.trim() ?? '',
       lines: texts(row, '[data-slot="activity-line-text"] li'),
@@ -256,64 +216,17 @@ const board = () => {
 })()`
 }
 
-/** The triage drawer's box, its Question view's context and card, and whether its own body scrolls. */
-interface DrawerSample {
-  width: number
-  right: number
-  card: { top: number; bottom: number }
-  context: { bottom: number; scrolls: boolean; scrollTop: number }
-  bodyScrolls: boolean
-  replyMode: boolean
-  href: string | null
-  viewport: number
-}
-
-const drawerSample = `(() => {
-  const drawer = document.querySelector('[data-slot="activity-triage-drawer"]');
-  const view = drawer?.querySelector('[data-slot="question-view"]');
-  const card = view?.querySelector('[data-slot="question-view-card"] [data-slot="ask-card"]');
-  const context = view?.querySelector('[data-slot="question-view-context"]');
-  const body = drawer?.querySelector('[data-slot="activity-triage-body"]');
-  if (!drawer || !card || !context || !body || document.fonts.status !== 'loaded') return null;
-  const box = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) } };
-  const rect = drawer.getBoundingClientRect();
-  return {
-    width: Math.round(rect.width), right: Math.round(rect.right), card: box(card),
-    context: { bottom: box(context).bottom, scrolls: context.scrollHeight > context.clientHeight + 1, scrollTop: Math.round(context.scrollTop) },
-    bodyScrolls: body.scrollHeight > body.clientHeight + 1,
-    replyMode: card.querySelector('[data-slot="ask-mode-reply"]') !== null,
-    href: [...drawer.querySelectorAll('a')].find(a => a.textContent.includes('Open task'))?.getAttribute('href') ?? null,
-    viewport: innerHeight,
-  };
-})()`
-
-function sampleDrawer(matcher: (value: DrawerSample) => boolean = () => true): DrawerSample {
-  return waitForSettledSample<DrawerSample>(browser, drawerSample, (value) => value !== null && matcher(value), '[data-slot="activity-triage-drawer"]')
-}
-
-/** The PR's evidence: one viewport screenshot in each theme, the dark one first. */
-function shootBothThemes(name: string) {
-  waitForVisibleTransitions(browser)
-  browser.screenshot(join(artifacts, `${name}-dark.png`), { viewport: true })
-  browser.evaluate(`document.documentElement.classList.add('light')`)
-  waitForVisibleTransitions(browser)
-  browser.screenshot(join(artifacts, `${name}-light.png`), { viewport: true })
-  browser.evaluate(`document.documentElement.classList.remove('light')`)
-  waitForVisibleTransitions(browser)
-}
-
 describe('activity view', () => {
   it('shows the cards, the lines and the open requests, and drops a request when it closes', async () => {
     browser.goto(`${base}/p/${project}/activity`)
     const before = browser.waitForValue<BoardFacts>(board(), facts =>
-      facts !== null && Object.values(facts.cards).every(card => card !== null) && facts.worker !== null && facts.rail.length === 2,
-    { failure: 'the activity board never showed every card, the worker row and two open requests' })
+      facts !== null && facts.cards.running !== null && facts.cards.sender !== null && facts.cards.waiter !== null && facts.cards.parent !== null && facts.worker !== null && facts.rail.length === 2,
+    { failure: 'the activity board never showed every working card, the worker row and two open requests' })
 
     expect(before.cards.running?.verb).toBe('Running')
     expect(before.cards.sender).toEqual({ verb: 'Waiting for reply', lines: [`Waiting for a reply from ${titles.recipient}`] })
-    expect(before.cards.recipient).toEqual({ verb: 'Needs answer', lines: [`${titles.sender} waits for your reply`, `${titles.waiter} waits for you to write`] })
+    expect(before.cards.recipient).toBeNull()
     expect(before.cards.waiter).toEqual({ verb: 'Waiting for a peer', lines: [`Waiting for a message from ${titles.recipient}`] })
-    expect(before.waitsBehind).toBe(true)
     expect(before.cards.parent).toEqual({ verb: 'Waiting for workers', lines: [`${titles.worker} waits for your reply`] })
     expect(before.worker?.line).toContain('Asks parent')
     expect(before.worker?.line).toContain(familyRequest.text)
@@ -323,19 +236,8 @@ describe('activity view', () => {
     expect(before.rail.find(entry => entry.id === familyRequest.id)?.text).toContain(familyRequest.text)
     expect(before.openChip).toBe('2')
 
-    // Clicking Answer opens the inline triage drawer on Activity without navigating away.
-    browser.click(`[data-activity-card="${recipientId}"] [data-slot="activity-triage-trigger"]`)
-    expect(browser.waitForValue<boolean>(`(() => {
-      const drawer = document.querySelector('[data-slot="activity-triage-drawer"]');
-      const closeBtn = drawer?.querySelector('button[aria-label="Close triage drawer"]');
-      if (!drawer || !closeBtn || !drawer.textContent.includes('Ship the contract before the migration?')) return false;
-      const drawerRect = drawer.getBoundingClientRect();
-      const closeRect = closeBtn.getBoundingClientRect();
-      return closeRect.width > 0 && closeRect.right <= window.innerWidth && Math.abs(drawerRect.right - window.innerWidth) <= 1;
-    })()`, undefined, { failure: 'clicking Answer never opened the triage drawer inside the viewport with the question' })).toBe(true)
-    pathShown(browser, `/p/${project}/activity`)
-    browser.click('[data-slot="activity-triage-drawer"] button[aria-label="Close triage drawer"]')
-    expect(browser.waitForValue<boolean>(`document.querySelector('[data-slot="activity-triage-drawer"]') === null`)).toBe(true)
+    expect(browser.evaluate(`document.querySelector('[data-chip="Needs you"] a')?.getAttribute('href')`)).toBe(`/p/${project}/needs-you`)
+    expect(browser.evaluate(`document.querySelector('[data-slot="activity-attention"]')`)).toBeNull()
 
     // Cancelling the recipient stores `cancelled` in the sender's ledger, and the topic sends the
     // next snapshot. The view must drop the line and the rail entry without a reload.
@@ -407,13 +309,14 @@ describe('activity view', () => {
     waitForVisibleTransitions(browser)
   })
 
-  it('shows the unified supervision queue in the global view with project grouping and scope switching', () => {
+  it('shows the working rows in the global view with project grouping and scope switching', () => {
     browser.goto(`${base}/activity`)
     const rows = browser.waitForValue<Record<string, string | null>>(`(() => {
       const verb = id => document.querySelector('[data-activity-row="' + id + '"] [data-slot="activity-verb"]')?.textContent?.trim() ?? null;
       const facts = { running: verb(${JSON.stringify(runningId)}), parent: verb(${JSON.stringify(parentId)}), sender: verb(${JSON.stringify(senderId)}) };
       return Object.values(facts).every(Boolean) ? facts : null;
     })()`, undefined, { failure: 'the global view never listed the supervision rows' })
+    expect(browser.evaluate(`document.querySelector('[data-chip="Needs you"] a')?.getAttribute('href')`)).toBe('/needs-you')
     expect(rows.running).toBe('Running')
     expect(rows.parent).toBe('Waiting for workers')
 
@@ -427,73 +330,6 @@ describe('activity view', () => {
     chooseSelectOption(browser, '[data-slot="activity-scope"]', '')
     expect(browser.waitForValue<string>(`document.querySelector('[data-route="activity-global"] [data-activity-row="${parentId}"]') ? location.pathname : null`))
       .toBe('/activity')
-  })
-
-  it('answers a question from the triage drawer: 576 px wide, the answer controls stay in view with a long context', () => {
-    const drawer = '[data-slot="activity-triage-drawer"]'
-    const view = `${drawer} [data-slot="question-view"]`
-    browser.setViewport(1440, 900)
-    browser.goto(`${base}/p/${project}/activity`)
-    browser.click(`[data-activity-card="${askerId}"] [data-slot="activity-triage-trigger"]`)
-    const wide = sampleDrawer((value) => value.context.scrolls)
-    expect(wide.width).toBe(576)
-    expect(wide.right).toBe(1440)
-    // The card stays in view under the scrolling context; the drawer's own body does not scroll.
-    expect(wide.card.top).toBeGreaterThanOrEqual(wide.context.bottom - 1)
-    expect(wide.card.bottom).toBeLessThanOrEqual(wide.viewport)
-    expect(wide.context.scrollTop).toBe(0)
-    expect(wide.bodyScrolls).toBe(false)
-    expect(wide.replyMode).toBe(false)
-    expect(wide.href).toBe(`/p/${project}/tasks/${askerId}/needs-you`)
-    expect(browser.text(`${view} [data-slot="ask-context"]`)).toContain('Context paragraph 40:')
-    shootBothThemes('drawer-1440')
-    browser.evaluate(`(() => { const context = document.querySelector('${view} [data-slot="question-view-context"]'); context.scrollTop = context.scrollHeight })()`)
-    const scrolled = sampleDrawer((value) => value.context.scrollTop > 0)
-    // The context scrolled in its own region; the card did not move.
-    expect(scrolled.card).toEqual(wide.card)
-
-    browser.evaluate(`document.querySelector('${view} [data-slot="question-view-context"]').scrollTop = 0`)
-    browser.setViewport(390, 844)
-    const phone = sampleDrawer((value) => value.width === 390 && value.context.scrollTop === 0)
-    expect(phone.right).toBe(390)
-    // hearsay-tools/squawk#4933: on a phone the view scrolls as one page; the context does not
-    // scroll on its own, and at the end of the scroll the whole card is in view.
-    expect(phone.context.scrolls).toBe(false)
-    expect(phone.bodyScrolls).toBe(false)
-    browser.evaluate(`(() => { const el = document.querySelector('${view}'); el.scrollTop = el.scrollHeight })()`)
-    const phoneEnd = sampleDrawer((value) => value.card.bottom <= value.viewport)
-    expect(phoneEnd.bodyScrolls).toBe(false)
-    expect(browser.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
-    shootBothThemes('drawer-390')
-    browser.click(`${drawer} button[aria-label="Close triage drawer"]`)
-    browser.waitForFunction(`document.querySelector('${drawer}') === null`)
-
-    // A live question, answered from the drawer's `question` card view: the drawer closes and the task gets the answer.
-    browser.setViewport(1440, 900)
-    browser.click(`[data-activity-card="${liveAskId}"] [data-slot="activity-triage-trigger"]`)
-    const qCard = `${drawer} [data-slot="supervisor-card"][data-card-kind="question"][data-card-view="question"]`
-    const option = `${qCard} [data-slot="ask-question"] button`
-    const label = waitForSettledSample<string>(
-      browser,
-      `(() => {
-        const el = document.querySelector(${JSON.stringify(option)});
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return null;
-        return (el.firstElementChild?.textContent ?? el.textContent).trim();
-      })()`,
-      (value) => value.length > 0,
-      drawer,
-    )
-    browser.click(option)
-    browser.evaluate(`(() => {
-      const send = [...document.querySelectorAll('${qCard} [data-slot="ask-footer"] button')].find(el => el.textContent.includes('Answer') || el.textContent.includes('Send answer'));
-      if (send && !send.disabled) send.click();
-    })()`)
-    browser.waitForFunction(`document.querySelector('${drawer}') === null`)
-    pathShown(browser, `/p/${project}/activity`)
-    browser.goto(`${base}/p/${project}/tasks/${liveAskId}`)
-    browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
   })
 
   it('keeps dark, light, and 360x640 mobile layouts free of horizontal overflow', () => {

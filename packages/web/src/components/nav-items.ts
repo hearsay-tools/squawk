@@ -41,6 +41,7 @@ export const NAV_ITEMS: NavItem[] = [
 
 const WORKSPACE_ITEMS: NavItem[] = [
   { id: 'tasks', order: 10, to: '/tasks', label: 'All tasks', icon: LayersIcon, match: ['/tasks'] },
+  NEEDS_YOU,
   { id: 'tools', order: 30, to: '/tools', label: 'Tools', icon: WrenchIcon, match: ['/tools'] },
   { id: 'settings', order: 90, to: '/settings/global/appearance', label: 'Global settings', icon: Settings2Icon, match: ['/settings/global'] },
 ]
@@ -64,8 +65,8 @@ export function visibleNavItems({ forge = false, navigation, needsYou }: { forge
   return mergeItems(NAV_ITEMS.filter(item => !item.forge || forge), navigation, 'project', needsYou)
 }
 
-export function workspaceNavItems(navigation: Navigation): NavItem[] {
-  return mergeItems(WORKSPACE_ITEMS, navigation, 'workspace')
+export function workspaceNavItems(navigation: Navigation, needsYou?: number): NavItem[] {
+  return mergeItems(WORKSPACE_ITEMS, navigation, 'workspace', needsYou)
 }
 
 /** Does `pathname` sit inside the area rooted at `prefix`?

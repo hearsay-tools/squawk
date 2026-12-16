@@ -66,13 +66,14 @@ describe('buildFlow', () => {
     expect(flow.behind.get('pr')?.map((entry) => entry.task.runId)).toEqual(['next', 'last'])
   })
 
-  it('lists the tasks behind a question, and marks one that also has agents at work', () => {
+  it('keeps waiters visible when their question moves to Needs you', () => {
     const busy = { ...coordinator('busy', 'w1'), wait: { kind: ACTIVITY_WAIT_KIND.peers, since: iso(0), deadline: iso(1), detail: { peerRunIds: ['ask'] } } } satisfies ActivityRun
     const flow = flowOf(asks('ask'), waitsFor('idle', 'ask'), busy)
-    expect(flow.attention.map((item) => item.runId)).toEqual(['ask'])
-    expect(flow.behind.get('ask')).toEqual([{ task: expect.objectContaining({ runId: 'idle' }), placed: false }, { task: expect.objectContaining({ runId: 'busy' }), placed: 'work' }])
+    expect(flow.needsYou).toBe(1)
+    expect(flow.waitingBehind).toBe(2)
+    expect(flow.behind.has('ask')).toBe(false)
     expect(cardsOf(flow)).toEqual(['busy'])
-    expect(flow.outside).toEqual([])
+    expect(flow.outside.map((row) => row.runId)).toEqual(['idle'])
   })
 
   it('shows one row for a cycle of tasks that only wait', () => {
@@ -112,11 +113,12 @@ describe('buildFlow', () => {
     expect(flow.outside.map((row) => row.runId)).toEqual(['empty'])
   })
 
-  it('points from a held row to the tasks with an open request to it, and they keep their own place', () => {
+  it('counts open requests behind a decision without moving the senders', () => {
     const tasks = [asks('ask'), run({ runId: 'runner' }), ciWait('pr')]
     const requests = [request({ senderRunId: 'runner', recipientRunId: 'ask' }), request({ senderRunId: 'pr', recipientRunId: 'ask' })]
     const flow = buildFlow([project({ tasks, requests })])
-    expect(flow.behind.get('ask')).toEqual([{ task: expect.objectContaining({ runId: 'runner' }), placed: 'work' }, { task: expect.objectContaining({ runId: 'pr' }), placed: 'elsewhere' }])
+    expect(flow.waitingBehind).toBe(2)
+    expect(flow.behind.has('ask')).toBe(false)
     expect(cardsOf(flow)).toEqual(['runner'])
     expect(flow.outside.map((row) => row.runId)).toEqual(['pr'])
   })
@@ -156,7 +158,7 @@ describe('buildFlow', () => {
       },
     })
     const flow = flowOf(feedback, pendingFinish)
-    expect(flow.attention).toEqual([])
+    expect(flow.needsYou).toBe(0)
     expect(flow.cards).toEqual([])
     expect(flow.outside.map((row) => row.runId)).toEqual(['fb', 'pf'])
   })

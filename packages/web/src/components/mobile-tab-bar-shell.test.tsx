@@ -63,14 +63,15 @@ describe('AppShell mobile tab bar (#621)', () => {
     expect(tabBar()!.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')!.getAttribute('data-count')).toBe('2')
   })
 
-  it.each(['/tasks', '/activity', '/tools', '/settings/global/projects'])(
+  it.each(['/tasks', '/needs-you', '/activity', '/tools', '/settings/global/projects'])(
     'badges Needs you with the workspace needs-you total on the global route %s (hearsay-tools/squawk#4882)',
     (entry) => {
-      renderShell(entry)
+      renderShell(entry, { needsYou: 2 })
       const tasks = tabBar()!.querySelector('[data-tab="/"]')!
-      expect(tabBar()!.querySelector('[data-tab="/needs-you"]')!.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')!.getAttribute('data-count')).toBe('9')
-      // The tab opens All tasks, which lists every task the workspace badge counts, never one
-      // project's list (pre-PR review B1).
+      const needs = tabBar()!.querySelector('[data-tab="/needs-you"]')!
+      expect(needs.getAttribute('href')).toBe('/needs-you')
+      expect(needs.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe('9')
+      expect(document.querySelector('[data-slot="sidebar-workspace-nav"] [data-slot="count"]')?.textContent).toBe('9')
       expect(tasks.getAttribute('href')).toBe('/tasks')
     },
   )

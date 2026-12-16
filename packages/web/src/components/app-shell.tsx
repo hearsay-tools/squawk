@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
 
 import { openCommandPalette } from '@/lib/command-palette-events'
-import { SessionLayoutOwnerContext, ShellSidebarWidthContext, SidebarNavigateContext } from '@/components/shell-contexts'
+import { SessionLayoutOwnerContext, ShellSidebarWidthContext, SidebarNavigateContext, WorkspaceNeedsYouContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
 import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonBadge, menuButtonLabel, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
 import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
@@ -40,7 +40,7 @@ import {
 } from '@/lib/sidebar-width'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { mainRegionProps } from '@/components/app-shell-main-region'
-import { scopedSignal, tasksTabScope } from '@/lib/signal-scope'
+import { scopedSignal, needsYouTabScope } from '@/lib/signal-scope'
 import { cn } from '@/lib/utils'
 /** Tailwind's `md`. The drawer is the `<md` affordance, so this must stay in step with the
  *  `md:hidden` / `md:flex` classes below — they are the same breakpoint expressed twice, once
@@ -173,7 +173,7 @@ export function AppShell({
   const keyboardOpen = useKeyboardOpen()
   const currentProjectId = pathnameProjectId(pathname)
   const sidebarWorkspace = isDesktopWorkspaceRoute(pathname, currentProjectId)
-  const scope = tasksTabScope(currentProjectId, sidebarWorkspace)
+  const scope = needsYouTabScope(currentProjectId, sidebarWorkspace)
   const signal = scope === null ? undefined : scopedSignal(mobileProjects, scope)
   const count = sidebarWorkspace ? signal?.needsYou : needsYou ?? signal?.needsYou
   const items = visibleNavItems({ forge: forgeAvailable, navigation, needsYou: count })
@@ -248,23 +248,25 @@ export function AppShell({
         data-host-live={hostLive}
         className="flex h-dvh overflow-hidden bg-background text-foreground pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
       >
-        <DesktopSidebar
-          projectRail={projectRail}
-          activeTo={activeTo}
-          items={items}
-          navigation={navigation}
-          repo={repo}
-          release={release}
-          sidebarList={sidebarList}
-          taskQuickList={taskQuickList}
-          sessionScope={sessionScope}
-          toolsMenu={toolsMenu}
-          projectHeader={projectHeader}
-          sidebarProjectId={sidebarProjectId}
-          hasProjects={hasProjects}
-          workspace={sidebarWorkspace}
-          navPending={navPending}
-        />
+        <WorkspaceNeedsYouContext.Provider value={sidebarWorkspace ? count : undefined}>
+          <DesktopSidebar
+            projectRail={projectRail}
+            activeTo={activeTo}
+            items={items}
+            navigation={navigation}
+            repo={repo}
+            release={release}
+            sidebarList={sidebarList}
+            taskQuickList={taskQuickList}
+            sessionScope={sessionScope}
+            toolsMenu={toolsMenu}
+            projectHeader={projectHeader}
+            sidebarProjectId={sidebarProjectId}
+            hasProjects={hasProjects}
+            workspace={sidebarWorkspace}
+            navPending={navPending}
+          />
+        </WorkspaceNeedsYouContext.Provider>
         {/* The drawer leaves a visible dismissal strip beside the shared navigation. */}
         <MobileNavDrawer release={release} taskQuickList={taskQuickList} sidebarProjectId={sidebarProjectId} mobileProjects={mobileProjects} currentProjectId={currentProjectId} toolsStatus={toolsStatus} onNavigate={() => setMenuOpen(false)} onCloseAutoFocus={(event) => {
           // Both mobile controls open the same drawer. Restore the actual opener, rather

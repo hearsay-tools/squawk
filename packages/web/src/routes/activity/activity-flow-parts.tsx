@@ -38,6 +38,16 @@ export function TaskTitleLink({ projectId, runId, title, global, className }: { 
   return global ? <RouterLink to={href} className={cls}>{text}</RouterLink> : <Link to={href} className={cls}>{text}</Link>
 }
 
+export function ActionBadge({ task }: { task: ActivityRun }) {
+  const count = task.openCards?.length ?? 0
+  if (!count) return null
+  return (
+    <Link data-slot="activity-actions" to="/needs-you" className="inline-flex shrink-0 items-center rounded-full bg-accent-strong/10 px-2 py-0.5 text-xs font-medium text-accent-text hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap">
+      {count} {count === 1 ? 'action' : 'actions'}
+    </Link>
+  )
+}
+
 export function ProjectBadge({ name }: { name: string }) {
   return (
     <span data-slot="activity-project-badge" className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
@@ -141,6 +151,7 @@ export function BehindRows({ holderId, projectId, behind, requests, waits, index
             >
               <RunShape run={task} role="root" />
               <TaskTitleLink projectId={projectId} runId={task.runId} title={task.title} global={global} className="min-w-0 font-medium text-foreground md:truncate" />
+              {!placed ? <ActionBadge task={task} /> : null}
               {placed ? (
                 <span className="shrink-0">· {placed === 'work' ? 'shown under Agents at work' : 'shown elsewhere on this page'}</span>
               ) : (

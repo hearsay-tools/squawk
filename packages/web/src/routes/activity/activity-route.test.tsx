@@ -72,11 +72,11 @@ describe('ProjectActivityRoute', () => {
     expect(chip('Needs review')).toBe('3 need review')
     expect(screen.getByRole('link', { name: /3 need review/ }).getAttribute('href')).toBe('/p/cezarion/')
     expect(document.querySelector('[data-slot="activity-summary"]')?.getAttribute('aria-live')).toBe('polite')
-    expect(document.querySelectorAll('[data-activity-card]')).toHaveLength(4)
-    expect(document.querySelectorAll('[data-slot="activity-decision"]')).toHaveLength(1)
-    expect(document.querySelector('[data-slot="activity-attention"]')?.textContent).toContain('Replies, permissions, reviews and failures')
+    expect(document.querySelectorAll('[data-activity-card]')).toHaveLength(3)
+    expect(document.querySelector('[data-activity-card="c"], [data-slot="activity-attention"]')).toBeNull()
+    expect(document.querySelector('[data-chip="Needs you"] a')?.getAttribute('href')).toBe('/p/cezarion/needs-you')
     expect(Array.from(document.querySelectorAll('[data-slot="activity-stage"] > section')).map((section) => section.getAttribute('aria-label')))
-      .toEqual(['Needs your decision', 'Waiting outside', 'Agents at work'])
+      .toEqual(['Waiting outside', 'Agents at work'])
     expect(document.querySelector('[data-slot="activity-outside-row"]')?.getAttribute('data-activity-card')).toBe('d')
     // The task that waits for a reply is a stop above the task that owes it, in one card.
     const card = document.querySelector('[data-slot="activity-flow-card"]')!

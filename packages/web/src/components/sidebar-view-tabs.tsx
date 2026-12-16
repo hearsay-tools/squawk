@@ -1,4 +1,4 @@
-import { Count } from './data-primitives'
+import { NavCount } from './nav-count'
 import type { KeyboardEvent } from 'react'
 import type { NavItem } from './nav-items'
 import { CockpitLink } from './cockpit-link'
@@ -61,8 +61,4 @@ export function SidebarViewTabs({ items, activeTo, onNavigate }: {
       </CockpitLink>
     })}
   </nav>
-}
-
-export function NavCount({ badge }: { badge: number | undefined }) {
-  return badge ? <Count value={badge} variant="badge" className="ms-auto shrink-0 bg-pending/15 text-pending-strong" /> : null
 }

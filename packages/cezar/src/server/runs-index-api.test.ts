@@ -112,7 +112,7 @@ describe('workspace runs index API', () => {
 
   it('answers an empty index for an empty registry — never a 404', async () => {
     const body = await getIndex();
-    expect(body).toEqual({ runs: [], perProjectLimit: 200, truncated: [], referenceStatuses: {}, generation: expect.any(String), eventSeq: 0 });
+    expect(body).toEqual({ runs: [], perProjectLimit: 200, truncated: [], unread: [], referenceStatuses: {}, generation: expect.any(String), eventSeq: 0 });
   });
 
   it('merges the boot project’s live store with a cold project read off disk, newest first', async () => {
@@ -450,7 +450,7 @@ describe('workspace runs index API', () => {
 
   it('degrades a corrupt cold index to no rows without losing the boot project', async () => {
     await registerProject(repoRoot, undefined, testHome());
-    await registerProject(otherRoot, undefined, testHome());
+    const other = await registerProject(otherRoot, undefined, testHome());
     mkdirSync(join(otherRoot, '.ai/cezar'), { recursive: true });
     // Never migrated, so the legacy file is what the cold reader parses.
     writeFileSync(join(otherRoot, '.ai/cezar/runs.json'), '{ not json', 'utf8');
@@ -458,6 +458,7 @@ describe('workspace runs index API', () => {
 
     const body = await getIndex();
 
+    expect(body.unread).toEqual([other.id]);
     // One unreadable project costs its own rows, never the whole workspace's search.
     expect(body.runs.map((run) => run.id)).toEqual([live.id]);
   });
@@ -636,7 +637,7 @@ describe('workspace runs index API', () => {
     it('skips an owned project whose store throws, never a 500 (index and search alike)', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       onTestFinished(() => warn.mockRestore());
-      await registerProject(repoRoot, undefined, testHome());
+      const boot = await registerProject(repoRoot, undefined, testHome());
       const other = await registerProject(otherRoot, undefined, testHome());
       seedColdProject(otherRoot, [storedRun({ id: 'cold-needle', title: 'Cold needle' })]);
       vi.spyOn(store.queries, 'searchRunSummaries').mockImplementation(() => { throw new Error('database is locked'); });
@@ -650,6 +651,7 @@ describe('workspace runs index API', () => {
       expect(found.status).toBe(200);
       expect(ids(found.body)).toEqual(['cold-needle']);
       const index = await getIndex();
+      expect(index.unread).toEqual([boot.id]);
       expect(index.runs.map((run) => run.projectId)).toEqual([other.id]);
     });
 

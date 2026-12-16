@@ -92,7 +92,7 @@ export function ProjectActivityRoute() {
         <PageShellEmptyState
           slot="activity-empty"
           title="No active work in this project."
-          description="Tasks waiting for your decision or actively running will appear here live."
+          description="Running tasks and outside waits will appear here live."
           actions={<ActivityQuickLinks primary />}
         />
       ) : (

@@ -14,6 +14,7 @@ import {
   overlayDropProject,
   overlayReady,
   overlayRecord,
+  reuseSnapshotIdentity,
   type IndexChange,
 } from './runs-index-cache'
 
@@ -192,10 +193,11 @@ describe('applyIndexChange: the S1 and S5 case table', () => {
 
   it('never touches referenceStatuses, perProjectLimit, truncated or the fence fields', () => {
     const referenceStatuses = { a: { prs: { 7: 'open' }, issues: {} } } as unknown as RunsIndexResponse['referenceStatuses']
-    const before = projectA({ referenceStatuses, truncated: ['a'] })
+    const before = projectA({ referenceStatuses, truncated: ['a'], unread: ['b'] })
     const result = applyIndexChange(before, runChange('a', summary('a4', '2026-01-04', { prNumber: 9 })))
     expect(result.index.referenceStatuses).toBe(referenceStatuses)
     expect(result.index.truncated).toBe(before.truncated)
+    expect(result.index.unread).toBe(before.unread)
     expect(result.index.perProjectLimit).toBe(2)
     expect([result.index.generation, result.index.eventSeq]).toEqual(['g1', 10])
   })
@@ -222,7 +224,19 @@ describe('applyIndexUsage', () => {
   })
 })
 
+it('updates read failures and recovery even when the empty rows and stream fence do not change', () => {
+  const complete = index([], { unread: [] })
+  const partial = reuseSnapshotIdentity(complete, index(complete.runs, { unread: ['a'] }))
+  expect(partial.unread).toEqual(['a'])
+  expect(reuseSnapshotIdentity(partial, index(complete.runs, { unread: ['a'] }))).toBe(partial)
+  expect(reuseSnapshotIdentity(partial, complete).unread).toEqual([])
+})
+
 describe('dropIndexProject', () => {
+  it('removes an unread project even when it has no rows', () => {
+    expect(dropIndexProject(index([], { unread: ['a', 'b'] }), 'a').unread).toEqual(['b'])
+  })
+
   it('drops the project\'s rows, its truncated entry and its reference statuses', () => {
     const referenceStatuses = { a: { prs: {}, issues: { 3: 'open' } }, b: { prs: {}, issues: {} } } as unknown as RunsIndexResponse['referenceStatuses']
     const after = dropIndexProject(projectA({ truncated: ['a', 'b'], referenceStatuses }), 'a')

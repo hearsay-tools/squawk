@@ -77,6 +77,8 @@ export const runsIndexResponseSchema = z.object({
   perProjectLimit: z.number(),
   /** Ids of the projects that had more archived root runs than `perProjectLimit`. */
   truncated: z.array(z.string()),
+  /** Projects whose run list could not be fully read. Remote snapshots may omit this field. */
+  unread: z.array(z.string()).optional(),
   /** The server process that answered: the workspace stream's `ready.generation`. An `eventSeq`
    *  compares only within one generation. */
   generation: z.string().min(1),

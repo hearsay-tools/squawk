@@ -1,3 +1,6 @@
+import { useContext } from 'react'
+import { WorkspaceNeedsYouContext } from '@/components/shell-contexts'
+import { NavCount } from '@/components/nav-count'
 import { CockpitLink } from '@/components/cockpit-link'
 import { workspaceNavItems, type Navigation } from '@/components/nav-items'
 import { NavLink, useLocation } from 'react-router'
@@ -63,14 +66,15 @@ export function SettingsSidebar({ projectId, projectName, navigation }: {
 
 /** Links back to the workspace pages, below a hairline divider. */
 function SettingsWorkspaceNav({ navigation }: { navigation: Navigation }) {
-  const links = workspaceNavItems(navigation).filter(item => item.to !== '/settings/global/appearance')
+  const links = workspaceNavItems(navigation, useContext(WorkspaceNeedsYouContext)).filter(item => item.to !== '/settings/global/appearance')
   return (
     <nav aria-label="Workspace" data-slot="settings-workspace-nav" className={cn(SIDEBAR_LIST_GROUP_CLASS, 'mt-[6px] border-t border-border pt-[12px]')}>
       <h3 className={SIDEBAR_LIST_GROUP_LABEL_CLASS}>Workspace</h3>
-      {links.map(({ to, label, icon: Icon, external }) => (
-        <CockpitLink workspace external={external} key={to} to={to} className={cn(SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS)}>
+      {links.map(({ to, label, icon: Icon, external, badge }) => (
+        <CockpitLink workspace external={external} aria-label={label} aria-description={badge?.toString()} key={to} to={to} className={cn(SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS)}>
           <Icon aria-hidden="true" className={SIDEBAR_LIST_ICON_CLASS} />
           <span className="truncate">{label}</span>
+          <NavCount badge={badge} />
         </CockpitLink>
       ))}
     </nav>
