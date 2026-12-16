@@ -113,10 +113,27 @@ export class AutomationStore {
 
   /** Read `automationId -> name` (including archived definitions) without creating files or reading state. */
   static readNames(dataDir: string): Map<string, string> {
-    if (!dataReadDirs(dataDir).some((directory) => existsSync(join(directory, DEFINITIONS)))) {
-      return new Map();
+    const values: DefinitionsFile[] = [];
+    for (const directory of dataReadDirs(dataDir)) {
+      const path = join(directory, DEFINITIONS);
+      if (!existsSync(path)) continue;
+      try {
+        const parsed = automationDefinitionsFileSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+        if (parsed.success) values.push(parsed.data);
+      } catch {
+        // Ignore corrupt/unreadable definitions file when projecting row labels.
+      }
     }
-    return new Map(AutomationStore.open(dataDir).list().map((automation) => [automation.id, automation.name] as const));
+    if (values.length === 0) return new Map();
+    const merged = mergeProjectAutomationFiles(DEFINITIONS, values);
+    const names = new Map<string, string>();
+    for (const raw of merged.automations) {
+      const parsed = automationDefinitionSchema.safeParse(raw);
+      if (parsed.success && runnerFieldIssues(parsed.data, AUTOMATION_RUNNER_FIELDS, knownRunnerIds).length === 0) {
+        names.set(parsed.data.id, parsed.data.name);
+      }
+    }
+    return names;
   }
 
   private constructor(

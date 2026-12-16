@@ -793,3 +793,25 @@ it('a released receipt cannot evict the durable issue claim during compaction', 
   const retained = [...AutomationStore.open(store.dataDir).latestReceipts().values()];
   expect(retained).toEqual([expect.objectContaining({ status: 'launched', runId: 'kept' })]);
 });
+
+it('AutomationStore.readNames reads definitions without opening automation-state.json', async () => {
+  const dir = await directory();
+  const store = AutomationStore.open(dir);
+  const created = store.create({
+    name: 'Nightly sweep',
+    kind: 'schedule',
+    enabled: false,
+    schedule: { type: 'daily', hour: 4, minute: 0 },
+    task: { prompt: 'Sweep' },
+  }, 'nightly');
+  // Replace state file with a directory so any synchronous read of automation-state.json would fail.
+  await rm(join(dir, 'automation-state.json'), { force: true });
+  mkdirSync(join(dir, 'automation-state.json'));
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect(AutomationStore.readNames(dir)).toEqual(new Map([[created.id, 'Nightly sweep']]));
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});

@@ -115,7 +115,11 @@ describe('TaskTable', () => {
       <TaskTable items={[labeled]} density="table" now={now} liveUsageSource="snapshot" showReferences={false} />,
     )
 
-    const pills = [...container.querySelectorAll('[data-slot="task-row-label"]')]
+    const group = container.querySelector('[data-slot="task-row-labels"]') as HTMLElement
+    expect(group.className).toContain('max-w-[55%]')
+    expect(group.className).toContain('overflow-hidden')
+    const pills = [...group.querySelectorAll('[data-slot="task-row-label"]')]
+    expect(pills.every((pill) => pill.className.includes('min-w-0') && pill.className.includes('shrink'))).toBe(true)
     expect(pills.map((pill) => ({
       id: pill.getAttribute('data-label-id'),
       text: pill.textContent,

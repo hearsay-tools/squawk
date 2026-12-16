@@ -9,7 +9,8 @@ import { DiffStat, Path, RelativeTime } from '@/components/data-primitives'
 import { ArchiveIcon } from '@/components/design-icons'
 import { TitleEditInput } from '@/components/editable-title'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
-import { cockpitIcon } from '@/components/nav-items'
+import { TaskRowLabelGroup, TaskRowLabelPill } from '@/components/task-row-labels'
+export { TaskRowLabelPill }
 import { Pill } from '@/components/pill'
 import { PinToggle } from '@/components/pin-toggle'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
@@ -162,21 +163,6 @@ export function TaskStatePreview({
   )
 }
 
-export function TaskRowLabelPill({ label }: { label: CockpitTaskRowLabel }) {
-  const Icon = label.icon !== undefined ? cockpitIcon(label.icon) : null
-  return (
-    <span
-      data-slot="task-row-label"
-      data-label-id={label.id}
-      title={label.title ?? label.text}
-      className="inline-flex max-w-[180px] shrink-0 items-center gap-1 truncate rounded-full border border-info/30 bg-info/10 px-2 py-px text-xs font-medium text-semantic-info"
-    >
-      {Icon ? <Icon className="size-2.5 shrink-0" aria-hidden="true" /> : null}
-      <span className="truncate">{label.text}</span>
-    </span>
-  )
-}
-
 function ProjectBadge({ name, href, fullPage = false }: { name: string; href?: string | undefined; fullPage?: boolean | undefined }) {
   const cls = 'inline-flex h-[18px] max-w-[140px] shrink-0 items-center truncate rounded-md border border-border bg-muted px-1.5 font-mono text-xs leading-none font-medium text-foreground'
   if (!href) {
@@ -280,7 +266,7 @@ export function EditableRunTitle({
       <TaskLink scoped={scoped} to={to} title={title} data-task-control="title" className={titleClass}>
         {title}
       </TaskLink>
-      {rowLabels?.map((label) => <TaskRowLabelPill key={label.id} label={label} />)}
+      <TaskRowLabelGroup labels={rowLabels} />
       {isUnread(run) ? <UnreadMark /> : null}
       <button
         type="button"
@@ -337,7 +323,7 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
       <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.run, clamp), clamp && 'flex-1')}>
         {model.title}
       </TaskLink>
-      {!clamp ? model.rowLabels.map((label) => <TaskRowLabelPill key={label.id} label={label} />) : null}
+      {!clamp ? <TaskRowLabelGroup labels={model.rowLabels} /> : null}
       {model.unread ? <UnreadMark /> : null}
       {!clamp ? <span aria-hidden="true" className="flex-1" /> : null}
       {onTogglePin ? (
