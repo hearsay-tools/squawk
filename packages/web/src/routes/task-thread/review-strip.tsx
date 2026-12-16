@@ -92,7 +92,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   // on screen, not two competing ones. The open box and its notes outlive this panel, which
   // unmounts on every tab switch, until Send back, Accept, Draft PR or Cancel clears them
   // (hearsay-tools/squawk#4381).
-  const draftKey = projectId ? JSON.stringify([projectId, run.id]) : run.id
+  const draftKey = reviewDraftKey(run.id, projectId)
   const draft = useReviewNotesDraft(draftKey)
   const { notes, open: notesOpen, clear: clearDraft } = draft
   const setNotes = (next: string) => draft.update({ notes: next })
@@ -358,4 +358,8 @@ function ManualMergeLine({ command }: { command: string }) {
       <span className="truncate">manual path: {command}</span>
     </button>
   )
+}
+
+function reviewDraftKey(runId: string, projectId: string | undefined) {
+  return projectId ? JSON.stringify([projectId, runId]) : runId
 }

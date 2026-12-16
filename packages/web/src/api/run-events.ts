@@ -110,6 +110,7 @@ export function openItemSnapshots(ordered: readonly RunEvent[], live: readonly R
  * to exactly the component that asked for it.
  */
 export interface RunEventStreamOptions {
+  projectId?: string | undefined
   cursor?: string | undefined
   afterSeq?: number | undefined
   /** Optimized history keeps a bounded live tail; full-replay fallback leaves this absent. */
@@ -132,8 +133,8 @@ export function useRunEvents(runId: string | undefined, options: RunEventStreamO
   const carryRef = useRef(carryOver)
   carryRef.current = carryOver
 
+  const scope = options.projectId ?? queryScope()
   useEffect(() => {
-    const scope = queryScope()
     const stream = runId === undefined ? undefined : `${scope}/${runId}`
     const sameRun = stream !== undefined && streamOf.current === stream
     streamOf.current = stream
@@ -214,7 +215,7 @@ export function useRunEvents(runId: string | undefined, options: RunEventStreamO
       clearTimeout(flushTimer)
       release()
     }
-  }, [runId, cursor, afterSeq, maxEvents, compactAt, onCompact, onReset])
+  }, [scope, runId, cursor, afterSeq, maxEvents, compactAt, onCompact, onReset])
 
   return events
 }

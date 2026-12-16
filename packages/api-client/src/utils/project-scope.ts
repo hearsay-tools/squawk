@@ -41,9 +41,9 @@ export function getApiScope(): string | null {
 }
 
 /** The scoped API base — what the context carries and what deep links embed. */
-export function apiBase(): string {
+export function apiBase(projectId = activeProjectId): string {
   const scoped =
-    activeProjectId === null ? '' : `/p/${encodeURIComponent(activeProjectId)}`
+    projectId === null ? '' : `/p/${encodeURIComponent(projectId)}`
   return `${baseUrl}${API_PREFIX}${scoped}`
 }
 
@@ -82,9 +82,9 @@ export function apiPath(route: string): string {
 }
 
 /** The active project's prefix, or nothing — the one place the scoping rule is spelled. */
-function scopeRoute(route: string): string {
-  if (activeProjectId === null || WORKSPACE_LEVEL.test(route)) return route
-  return `/p/${encodeURIComponent(activeProjectId)}${route}`
+function scopeRoute(route: string, projectId = activeProjectId): string {
+  if (projectId === null || WORKSPACE_LEVEL.test(route)) return route
+  return `/p/${encodeURIComponent(projectId)}${route}`
 }
 
 /** Matches a cockpit API URL and captures the part after `/api`, scope included. */
@@ -106,7 +106,7 @@ const API_URL = /^\/api(?:\/v1)?(\/.*)$/
  * Anything that is not a cockpit API URL — a `/raw/...` asset, a `https://github.com/...` link,
  * a `data:` URI — is returned untouched. It is not ours to rewrite.
  */
-export function resolveApiUrl(url: string): string {
+export function resolveApiUrl(url: string, projectId = activeProjectId): string {
   // An absolute URL keeps its own origin — re-basing someone else's host is not ours to do — but
   // it still gets the version upgrade, because a transcript written before `/api/v1` existed can
   // just as easily carry `https://host/api/runs/…` as `/api/runs/…`, and the unversioned spelling
@@ -119,11 +119,11 @@ export function resolveApiUrl(url: string): string {
     const pathStart = url.indexOf('/', separator + 2)
     if (pathStart === -1) return url
     const origin = url.slice(0, pathStart)
-    const upgraded = upgradeApiPath(url.slice(pathStart))
+    const upgraded = upgradeApiPath(url.slice(pathStart), projectId)
     return upgraded === null ? url : `${origin}${upgraded}`
   }
   const withoutBase = baseUrl && url.startsWith(baseUrl) ? url.slice(baseUrl.length) : url
-  const upgraded = upgradeApiPath(withoutBase)
+  const upgraded = upgradeApiPath(withoutBase, projectId)
   return upgraded === null ? url : `${baseUrl}${upgraded}`
 }
 
@@ -132,11 +132,11 @@ export function resolveApiUrl(url: string): string {
  * scoped spelling, WITHOUT the configured base (the caller owns that, since an absolute URL keeps
  * its own origin instead). `null` when the path is not a cockpit API path at all.
  */
-function upgradeApiPath(path: string): string | null {
+function upgradeApiPath(path: string, projectId: string | null): string | null {
   const match = API_URL.exec(path)
   if (!match) return null
   const route = match[1] as string
   // Already scoped (`/p/<id>/…`) — the stored URL names its own project, so leave it.
   if (route.startsWith('/p/')) return `${API_PREFIX}${route}`
-  return `${API_PREFIX}${scopeRoute(route)}`
+  return `${API_PREFIX}${scopeRoute(route, projectId)}`
 }

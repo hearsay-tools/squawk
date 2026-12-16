@@ -110,13 +110,17 @@ export interface RunHistoryState {
   retainedPages: number
 }
 
+function olderPageError(failed: boolean, error: unknown): string | undefined {
+  if (!failed) return undefined
+  return error instanceof Error ? error.message : 'Could not load earlier items'
+}
+
 /**
  * Bounded transcript hydration: newest page and compact current-state context load in parallel,
  * then one cursor-resumed SSE carries live frames. Any optimized-path failure switches once to
  * the protected full-replay hook so a missing optimization never makes a session unreadable.
  */
-export function useRunHistory(runId: string | undefined): RunHistoryState {
-  const scope = queryScope()
+export function useRunHistory(runId: string | undefined, scope = queryScope()): RunHistoryState {
   const queryClient = useQueryClient()
   const historyKey = ['run-history', scope, runId] as const
   const contextKey = ['run-history-context', scope, runId] as const
@@ -125,7 +129,7 @@ export function useRunHistory(runId: string | undefined): RunHistoryState {
     queryKey: historyKey,
     enabled: runId !== undefined,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => getRunHistory(runId!, pageParam, { signal }),
+    queryFn: ({ pageParam, signal }) => getRunHistory(runId!, pageParam, { signal, projectId: scope }),
     getPreviousPageParam: (firstPage) => firstPage.olderCursor,
     getNextPageParam: (lastPage) => lastPage.newerCursor,
     maxPages: MAX_HISTORY_PAGES,
@@ -139,7 +143,7 @@ export function useRunHistory(runId: string | undefined): RunHistoryState {
     enabled: runId !== undefined,
     // A refetch that started before a newer write must not put the older snapshot back.
     queryFn: async ({ signal }) => {
-      const fresh = await getRunHistoryContext(runId!, { signal })
+      const fresh = await getRunHistoryContext(runId!, { signal, projectId: scope })
       return newerContext(queryClient.getQueryData(contextKey), fresh)
     },
     retry: 1,
@@ -149,7 +153,7 @@ export function useRunHistory(runId: string | undefined): RunHistoryState {
   // a new page drops the live frames before it, and a context older than those frames would leave
   // them out of the current state until a reload (hearsay-tools/cezarion#2588).
   const refreshNewest = useCallback(async (signal?: AbortSignal) => {
-    const options = signal ? { signal } : undefined
+    const options = { signal, projectId: scope }
     // The page first: the context read after it reaches it (`contextReachesPage`).
     const latest = await getRunHistory(runId!, undefined, options)
     const current = await getRunHistoryContext(runId!, options)
@@ -166,7 +170,7 @@ export function useRunHistory(runId: string | undefined): RunHistoryState {
   }, [refreshNewest, runId])
 
   const fallback = history.isError || context.isError
-  const fallbackEvents = useRunEvents(fallback ? runId : undefined, { onReset: recoverLive })
+  const fallbackEvents = useRunEvents(fallback ? runId : undefined, { projectId: scope, onReset: recoverLive })
   const pages = history.data?.pages ?? []
   const newestPage = pages.reduce<RunHistoryPage | undefined>(
     (latest, page) =>
@@ -236,6 +240,7 @@ export function useRunHistory(runId: string | undefined): RunHistoryState {
     return openItemSnapshots(orderedUnique(previous, current, live), live)
   }, [])
   const liveEvents = useRunEvents(!fallback && newestPage && !refreshPending ? runId : undefined, {
+    projectId: scope,
     cursor: newestPage?.liveCursor,
     afterSeq: newestPage?.asOfSeq,
     maxEvents: MAX_LIVE_EVENTS,
@@ -290,9 +295,7 @@ export function useRunHistory(runId: string | undefined): RunHistoryState {
     fallback,
     hasOlder: !fallback && Boolean(history.hasPreviousPage),
     isFetchingOlder: history.isFetchingPreviousPage,
-    olderError: history.isFetchPreviousPageError
-      ? history.error instanceof Error ? history.error.message : 'Could not load earlier items'
-      : undefined,
+    olderError: olderPageError(history.isFetchPreviousPageError, history.error),
     loadOlder,
     jumpToLatest,
     retainedPages: pages.length,

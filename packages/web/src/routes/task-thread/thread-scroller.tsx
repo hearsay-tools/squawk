@@ -75,6 +75,7 @@ const READER_DIRECTION_SLOP_PX = 24
 export function useThreadScroll(
   viewKey: string,
   options: {
+    startAtEnd?: boolean | undefined
     surface?: 'document' | 'panel'
     onLoadOlder?: (() => Promise<void>) | undefined
     onJumpToLatest?: (() => Promise<void>) | undefined
@@ -158,7 +159,7 @@ export function useThreadScroll(
     if (arrivedForRef.current !== viewKey) {
       arrivedForRef.current = viewKey
       askTargetRef.current = true
-      const memory = readThreadScroll(viewKey)
+      const memory = options.startAtEnd ? undefined : readThreadScroll(viewKey)
       if (memory && !memory.atBottom) {
         stuckRef.current = false
         pendingRestoreRef.current = memory.top
@@ -172,7 +173,7 @@ export function useThreadScroll(
     }
     if (pendingRestoreRef.current !== null) setOffset(pendingRestoreRef.current)
     else if (stuckRef.current) toBottom()
-  }, [viewKey, setOffset, toBottom])
+  }, [viewKey, setOffset, toBottom, options.startAtEnd])
 
   const ownsMeasurementRestore = useCallback((key: string): boolean => {
     // A destination render updates viewKeyRef before the old native ref detaches.

@@ -12,6 +12,7 @@ import { scopeTo } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
 import { CardDecision, CardQuickAction } from './card-decision'
 import type { useSelection } from './use-selection'
+import { PeekSession, PermissionDecisionRow } from './session'
 import { StateDecision } from './state-decision'
 
 export interface Decision {
@@ -73,8 +74,9 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
       {active ? (
         <div className="min-w-0 px-3 pb-4 md:px-4">
           {row.card || row.kind === 'question' ? <CardDecision {...props} cardId={row.card?.id} />
-            : row.kind === 'permission' ? <Button asChild><Link to={scopeTo(projectId, `/tasks/${group.run.id}`)}>Open task</Link></Button>
+            : row.kind === 'permission' ? <PermissionDecisionRow {...props} />
             : <StateDecision {...props} row={row} />}
+          <div className="mt-3"><PeekSession projectId={projectId} runId={group.run.id} /></div>
         </div>
       ) : null}
     </div>

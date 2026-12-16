@@ -6,6 +6,7 @@ import { makeHostRunSummary } from '@/test/multi-host.testkit'
 import { NeedsYouPage } from './page'
 
 vi.mock('@/lib/capabilities', () => ({ useActivityAvailability: () => 'available' }))
+vi.mock('./session', () => ({ PeekSession: () => null, PermissionDecisionRow: () => null }))
 vi.mock('./state-decision', () => ({ StateDecision: ({ projectId, onResolved }: { projectId: string; onResolved: () => void }) => (
   <button onClick={onResolved}>Resolve {projectId}</button>
 ) }))

@@ -1024,6 +1024,18 @@ describe('AskCard — read only', () => {
     </MemoryRouter>,
   ))
 
+  it('does not drop an active draft when a read-only transcript has the same ask ID', () => {
+    const view = (peek: boolean) => <MemoryRouter>
+      <AskCard ask={twoQuestionAsk} run={activeRun} />
+      {peek ? <AskCard ask={{ ...twoQuestionAsk, resolved: true }} run={activeRun} readOnly /> : null}
+    </MemoryRouter>
+    const client = seedRunners(createQueryClient())
+    const { rerender } = render(<QueryClientProvider client={client}>{view(false)}</QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    rerender(<QueryClientProvider client={client}>{view(true)}</QueryClientProvider>)
+    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('a supervised ask with readOnly stays read-only with Supervisor notified and a link to the task page', () => {
     readOnly({ ...singleAsk, routedToParent: true, parentRunId: parentId })
     expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-read-only')).toBe('true')

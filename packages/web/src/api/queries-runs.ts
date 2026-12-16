@@ -11,6 +11,7 @@ import {
 } from '@tanstack/react-query'
 import { ARCHIVED_RUNS_PAGE_MAX } from '@open-mercato/cezar-api-client/contract/run-limits'
 import { TASK_RESULT_DIFF_MAX_CHARS } from '@open-mercato/cezar-api-client/contract/task-result'
+import { useProjectScope } from './project-scope-context'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
   MessageInput,
@@ -153,10 +154,10 @@ export function useDestroyWorker(parentRunId: string) {
 }
 
 /** Complete relationship context, refreshed through the existing global run stream. */
-export function useRunRelationships(runId: string, options: { enabled?: boolean } = {}) {
+export function useRunRelationships(runId: string, options: { enabled?: boolean; projectId?: string | undefined } = {}) {
   return useQuery({
-    queryKey: queryKeys.runs.relationships(runId),
-    queryFn: ({ signal }) => getRunRelationships(runId, { signal }),
+    queryKey: queryKeys.runs.relationships(runId, options.projectId),
+    queryFn: ({ signal }) => getRunRelationships(runId, { signal, projectId: options.projectId }),
     enabled: options.enabled ?? true,
   })
 }
@@ -284,7 +285,8 @@ export function useArtifact(id: string, artifactId: string | null) {
 }
 
 export function useArtifactMetadata(runId: string, artifactId: string | null) {
-  return useQuery({ queryKey: [queryScope(), 'runs', 'artifact-metadata', runId, artifactId], queryFn: ({ signal }) => getArtifactMetadata(runId, artifactId!, { signal }), enabled: artifactId !== null, retry: false })
+  const projectId = useProjectScope().projectId ?? queryScope()
+  return useQuery({ queryKey: [projectId, 'runs', 'artifact-metadata', runId, artifactId], queryFn: ({ signal }) => getArtifactMetadata(runId, artifactId!, { signal, projectId }), enabled: artifactId !== null, retry: false })
 }
 
 export function useArtifacts(id: string, enabled = true) {
