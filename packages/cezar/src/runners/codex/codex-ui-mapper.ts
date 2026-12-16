@@ -23,6 +23,7 @@
  */
 
 import { codexStreamError } from './codex-stream-error.ts';
+import { imageGenerationToolItem } from './codex-generated-image.ts';
 
 import { collabParentItemId, mapHookCompleted, threadIdOf } from './codex-hook-mapper.ts';
 import type { CodexCollabTask, CodexUiMapperState, ReasoningAccumulator } from './codex-ui-mapper-state.ts';
@@ -338,7 +339,9 @@ function mapGenericItem(
       ? messageItem(raw, id)
       : type === 'reasoning'
         ? reasoningItem(raw, id, state)
-        : toolItem(raw, id, type, eventType, state);
+        : type === 'imageGeneration'
+          ? imageGenerationToolItem(raw, id, toolStatus(raw, eventType), errorMessage(raw.error))
+          : toolItem(raw, id, type, eventType, state);
   if (type === 'collabAgentToolCall' || type === 'collabToolCall') {
     return mapCollabToolCall(raw, id, eventType, state);
   }
