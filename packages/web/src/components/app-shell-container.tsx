@@ -2,12 +2,12 @@ import { projectAddress } from '@/api/run-address'
 import { useCallback, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun } from '@/api/queries'
+import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun, useRunsIndex } from '@/api/queries'
 import { useHostConnection } from '@/api/host-connection'
 import { useActiveHostStatus, useMainHealth, useMainHostsProjects, useMainHostsSignals, type ActiveHostStatus } from '@/api/hosts'
 import { isHostPrefixed } from '@/lib/host-context'
 import { useRunners } from '@/api/runners'
-import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
+import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import type { RailHostsData } from '@/components/rail-hosts'
 import type { HostSignalsSnapshot } from '@/lib/host-signals'
 import { AppShell, type AppShellProps } from '@/components/app-shell'
@@ -30,14 +30,16 @@ import { GitSidebar } from '@/routes/repo-git/git-sidebar'
 import { GithubSidebar } from '@/routes/github/github-sidebar'
 import { SettingsSidebar } from '@/routes/settings/settings-sidebar'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
+import { needsYouDecisionCount } from '@/lib/needs-you-model'
 import { pathnameProjectId, useActiveProjectId, stripProjectPrefix } from '@/lib/project-router'
-import { listCounts, runTitle } from '@/lib/task-groups'
+import { runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
 import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
 import { projectForgeInfo } from '@/lib/git-actions'
 
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin' | 'worktreePath'>
-const selectNeedsYou = (runs: RunSummary[]) => listCounts(runs).waiting
+const selectNeedsYou = (runs: RunSummary[]) => needsYouDecisionCount(runs)
+const selectWorkspaceNeedsYou = (index: RunsIndexResponse) => needsYouDecisionCount(index.runs)
 
 // Moved to `lib/repo-chip`; kept importable from here.
 export { repoChipOf } from '@/lib/repo-chip'
@@ -229,6 +231,7 @@ function shellProjectRail(
   version: string | null,
   hostsData: RailHostsData | undefined,
   navigation: HealthResponse['navigation'],
+  workspaceNeedsYou: number | undefined,
 ) {
   if (workspace) {
     return (
@@ -239,6 +242,7 @@ function shellProjectRail(
         onSwitchProject={(id) => void projectSwitch.go(id)}
         version={version}
         navigation={navigation}
+        workspaceNeedsYou={workspaceNeedsYou}
       />
     )
   }
@@ -250,6 +254,7 @@ function shellProjectRail(
         hostsData={hostsData}
         version={version}
         navigation={navigation}
+        workspaceNeedsYou={workspaceNeedsYou}
       />
     )
   }
@@ -268,6 +273,28 @@ function shellProjectSlots(sidebarProjectId: string | null, sidebarBoot: boolean
 
 function shellDocumentPageLabel(hasProjects: boolean, pathname: string, pageLabel: string | null): string | null {
   return !hasProjects && pathname === '/' ? 'Projects' : pageLabel
+}
+
+function useNeedsYouCounts(
+  sidebarProjectId: string | null,
+  projectId: string | null,
+  registry: ProjectsResponse | undefined,
+  projectQueriesEnabled: boolean,
+  sidebarBoot: boolean,
+) {
+  const projectNeedsYou = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, sidebarBoot, selectNeedsYou).data
+  const indexProjectId = registry !== undefined ? sidebarProjectId : (projectId !== 'default' ? projectId : null)
+  const selectProjectIndexNeedsYou = useCallback(
+    (index: RunsIndexResponse) => (
+      indexProjectId === null
+        ? undefined
+        : needsYouDecisionCount(index.runs.filter((row) => row.projectId === indexProjectId))
+    ),
+    [indexProjectId],
+  )
+  const projectIndexNeedsYou = useRunsIndex(true, undefined, selectProjectIndexNeedsYou).data
+  const workspaceNeedsYou = useRunsIndex(true, undefined, selectWorkspaceNeedsYou).data
+  return { needsYou: projectNeedsYou ?? projectIndexNeedsYou, workspaceNeedsYou }
 }
 
 /**
@@ -315,7 +342,13 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)
-  const needsYou = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, sidebarBoot, selectNeedsYou).data
+  const { needsYou, workspaceNeedsYou } = useNeedsYouCounts(
+    sidebarProjectId,
+    projectId,
+    registry,
+    projectQueriesEnabled,
+    sidebarBoot,
+  )
   const selectTitle = useCallback((runs: RunSummary[]): ShellTitleRun | undefined => {
     const run = runs.find((row) => row.id === titleContext.taskId)
     return run ? { title: run.title, titleSummary: run.titleSummary, titleOrigin: run.titleOrigin, worktreePath: run.worktreePath } : undefined
@@ -383,9 +416,10 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         sidebarList={viewSidebar}
         mobileProjects={mobileProjects}
         needsYou={needsYou}
+        workspaceNeedsYou={workspaceNeedsYou}
         toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}
         toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
-        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, navigation)}
+        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, navigation, workspaceNeedsYou)}
       >
         {children}
       </AppShell>

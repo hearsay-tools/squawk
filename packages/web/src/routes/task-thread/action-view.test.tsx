@@ -34,6 +34,7 @@ describe('ActionView', () => {
     const { container } = render(<ActionView {...props} tab={tab}><button>Merge</button></ActionView>)
     const view = container.querySelector('[data-slot="action-view"]')!
     expect(view.contains(screen.getByRole('heading', { name: card.title }))).toBe(true)
+    expect(view.querySelector('[data-slot="action-header-kind"]')?.textContent).toBe('Merge PR')
     expect(view.querySelector('[data-slot="action-header"] [data-slot="pill"]')).toBeNull()
     expect(view.querySelector('[data-slot="pr-chip"]')?.textContent).toContain('#42')
     expect(view.querySelector('time')?.dateTime).toBe(createdAt)
@@ -121,5 +122,19 @@ describe('ActionView', () => {
     view.scrollTop = 42
     rerender(page('two'))
     expect(view.scrollTop).toBe(42)
+  })
+
+  it('suppresses the repeated title header when hideHeader is set while keeping PR links and context', async () => {
+    const merge = { ...card, pr: { owner: 'org', repo: 'repo', number: 42 } }
+    const mergeTab = buildDockModel({ cards: [merge] }).tabs[0]!
+    const { container, rerender } = render(<ActionView {...props} tab={mergeTab} hideHeader><button>Merge</button></ActionView>)
+    expect(screen.queryByRole('heading', { name: card.title })).toBeNull()
+    expect(container.querySelector('[data-slot="action-header"] [data-slot="pr-chip"]')?.textContent).toContain('#42')
+    expect(await screen.findByText('the report')).toBeTruthy()
+
+    const plainTab = buildDockModel({ cards: [{ ...card, kind: 'question', blocking: true }] }).tabs[0]!
+    rerender(<ActionView {...props} tab={plainTab} hideHeader><button>Answer</button></ActionView>)
+    expect(container.querySelector('[data-slot="action-header"]')).toBeNull()
+    expect(screen.queryByText('Required')).toBeNull()
   })
 })

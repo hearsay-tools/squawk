@@ -94,6 +94,7 @@ export type AppShellProps = {
    *  Defaults to true so presentational mounts keep the project chrome. */
   hasProjects?: boolean | undefined
   needsYou?: number | undefined
+  workspaceNeedsYou?: number | undefined
   /** The desktop project rail (#618): a 60px workspace-level column left of the sidebar. A slot
    *  because the rail reads the registry and the runs index, and this shell must keep rendering
    *  where no QueryClient is provided. Absent renders nothing; hidden below `md` by its own frame. */
@@ -120,6 +121,15 @@ export function scrollArrivalKey(pathname: string, desktop: boolean): string {
   if (!desktop) return pathname
   const list = pathname.replace(/\/commits\/[^/]+\/?$/, '/commits')
   return list.endsWith('/git/commits') ? list.slice(0, -'/commits'.length) : list
+}
+
+function shellNeedsYouCount(
+  sidebarWorkspace: boolean,
+  workspaceNeedsYou: number | undefined,
+  needsYou: number | undefined,
+  signal: ProjectSignal | null | undefined,
+): number | undefined {
+  return sidebarWorkspace ? (workspaceNeedsYou ?? signal?.needsYou) : (needsYou ?? signal?.needsYou)
 }
 
 /**
@@ -162,6 +172,7 @@ export function AppShell({
   sidebarProjectId,
   hasProjects = true,
   needsYou,
+  workspaceNeedsYou,
   projectRail,
   hostLive,
   toolsStatus,
@@ -175,7 +186,7 @@ export function AppShell({
   const sidebarWorkspace = isDesktopWorkspaceRoute(pathname, currentProjectId)
   const scope = needsYouTabScope(currentProjectId, sidebarWorkspace)
   const signal = scope === null ? undefined : scopedSignal(mobileProjects, scope)
-  const count = sidebarWorkspace ? signal?.needsYou : needsYou ?? signal?.needsYou
+  const count = shellNeedsYouCount(sidebarWorkspace, workspaceNeedsYou, needsYou, signal)
   const items = visibleNavItems({ forge: forgeAvailable, navigation, needsYou: count })
   const { activeTo, current: activeItem, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, items)
   const [menuOpen, setMenuOpen] = React.useState(false)

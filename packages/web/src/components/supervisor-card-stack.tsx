@@ -1,5 +1,5 @@
-import { type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
@@ -15,8 +15,7 @@ import {
   type CardViewProps,
 } from '@/components/card-views'
 import type { EnginePick } from '@/components/engine-pills'
-import { PillTab } from '@/components/pill-tab'
-import { StatusDot } from '@/components/status-dot'
+import { StackPanelSlot, StackStrip } from '@/components/needs-you-card-selector'
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
@@ -41,7 +40,6 @@ import {
 import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 import { ActionHeader, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
-import { NeedsYouPanePortal } from '@/routes/task-thread/needs-you-pane'
 import { Markdown } from '@/routes/task-thread/markdown'
 
 /**
@@ -72,11 +70,61 @@ type CardShellVariant = 'blocking' | 'operator' | 'checklist' | 'default'
 
 function stackClass(surface: 'thread' | 'drawer', host: CardViewHost | undefined, panelTab: DockTab | undefined) {
   return cn(
-    'flex min-w-0 flex-col gap-1.5',
+    'flex min-w-0 flex-col',
+    host?.needsYou && !host.besideNeedsYou ? 'h-full flex-1 gap-0' : 'gap-1.5',
     surface === 'thread' && 'min-h-0 flex-initial',
-    host?.needsYou && !host.besideNeedsYou && 'h-full flex-1 [&>[data-slot=card-dock-strip]]:px-3 [&>[data-slot=card-dock-strip]]:py-2',
     surface === 'drawer' && panelTab !== undefined && panelScrollsItself(panelTab) && 'min-h-0 flex-1',
   )
+}
+
+function editedCardName(
+  tab: DockTab,
+  getValues: (card: SupervisorCard, fields: readonly CardField[]) => Record<string, unknown>,
+): string | undefined {
+  if (tab.kind !== 'card' || !tab.view.cardName) return undefined
+  const fields = resolveCardFields(tab.card, tab.ui)
+  return tab.view.cardName(tab.card, getValues(tab.card, fields))?.trim() || undefined
+}
+
+function namedDockTabs(
+  tabs: readonly DockTab[],
+  getValues: (card: SupervisorCard, fields: readonly CardField[]) => Record<string, unknown>,
+): DockTab[] {
+  // A view that names its card follows an edited name, so the tab and the heading agree. An
+  // unedited name keeps the dock's label, which tells two cards with one name apart.
+  return tabs.map((tab): DockTab => {
+    const named = editedCardName(tab, getValues)
+    if (!named || tab.kind !== 'card' || !tab.view.cardName) return tab
+    const initial = tab.view.cardName(tab.card, initialCardValues(resolveCardFields(tab.card, tab.ui)))
+    return named === initial ? tab : { ...tab, label: truncateDockLabel(named, TAB_LABEL_MAX_CHARS) }
+  })
+}
+
+function resolveStackSelection(
+  dockId: string,
+  tabs: readonly DockTab[],
+  dock: ReturnType<typeof useCardDockState>,
+  host: CardViewHost | undefined,
+) {
+  const needsYou = Boolean(host?.needsYou)
+  const effectiveActiveTab = needsYou ? (dock.activeTab ?? tabs[0]) : dock.activeTab
+  const panelTab = needsYou ? effectiveActiveTab : dock.panelTab
+  const panelDomId = panelTab !== undefined ? `${dockId}-panel` : undefined
+  const hidesStrip = needsYou && !host?.besideNeedsYou && tabs.length <= 1
+  const activeTabDomId = !hidesStrip && effectiveActiveTab ? `${dockId}-tab-${effectiveActiveTab.id}` : undefined
+  const hideHeader = needsYou && tabs.length > 1
+  const selectNeedsYouTab = (tab: DockTab) => {
+    if (tab.id !== effectiveActiveTab?.id || host?.besideNeedsYou) dock.clickTab(tab)
+  }
+  return {
+    effectiveActiveTabId: effectiveActiveTab?.id ?? null,
+    activeTabId: dock.activeTab?.id ?? null,
+    panelTab,
+    panelDomId,
+    activeTabDomId,
+    hideHeader,
+    selectNeedsYouTab,
+  }
 }
 
 export function SupervisorCardStack({
@@ -97,31 +145,22 @@ export function SupervisorCardStack({
   })
   if (totalItemCount === 0 && notices.length === 0) return null
 
-  // A view that names its card follows an edited name, so the tab and the heading agree. An
-  // unedited name keeps the dock's label, which tells two cards with one name apart.
-  const tabs = dock.model.tabs.map((tab): DockTab => {
-    if (tab.kind !== 'card' || !tab.view.cardName) return tab
-    const fields = resolveCardFields(tab.card, tab.ui)
-    const named = tab.view.cardName(tab.card, getValues(tab.card, fields))
-    if (!named || named === tab.view.cardName(tab.card, initialCardValues(fields))) return tab
-    return { ...tab, label: truncateDockLabel(named, TAB_LABEL_MAX_CHARS) }
-  })
-
-  const panelTab = host?.needsYou ? dock.activeTab : dock.panelTab
-  const panelDomId = `${dockId}-panel`
-  const activeTabDomId = dock.activeTab ? `${dockId}-tab-${dock.activeTab.id}` : undefined
+  const tabs = namedDockTabs(dock.model.tabs, getValues)
+  const sel = resolveStackSelection(dockId, tabs, dock, host)
   const barrierText = barrierCounterLabel(blockingCount)
+  const resolveTitle = (tab: DockTab) => editedCardName(tab, getValues)
 
-  const panel = panelTab !== undefined ? (
+  const panel = sel.panelTab !== undefined ? (
     <CardDockPanel
-      panelDomId={panelDomId}
-      activeTabDomId={activeTabDomId}
-      tab={panelTab}
+      panelDomId={sel.panelDomId!}
+      activeTabDomId={sel.activeTabDomId}
+      tab={sel.panelTab}
       run={run}
       projectId={projectId}
       surface={surface}
       compact={compact}
       host={host}
+      hideHeader={sel.hideHeader}
       totalItemCount={totalItemCount}
       onAllResolved={onAllResolved}
       renderCard={renderCard}
@@ -133,28 +172,38 @@ export function SupervisorCardStack({
       <section
         data-slot="supervisor-card-stack"
         data-surface={surface}
-        data-open-tab={dock.panelTab?.id}
+        data-open-tab={sel.panelTab?.id}
         aria-label="Action items"
-        className={stackClass(surface, host, panelTab)}
+        className={stackClass(surface, host, sel.panelTab)}
       >
         <CardResumeNotices
           notices={notices}
           onDismiss={(id) => setNotices((prev) => prev.filter((item) => item.id !== id))}
         />
-
-        {tabs.length > 0 ? (
-          <CardDockStrip
-            dockId={dockId}
-            panelDomId={panelTab !== undefined ? panelDomId : undefined}
-            tabs={tabs}
-            activeTabId={dock.activeTab?.id ?? null}
-            totalItemCount={totalItemCount}
-            barrierText={barrierText}
-            onSelectTab={dock.clickTab}
-          />
-        ) : null}
-
-        {host?.besideNeedsYou ? <NeedsYouPanePortal>{panel}</NeedsYouPanePortal> : panel}
+        <StackStrip
+          dockId={dockId}
+          panelDomId={sel.panelDomId}
+          tabs={tabs}
+          activeTabId={sel.activeTabId}
+          effectiveActiveTabId={sel.effectiveActiveTabId}
+          totalItemCount={totalItemCount}
+          barrierText={barrierText}
+          host={host}
+          resolveTitle={resolveTitle}
+          onSelectDockTab={dock.clickTab}
+          onSelectNeedsYouTab={sel.selectNeedsYouTab}
+        />
+        <StackPanelSlot
+          host={host}
+          dockId={dockId}
+          panelDomId={sel.panelDomId}
+          tabs={tabs}
+          effectiveActiveTabId={sel.effectiveActiveTabId}
+          barrierText={barrierText}
+          resolveTitle={resolveTitle}
+          onSelectNeedsYouTab={sel.selectNeedsYouTab}
+          panel={panel}
+        />
       </section>
     </CardEngineDraftContext.Provider>
   )
@@ -317,107 +366,6 @@ export function useCardControls({
   return { engineDraftStore, notices, setNotices, getValues, renderCard, handleSubmit, errors, inFlight }
 }
 
-function CardDockStrip({
-  dockId,
-  panelDomId,
-  tabs,
-  activeTabId,
-  totalItemCount,
-  barrierText,
-  onSelectTab,
-}: {
-  dockId: string
-  panelDomId: string | undefined
-  tabs: readonly DockTab[]
-  activeTabId: string | null
-  totalItemCount: number
-  barrierText: string | undefined
-  onSelectTab: (tab: DockTab) => void
-}) {
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let nextIndex: number | undefined
-    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length
-    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length
-    else if (event.key === 'Home') nextIndex = 0
-    else if (event.key === 'End') nextIndex = tabs.length - 1
-    if (nextIndex === undefined) return
-    event.preventDefault()
-    tabRefs.current[nextIndex]?.focus()
-  }
-
-  return (
-    <div
-      data-slot="card-dock-strip"
-      className="flex min-w-0 shrink-0 flex-nowrap items-center gap-x-2 gap-y-1.5 md:flex-wrap"
-    >
-      <span
-        data-slot="card-dock-heading"
-        className="shrink-0 text-xs font-semibold whitespace-nowrap text-foreground tabular-nums"
-      >
-        Needs you · {totalItemCount}
-      </span>
-
-      <div
-        role="tablist"
-        aria-label="Needs you"
-        data-slot="card-dock-tablist"
-        className="-m-0.5 flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:none] md:flex-initial md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden"
-      >
-        {tabs.map((tab, index) => {
-          const isActive = activeTabId === tab.id
-          const tabIndex = isActive || (activeTabId === null && index === 0) ? 0 : -1
-          return (
-            <PillTab
-              key={tab.id}
-              ref={(node) => {
-                tabRefs.current[index] = node
-              }}
-              id={`${dockId}-tab-${tab.id}`}
-              role="tab"
-              aria-selected={isActive}
-              aria-controls={isActive ? panelDomId : undefined}
-              tabIndex={tabIndex}
-              active={isActive}
-              surface="filled"
-              data-slot="card-dock-tab"
-              data-tab-id={tab.id}
-              data-blocking={tab.blocking ? 'true' : undefined}
-              onClick={() => onSelectTab(tab)}
-              onKeyDown={(event) => handleKeyDown(event, index)}
-            >
-              {tab.blocking ? (
-                <StatusDot tone="pending" aria-hidden="true" data-slot="card-dock-dot" />
-              ) : null}
-              <span className="max-w-[180px] truncate">{tab.label}</span>
-              {tab.kind === 'todo' ? (
-                <span
-                  data-slot="card-dock-count"
-                  className="text-xs font-semibold text-muted-foreground tabular-nums"
-                >
-                  {tab.count}
-                </span>
-              ) : null}
-              {tab.blocking ? <span className="sr-only"> (required)</span> : null}
-            </PillTab>
-          )
-        })}
-      </div>
-
-      {barrierText ? (
-        <span
-          data-slot="card-dock-barrier"
-          className="ms-auto hidden shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-semantic-amber md:inline-flex"
-        >
-          <ShieldAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          <span>{barrierText}</span>
-        </span>
-      ) : null}
-    </div>
-  )
-}
-
 function cardBorderClass(card: SupervisorCard): string {
   if (card.blocking) return 'border-pending/45'
   if (card.authority === 'operator') return 'border-accent-strong/35'
@@ -439,6 +387,7 @@ function CardDockPanel({
   surface,
   compact,
   host,
+  hideHeader,
   totalItemCount,
   onAllResolved,
   renderCard,
@@ -451,6 +400,7 @@ function CardDockPanel({
   surface: 'thread' | 'drawer'
   compact: boolean
   host: CardViewHost | undefined
+  hideHeader: boolean
   totalItemCount: number
   onAllResolved: (() => void) | undefined
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
@@ -494,7 +444,7 @@ function CardDockPanel({
       className={panelClass}
     >
       {host?.needsYou ? (
-        <ActionView tab={tab} runId={run.id} linkedCardId={host.needsYou.cardId} ask={host.ask}>
+        <ActionView tab={tab} runId={run.id} linkedCardId={host.needsYou.cardId} ask={host.ask} hideHeader={hideHeader}>
           {body}
         </ActionView>
       ) : body}

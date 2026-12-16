@@ -10,15 +10,16 @@ import { Pill } from '@/components/pill'
 import { ReferenceChip } from '@/components/reference-chip'
 import { Button } from '@/components/ui/button'
 import type { DockStandaloneAskTab, DockTab } from '@/lib/card-dock-state'
-import { cardLinkPill } from '@/lib/supervisor-cards'
+import { cardKindLabel, cardLinkPill } from '@/lib/supervisor-cards'
 import { cn } from '@/lib/utils'
 import { AskContext } from './ask-card'
 import { firstAnswerControl } from './pending-ask-navigation'
 import { TaskFileScope } from './task-file-scope'
 import type { ThreadAsk } from './thread-state'
 
-function HeaderLine({ title, blocking, createdAt, children }: {
+function HeaderLine({ title, kind, blocking, createdAt, children }: {
   title: string
+  kind?: string | undefined
   blocking: boolean
   createdAt: string | undefined
   children?: ReactNode
@@ -26,6 +27,7 @@ function HeaderLine({ title, blocking, createdAt, children }: {
   return (
     <header data-slot="action-header" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <h3 className="min-w-0 text-base font-semibold wrap-anywhere text-foreground">{title}</h3>
+      {kind ? <span data-slot="action-header-kind">{kind}</span> : null}
       {children}
       <RelativeTime iso={createdAt} ago />
       {blocking ? <Pill className="bg-inbox-count text-inbox-count-foreground">Required</Pill> : <span>does not block the task</span>}
@@ -43,43 +45,66 @@ export function CardPullRequestChip({ title, pr }: { title: string; pr: CardPull
   )
 }
 
-export function ActionHeader({ card }: { card: SupervisorCard }) {
+function ActionCardLink({ card }: { card: SupervisorCard }) {
   const { pr } = toSupervisorCardSummary(card)
   const link = cardLinkPill(card)
+  if (pr) return <CardPullRequestChip title={card.title} pr={pr} />
+  if (!link) return null
   return (
-    <HeaderLine title={card.title} blocking={card.blocking} createdAt={card.createdAt}>
-      {pr ? (
-        <CardPullRequestChip title={card.title} pr={pr} />
-      ) : link ? (
-        <a href={link.href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap min-w-0 items-center wrap-anywhere text-link-foreground underline focus-visible:outline-2 active:opacity-75">
-          {link.label}
-        </a>
-      ) : null}
+    <a href={link.href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap min-w-0 items-center wrap-anywhere text-link-foreground underline focus-visible:outline-2 active:opacity-75">
+      {link.label}
+    </a>
+  )
+}
+
+export function ActionHeader({ card }: { card: SupervisorCard }) {
+  return (
+    <HeaderLine title={card.title} kind={cardKindLabel(card.kind)} blocking={card.blocking} createdAt={card.createdAt}>
+      <ActionCardLink card={card} />
     </HeaderLine>
   )
 }
 
-function StandaloneIntro({ tab, ask }: { tab: DockStandaloneAskTab; ask: ThreadAsk | undefined }) {
+function ActionLinksOnly({ card }: { card: SupervisorCard }) {
+  const { pr } = toSupervisorCardSummary(card)
+  const link = cardLinkPill(card)
+  if (!pr && !link) return null
+  return (
+    <div data-slot="action-header" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <ActionCardLink card={card} />
+    </div>
+  )
+}
+
+function StandaloneIntro({ tab, ask, hideHeader }: {
+  tab: DockStandaloneAskTab
+  ask: ThreadAsk | undefined
+  hideHeader: boolean
+}) {
   const question = tab.ask.questions[0]
   const live = ask?.id === tab.ask.id ? ask : undefined
   const context = live?.context ?? tab.ask.context
   const ts = live?.ts ?? tab.ask.ts
   return (
     <>
-      <HeaderLine title={question?.header || question?.question || tab.label} blocking createdAt={ts} />
+      {hideHeader ? null : <HeaderLine title={question?.header || question?.question || tab.label} kind="Question" blocking createdAt={ts} />}
       {context ? <AskContext text={context} ts={ts} /> : null}
     </>
   )
 }
 
-function ActionIntro({ tab, ask }: { tab: DockTab; ask: ThreadAsk | undefined }) {
+function ActionIntro({ tab, ask, hideHeader }: {
+  tab: DockTab
+  ask: ThreadAsk | undefined
+  hideHeader: boolean
+}) {
   if (tab.kind === 'todo') return null
-  if (tab.kind === 'standalone-ask') return <StandaloneIntro tab={tab} ask={ask} />
+  if (tab.kind === 'standalone-ask') return <StandaloneIntro tab={tab} ask={ask} hideHeader={hideHeader} />
   const live = ask && matchesQuestionCardAsk(tab.card, ask) ? ask : undefined
   const context = live?.context ?? tab.card.context
   return (
     <>
-      <ActionHeader card={tab.card} />
+      {hideHeader ? <ActionLinksOnly card={tab.card} /> : <ActionHeader card={tab.card} />}
       {context ? <AskContext text={context} ts={live?.ts ?? tab.card.createdAt} /> : null}
     </>
   )
@@ -115,12 +140,14 @@ function scrollToItem(view: HTMLElement, item: HTMLElement) {
   view.scrollTop += item.getBoundingClientRect().top - view.getBoundingClientRect().top - 12
 }
 
-export function ActionView({ tab, runId, projectId, linkedCardId, ask, children }: {
+export function ActionView({ tab, runId, projectId, linkedCardId, ask, hideHeader = false, children }: {
   tab: DockTab
   runId: string
   projectId?: string | undefined
   linkedCardId: string | null
   ask?: ThreadAsk | undefined
+  /** Omit the repeated title header when a selected row or card selector already heads this card. */
+  hideHeader?: boolean | undefined
   children: ReactNode
 }) {
   const viewRef = useRef<HTMLDivElement>(null)
@@ -175,9 +202,9 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, children 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div ref={viewRef} data-slot="action-view" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
-        <div className="mx-auto flex w-full max-w-[var(--measure)] flex-col gap-4 px-3.5 py-4 wrap-break-word md:px-6">
+        <div className={cn('mx-auto flex w-full max-w-[var(--measure)] flex-col gap-4 px-3.5 wrap-break-word md:px-6', hideHeader ? 'pt-2 pb-4' : 'py-4')}>
           <TaskFileScope runId={runId} projectId={projectId}>
-            <ActionIntro tab={tab} ask={ask} />
+            <ActionIntro tab={tab} ask={ask} hideHeader={hideHeader} />
             <div
               ref={panelRef}
               data-slot="action-view-card"

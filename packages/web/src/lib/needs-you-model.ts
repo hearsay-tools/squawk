@@ -74,3 +74,12 @@ export function needsYouGroups(runs: readonly RunSummary[]): NeedsYouGroup[] {
   ranked.sort((a, b) => a.tier - b.tier || Date.parse(a.group.since) - Date.parse(b.group.since))
   return ranked.map(entry => entry.group)
 }
+
+/** Total actionable decision rows across non-failed groups (cardless failures stay out of the amber badge). */
+export function needsYouDecisionCount(runs: readonly RunSummary[]): number {
+  let total = 0
+  for (const group of needsYouGroups(runs)) {
+    if (!group.failed) total += group.rows.length
+  }
+  return total
+}

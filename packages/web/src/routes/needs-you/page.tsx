@@ -65,14 +65,34 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], refresh
     if (complete && requested !== kind) write(next => { next.delete('kind'); return next })
   }, [complete, requested, kind, write])
   const filters = [null, 'required', ...new Set(items.map(item => item.row.kind))]
+  const taskCount = new Set(items.map(item => JSON.stringify([item.projectId, item.group.run.id]))).size
+  const summary = items.length > 0
+    ? `${items.length} ${items.length === 1 ? 'card' : 'cards'} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`
+    : undefined
   const working = projects.reduce((total, project) => total + project.runs.filter(run =>
     !isOwnedWorker(run) && !run.archived && run.status === 'running').length, 0)
   return (
-    <TablePage route="needs-you" density={pageShellDensity(items.length)} header={{ title: 'Needs you', scope: workspace ? 'Workspace' : undefined }}>
+    <TablePage
+      route="needs-you"
+      density={pageShellDensity(items.length)}
+      header={{
+        title: 'Needs you',
+        scope: workspace ? 'Workspace' : undefined,
+        status: summary ? (
+          <span data-slot="needs-you-summary" className="pt-1.5 text-xs font-medium text-muted-foreground tabular-nums">
+            {summary}
+          </span>
+        ) : undefined,
+      }}
+    >
       <div data-slot="needs-you-page" className="mx-auto flex w-full max-w-5xl flex-col gap-4">
         {!complete ? <ReadError refresh={refresh} unread={unread} /> : null}
         {items.length > 0 ? (
-          <div role="group" aria-label="Filter decisions" className="flex flex-wrap gap-2">
+          <div
+            role="group"
+            aria-label="Filter decisions"
+            className="flex flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-x-visible md:py-0"
+          >
             {filters.map(filter => (
               <PillTab key={filter ?? ''} active={kind === filter} aria-pressed={kind === filter} onClick={() => write(next => {
                 if (filter === null) next.delete('kind')
