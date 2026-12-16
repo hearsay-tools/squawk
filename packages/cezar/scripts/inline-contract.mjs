@@ -50,9 +50,9 @@ scan(dist);
 const PLUGIN_PACKAGE = '@hearsay-tools/squawk/plugin';
 const PLUGIN_SPEC = /^@hearsay-tools\/squawk\/plugin(?:\/(runtime|model-settings|managed-cli|pi-rpc|acp|feature))?$/;
 /** The module specifier literals of a declaration file: `from`, side-effect `import` and `import(...)` types. */
-function declarationSpecifiers(text) {
+function declarationSpecifiers(text, dts = true) {
   const found = [];
-  traverse(parse(text, { sourceType: 'module', plugins: [['typescript', { dts: true }]] }), (node) => {
+  traverse(parse(text, { sourceType: 'module', plugins: [['typescript', { dts }]] }), (node) => {
     if ((node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration'
       || node.type === 'TSImportType' || node.type === 'ImportExpression') && node.source?.type === 'StringLiteral') found.push(node.source);
   });
@@ -254,7 +254,7 @@ for (const name of PURE_CONTRACT_MODULES) {
 }
 for (const file of readdirSync(pureDir)) {
   const text = readFileSync(join(pureDir, file), 'utf8');
-  for (const { value } of declarationSpecifiers(text)) {
+  for (const { value } of declarationSpecifiers(text, file.endsWith('.d.ts'))) {
     if (!PURE_CONTRACT_MODULES.some(name => value === `./${name}.js`)) {
       throw new Error(`Unexpected import in pure contract ${file}: ${value}`);
     }

@@ -1,4 +1,4 @@
-import { expect, expectTypeOf, it } from 'vitest';
+import { expect, expectTypeOf, it, vi, afterEach } from 'vitest';
 import { AUTOMATION_EVENTS, AUTOMATION_LOG_RESULTS } from './automation-constants.ts';
 import { type AutomationSchedule, nextOccurrence, onceInstant } from './automation-schedule-math.ts';
 import { automationScheduleSchema } from './automation-schedule.ts';
@@ -6,10 +6,13 @@ import { automationEventSchema, automationLogResultSchema } from './automations.
 import { findReportById, REPORTS_QUERY_MAX } from './reports-constants.ts';
 import { reportsQuerySchema } from './reports.ts';
 
+afterEach(() => { vi.useRealTimers() })
+
 it('keeps browser choices, schedule shape and search bounds in sync with server validation', () => {
   expect(automationEventSchema.options).toEqual(AUTOMATION_EVENTS);
   expect(automationLogResultSchema.options).toEqual(AUTOMATION_LOG_RESULTS);
   expectTypeOf<AutomationSchedule>().toEqualTypeOf<typeof automationScheduleSchema._output>();
+  vi.useFakeTimers({ now: 0 })
   const once = { type: 'once', at: '2026-03-08T12:00', timeZone: 'America/New_York' } as const;
   expect(onceInstant(once)).toBe(1_772_985_600_000);
   expect(nextOccurrence(once, 0, 'UTC')).toBe(onceInstant(once));
