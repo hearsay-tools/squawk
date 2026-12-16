@@ -7,7 +7,7 @@ import type { RunRecord } from '../../runs/run-decode.ts';
 import type { RunStore } from '../../runs/store.ts';
 import { RunWriteRefusedError } from '../../runs/run-claims-topic.ts';
 import { rootsAwaitingPeer } from '../../runs/conversation-ledger.ts';
-import type { ConversationLedger, RunAccess, RunQueries, RunLookup } from '../../runs/ports.ts';
+import type { ConversationLedger, RunAccess, RunQueries, RunLookup, TranscriptFactsPort } from '../../runs/ports.ts';
 export { rootsAwaitingPeer };
 import { conversationOf, DEFAULT_GRANTS, familyRecordIdOf, familyRecordOf, finishing, historyDeleting, holdsOperation, messageRelation, receiptsOf, type Lookup } from '../../runs/task-rights.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
@@ -63,7 +63,7 @@ function familyRecipientSettlement(root: RunRecord, request: ConversationMessage
   return recipient.status === 'done' ? 'completed-without-reply' : recipient.status as 'failed' | 'cancelled';
 }
 
-type ProjectionPass = Map<string, ReturnType<RunStore['transcriptFacts']['transcriptFacts']>>;
+type ProjectionPass = Map<string, ReturnType<TranscriptFactsPort['transcriptFacts']>>;
 
 /** Repair observation only; replay never inserts agent inputs or starts execution. A ledger whose
  *  history is being deleted projects nothing: its events would recreate deleted transcripts

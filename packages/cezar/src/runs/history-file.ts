@@ -103,6 +103,24 @@ export async function readHistoryTextAsync(dataDir: string, id: string): Promise
   }
 }
 
+/** Identity for a recovery check, including same-length replacements and rewrites. */
+export function fileStamp(path: string): string | undefined {
+  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+  if (!stat) return undefined;
+  if (!stat.isFile()) throw new Error('Not a regular file');
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+}
+
+/** Require both a transcript and its index. A change to either form invalidates recovery. */
+export function recoveryHistoryStamp(dataDir: string, id: string): string | undefined {
+  const paths = historyPaths(dataDir, id);
+  const plain = fileStamp(paths.plain);
+  const archive = fileStamp(paths.compressed);
+  const facts = fileStamp(paths.facts);
+  if ((!plain && !archive) || !facts) return undefined;
+  return `${plain}:${archive}:${facts}`;
+}
+
 /** Which form exists, without reading either: the plain byte length, or the archive's stat. */
 export function historyStat(dataDir: string, id: string): { plainSize?: number; archive?: Stats } {
   const { plain, compressed } = historyPaths(dataDir, id);

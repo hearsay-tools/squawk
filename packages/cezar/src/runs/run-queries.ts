@@ -4,6 +4,7 @@
  * the indexed finds. Each query lays the held records over the rows it read. `RunStore` keeps one
  * of these as `store.queries`.
  */
+import { VerifiedConversations } from './verified-conversations.ts';
 import { z } from 'zod';
 import { projectWriteRefused } from '../project-fence.ts';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
@@ -70,6 +71,10 @@ export interface QueriesState {
 export class RunQueriesTopic implements RunQueries, RunFamilyReads {
   private verifiedDestroys = new Map<string, number>();
   constructor(private readonly state: QueriesState) {}
+
+  verifiedConversations(): VerifiedConversations {
+    return new VerifiedConversations(this.state, root => this.listFamilyRunIds(root));
+  }
 
   /** A complete checkpoint is not enough: stamp only a checked destroy at its unchanged revision.
    * Missing stamps always read the record, including recovery after cleanup but before commit. */

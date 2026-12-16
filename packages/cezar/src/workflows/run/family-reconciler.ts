@@ -31,6 +31,8 @@ export interface FamilyReconcileContext {
  * through `SquawkPluginApi.registerFamilyReconcileParticipant`.
  */
 export interface FamilyReconcileParticipant {
+  /** Opt in only when all dependencies of this pass are local to the settled family. */
+  canReuseRecovery?(family: readonly RunRecord[]): boolean;
   beforeFamilyPass(family: readonly RunRecord[], ctx: FamilyReconcileContext): void;
   familiesAwaiting(runId: string): string[];
 }
@@ -230,23 +232,32 @@ export class FamilyReconciler {
     return [...this.liveFamilyRootIds()].flatMap(rootId => this.familyMembers(rootId));
   }
 
+  private recoveryCheck: { root: string; verify(family: readonly RunRecord[]): void } | undefined;
+
   /**
    * Recovery's full pass (#661): every family whose root carries a conversation — settled ones
-   * too, so a projection or outcome a crash interrupted is repaired — then every live family.
+   * too, so a projection or outcome a crash interrupted is repaired. Only reuse a clean pass
+   * when its sole participant opted in and all its inputs still match.
    * Only roots with a conversation are read; a settled family without one has nothing to settle:
    * the other repair the sweep makes on a finished member (a cancelled root's Finish
    * intent) is a clause of `isLiveRecord`, so open already holds that family.
    * Everything else asks `reconcileWorkerWaits()`, which covers the live families (#779).
    */
   async reconcileRecoveryWorkerFamilies(): Promise<void> {
+    const participants = this.allParticipants();
+    const verified = participants.length === 1 && participants[0]?.participant.canReuseRecovery
+      ? this.context.store.queries.verifiedConversations() : undefined;
     for (const rootId of this.context.store.queries.listConversationRootIds()) {
       if (this.context.store.claims.writeRefusal(rootId)) continue;
+      if (verified?.skip(rootId, id => this.host.isActive(id))) continue;
       this.recoveryFactsPending = true;
       await this.context.store.transcriptFacts.prepareRecoveryFacts(rootId);
       if (this.context.disposed()) return;
       this.recoveryFactsPending = false;
-      this.host.reconcileWorkerWaits(rootId);
+      if (verified) this.recoveryCheck = { root: rootId, verify: verified.begin(rootId) };
+      try { this.host.reconcileWorkerWaits(rootId); } finally { this.recoveryCheck = undefined; }
     }
+    verified?.flush();
   }
 
   /** Authority and wait live on disk; these collections are admission/timer caches only. One
@@ -277,6 +288,17 @@ export class FamilyReconciler {
     this.context.store.queries.withReadCache(() => this.reconcileFamilyPass(familyRootId));
   }
 
+  private verifyRecovery(verify: (family: readonly RunRecord[]) => void, family: readonly RunRecord[]): void {
+    for (const run of family) {
+      if (this.host.isActive(run.id)) return;
+      const proof = this.context.store.taskExecutions.readTaskExecutionState(run.id);
+      if (proof === 'absent' && run.delegation?.role === 'worker') return;
+      if (run.delegation?.role === 'root' && !isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id))) return;
+      if (proof !== 'absent' && (proof === 'unknown' || proof.phase !== 'complete' || proof.interrupted || proof.abandoned)) return;
+    }
+    verify(family);
+  }
+
   private reconcileFamilyPass(familyRootId?: string): void {
     this.reconcilingWorkers = true;
     this.reconcilingFamily = familyRootId;
@@ -289,8 +311,12 @@ export class FamilyReconciler {
         now: new Date().toISOString(),
         isSettled: (run: RunRecord) => isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id)),
       };
+      const check = this.recoveryCheck;
       for (const { id, participant } of this.allParticipants()) {
-        runPluginSeam('Family reconcile participant beforeFamilyPass', id, () => participant.beforeFamilyPass(family, passContext), undefined);
+        runPluginSeam('Family reconcile participant beforeFamilyPass', id, () => {
+          participant.beforeFamilyPass(family, passContext);
+          if (check && check.root === familyRootId && participant.canReuseRecovery?.(family)) this.verifyRecovery(check.verify, family);
+        }, undefined);
       }
       for (const root of family) {
         if (root.delegation?.role === 'root' && root.delegation.conversation) {
