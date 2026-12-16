@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { toRunSummary, type ApiRun } from '@open-mercato/cezar-api-client/contract/runs'
 import { makeRunRecord, RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { makeCardWait, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { makeCardWait, makeHumanWait, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 
 export const ids = {
   permission: randomUUID(), question: randomUUID(), reply: randomUUID(), review: randomUUID(), release: randomUUID(),
@@ -58,7 +58,9 @@ function tasks() {
         [manual.id]: { fields: [], view: { id: 'checklist' }, submitLabel: 'Done' },
       },
     }),
-    task(ids.reply, 'Update the support playbook', 8, {}),
+    task(ids.reply, 'Update the support playbook', 8, {
+      waits: [makeHumanWait({ registeredAt: ago(6), askSeq: 4, turnId: 'turn-1' })],
+    }),
     task(ids.review, 'Review retry limits', 16, { status: RUN_STATUS.review, finishedAt: ago(4) }),
   ]
 }
