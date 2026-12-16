@@ -62,3 +62,34 @@ it('opens the first desktop arrival after an empty read but respects collapse', 
   rerender(rows)
   expect(result.current.open).toBeUndefined()
 })
+
+it('keeps a newer selection or collapse when an earlier submission finishes', () => {
+  const { result } = renderHook(() => useSelection(rows, true))
+  const first = result.current
+  act(() => result.current.select('c'))
+  act(() => first.resolve('a'))
+  expect(result.current.visible.map(item => item.key)).toEqual(['b', 'c'])
+  expect(result.current.open?.key).toBe('c')
+  const second = result.current
+  act(() => result.current.select(''))
+  act(() => second.resolve('b'))
+  expect(result.current.open).toBeUndefined()
+})
+
+it('advances a delayed completion using the current queue, not a removed successor', () => {
+  const { result, rerender } = renderHook(items => useSelection(items, true), { initialProps: rows })
+  const submit = result.current.resolve
+  rerender([rows[0]!, rows[2]!])
+  act(() => submit('a'))
+  expect(result.current.open?.key).toBe('c')
+  expect(result.current.stale).toBeUndefined()
+})
+
+it('does not replace the current decision with an earlier expiry notice', () => {
+  const { result } = renderHook(() => useSelection(rows, true))
+  const previous = result.current
+  act(() => result.current.select('b'))
+  act(() => previous.expire(rows[0]!))
+  expect(result.current.open?.key).toBe('b')
+  expect(result.current.stale).toBeUndefined()
+})
