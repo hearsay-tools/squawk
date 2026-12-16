@@ -1,7 +1,9 @@
 /** Public modules must export only values present in the inlined bundle. The build checks
  *  every name, including those used only by plugins outside this package. No source scan at boot. */
 export const PLUGIN_CONTRACT = '@hearsay-tools/squawk/plugin/contract';
+export const PURE_CONTRACT_MODULES: readonly string[] = ['automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time'];
 const modules = [
+  ...PURE_CONTRACT_MODULES,
   'active-provider', 'activity', 'agent-config', 'agent-input', 'agent-profiles', 'agent-tools', 'artifacts',
   'ask', 'attachments', 'attention', 'attention-constants', 'automation-requests', 'automation-schedule',
   'automation-storage', 'automation-tool', 'automations', 'cards', 'ci-wait', 'cockpit-items', 'config-requests',
@@ -14,7 +16,7 @@ const modules = [
   'runner-install', 'runner-skills', 'runners', 'runs', 'scheduled-tasks', 'session-context', 'skills',
   'task-options', 'task-result', 'task-wait', 'task-workspace', 'tool-display', 'ui-state-requests',
   'usage-limit-hold', 'version', 'wait-limits', 'wait-tools', 'waiting-on', 'waits', 'worker-outcome',
-  'workflow-file', 'workflow-requests', 'workflows', 'workspace', 'workspace-events', 'zoned-time',
+  'workflow-file', 'workflow-requests', 'workflows', 'workspace', 'workspace-events',
 ];
 
 /** Exact matches only: never normalize or decode an untrusted subpath into an allowed one. */

@@ -30,6 +30,7 @@ export default defineConfig({
     name: 'server',
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    exclude: ['src/features/*/screen-src/**'],
     // Pins CEZ_HOME to a per-worker sandbox so no case can write the developer's
     // real ~/.cezar — see the file for the failure it prevents.
     setupFiles: ['./vitest.setup.ts'],

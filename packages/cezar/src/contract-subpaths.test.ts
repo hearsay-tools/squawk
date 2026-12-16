@@ -75,6 +75,9 @@ describe('contract module subpaths', () => {
 
 /** The pure helpers moved out of `runs.ts`, `live.ts` and `projects.ts`, by their new module. */
 const MOVED: Record<string, string[]> = {
+  'automation-constants': ['AUTOMATION_EVENTS', 'AUTOMATION_LOG_RESULTS', 'automationFailureNotice'],
+  'reports-constants': ['REPORTS_QUERY_MAX', 'findReportById'],
+  'zoned-time': ['zonedParts'],
   attachments: ['FILE_ATTACHMENT_MEDIA_TYPES', 'isImageMediaType', 'isAttachmentMediaType', 'attachmentExtension', 'isImageAttachmentName'],
   'attention-constants': ['ATTENTION_RANK', 'ATTENTION_BUCKETS', 'ATTENTION_RUNGS', 'WEBHOOK_TRIGGERS', 'DEFAULT_WEBHOOK_TRIGGERS'],
   'run-labels': ['runWorkflowLabel'],
@@ -99,6 +102,12 @@ describe('pure helpers in their own modules', () => {
 
   it.each(Object.keys(MOVED))('contract/%s loads only itself', (name) => {
     expect(probe(`@open-mercato/cezar-contract/${name}`).loaded).toEqual([`contract/src/${name}.ts`]);
+  });
+
+  it('loads browser schedule math through the mirror with only the clock dependency', () => {
+    expect(probe('@open-mercato/cezar-api-client/contract/automation-schedule-math').loaded).toEqual([
+      'api-client/src/contract/automation-schedule-math.ts', 'contract/src/automation-schedule-math.ts', 'contract/src/zoned-time.ts',
+    ]);
   });
 
   it('the root still exports every moved name, bound to its new module', () => {

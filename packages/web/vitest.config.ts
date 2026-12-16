@@ -13,10 +13,13 @@ const { default: viteConfig } = await import(new URL('./vite.config.ts', import.
 export default mergeConfig(
   viteConfig,
   defineConfig({
+    resolve: { dedupe: ['react', 'react-dom', 'react-router', '@testing-library/react'] },
     test: {
       name: 'web',
       // The card-view guard loads server card kinds from source, before the plugin package is built.
       alias: [
+        { find: /^@hearsay-tools\/squawk\/cockpit-kit$/, replacement: fileURLToPath(new URL('./src/plugin-kit/index.ts', import.meta.url)) },
+        { find: /^@hearsay-tools\/squawk\/cockpit-kit\/test$/, replacement: fileURLToPath(new URL('./src/plugin-kit/test.tsx', import.meta.url)) },
         { find: /^@hearsay-tools\/squawk\/plugin$/, replacement: fileURLToPath(new URL('../cezar/src/plugin/index.ts', import.meta.url)) },
         { find: /^@hearsay-tools\/squawk\/plugin\/feature$/, replacement: fileURLToPath(new URL('../cezar/src/plugin/feature.ts', import.meta.url)) },
         ...Array.from(CONTRACT_ENTRIES, ([specifier, name]) => ({
@@ -25,12 +28,14 @@ export default mergeConfig(
         })),
       ],
       environment: 'jsdom',
+      // Keep ?raw text for stylesheet assertions without installing styles in jsdom.
+      css: { include: [/\.css\?raw(?:&|$)/] },
       // Node 26 exposes undefined localStorage without --localstorage-file. Disable
       // the Node globals so Vitest installs jsdom's per-window storage instead
       // (hearsay-tools/cezarion#2454). Node 24 accepts this flag too.
       execArgv: ['--no-experimental-webstorage'],
       setupFiles: ['./vitest.setup.ts'],
-      include: ['src/**/*.test.{ts,tsx}'],
+      include: ['src/**/*.test.{ts,tsx}', '../cezar/src/features/*/screen-src/**/*.test.{ts,tsx}'],
     },
   }),
 )

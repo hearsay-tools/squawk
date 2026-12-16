@@ -4,7 +4,9 @@ import { z } from 'zod';
 // redeclared — the same one-way direction `./runs.ts` takes towards `./workflows.ts`.
 import { createRunInputBaseSchema } from './create-run-input.ts';
 import { automationScheduleSchema, onceStatusSchema } from './automation-schedule.ts';
+import { AUTOMATION_EVENTS, AUTOMATION_LOG_RESULTS, AUTOMATION_LAST_ERROR_MAX } from './automation-constants.ts';
 
+export * from './automation-constants.ts';
 export { onceStatusSchema, type OnceStatus } from './automation-schedule.ts';
 
 /**
@@ -15,14 +17,7 @@ export { onceStatusSchema, type OnceStatus } from './automation-schedule.ts';
 
 // ---- the definition ------------------------------------------------------------------------
 
-/** The GitHub activity an automation reacts to. Four events, all bounded polls — never a webhook. */
-export const automationEventSchema = z.enum([
-  'pull_request.opened',
-  'issue.opened',
-  'issue.labeled',
-  'issue.unlabeled',
-]);
-export type AutomationEvent = z.infer<typeof automationEventSchema>;
+export const automationEventSchema = z.enum(AUTOMATION_EVENTS);
 
 /**
  * The bounded candidate filter.
@@ -144,8 +139,6 @@ export const automationHistoryScanSchema = z.object({
   cursor: automationCursorSchema.optional(),
 });
 
-/** The longest `lastError` the scheduler stores. */
-export const AUTOMATION_LAST_ERROR_MAX = 1_000;
 /** `github` kind: the error of the last failed check and when it failed, until a check succeeds. */
 export const automationLastErrorShape = {
   lastError: z.string().max(AUTOMATION_LAST_ERROR_MAX).optional(),
@@ -177,48 +170,7 @@ export const automationRuntimeStateSchema = z.object({
 });
 export type AutomationRuntimeState = z.infer<typeof automationRuntimeStateSchema>;
 
-/** Consecutive failed checks after which the cockpit and `hsq automation list` show the error. */
-export const AUTOMATION_FAILURE_NOTICE_AFTER = 3;
-
-export interface AutomationFailureNotice {
-  consecutiveFailures: number;
-  lastError: string;
-  lastErrorAt?: string;
-  /** When the scheduler tries again. */
-  retryAt?: string;
-}
-
-/** The failure a GitHub automation shows, or undefined while fewer checks than the threshold failed in a row. */
-export function automationFailureNotice(state: AutomationRuntimeState | undefined): AutomationFailureNotice | undefined {
-  const failures = state?.consecutiveFailures ?? 0;
-  if (failures < AUTOMATION_FAILURE_NOTICE_AFTER || !state?.lastError) return undefined;
-  return {
-    consecutiveFailures: failures,
-    lastError: state.lastError,
-    ...(state.lastErrorAt ? { lastErrorAt: state.lastErrorAt } : {}),
-    ...(state.backoffUntil ? { retryAt: state.backoffUntil } : {}),
-  };
-}
-
-/** What one poll decided about one candidate. `baseline` and `preview` are bookkeeping rows: no
- *  task was launched and none was meant to be. */
-export const automationLogResultSchema = z.enum([
-  'launched',
-  'no-match',
-  'duplicate',
-  'rate-limited',
-  'error',
-  'baseline',
-  'preview',
-  'skipped',
-  // schedule kind: a Run now launch, a missed occurrence fired once after a gap, a launch that threw.
-  'manual',
-  'catch-up',
-  'failed',
-  // once schedule: Squawk started after its latest start, so nothing launched.
-  'missed',
-]);
-export type AutomationLogResult = z.infer<typeof automationLogResultSchema>;
+export const automationLogResultSchema = z.enum(AUTOMATION_LOG_RESULTS);
 
 /** One row of `automation-log.ndjson` — the audit trail the log view renders. */
 export const automationLogRecordSchema = z.object({

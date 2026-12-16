@@ -1,7 +1,7 @@
 import { registerHooks } from 'node:module';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONTRACT_ENTRIES } from './contract-modules.ts';
+import { PURE_CONTRACT_MODULES, CONTRACT_ENTRIES } from './contract-modules.ts';
 
 /** The primary public plugin entry (spec 2026-11-24-plugin-loader-and-runner-kit § 4). */
 export const PLUGIN_ENTRY_SPECIFIER = '@hearsay-tools/squawk/plugin';
@@ -34,14 +34,15 @@ let installed = false;
 /** Squawk's own package. Any specifier in it outside the allowlisted plugin entries is refused. */
 const PACKAGE_NAME = '@hearsay-tools/squawk';
 
-/** Resolve only the running kit. Source uses individual modules; builds share one bundle. */
+/** Resolve only the running kit. Source uses individual modules; only schema entries share a bundle. */
 export function resolvePluginEntry(specifier: string, moduleUrl = import.meta.url): string | undefined {
   if (specifier !== PACKAGE_NAME && !specifier.startsWith(`${PACKAGE_NAME}/`)) return undefined;
   if (Object.hasOwn(PLUGIN_ENTRY_SUBPATHS, specifier)) return runningPluginEntryUrl(moduleUrl, PLUGIN_ENTRY_SUBPATHS[specifier]);
   const contract = CONTRACT_ENTRIES.get(specifier);
   if (contract) {
     const ext = extname(fileURLToPath(moduleUrl));
-    const path = ext === '.ts' ? `../../../contract/src/${contract}.ts` : `../contract/index${ext}`;
+    const built = PURE_CONTRACT_MODULES.includes(contract) ? `pure/${contract}` : 'index';
+    const path = ext === '.ts' ? `../../../contract/src/${contract}.ts` : `../contract/${built}${ext}`;
     return new URL(path, moduleUrl).href;
   }
   throw new Error(`Cannot import ${specifier}: a plugin imports Squawk only from ${PLUGIN_ENTRY_SPECIFIER} (or its documented kit subpaths).`);
