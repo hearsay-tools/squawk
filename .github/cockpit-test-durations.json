@@ -5,65 +5,66 @@
     "root": "packages/web/e2e",
     "runs": [
       {
-        "id": 49674661438,
-        "headSha": "5b46d3ec423cddb4e0f149d788db8701e11c9a41",
+        "id": 49820177373,
+        "headSha": "195056374a42ec901c528a6360a253a0ab5ca4e4",
         "jobs": [
-          153007893374,
-          153007893411,
-          153007893416,
-          153007893471,
-          153007893488,
-          153007893497,
-          153007893544,
-          153007893611
+          153500366649,
+          153500366690,
+          153500366720,
+          153500366761,
+          153500366779,
+          153500366819,
+          153500366822,
+          153500366909
         ]
       },
       {
-        "id": 49673911330,
-        "headSha": "52c4ff2c23147b237eb5f1b3f3962306114bdeb9",
+        "id": 49809500091,
+        "headSha": "524878cc4574b183883a8c8b0c921410609197f8",
         "jobs": [
-          153005247067,
-          153005247076,
-          153005247097,
-          153005247137,
-          153005247174,
-          153005247200,
-          153005247276,
-          153005247372
+          153462695458,
+          153462695490,
+          153462695508,
+          153462695518,
+          153462695523,
+          153462695535,
+          153462695571,
+          153462695630
         ]
       },
       {
-        "id": 49591339253,
-        "headSha": "eaafdf5db029838347e7aa6bf5496a155e6cc32d",
+        "id": 49798422161,
+        "headSha": "e830296c624b5be386cdf835a02f2b65479f1907",
         "jobs": [
-          152709781729,
-          152709781787,
-          152709781885,
-          152709781949,
-          152709782280,
-          152709782756,
-          152709783182,
-          152709822676
+          153424124323,
+          153424124334,
+          153424124344,
+          153424124351,
+          153424124403,
+          153424124450,
+          153424124535,
+          153424124690
         ]
       }
     ],
     "estimatedFiles": [],
-    "baselineCommit": "5b46d3ec423cddb4e0f149d788db8701e11c9a41",
+    "baselineCommit": "f4b5898ab9988a0aaddb690863d53dbd697019d8",
     "updatedFiles": [
-      "cockpit-items.e2e.ts",
-      "composer-defaults.e2e.ts",
+      "needs-you-page.e2e.ts",
+      "plugin-screens.e2e.ts",
+      "reports-host-plugin.e2e.ts",
+      "activity-preview-absent.e2e.ts",
+      "activity.e2e.ts",
+      "live-preview.e2e.ts",
       "preview-agent-cdp.e2e.ts",
       "preview-graphics.e2e.ts",
-      "preview-leak-detection.e2e.ts",
-      "supervised-task-activity.e2e.ts",
-      "task-list-virtualization.e2e.ts",
-      "task-tab-row-fold.e2e.ts",
-      "task-thread-layout.e2e.ts"
+      "question-tab.e2e.ts",
+      "task-side-pane.e2e.ts"
     ],
     "remainingChanges": 0
   },
   "durationsMs": {
-    "activity.e2e.ts": 22926,
+    "activity.e2e.ts": 11959,
     "agent-browser-tabs.e2e.ts": 3513,
     "agents-dock.e2e.ts": 11624,
     "artifact-project-links.e2e.ts": 9299,
@@ -96,7 +97,7 @@
     "index-workload.e2e.ts": 24319,
     "ios-sweep.e2e.ts": 14275,
     "issue-linked-tasks.e2e.ts": 6296,
-    "live-preview.e2e.ts": 39514,
+    "live-preview.e2e.ts": 27907,
     "markdown-preview.e2e.ts": 8727,
     "mobile-projects.e2e.ts": 14052,
     "mobile-tab-bar.e2e.ts": 26652,
@@ -172,17 +173,17 @@
     "no-boot-project.e2e.ts": 4813,
     "phone-ask-card.e2e.ts": 44696,
     "phone-composer.e2e.ts": 26388,
-    "preview-agent-cdp.e2e.ts": 13569,
+    "preview-agent-cdp.e2e.ts": 8138,
     "preview-density.e2e.ts": 11454,
-    "preview-graphics.e2e.ts": 10706,
+    "preview-graphics.e2e.ts": 21351,
     "preview-leak-detection.e2e.ts": 9592,
     "reports-webhooks-absent.e2e.ts": 10370,
     "task-header-phone.e2e.ts": 48484,
     "stored-diff.e2e.ts": 18286,
     "files-publication-link.e2e.ts": 16917,
-    "question-tab.e2e.ts": 39715,
+    "question-tab.e2e.ts": 59668,
     "supervised-task-activity.e2e.ts": 27034,
-    "task-side-pane.e2e.ts": 74750,
+    "task-side-pane.e2e.ts": 100512,
     "task-tab-row-fold.e2e.ts": 21891,
     "phone-sheet-swipe.e2e.ts": 19482,
     "phone-shell-gestures.e2e.ts": 16461,
@@ -192,7 +193,10 @@
     "visible-transitions.e2e.ts": 1377,
     "multi-question-cards.e2e.ts": 16222,
     "standing-pr-watch.e2e.ts": 23037,
-    "activity-preview-absent.e2e.ts": 26592,
-    "cockpit-items.e2e.ts": 21011
+    "activity-preview-absent.e2e.ts": 34179,
+    "cockpit-items.e2e.ts": 21011,
+    "needs-you-page.e2e.ts": 34939,
+    "plugin-screens.e2e.ts": 11324,
+    "reports-host-plugin.e2e.ts": 4955
   }
 }
