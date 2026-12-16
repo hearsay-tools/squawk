@@ -347,6 +347,8 @@ function answerChoiceFromView(id: string, scope: string, label: string) {
 const STRIP = '[data-slot="card-dock-strip"]'
 const pill = (id: string) => `${STRIP} [data-slot="card-dock-tab"][data-tab-id="${id}"]`
 const JUMP = '[data-slot="action-view-jump"]'
+// The jump button stays mounted so the scroller never resizes: hidden means invisible and inert.
+const JUMP_HIDDEN = `(() => { const jump = document.querySelector('${JUMP}'); return jump.inert && getComputedStyle(jump).visibility === 'hidden' })()`
 
 function selected(id: string, text: string) {
   browser.waitForFunction(`document.querySelector('${pill(id)}[aria-selected="true"]') && document.querySelector('${VIEW}')?.textContent.includes(${JSON.stringify(text)})`)
@@ -399,8 +401,7 @@ describe('the Needs you tab', () => {
           && jump.contains(document.elementFromPoint(x, y));
       })()`, undefined, JUMP)).toBe(true)
       browser.click(JUMP)
-      // The button stays mounted so the scroller never resizes; hidden means invisible and inert.
-      browser.waitForFunction(`(() => { const jump = document.querySelector('${JUMP}'); return jump.inert && getComputedStyle(jump).visibility === 'hidden' })()`)
+      browser.waitForFunction(JUMP_HIDDEN)
       const after = sampleView()
       expect(after.scrollTop).toBeGreaterThan(0)
       expect(after.windowScroll).toBe(0)
@@ -436,7 +437,7 @@ describe('the Needs you tab', () => {
     browser.waitForFunction(`document.querySelector('${VIEW}')?.textContent.includes('Notify support')`)
     settleVisual(browser, JUMP, { idle: true })
     browser.click(JUMP)
-    browser.waitForFunction(`document.querySelector('${JUMP}') === null`)
+    browser.waitForFunction(JUMP_HIDDEN)
     expect(waitForSettledSample(browser, `(() => {
       const view = document.querySelector('${VIEW}');
       const button = view.querySelector('[data-action="card-submit"]').getBoundingClientRect();
