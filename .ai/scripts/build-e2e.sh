@@ -46,6 +46,7 @@ cd "$REPO_ROOT"
 npm exec -w @wjarka/cezarion -- tsc -p tsconfig.json --outDir "$OUT/dist"
 node packages/cezar/scripts/inline-contract.mjs "$OUT/dist"
 node packages/cezar/scripts/copy-runner-assets.mjs "$REPO_ROOT/packages/cezar/src/runners" "$OUT/dist/runners"
+node packages/cezar/scripts/build-plugin-screens.mjs "$OUT/dist"
 # VITE_CEZ_E2E=1 is the cockpit e2e mode (hearsay-tools/cezarion#415): it pins useNow and
 # every refetchInterval in the bundle, and makes Vite emit the `.cez-e2e-build` marker the
 # bootstrap checks.

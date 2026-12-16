@@ -9,7 +9,20 @@ const route = z.strictObject({
   kind: z.literal('route'),
   path: z.string().regex(/^\/api\/v1(?:\/[a-zA-Z0-9_-]+)+$/),
 });
-const page = z.enum(['/activity', '/reports', '/automations']);
+export const builtInPage = z.enum(['/activity', '/reports', '/automations']);
+const reserved = /^\/(?:activity|api|git|github|new|settings|skills|tasks|tools|workflows|reports|automations)(?:\/|$)/;
+export const cockpitScreenSchema = z.strictObject({
+  id: cockpitItemIdSchema,
+  scope: z.enum(['project', 'workspace']),
+  title: text(80),
+  route: z.string().regex(/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/).refine(path => !reserved.test(path)),
+  entryUrl: z.string().regex(/^\/api\/v1\/cockpit\/screens\/[a-z][a-z0-9._-]*\/entry\.mjs$/),
+  styleUrl: z.string().regex(/^\/api\/v1\/cockpit\/screens\/[a-z][a-z0-9._-]*\/style\.css$/).optional(),
+});
+export type CockpitScreen = z.infer<typeof cockpitScreenSchema>;
+const page = z.union([builtInPage, cockpitScreenSchema.shape.route]);
+export const automationLogPage = z.string().regex(/^\/automations\/[a-zA-Z0-9_-]+\/log$/);
+const screenChild = z.string().regex(/^\/[a-z0-9-]+(?:\/[a-zA-Z0-9_-]+)+$/).refine(path => !reserved.test(path));
 const navigationTarget = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('page'), path: page }), route,
 ]);
@@ -25,7 +38,7 @@ export const cockpitNavigationItemSchema = z.strictObject({
 export type CockpitNavigationItem = z.infer<typeof cockpitNavigationItemSchema>;
 
 export const cockpitTaskTargetSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('page'), path: z.union([page, z.string().regex(/^\/automations\/[a-zA-Z0-9_-]+\/log$/)]) }), route,
+  z.strictObject({ kind: z.literal('page'), path: z.union([page, automationLogPage, screenChild]) }), route,
 ]);
 export const cockpitTaskLineSchema = z.strictObject({
   id: cockpitItemIdSchema,

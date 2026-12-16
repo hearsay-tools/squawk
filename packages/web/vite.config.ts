@@ -41,11 +41,36 @@ export function e2eBuildMarker(): Plugin {
   }
 }
 
+const shared = [
+  ['react', 'plugin-react', 'react-shim'],
+  ['react/jsx-runtime', 'plugin-jsx-runtime', 'jsx-runtime-shim'],
+  ['react-router', 'plugin-react-router', 'react-router-shim'],
+  ['@hearsay-tools/squawk/cockpit-kit', 'cockpit-kit', 'index'],
+] as const
+
+function cockpitImportMap(): Plugin {
+  return {
+    name: 'cockpit-import-map',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle }) {
+        const imports = Object.fromEntries(shared.map(([specifier, entry, source]) => {
+          if (!bundle) return [specifier, `/src/plugin-kit/${source}.ts`]
+          const chunk = Object.values(bundle).find(item => item.type === 'chunk' && item.isEntry && item.name === entry)
+          if (!chunk) throw new Error(`Missing cockpit import map entry: ${entry}`)
+          return [specifier, `/${chunk.fileName}`]
+        }))
+        return [{ tag: 'script', attrs: { type: 'importmap' }, children: JSON.stringify({ imports }), injectTo: 'head-prepend' }]
+      },
+    },
+  }
+}
+
 export default defineConfig({
   root: appDir,
   base: '/',
   // Tailwind v4 is CSS-first: the whole theme lives in src/styles/index.css, there is no tailwind.config.js.
-  plugins: [react(), tailwindcss(), e2eBuildMarker(), productIdentityPlugin()],
+  plugins: [react(), tailwindcss(), e2eBuildMarker(), productIdentityPlugin(), cockpitImportMap()],
   // `@/…` → packages/web/src — the alias shadcn/ui components import `cn` through. Mirrored in
   // tsconfig.json `paths`.
   //
@@ -74,7 +99,12 @@ export default defineConfig({
     outDir: resolve(packagesDir, 'cezar/web/dist'),
     emptyOutDir: true,
     rolldownOptions: {
-      input: { index: resolve(appDir, 'index.html'), 'live-worker': resolve(appDir, 'src/api/live-worker.ts') },
+      preserveEntrySignatures: 'exports-only',
+      input: {
+        index: resolve(appDir, 'index.html'),
+        'live-worker': resolve(appDir, 'src/api/live-worker.ts'),
+        ...Object.fromEntries(shared.map(([, entry, source]) => [entry, resolve(appDir, `src/plugin-kit/${source}.ts`)])),
+      },
       output: {
         entryFileNames: chunk => chunk.name === 'live-worker' ? 'live-worker.js' : 'assets/[name]-[hash].js',
         codeSplitting: {

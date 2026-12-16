@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router'
 
 import { useHealth, useProjects } from '@/api/queries'
 import { githubRepoBase } from '@/lib/tasks-table'
-import { useNavigationItems } from '@/lib/capabilities'
+import { useCockpitScreens, useNavigationItems } from '@/lib/capabilities'
 import { readStoredProjectLocation } from '@/lib/last-location'
 import { pathnameProjectId } from '@/lib/project-router'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
@@ -42,6 +42,7 @@ export function useProjectSwitch(): {
   const registry = useProjects().data
   const health = useHealth().data
   const navigation = useNavigationItems()
+  const screens = useCockpitScreens()
   // `useProjectRepoBase`, for a project other than the routed one.
   const repoBaseOf = React.useCallback(
     (projectId: string) =>
@@ -61,15 +62,15 @@ export function useProjectSwitch(): {
     (projectId: string): ProjectSwitchTarget =>
       projectId === currentProjectId
         ? { href: currentHref, verify: false }
-        : projectSwitchTarget(projectId, readStoredProjectLocation(projectId), { registry, matchRoute, navigation }),
-    [registry, matchRoute, navigation, currentProjectId, currentHref],
+        : projectSwitchTarget(projectId, readStoredProjectLocation(projectId), { registry, matchRoute, screens, navigation }),
+    [registry, matchRoute, screens, navigation, currentProjectId, currentHref],
   )
   const go = React.useCallback(
     async (projectId: string) => {
       if (projectId === currentProjectId) return supersedeProjectSwitch()
-      await switchToProject(projectId, readStoredProjectLocation(projectId), { registry, repoBaseOf, matchRoute, navigation })
+      await switchToProject(projectId, readStoredProjectLocation(projectId), { registry, repoBaseOf, matchRoute, screens, navigation })
     },
-    [registry, repoBaseOf, matchRoute, navigation, currentProjectId],
+    [registry, repoBaseOf, matchRoute, screens, navigation, currentProjectId],
   )
   return { target, go }
 }

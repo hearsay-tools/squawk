@@ -27,6 +27,7 @@ export type ProjectSwitchContext = {
   /** The router's own matcher (`matchProjectRoute`), injected so this module does not load the
    *  route tree. */
   matchRoute: ProjectRouteMatcher
+  screens?: HealthResponse['cockpitScreens']
   navigation: HealthResponse['navigation']
 }
 
@@ -52,11 +53,10 @@ export function projectSwitchTarget(
   try {
     const pathname = page.replace(/[?#].*$/, '')
     decodeURI(pathname) // a malformed percent escape is no page; the router would only warn
-    const route = context.matchRoute(pathname)
-    if (route === null) return home
+    const route = context.matchRoute(pathname, context.screens)
     const availability = rememberedPageAvailability(route, context.navigation)
-    if (availability === 'absent') return home
     if (availability === 'unknown') return { ...home, verify: true, pendingNavigation: true }
+    if (!route || availability === 'absent') return home
     return { href: page, verify: Object.keys(route.params).some((name) => name !== 'projectId') }
   } catch {
     // A saved path the router cannot decode (`%`, `%E0%A4%A`). This runs in the rail's render,
@@ -260,11 +260,11 @@ export function supersedeProjectSwitch(): void {
 // A palette can unmount on selection. The location controller resumes its latest click.
 let pendingSwitch: {
   timer: ReturnType<typeof setTimeout>
-  resume: (navigation: NonNullable<HealthResponse['navigation']>) => void
+  resume: (navigation: NonNullable<HealthResponse['navigation']>, screens?: HealthResponse['cockpitScreens']) => void
 } | undefined
 
-export function resumeProjectSwitch(navigation: HealthResponse['navigation']): void {
-  if (navigation) pendingSwitch?.resume(navigation)
+export function resumeProjectSwitch(navigation: HealthResponse['navigation'], screens?: HealthResponse['cockpitScreens']): void {
+  if (navigation) pendingSwitch?.resume(navigation, screens)
 }
 
 export async function switchToProject(
@@ -281,7 +281,7 @@ export async function switchToProject(
         supersedeProjectSwitch()
         void host.navigate?.(target.href, { state: { projectSwitchFallback: true } })
       }, CHECK_TIMEOUT_MS),
-      resume: navigation => { void switchToProject(projectId, stored, { ...context, navigation }) },
+      resume: (navigation, screens) => { void switchToProject(projectId, stored, { ...context, navigation, screens }) },
     }
     return
   }

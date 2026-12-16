@@ -1,3 +1,4 @@
+import type { HealthResponse } from '@open-mercato/cezar-api-client'
 import * as React from 'react'
 
 /** A project page the router really serves: its project-relative pattern (`/tasks/:id/changes`)
@@ -6,6 +7,7 @@ import * as React from 'react'
  *  the project switch does not load the whole route tree. */
 export type ProjectRouteMatcher = (
   pathname: string,
+  screens?: HealthResponse['cockpitScreens'],
 ) => { pattern: string; navigationPage?: string; params: Record<string, string | undefined> } | null
 
 /** The app's route matcher. `App` provides the real `matchProjectRoute`; there is no default,

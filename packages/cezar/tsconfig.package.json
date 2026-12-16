@@ -1,6 +1,26 @@
 {
   // Packaged tests import built modules. CI checks them after the application build.
   "extends": "./tsconfig.test.json",
-  "include": ["test/e2e/**/*.ts"],
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "paths": {
+      // Use the workspace dependency so contract sources stay external to the server build.
+      "@hearsay-tools/squawk/plugin/contract": ["./node_modules/@open-mercato/cezar-contract/src/index.ts"],
+      "@hearsay-tools/squawk/plugin/contract/*": ["./node_modules/@open-mercato/cezar-contract/src/*.ts"],
+      "@hearsay-tools/squawk/plugin": ["./src/plugin/index.ts"],
+      "@hearsay-tools/squawk/plugin/runtime": ["./src/plugin/runtime.ts"],
+      "@hearsay-tools/squawk/plugin/model-settings": ["./src/plugin/model-settings.ts"],
+      "@hearsay-tools/squawk/plugin/managed-cli": ["./src/plugin/managed-cli.ts"],
+      "@hearsay-tools/squawk/plugin/pi-rpc": ["./src/plugin/pi-rpc.ts"],
+      "@hearsay-tools/squawk/plugin/feature": ["./src/plugin/feature.ts"],
+      "@hearsay-tools/squawk/plugin/acp": ["./src/plugin/acp.ts"],
+      "@hearsay-tools/squawk/cockpit-kit": ["./dist/cockpit-kit.d.ts"],
+      "react": ["../web/node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["../web/node_modules/@types/react/jsx-runtime.d.ts"],
+      "react-router": ["../web/node_modules/react-router/dist/development/index.d.ts"]
+    }
+  },
+  "include": ["test/e2e/**/*.ts", "test/e2e/**/*.tsx"],
   "exclude": []
 }

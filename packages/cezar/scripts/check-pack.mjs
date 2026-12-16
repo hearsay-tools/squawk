@@ -18,6 +18,7 @@ import { findPackGaps } from '../dist/pack-check.js';
 import { bundledRunnerIds } from '../dist/plugin/bundled-runners.js';
 import { bundledFeatureFolders } from '../dist/plugin/bundled-features.js';
 import { listRunnerAssets } from './copy-runner-assets.mjs';
+import { discoverScreens, screenAssets } from './build-plugin-screens.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -46,7 +47,8 @@ const runnerIds = bundledRunnerIds(srcRunnersDir);
 const runnerAssets = listRunnerAssets(srcRunnersDir, runnerIds).map((rel) => `dist/runners/${rel}`);
 // The bundled features the source declares: each must ship its built plugin entry.
 const featureIds = bundledFeatureFolders(path.join(repoRoot, 'src/features')).map((folder) => folder.id);
-const gaps = findPackGaps(files, runnerIds, runnerAssets, featureIds);
+const screens = await Promise.all(discoverScreens().map(({ id, entry }) => screenAssets(id, entry)));
+const gaps = findPackGaps(files, runnerIds, runnerAssets, featureIds, screens.flat());
 if (gaps.length > 0) {
   console.error('check:pack: the npm tarball would ship a broken cockpit:');
   for (const gap of gaps) console.error(`  - ${gap}`);

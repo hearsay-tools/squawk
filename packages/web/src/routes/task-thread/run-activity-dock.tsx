@@ -20,11 +20,10 @@ import { DirectionalUsage } from '@/components/directional-usage'
 import { DisclosureButton } from '@/components/ui/disclosure'
 import { ReferenceStatusProvider, useConflictingPullRequests } from '@/components/reference-status'
 import { StatusDot } from '@/components/status-dot'
-import { Link } from '@/lib/project-router'
+import { CockpitLink } from '@/components/cockpit-link'
 import { queuePositions } from '@/lib/task-groups'
 import { formatCost, referenceKey, taskIssueUrl, taskPrUrl, workflowLabel, type TaskReference } from '@/lib/tasks-table'
 import { usageMetricVisibility } from '@/lib/token-metrics'
-import { cockpitRouteHref } from '@/lib/cockpit-route'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/lib/use-desktop'
 
@@ -737,8 +736,7 @@ export function TaskLines({ lines }: { lines: CockpitTaskLine[] | undefined }) {
 
 function TaskLineLink({ label, target }: NonNullable<CockpitTaskLine['link']>) {
   const className = 'inline-flex min-h-tap max-w-full items-center rounded-sm font-medium text-foreground underline underline-offset-2 active:text-accent-text md:min-h-8'
-  if (target.kind === 'page') return <Link to={target.path} className={className}>{label}</Link>
-  return <a href={cockpitRouteHref(target.path)} target="_blank" rel="noopener noreferrer" className={className}>{label}</a>
+  return <CockpitLink to={target.path} external={target.kind !== 'page'} className={className}>{label}</CockpitLink>
 }
 
 /** The workflow row's glyph: the rail's own state language, so the row and the list it opens

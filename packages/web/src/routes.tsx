@@ -1,3 +1,5 @@
+import { matchScreen } from './lib/plugin-screens'
+import { PluginScreenHost } from './routes/plugin-screens/plugin-screen-host'
 import { WORKSPACE_PLUGIN_PAGE } from './lib/project-route-matcher'
 import { Suspense, lazy } from 'react'
 import {
@@ -14,10 +16,10 @@ import {
 
 import { useHealth, useProjects, useRunsIndex, useRunsSearch } from './api/queries'
 import { ProjectScopeProvider } from './api/project-scope-context'
-import { rememberedPageAvailability, useNavigationItems } from './lib/capabilities'
+import { rememberedPageAvailability, useCockpitScreens, useNavigationItems } from './lib/capabilities'
 import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
-import { Navigate as ScopedNavigate, pathnameProjectId } from './lib/project-router'
+import { Navigate as ScopedNavigate, pathnameProjectId, stripProjectPrefix } from './lib/project-router'
 import { ActivityGate } from './routes/activity/activity-gate'
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
@@ -282,7 +284,7 @@ function firstUsableRegisteredProject(projects: ReturnType<typeof useProjects>):
 function restoredPageState(
   restored: string,
   projects: ReturnType<typeof useProjects>,
-  health: { navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
+  health: { screens: ReturnType<typeof useCockpitScreens>; navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
 ): 'restore' | 'wait' | 'skip' {
   const pathname = restored.replace(/[?#].*$/, '')
   const projectId = pathnameProjectId(pathname)
@@ -292,7 +294,7 @@ function restoredPageState(
     registry.bootProject !== projectId &&
     !registry.projects.some((project) => project.id === projectId)
   if (removed) return 'restore'
-  const availability = rememberedPageAvailability(matchProjectRoute(pathname), health.navigation)
+  const availability = rememberedPageAvailability(matchProjectRoute(pathname, health.screens), health.navigation)
   if (availability === 'available') return 'restore'
   // A failed health request never answers; the page is not known to render, so boot wins.
   return availability === 'unknown' && !health.failed ? 'wait' : 'skip'
@@ -302,7 +304,7 @@ function legacyBareRootRedirect(
   location: { pathname: string; search: string; hash: string },
   projects: ReturnType<typeof useProjects>,
   resolvedBoot: string | null | undefined,
-  health: { navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
+  health: { screens: ReturnType<typeof useCockpitScreens>; navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
 ) {
   const isBareRoot =
     location.pathname === '/' && location.search === '' && location.hash === ''
@@ -383,6 +385,7 @@ function LegacyPathRedirect() {
   const location = useLocation()
   const health = useHealth()
   const navigation = useNavigationItems()
+  const screens = useCockpitScreens()
   const projects = useProjects()
   // Only a run-id-shaped task link pays for the index; every other flat (`/new`,
   // `/git`, moved settings) has nothing to resolve and must not fetch anything new.
@@ -397,7 +400,7 @@ function LegacyPathRedirect() {
   if (resolvedBoot === undefined && !bootSourcesSettled) return <ScopeResolving />
 
   const restored = legacyBareRootRedirect(location, projects, resolvedBoot, {
-    navigation,
+    navigation, screens,
     failed: health.isError && !health.isFetching,
   })
   if (restored !== undefined) return restored
@@ -420,6 +423,19 @@ function LegacyPathRedirect() {
 
 // Moved to `lib/page-title` so the shell container needs no route tree; kept importable from here.
 export { pageTitleContext, type PageTitleContext } from './lib/page-title'
+
+function ScreenFallback({ scope }: { scope: 'workspace' | 'project' }) {
+  const { pathname } = useLocation()
+  const screens = useCockpitScreens()
+  const health = useHealth()
+  const path = scope === 'project' ? stripProjectPrefix(pathname) : pathname
+  const screen = matchScreen(path, scope, screens)
+  // Match a second time inside the splat so nested plugin routes start at the screen root.
+  if (screen) return <Routes><Route caseSensitive path={`${screen.route.slice(1)}/*`} element={<PluginScreenHost screen={screen} />} /></Routes>
+  const legacy = scope === 'workspace' && (path === '/' || path === '/p' || matchProjectRoute(`/p/default${path}`, screens))
+  if (!legacy && !screens && !health.isError) return <p role="status">Loading…</p>
+  return scope === 'workspace' ? <LegacyPathRedirect /> : <NotFoundRoute />
+}
 
 /** The project-scoped route subtree, one definition for the router AND for `matchProjectRoute`,
  *  so the last-page restore agrees with what is actually routed. Only element TREES are built
@@ -703,7 +719,7 @@ function projectScopeRoute() {
           element={<MovedSettingsSectionRedirect sectionId={section.id} />}
         />
       ))}
-      <Route path="*" element={<NotFoundRoute />} />
+      <Route path="*" element={<ScreenFallback scope="project" />} />
     </Route>
   )
 }
@@ -712,10 +728,15 @@ function projectScopeRoute() {
  *  and the decoded params. Null for the catch-all (not found) and for anything unrouted. */
 export function matchProjectRoute(
   pathname: string,
+  screens?: ReturnType<typeof useCockpitScreens>,
 ): { pattern: string; navigationPage?: string; params: Record<string, string | undefined> } | null {
   const matches = matchRoutes(createRoutesFromElements(projectScopeRoute()), pathname)
   const leaf = matches?.at(-1)
-  if (!matches || !leaf || leaf.route.path === '*') return null
+  if (!matches || !leaf) return null
+  if (leaf.route.path === '*') {
+    const screen = matchScreen(stripProjectPrefix(pathname), 'project', screens)
+    return screen ? { pattern: screen.route, params: { projectId: leaf.params.projectId } } : null
+  }
   const pattern = matches
     .slice(1)
     .map((match) => match.route.path)
@@ -787,7 +808,7 @@ export function AppRoutes() {
 
       {/* Everything else IS a legacy flat URL — the boot-project redirect owns it. The 404 for
           truly unknown paths still renders, scoped, after the redirect. */}
-      <Route path="*" element={<LegacyPathRedirect />} />
+      <Route path="*" element={<ScreenFallback scope="workspace" />} />
     </Routes>
   )
 }

@@ -35,6 +35,8 @@ import type { RunStore } from '../runs/store.ts';
 import { getRepoInfo, type RepoInfo } from '../core/git.ts';
 import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
+import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
+import { screenHealth } from '../core/cockpit-screen-registry.ts';
 import { cockpitNavigation } from '../core/cockpit-items.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
 import { createBackendChecks } from './backend-checks.ts';
@@ -550,6 +552,7 @@ export function createApp(deps: ServerDeps) {
     const navigation = visibleNavigation();
     return {
       version,
+      ...screenHealth(),
       ...(navigation.length ? { navigation } : {}),
       // Spread rather than `latestVersion: update?.latest`: an `undefined` VALUE is dropped by
       // JSON.stringify, so the key is absent on the wire — but writing it unconditionally types
@@ -916,6 +919,7 @@ export function createApp(deps: ServerDeps) {
   }, { ...deps, version, localHandoff: () => capabilities().localHandoff });
   mountPluginLiveTopics({ socketHub: deps.socketHub, workspaceProjects, server: serverPluginHost.context, liveTopics: deps.liveTopics });
   const workspaceV1 = new Hono()
+    .route('/', createCockpitScreenRoutes())
     .route('/', liveRoutes)
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))
     .route('/', createModelsRoutes({ resolveWorkspaceProfile, modelCatalog }))
