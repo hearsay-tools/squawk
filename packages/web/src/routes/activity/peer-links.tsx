@@ -31,12 +31,12 @@ export function PeerLinks({ runId, requests, waits, index, link: To, pathOf, cla
     <ul data-slot="activity-peer-links" className={className}>
       {sent.map((request) => (
         <li key={request.requestId}>
-          <To to={pathOf(request.recipientRunId)} className={linkClassName}>→ <CodedTitle code={recipientCode(index, request)} title={recipientName(index, request)} /></To>
+          <To to={pathOf(request.recipientRunId)} className={linkClassName}><span>→ <CodedTitle code={recipientCode(index, request)} title={recipientName(index, request)} /></span></To>
         </li>
       ))}
       {waiting.map((wait) => (
         <li key={wait.id}>
-          <To to={pathOf(wait.peerRunId)} className={linkClassName}>⋯ waits on <CodedTitle code={codeOf(index, wait.peerRunId)} title={nameOf(index, wait.peerRunId)} /></To>
+          <To to={pathOf(wait.peerRunId)} className={linkClassName}><span>⋯ waits on <CodedTitle code={codeOf(index, wait.peerRunId)} title={nameOf(index, wait.peerRunId)} /></span></To>
         </li>
       ))}
     </ul>

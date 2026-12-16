@@ -307,12 +307,30 @@ describe('Activity sections', () => {
       recipientSquawkCode: '3867',
       text: 'Ready for review?',
       createdAt: iso(-10_000),
+    }, {
+      requestId: '00000000-0000-4000-8000-000000000002',
+      relationship: 'peer',
+      senderRunId: 'parent',
+      recipientRunId: 'ci-row',
+      senderTitle: 'Coordinating epic',
+      recipientTitle: 'Waiting on checks',
+      senderSquawkCode: '3867',
+      recipientSquawkCode: '4812',
+      text: 'Checks ready?',
+      createdAt: iso(-5_000),
     }])
 
     expect(document.querySelector('[data-activity-row="parent"] [data-slot="squawk-code"]')?.textContent).toBe('3867')
-    expect(document.querySelector('[data-slot="activity-worker"][data-run="w1"] [data-slot="squawk-code"]')?.textContent).toBe('3867.1')
+    const workerLink = document.querySelector('[data-slot="activity-worker"][data-run="w1"] a')
+    expect(workerLink?.querySelector('[data-slot="squawk-code"]')?.textContent).toBe('3867.1')
+    expect(workerLink?.childElementCount).toBe(1)
+    expect(workerLink?.firstElementChild?.tagName).toBe('SPAN')
     expect(document.querySelector('[data-activity-row="ci-row"] [data-slot="squawk-code"]')?.textContent).toBe('4812')
     expect(document.querySelector('[data-activity-row="behind-ci"] [data-slot="squawk-code"]')?.textContent).toBe('7605')
-    expect([...document.querySelectorAll('[data-slot="activity-request"] [data-slot="squawk-code"]')].map(el => el.textContent)).toEqual(['3867.1', '3867'])
+    const peerLink = document.querySelector('[data-slot="activity-peer-links"] a')
+    expect(peerLink?.querySelector('[data-slot="squawk-code"]')?.textContent).toBe('4812')
+    expect(peerLink?.childElementCount).toBe(1)
+    expect(peerLink?.firstElementChild?.tagName).toBe('SPAN')
+    expect([...document.querySelectorAll('[data-slot="activity-request"] [data-slot="squawk-code"]')].map(el => el.textContent)).toEqual(['3867.1', '3867', '3867', '4812'])
   })
 })

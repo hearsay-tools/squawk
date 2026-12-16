@@ -97,7 +97,7 @@ const WORKER_ROW_CLASS = {
 
 function WorkerTitleLink({ to, title, code, global }: { to: string; title: string; code?: string | undefined; global: boolean }) {
   const cls = 'relative z-[1] hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center'
-  const content = <CodedTitle code={code} title={title} />
+  const content = <span><CodedTitle code={code} title={title} /></span>
   return global ? <RouterLink to={to} className={cls}>{content}</RouterLink> : <Link to={to} className={cls}>{content}</Link>
 }
 
