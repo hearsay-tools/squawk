@@ -545,8 +545,10 @@ function RunRow({
         </span>
         <div className="relative flex min-w-0 flex-1 flex-col">
           {/* Line 1: the title, then the action group where a pointer can hover. */}
-          <div className="flex min-w-0 items-start gap-1">
-            <SquawkCode code={run.squawkCode} />
+          <div className="flex min-w-0 items-start gap-1 group-has-[[data-slot=protected-reference-overflow]:not(:empty)]/task-row:[&>[data-slot=squawk-code]]:hidden">
+            {/* References need the metadata width. On touch, their overflow button also
+                occupies title space; protect its tap target and the title floor. */}
+            {meta.references.length > 0 && <SquawkCode code={run.squawkCode} />}
             <RunRowTitleLink
               to={to}
               title={title}
@@ -696,6 +698,10 @@ function RunRowTitleLink({
   )
 }
 
+function metadataCode(run: RunSummary, meta: RunRowMeta) {
+  return meta.references.length ? undefined : run.squawkCode
+}
+
 /**
  * The row's meta line: one line, truncated, never wrapped. References are plain muted links
  * here (#617) — no chip border, no teal — but keep their status panel and their name.
@@ -727,7 +733,7 @@ function RunRowMetaLine({
   const showNotify = webhooks && run.notify === true
   const automationId = run.automationId
   const openCards = run.archived ? [] : openCardsOf(run)
-  const metaKey = [key, showNotify, openCards.length].join('|')
+  const metaKey = [key, run.squawkCode, showNotify, openCards.length].join('|')
   const referenceScope = useReferenceScope()
   // Width priority on the meta line, every row (#729): the age is the least important item and
   // goes first, whole and with its separator, before anything is ellipsized. The hand-off glyph
@@ -738,6 +744,8 @@ function RunRowMetaLine({
   useEllipsisHiddenChildren(metaRef, !inertReferences && references.length > 0, `${metaKey}|${ageDropped ? 1 : 0}`)
 
   const parts: React.ReactNode[] = []
+  const code = metadataCode(run, meta)
+  if (code) parts.push(<SquawkCode key="code" code={code} />)
   if (openCards.length > 0) parts.push(<TaskCardBadge key="cards" compact count={openCards.length} leadTitle={openCards[0]?.title} />)
   if (stateWord) parts.push(<span key="state" data-slot="task-row-state">{stateWord}</span>)
   if (references.length) parts.push(<ReferenceList key="references" references={references} maxVisible={2}
