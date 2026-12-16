@@ -1,6 +1,7 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { MIGRATION_FENCE_FILE } from '../project-fence.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -446,6 +447,23 @@ describe('workspace runs index API', () => {
     // cockpit may own the run, or recovery will decide how it ends once this cockpit builds the
     // project; no holder here is no failure (hearsay-tools/squawk#967).
     expect(body.runs[0]?.status).toBe('running');
+  });
+
+  it.each(['missing', 'fenced'])('reports a skipped %s project as unread even with no decisions elsewhere', async (reason) => {
+    await registerProject(repoRoot, undefined, testHome());
+    const other = await registerProject(otherRoot, undefined, testHome());
+    if (reason === 'missing') {
+      rmSync(otherRoot, { recursive: true });
+      clearProjectProbeCache();
+    } else {
+      mkdirSync(join(otherRoot, '.ai'), { recursive: true });
+      writeFileSync(join(otherRoot, '.ai', MIGRATION_FENCE_FILE), 'invalid');
+    }
+
+    const body = await getIndex();
+    expect(body.runs).toEqual([]);
+    expect(body.unread).toEqual([other.id]);
+    expect(resolveRepoHandle).not.toHaveBeenCalledWith(otherRoot, expect.anything());
   });
 
   it('degrades a corrupt cold index to no rows without losing the boot project', async () => {
