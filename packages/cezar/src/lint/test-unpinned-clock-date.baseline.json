@@ -24,7 +24,6 @@
     "packages/cezar/src/core/conversation-delivery.test.ts": 1,
     "packages/cezar/src/core/mock-wire-recorder.test.ts": 1,
     "packages/cezar/src/core/shipped-backend-ids.test.ts": 1,
-    "packages/cezar/src/core/usage-limit.test.ts": 17,
     "packages/cezar/src/features/conversations/conversation-scope-order.test.ts": 1,
     "packages/cezar/src/features/conversations/conversations.test.ts": 8,
     "packages/cezar/src/features/workers/destruction-results-engine.test.ts": 1,

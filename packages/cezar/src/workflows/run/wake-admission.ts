@@ -10,6 +10,7 @@ import type { RunRecord } from '../../runs/store.ts';
 import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
+import { classifyProviderError } from '../../core/provider-error.ts';
 import { atTaskHead } from './launch-read-resolver.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitKeepsSlot, waitResultText } from '../waits.ts';
 import type { RunExitId, ExitCall, RunPatch } from '../../runs/run-exits.ts';
@@ -119,16 +120,18 @@ export class WakeAdmission {
   }
 
   /**
-   * A session failed, or closed cleanly, while the run still owed wait results
-   * (hearsay-tools/cezarion#1233). Count the failed delivery and decide what the closing path does:
-   * `park` keeps the run waiting and retries after the backoff (or, with nothing resolved, leaves
-   * its open waits to wake it); `settle` fails the run the ordinary way, which a usage limit takes
-   * into its own hold and resume without being counted; `capped` fails it at
-   * `MAX_WAKE_DELIVERY_ATTEMPTS`. Every settled run keeps its results.
+   * A session failed, or closed cleanly, while the run still held waits or owed wait results
+   * (hearsay-tools/cezarion#1233). Decide what the closing path does: `settle` hands a usage limit
+   * or retryable provider error to the ordinary failure path (`AutoResumeScheduler.holdFailure`, or
+   * `failed` when auto-resume is off or exhausted) even when open waits remain and nothing is owed,
+   * so the run does not park silently behind a long-lived wait such as a standing PR watch; `park`
+   * keeps the run waiting (retrying an owed delivery after backoff, or leaving open waits to wake
+   * it); `capped` fails it at `MAX_WAKE_DELIVERY_ATTEMPTS`. Every settled run keeps its waits and
+   * results.
    */
   failedWakeDelivery(runId: string, error: string): 'park' | 'settle' | 'capped' {
+    if (parseUsageLimit(error) || classifyProviderError(error)) return 'settle';
     if (!this.owesDelivery(runId)) return 'park';
-    if (parseUsageLimit(error)) return 'settle';
     const failures = (this.context.store.getRun(runId)?.waitDeliveryFailures ?? 0) + 1;
     if (failures >= this.maxWakeDeliveryAttempts) {
       // Nothing may wake the settled run: its admission retry goes with the count.

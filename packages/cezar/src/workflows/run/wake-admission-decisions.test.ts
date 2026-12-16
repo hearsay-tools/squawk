@@ -96,3 +96,44 @@ describe('WakeAdmission.deliverAdmittedWake with held card wait', () => {
     expect(flushAgentInputs).not.toHaveBeenCalled();
   });
 });
+
+describe('WakeAdmission.failedWakeDelivery', () => {
+  function makeAdmission(run: ReturnType<typeof makeRunRecord>) {
+    const commitOutcome = vi.fn();
+    const backoff = vi.fn();
+    const stopRetry = vi.fn();
+    const admission = new WakeAdmission(
+      { store: { getRun: () => run, commitOutcome, transcriptFacts: { transcriptFacts: () => ({}) } } } as never,
+      { retries: { backoff, stopRetry }, workerQuestions: { pendingAnswer: () => undefined }, countAutomaticWakes: () => 0 } as never,
+      40,
+      3,
+    );
+    return { admission, commitOutcome, backoff, stopRetry };
+  }
+
+  it('settles usage-limit and provider errors even when only an open wait remains and nothing is owed', () => {
+    const run = makeRunRecord({ status: RUN_STATUS.running, waits: [makeTimerWait({ phase: WAIT_PHASE.open })] });
+    const { admission, commitOutcome, backoff } = makeAdmission(run);
+    expect(admission.failedWakeDelivery(run.id, "You've hit your individual spend limit · your 5-hour limit resets 5:10pm (Europe/Warsaw)")).toBe('settle');
+    expect(admission.failedWakeDelivery(run.id, 'API Error: 429 {"type":"rate_limit_error"}')).toBe('settle');
+    expect(admission.failedWakeDelivery(run.id, 'API Error: 503 Service Unavailable')).toBe('settle');
+    expect(commitOutcome).not.toHaveBeenCalled();
+    expect(backoff).not.toHaveBeenCalled();
+  });
+
+  it('settles provider errors without charging waitDeliveryFailures when a resolved wait is owed', () => {
+    const run = makeRunRecord({ status: RUN_STATUS.running, waits: [makeTimerWait({ phase: WAIT_PHASE.resolved })] });
+    const { admission, commitOutcome, backoff } = makeAdmission(run);
+    expect(admission.failedWakeDelivery(run.id, 'API Error: 429 {"type":"rate_limit_error"}')).toBe('settle');
+    expect(commitOutcome).not.toHaveBeenCalled();
+    expect(backoff).not.toHaveBeenCalled();
+  });
+
+  it('keeps parking non-retryable request errors when an open wait remains and nothing is owed', () => {
+    const run = makeRunRecord({ status: RUN_STATUS.running, waits: [makeTimerWait({ phase: WAIT_PHASE.open })] });
+    const { admission, commitOutcome, backoff } = makeAdmission(run);
+    expect(admission.failedWakeDelivery(run.id, 'API Error: 400 {"type":"error","error":{"type":"invalid_request_error"}}')).toBe('park');
+    expect(commitOutcome).not.toHaveBeenCalled();
+    expect(backoff).not.toHaveBeenCalled();
+  });
+});

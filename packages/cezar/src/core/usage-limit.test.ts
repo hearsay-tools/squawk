@@ -1,3 +1,4 @@
+// real-clock: every test passes an explicit fixed `now` timestamp into parseUsageLimit.
 import { describe, expect, it } from 'vitest';
 import { MAX_USAGE_LIMIT_WAIT_MS, parseUsageLimit } from './usage-limit.ts';
 
@@ -48,6 +49,22 @@ describe('parseUsageLimit', () => {
     );
     expect(hit?.resetAt.toISOString()).toBe('2026-08-03T18:10:00.000Z');
     expect(hit?.evidence).toBe('clock');
+  });
+
+  it('reads Claude Code spend-limit and 5-hour-limit prose with a clock and IANA timezone', () => {
+    const winterNow = Date.parse('2026-12-16T14:25:49.000Z');
+    const hit = parseUsageLimit(
+      "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 5:10pm (Europe/Warsaw)",
+      winterNow,
+    );
+    expect(hit?.resetAt.toISOString()).toBe('2026-12-16T16:10:00.000Z');
+    expect(hit?.evidence).toBe('clock');
+    expect(parseUsageLimit("You've hit your 5-hour limit · resets 5:10pm (Europe/Warsaw)", winterNow)?.resetAt.toISOString())
+      .toBe('2026-12-16T16:10:00.000Z');
+    expect(parseUsageLimit('spending limit reached · try again at 2026-08-03T15:30:00Z', NOW)?.resetAt.toISOString())
+      .toBe('2026-08-03T15:30:00.000Z');
+    expect(parseUsageLimit('monthly limit exceeded · try again in 42 minutes', NOW)?.resetAt.toISOString())
+      .toBe('2026-08-03T12:42:00.000Z');
   });
 
   it('uses tomorrow when a clock-only reset already passed today in its named timezone', () => {
@@ -120,6 +137,7 @@ describe('parseUsageLimit', () => {
 
   it('is null for a limit with no recoverable instant — guessing would be a retry loop', () => {
     expect(parseUsageLimit('You have hit your usage limit. Upgrade to continue.', NOW)).toBeNull();
+    expect(parseUsageLimit("You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit", NOW)).toBeNull();
     expect(parseUsageLimit('429 {"type":"rate_limit_error"}', NOW)).toBeNull();
   });
 });
