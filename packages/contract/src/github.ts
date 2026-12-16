@@ -379,6 +379,8 @@ export const githubPrMergeStateSchema = z.object({
   defaultMethod: githubMergeMethodSchema.nullable(),
   eligibility: z.enum(['ready', 'blocked', 'pending', 'unauthorized', 'terminal', 'unknown']),
   blockers: z.array(z.object({ code: z.string(), message: z.string() })),
+  /** What still blocks the merge when optional checks are ignored; set only while that pass is not ready. */
+  blockersWithoutOptionalChecks: z.array(z.object({ code: z.string(), message: z.string() })).optional(),
   canMerge: z.boolean(),
   canOverride: z.boolean(),
   /** True when only non-required checks block `canMerge` (every required check and branch rule passes). */

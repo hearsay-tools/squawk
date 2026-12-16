@@ -24,6 +24,11 @@ export class RequiredChecks {
     if (names) this.missing = names.filter(name => !rows.some(row => row.required && row.name === name));
   }
 
+  /** The required names once read and not empty; undefined while they are unknown or the base requires none. */
+  knownNames(): readonly string[] | undefined {
+    return this.names?.length ? this.names : undefined;
+  }
+
   /** True while a required check is missing or the names are still unknown: `passed` and `skipped` may not settle. */
   holds(): boolean {
     return this.missing.length > 0 || this.readError !== undefined;

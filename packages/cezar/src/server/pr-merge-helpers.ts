@@ -185,6 +185,15 @@ function mergeMethodBlocker(state: ForgePrMergeState, opts: MergeBlockerOptions)
   return undefined;
 }
 
+/** Why the merge is refused. A pass that ignores optional checks must not name the full pass's failing check. */
+function refusalMessage(state: ForgePrMergeState, requirePassingChecks: boolean): string {
+  const blockers = !requirePassingChecks && state.blockersWithoutOptionalChecks
+    ? state.blockersWithoutOptionalChecks
+    : state.blockers;
+  return blockers.map((blocker) => blocker.message).join(' ')
+    || 'Waiting for GitHub review and branch requirements.';
+}
+
 /** Evaluate draft, CI checks, mergeability blockers, and permitted merge methods. */
 export function mergeBlocker(
   state: ForgePrMergeState,
@@ -211,8 +220,7 @@ export function mergeBlocker(
     optionalEligible ||
     (opts.strategy === 'auto-merge' && autoMergePendingEligible(state, requirePassingChecks));
   if (!eligible) {
-    return state.blockers.map((blocker) => blocker.message).join(' ')
-      || 'Waiting for GitHub review and branch requirements.';
+    return refusalMessage(state, requirePassingChecks);
   }
   return mergeMethodBlocker(state, opts);
 }

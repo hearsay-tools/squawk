@@ -2,6 +2,7 @@ import { productEnv } from '../../../core/product-env.ts';
 import { spawn } from 'node:child_process';
 import { z } from '@hearsay-tools/squawk/plugin';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merge-observations.ts';
+import { isSupersededRun, parseSupersededRuns, supersededChecksArgs, type CheckRun } from '../github-superseded-checks.ts';
 import { mergeProgressArgs, mergeProgressResponseSchema, mergeRequestObservation, type GithubMergeRequest } from './merge-progress.ts';
 import {
   MAX_THREAD_PAGES,
@@ -271,6 +272,18 @@ export function parseChecksObservation(text: string): GithubChecksObservation {
   return { headSha: head.toLowerCase(), mergeable, mergeStateStatus, checks: [...newest.values()].map(entry => entry.row) };
 }
 
+/** The check names whose cancelled row a later run may have replaced: runs of a workflow, not status contexts. */
+export function cancelledCheckNames(checks: readonly GithubCheck[]): string[] {
+  return [...new Set(checks.filter(check => check.bucket === 'cancel' && check.workflow).map(check => check.name))];
+}
+/** `checks` without each cancelled row that a later run replaced, judged over its own rows and `extra` runs. */
+export function dropSupersededChecks(checks: GithubCheck[], extra: readonly CheckRun[]): GithubCheck[] {
+  const rowRuns = new Map(checks.map((check): [GithubCheck, CheckRun] => [check,
+    { name: check.name, workflow: check.workflow ?? '', startedAt: check.startedAt ?? '', cancelled: check.bucket === 'cancel' }]));
+  const runs = [...rowRuns.values(), ...extra];
+  return checks.filter(check => !isSupersededRun(rowRuns.get(check)!, runs));
+}
+
 /** The GitHub PR wait reads (hearsay-tools/squawk#4474). A test passes the client as the watcher's port. */
 export class GithubCiClient implements PrWaitPort {
   readonly forge = 'github';
@@ -375,7 +388,25 @@ export class GithubCiClient implements PrWaitPort {
   async observe(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubChecksObservation> {
     const result = await this.query(checksQueryArgs(pr), signal);
     if (result.code !== 0) throw commandError(result);
-    return parseChecksObservation(result.stdout);
+    const observed = parseChecksObservation(result.stdout);
+    return { ...observed, checks: await this.withoutSupersededCancels(pr, observed.checks, signal) };
+  }
+  /**
+   * The rollup leaves out `pull_request_review_comment` runs (hearsay-tools/squawk#5425), so a cancelled
+   * row is checked against every run of its name on the head. A failed or malformed read keeps the rows:
+   * a cancellation is never hidden on a guess.
+   */
+  private async withoutSupersededCancels(pr: CiPrIdentity, checks: GithubCheck[], signal: AbortSignal): Promise<GithubCheck[]> {
+    const args = productEnv('DRY_RUN', this.env) === '1' ? undefined : supersededChecksArgs(pr, cancelledCheckNames(checks));
+    if (!args) return checks;
+    try {
+      const result = await this.query(args, signal);
+      const extra = result.code === 0 ? parseSupersededRuns(result.stdout) : undefined;
+      return extra ? dropSupersededChecks(checks, extra) : checks;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return checks;
+    }
   }
   private validateGithubPrUrl(prUrl: string, hostMessage: string): void {
     const parsedUrl = ciWaitRequestSchema.safeParse({ pr: prUrl });
