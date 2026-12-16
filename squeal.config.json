@@ -270,6 +270,14 @@
       ".ai/scripts",
       ".ai/scripts/**"
     ],
+    "packages/cezar/src/lint/script-gh-pr-view.test.ts": [
+      "scripts",
+      "scripts/**",
+      ".github/scripts",
+      ".github/scripts/**",
+      ".ai/scripts",
+      ".ai/scripts/**"
+    ],
     "packages/cezar/src/lint/stubborn-test-child.test.ts": [
       "scripts/*.test.mjs"
     ],

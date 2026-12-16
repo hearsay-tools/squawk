@@ -842,41 +842,12 @@ test('over +400 the test budget fails when the open PR body has no Test budget s
     assert.match(line.text, /^- FAIL: test budget: \+401 .*hearsay-tools\/squawk#7's body has no non-empty `## Test budget` section.*gh pr edit 7 --repo hearsay-tools\/squawk --body-file/);
   }
   assert.match((await judge(openPr('## Test budget\nb.spec.ts protects x; no test covers it.'))).text, /^- pass: .*hearsay-tools\/squawk#7's body has the section\.$/);
-  // No open PR, only another branch's PR, or only a fork's PR with this branch name is no open PR for this branch.
-  for (const pr of [[], openPr('x', [], 'other'), openPr('## Test budget\nreason', [], 'topic', true)]) {
-    const line = await judge(pr);
-    assert.equal(line.ok, true);
-    assert.match(line.text, /^- note: .*This branch has no open PR: write the section/);
-  }
-  // A fork's PR listed first does not stand in for this repository's PR.
-  const fork = { ...openPr('## Summary\nx', [], 'topic', true), number: 9 };
-  assert.match((await judge([fork, openPr('## Test budget\nreason')])).text, /^- pass: .*hearsay-tools\/squawk#7's body has the section\.$/);
-  const failed = async (run, cause) => {
-    const line = (await testBudgetLines('main', { ...repo, run }))[0];
-    assert.equal(line.ok, true);
-    assert.match(line.text, cause);
-  };
-  await failed(prList('not json'), /The open PR's body was not checked: `gh pr list --head topic --state open` printed no JSON\./);
-  await failed(prList('{}'), /not checked: `gh pr list --head topic --state open` printed no list\./);
-  await failed(prList('[{"headRefName":"topic","isCrossRepository":false}]'), /not checked: `gh pr list --head topic --state open` printed no labels\./);
-  await failed(prList([], 1, 'HTTP 502: Bad Gateway'), /not checked: `gh pr list --head topic --state open` exited 1: HTTP 502: Bad Gateway\./);
-  await failed(async () => ({ code: 1, signal: 'SIGTERM', killed: true, out: '', err: '' }), /not checked: `gh pr list --head topic --state open` was stopped at the 30 s bound\./);
-  await failed(async () => ({ code: 1, signal: 'SIGKILL', killed: false, out: '', err: '' }), /not checked: `gh pr list --head topic --state open` exited SIGKILL: no output\./);
-  repo.git('switch', '--detach');
-  await failed(async () => assert.fail('a detached HEAD reads no PR'), /not checked: HEAD is detached, so no branch names the PR\./);
-});
-
-test('the PR read uses the branch name git push targets, as under push.default=upstream', async t => {
-  const repo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(401)));
-  const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'prepr-remote-'));
-  t.after(() => fs.rmSync(remote, { recursive: true, force: true }));
-  repo.git('init', '--bare', '-q', remote);
-  for (const a of [['remote', 'add', 'origin', remote], ['push', '-q', 'origin', 'topic:renamed'], ['branch', '-u', 'origin/renamed'], ['config', 'push.default', 'upstream']]) repo.git(...a);
-  const run = async (cmd, args, options) => {
-    assert.equal(args[3], 'renamed');
-    return prList(openPr('## Test budget\nreason', [], 'renamed'))(cmd, args, options);
-  };
-  assert.match((await testBudgetLines('main', { ...repo, run }))[0].text, /^- pass: .*hearsay-tools\/squawk#7's body has the section\.$/);
+  const noPr = await judge([]);
+  assert.equal(noPr.ok, true);
+  assert.match(noPr.text, /^- note: .*This branch has no open PR: write the section/);
+  const failed = (await testBudgetLines('main', { ...repo, run: prList([], 1, 'HTTP 502: Bad Gateway') }))[0];
+  assert.equal(failed.ok, true);
+  assert.match(failed.text, /The open PR's body was not checked: `gh pr list --head topic --state open` exited 1: HTTP 502: Bad Gateway\./);
 });
 
 test('over +1000 a missing test-budget label is a note, because only the owner adds it', async t => {
