@@ -61,8 +61,8 @@ export interface QueriesState {
   readonly deleted: Set<string>;
   readonly unreadable: Set<string>;
   readonly base: Map<string, StoredRow>;
-  readonly coldReads: Pick<ColdReadCache, 'scope'>;
-  readonly rows: Pick<RunColdReadsTopic, 'loadCold' | 'decodeCold' | 'fromRow'>;
+  readonly coldReads: Pick<ColdReadCache, 'scope' | 'at'>;
+  readonly rows: Pick<RunColdReadsTopic, 'loadCold' | 'decodeCold' | 'fromRow' | 'coldBase'>;
   /** The store's `getRun`, so a spy on it sees the queries' reads. */
   getRun(id: string): RunRecord | undefined;
 }
@@ -332,6 +332,14 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     return workers.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  private cachedWorker(id: string, parentId: string): readonly [RunRecord, ListOrder] | undefined {
+    const read = this.state.rows.coldBase.get(id);
+    if (!read) return undefined;
+    const run = this.coldReads.at(id, this.db?.revisionOf(id));
+    if (run?.delegation?.role !== 'worker' || run.delegation.parentRunId !== parentId) return undefined;
+    return [run, { createdAt: run.createdAt, seq: read.seq }];
+  }
+
   /** Every worker filed under `parentId` (the `parent_run_id` index plus memory), newest first:
    *  receipts or not, which is what the reconcile and deletion checks ask. */
   listWorkersOf(parentId: string): RunRecord[] {
@@ -340,7 +348,13 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       if (run.delegation?.role === 'worker' && run.delegation.parentRunId === parentId) workers.set(run.id, [run, this.listOrder(run)]);
     }
     // Ids first: a live family's workers are usually all held, and then no record is read at all.
-    const cold = (this.db?.listIdsByParent(parentId) ?? []).filter((id) => !this.held.has(id) && !this.deleted.has(id));
+    const cold: string[] = [];
+    for (const id of this.db?.listIdsByParent(parentId) ?? []) {
+      if (this.held.has(id) || this.deleted.has(id)) continue;
+      const cached = this.cachedWorker(id, parentId);
+      if (cached) workers.set(id, cached);
+      else cold.push(id);
+    }
     for (const row of cold.length > 0 ? this.db!.getMany(cold) : []) {
       const run = this.fromRow(row);
       if (run?.delegation?.role === 'worker' && run.delegation.parentRunId === parentId) workers.set(row.id, [run, row]);

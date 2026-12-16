@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DelegationState } from '@open-mercato/cezar-contract';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { RunDatabase } from './run-database.ts';
 import { seedRuns } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
@@ -112,6 +113,23 @@ describe('store.queries.withReadCache', () => {
       other.persistence.flush();
       expect(store.getRun(run.id)).toBeUndefined();
     });
+  });
+
+  it('fetches and decodes each cold worker once per family pass', () => {
+    const root = record({ delegation: rootDelegation() });
+    const id = randomUUID();
+    seedRuns(dataDir, [root, record({ id, delegation: workerDelegation(root.id, id) })]);
+    const store = open();
+    const fetch = vi.spyOn(RunDatabase.prototype, 'getMany');
+    try {
+      store.queries.withReadCache(() => {
+        const [worker] = store.queries.listWorkersOf(root.id);
+        expect(store.queries.listWorkersOf(root.id)[0]).toBe(worker);
+        expect(store.getRun(id)).toBe(worker);
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(decodes.get(id)).toBe(1);
+    } finally { fetch.mockRestore(); }
   });
 
   it('a row another writer changed is decoded again, by query and by a write', () => {

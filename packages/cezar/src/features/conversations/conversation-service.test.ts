@@ -161,6 +161,18 @@ describe('durable conversations', () => {
     f.store.workerExecutions.commitWorkerExecutionComplete(w.id, generation);
     return w;
   }
+  it('checks transcript freshness once per participant on a clean projection pass', async () => {
+    const w = await worker();
+    for (let i = 0; i < 5; i++) {
+      await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'progress', text: 'Result', timeoutSeconds: 600 });
+    }
+    const root = f.store.getRun(f.parent.id)!;
+    projectConversationEvents(f.store, root);
+    const reads = vi.spyOn(f.store.transcriptFacts, 'transcriptFacts');
+    projectConversationEvents(f.store, root);
+    expect(reads.mock.calls).toEqual([[root.id], [w.id]]);
+  });
+
   it('keeps provider acknowledgement time separate from a later repaired projection', async () => {
     const w = await worker();
     const message = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'progress', text: 'Result', timeoutSeconds: 600 });

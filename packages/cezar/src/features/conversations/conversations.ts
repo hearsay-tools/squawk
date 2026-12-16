@@ -7,7 +7,7 @@ import type { RunRecord } from '../../runs/run-decode.ts';
 import type { RunStore } from '../../runs/store.ts';
 import { RunWriteRefusedError } from '../../runs/run-claims-topic.ts';
 import { rootsAwaitingPeer } from '../../runs/conversation-ledger.ts';
-import type { ConversationLedger, RunAccess, RunEventLog, RunQueries, RunLookup } from '../../runs/ports.ts';
+import type { ConversationLedger, RunAccess, RunQueries, RunLookup } from '../../runs/ports.ts';
 export { rootsAwaitingPeer };
 import { conversationOf, DEFAULT_GRANTS, familyRecordIdOf, familyRecordOf, finishing, historyDeleting, holdsOperation, messageRelation, receiptsOf, type Lookup } from '../../runs/task-rights.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
@@ -63,24 +63,27 @@ function familyRecipientSettlement(root: RunRecord, request: ConversationMessage
   return recipient.status === 'done' ? 'completed-without-reply' : recipient.status as 'failed' | 'cancelled';
 }
 
+type ProjectionPass = Map<string, ReturnType<RunStore['transcriptFacts']['transcriptFacts']>>;
+
 /** Repair observation only; replay never inserts agent inputs or starts execution. A ledger whose
  *  history is being deleted projects nothing: its events would recreate deleted transcripts
  *  (hearsay-tools/cezarion#1990 review). */
 export function projectConversationEvents(store: import('../../runs/store.ts').RunStore, root: RunRecord): void {
   const state = conversationOf(root);
   if (!state || historyDeleting(root)) return;
+  const pass: ProjectionPass = new Map();
   const outcomes = new Map(state.outcomes.map(outcome => [outcome.requestId, outcome]));
   for (const message of state.messages) {
     projectForParticipants(store, message, runId => {
-      projectDelivery(store, runId, message);
-      projectOutcome(store, runId, outcomes.get(message.id));
+      projectDelivery(store, pass, runId, message);
+      projectOutcome(store, pass, runId, outcomes.get(message.id));
     });
   }
   // A late reply to an archived request amends its outcome in the row (hearsay-tools/squawk#4192).
   const held = new Set(state.messages.map(message => message.id));
   for (const outcome of state.outcomes) {
     const request = held.has(outcome.requestId) ? undefined : store.conversations.findMessage(root.id, outcome.requestId);
-    if (request) projectForParticipants(store, request, runId => projectOutcome(store, runId, outcome));
+    if (request) projectForParticipants(store, request, runId => projectOutcome(store, pass, runId, outcome));
   }
 }
 
@@ -96,25 +99,26 @@ function projectForParticipants(store: RunStore, message: ConversationMessage, p
 }
 
 /** Project delivery steps for one participant, preserving their order and indexed IDs. */
-function projectDelivery(store: RunStore, runId: string, message: ConversationMessage): void {
-  // The run's indexed projection ids (open-mercato/cezar#880): appendEvent keeps them, so no transcript read.
-  const ids = { has: (id: string) => store.eventLog.hasProjection(runId, id) };
+function projectDelivery(store: RunStore, pass: ProjectionPass, runId: string, message: ConversationMessage): void {
   const input = store.getRun(message.recipientRunId)?.agentInputs?.find(input => input.id === message.id);
   const delivery = input?.consumedAt ? 'consumed' : input?.deliveredAt ? 'delivered' : input ? 'queued' : 'not-delivered';
   // A read message was delivered first, even when both landed between two projections;
   // readers that predate `consumed` still see it delivered (hearsay-tools/cezarion#505).
   for (const step of delivery === 'consumed' ? ['delivered', 'consumed'] as const : [delivery] as const) {
     const projectionId = `conversation-message:${message.id}:${step}`;
-    if (ids.has(projectionId)) continue;
+    if (store.eventLog.hasProjection(runId, projectionId, pass)) continue;
+    pass.delete(runId); // An append can reload the index if another writer got there first.
     store.eventLog.appendEvent(runId, { type: 'conversation-message', projectionId, message, delivery: step, ...deliveryReceipts(input, step) });
   }
 }
 
 /** A request's outcome on one participant's transcript, once; a late reply gets its own projection. */
-function projectOutcome(store: { readonly eventLog: RunEventLog }, runId: string, outcome: RequestOutcome | undefined): void {
+function projectOutcome(store: RunStore, pass: ProjectionPass, runId: string, outcome: RequestOutcome | undefined): void {
   if (!outcome) return;
   const projectionId = `request-outcome:${outcome.requestId}${outcome.status === 'replied-late' ? ':replied-late' : ''}`;
-  if (!store.eventLog.hasProjection(runId, projectionId)) store.eventLog.appendEvent(runId, { type: 'request-outcome', projectionId, outcome });
+  if (store.eventLog.hasProjection(runId, projectionId, pass)) return;
+  pass.delete(runId);
+  store.eventLog.appendEvent(runId, { type: 'request-outcome', projectionId, outcome });
 }
 
 /** The record that makes a run a root task: every worker operation, no receipts yet. */
