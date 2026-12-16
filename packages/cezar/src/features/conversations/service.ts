@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { parseSquawkCode } from '@hearsay-tools/squawk/plugin/contract/run-limits';
 import type { AgentInput } from '@hearsay-tools/squawk/plugin/contract';
 import {
   CONVERSATION_PAGE_MESSAGES,
@@ -128,6 +129,14 @@ export class ConversationsService {
     return project;
   }
 
+  private resolveAddress(caller: Caller, address: string): string {
+    const code = parseSquawkCode(address);
+    if (!code) return address;
+    const id = this.context(caller).store.codes.resolveSquawkCode(code);
+    if (!id) throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
+    return id;
+  }
+
   private conversationPair(caller: Caller, recipientRunId: string, send = false): ConversationPair {
     const project = this.context(caller);
     return { project, ...resolvePair(project.store.getRun(caller.runId), project.store.getRun(recipientRunId), id => project.store.getRun(id), send) };
@@ -193,6 +202,8 @@ export class ConversationsService {
 
   async send(caller: Caller, value: ConversationSendRequest): Promise<ConversationSendResult> {
     const request = conversationSendRequestSchema.parse(value);
+    // Canonicalize before authorization and hashing, so a retry by UUID is the same message.
+    request.recipientRunId = this.resolveAddress(caller, request.recipientRunId);
     const initial = this.conversationPair(caller, request.recipientRunId, true);
     return this.host.serialized(`conversation:${initial.project.id}:${this.ledgerFor(initial, request).id}`, async () => {
       const resumeOverrides = request.resume ? await this.prepareResume(caller, request) : undefined;
@@ -346,7 +357,7 @@ export class ConversationsService {
 
   async conversation(caller: Caller, value: ConversationInspectRequest): Promise<ConversationInspectResult> {
     const request = conversationInspectRequestSchema.parse(value);
-    const { project, ledgers, self, other } = this.historyLedgers(caller, request.recipientRunId);
+    const { project, ledgers, self, other } = this.historyLedgers(caller, this.resolveAddress(caller, request.recipientRunId));
     for (const ledger of ledgers) {
       this.currentConversation(project, ledger);
       projectConversationEvents(project.store, project.store.getRun(ledger.id) ?? ledger);
@@ -493,6 +504,8 @@ export class ConversationsService {
 
   async waitPeers(caller: Caller, value: PeerWaitRequest) {
     const request = peerWaitRequestSchema.parse(value);
+    request.peerIds = request.peerIds.map(id => this.resolveAddress(caller, id));
+    if (new Set(request.peerIds).size !== request.peerIds.length) throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
     const project = this.context(caller);
     const wait = project.manager.registerPeerWait(caller.runId, request, 'cez-message-wait');
     return {

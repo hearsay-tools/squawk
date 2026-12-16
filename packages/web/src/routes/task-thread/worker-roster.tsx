@@ -221,7 +221,7 @@ function RosterGroup({ label, entries, total, run, titles, lookedUp, loading }: 
 function RosterRow({ entry: { id, worker, shown }, run, titleOfRun, lookedUp, loading }: {
   entry: RosterEntry
   run: ApiRun
-  titleOfRun: (id: string) => string | undefined
+  titleOfRun: ReturnType<typeof useRelatedRunTitle>
   lookedUp: boolean
   loading: boolean
 }) {
@@ -254,7 +254,7 @@ function unknownStatus(lookedUp: boolean): string {
 }
 
 /** The row's second line: who started the worker when it was not this task, then its agent. */
-function workerDetail(worker: WorkerInspection, runId: string, titleOfRun: (id: string) => string | undefined) {
+function workerDetail(worker: WorkerInspection, runId: string, titleOfRun: ReturnType<typeof useRelatedRunTitle>) {
   const supervisor = worker.supervisorRunId && worker.supervisorRunId !== runId ? worker.supervisorRunId : undefined
   const agent = workerAgentLine(worker)
   if (!supervisor && !agent) return null

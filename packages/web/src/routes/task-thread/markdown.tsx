@@ -12,6 +12,7 @@ import { SYN_THEME, highlight, highlightSync, supportedLanguages } from '@/lib/h
 
 import { LinkSafetyDialog } from './link-safety-dialog'
 import { TaskFileContext, taskFileHref } from './file-links'
+import { markTaskMentions, mentionCodes, TaskMention } from './task-mention'
 import { TaskLink } from './task-link'
 
 /**
@@ -38,6 +39,8 @@ const STREAMDOWN_PLUGINS = { code: shikiPlugin }
 const SHIKI_THEME: [typeof SYN_THEME, typeof SYN_THEME] = [SYN_THEME, SYN_THEME]
 const STREAMDOWN_CONTROLS = { code: { copy: true, download: false }, table: false, mermaid: false } as const
 const TASK_REHYPE_PLUGINS = [...Object.values(defaultRehypePlugins), markTaskLinks]
+
+const MESSAGE_REHYPE_PLUGINS = [...TASK_REHYPE_PLUGINS, markTaskMentions]
 
 interface MdastNode {
   type: string
@@ -185,12 +188,14 @@ let markdownInstances = 0
  */
 export const Markdown = memo(function Markdown({
   children,
+  sentAt,
   breaks = false,
   inline = false,
   document = false,
   imageSrc,
 }: {
   children: string
+  sentAt?: string | undefined
   breaks?: boolean
   inline?: boolean
   document?: boolean
@@ -222,7 +227,9 @@ export const Markdown = memo(function Markdown({
       key: instance.instance,
       remark: [...(breaks ? HARD_BREAKS : Object.values(defaultRemarkPlugins)), ...links, ...images],
       components: {
-        ...(fileContext || document ? { a: ({ href, children, node }: { href?: string | undefined; children?: React.ReactNode; node?: object | undefined }) => {
+        ...(fileContext || document || sentAt ? { a: ({ href, children, node }: { href?: string | undefined; children?: React.ReactNode; node?: object | undefined }) => {
+          const code = node && mentionCodes.get(node)
+          if (sentAt && code) return <TaskMention code={code} sentAt={sentAt} />
           // A snapshot has no live directory. Relative links cannot silently target the host.
           if (document && !fileContext && !/^(?:https?:|mailto:|#)/i.test(href ?? '')) return <span>{children}</span>
           return <TaskLink href={href} internal={node !== undefined && rewrittenLinks.has(node)}>{children}</TaskLink>
@@ -233,7 +240,7 @@ export const Markdown = memo(function Markdown({
         } } : {}),
       },
     }
-  }, [fileContext, breaks, document, imageSrc])
+  }, [fileContext, breaks, document, imageSrc, sentAt])
   return (
     <Streamdown
       // Streamdown's memo comparator ignores plugins for parsing and custom components.
@@ -243,11 +250,11 @@ export const Markdown = memo(function Markdown({
       plugins={STREAMDOWN_PLUGINS}
       shikiTheme={SHIKI_THEME}
       {...defined({
-        rehypePlugins: fileContext ? TASK_REHYPE_PLUGINS : undefined,
+        rehypePlugins: sentAt ? MESSAGE_REHYPE_PLUGINS : fileContext ? TASK_REHYPE_PLUGINS : undefined,
         remarkPlugins: fileContext || (document && imageSrc) ? contextual.remark : breaks ? HARD_BREAKS : undefined,
         allowedElements: inline ? INLINE_ELEMENTS : undefined,
         unwrapDisallowed: inline || undefined,
-        components: inline ? INLINE_COMPONENTS : fileContext || document ? contextual.components : undefined,
+        components: inline ? INLINE_COMPONENTS : fileContext || document || sentAt ? contextual.components : undefined,
       })}
       linkSafety={LINK_SAFETY}
       // Copy + language chip on every fence (the deliverable); download is file-manager noise

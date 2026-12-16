@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { conversationStateSchema, requestOutcomeSchema } from './conversations.ts';
+import { runAddressSchema, conversationStateSchema, requestOutcomeSchema } from './conversations.ts';
 import { effortFieldSchema } from './effort.ts';
 import { runStatusSchema } from './run-status.ts';
 import { runnerSchema } from './runner.ts';
@@ -17,6 +17,8 @@ export type WorkerOperation = z.infer<typeof workerOperationSchema>;
 const requestHashSchema = z.string().regex(/^[0-9a-f]{64}$/);
 /** 1–32 unique ids; the worker wait entry and `squawk_wait` reuse it for worker and request ids. */
 export const workerIdsSchema = z.array(z.uuid()).min(1).max(32)
+  .refine(ids => new Set(ids).size === ids.length);
+const runAddressesSchema = z.array(runAddressSchema).min(1).max(32)
   .refine(ids => new Set(ids).size === ids.length);
 const permissionsSchema = z.array(workerOperationSchema).max(7)
   .refine(operations => new Set(operations).size === operations.length);
@@ -437,6 +439,7 @@ export const workerWaitRequestSchema = z.object({
   timeoutSeconds: z.number().int().min(1).max(7200).default(600),
   mode: workerWaitModeSchema.optional(),
 }).strict().refine(request => request.mode !== 'one' || request.workerIds.length === 1, { message: 'one mode requires exactly one worker' });
+export const workerWaitAddressSchema = workerWaitRequestSchema.safeExtend({ workerIds: runAddressesSchema });
 export type WorkerWaitRequest = z.infer<typeof workerWaitRequestSchema>;
 
 
@@ -576,6 +579,7 @@ export type WorkerCapacity = z.infer<typeof workerCapacitySchema>;
 /** A related run's display title: the three fields `runTitle` reads (#864). The cockpit's run list
  *  carries only the newest archived runs, so the relationships answer names its own runs. */
 export const relatedRunTitleSchema = z.object({
+  squawkCode: z.string().optional(),
   id: z.string(),
   title: z.string(),
   titleSummary: z.string().optional(),
@@ -607,9 +611,9 @@ export const delegationErrorResponseSchema = z.object({
 });
 export type DelegationErrorResponse = z.infer<typeof delegationErrorResponseSchema>;
 
-export const workerParamsSchema = z.object({ workerId: z.uuid() }).strict();
+export const workerParamsSchema = z.object({ workerId: runAddressSchema }).strict();
 export type WorkerParams = z.infer<typeof workerParamsSchema>;
-export const workerSpawnResultSchema = z.object({ workerId: z.uuid(), baselineSha: commitShaSchema }).strict();
+export const workerSpawnResultSchema = z.object({ workerId: z.uuid(), squawkCode: z.string().optional(), baselineSha: commitShaSchema }).strict();
 export type WorkerSpawnResult = z.infer<typeof workerSpawnResultSchema>;
 export const workerSteerResultSchema = z.object({ workerId: z.uuid(), state: z.enum(['queued', 'delivered']) }).strict();
 export type WorkerSteerResult = z.infer<typeof workerSteerResultSchema>;
@@ -640,7 +644,7 @@ export type WorkerCancelWaitResult = z.infer<typeof workerCancelWaitResultSchema
  * its phase, and once it resolved, why and from which peer.
  */
 export const peerWaitRequestSchema = z.object({
-  peerIds: workerIdsSchema,
+  peerIds: runAddressesSchema,
   timeoutSeconds: z.number().int().min(1).max(7200).default(600),
 }).strict();
 export type PeerWaitRequest = z.infer<typeof peerWaitRequestSchema>;

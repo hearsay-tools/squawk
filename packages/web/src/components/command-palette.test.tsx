@@ -851,6 +851,15 @@ describe('searching', () => {
   const finished = (id: string, title: string) =>
     run({ id, title, status: RUN_STATUS.done, finishedAt: '2026-07-15T10:00:00Z' })
 
+  it.each(['0814', '@0814'])('finds and displays a task by %s', async value => {
+    renderPalette({ runs: [{ ...finished('r-one', 'Review changes'), squawkCode: '0814' }, finished('r-two', 'Unrelated')] })
+    openWith({ metaKey: true })
+    await screen.findByText('Review changes')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value } })
+    expect(screen.getByText('0814').closest('[data-slot="palette-task"]')?.getAttribute('data-run-id')).toBe('r-one')
+    expect(screen.queryByText('Unrelated')).toBeNull()
+  })
+
   it('drops the Recently finished section, so near-misses cannot sit above the exact match', async () => {
     renderPalette({
       runs: [

@@ -1,4 +1,6 @@
 import { legacyIndexRows } from './legacy-run-rows.ts';
+import { RunCodesTopic } from './run-codes.ts';
+import { assertProjectWritable } from '../project-fence.ts';
 import { decodeRunRow, parseRunRecords, type RunRecord, type StepState } from './run-decode.ts';
 import { addRunSource, fallbackRunSource } from './project-run-sources.ts';
 import { registeredWaitRecord, registeredReceiptRecord } from './wait-registration-write.ts';
@@ -144,6 +146,7 @@ export class RunStore {
   private readonly quarantined = new Set<string>();
   /** The archive flag, archive on merge, completion actions and the transcript compressor (hearsay-tools/squawk#4041). */
   readonly archive: RunArchiveTopic;
+  readonly codes: RunCodesTopic;
   /** The pinned and read flags (hearsay-tools/squawk#4041). */
   readonly readFlags: RunReadFlagsTopic;
   /** What the transcript says about a run (hearsay-tools/squawk#4036). */
@@ -192,6 +195,7 @@ export class RunStore {
       committing: this.committing, dirty: this.dirty, deleted: this.deleted, quarantined: this.quarantined, claimed: this.claimed,
       pendingClaims: this.pendingClaims, base: this.base, claims: () => this.claims, persistence: () => this.persistence, decodeRunRow,
     });
+    this.codes = new RunCodesTopic(dataDir, () => this.db, this.held, this.rows);
     this.redaction = new RunRedaction();
     this.claims = new RunClaimsTopic(dataDir, {
       db: () => this.db, owner: () => this.owner, keepLive: () => this.keepLive, held: this.held, base: this.base, dirty: this.dirty,
@@ -426,6 +430,10 @@ export class RunStore {
     const run = this.buildRun(input, randomUUID());
     // A new family, so nobody else can hold it; claimed before anything (an NDJSON event) is written.
     if (this.db && !this.claims.claimFamilies([run.id]).has(run.id)) throw new RunWriteRefusedError(run.id, 'foreign');
+    if (this.db) {
+      assertProjectWritable(this.dataDir);
+      run.squawkCode = this.db.reserveRootCode(run.id);
+    }
     this.held.set(run.id, run);
     this.retention.pruneOldRuns();
     this.persistence.touch(run, undefined);

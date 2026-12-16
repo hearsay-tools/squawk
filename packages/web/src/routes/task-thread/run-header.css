@@ -63,6 +63,7 @@
   [data-slot='run-title-row'] > .group { flex: 0 1 auto; min-inline-size: 0; max-inline-size: none; }
   [data-slot='run-title-row'] > [data-slot='run-status-slot'] { display: flex; flex: 1 1 0%; justify-content: flex-end; }
   [data-slot='run-title-row'] h1 { font-size: 25px; letter-spacing: -0.7px; }
+  [data-slot='run-title-row'] > [data-slot='squawk-code'] + .group h1 { font-size: 22px; letter-spacing: -0.95px; }
   [data-slot='run-title-row'] > span:last-child { margin-inline-start: 0; }
 }
 

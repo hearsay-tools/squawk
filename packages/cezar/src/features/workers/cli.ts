@@ -13,12 +13,12 @@ import {
   workerSpawnRequestSchema,
   workerSteerRequestSchema,
   workerSummaryRequestSchema,
-  workerWaitRequestSchema,
+  workerWaitAddressSchema,
 } from '@hearsay-tools/squawk/plugin/contract/delegation';
 import { apiRunSchema } from '@hearsay-tools/squawk/plugin/contract/runs';
-import { taskRemoveResultSchema } from '@hearsay-tools/squawk/plugin/contract/run-requests';
 import { taskResultAcknowledgeResponseSchema, taskSummaryPageSchema } from '@hearsay-tools/squawk/plugin/contract/task-result';
 import { taskWaitHttpResponseSchema } from '@hearsay-tools/squawk/plugin/contract/task-wait';
+import { resolutionPath, resolvedTaskSchema, TASK_ADDRESS_HELP, taskRemoveResultSchema, type AddressOperation } from '@hearsay-tools/squawk/plugin/contract/run-requests';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { runnerFieldIssues } from '../../core/runner-fields.ts';
 import { knownRunnerIds } from '../../core/runner-registry.ts';
@@ -114,6 +114,7 @@ function workerHelp(operation?: string): string {
     ...flags.map(flag => `  ${flag} ${workerFlagHelp()[flag]}`),
     '  -h, --help                       Show help without a session.', '',
     commandText('Use cez worker <operation> --help for operation help.'),
+    TASK_ADDRESS_HELP,
     'Commands require an active Squawk session credential and return JSON.',
   ].join('\n');
 }
@@ -179,6 +180,7 @@ type ApiSpec = {
   path: string;
   body?: unknown;
   textResponse?: boolean;
+  resolve?: { path: string; target: (id: string) => ApiSpec };
   uncertain?: { requestId: string } | { workerId: string };
   transform(data: unknown, status: number): { output: unknown; exitCode: number };
 };
@@ -247,7 +249,7 @@ async function buildSpawnSpec(values: SessionCliValues, positionals: string[], a
     transform: (data) => {
       const run = apiRunSchema.parse(data);
       const baselineSha = run.delegation?.role === 'worker' ? run.delegation.workspace.baselineSha : (run.baseBranch ?? '');
-      return { output: { workerId: run.id, baselineSha }, exitCode: 0 };
+      return { output: { workerId: run.id, squawkCode: run.squawkCode, baselineSha }, exitCode: 0 };
     },
   };
 }
@@ -264,6 +266,7 @@ function buildListSpec(positionals: string[]): ApiSpec {
         const d = run.delegation;
         return [{
           workerId: run.id,
+          squawkCode: run.squawkCode,
           status: run.status,
           revision: d.executionRevision ?? 0,
           ...(d.supervisorRunId ? { supervisorRunId: d.supervisorRunId } : {}),
@@ -277,7 +280,7 @@ function buildListSpec(positionals: string[]): ApiSpec {
 }
 
 function buildWaitSpec(values: SessionCliValues, positionals: string[]): ApiSpec {
-  const req = workerWaitRequestSchema.parse({
+  const req = workerWaitAddressSchema.parse({
     workerIds: positionals,
     mode: values.mode,
     timeoutSeconds: parseCliInteger('wait', 'timeout-seconds', values['timeout-seconds']),
@@ -446,7 +449,12 @@ function buildWorkerApiSpec(operation: string, values: SessionCliValues, positio
   if (operation === 'cancel-wait') return buildCancelWaitSpec(positionals);
   expectPositionals(operation, positionals, ['steer', 'answer', 'resume'].includes(operation) ? 2 : 1);
   const { workerId } = workerParamsSchema.parse({ workerId: positionals[0] });
-  return buildWorkerTargetSpec(operation, workerId, values, positionals);
+  const target = (id: string) => buildWorkerTargetSpec(operation, id, values, positionals);
+  const spec = target(workerId);
+  const grants: Record<string, AddressOperation> = { answer: 'answer', resume: 'continue', steer: 'steer', diff: 'diff', stop: 'stop', destroy: 'destroy' };
+  const path = resolutionPath(workerId, grants[operation] ?? 'inspect');
+  if (path) spec.resolve = { path, target };
+  return spec;
 }
 
 function transportFailure(argv: string[], uncertain?: ApiSpec['uncertain']) {
@@ -461,6 +469,18 @@ function transportFailure(argv: string[], uncertain?: ApiSpec['uncertain']) {
   };
 }
 
+async function resolveWorker(resolve: NonNullable<ApiSpec['resolve']>, origin: string, token: string, print: (value: unknown) => void): Promise<ApiSpec | undefined> {
+  const response = await fetch(`${origin}/api/v1${resolve.path}`, {
+    redirect: 'error', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(45_000),
+  });
+  const data = await boundedJson(response);
+  if (!response.ok) {
+    print(delegationErrorResponseSchema.parse(data));
+    return undefined;
+  }
+  return resolve.target(resolvedTaskSchema.parse(data).id);
+}
+
 async function executeWorkerRequest(
   operation: string,
   spec: ApiSpec,
@@ -470,6 +490,11 @@ async function executeWorkerRequest(
   print: (value: unknown) => void,
 ): Promise<number> {
   try {
+    if (spec.resolve) {
+      const target = await resolveWorker(spec.resolve, origin, token, print);
+      if (!target) return 1;
+      spec = target;
+    }
     const response = await fetch(`${origin}/api/v1${spec.path}`, {
       method: spec.method,
       redirect: 'error',
@@ -503,7 +528,7 @@ async function executeWorkerRequest(
     return exitCode;
   } catch (error) {
     if (error instanceof DelegationPolicyError) throw error;
-    print(transportFailure(argv, spec.uncertain));
+    print(transportFailure(argv, spec.resolve ? undefined : spec.uncertain));
     return 1;
   }
 }

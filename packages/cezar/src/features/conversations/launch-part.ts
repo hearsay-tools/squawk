@@ -33,6 +33,7 @@ export function conversationsInstructions(run: LaunchRunSnapshot, runner: string
     : [];
   return [
     ...peerSwitchNote,
+    `A recipient or --peer can be a run UUID or a Squawk code such as 0814 or @3529.2.1. Use the same permissions for either address.`,
     `For task conversations, use ${messaging}. Root tasks can message peer root tasks in the same project and their owned workers; a worker may address only its parent and a worker it started. Workers cannot message peers. Use ${messaging} tasks [--all] [--offset <n>] to discover peers (32 per page); workers cannot list peers. Peer review/terminal tasks need their human to continue them; messages never resume a peer.`,
     `Use ${messaging} request <recipient-run-id> '<text>' --id <message-UUID> to request an explicit reply; use ${messaging} progress <recipient-run-id> '<text>' --id <message-UUID> for an update without an obligation.`,
     `Use ${messaging} follow-up <recipient-run-id> '<text>' --id <message-UUID> --request-id <request-UUID> to clarify your request, or ${messaging} reply <recipient-run-id> '<text>' --id <message-UUID> --request-id <request-UUID> to answer an incoming request. Legacy routed questions still accept ${messaging} reply.`,

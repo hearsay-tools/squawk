@@ -89,6 +89,7 @@ import type {
 } from './server-types.ts';
 import { notifyRefusal, startOperatorRun } from './start-run-options.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
+import { addressedRunId, addressedWait, createSquawkCodeRoutes } from './squawk-codes.ts';
 import { holdTaskWait } from './task-wait.ts';
 import { startSupervisedTask } from './task-actor-spawn.ts';
 import {
@@ -188,7 +189,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
     .post('/runs/wait', jsonZodValidator(taskWaitHttpRequestSchema), async (c) => {
       const project = c.get('project');
-      const body = c.req.valid('json');
+      const body = addressedWait(project, c.req.valid('json'));
+      if (!body) return isTaskActor(c.get('actor')) ? c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403)
+        : c.json({ error: 'ids must be unique' }, 400);
       if (isTaskActor(c.get('actor'))) {
         try {
           let raw: Record<string, unknown> = {};
@@ -340,9 +343,10 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       return c.json(started.run, started.status);
     })
 
+    .route('/', createSquawkCodeRoutes())
     .get('/runs/:id', (c) => {
       const project = c.get('project');
-      const id = c.req.param('id');
+      const id = addressedRunId(project, c.req.param('id'));
       if (isTaskActor(c.get('actor'))) {
         try { return c.json(getTaskActorRun(project, c.get('caller')!, id, withUsage)); }
         catch (error) { return taskFailure(c, error); }

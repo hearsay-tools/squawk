@@ -32,6 +32,8 @@ export interface LaunchSessionHandle {
 /** Read-only snapshot of the launching run's supervision and delegation facts. */
 export interface LaunchRunSnapshot {
   readonly id: string;
+  readonly squawkCode?: string | undefined;
+  readonly supervisorSquawkCode?: string | undefined;
   readonly supervisorRunId?: string | undefined;
   readonly runner?: string | undefined;
   readonly allowWorkers: boolean;

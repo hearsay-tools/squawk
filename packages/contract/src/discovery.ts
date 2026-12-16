@@ -23,7 +23,7 @@ export const discoveredRunnersSchema = z.object({
 export type DiscoveredRunners = z.infer<typeof discoveredRunnersSchema>;
 export const discoveredTasksSchema = z.object({
   tasks: z.array(z.object({
-    id: z.string(), title: z.string(), runner: runnerSchema.optional(),
+    id: z.string(), squawkCode: z.string().optional(), title: z.string(), runner: runnerSchema.optional(),
     status: runStatusSchema,
     attention: z.enum(['permission', 'error', 'waiting', 'running', 'unseen', 'none']),
     attentionLabel: z.string(), accepts: z.boolean(), reason: z.string().optional(),

@@ -1,3 +1,4 @@
+import { SquawkCodes } from './squawk-codes.ts';
 import { ProjectRunConnection } from './project-run-connection.ts';
 import { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
 export { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
@@ -34,6 +35,7 @@ const BUSY_TIMEOUT_MS = 50;
 
 /** What the caller writes for one run. Optional columns may be omitted or null. */
 export interface RunRowInput {
+  squawkCode?: string | undefined;
   id: string;
   createdAt: string;
   finishedAt?: string | null;
@@ -142,6 +144,7 @@ export interface RunWriteFence {
 }
 
 export interface RunDatabaseCommit {
+  codes?: Map<string, string>;
   /** The revision each upserted row now has. */
   revisions: Map<string, number>;
   /** The insertion order (`seq`) of each upserted row: new for a row this commit inserted. */
@@ -340,10 +343,12 @@ export class RunDatabase {
   /** Set by the first statement that reports the file damaged (SQLITE_CORRUPT or NOTADB). */
   private damaged = false;
   private readonly statements;
+  private readonly codes: SquawkCodes;
 
   private constructor(db: DatabaseSync, path: string, private readonly project?: ProjectRunConnection) {
     this.db = db;
     this.path = path;
+    this.codes = new SquawkCodes(db, lazyStatements);
     this.statements = lazyStatements(db, {
       get: `SELECT ${ROW_COLUMNS} FROM runs WHERE id = ?`,
       getMany: `SELECT ${ROW_COLUMNS} FROM runs WHERE id IN (SELECT value FROM json_each(?))`,
@@ -472,6 +477,31 @@ export class RunDatabase {
   get hasProjectSource(): boolean { return this.project !== undefined; }
   hasFallback(id: string): boolean { return this.project?.hasFallback(id) ?? false; }
   familyHasFallback(family: string): boolean { return this.project?.familyHasFallback(family) ?? false; }
+
+  squawkCode(id: string): string | undefined { return this.run(() => this.codes.code(id)); }
+  codeAssignedAt(code: string) { return this.run(() => this.codes.assignedAt(code)); }
+  codeOwner(code: string) { return this.run(() => this.codes.owner(code)); }
+
+  /** A root is published before its debounced save. Reserve its code durably first. */
+  reserveRootCode(id: string): string {
+    this.run(() => this.project?.writable());
+    let code: string | undefined;
+    this.transaction({ upserts: [], deletes: [], beforeCommit: () => {
+      code = this.codes.reserve(id);
+    } });
+    return code!;
+  }
+
+  /** Include ancestors for the store's held overlay. A concurrent ensure may win the lock. */
+  ensureCodes(id: string): Map<string, string> {
+    const assigned = new Map<string, string>();
+    const existing = this.squawkCode(id);
+    if (existing) return assigned.set(id, existing);
+    this.transaction({ upserts: [], deletes: [], beforeCommit: () => {
+      assigned.set(id, this.codes.ensure(id, assigned));
+    } });
+    return assigned;
+  }
 
   get(id: string): RunRow | undefined {
     const row = this.run(() => this.statements.get.get(id));
@@ -704,6 +734,7 @@ export class RunDatabase {
     const seqs = new Map<string, number>();
     let claims = new Map<string, number>();
     let skipped = false;
+    let codes = new Map<string, string>();
     this.run(() => {
       this.db.exec('BEGIN IMMEDIATE');
       try {
@@ -715,6 +746,7 @@ export class RunDatabase {
         if (changes.fence) claims = this.checkFence(changes.fence);
         this.project?.preserveFamilies(adopted, changes);
         for (const id of changes.deletes) {
+          this.codes.retire(id);
           this.artifacts.deleteRun(id);
           this.statements.delete.run(id);
           this.statements.deleteMeta.run(`issue-attribution:${id}`);
@@ -735,6 +767,7 @@ export class RunDatabase {
           revisions.set(row.id, revision);
           seqs.set(row.id, inserted!.seq as number);
         }
+        codes = this.codes.assign(changes.upserts, adopted);
         writeMetadata(this.statements, changes.meta ?? {});
         writeMetadata(this.statements, changes.beforeCommit?.() ?? {});
         this.db.exec('COMMIT');
@@ -745,7 +778,7 @@ export class RunDatabase {
         throw error;
       }
     });
-    return { revisions, seqs, claims, skipped };
+    return { revisions, seqs, claims, skipped, codes };
   }
 
   /** Inside a write transaction: take the claims the fence asks for, then throw `RunConflictError`

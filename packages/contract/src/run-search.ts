@@ -16,7 +16,7 @@ import type { RunSummary } from './runs.ts';
 
 /** The fields of a run the search reads. A list row, an index row and a full record all fit. */
 export type RunSearchRun = Pick<RunSummary,
-  | 'id' | 'title' | 'titleSummary' | 'branch' | 'workflow' | 'workflowLabel' | 'automationId'
+  | 'id' | 'squawkCode' | 'title' | 'titleSummary' | 'branch' | 'workflow' | 'workflowLabel' | 'automationId'
   | 'pullRequestUrl' | 'referencedPullRequestUrl' | 'referencedIssueUrl' | 'pullRequests'
   | 'prNumber' | 'issueNumber' | 'markerRefs'>;
 
@@ -126,6 +126,7 @@ export const RUN_SEARCH_FIELDS = [
   },
   { id: 'projectName', kind: 'text', scopes: ['shown'], source: 'reader', texts: (_run, extras) => [extras.projectName] },
   { id: 'tags', kind: 'text', scopes: ['shown'], source: 'reader', texts: (_run, extras) => extras.tags ?? [] },
+  { id: 'squawkCode', kind: 'identifier', scopes: ['stored', 'shown'], source: 'summary', texts: (run) => [run.squawkCode] },
   { id: 'id', kind: 'identifier', scopes: ['stored'], source: 'summary', texts: (run) => [run.id] },
   {
     id: 'urls', kind: 'link', scopes: ['stored'], source: 'summary',
@@ -196,6 +197,7 @@ export function matchesRunSearch(run: RunSearchRun, query: string, options: RunS
   if (tokens.length === 0) return false;
   const { prose, ids, links, references } = searchText(run, options);
   return tokens.every((token) => {
+    if (/^@[0-9.]+$/.test(token) && run.squawkCode?.startsWith(token.slice(1))) return true;
     if (prose.some((field) => field.includes(token))) return true;
     const bare = token.replace(/^#/, '');
     if (/^\d+$/.test(bare)) {
@@ -228,7 +230,7 @@ export function sqlPrefilterTokens(query: string, options: StoredRunSearch = {})
     .flatMap((field) => field.universe?.(options) ?? [])
     .map((text) => text.toLowerCase());
   return searchTokens(query)
-    .map((token) => token.replace(/^#/, ''))
+    .map((token) => token.replace(/^#|^@(?=[0-9.]+$)/, ''))
     .filter((token) => token !== '' && /^[\x20-\x7e]+$/.test(token) && !/["\\]/.test(token))
     .filter((token) => !/^\d+$/.test(token) || String(Number(token)) === token)
     .filter((token) => !outside.some((text) => text.includes(token)));

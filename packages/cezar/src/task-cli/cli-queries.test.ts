@@ -22,12 +22,26 @@ describe('cez task', () => {
   const { run, last, start, worker } = ctx;
 
   describe('status', () => {
+    it('uses the code from start for status, open and send without replacing UUIDs in responses or links', async () => {
+      const id = await start();
+      const code = last().squawkCode as string;
+      expect(code).toMatch(/^\d{4,}$/);
+      const url = `${ctx.cockpit.origin}/p/default/tasks/${id}`;
+      expect(await run(['status', `@${code}`])).toBe(0);
+      expect(last()).toMatchObject({ id, squawkCode: code, url, handoffUrl: expect.stringContaining(id) });
+      expect(await run(['open', code, '--no-open'])).toBe(0);
+      expect(last()).toMatchObject({ id, url });
+      expect(await run(['send', `@${code}`, 'continue'])).toBe(0);
+      expect(last()).toMatchObject({ id, delivery: 'queued' });
+      expect(ctx.store.getRun(id)?.queuedMessages?.[0]?.text).toBe('continue');
+    });
+
     it('prints the slim projection', async () => {
       const id = await start();
       expect(await run(['status', id])).toBe(0);
       const printed = last();
       expect(Object.keys(printed).sort()).toEqual(
-        ['id', 'title', 'status', 'attention', 'attentionLabel', 'tokensUsed', 'url', 'handoffUrl'].sort(),
+        ['id', 'squawkCode', 'title', 'status', 'attention', 'attentionLabel', 'tokensUsed', 'url', 'handoffUrl'].sort(),
       );
       expect(printed).toMatchObject({ id, status: RUN_STATUS.queued, attention: 'none', attentionLabel: 'queued' });
     });
@@ -103,7 +117,7 @@ describe('cez task', () => {
       expect(await run(['list', '--status', 'done'])).toBe(0);
       const rows = last().runs as Array<Record<string, unknown>>;
       expect(rows.map((row) => row.id)).toEqual([b]);
-      expect(Object.keys(rows[0]!).sort()).toEqual(['id', 'title', 'status', 'attention', 'attentionLabel', 'updatedAt'].sort());
+      expect(Object.keys(rows[0]!).sort()).toEqual(['id', 'squawkCode', 'title', 'status', 'attention', 'attentionLabel', 'updatedAt'].sort());
       expect(rows[0]).toMatchObject({ attention: 'none', attentionLabel: 'done' });
     });
 
@@ -149,7 +163,7 @@ describe('cez task', () => {
       const rows = last().runs as Array<Record<string, unknown>>;
       expect(rows).toHaveLength(1);
       expect(rows[0]).toEqual({
-        id, title: 'do the thing', status, attention: expect.any(String), attentionLabel: expect.any(String),
+        id, squawkCode: expect.any(String), title: 'do the thing', status, attention: expect.any(String), attentionLabel: expect.any(String),
         updatedAt: expect.any(String), ...datum,
       });
       const response = await fetch(`${ctx.cockpit.api}/runs`);

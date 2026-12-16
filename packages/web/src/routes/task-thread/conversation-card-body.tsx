@@ -1,6 +1,7 @@
 import { useContext } from 'react'
 
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
+import { CodedTitle } from '@/components/squawk-code'
 import { StatusDot } from '@/components/status-dot'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -32,7 +33,7 @@ export function CounterpartLink({ view, to }: { view: CounterpartView; to: strin
   // A row can cut a long name, so the full name stays on hover.
   if (!view.linkable) return <span data-slot="conversation-counterpart" className="min-w-0 truncate" title={view.title}>{view.title}</span>
   // The padding keeps the underline inside the box that cuts a long name.
-  return <Link className={conversationLinkClass} to={to} title={view.title}><span className="truncate py-1">{view.title}</span></Link>
+  return <Link className={conversationLinkClass} to={to} title={view.title}><span className="truncate py-1"><CodedTitle code={view.squawkCode} title={view.title} /></span></Link>
 }
 
 /** A status on a row: the dot carries the colour, the word stays neutral. */
@@ -175,7 +176,7 @@ function ConversationReference({ message, runId, taskTitles }: {
         onClick={() => navigate(target)}>
         <span aria-hidden>↗</span>
         <Counterpart id={counterpart} peer={isPeerMessage(target.message)} taskTitles={taskTitles}>
-          {view => <>View {kind} {outbound ? 'to' : 'from'} {view.title}</>}
+          {view => <>View {kind} {outbound ? 'to' : 'from'} <CodedTitle code={view.squawkCode} title={view.title} /></>}
         </Counterpart>
       </button>
     )

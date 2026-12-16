@@ -1,6 +1,10 @@
 import { z } from 'zod';
+import { parseSquawkCode, SQUAWK_CODE_PATTERN } from './run-limits.ts';
 import { askRequestSchema } from './ask-schema.ts';
 import { effortFieldSchema } from './effort.ts';
+
+/** Input only. Message, request, wait and stored run IDs remain UUIDs. */
+export const runAddressSchema = z.string().refine(value => z.regexes.uuid().test(value) || parseSquawkCode(value) !== undefined);
 
 /** Who may talk: a root and its owned worker (`family`), or two root tasks of one project (`peer`,
  *  spec 2026-10-27-task-communication-protocol § 2). Squawk writes it on peer messages only; an
@@ -9,6 +13,8 @@ export const conversationRelationshipSchema = z.enum(['family', 'peer']);
 export type ConversationRelationship = z.infer<typeof conversationRelationshipSchema>;
 export const conversationAttributionSchema = z.object({
   senderRunId: z.uuid(), recipientRunId: z.uuid(),
+  senderSquawkCode: z.string().regex(SQUAWK_CODE_PATTERN).optional(),
+  recipientSquawkCode: z.string().regex(SQUAWK_CODE_PATTERN).optional(),
   kind: z.enum(['request', 'progress', 'follow-up', 'reply']), requestId: z.uuid().optional(),
   relationship: conversationRelationshipSchema.optional(),
 }).strict();
@@ -66,7 +72,7 @@ export const MAX_RESUME_REQUEST_SECONDS = 86_400;
 export const MAX_CONVERSATION_REQUEST_SECONDS = 7_200;
 export const DEFAULT_CONVERSATION_REQUEST_SECONDS = 600;
 export const conversationSendRequestSchema = z.object({
-  id: z.uuid(), recipientRunId: z.uuid(), kind: conversationAttributionSchema.shape.kind,
+  id: z.uuid(), recipientRunId: runAddressSchema, kind: conversationAttributionSchema.shape.kind,
   requestId: z.uuid().optional(), text: z.string().min(1).max(100_000).refine(text => text.trim().length > 0), timeoutSeconds: z.number().int().min(1).max(MAX_RESUME_REQUEST_SECONDS).default(DEFAULT_CONVERSATION_REQUEST_SECONDS),
   resume: z.boolean().optional(),
   model: z.string().trim().min(1).max(512).optional(),
@@ -93,7 +99,7 @@ export type ConversationCapacity = z.infer<typeof conversationCapacitySchema>;
 export const conversationSendResultSchema = z.object({ message: conversationMessageSchema, delivery: z.enum(['queued', 'delivered', 'consumed', 'not-delivered']), outcome: requestOutcomeSchema.optional(), effect: conversationSendEffectSchema.optional(),
   capacity: conversationCapacitySchema.optional() }).strict();
 export type ConversationSendResult = z.infer<typeof conversationSendResultSchema>;
-export const conversationInspectRequestSchema = z.object({ recipientRunId: z.uuid(), before: conversationCursorSchema.optional() }).strict();
+export const conversationInspectRequestSchema = z.object({ recipientRunId: runAddressSchema, before: conversationCursorSchema.optional() }).strict();
 export type ConversationInspectRequest = z.infer<typeof conversationInspectRequestSchema>;
 export const conversationCancelRequestSchema = z.object({ requestId: z.uuid() }).strict();
 export type ConversationCancelRequest = z.infer<typeof conversationCancelRequestSchema>;

@@ -14,7 +14,7 @@ const message = (extra: Partial<ThreadConversationMessage> = {}): ThreadConversa
 })
 function show(messages: ThreadConversationMessage[], text = 'Check the parser', viewer: { runId: string; parentRunId?: string } = { runId: 'parent' }, loaded: readonly ThreadConversationMessage[] = [], navigate: (target: unknown) => void = () => {}) {
   const navigation = { targets: new Map(loaded.map((target, rowIndex) => [target.messageId, { message: target, rowKey: target.id, rowIndex }])), replies: new Map(), navigate }
-  return render(<MemoryRouter><ConversationNavigation.Provider value={navigation}><ConversationViewerParent.Provider value={viewer.parentRunId}><WorkerConversationGroup runId={viewer.runId} taskTitles={{ worker: 'Worker', other: 'Other', parent: 'Parent' }} recipientBackends={{ worker: 'claude' }} block={{
+  return render(<MemoryRouter><ConversationNavigation.Provider value={navigation}><ConversationViewerParent.Provider value={viewer.parentRunId}><WorkerConversationGroup runId={viewer.runId} taskTitles={{ worker: 'Worker', other: 'Other', parent: 'Parent', nested: { title: 'Review', squawkCode: '0814.2.1' } }} recipientBackends={{ worker: 'claude' }} block={{
     kind: 'worker-conversation', id: 'block', batches: [{
       id: 'batch', kind: messages[0]?.messageKind ?? 'request', text, senderRunId: messages[0]?.senderRunId ?? 'parent', messages,
     }],
@@ -96,6 +96,13 @@ describe('the folded row (hearsay-tools/squawk#5093)', () => {
     unfold()
     expect(toggle().getAttribute('aria-expanded')).toBe('true')
     expect(slot('conversation-text')?.textContent).toContain('Thirteen files changed.')
+  })
+
+  it.each([['parent', 'nested'], ['nested', 'parent']])('shows the counterpart code for %s to %s', (senderRunId, recipientRunId) => {
+    show([message({ senderRunId, recipientRunId })])
+    const link = screen.getByRole('link', { name: '0814.2.1 Review' })
+    expect(link.getAttribute('title')).toBe('Review')
+    expect(link.getAttribute('href')).toBe('/tasks/nested')
   })
 
   it('names a peer in the heading words', () => {

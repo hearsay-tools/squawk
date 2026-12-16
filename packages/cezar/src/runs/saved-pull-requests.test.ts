@@ -35,7 +35,8 @@ it.each(Object.keys(fixture.ids))('reads the saved %s run with the identities an
   try {
     const run = store.getRun(fixture.ids[name]!)!;
     const expected = fixture.read[name]!;
-    expect(JSON.parse(JSON.stringify(run))).toEqual(expected.decoded);
+    expect(run.squawkCode).toEqual(store.codes.squawkCode(run.id));
+    expect(JSON.parse(JSON.stringify({ ...run, squawkCode: undefined }))).toEqual(expected.decoded);
     const identities = archivePullRequests([run], fixture.repo);
     expect(identities ?? null).toEqual(expected.identities);
     expect(identities?.map(pullRequestKey) ?? null).toEqual(expected.keys);

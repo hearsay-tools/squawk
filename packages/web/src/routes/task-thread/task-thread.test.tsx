@@ -314,7 +314,7 @@ describe('ThreadView', () => {
     expect(document.querySelector('[data-slot="thread-footer"]')).toBeNull()
     const textarea = screen.getByLabelText('Reply to the agent') as HTMLTextAreaElement
     expect(textarea.disabled).toBe(false)
-    expect(textarea.placeholder).toBe('Reply — / for skills, @ for files…')
+    expect(textarea.placeholder).toBe('Reply — / for skills, @ for tasks and files…')
   })
 
   it('held by a provider error → the dock names it, the retry time and the attempt (hearsay-tools/squawk#3337)', () => {
@@ -407,7 +407,7 @@ describe('ThreadView', () => {
     expect(document.querySelector('[data-slot="paused-hint"]')).toBeNull()
     const textarea = screen.getByLabelText('Reply to the agent') as HTMLTextAreaElement
     expect(textarea.disabled).toBe(false)
-    expect(textarea.placeholder).toBe('Message the agent — / for skills, @ for files…')
+    expect(textarea.placeholder).toBe('Message the agent — / for skills, @ for tasks and files…')
   })
 
   it.each([
@@ -470,7 +470,7 @@ describe('ThreadView', () => {
     const textarea = screen.getByLabelText('Reply to the agent') as HTMLTextAreaElement
     expect(textarea.disabled).toBe(false)
     // A waiting run's composer replies, as on any wait.
-    expect(textarea.placeholder).toBe('Reply — / for skills, @ for files…')
+    expect(textarea.placeholder).toBe('Reply — / for skills, @ for tasks and files…')
   })
 
   /** A closed run with a session to resume is still AUTHORABLE: Continue takes a prompt, so

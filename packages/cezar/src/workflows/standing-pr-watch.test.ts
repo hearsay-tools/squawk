@@ -282,8 +282,8 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     }
   });
 
-  it('preserves SC2 (schema 17, zero extra keys on one-shot waits) and migrates saved legacy until: merge_or_blocked runs on read', async () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(17);
+  it('preserves SC2 (schema 18, zero extra keys on one-shot waits) and migrates saved legacy until: merge_or_blocked runs on read', async () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(18);
     const t0 = isoOffset(-3_600_000);
     const t1 = isoOffset(-1_800_000);
     const t2 = isoOffset(-1_500_000);

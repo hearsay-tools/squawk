@@ -7,7 +7,14 @@ import type { StatusDotShape, StatusDotTone } from '@/components/status-dot'
 import type { ThreadConversationMessage } from './thread-state'
 import { clockLabel, turnDuration } from './thread-time'
 
-export type TaskTitleMap = Readonly<Record<string, string>>
+type TaskTitle = string | { title: string; squawkCode: string }
+export type TaskTitleMap = Readonly<Record<string, TaskTitle>>
+
+export function taskTitleEntry(run: RelatedRunTitle): TaskTitle {
+  const title = runTitle(run)
+  return run.squawkCode ? { title, squawkCode: run.squawkCode } : title
+}
+
 export type RecipientBackendMap = Readonly<Record<string, Runner | undefined>>
 
 /** The current session's backend can override the run's original runner. List rows are
@@ -21,21 +28,22 @@ export function recipientBackendsFromRuns(current: ApiRun, runs: readonly RunSum
 
 /** `related` is the relationships answer's titles (#864): the parent and workers the run list no
  *  longer carries once they are archived. A run list row wins, as the fresher of the two. */
-export function titlesFromRuns(current: ApiRun, runs: readonly RunSummary[] | undefined, related: readonly RelatedRunTitle[] = []): Record<string, string> {
-  const titles: Record<string, string> = {}
-  for (const run of related) titles[run.id] = runTitle(run)
-  for (const run of runs ?? []) titles[run.id] = runTitle(run)
-  titles[current.id] = runTitle(current)
+export function titlesFromRuns(current: ApiRun, runs: readonly RunSummary[] | undefined, related: readonly RelatedRunTitle[] = []): TaskTitleMap {
+  const titles: Record<string, TaskTitle> = {}
+  for (const run of related) titles[run.id] = taskTitleEntry(run)
+  for (const run of runs ?? []) titles[run.id] = taskTitleEntry(run)
+  titles[current.id] = taskTitleEntry(current)
   return titles
 }
 
 export function taskTitleFor(runId: string, titles: TaskTitleMap | undefined): string {
-  return titles?.[runId] ?? 'Task'
+  const entry = titles?.[runId]
+  return typeof entry === 'string' ? entry : entry?.title ?? 'Task'
 }
 
 /** The title text a card can know without a server read: a peer the run list lacks stays unnamed. */
 export function counterpartTitle(runId: string, peer: boolean, titles: TaskTitleMap | undefined): string {
-  return peer ? titles?.[runId] ?? 'peer task' : taskTitleFor(runId, titles)
+  return peer && titles?.[runId] === undefined ? 'peer task' : taskTitleFor(runId, titles)
 }
 
 export function conversationDirection(

@@ -352,7 +352,7 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
         additionalProperties: false,
         properties: {
           project: PROJECT_PROP,
-          ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: TASK_WAIT_HTTP_MAX_IDS, description: `1–${TASK_WAIT_HTTP_MAX_IDS} task IDs to wait on.` },
+          ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: TASK_WAIT_HTTP_MAX_IDS, description: `1–${TASK_WAIT_HTTP_MAX_IDS} task UUIDs or Squawk codes to wait on.` },
           mode: { type: 'string', enum: ['one', 'any', 'all'], description: 'Return on one task (requires 1 id), when any task matches (default any), or when all tasks match.' },
           for: {
             type: 'array',
@@ -591,7 +591,7 @@ export function createSessionTaskTools(options: SessionTaskToolOptions = {}): Ag
         required: ['ids'],
         additionalProperties: false,
         properties: {
-          ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: TASK_WAIT_HTTP_MAX_IDS, description: `1–${TASK_WAIT_HTTP_MAX_IDS} supervised or peer task IDs to wait on (never mixed).` },
+          ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: TASK_WAIT_HTTP_MAX_IDS, description: `1–${TASK_WAIT_HTTP_MAX_IDS} supervised or peer task UUIDs or Squawk codes to wait on (never mixed).` },
           mode: { type: 'string', enum: ['one', 'any', 'all'], description: 'Return on one task (requires 1 id), when any task matches (default any), or when all tasks match.' },
           for: {
             type: 'array',

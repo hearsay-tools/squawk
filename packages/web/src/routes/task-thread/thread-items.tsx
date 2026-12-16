@@ -254,7 +254,7 @@ export const UserBubble = memo(function UserBubble({
         </span>
       ) : null}
       {actionError ? <p role="alert" className="mb-1 text-xs text-danger">{actionError}</p> : null}
-      {children ?? <Markdown breaks>{text}</Markdown>}
+      {children ?? <Markdown breaks sentAt={ts}>{text}</Markdown>}
       {images.length > 0 ? (
         <span data-slot="user-images" className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
           {/* One list carries both kinds (#950), so the NAME decides how each entry renders: an
@@ -403,7 +403,7 @@ export const AssistantMessage = memo(function AssistantMessage({ text, ts, messa
     <ConversationMessage role="agent" ts={ts} data-slot="assistant-message" headerActions={actions}>
       {error}
       <div ref={markdownRef}>
-        <Markdown breaks>{text}</Markdown>
+        <Markdown breaks sentAt={ts}>{text}</Markdown>
       </div>
       <ReportCards text={text} messageKey={messageKey} />
     </ConversationMessage>

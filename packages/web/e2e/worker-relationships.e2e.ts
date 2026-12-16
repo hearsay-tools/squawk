@@ -259,8 +259,9 @@ for (const width of [320, 360]) for (const theme of ['light', 'dark']) {
     expect(facts.href).toBe(route(parentId))
     // The status line under the title is the Session activity trigger; Rename is a menu item
     // (hearsay-tools/squawk#4581).
-    expect(new Set(facts.controls.map(control => control.name.startsWith('Session activity: ') ? 'Session activity' : control.name)))
-      .toEqual(new Set(['Back', 'Session activity', `Parent task ${parentId}`, 'Run actions']))
+    expect(facts.controls.map(control => control.name)).toEqual([
+      'Back', expect.stringMatching(/^Copy @\d{4,}(?:\.\d+)*$/), expect.stringMatching(/^Session activity: /), `Parent task ${parentId}`, 'Run actions',
+    ])
     for (const [index, control] of facts.controls.entries()) {
       expect(control.height).toBeGreaterThanOrEqual(44)
       expect(control.x).toBeGreaterThanOrEqual(index ? facts.controls[index - 1]!.right : 0)

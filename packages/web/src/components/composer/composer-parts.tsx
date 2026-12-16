@@ -9,6 +9,8 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
+import { SquawkCode } from '@/components/squawk-code'
+import { filters, type useMentions } from './task-mentions'
 import { formatElapsed } from './dictation'
 import {
   composerAriaBusy,
@@ -267,6 +269,7 @@ export function ComposerThumbs({
 }
 
 export function ComposerMenuList({
+  mentions,
   menuListRef,
   trigger,
   activeValue,
@@ -275,6 +278,7 @@ export function ComposerMenuList({
   onValueChange,
   onPick,
 }: {
+  mentions?: ReturnType<typeof useMentions>
   menuListRef: React.Ref<HTMLDivElement>
   trigger: string | undefined
   activeValue: string | undefined
@@ -285,6 +289,20 @@ export function ComposerMenuList({
 }) {
   return (
     <Command shouldFilter={false} value={activeValue ?? ''} onValueChange={onValueChange}>
+      {mentions && (
+        <div className="flex items-center gap-1 border-b p-1" role="group" aria-label="Mention type">
+          {filters.map(filter => (
+            <button key={filter} type="button" aria-pressed={mentions.current === filter}
+              disabled={mentions.locked && filter !== 'Tasks'}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => mentions.setFilter(filter)}
+              className="rounded-sm px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 active:opacity-70 disabled:opacity-50 aria-pressed:bg-accent aria-pressed:text-accent-foreground touch:min-h-tap">
+              {filter}
+            </button>
+          ))}
+          <span className="ms-auto pe-1 text-xs text-muted-foreground">{mentions.locked ? '@@' : 'Shift+Tab'}</span>
+        </div>
+      )}
       <CommandList
         ref={menuListRef}
         data-slot="composer-menu"
@@ -295,7 +313,7 @@ export function ComposerMenuList({
       >
         {candidates.length === 0 ? (
           <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-            {composerEmptyMenuCopy(trigger, skillsPending)}
+            {mentions ? (mentions.loading ? 'Searching…' : 'No matches.') : composerEmptyMenuCopy(trigger, skillsPending)}
           </p>
         ) : (
           candidates.map((candidate) => (
@@ -306,9 +324,16 @@ export function ComposerMenuList({
               data-emphasized={candidate.emphasized || undefined}
               onSelect={() => onPick(candidate)}
             >
-              <span className={composerMenuLabelClass(candidate.emphasized, trigger === '@')}>
+              {candidate.task ? (
+                <>
+                  {candidate.insert.includes('.') && <span aria-hidden className="ms-2 text-muted-foreground">↳</span>}
+                  {candidate.insert && <SquawkCode code={candidate.insert} mention />}
+                  <span className="min-w-0 flex-1 truncate" title={candidate.label}>{candidate.label}</span>
+                  {candidate.task.archived && <span className="text-xs text-muted-foreground">Archived</span>}
+                </>
+              ) : <span className={composerMenuLabelClass(candidate.emphasized, trigger === '@')}>
                 {candidate.label}
-              </span>
+              </span>}
               {candidate.description ? (
                 <span title={candidate.description} className="min-w-0 flex-1 truncate text-xs text-soft-foreground">
                   {candidate.description}

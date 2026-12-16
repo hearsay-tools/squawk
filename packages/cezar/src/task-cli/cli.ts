@@ -4,12 +4,13 @@ import { open as openFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { controlLocation } from '@open-mercato/cezar-contract/control-locations';
+import { TASK_ADDRESS_HELP } from '@open-mercato/cezar-contract/run-requests';
 import { runStatusSchema } from '@open-mercato/cezar-contract/runs';
 import { taskWorkspaceKindSchema, type TaskWorkspaceKind } from '@open-mercato/cezar-contract/task-workspace';
 import {
   TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
   TASK_RESULT_DIFF_MAX_CHARS,
-  taskResultIdSchema,
+  taskResultAddressSchema,
 } from '@open-mercato/cezar-contract/task-result';
 import {
   TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS,
@@ -31,6 +32,7 @@ import {
   getTaskStatus,
   listTasks,
   removeTask,
+  resolveTaskId,
   sendTaskMessage,
   setTaskNotify,
   startTask,
@@ -267,6 +269,7 @@ export function taskHelp(operation?: string): string {
       return [commandText(`  cez task ${name} ${op.args}`).trimEnd(), `    ${op.description}`];
     }), '', 'Options:',
     ...[...flags].map(([flag, spec]) => `  --${flag} ${spec.help}`), '',
+    TASK_ADDRESS_HELP,
     ...(names.some((name) => ATTENTION_HELP_OPERATIONS.has(name)) ? ATTENTION_HELP : []),
     ...(names.includes('start') ? [
       'Safe task input (file or stdin):',
@@ -470,7 +473,7 @@ function resultMaxChars(values: Values): number | undefined {
 
 function validateResultFlags(values: Values, positionals: string[]): void {
   const id = positionals[0];
-  if (!id || !taskResultIdSchema.safeParse(id).success) usageError(`invalid task id '${id ?? ''}'`);
+  if (!id || !taskResultAddressSchema.safeParse(id).success) usageError(`invalid task id '${id ?? ''}'`);
   if (values['max-chars'] !== undefined && !values.diff) usageError('--max-chars needs --diff');
   resultMaxChars(values);
 }
@@ -641,7 +644,7 @@ async function notify(cockpit: Cockpit, id: string, values: Values, text: string
   // --off stays open so a subscription made before this guard can still be undone.
   if (!values.off) await refuseWorkerNotify(cockpit, id);
   const run = await setTaskNotify(cockpit, id, !values.off, text);
-  print({ id, notify: run.notify === true, ...(text === undefined ? {} : { message: true }) });
+  print({ id: run.id, notify: run.notify === true, ...(text === undefined ? {} : { message: true }) });
   return EXIT.ok;
 }
 
@@ -663,7 +666,7 @@ async function log(cockpit: Cockpit, id: string, io: TaskIo, values: Values): Pr
   const maxChars = logMaxChars(values);
   // An unknown run is the history route's 404, passed through. Without --follow the replay
   // ends at its boundary; the deadline is only a backstop there.
-  return readLog(cockpit, id, {
+  return readLog(cockpit, await resolveTaskId(cockpit, id, 'inspect'), {
     afterSeq: since, maxChars, follow: values.follow === true, for: waitFor(values),
     deadline: Date.now() + (values.follow ? timeoutMs(values) : 45_000),
     print: (line) => io.stdout(line),

@@ -29,6 +29,7 @@ export function detectTrigger(text: string, caret: number): TriggerState | null 
   for (let i = caret - 1; i >= 0; i -= 1) {
     const char = text[i]!
     if (/\s/.test(char)) return null
+    if (char === '@' && text[i - 1] === '@' && text[i - 2] !== '@') continue // @@ searches tasks; replace both signs
     if (TRIGGERS.has(char)) {
       if (i > 0 && !/\s/.test(text[i - 1]!)) return null // mid-word: URL, e-mail, path…
       return { trigger: char as TriggerChar, start: i, query: text.slice(i + 1, caret) }

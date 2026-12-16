@@ -9,6 +9,7 @@ import { taskTitleFor, type TaskTitleMap } from './conversation-presentation'
 /** How a card names the other task of a message, and whether its thread can be opened. */
 export interface CounterpartView {
   title: string
+  squawkCode?: string | undefined
   linkable: boolean
 }
 
@@ -24,13 +25,15 @@ export function Counterpart({ id, peer, taskTitles, children }: {
   taskTitles?: TaskTitleMap | undefined
   children: (view: CounterpartView) => ReactNode
 }) {
-  if (!peer || taskTitles?.[id] !== undefined) return children({ title: taskTitleFor(id, taskTitles), linkable: true })
+  const entry = taskTitles?.[id]
+  if (typeof entry === 'object') return children({ ...entry, linkable: true })
+  if (!peer || entry !== undefined) return children({ title: taskTitleFor(id, taskTitles), linkable: true })
   return <LookedUpPeer id={id}>{children}</LookedUpPeer>
 }
 
 function LookedUpPeer({ id, children }: { id: string; children: (view: CounterpartView) => ReactNode }) {
   const run = useRun(id)
-  if (run.data) return children({ title: runTitle(run.data), linkable: true })
+  if (run.data) return children({ title: runTitle(run.data), squawkCode: run.data.squawkCode, linkable: true })
   if (run.isPending) return children({ title: 'Peer task', linkable: false })
   return children({ title: run.error instanceof ApiError && run.error.status === 404 ? 'Deleted task' : 'Task unavailable', linkable: false })
 }

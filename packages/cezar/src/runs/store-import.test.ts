@@ -168,7 +168,7 @@ describe('fields this Squawk does not know (the raw-record codec)', () => {
     const original = record('a', { fromNewerSquawk: 1, runner: 'claude-cli' });
     writeFileSync(join(dataDir, 'runs.json'), JSON.stringify([original]));
     expect(open().getRun('a')?.runner).toBe('claude');
-    expect(persisted('a')).toEqual(original);
+    expect(persisted('a')).toEqual({ ...original, squawkCode: expect.stringMatching(/^\d{4}$/) });
   });
 
   it('survive an optimistic write and a durable commit of a run read cold', () => {

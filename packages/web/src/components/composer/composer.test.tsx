@@ -4,6 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import * as React from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as api from '@/api/client'
+import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { createQueryClient } from '@/api/query-client'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 
@@ -1399,4 +1402,66 @@ it('offers one slash completion per id, explains every duplicate path and insert
   expect(choices[0]?.textContent).toContain('task skill picker')
   fireEvent.keyDown(textarea, { key: 'Tab' })
   expect(textarea.value).toBe('/plugin:check ')
+})
+
+
+describe('task mentions', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+  const task = (id: string, title: string) => toRunSummary(makeRunRecord({ id, title }))
+  it('switches filters without sending, then replaces both signs with a single task mention', async () => {
+    const runs = vi.spyOn(api, 'getRuns').mockResolvedValue([
+      { ...task('old', 'Archived picker'), archived: true, squawkCode: '0815' },
+      { ...task('first', 'Other picker'), squawkCode: '0813' },
+      { ...task('last', 'Recent picker'), squawkCode: '0814', seenAt: task('last', 'Recent picker').createdAt },
+    ])
+    const { textarea, onSubmit } = renderComposer({ taskMentions: true, getMentionCandidates: () => ['picker.ts'] })
+    expect(runs).not.toHaveBeenCalled()
+    type(textarea, 'See @picker')
+    await screen.findByText('Recent picker')
+    expect(screen.getByText('picker.ts')).toBeTruthy()
+    fireEvent.keyDown(textarea, { key: 'Tab', shiftKey: true })
+    expect(screen.queryByText('picker.ts')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Files' }))
+    expect(screen.queryByText('Recent picker')).toBeNull()
+    type(textarea, 'See @@081')
+    await screen.findByText('Recent picker')
+    fireEvent.keyDown(textarea, { key: 'Tab' })
+    expect(textarea.value).toBe('See @0814 ')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('opens the selected family only and supports nested workers', async () => {
+    vi.spyOn(api, 'getRuns').mockResolvedValue([{ ...task('root', 'Root task'), squawkCode: '3529' }])
+    const workspace = { kind: 'shared' as const, ownerRunId: 'root', resourceId: 'root', hostRunId: 'root', path: '/repo', baselineSha: 'a'.repeat(40) }
+    const family = vi.spyOn(api, 'getRunRelationships').mockResolvedValue({
+      workers: ['one', 'nested'].map(workerId => ({ workerId, parentRunId: 'root', status: RUN_STATUS.done, settled: true, workspace })),
+      titles: [{ id: 'nested', title: 'Nested worker', squawkCode: '3529.1.2' }, { id: 'one', title: 'First worker', squawkCode: '3529.1' }],
+    })
+    const { textarea } = renderComposer({ taskMentions: true, getMentionCandidates: () => [] })
+    type(textarea, 'See @3529')
+    await screen.findByText('Root task')
+    expect(family).not.toHaveBeenCalled()
+    type(textarea, 'See @3529.')
+    await screen.findByText('Nested worker')
+    expect(family).toHaveBeenCalledExactlyOnceWith('root', expect.anything())
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(textarea.value).toBe('See @3529.1.2 ')
+  })
+
+  it('asks for a code only on selection and never overwrites a newer draft', async () => {
+    vi.spyOn(api, 'getRuns').mockResolvedValue([{ ...task('old', 'Archived picker'), archived: true }])
+    let resolveCode = (_value: string) => {}
+    const pending = new Promise<string>(resolve => { resolveCode = resolve })
+    const ensure = vi.spyOn(api, 'ensureSquawkCode').mockReturnValue(pending)
+    const { textarea } = renderComposer({ taskMentions: true })
+    type(textarea, '@@picker')
+    await screen.findByText('Archived picker')
+    expect(ensure).not.toHaveBeenCalled()
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(ensure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ runId: 'old' }))
+    type(textarea, 'keep this')
+    await act(async () => resolveCode('0814'))
+    expect(textarea.value).toBe('keep this')
+  })
 })

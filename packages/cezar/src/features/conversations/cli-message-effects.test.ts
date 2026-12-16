@@ -69,6 +69,27 @@ describe('worker CLI transport effects', () => {
     });
   };
 
+  it('resolves a nested address for the requested grant and sends only the UUID to the worker route', async () => {
+    const workerId = randomUUID();
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ id: workerId }))
+      .mockResolvedValueOnce(Response.json({ continued: true }));
+    expect(await runWorkerCommand(['resume', '@3529.2.1', 'continue'], env)).toBe(0);
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+      'http://127.0.0.1:12345/api/v1/runs/3529.2.1/resolve?operation=continue',
+      `http://127.0.0.1:12345/api/v1/runs/${workerId}/continue`,
+    ]);
+    expect(json()).toEqual({ workerId, continued: true });
+  });
+
+  it('never sends a destroy when address resolution fails', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ id: '0814' }));
+    expect(await runWorkerCommand(['destroy', '0814'], env)).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(json()).toMatchObject({ code: 'unavailable_transport' });
+    expect(json()).not.toHaveProperty('effect');
+  });
+
   it('names the same --request-id when a spawn response is lost, and the retry returns the existing worker', async () => {
     const requestId = randomUUID(); const workerId = randomUUID();
     const args = ['spawn', '--baseline', 'HEAD', '--request-id', requestId, 'Review the parser'];

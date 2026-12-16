@@ -15,7 +15,7 @@ import { activityPath } from './activity-route'
 export function ActivityBackRow({ runId, icon, name, state, action }: {
   runId: string
   icon?: ReactNode
-  name: string
+  name: ReactNode
   /** The agent's kind and state as words, never a hue alone: `subagent · running`. */
   state: ReactNode
   action?: ReactNode

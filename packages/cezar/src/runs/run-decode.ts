@@ -40,6 +40,7 @@ const stepStateSchema = contractStepStateSchema.extend({ backend: storedRunnerSc
 /** Exported for `./run-index.ts`, the read-only reader of the same records. Nothing else should
  *  parse a stored run — see `reconcileLoadedRun` for why a second parser is a correctness risk. */
 export const runRecordSchema = contractRunRecordSchema.extend({
+  squawkCode: z.string().optional().catch(undefined),
   delegation: storedDelegationStateSchema,
   lastWaitsError: contractRunRecordSchema.shape.lastWaitsError.catch(undefined),
   automaticWakes: contractRunRecordSchema.shape.automaticWakes.catch(undefined),

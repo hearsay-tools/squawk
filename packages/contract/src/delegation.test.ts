@@ -41,6 +41,7 @@ import {
   workerSteerRequestSchema,
   workerSteerResultSchema,
   workerStopResultSchema,
+  workerWaitAddressSchema,
   workerWaitRequestSchema,
   workerWaitResultSchema,
 } from './delegation.ts';
@@ -217,6 +218,18 @@ describe('worker spawn, steer and wait requests', () => {
     accepts(workerSteerRequestSchema, { text: 's'.repeat(100_000) });
     refuses(workerSteerRequestSchema, { text: 's'.repeat(100_001) });
     refuses(workerSteerRequestSchema, { text: 'go on', extra: true });
+  });
+
+  it('accepts codes as addresses without relaxing stored wait or cancellation IDs', () => {
+    for (const address of ['0814', '@0814', '3529.2.1', '@3529.2.1']) {
+      accepts(workerParamsSchema, { workerId: address });
+      accepts(workerWaitAddressSchema, { workerIds: [address, U1], timeoutSeconds: 600 });
+      accepts(peerWaitRequestSchema, { peerIds: [address, U1], timeoutSeconds: 600 });
+      refuses(workerWaitRequestSchema, { workerIds: [address] });
+      refuses(workerCancelWaitRequestSchema, { waitId: address });
+    }
+    for (const address of ['814', '@0814.0', '0814.01', '0814x']) refuses(workerParamsSchema, { workerId: address });
+    refuses(workerWaitAddressSchema, { workerIds: ['0814', '3529.2.1'], mode: 'one' });
   });
 
   it('defaults and bounds the worker wait deadline and limits one mode to one worker', () => {

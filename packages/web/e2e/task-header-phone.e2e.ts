@@ -260,7 +260,7 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       expectHitAreas(h)
       expect(h.preview).toBeNull()
       expect(h.notifying).toBeNull()
-      expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Session activity: /), 'Run actions'])
+      expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Copy @\d{4,}$/), expect.stringMatching(/^Session activity: /), 'Run actions'])
       browser.screenshot(join(artifacts, `1-default-${width}.png`))
     }
   })
@@ -278,7 +278,7 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       expectHitAreas(h)
       // Preview is a tab in the tab row; the top bar keeps no Preview icon (hearsay-tools/squawk#4695).
       expect(h.preview?.name).toBe(preview)
-      expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Session activity: /), 'Run actions'])
+      expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Copy @\d{4,}$/), expect.stringMatching(/^Session activity: /), 'Run actions'])
       expect(h.notifying).toBe(notifying)
       browser.screenshot(join(artifacts, `${id}-${width}.png`))
     }

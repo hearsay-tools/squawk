@@ -322,6 +322,18 @@ describe('TaskQuickList', () => {
     expect(screen.getByRole('link', { name: 'Finished: showing 0 of 1, see all' })).toBeTruthy()
   })
 
+  it('keeps the code beside the title and out of the reference width budget', () => {
+    renderList({ runs: [run({ title: 'Review changes', squawkCode: '0814', pullRequestUrl: 'https://github.com/o/r/pull/7', status: RUN_STATUS.running })] })
+    const code = document.querySelector('[data-slot="task-row"] [data-slot="squawk-code"]')
+    expect(code?.textContent).toBe('0814')
+    expect(code?.nextElementSibling?.querySelector('[data-slot="task-row-title"]')?.textContent).toBe('Review changes')
+  })
+
+  it('leaves the full title width available when the code can share the metadata line', () => {
+    renderList({ runs: [run({ squawkCode: '0814' })] })
+    expect(document.querySelector('[data-slot="task-row-meta"] [data-slot="squawk-code"]')?.textContent).toBe('0814')
+  })
+
   it('wraps a title to two lines before the ellipsis, beside the actions on its first line', () => {
     renderList({ runs: [run({ id: 'long', title: 'Add 5s grace window to refresh rotation for every token family', pinned: true })], onTogglePin: vi.fn() })
 

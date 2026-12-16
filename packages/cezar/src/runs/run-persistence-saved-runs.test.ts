@@ -54,16 +54,24 @@ const storedRuns = () => {
   try { return db.prepare('SELECT * FROM runs ORDER BY seq').all(); } finally { db.close(); }
 };
 
+// Schema 18 adds the code in both JSON projections. All pre-existing bytes must still match.
+function withoutCodes() {
+  return storedRuns().map(row => ({ ...row,
+    data: String(row.data).replace(/,"squawkCode":"[0-9.]+"/, ''),
+    summary: String(row.summary).replace(/,"squawkCode":"[0-9.]+"/, ''),
+  }));
+}
+
 describe('runs saved before the persistence move', () => {
   it('read back as the same records, with the same events', () => {
     const store = RunStore.open(dataDir);
     try {
-      for (const [key, id] of Object.entries(fixture.ids)) expect(JSON.parse(JSON.stringify(store.getRun(id))), key).toEqual(fixture.decoded[key]);
+      for (const [key, id] of Object.entries(fixture.ids)) expect(JSON.parse(JSON.stringify({ ...store.getRun(id), squawkCode: undefined })), key).toEqual(fixture.decoded[key]);
       expect(store.eventLog.readEvents(fixture.ids.plain)).toEqual(fixture.events.trim().split('\n').map((line) => JSON.parse(line)));
     } finally {
       store.close();
     }
-    expect(storedRuns()).toEqual(fixture.before.tables.runs);
+    expect(withoutCodes()).toEqual(fixture.before.tables.runs);
   });
 
   it('write back the same rows: a debounced save, a committed write, a newer writer\'s field and an untouched row', () => {
@@ -76,7 +84,7 @@ describe('runs saved before the persistence move', () => {
     } finally {
       store.close();
     }
-    expect(storedRuns()).toEqual(fixture.after.runs);
+    expect(withoutCodes()).toEqual(fixture.after.runs);
   });
 });
 
@@ -272,7 +280,7 @@ describe('saved runs with optional E4 workspace fields', () => {
   });
 
   it('decodes pre-E6 wait via values and waitRegistrations, round-trips new via values on disk as cezar_*, and replays cezar_* transcript items', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(17);
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(18);
     const PRE_E6_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const NEW_VIA_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     const OP_PR = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
