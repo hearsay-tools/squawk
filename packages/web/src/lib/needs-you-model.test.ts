@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { cardOpenPhaseSchema, type SupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
-import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { runSummarySchema, toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_KIND, makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { needsYouGroups } from './needs-you-model.ts'
 import { listCounts } from '@/lib/task-groups'
 
@@ -41,7 +42,7 @@ describe('needsYouGroups', () => {
       run('operator', { status: RUN_STATUS.running, openCards: [merge] }),
       run('review', { status: RUN_STATUS.review }),
       run('new reply', { startedAt: late }),
-      run('question', { waitingOn: shown }),
+      run('question', { waitingOn: shown, hasHumanQuestion: true }),
       run('permission', { hasPendingPermission: true }),
       run('worker', { delegation: { role: 'worker', parentRunId: 'parent' } }),
       run('archived', { archived: true, status: RUN_STATUS.failed, openCards: [manual] }),
@@ -56,8 +57,20 @@ describe('needsYouGroups', () => {
     expect(groups.at(-1)).toMatchObject({ failed: true, since: early, rows: [{ kind: 'failed', required: false }] })
   })
 
+  it('distinguishes shown replies from parsed questions after summary serialization', () => {
+    const shownWait = makeHumanWait({ askSeq: 7 })
+    const parsedWait = makeHumanWait({ askSeq: 8, questions: [{ header: 'Scope', question: 'Which files?' }] })
+    function decisions(waits: typeof shownWait[]) {
+      const summary = toRunSummary(makeRunRecord({ status: RUN_STATUS.waiting, waits }))
+      expect(summary.waitingOn).toEqual(shown)
+      return rows(runSummarySchema.parse(summary))
+    }
+    expect(decisions([shownWait])).toMatchObject([{ kind: 'reply', required: true }])
+    expect(decisions([shownWait, parsedWait])).toMatchObject([{ kind: 'question', title: 'Which files?' }])
+  })
+
   it('does not duplicate a blocking question or invent a reply for a card barrier', () => {
-    expect(rows({ waitingOn: shown, openCards: [question] })).toMatchObject([
+    expect(rows({ waitingOn: shown, hasHumanQuestion: true, openCards: [question] })).toMatchObject([
       { kind: 'question', required: true, card: question, title: question.title },
     ])
     const blocking = card('manual', { blocking: true })
@@ -70,7 +83,7 @@ describe('needsYouGroups', () => {
     const other = card('plugin')
     const todo = card('manual', { id: 'todo', blocking: true })
     const result = rows({
-      waitingOn: shown, statePreview: { kind: 'ask', text: 'Which branch?' },
+      waitingOn: shown, hasHumanQuestion: true, statePreview: { kind: 'ask', text: 'Which branch?' },
       openCards: [manual, other, todo, merge, blocking],
     })
     expect(result).toMatchObject([
@@ -79,7 +92,7 @@ describe('needsYouGroups', () => {
     ])
     expect(result[1]?.card).toBeUndefined()
     expect(new Set(result.map(row => row.id)).size).toBe(result.length)
-    expect(rows({ waitingOn: shown })[0]?.id).toBe(result[1]?.id)
+    expect(rows({ waitingOn: shown, hasHumanQuestion: true })[0]?.id).toBe(result[1]?.id)
     expect(rows({ status: RUN_STATUS.done, openCards: [manual] })[0]?.id).toBe(result.at(-1)?.id)
   })
 

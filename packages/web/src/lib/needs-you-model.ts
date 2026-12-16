@@ -29,7 +29,7 @@ function stateRow(run: RunSummary, cards: SupervisorCardSummary[]): NeedsYouRow 
     case 'failed':
       return { id: 'failed', kind: 'failed', required: false, title: preview ?? run.error ?? 'Task failed' }
     case 'needs-you':
-      if (run.waitingOn?.kind === 'human' && run.waitingOn.shown) {
+      if (run.hasHumanQuestion) {
         if (cards.some(card => card.blocking && card.kind === 'question')) return undefined
         return { id: 'question', kind: 'question', required: true, title: preview ?? 'Answer a question' }
       }

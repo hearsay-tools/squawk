@@ -15,7 +15,7 @@ import { continuationMessageSchema, queuedMessageSchema } from './queued-message
 import { workflowDefSchema, workflowStepDefSchema } from './workflows.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 import { taskWaitExtraSchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
-import { computeWaitingOn, hasResolvedWait, runningStandingPrWatchNumber, withRootLedger } from './waiting-on.ts';
+import { computeWaitingOn, hasResolvedWait, questionWaits, runningStandingPrWatchNumber, withRootLedger } from './waiting-on.ts';
 import { handoffRecordsSchema } from './handoff.ts';
 import {
   cardPullRequestIdentitySchema,
@@ -530,6 +530,8 @@ export const runSummarySchema = z.object({
   waitingOn: waitingOnSchema.optional(),
   /** Distinguish successive decisions and order human waits without sending the wait list. */
   humanWaitSince: z.string().optional(),
+  /** A shown human wait has parsed questions. Question cards are listed separately. */
+  hasHumanQuestion: z.literal(true).optional(),
   /** Present when a wait has resolved and its wake turn has not started (`hasResolvedWait`):
    *  attention's "waiting for capacity" rung. */
   waitWakePending: z.literal(true).optional(),
@@ -751,6 +753,7 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
 function addDecisionPreview(summary: Record<string, unknown>, run: RunRecord, waitingOn: WaitingOn | undefined): void {
   if (waitingOn) summary.waitingOn = waitingOn;
   if (waitingOn?.kind === 'human' && Array.isArray(run.waits)) {
+    if (questionWaits({ waits: run.waits })) summary.hasHumanQuestion = true;
     const human = run.waits.find(wait => wait?.phase === 'open' && wait.kind === 'human'
       && (!waitingOn.shown || wait.askSeq !== undefined));
     if (typeof human?.registeredAt === 'string' && human.registeredAt) summary.humanWaitSince = human.registeredAt;
