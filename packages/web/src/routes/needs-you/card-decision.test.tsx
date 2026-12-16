@@ -25,7 +25,7 @@ const base = '/api/v1/p/acme/runs/r'
 function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open' | 'standalone', refusal?: Response) {
   const props = {
     projectId: 'acme', runId: 'r', cardId: mode === 'standalone' ? undefined : id,
-    onStale: vi.fn(), onResolved: vi.fn(), onOpen: vi.fn(),
+    onStale: vi.fn(), onResolved: vi.fn(),
   }
   const run: ApiRun = {
     ...makeRunRecord({ id: 'r', status: RUN_STATUS.waiting, cards: [{ ...manual, id: other, title: 'Sibling' }, card] }),
@@ -81,10 +81,11 @@ it.each(['manual', 'merge_pr'])('submits a closed %s through its project card en
   expect(row.onStale).not.toHaveBeenCalled()
 })
 
-it('opens a required field instead of submitting it', async () => {
+it('renders nothing instead of an Open button when a required field blocks quick submit', async () => {
   const row = mount({ ...manual }, { ...checklist, fields: [{ type: 'text', id: 'reason', label: 'Reason', required: true }] }, 'quick')
-  fireEvent.click(await screen.findByRole('button', { name: /Open/ }))
-  expect(row.onOpen).toHaveBeenCalledOnce()
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  expect(screen.queryByRole('button', { name: /Open/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Done/ })).toBeNull()
   expect(row.writes).not.toHaveBeenCalled()
 })
 
@@ -125,10 +126,11 @@ it('accepts a required merge target only when prefilled for this PR', async () =
   expect(row.writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, { values: { prUrl } })
 })
 
-it('requires Open when a prefilled merge target points at another repository', async () => {
+it('renders no quick action when a prefilled merge target points at another repository', async () => {
   const row = mount({ ...merge }, mergeUi('https://github.com/acme/other/pull/12'), 'quick')
-  fireEvent.click(await screen.findByRole('button', { name: /Open/ }))
-  expect(row.onOpen).toHaveBeenCalledOnce()
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  expect(screen.queryByRole('button', { name: /Merge/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Open/ })).toBeNull()
   expect(row.writes).not.toHaveBeenCalled()
 })
 
@@ -148,7 +150,7 @@ it('removes controls when another operator has already submitted the item', asyn
   expect(row.onResolved).not.toHaveBeenCalled()
 })
 
-it('requires Open if the merge defaults change while the row is mounted', async () => {
+it('hides the quick action if the merge defaults change while the row is mounted', async () => {
   const target = { ...merge, pr: undefined, payload: { prNumber: 12 } }
   const descriptor = (number: number): CardUiDescriptor => ({
     fields: [{ type: 'text', id: 'prNumber', label: 'PR number', required: true, defaultValue: String(number) }],
@@ -156,7 +158,7 @@ it('requires Open if the merge defaults change while the row is mounted', async 
   const row = mount(target, descriptor(12), 'quick')
   expect(await screen.findByRole('button', { name: /Merge/ })).toBeTruthy()
   await row.refresh({ ...target, payload: { prNumber: 13 } }, descriptor(13))
-  fireEvent.click(await screen.findByRole('button', { name: /Open/ }))
-  expect(row.onOpen).toHaveBeenCalledOnce()
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Merge/ })).toBeNull())
+  expect(screen.queryByRole('button', { name: /Open/ })).toBeNull()
   expect(row.writes).not.toHaveBeenCalled()
 })

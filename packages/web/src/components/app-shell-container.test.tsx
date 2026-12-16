@@ -1,4 +1,5 @@
 import { bundledNavigation } from '@/test/navigation.testkit'
+import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -1389,5 +1390,58 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     const picker = bar.querySelector('[data-slot="mobile-project-picker"]') as HTMLElement
     expect(picker.textContent).toContain('cezar')
     expect(picker.textContent).toContain('feat/cockpit')
+  })
+
+  it('badges the Needs you nav item with total decisions/cards on project and workspace routes', async () => {
+    const open = cardOpenPhaseSchema.enum.open
+    const startA = {
+      id: '00000000-0000-4000-8000-000000000021',
+      kind: 'start_task',
+      authority: 'supervisor' as const,
+      blocking: false,
+      notify: 'while-open' as const,
+      phase: open,
+      title: 'Follow-up A',
+    }
+    const startB = {
+      id: '00000000-0000-4000-8000-000000000022',
+      kind: 'start_task',
+      authority: 'supervisor' as const,
+      blocking: false,
+      notify: 'while-open' as const,
+      phase: open,
+      title: 'Follow-up B',
+    }
+    const cezarMulti = { ...run({ id: 'multi', status: RUN_STATUS.running }), openCards: [startA, startB] }
+    const cezarWaiting = run({ id: 'wait', status: RUN_STATUS.waiting })
+    const cezarFailed = run({ id: 'fail', status: RUN_STATUS.failed })
+    const shopWaiting = run({ id: 'shop-wait', status: RUN_STATUS.waiting })
+    const indexRuns = [
+      { ...cezarMulti, projectId: 'cezar' },
+      { ...cezarWaiting, projectId: 'cezar' },
+      { ...cezarFailed, projectId: 'cezar' },
+      { ...shopWaiting, projectId: 'shop' },
+    ]
+    const routes = {
+      '/api/v1/health': HEALTH_WITH_BOOT,
+      '/api/v1/projects': REGISTRY,
+      '/api/v1/workspace/runs-index': { runs: indexRuns, truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+      '/api/v1/run-summaries': [cezarMulti, cezarWaiting, cezarFailed],
+      '/api/v1/p/cezar/run-summaries': [cezarMulti, cezarWaiting, cezarFailed],
+      '/api/v1/p/shop/run-summaries': [shopWaiting],
+    }
+
+    // Project route: 2 cards on multi + 1 waiting = 3 decisions (cardless failure excluded)
+    serve(routes)
+    const first = renderShell('/p/cezar/')
+    await waitFor(() => expect(document.querySelector('[data-view-tab][href="/p/cezar/needs-you"] [data-slot="count"]')?.textContent).toBe('3'))
+    expect(document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/needs-you"] [data-slot="attention-count"]')?.getAttribute('data-count')).toBe('3')
+    await waitFor(() => expect(document.querySelector('[data-slot="rail-all-needs-you"] [data-slot="count"]')?.textContent).toBe('4'))
+    first.unmount()
+
+    // Workspace route: 3 decisions in cezar + 1 in shop = 4 decisions
+    renderShell('/needs-you')
+    await waitFor(() => expect(document.querySelector('[data-slot="sidebar-workspace-nav"] [data-slot="count"]')?.textContent).toBe('4'))
+    expect(document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/needs-you"] [data-slot="attention-count"]')?.getAttribute('data-count')).toBe('4')
   })
 })

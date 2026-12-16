@@ -25,19 +25,15 @@ export interface CardDecisionProps {
   onStale: () => void
 }
 
-type RowProps = CardDecisionProps & { onOpen: (() => void) | undefined }
+type RowProps = CardDecisionProps & { quick?: boolean | undefined }
 
 export function CardDecision(props: CardDecisionProps) {
-  return <DecisionRow key={JSON.stringify([props.projectId, props.runId, props.cardId])} {...props} onOpen={undefined} />
-}
-
-export function CardQuickAction(props: CardDecisionProps & { onOpen: () => void }) {
-  if (props.cardId === undefined) return <OpenButton onOpen={props.onOpen} />
   return <DecisionRow key={JSON.stringify([props.projectId, props.runId, props.cardId])} {...props} />
 }
 
-function OpenButton({ onOpen }: { onOpen: () => void }) {
-  return <Button type="button" size="sm" variant="outline" onClick={onOpen}>Open</Button>
+export function CardQuickAction(props: CardDecisionProps) {
+  if (props.cardId === undefined) return null
+  return <DecisionRow key={JSON.stringify([props.projectId, props.runId, props.cardId])} {...props} quick />
 }
 
 function Stale({ onStale }: Pick<RowProps, 'onStale'>) {
@@ -70,15 +66,15 @@ function DecisionRow(props: RowProps) {
   }
   if (closed) return null
   if (query.error instanceof ApiError && query.error.status === 404) return <Stale onStale={onStale} />
-  if (query.isError) return <ReadError retry={() => void query.refetch()} />
+  if (query.isError) return props.quick ? null : <ReadError retry={() => void query.refetch()} />
   const run = query.data
-  if (!run || !query.isFetchedAfterMount) return <span role="status">Loading…</span>
+  if (!run || !query.isFetchedAfterMount) return props.quick ? null : <span role="status">Loading…</span>
   if (run.id !== runId || run.archived || run.delegation?.role === 'worker') return <Stale onStale={onStale} />
   if (cardId === undefined) return <StandaloneDecision {...props} run={run} onResolved={settle} />
   const card = run.cards?.find(item => item.id === cardId && isOpenCardPhase(item.phase))
   if (!card) return <Stale onStale={onStale} />
   const item = { ...props, run, card, onResolved: settle, onStale: stale }
-  return props.onOpen ? <QuickSubmit {...item} onOpen={props.onOpen} /> : <OpenCard {...item} />
+  return props.quick ? <QuickSubmit {...item} /> : <OpenCard {...item} />
 }
 
 type CardProps = CardDecisionProps & { run: ApiRun; card: SupervisorCard }
@@ -118,8 +114,8 @@ function canQuickSubmit(card: SupervisorCard, fields: CardField[]) {
   })
 }
 
-function QuickSubmit(props: CardProps & { onOpen: () => void }) {
-  const { card, run, onOpen } = props
+function QuickSubmit(props: CardProps) {
+  const { card, run } = props
   const { errors, inFlight, handleSubmit } = useRowControls(props)
   const ui = run.cardUis?.[card.id]
   const fields = resolveCardFields(card, ui)
@@ -130,7 +126,7 @@ function QuickSubmit(props: CardProps & { onOpen: () => void }) {
     : undefined
   const [initialTarget] = useState(target)
   if (!canQuickSubmit(card, fields) || initialTarget !== target) {
-    return <OpenButton onOpen={onOpen} />
+    return null
   }
   const busy = card.phase === 'submitting' || !!inFlight[card.id]
   const label = busy ? submittingButtonLabel(card, run.status) : submitButtonLabel(card, run.status, ui)

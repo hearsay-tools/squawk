@@ -4,6 +4,7 @@ import { deriveAttention, needsYou } from './attention.ts';
 import {
   CARD_CLOSED_RETENTION_LIMIT,
   CARD_OPEN_LIMIT,
+  CARD_PREVIEW_MAX,
   CARD_TAB_LABEL_MAX,
   CARD_VIEW_ID_MAX,
   cardFieldSchema,
@@ -13,6 +14,7 @@ import {
   hasOpenCard,
   hasPendingCardDelivery,
   pruneClosedCards,
+  supervisorCardSummarySchema,
   toSupervisorCardSummary,
   validateCardPolicy,
   type SupervisorCard,
@@ -146,11 +148,79 @@ describe('Supervisor Cards contract', () => {
     expect(entry.openCards?.[0]?.createdAt).toBe(card.createdAt);
   });
 
-  it('reads saved index entries whose card summaries predate createdAt', () => {
+  it('reads saved index entries whose card summaries predate createdAt and preview', () => {
     const summary = toRunSummary(makeRunRecord());
     const { id, kind, authority, blocking, notify, title } = makeCard(1);
     const openCards = [{ id, kind, authority, blocking, notify, phase: CARD_OPEN, title }];
     expect(runIndexEntrySchema.parse({ projectId: 'p1', ...summary, openCards }).openCards).toEqual(openCards);
+  });
+
+  it('derives clean single-line previews for question, context, and start_task cards', () => {
+    const singleQuestion = makeCard(1, {
+      kind: 'question',
+      title: 'Approval',
+      context: 'Longer context that should not shadow the question',
+      payload: { questions: [{ header: 'Approval', question: 'Deploy to\n  production now?' }] },
+    });
+    expect(toSupervisorCardSummary(singleQuestion).preview).toBe('Deploy to production now?');
+
+    const multiQuestion = makeCard(2, {
+      kind: 'question',
+      title: 'Slate',
+      payload: {
+        questions: [
+          { header: 'Region', question: 'Where should the rollout start?' },
+          { header: 'Window', question: 'Which maintenance window?' },
+          { header: 'Alerts', question: 'Notify on-call?' },
+        ],
+      },
+    });
+    expect(toSupervisorCardSummary(multiQuestion).preview).toBe('Where should the rollout start? (+2 more)');
+
+    const longQuestion = makeCard(3, {
+      kind: 'question',
+      title: 'Long',
+      payload: {
+        questions: [
+          { header: 'Long', question: `${'word '.repeat(60)}end` },
+          { header: 'Second', question: 'Another?' },
+        ],
+      },
+    });
+    const longSummary = toSupervisorCardSummary(longQuestion);
+    expect(longSummary.preview?.endsWith('… (+1 more)')).toBe(true);
+    expect(longSummary.preview!.length).toBeLessThanOrEqual(CARD_PREVIEW_MAX);
+    expect(supervisorCardSummarySchema.safeParse(longSummary).success).toBe(true);
+
+    const markdownContext = makeCard(4, {
+      kind: 'merge_pr',
+      title: 'Merge PR #42',
+      context: '## Summary\n\n> **All checks passed** on [PR #42](https://github.com/hearsay-tools/squawk/pull/42).\n\n- Preserves `snake_case_id` values\n```ts\nconst ok = true\n```',
+    });
+    expect(toSupervisorCardSummary(markdownContext).preview).toBe(
+      'Summary All checks passed on PR #42. Preserves snake_case_id values const ok = true',
+    );
+
+    const startTask = makeCard(5, {
+      kind: 'start_task',
+      title: 'Follow-up cleanup',
+      payload: { task: '### Cleanup\nRemove **legacy** flags from `merge_pr` flow.' },
+    });
+    expect(toSupervisorCardSummary(startTask).preview).toBe('Cleanup Remove legacy flags from merge_pr flow.');
+
+    const duplicateTitle = makeCard(6, {
+      kind: 'manual',
+      title: 'Verify rollout',
+      context: '  verify rollout  ',
+    });
+    expect('preview' in toSupervisorCardSummary(duplicateTitle)).toBe(false);
+
+    const emptyContext = makeCard(7, {
+      kind: 'manual',
+      title: 'Manual check',
+      context: '   \n---\n   ',
+    });
+    expect('preview' in toSupervisorCardSummary(emptyContext)).toBe(false);
   });
 
   it('needsYou includes open cards while deriveAttention keeps real execution rung', () => {
