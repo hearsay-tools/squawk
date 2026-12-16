@@ -904,7 +904,7 @@ describe('provider authentication gate', () => {
     await waitFor(() => expect(sourcePill().textContent).toContain('Skill'))
     expect(textarea().disabled).toBe(true)
     // The prompt keeps its own placeholder while the check runs (hearsay-tools/squawk#4944).
-    expect(textarea().placeholder).toBe('Describe a task for the agent — / for skills…')
+    expect(textarea().placeholder).toBe('Describe a task — / for skills, @ for tasks and files…')
     expect(document.body.textContent).not.toContain('Checking agent providers')
     expect(screen.queryByRole('link', { name: 'Configure providers' })).toBeNull()
     expect(document.body.textContent).not.toContain('Connect an agent provider')

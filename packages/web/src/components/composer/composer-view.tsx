@@ -9,6 +9,7 @@ export interface ComposerMenuCandidate {
   label: string
   description?: string | undefined
   emphasized: boolean
+  task?: { id: string; archived: boolean }
 }
 
 /** One attachment chip the composer is holding before send. */

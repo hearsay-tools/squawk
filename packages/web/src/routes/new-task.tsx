@@ -65,7 +65,7 @@ import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } f
 import { PlanReview } from './plan-review'
 import './new-task.css'
 
-const TASK_PLACEHOLDER = 'Describe a task for the agent — / for skills…'
+const TASK_PLACEHOLDER = 'Describe a task — / for skills, @ for tasks and files…'
 
 /** What the composer says and does in each run mode (`Start | Plan first`, #383). */
 const COMPOSER_MODE = {
@@ -212,6 +212,7 @@ export function NewTaskRoute() {
         className="relative z-[1] w-full"
       >
         <Composer
+          taskMentions
           ref={composerRef}
           onSubmit={submit}
           retainDraftUntilSuccess

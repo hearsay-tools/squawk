@@ -15,7 +15,8 @@ import {
   type Ref,
 } from 'react'
 
-import { putUiState } from '@/api/client'
+import { runAddress } from '@/api/run-address'
+import { ensureSquawkCode, putUiState } from '@/api/client'
 import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
 import { queryKeys, useRunnerSkills, useUiState } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
@@ -32,6 +33,7 @@ import {
   screenFiles,
   type PendingAttachment,
 } from './composer-attachments'
+import { filters, useMentions } from './task-mentions'
 import { applyCompletion, detectTrigger, type TriggerState } from './composer-text'
 import { ComposerRestContext, useComposerEngaged } from './composer-rest'
 import { useDictation } from './dictation'
@@ -191,12 +193,8 @@ export interface ComposerProps {
   /** Alt+A → "Yes, approved." / Alt+C → "Continue." — the legacy quick replies, window-global
    *  while the composer is enabled. */
   quickReplies?: boolean
-  /**
-   * The `@` mention source seam. TODAY the thread feeds it the file paths its tool items
-   * touched (real data — edit/read locations and diffs); R5's `/files` API upgrades this same
-   * prop to a worktree-wide fuzzy search without touching the composer. Absent ⇒ `@` stays
-   * plain text.
-   */
+  /** Allow @task and @@task. Without a file provider, offer the checkout's changed paths. */
+  taskMentions?: boolean
   getMentionCandidates?: () => string[]
   /** Exposes `ComposerHandle` — see there for why this exists. */
   ref?: Ref<ComposerHandle>
@@ -426,6 +424,7 @@ export function Composer(props: ComposerProps) {
   })
   const editsBlocked = () => composerEditsBlocked(stopPendingRef.current, retainDraftUntilSuccess, busyRef.current)
   const [trigger, setTrigger] = useState<TriggerState | null>(null)
+  const mentions = useMentions(trigger, props.taskMentions === true, getMentionCandidates)
   const [menuValue, setMenuValue] = useState('')
   // Skills load on the FIRST `/` trigger and stay cached — not on every thread visit.
   const [skillsWanted, setSkillsWanted] = useState(false)
@@ -471,15 +470,16 @@ export function Composer(props: ComposerProps) {
     }
     const next = detectTrigger(element.value, composerCaret(element.selectionStart, element.value.length))
     if (next?.trigger === '/' && !autocompleteSkills) return setTrigger(null)
-    if (next?.trigger === '@' && getMentionCandidates === undefined) return setTrigger(null)
+    if (next?.trigger === '@' && !props.taskMentions && getMentionCandidates === undefined) return setTrigger(null)
     if (next?.trigger === '/') setSkillsWanted(true)
     setTrigger(next)
-  }, [autocompleteSkills, disabled, getMentionCandidates, retainDraftUntilSuccess])
+  }, [props.taskMentions, autocompleteSkills, disabled, getMentionCandidates, retainDraftUntilSuccess])
 
-  const candidates = useMemo(
-    () => composerMenuCandidates(trigger, skills.data ?? [], uiState.data?.skillUsage, getMentionCandidates),
-    [getMentionCandidates, skills.data, trigger, uiState.data?.skillUsage],
+  const legacyCandidates = useMemo(
+    () => composerMenuCandidates(mentions ? null : trigger, skills.data ?? [], uiState.data?.skillUsage, getMentionCandidates),
+    [mentions, getMentionCandidates, skills.data, trigger, uiState.data?.skillUsage],
   )
+  const candidates = mentions?.candidates ?? legacyCandidates
   const activeValue = composerActiveValue(candidates, menuValue)
   const menuOpen = trigger !== null
 
@@ -492,13 +492,31 @@ export function Composer(props: ComposerProps) {
     selected?.scrollIntoView({ block: 'nearest' })
   }, [activeValue, menuOpen])
 
-  const closeMenu = useCallback(() => setTrigger(null), [])
+  const selection = useRef(0)
+  const closeMenu = useCallback(() => {
+    selection.current++
+    setTrigger(null)
+  }, [])
 
-  const pick = (candidate: ComposerMenuCandidate) => {
+  const pick = async (candidate: ComposerMenuCandidate) => {
     const element = textareaRef.current
     if (!element || trigger === null || editsBlocked()) return
     const caret = composerCaret(element.selectionStart, element.value.length)
-    const next = applyCompletion(element.value, trigger, caret, candidate.insert)
+    const request = ++selection.current
+    let insert = candidate.insert
+    if (candidate.task?.archived && !insert) {
+      const address = runAddress(candidate.task.id)
+      const draft = element.value
+      try {
+        insert = await ensureSquawkCode(address)
+      } catch {
+        toast('Could not assign a task code. Try again.', { tone: 'danger' })
+        return
+      }
+      if (selection.current !== request || disabledRef.current || textareaRef.current !== element || element.value !== draft || element.selectionStart !== caret
+          || runAddress(candidate.task.id).projectId !== address.projectId || editsBlocked()) return
+    }
+    const next = applyCompletion(element.value, trigger, caret, insert)
     // Frequency sort (#519): a `/` completion is a skill pick, so it counts — same guard as
     // /new's submit (#408): only bump once the CURRENT map is known. The PUT merge is shallow,
     // so bumping off an unresolved/errored ui-state query would send a one-entry map and wipe
@@ -672,6 +690,7 @@ export function Composer(props: ComposerProps) {
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return
     if (menuOpen && moveMenu(event)) return
     const shouldSend = isSubmitShortcut({
       key: event.key,
@@ -689,6 +708,12 @@ export function Composer(props: ComposerProps) {
   }
 
   const moveMenu = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (mentions && !mentions.locked && event.key === 'Tab' && event.shiftKey) {
+      event.preventDefault()
+      mentions.setFilter(filters[(filters.indexOf(mentions.current) + 1) % filters.length]!)
+      setMenuValue('')
+      return true
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       if (candidates.length === 0) return true
@@ -707,7 +732,7 @@ export function Composer(props: ComposerProps) {
       const active = candidates.find((candidate) => candidate.value === activeValue)
       if (active) {
         event.preventDefault()
-        pick(active)
+        void pick(active)
         return true
       }
       // No match to accept: the menu is inert — close it and let Enter mean "send".
@@ -825,7 +850,8 @@ export function Composer(props: ComposerProps) {
             skillsPending={skills.isPending}
             candidates={candidates}
             onValueChange={setMenuValue}
-            onPick={pick}
+            mentions={mentions}
+            onPick={(candidate) => void pick(candidate)}
           />
         )}
       >
@@ -843,7 +869,7 @@ export function Composer(props: ComposerProps) {
           ariaLabel={ariaLabel}
           disabledReason={disabledReason}
           placeholder={placeholder}
-          onTextChange={(next) => { if (!editsBlocked()) { setText(next); syncTrigger() } }}
+          onTextChange={(next) => { if (!editsBlocked()) { setText(next); setMenuValue(''); syncTrigger() } }}
           onKeyDown={onKeyDown}
           onSelect={syncTrigger}
           onPaste={(event) => {

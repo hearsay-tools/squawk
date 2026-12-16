@@ -450,6 +450,7 @@ function ThreadComposer(props: ThreadComposerProps) {
       autocompleteSkills
       phoneRest={phone}
       quickReplies={!composerHidden}
+      taskMentions
       getMentionCandidates={() => threadFilePaths(thread)}
     />
   )
@@ -471,6 +472,6 @@ function phoneComposerPlaceholder(run: ApiRun, queued: boolean, continuable: boo
 function threadComposerPlaceholder(run: ApiRun, queued: boolean, continuable: boolean) {
   return queued ? 'Add to the prompt — sent when the run starts…'
     : continuable ? 'Continue — add a prompt, or send to just reopen the session…'
-    : run.status === 'waiting' ? 'Reply — / for skills, @ for files…'
-    : 'Message the agent — / for skills, @ for files…'
+    : run.status === 'waiting' ? 'Reply — / for skills, @ for tasks and files…'
+    : 'Message the agent — / for skills, @ for tasks and files…'
 }
