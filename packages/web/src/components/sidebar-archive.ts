@@ -157,8 +157,8 @@ export function useSidebarArchive(address: ProjectAddress | undefined, onArchive
     return request
   }
 
-  /** `automation` narrows the sweep to the sidebar tab it was pressed on (#1332). */
-  const sweep = (scopeOfSweep: ArchiveFinishedScope, automation?: boolean) => {
+  /** `filter` narrows the sweep to the sidebar task filter it was pressed on (#1332, #5459). */
+  const sweep = (scopeOfSweep: ArchiveFinishedScope, filter?: string) => {
     const scope = cacheScope ?? queryScope()
     setSweeping(scopeOfSweep)
     const active = document.activeElement
@@ -168,7 +168,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined, onArchive
       (el) => linkOf(el.closest('[data-slot="quick-list-bucket"]')?.nextElementSibling?.querySelector('[data-slot="task-row"]') ?? undefined),
       button?.closest('[data-slot="quick-list-bucket"]')?.parentElement ?? null,
     )
-    void archiveFinished(projectAddress({ projectId }), scopeOfSweep, automation)
+    void archiveFinished(projectAddress({ projectId }), scopeOfSweep, filter)
       .then(
         ({ ids, pinnedIds }) => {
           void refresh(scope)

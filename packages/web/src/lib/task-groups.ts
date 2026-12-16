@@ -403,9 +403,9 @@ export const SECTION_PARAM = 'section'
  * Where a cut sidebar section's "3 of 24" goes: the Tasks page with only that section unfolded,
  * filtered to `origin` when the section lists one origin, so the page lists the same 24 tasks.
  */
-export function sectionTasksPath(section: SidebarSection, origin?: 'direct' | 'automations'): string {
+export function sectionTasksPath(section: SidebarSection, origin?: string): string {
   const slug = `${SECTION_PARAM}=${SECTION_SLUGS[section]}`
-  return origin === undefined ? `/?${slug}` : `/?origin=${origin}&${slug}`
+  return origin === undefined || origin === 'all' ? `/?${slug}` : `/?origin=${encodeURIComponent(origin)}&${slug}`
 }
 
 export function parseSectionParam(value: string | null): SidebarSection | null {

@@ -13,7 +13,7 @@ import { useSidebarNavigate } from '@/components/shell-contexts'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { useAutomationNames, useHealth, usePinRun, useProjectUiState, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
 import { Link, scopeTo, useNavigate, useProjectMatch } from '@/lib/project-router'
-import type { ArchiveFinishedScope, RunSummary, SidebarLimits } from '@open-mercato/cezar-api-client'
+import type { ArchiveFinishedScope, CockpitTaskFilterItem, RunSummary, SidebarLimits } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
 import { ReferenceList } from '@/components/reference-overflow'
 import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
@@ -40,7 +40,7 @@ import {
   type QuickListBucket,
   type QuickListRow,
 } from '@/lib/task-groups'
-import { groupTone, originAutomationFlag, originCounts, type TaskOrigin } from '@/lib/task-origin'
+import { groupTone, originCounts, originEmptyText, originFilterParam, type TaskOrigin } from '@/lib/task-origin'
 import { sweepableRunCount, isOwnRepoReference, taskReferences } from '@/lib/tasks-table'
 import { useNow } from '@/lib/use-now'
 import { useSidebarSections } from '@/lib/use-sidebar-sections'
@@ -59,7 +59,7 @@ import { cn } from '@/lib/utils'
 export function TaskQuickList({
   runs,
   origin,
-  automations,
+  taskFilters,
   webhooks = true,
   onOriginChange,
   currentRunId = null,
@@ -74,10 +74,10 @@ export function TaskQuickList({
   projectId = null,
 }: {
   runs: RunSummary[]
-  /** The origin filter (`useSidebarOrigin`): All while automations are off. */
+  /** The origin filter (`useSidebarOrigin`): All while no task filter is active. */
   origin: TaskOrigin
-  /** `useAutomationsAvailable`: false hides the origin filter. */
-  automations: boolean
+  /** Active plugin task-list filters published by the host (`health.cockpitTaskFilters`). */
+  taskFilters: readonly CockpitTaskFilterItem[]
   /** `useWebhooksAvailability() !== 'absent'`: false hides the task-row webhook notify glyph. */
   webhooks?: boolean
   onOriginChange: (origin: TaskOrigin) => void
@@ -101,16 +101,17 @@ export function TaskQuickList({
   projectId?: string | null | undefined
 }) {
   const onNavigate = useSidebarNavigate()
-  const counts = originCounts(runs, 'active')
+  const counts = originCounts(runs, 'active', taskFilters)
   const allBuckets = sidebarBuckets(runs, origin)
   const buckets = capBuckets(allBuckets, sidebarLimits ?? rowLimit ?? { overall: null })
   // From the origin's FULL list, not the capped buckets: "Archive all" sweeps rows the cap hides,
   // so its visibility must not depend on which of them are painted. The container scopes the
   // sweep itself to the same origin.
   const sweepCounts = onSweep ? sweepCountsOf(sidebarSweepRuns(runs, origin)) : undefined
-  // The filter has a use only where the list holds an automation task. A filter that is on keeps
-  // its control, so the user can always read it and clear it.
-  const showFilter = showViewControls && automations && (counts.automations > 0 || origin !== 'all')
+  // The filter has a use only when at least one unarchived task matches a registered plugin filter.
+  // A filter that is on keeps its control, so the user can always read it and clear it.
+  const hasFilteredTask = taskFilters.some((filter) => (counts[filter.id] ?? 0) > 0)
+  const showFilter = showViewControls && taskFilters.length > 0 && (hasFilteredTask || origin !== 'all')
   const filteredRowFocus = useFilteredRowFocus(runs, origin)
 
   return (
@@ -120,9 +121,9 @@ export function TaskQuickList({
           unarchived task, the Tasks page's Active count, whatever the filter. */}
       <div data-slot="quick-list-header" className="sticky top-0 z-10 flex min-h-tap items-center gap-1.5 bg-sidebar pr-[6px] pb-2 pl-[10px] md:min-h-[34px]">
         <h2 className="text-sm font-semibold text-foreground">Tasks</h2>
-        <span data-slot="quick-list-count" className="text-xs text-soft-foreground">{counts.all}</span>
+        <span data-slot="quick-list-count" className="text-xs text-soft-foreground">{counts.all ?? 0}</span>
         <span className="ml-auto flex items-center gap-2">
-          {showFilter ? <SidebarOriginFilter origin={origin} counts={counts} onChange={onOriginChange} /> : null}
+          {showFilter ? <SidebarOriginFilter origin={origin} counts={counts} taskFilters={taskFilters} onChange={onOriginChange} /> : null}
           <Link to="/" onClick={onNavigate} className="flex min-h-tap items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
             All<ChevronRightIcon className="size-[13px]" aria-hidden="true" />
           </Link>
@@ -131,7 +132,11 @@ export function TaskQuickList({
 
       {allBuckets.length === 0 ? (
         <p className="px-3 py-3.5 text-xs text-soft-foreground">
-          {origin === 'automations' ? 'No automation tasks.' : origin === 'direct' ? 'No direct tasks.' : 'No tasks yet — describe one.'}
+          {origin === 'all'
+            ? 'No tasks yet — describe one.'
+            : origin === 'direct'
+              ? 'No direct tasks.'
+              : originEmptyText(origin, taskFilters)}
         </p>
       ) : (
         <QuickListBuckets
@@ -844,7 +849,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
   const archive = useSidebarArchive(projectAddress({ projectId: scope, boot }), onNavigate)
   const health = useHealth()
   const webhooks = useWebhooksAvailability() !== 'absent'
-  const [origin, setOrigin, automations] = useSidebarOrigin()
+  const [origin, setOrigin, taskFilters] = useSidebarOrigin()
   // Project-prefix-agnostic matches (step 3.2): `/p/<id>/tasks/:id` must light its row too.
   const match = useProjectMatch('/tasks/:id/*')
   const exact = useProjectMatch('/tasks/:id')
@@ -878,7 +883,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
         projectId={projectId === 'default' ? health.data?.bootProject ?? null : projectId ?? null}
         runs={runs.data}
         origin={origin}
-        automations={automations}
+        taskFilters={taskFilters}
         webhooks={webhooks}
         onOriginChange={setOrigin}
         // Both matches: `/tasks/:id` and its `/changes` and `/files` children all keep the row lit.
@@ -890,7 +895,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
         }
         onArchiveRun={archive.archiveOne}
         // The sweep takes only the finished tasks of the origin the list shows.
-        onSweep={(scope) => archive.sweep(scope, originAutomationFlag(origin))}
+        onSweep={(scope) => archive.sweep(scope, originFilterParam(origin))}
         sweeping={archive.sweeping}
       />
       </AutomationNameContext.Provider>

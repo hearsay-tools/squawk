@@ -422,12 +422,12 @@ export async function cancelAutoResume(id: string): Promise<CancelAutoResumeResp
 export async function archiveFinished(
   { projectId, hostId }: ProjectAddress,
   scope?: ArchiveFinishedScope,
-  automation?: boolean,
+  filter?: string,
 ): Promise<ArchiveFinishedResponse> {
   return unwrap(
     await clientForHost(hostId).api.v1.p[':projectId'].runs['archive-finished'].$post({
       param: { projectId },
-      json: { ...(scope ? { scope } : {}), ...(automation !== undefined ? { automation } : {}) },
+      json: { ...(scope ? { scope } : {}), ...(filter !== undefined ? { filter } : {}) },
     }),
     '/runs/archive-finished',
   )
@@ -435,14 +435,14 @@ export async function archiveFinished(
 
 /** "Mark all read": stamp every currently-unread finished run in one call. */
 export async function markAllRunsSeen(
-  automation?: boolean,
+  filter?: string,
   address: { projectId: string; hostId?: string | undefined } = { projectId: queryScope() },
 ): Promise<MarkAllReadResponse> {
   return unwrap(
     await clientForHost(address.hostId).api.v1.p[':projectId'].runs['read-all'].$post({
       param: { projectId: address.projectId },
-      // `automation` narrows the sweep to one origin (hearsay-tools/cezarion#1616); absent is all.
-      json: automation !== undefined ? { automation } : {},
+      // `filter` narrows the sweep to one task-list filter (`direct` or a plugin filter id); absent is all.
+      json: filter !== undefined ? { filter } : {},
     }),
     '/runs/read-all',
   )

@@ -28,7 +28,7 @@ function run(over: Partial<RunRecord> = {}): RunSummary {
     ...over,
   })
 }
-const auto = (over: Partial<RunRecord> = {}): RunSummary => ({ ...run(over), automationId: 'auto-1' })
+const auto = (over: Partial<RunRecord> = {}): RunSummary => ({ ...run(over), automationId: 'auto-1', cockpitFilters: ['automations'] })
 const worker = (over: Partial<RunRecord> = {}): RunSummary => ({ ...auto(over), delegation: { role: 'worker', parentRunId: 'parent' } as RunSummary['delegation'] })
 const shape = (buckets: QuickListBucket[]) => buckets.map((bucket) => `${bucket.label}: ${bucket.rows.map((row) => row.run.id).join(', ')}`)
 
@@ -115,10 +115,12 @@ describe('sidebarSectionPath', () => {
 describe('the stored sidebar origin', () => {
   afterEach(() => localStorage.clear())
 
-  it('reads All when nothing, or junk, is stored', () => {
+  it('reads All when nothing, or invalid filter syntax, is stored, and preserves valid plugin filter ids', () => {
     expect(readStoredSidebarOrigin()).toBe('all')
-    localStorage.setItem(SIDEBAR_ORIGIN_STORAGE_KEY, 'active')
+    localStorage.setItem(SIDEBAR_ORIGIN_STORAGE_KEY, 'Bad ID!')
     expect(readStoredSidebarOrigin()).toBe('all')
+    localStorage.setItem(SIDEBAR_ORIGIN_STORAGE_KEY, 'nightly')
+    expect(readStoredSidebarOrigin()).toBe('nightly')
   })
 
   it('stores a filter and clears it for All', () => {

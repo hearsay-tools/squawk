@@ -4,7 +4,7 @@ import { Profiler } from 'react'
 import { MemoryRouter } from 'react-router'
 import { vi } from 'vitest'
 import type {
-  HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState, HostsRunsSearchResponse, ProjectListEntry, RunIndexEntry,
+  CockpitTaskFilterItem, HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState, HostsRunsSearchResponse, ProjectListEntry, RunIndexEntry,
 } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
@@ -34,6 +34,8 @@ export interface AllTasksFixture {
   failPaths?: Record<string, { status: number; body: unknown }>
   failOncePaths?: Record<string, { status: number; body: unknown }>
   automations?: boolean
+  localTaskFilters?: CockpitTaskFilterItem[]
+  hostTaskFilters?: Record<string, CockpitTaskFilterItem[]>
   hostPrefix?: string | null
   initialEntry?: string
 }
@@ -77,7 +79,13 @@ export function mountAllTasks(fixture: AllTasksFixture) {
     ['/api/v1/projects', () => makeProjectsResponse(localProjects)],
     ['/api/v1/health', () => {
       const health = makeHealthResponse(localProjects[0]?.id ?? null)
-      return fixture.automations ? { ...health, capabilities: { ...health.capabilities, automations: true } } : health
+      const filters = fixture.localTaskFilters
+        ?? (fixture.automations ? [{ id: 'automations', label: 'Automations', emptyText: 'No automation started a task here.', order: 10 }] : undefined)
+      return {
+        ...health,
+        ...(fixture.automations ? { capabilities: { ...health.capabilities, automations: true } } : {}),
+        ...(filters ? { cockpitTaskFilters: filters } : {}),
+      }
     }],
     ['/api/v1/runners', () => ({ runners: [] })],
     ['/api/v1/workspace/ui-state', () => ({ taskTable: { expandedColumns: {} } })],
@@ -100,6 +108,13 @@ export function mountAllTasks(fixture: AllTasksFixture) {
     if (exact) return jsonResponse(exact())
     const hostQuery = respondHostQuery(fixture, url)
     if (hostQuery) return hostQuery
+    const hostHealthMatch = url.match(/^\/api\/v1\/hosts\/([^/]+)\/api\/v1\/health$/)
+    if (hostHealthMatch && fixture.hostTaskFilters) {
+      const hostId = decodeURIComponent(hostHealthMatch[1]!)
+      const filters = fixture.hostTaskFilters[hostId]
+      const health = makeHealthResponse(null)
+      return jsonResponse({ ...health, ...(filters ? { cockpitTaskFilters: filters } : {}) })
+    }
     const suffix = suffixGet.find(([end]) => url.endsWith(end))
     if (suffix) return jsonResponse(suffix[1]())
     if (url.includes('/github/ref-status')) return jsonResponse({ available: true, prs: {}, issues: {}, recheckAfterMs: null })

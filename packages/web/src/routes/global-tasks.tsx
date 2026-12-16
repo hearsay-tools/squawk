@@ -46,6 +46,7 @@ import {
 } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type {
+  CockpitTaskFilterItem,
   ProjectsResponse,
   RunIndexEntry,
   RunnersResponse,
@@ -83,13 +84,15 @@ import { unifiedTableColumns, type NormalizedExpandedColumns } from '@/lib/task-
 import { BUCKET_ORDER, type BucketLabel, type ListView } from '@/lib/task-groups'
 import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import {
+  availableOrigin,
   groupIndexedTasks,
+  mergeTaskFilters,
   originCounts,
   rowTasks,
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
-import { useAutomationsAvailability } from '@/lib/capabilities'
+import { useAutomationsAvailable, useCockpitTaskFilters } from '@/lib/capabilities'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { useTaskListFolds } from '@/lib/use-task-list-folds'
 import { useTaskTableColumns } from '@/lib/use-task-table-columns'
@@ -316,19 +319,29 @@ export function GlobalTasksRoute() {
   const taskTableColumns = useTaskTableColumns()
   const unifiedColumns = React.useMemo(() => unifiedTableColumns(), [])
   const [searchParams, writeSearchParams] = useSearchParamsWriter()
-  const automationsAvailability = useAutomationsAvailability()
-  const automations = automationsAvailability === 'available'
+  const localTaskFilters = useCockpitTaskFilters()
+  const localFiltersKnown = localTaskFilters !== undefined || answeredOnce(health)
+  const automations = useAutomationsAvailable()
   const { filters: rawFilters, groupBy, view } = React.useMemo(
-    () => urlStateFromSearchParams(searchParams, automations),
-    [searchParams, automations],
+    () => urlStateFromSearchParams(searchParams),
+    [searchParams],
   )
   const remote = useRemoteHostsData(hostPrefixed, rawFilters, view)
-  const filters = remote.filters
+  const originsKnown = localFiltersKnown && remote.remoteTaskFiltersKnown
+  const taskFilters = React.useMemo(
+    () => mergeTaskFilters([localTaskFilters, remote.remoteTaskFilters]),
+    [localTaskFilters, remote.remoteTaskFilters],
+  )
+  const filters = React.useMemo(() => {
+    if (!originsKnown) return remote.filters
+    const resolved = availableOrigin(remote.filters.origin ?? 'all', taskFilters)
+    return resolved === (remote.filters.origin ?? 'all') ? remote.filters : withOrigin(remote.filters, resolved)
+  }, [originsKnown, remote.filters, taskFilters])
   const now = useNow(30_000)
 
   const commit = (next: (current: GlobalTasksUrlState) => GlobalTasksUrlState) =>
     writeSearchParams((current) => {
-      const params = urlStateToSearchParams(next(urlStateFromSearchParams(current, true)))
+      const params = urlStateToSearchParams(next(urlStateFromSearchParams(current)))
       const renderer = current.get('tasks')
       if (renderer === 'flat' || renderer === 'virtual') params.set('tasks', renderer)
       return params
@@ -382,6 +395,7 @@ export function GlobalTasksRoute() {
     groupBy,
     index: allIndexRuns,
     automationsOn: automations,
+    taskFilters,
   })
   const groups = React.useMemo(() => groupGlobalTasks(visible, groupBy), [visible, groupBy])
   const showReferences = React.useMemo(() => {
@@ -401,8 +415,11 @@ export function GlobalTasksRoute() {
   const origin = filters.origin ?? 'all'
   const tabCounts = React.useMemo(() => {
     const runs = tasks.map((task) => task.run)
-    return { active: originCounts(runs, 'active')[origin], archived: originCounts(runs, 'archived')[origin] }
-  }, [tasks, origin])
+    return {
+      active: originCounts(runs, 'active', taskFilters)[origin] ?? 0,
+      archived: originCounts(runs, 'archived', taskFilters)[origin] ?? 0,
+    }
+  }, [tasks, origin, taskFilters])
   const setOrigin = (next: TaskOrigin) => setFilters((current) => withOrigin(current, next))
 
   const bulk = useGlobalBulkActions({ tasks, origin, filters })
@@ -546,8 +563,8 @@ export function GlobalTasksRoute() {
           searchLabel="Search tasks across projects"
           origin={origin}
           originCounts={originTotals}
-          automations={automations}
-          originsKnown={automationsAvailability !== 'unknown' || answeredOnce(health)}
+          taskFilters={taskFilters}
+          originsKnown={originsKnown}
           onOriginChange={setOrigin}
           columns={unifiedColumns}
           showReferences={showReferences}
@@ -850,6 +867,7 @@ function useStatusGroups({
   groupBy,
   index,
   automationsOn,
+  taskFilters,
 }: {
   tasks: readonly GlobalTask[]
   filters: GlobalTaskFilters
@@ -857,6 +875,7 @@ function useStatusGroups({
   groupBy: GroupBy
   index: readonly (RunIndexEntry & { hostId?: string | undefined })[]
   automationsOn: boolean
+  taskFilters: readonly CockpitTaskFilterItem[]
 }) {
   const automationTargets = React.useMemo(() => {
     const seen = new Map<string, { projectId: string; hostId?: string | undefined }>()
@@ -890,8 +909,9 @@ function useStatusGroups({
           : tasksExcludingFacet(tasks, filters, view, 'origin', nameOf)
         ).map((task) => task.run),
         view,
+        taskFilters,
       ),
-    [tasks, visible, filters, view, nameOf],
+    [tasks, visible, filters, view, nameOf, taskFilters],
   )
   const statusGroups = React.useMemo(
     () => (groupBy === 'none' ? groupIndexedTasks(visible, view, index) : []),

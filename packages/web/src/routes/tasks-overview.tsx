@@ -12,15 +12,13 @@ import {
   Clock3Icon,
   CoinsIcon,
   DollarSignIcon,
-  ListChecksIcon,
   LinkIcon,
   MemoryStickIcon,
-  SearchXIcon,
   ZapIcon,
 } from 'lucide-react'
-import { ArchiveIcon, CpuIcon, FileDiffIcon, GitBranchIcon, PlusIcon, WorkflowIcon } from '@/components/design-icons'
+import { CpuIcon, FileDiffIcon, GitBranchIcon, WorkflowIcon } from '@/components/design-icons'
 import * as React from 'react'
-import { Link, useNavigate } from '@/lib/project-router'
+import { useNavigate } from '@/lib/project-router'
 import { archiveFinished, markAllRunsSeen, patchRun } from '@/api/client'
 import { useStableArchiveOne } from '@/components/sidebar-archive'
 import { BoundedMetric, FoldedTd, TD_BASE, UsageTds } from './task-resource-cells'
@@ -35,8 +33,7 @@ import {
   useRuns,
 } from '@/api/queries'
 import { useRunners } from '@/api/runners'
-import type { RunnersResponse, RunSummary } from '@open-mercato/cezar-api-client'
-import { CenteredState } from '@/components/centered-state'
+import type { CockpitTaskFilterItem, RunnersResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import { DiffStat, RelativeTime } from '@/components/data-primitives'
 import {
   ArchivedOlder,
@@ -46,6 +43,7 @@ import {
   TaskBulkActions,
   TaskControlStrip,
   TaskViewTabs,
+  TasksEmptyState,
   TasksLoading,
   areAllGroupsCollapsed,
   answeredOnce,
@@ -68,7 +66,6 @@ import { TaskListFrame } from '@/components/task-section-card'
 import { StatusGroupSection } from '@/components/task-status-groups'
 import { EditableRunTitle, TaskTable } from '@/components/task-table'
 import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
-import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { deriveAttention } from '@/lib/attention'
@@ -91,13 +88,13 @@ import {
   groupMembers,
   groupProjectRuns,
   matchesOrigin,
-  originAutomationFlag,
   originCounts,
+  originFilterParam,
   rowTasks,
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
-import { useAutomationsAvailability } from '@/lib/capabilities'
+import { useAutomationsAvailable, useCockpitTaskFilters } from '@/lib/capabilities'
 import { useTasksUrlState, useUrlQuery, type TasksQueryWriter } from './tasks-overview-url-state'
 import { useTaskListFoldsFromUrl } from '@/lib/use-task-list-folds'
 import {
@@ -132,6 +129,7 @@ export type ArchivedPages = {
 }
 
 const noAutomationName = () => undefined
+const EMPTY_TASK_FILTERS: readonly CockpitTaskFilterItem[] = []
 
 /**
  * The Project Tasks overview at `/p/:projectId/` (hearsay-tools/squawk#4377).
@@ -167,7 +165,7 @@ export function TasksOverview({
   onArchivedSearch,
   origin: originProp,
   onOriginChange,
-  automations,
+  taskFilters = EMPTY_TASK_FILTERS,
   originsKnown,
   urlQuery = '',
   onQueryChange,
@@ -178,8 +176,8 @@ export function TasksOverview({
   view: ListView
   onViewChange: (view: ListView) => void
   archivePending?: boolean
-  onArchiveFinished: (automation?: boolean) => void
-  onMarkAllRead: (automation?: boolean) => void
+  onArchiveFinished: (filter?: string) => void
+  onMarkAllRead: (filter?: string) => void
   onRename: (id: string, title: string) => void
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   /** Archive one finished task: the phone card's swipe. Resolving `false` snaps the card back. */
@@ -201,7 +199,7 @@ export function TasksOverview({
   onArchivedSearch?: (needle: string) => void
   origin?: TaskOrigin
   onOriginChange?: (origin: TaskOrigin) => void
-  automations: boolean
+  taskFilters?: readonly CockpitTaskFilterItem[] | undefined
   /** `TaskControlStrip`'s: false until health has answered. */
   originsKnown?: boolean | undefined
   urlQuery?: string
@@ -213,22 +211,20 @@ export function TasksOverview({
   React.useEffect(() => {
     onArchivedSearch?.(query.trim())
   }, [onArchivedSearch, query])
-  const [origin, setOrigin] = useOriginOrOwn(originProp, onOriginChange, automations)
+  const [origin, setOrigin] = useOriginOrOwn(originProp, onOriginChange, taskFilters, originsKnown)
   const [detailedTable, setDetailedTable] = React.useState(false)
   const desktop = useIsDesktop()
   const all = React.useMemo(() => runs ?? [], [runs])
   const derived = React.useMemo(
-    () => deriveProjectTaskGroups({ all, view, query, origin, archivedPages, archivedTotal, automationName }),
-    [all, view, query, origin, archivedPages, archivedTotal, automationName],
+    () => deriveProjectTaskGroups({ all, view, query, origin, archivedPages, archivedTotal, automationName, taskFilters }),
+    [all, view, query, origin, archivedPages, archivedTotal, automationName, taskFilters],
   )
-  const { groups, needle } = derived
+  const { groups, needle, revealed } = derived
   const resourceColumns = React.useMemo(
     () => taskColumnsForCapabilities({ tokens: showTokens, cost: showCost }),
     [showTokens, showCost],
   )
   const unifiedColumns = React.useMemo(() => unifiedTableColumns(), [])
-  // A search shows every group holding a match, folded or not, without saving that choice.
-  const revealed = new Set<BucketLabel>(needle ? groups.map((group) => group.label) : [])
   const folds = useTaskListFoldsFromUrl(foldScope, view, revealed, () => setQuery(''))
   const pinToggle = view === 'archived' ? undefined : onTogglePin
   const bulkActionProps = {
@@ -236,8 +232,8 @@ export function TasksOverview({
     unread: derived.unread,
     finished: derived.finished,
     archivePending,
-    onMarkAllRead: () => onMarkAllRead(originAutomationFlag(origin)),
-    onArchiveFinished: () => onArchiveFinished(originAutomationFlag(origin)),
+    onMarkAllRead: () => onMarkAllRead(originFilterParam(origin)),
+    onArchiveFinished: () => onArchiveFinished(originFilterParam(origin)),
   }
 
   return (
@@ -280,7 +276,7 @@ export function TasksOverview({
             searchLabel="Search tasks"
             origin={origin}
             originCounts={derived.originTotals}
-            automations={automations}
+            taskFilters={taskFilters}
             originsKnown={originsKnown}
             onOriginChange={setOrigin}
             showReferences={projectTaskReferencesVisible(groups, folds.isCollapsed, detailedTable)}
@@ -303,6 +299,7 @@ export function TasksOverview({
                 view={view}
                 query={query}
                 origin={origin}
+                taskFilters={taskFilters}
                 onShowAll={() => {
                   setQuery('')
                   setOrigin('all')
@@ -343,6 +340,7 @@ function deriveProjectTaskGroups({
   archivedPages,
   archivedTotal,
   automationName,
+  taskFilters,
 }: {
   all: readonly RunSummary[]
   view: ListView
@@ -351,6 +349,7 @@ function deriveProjectTaskGroups({
   archivedPages: ArchivedPages | undefined
   archivedTotal: number | undefined
   automationName: (automationId: string) => string | undefined
+  taskFilters: readonly CockpitTaskFilterItem[]
 }) {
   const needle = query.trim()
   const nameOf = (run: RunSummary) =>
@@ -372,10 +371,11 @@ function deriveProjectTaskGroups({
   return {
     groups,
     needle,
+    revealed: new Set<BucketLabel>(needle ? groups.map((group) => group.label) : []),
     visibleCount: groups.reduce((total, group) => total + groupMembers(group).length, 0),
-    originTotals: originCounts(withPages, view),
-    activeCount: originCounts(all, 'active')[origin],
-    archivedCount: archivedTabCount(all, withPages, origin, archivedPages?.plainHasMore, archivedTotal),
+    originTotals: originCounts(withPages, view, taskFilters),
+    activeCount: originCounts(all, 'active', taskFilters)[origin] ?? 0,
+    archivedCount: archivedTabCount(all, withPages, origin, archivedPages?.plainHasMore, archivedTotal, taskFilters),
     incomplete: view === 'archived' && archivedFull && archivedPages?.hasMore !== false,
     finished: finishedRunCount(scoped),
     unread: unreadDoneCount(scoped),
@@ -386,6 +386,7 @@ function ProjectTaskResults({
   view,
   query,
   origin,
+  taskFilters,
   onShowAll,
   groups,
   folds,
@@ -394,13 +395,14 @@ function ProjectTaskResults({
   view: ListView
   query: string
   origin: TaskOrigin
+  taskFilters: readonly CockpitTaskFilterItem[]
   onShowAll: () => void
   groups: TaskStatusGroup<RunSummary>[]
   folds: ReturnType<typeof useTaskListFoldsFromUrl>
   grouped: Omit<React.ComponentProps<typeof GroupedTasks>, 'group' | 'showHeader' | 'showReference'>
 }) {
   if (groups.length === 0) {
-    return <TasksEmptyState view={view} query={query} origin={origin} onShowAll={onShowAll} />
+    return <TasksEmptyState view={view} query={query} origin={origin} taskFilters={taskFilters} onShowAll={onShowAll} />
   }
   const open = groups.filter((group) => !folds.isCollapsed(group.label))
   const showReference = projectTaskReferencesVisible(groups, folds.isCollapsed)
@@ -427,71 +429,6 @@ function ProjectTaskResults({
   )
 }
 
-function TasksEmptyState({
-  view,
-  query,
-  origin = 'all',
-  onShowAll,
-}: {
-  view: ListView
-  query: string
-  origin?: TaskOrigin
-  onShowAll?: () => void
-}) {
-  const needle = query.trim()
-  const kind = needle || origin !== 'all' ? 'search-miss' : view === 'archived' ? 'archive' : 'no-tasks'
-  return (
-    <div data-slot="tasks-empty" data-empty-kind={kind} className="flex flex-1 flex-col">
-      {kind === 'search-miss' ? (
-        <CenteredState
-          heading="h2"
-          icon={<SearchXIcon />}
-          tone="neutral"
-          title="No matching tasks"
-          subtitle={
-            needle
-              ? `No tasks match “${needle}”.`
-              : origin === 'automations'
-                ? 'No automation started a task here.'
-                : 'No task here was started directly.'
-          }
-          actions={
-            onShowAll ? (
-              <Button variant="outline" data-action="clear-task-filters" onClick={onShowAll}>
-                Show all tasks
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : kind === 'archive' ? (
-        <CenteredState
-          heading="h2"
-          icon={<ArchiveIcon />}
-          tone="neutral"
-          title="Nothing archived yet"
-          subtitle="Finished tasks you archive land here."
-        />
-      ) : (
-        <CenteredState
-          heading="h2"
-          icon={<ListChecksIcon />}
-          tone="primary"
-          backdrop
-          title="No tasks yet"
-          subtitle="Describe a task to get started."
-          actions={
-            <Button asChild>
-              <Link to="/new">
-                <PlusIcon aria-hidden="true" />
-                New task
-              </Link>
-            </Button>
-          }
-        />
-      )}
-    </div>
-  )
-}
 type GroupedTask = { run: RunSummary; queuePosition: number | null }
 
 function GroupedTasks({
@@ -1023,19 +960,19 @@ export function TasksOverviewRoute() {
   const runners = useRunners()
   const health = useHealth()
   const metricVisibility = usageMetricVisibility(health.data)
-  const automationsAvailability = useAutomationsAvailability()
-  const automations = automationsAvailability === 'available'
+  const taskFilters = useCockpitTaskFilters()
+  const automations = useAutomationsAvailable()
   const { view, setView, origin, setOrigin, urlQuery, writeQuery } = useTasksUrlState()
   const writer = useRunCacheWriter()
   const queryClient = useQueryClient()
   const archived = useArchivedPages(runs.data, view)
   const archive = useMutation({
-    mutationFn: (automation?: boolean) => archiveFinished(projectAddress(), undefined, automation),
+    mutationFn: (filter?: string) => archiveFinished(projectAddress(), undefined, filter),
     onSuccess: () => writer.invalidateAfter('runs', () => projectAddress()),
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
   const markAllRead = useMutation({
-    mutationFn: (automation?: boolean) => markAllRunsSeen(automation),
+    mutationFn: (filter?: string) => markAllRunsSeen(filter),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
@@ -1094,17 +1031,17 @@ export function TasksOverviewRoute() {
         onViewChange={setView}
         origin={origin}
         onOriginChange={setOrigin}
-        automations={automations}
-        originsKnown={automationsAvailability !== 'unknown' || answeredOnce(health)}
+        taskFilters={taskFilters}
+        originsKnown={taskFilters !== undefined || answeredOnce(health)}
         urlQuery={urlQuery}
         onQueryChange={writeQuery}
         foldScope={`project:${projectId ?? 'default'}`}
         automationName={automationName}
-        onArchiveFinished={(automation) => {
-          if (!archive.isPending) archive.mutate(automation)
+        onArchiveFinished={(filter) => {
+          if (!archive.isPending) archive.mutate(filter)
         }}
         archivePending={archive.isPending}
-        onMarkAllRead={(automation) => markAllRead.mutate(automation)}
+        onMarkAllRead={(filter) => markAllRead.mutate(filter)}
         onRename={onRename}
         onTogglePin={onTogglePin}
         onArchiveRun={archiveRun}

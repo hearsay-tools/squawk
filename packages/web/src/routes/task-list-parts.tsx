@@ -1,13 +1,14 @@
 import * as React from 'react'
 import { useRef, type ReactNode } from 'react'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { CheckCheckIcon, MoreHorizontalIcon, XIcon } from 'lucide-react'
+import { CheckCheckIcon, ListChecksIcon, MoreHorizontalIcon, SearchXIcon, XIcon } from 'lucide-react'
 
-import type { ArchivedRunsResponse, RunSummary } from '@open-mercato/cezar-api-client'
+import type { ArchivedRunsResponse, CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { queryKeys, useArchivedRuns } from '@/api/queries'
 import { runnerDisplayName, useRunners } from '@/api/runners'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
+import { CenteredState } from '@/components/centered-state'
 import { Count, Path, formatFullTime } from '@/components/data-primitives'
 import { ArchiveIcon, PlusIcon, SearchIcon, SlidersHorizontalIcon } from '@/components/design-icons'
 import { PageShellActionButton, PageShellSparseFooter, pageShellDensity } from '@/components/page-shell'
@@ -28,7 +29,7 @@ import {
   type TaskColumnId,
 } from '@/lib/task-columns'
 import { ARCHIVED_WINDOW, listCounts, type BucketLabel, type ListView } from '@/lib/task-groups'
-import { availableOrigin, type originCounts as originCountsFn, type TaskOrigin } from '@/lib/task-origin'
+import { availableOrigin, originEmptyText, type originCounts as originCountsFn, type TaskOrigin } from '@/lib/task-origin'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import type { SearchParamsUpdate } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
@@ -331,16 +332,18 @@ export function TaskColumnsPopover({
 export function useOriginOrOwn(
   origin: TaskOrigin | undefined,
   onChange: ((origin: TaskOrigin) => void) | undefined,
-  automations: boolean,
+  taskFilters: readonly CockpitTaskFilterItem[] | undefined,
+  originsKnown?: boolean | undefined,
 ) {
   const [own, setOwn] = React.useState<TaskOrigin>('all')
-  return [availableOrigin(origin ?? own, automations), onChange ?? setOwn] as const
+  const knownFilters = originsKnown === false ? undefined : taskFilters
+  return [availableOrigin(origin ?? own, knownFilters), onChange ?? setOwn] as const
 }
 
 /** A phone's search box holds about 20 characters at the 16px no-zoom floor
  *  (hearsay-tools/squawk#4839). */
 export function tasksSearchPlaceholder(desktop: boolean): string {
-  return desktop ? 'Search tasks or automations…' : 'Search tasks…'
+  return desktop ? 'Search tasks, branches, workflows…' : 'Search tasks…'
 }
 
 /**
@@ -355,7 +358,7 @@ export function TaskControlStrip({
   searchLabel,
   origin,
   originCounts,
-  automations,
+  taskFilters,
   originsKnown,
   onOriginChange,
   columns,
@@ -378,9 +381,9 @@ export function TaskControlStrip({
   searchLabel: string
   origin: TaskOrigin
   originCounts: ReturnType<typeof originCountsFn>
-  automations: boolean
-  /** False until health has answered: the chips wait, so the Automations chip never appears later
-   *  and moves the others (hearsay-tools/squawk#5177). Absent reads as known. */
+  taskFilters: readonly CockpitTaskFilterItem[]
+  /** False until health has answered: the chips wait so plugin chips never appear later and shift
+   *  the layout (hearsay-tools/squawk#5177). Absent reads as known. */
   originsKnown?: boolean | undefined
   onOriginChange: (origin: TaskOrigin) => void
   columns: readonly TaskColumnDefinition[]
@@ -401,8 +404,8 @@ export function TaskControlStrip({
 }) {
   const searchRef = useRef<HTMLInputElement>(null)
   const [ownOriginOpen, setOwnOriginOpen] = React.useState(origin !== 'all')
-  const showOwnOriginToggle =
-    mobileOriginOpen === undefined && (automations || originCounts.automations > 0 || origin !== 'all')
+  const showOriginFilter = originsKnown !== false && taskFilters.length > 0
+  const showOwnOriginToggle = mobileOriginOpen === undefined && showOriginFilter
   const originVisibleOnMobile = mobileOriginOpen ?? ownOriginOpen
   return (
     <div data-slot="tasks-toolbar" className="flex flex-wrap items-center gap-2">
@@ -461,15 +464,15 @@ export function TaskControlStrip({
         ) : null}
         {mobileActions ? <div className="shrink-0 md:hidden">{mobileActions}</div> : null}
       </div>
-      {originsKnown === false ? null : <div className={cn('md:order-2', !originVisibleOnMobile && 'max-md:hidden')}>
+      {showOriginFilter ? <div className={cn('md:order-2', !originVisibleOnMobile && 'max-md:hidden')}>
         <OriginFilter
           origin={origin}
           counts={originCounts}
-          automations={automations}
+          taskFilters={taskFilters}
           onChange={onOriginChange}
           compact
         />
-      </div>}
+      </div> : null}
       <div className="hidden md:order-4 md:block">
         <TaskColumnsPopover
           columns={columns}
@@ -722,4 +725,66 @@ export function setParam(key: string, value: string | null): SearchParamsUpdate 
     else current.set(key, value)
     return current
   }
+}
+
+export function TasksEmptyState({
+  view,
+  query,
+  origin = 'all',
+  taskFilters,
+  onShowAll,
+}: {
+  view: ListView
+  query: string
+  origin?: TaskOrigin
+  taskFilters?: readonly CockpitTaskFilterItem[] | undefined
+  onShowAll?: () => void
+}) {
+  const needle = query.trim()
+  const kind = needle || origin !== 'all' ? 'search-miss' : view === 'archived' ? 'archive' : 'no-tasks'
+  return (
+    <div data-slot="tasks-empty" data-empty-kind={kind} className="flex flex-1 flex-col">
+      {kind === 'search-miss' ? (
+        <CenteredState
+          heading="h2"
+          icon={<SearchXIcon />}
+          tone="neutral"
+          title="No matching tasks"
+          subtitle={needle ? `No tasks match “${needle}”.` : originEmptyText(origin, taskFilters)}
+          actions={
+            onShowAll ? (
+              <Button variant="outline" data-action="clear-task-filters" onClick={onShowAll}>
+                Show all tasks
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : kind === 'archive' ? (
+        <CenteredState
+          heading="h2"
+          icon={<ArchiveIcon />}
+          tone="neutral"
+          title="Nothing archived yet"
+          subtitle="Finished tasks you archive land here."
+        />
+      ) : (
+        <CenteredState
+          heading="h2"
+          icon={<ListChecksIcon />}
+          tone="primary"
+          backdrop
+          title="No tasks yet"
+          subtitle="Describe a task to get started."
+          actions={
+            <Button asChild>
+              <Link to="/new">
+                <PlusIcon aria-hidden="true" />
+                New task
+              </Link>
+            </Button>
+          }
+        />
+      )}
+    </div>
+  )
 }
