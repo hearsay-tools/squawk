@@ -199,13 +199,26 @@ describe('selectReclaimableWorktrees (#483)', () => {
       run({ id: 'reclaimed', status: RUN_STATUS.done, role: 'worker', worktreeReclaimedAt: '2026-07-01T00:00:00Z' }),
       run({ id: 'running', status: RUN_STATUS.running, role: 'worker' }),
     ];
-    for (const worker of ruledOut) expect(isReclaimable(worker, lookup), worker.id).toBe(false);
+    const list = vi.fn(() => []);
+    for (const worker of ruledOut) expect(isReclaimable(worker, lookup, list), worker.id).toBe(false);
+    expect(list).not.toHaveBeenCalled();
     expect(lookup).not.toHaveBeenCalled();
     const workers = ['a', 'b', 'c'].map((id) => run({ id, status: RUN_STATUS.done, role: 'worker' }));
     const workersOf = vi.fn(() => workers);
     expect(selectReclaimableWorktrees([...ruledOut, ...workers], 1, lookup, workersOf)).toHaveLength(2);
     expect(lookup).toHaveBeenCalledOnce();
     expect(workersOf).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an existing finished host while a shared worker runs there', () => {
+    const host = run({ id: 'host', role: 'worker', status: RUN_STATUS.done });
+    const shared = makeRunRecord({ id: 'child', status: RUN_STATUS.running, delegation: {
+      role: 'worker', parentRunId: 'parent', permissions: [],
+      workspace: { kind: 'shared', hostRunId: host.id, ownerRunId: 'child', resourceId: 'r', path: process.cwd(), baselineSha: 'a'.repeat(40) },
+    } });
+    const workersOf = vi.fn(() => [shared]);
+    expect(isReclaimable(host, undefined, workersOf)).toBe(false);
+    expect(workersOf).toHaveBeenCalledWith('parent');
   });
 
   it('reclaims a finished-worker majority when over keep (#575)', () => {

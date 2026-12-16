@@ -25,10 +25,23 @@ const workerProcessRecordSchema = z.object({ generation: z.string().uuid(), cont
   processes: z.array(recordedProcessSchema).max(WORKER_PROCESS_CAP), overflow: z.literal(true).optional() }).strict();
 
 const LIVE_STATUSES = new Set(['queued', 'running', 'waiting']);
-const uuidSchema = z.uuid();
+const uuidPattern = z.regexes.uuid();
 
 function isUuid(id: string): boolean {
-  return uuidSchema.safeParse(id).success;
+  return typeof id === 'string' && uuidPattern.test(id);
+}
+
+function checkExecutionDirectory(dir: string, checked?: Map<string, Error | null>): void {
+  const prior = checked?.get(dir);
+  if (prior === null) return;
+  if (prior) throw prior;
+  try {
+    if (lstatSync(dir).isSymbolicLink() || realpathSync(dir) !== resolve(dir)) throw new Error('Unsafe execution directory');
+    checked?.set(dir, null);
+  } catch (error) {
+    if (error instanceof Error) checked?.set(dir, error);
+    throw error;
+  }
 }
 
 /** Stop one newly spawned child/group that could not be durably recorded on a non-contained host. */
@@ -116,19 +129,41 @@ export class TaskExecutionsTopic implements TaskExecutions, WorkerExecutions, Wo
    *  failed transiently and whose immediate rollback also failed; cleaned on next admission/delete. */
   private readonly failedStartGenerations = new Set<string>();
 
+  private scanChecks: Map<string, Error | null> | undefined;
+
   constructor(private readonly dataDir: string, private readonly state: TaskExecutionsState) {}
 
   executionPath(id: string, write = false): string {
-    z.string().uuid().parse(id);
+    if (!isUuid(id)) throw new Error('Invalid execution UUID');
     const dir = join(write ? this.state.writeDir(id) : this.state.sourceDataDir(id), 'runs');
     if (write) mkdirSync(dir, { recursive: true });
-    if (lstatSync(dir).isSymbolicLink() || realpathSync(dir) !== resolve(dir)) throw new Error('Unsafe execution directory');
+    checkExecutionDirectory(dir, write ? undefined : this.scanChecks);
     return join(dir, `${id}.execution.json`);
   }
 
   /** Tri-state execution proof: only ENOENT is `absent`. Unreadable, malformed or symlinked is `unknown`. */
   readTaskExecutionState(id: string): WorkerExecution | 'absent' | 'unknown' {
     return readPrivateRecord(() => this.executionPath(id), 16384, value => workerExecutionSchema.parse(value));
+  }
+
+  /** An unreadable proof may also hold a crashed generation: the reprobe owns it. */
+  proofUndecided(id: string): boolean {
+    const proof = this.readTaskExecutionState(id);
+    return proof === 'unknown' || (proof !== 'absent' && proof.phase === 'starting');
+  }
+
+  /** Only the synchronous discovery pass shares directory checks. Legacy runs can resolve
+   *  elsewhere; settlement after transcript preparation must read each proof afresh. */
+  undecidedExecutionIds(ids: ReadonlySet<string>): string[] {
+    const previous = this.scanChecks;
+    this.scanChecks = new Map();
+    try {
+      const pending: string[] = [];
+      for (const id of ids) {
+        if (isUuid(id) && this.proofUndecided(id)) pending.push(id);
+      }
+      return pending;
+    } finally { this.scanChecks = previous; }
   }
 
   readTaskExecution(id: string): WorkerExecution | undefined {
