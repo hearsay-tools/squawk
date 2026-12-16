@@ -450,7 +450,7 @@ export function ActivityFlow({ cards, home, requestsByProject, waitsByProject, i
         items={cards}
         grouped={grouped}
         projectOrder={projectOrder}
-        countSuffix={cards.length === 1 ? 'line of work' : 'lines of work'}
+        countSuffix={count => count === 1 ? 'line of work' : 'lines of work'}
         renderItems={renderCards}
       />
     </section>

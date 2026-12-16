@@ -160,6 +160,7 @@ describe('GlobalActivityRoute', () => {
     const workingGroups = Array.from(document.querySelectorAll('[data-slot="activity-working"] [data-slot="activity-project-group"]'))
       .map((el) => el.getAttribute('data-project'))
     expect(workingGroups).toEqual(['gamma', 'alpha'])
+    expect(screen.getAllByText('1 line of work')).toHaveLength(2)
   })
 
   it('puts the projects the counts leave out directly under the summary, and says so in it', async () => {

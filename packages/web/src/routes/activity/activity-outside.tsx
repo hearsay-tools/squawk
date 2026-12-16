@@ -151,7 +151,7 @@ export function ActivityOutside({ items, behind, requestsByProject, waitsByProje
   return (
     <section data-slot="activity-outside" aria-label="Waiting outside" className="flex min-w-0 flex-col gap-2.5">
       <SectionHeading title="Waiting outside" count={items.length} countSlot="activity-outside-count" help="CI, merges, timers, commands and limits. These start again by themselves" />
-      <ActivityProjectGroups items={items} grouped={grouped} projectOrder={projectOrder} countSuffix="waiting" renderItems={renderRows} />
+      <ActivityProjectGroups items={items} grouped={grouped} projectOrder={projectOrder} countSuffix={() => 'waiting'} renderItems={renderRows} />
     </section>
   )
 }

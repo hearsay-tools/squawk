@@ -54,7 +54,7 @@ export function ActivityProjectGroups<T extends { projectId: string; projectName
   items: readonly T[]
   grouped: boolean
   projectOrder: readonly string[]
-  countSuffix: string
+  countSuffix: (count: number) => string
   renderItems: (records: readonly T[]) => ReactNode
 }) {
   if (!grouped) return <>{renderItems(items)}</>
@@ -64,7 +64,7 @@ export function ActivityProjectGroups<T extends { projectId: string; projectName
         <div key={group.projectId} data-slot="activity-project-group" data-project={group.projectId} className="flex flex-col gap-2">
           <h3 className="flex items-center gap-2 text-[12.5px] font-semibold text-foreground">
             <span>{group.projectName}</span>
-            <span className="text-xs font-normal text-muted-foreground tabular-nums">{group.items.length} {countSuffix}</span>
+            <span className="text-xs font-normal text-muted-foreground tabular-nums">{group.items.length} {countSuffix(group.items.length)}</span>
           </h3>
           {renderItems(group.items)}
         </div>
