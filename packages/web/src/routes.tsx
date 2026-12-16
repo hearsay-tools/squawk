@@ -431,7 +431,7 @@ function ScreenFallback({ scope }: { scope: 'workspace' | 'project' }) {
   const path = scope === 'project' ? stripProjectPrefix(pathname) : pathname
   const screen = matchScreen(path, scope, screens)
   // Match a second time inside the splat so nested plugin routes start at the screen root.
-  if (screen) return <Routes><Route path={`${screen.route.slice(1)}/*`} element={<PluginScreenHost screen={screen} />} /></Routes>
+  if (screen) return <Routes><Route caseSensitive path={`${screen.route.slice(1)}/*`} element={<PluginScreenHost screen={screen} />} /></Routes>
   const legacy = scope === 'workspace' && (path === '/' || path === '/p' || matchProjectRoute(`/p/default${path}`, screens))
   if (!legacy && !screens && !health.isError) return <p role="status">Loading…</p>
   return scope === 'workspace' ? <LegacyPathRedirect /> : <NotFoundRoute />

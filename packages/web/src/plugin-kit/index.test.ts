@@ -25,8 +25,7 @@ it('shares the source runtime, router, project context and cockpit components', 
 
 it('implements every declared public value without leaking extra runtime helpers', () => {
   const surface: typeof import('./public') = kit
-  const allKeys: keyof typeof kit extends keyof typeof surface ? true : false = true
-  expect(allKeys).toBe(true)
+  expect(true satisfies (keyof typeof kit extends keyof typeof surface ? true : false)).toBe(true)
 })
 
 afterEach(() => { vi.unstubAllGlobals() })
@@ -34,10 +33,12 @@ afterEach(() => { vi.unstubAllGlobals() })
 it('uses cockpit credentials and errors for plugin requests, including offline and empty responses', async () => {
   const request = vi.fn().mockRejectedValueOnce(new TypeError('offline'))
     .mockResolvedValueOnce(Response.json({ error: 'Missing note' }, { status: 404 }))
+    .mockResolvedValueOnce(new Response('not json'))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', request)
   await expect(kit.pluginApiRequest('/notes')).rejects.toMatchObject({ name: 'ApiError', status: 0 })
   await expect(kit.pluginApiRequest('/notes')).rejects.toMatchObject({ status: 404, message: 'Missing note' })
+  await expect(kit.pluginApiRequest('/notes')).rejects.toMatchObject({ name: 'ApiError', status: 200 })
   await expect(kit.pluginApiRequest('/notes', { method: 'DELETE', scope: 'workspace' })).resolves.toBeUndefined()
   expect(request).toHaveBeenLastCalledWith('/api/v1/notes', expect.objectContaining({ method: 'DELETE', credentials: 'include' }))
 })

@@ -1,5 +1,6 @@
 import type { KitRequestOptions } from './public'
-import { ApiError, errorFor, fetchOrThrow } from '@/api/client-core'
+import { ApiError, errorFor, fetchOrThrow, parseJson } from '@/api/client-core'
+import { useResolvedRunner as useCockpitRunner } from '@/api/runners'
 import { getApiBaseUrl, queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 // ---- UI primitives (components/ui/*) -------------------------------------------------------
@@ -65,7 +66,9 @@ export { useRunnerAvailability } from '@/api/agent-accounts'
 export { onWorkspaceEvent } from '@/api/global-events'
 export { onLiveReconcile } from '@/api/live-coordinator'
 export { useConfig, useRunnerModels, useWorkflows } from '@/api/queries'
-export { runnerPickerLabel, useResolvedRunner, useRunners } from '@/api/runners'
+export { runnerPickerLabel, useRunners } from '@/api/runners'
+// A stored runner may resolve to another registered runner after discovery.
+export const useResolvedRunner: typeof import('./public').useResolvedRunner = useCockpitRunner
 export { ApiError }
 
 // ---- Generic HTTP transport for plugin-owned endpoints -------------------------------------
@@ -102,5 +105,7 @@ export async function pluginApiRequest<T>(path: string, opts: KitRequestOptions 
   })
   if (res.status === 204) return undefined as T
   if (!res.ok) throw errorFor(res.status, res.statusText, await res.text())
-  return (await res.json()) as T
+  const parsed = parseJson(await res.text())
+  if (parsed === undefined) throw new ApiError(res.status, `The plugin endpoint ${path} returned a non-JSON body`)
+  return parsed as T
 }

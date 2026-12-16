@@ -18,8 +18,7 @@ afterEach(() => {
 it('matches only complete segments in this scope and prefers the longest prefix', () => {
   const detail = { ...notes, route: '/notes/all' }
   expect(matchScreen('/%6Eotes/all/42', 'project', [notes, detail])).toBe(detail)
-  expect(matchScreen('/notes%2Fall', 'project', [notes])).toBeUndefined()
-  expect(matchScreen('/notes-other', 'project', [notes])).toBeUndefined()
+  for (const path of ['/NOTES', '/notes%2Fall', '/notes-other']) expect(matchScreen(path, 'project', [notes])).toBeUndefined()
   expect(matchScreen('/notes', 'workspace', [notes])).toBeUndefined()
 })
 

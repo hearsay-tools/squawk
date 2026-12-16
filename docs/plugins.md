@@ -90,6 +90,11 @@ and optional stylesheet, not sibling modules or split chunks. Leave only `react`
 `react/jsx-runtime`, `react-router` and `@hearsay-tools/squawk/cockpit-kit` external.
 The cockpit import map supplies those modules at runtime.
 
+Serve the cockpit and its screen assets from the same origin. If you deploy the
+cockpit separately, proxy `/api` through the cockpit origin and leave the API
+base unset. A cross-origin API base cannot supply authenticated screen modules
+through the browser's native `import()` loader.
+
 To type-check a screen against the kit, install `react@19`, `@types/react@19` and
 `react-router@7` as development dependencies in the screen project. The CLI does
 not require these packages from users who install it.
