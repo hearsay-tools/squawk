@@ -1,10 +1,12 @@
 // real-clock: runs two real Squawk HTTP servers in one process tree with HSQ_DRY_RUN=1 mock agents
+import '../github/built-in-forges.testkit.ts';
 import '../../built-in-run-slots.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 sealTestRunners(claudeRunner);
 
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -27,7 +29,7 @@ import { startServer } from '../../server/start-server.ts';
 import { RunManager } from '../../workflows/run.ts';
 import { mergeWriteWorkspaceConfig } from '../../workspace/config.ts';
 import { runProjectsCommand } from '../../workspace/projects-cli.ts';
-import { registerProject } from '../../workspace/projects.ts';
+import { invalidateProjectProbe, registerProject } from '../../workspace/projects.ts';
 import { createHostGatewayHttpRoute } from './gateway-routes.ts';
 import { GatewayTestRig } from './gateway.testkit.ts';
 import { createHostsHttpRoute } from './index.ts';
@@ -167,7 +169,24 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
         expect(await runProjectsCommand(['tag', remoteProject.id, 'from-cli'], {
           home: remoteHome, defaultRoot: remoteRepo,
         })).toBe(0);
-        expect(await digest()).not.toBe(before);
+        const tagged = await digest();
+        expect(tagged).not.toBe(before);
+
+        // Only the Git remote changes; branch, registry and task rows stay the same.
+        execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/team/project.git'], { cwd: remoteRepo });
+        invalidateProjectProbe(remoteRepo);
+        const linkedList = await fetch(`${mainOrigin}/api/v1/hosts/projects`);
+        expect(hostsProjectsResponseSchema.parse(await linkedList.json()).hosts[0]!.projects).toContainEqual(
+          expect.objectContaining({ id: remoteProject.id, repoIdentity: 'github.com/team/project', branch: 'main' }),
+        );
+        const linked = await digest();
+        expect(linked).not.toBe(tagged);
+        execFileSync('git', ['remote', 'set-url', 'origin', 'https://github.com/team/other.git'], { cwd: remoteRepo });
+        invalidateProjectProbe(remoteRepo);
+        expect(await digest()).not.toBe(linked);
+        execFileSync('git', ['remote', 'remove', 'origin'], { cwd: remoteRepo });
+        invalidateProjectProbe(remoteRepo);
+        expect(await digest()).toBe(tagged);
 
         // Observe local seq BEFORE remote host deltas so any accidental seq advance is caught.
         const localRun1 = localStore.createRun({ title: 'L1', workflow: 'quick-task', task: 't', steps: [] });

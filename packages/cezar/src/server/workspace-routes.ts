@@ -311,8 +311,10 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
       runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       // CLI writes bypass the workspace bus. Reuse the registry read above, including
       // idle and missing projects, without exposing project data in the task index.
-      const metadata = projects.map(({ id, name, root, tags, status, branch, maxParallel }) =>
-        [id, name, root, tags, status, branch, maxParallel]);
+      const metadata = projects.map((project) => [
+        project.id, project.name, project.root, project.tags, project.status, project.branch, project.maxParallel,
+        project.forge, project.repoUrl, project.repoIdentity,
+      ]);
       const body: RunsIndexResponse = {
         projectsDigest: createHash('sha256').update(JSON.stringify(metadata)).digest('hex'),
         runs,
