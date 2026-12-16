@@ -1,3 +1,4 @@
+import { useProjectScope } from '@/api/project-scope-context'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { runAddress } from '@/api/run-address'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -22,7 +23,7 @@ import { cn, isHttpUrl } from '@/lib/utils'
 import { finishTitle } from './run-actions'
 import { useContinuationProvider } from './continuation-provider'
 import { reviewEvidence } from './review-gate'
-import { reviewNotesDraft, useReviewNotesDraft } from './review-notes-drafts'
+import { reviewDraftKey, reviewNotesDraft, useReviewNotesDraft } from './review-notes-drafts'
 import { useFinishRun } from './use-finish-run'
 
 /**
@@ -92,7 +93,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   // on screen, not two competing ones. The open box and its notes outlive this panel, which
   // unmounts on every tab switch, until Send back, Accept, Draft PR or Cancel clears them
   // (hearsay-tools/squawk#4381).
-  const draftKey = reviewDraftKey(run.id, projectId)
+  const draftKey = useReviewDraftKey(run.id, projectId)
   const draft = useReviewNotesDraft(draftKey)
   const { notes, open: notesOpen, clear: clearDraft } = draft
   const setNotes = (next: string) => draft.update({ notes: next })
@@ -360,6 +361,7 @@ function ManualMergeLine({ command }: { command: string }) {
   )
 }
 
-function reviewDraftKey(runId: string, projectId: string | undefined) {
-  return projectId ? JSON.stringify([projectId, runId]) : runId
+function useReviewDraftKey(runId: string, projectId: string | undefined) {
+  const scope = useProjectScope()
+  return reviewDraftKey(runId, projectId ?? scope.projectId)
 }

@@ -38,6 +38,10 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
+export function reviewDraftKey(runId: string, projectId: string | null | undefined) {
+  return projectId ? JSON.stringify([projectId, runId]) : runId
+}
+
 export function reviewNotesDraft(runId: string): ReviewNotesDraft {
   return drafts.get(runId) ?? CLOSED
 }

@@ -1,3 +1,4 @@
+import { useProjectScope } from '@/api/project-scope-context'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -196,6 +197,7 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
   revealRef?: { current: ((path: string) => boolean) | null } | undefined
 }) {
   const health = useHealth()
+  const { projectId } = useProjectScope()
   const changes = useRunChanges(run.id, engineOwnsRun(run))
   // Diff pane "open in default app" (#365, local mode only) — the mutation itself is safe to
   // wire unconditionally; only its trigger (the `onOpenInApp` prop below) is capability-gated.
@@ -264,7 +266,7 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
           localHandoff={health.data?.capabilities.localHandoff}
           onOpenInApp={openImage.mutate}
           // Line notes feed the review gate's Send back box, so they exist only on live worktrees.
-          onNote={run.status === 'review' ? (anchor, note) => addLineNote(run.id, anchor, note) : undefined}
+          onNote={run.status === 'review' ? (anchor, note) => addLineNote(run.id, anchor, note, projectId) : undefined}
         />
       </ChangesState>
     </>

@@ -46,3 +46,10 @@ it('prevents a second submit when detail expires before the list refreshes', () 
   expect(result.current.open).toBeUndefined()
   expect(result.current.stale).toBeUndefined()
 })
+
+it('advances without hiding a recurring permission key when the list skips the gap', () => {
+  const { result } = renderHook(() => useSelection(rows, true))
+  act(() => result.current.resolve('a', true))
+  expect(result.current.open?.key).toBe('b')
+  expect(result.current.visible).toEqual(rows)
+})

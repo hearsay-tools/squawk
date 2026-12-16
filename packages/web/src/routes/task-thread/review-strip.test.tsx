@@ -6,6 +6,8 @@ import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ProjectScopeContext } from '@/api/project-scope-context'
+import { addLineNote } from './line-notes'
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
@@ -117,6 +119,26 @@ describe('ReviewStrip', () => {
     renderStrip(<ReviewStrip run={reviewRun({ finishBlocked: { reason: 'running-workers' } as unknown as ApiRun['finishBlocked'] })} />)
     expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Send back' })).toBeTruthy()
+  })
+
+  it('shares and clears the project review draft across Changes, task and workspace', async () => {
+    stubFetch()
+    const task = <ProjectScopeContext.Provider value={{ projectId: 'one', apiBase: '/api/v1/p/one' }}>
+      <ReviewStrip run={reviewRun()} />
+    </ProjectScopeContext.Provider>
+    const page = <ReviewStrip projectId="one" run={reviewRun()} />
+    const { rerenderStrip } = renderStrip(task)
+    const sendBack = screen.getByRole('button', { name: 'Send back' }) as HTMLButtonElement
+    await waitFor(() => expect(sendBack.disabled).toBe(false))
+    fireEvent.click(sendBack)
+    fireEvent.change(screen.getByLabelText('Notes for the agent'), { target: { value: 'Notes' } })
+    rerenderStrip(page)
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent').value).toBe('Notes')
+    act(() => addLineNote('r1', { path: 'a.ts', side: 'new', line: 2, hunk: false }, 'Fix', 'one'))
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent').value).toContain('`a.ts:2` — Fix')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    rerenderStrip(task)
+    expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
   })
 
   it("switching task shows that task's own notes draft", async () => {

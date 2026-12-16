@@ -50,10 +50,12 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
   const { projectId, group, row } = item
   const active = selection.open?.key === item.key
   const Chevron = active ? ChevronDownIcon : ChevronRightIcon
+  // A permission row can represent a new request without ever leaving the summary.
+  const recurring = !row.card && row.kind === 'permission'
   const props = {
     projectId, runId: group.run.id,
-    onResolved: () => { selection.resolve(item.key); refresh() },
-    onStale: () => { if (active) selection.expire(item); refresh() },
+    onResolved: () => { selection.resolve(item.key, recurring); refresh() },
+    onStale: () => { if (active) selection.expire(item, recurring); refresh() },
   }
   const pr = row.card?.pr
   const open = () => selection.select(item.key)

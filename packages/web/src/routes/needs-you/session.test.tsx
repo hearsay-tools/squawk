@@ -8,21 +8,20 @@ import { createQueryClient } from '@/api/query-client'
 import { subscribeLive } from '@/api/live-coordinator'
 import { PeekSession, PermissionDecisionRow } from './session'
 
-vi.mock('@/api/live-coordinator', () => ({ invalidateLiveReads: vi.fn(), subscribeLive: vi.fn(() => () => {}) }))
+vi.mock('@/api/live-coordinator', () => ({ onLiveReconcile: vi.fn(() => () => {}), invalidateLiveReads: vi.fn(), subscribeLive: vi.fn(() => () => {}) }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
 // real-clock: fixture timestamps do not affect these assertions.
 const ts = '2026-12-01T10:00:00Z'
-function mount(children: ReactNode, status = 200, multiple = false) {
-  const answered = new Set<string>()
+function mount(children: ReactNode, status = 200, multiple: boolean | (() => boolean) = false, answered = new Set<string>()) {
   const request = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => {
     const path = String(url)
     const project = path.includes('/p/alpha/') ? 'alpha' : 'beta'
     const events = [{ seq: 1, ts, type: 'permission.requested', requestId: 'native', title: `Read ${project}?`,
       options: [{ id: 'allow', label: `Allow ${project}`, kind: 'allow_once' }] }]
-    if (multiple) events.push({ ...events[0]!, seq: 2, requestId: 'other', title: 'Second request', options: [{ id: 'deny', label: 'Deny', kind: 'reject_once' }] })
+    if (typeof multiple === 'function' ? multiple() : multiple) events.push({ ...events[0]!, seq: 2, requestId: 'other', title: 'Second request', options: [{ id: 'deny', label: 'Deny', kind: 'reject_once' }] })
     if (path.endsWith('/permissions')) {
-      if (status === 200) answered.add(JSON.parse(String(_init?.body)).requestId)
+      if (status === 200 || status === 409) answered.add(JSON.parse(String(_init?.body)).requestId)
       return Response.json(status === 200 ? { delivered: true } : { error: 'Expired' }, { status })
     }
     if (path.endsWith('/history-context')) return Response.json({ contextEvents: events.filter(event => !answered.has(event.requestId)), asOfSeq: events.length })
@@ -90,4 +89,29 @@ it('loads only on Peek, scopes history and the live tail, and returns focus on c
   expect(vi.mocked(subscribeLive).mock.calls[0]?.[0]).toMatchObject({ projectId: 'alpha', runId: 'same' })
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(document.activeElement).toBe(trigger))
+})
+
+it.each([200, 409])('keeps a permission that arrived after mount when the first POST returns %i', async status => {
+  let arrived = false
+  const settled = vi.fn()
+  mount(<PermissionDecisionRow projectId="alpha" runId="same" onResolved={settled} onStale={settled} />, status, () => arrived)
+  const first = await screen.findByRole('button', { name: 'Allow alpha' })
+  arrived = true
+  fireEvent.click(first)
+  expect(await screen.findByRole('button', { name: 'Deny' })).toBeTruthy()
+  expect(settled).not.toHaveBeenCalled()
+})
+
+it('replaces an externally answered request from the live permission stream', async () => {
+  const answered = new Set<string>()
+  const settled = vi.fn()
+  mount(<PermissionDecisionRow projectId="alpha" runId="same" onResolved={settled} onStale={settled} />, 200, true, answered)
+  await screen.findByRole('button', { name: 'Allow alpha' })
+  answered.add('native')
+  vi.mocked(subscribeLive).mock.calls[0]![1].frame?.({
+    type: 'event', projectId: 'alpha', runId: 'same', name: 'run-event',
+    event: { type: 'permission.resolved', requestId: 'native', seq: 3, ts },
+  })
+  expect(await screen.findByRole('button', { name: 'Deny' })).toBeTruthy()
+  expect(settled).not.toHaveBeenCalled()
 })

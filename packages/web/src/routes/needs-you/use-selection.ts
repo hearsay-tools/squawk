@@ -21,17 +21,17 @@ export function useSelection<T extends Item>(items: T[], desktop: boolean) {
     setExpired(undefined)
     setSelected(visible.find(item => item.key === key))
   }
-  function resolve(key: string) {
+  function resolve(key: string, recurring = false) {
     const remaining = visible.filter(item => item.key !== key)
     const index = order.indexOf(key)
     const next = remaining.find(item => order.indexOf(item.key) > index) ?? remaining[0]
-    setRemoved(previous => [...previous, key])
+    if (!recurring) setRemoved(previous => [...previous, key])
     setExpired(undefined)
     setSelected(next)
   }
-  return { open, stale, select, resolve, visible, expire: (item: T) => {
+  return { open, stale, select, resolve, visible, expire: (item: T, recurring = false) => {
     setExpired(item)
     setSelected(undefined)
-    setRemoved(previous => [...previous, item.key])
+    if (!recurring) setRemoved(previous => [...previous, item.key])
   } }
 }
