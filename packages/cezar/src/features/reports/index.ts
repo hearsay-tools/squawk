@@ -2,8 +2,10 @@
  * The bundled reports feature (spec 2026-11-30-task-file-store-and-bundled-webhooks-reports,
  * Decision 4, hearsay-tools/squawk#4568): registers its project HTTP route bundle (`GET /reports`,
  * `GET /reports/state`), `reports:project:<id>` live topic, server lifecycle hook, and `reports`
- * capability solely through `SquawkPluginApi`. Nothing outside this folder imports it.
+ * capability and screen solely through `SquawkPluginApi`. Nothing outside this folder imports it.
  */
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { reportsCapability } from './capability.ts';
 import { reportsLiveTopic } from './live-topic.ts';
@@ -22,6 +24,13 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerLiveTopic(reportsLiveTopic);
   api.registerServerHook(reportsServerHook);
   api.registerCapability(reportsCapability);
+  const source = import.meta.url.endsWith('.ts');
+  const entryPath = fileURLToPath(new URL(source ? './screen-src/index.tsx' : './screen.mjs', import.meta.url));
+  const stylePath = fileURLToPath(new URL('./style.css', import.meta.url));
+  api.registerCockpitScreen({
+    id: 'reports', scope: 'project', route: '/reports', title: 'Reports', entryPath,
+    ...(!source && existsSync(stylePath) ? { stylePath } : {}),
+  });
   api.registerCockpitNavigation({
     id: 'reports', label: 'Reports', icon: 'file-text', scope: 'project', order: 80,
     target: { kind: 'page', path: '/reports' },

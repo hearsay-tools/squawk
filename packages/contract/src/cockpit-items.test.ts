@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
-import { cockpitNavigationItemSchema, cockpitTaskLineSchema } from './cockpit-items.ts';
+import { builtInPage, cockpitScreenSchema, cockpitNavigationItemSchema, cockpitTaskLineSchema } from './cockpit-items.ts';
 
 const item = {
   id: 'notes', scope: 'project', icon: 'unknown', order: 75, label: 'Notes',
   target: { kind: 'route', path: '/api/v1/notes' },
 };
 
-it('bounds labels and only accepts a literal handler path or a built-in destination', () => {
+it('bounds labels and only accepts a literal handler path or a page destination', () => {
   const accepts = (patch: object) => cockpitNavigationItemSchema.safeParse({ ...item, ...patch }).success;
   expect(accepts({ label: '📝'.repeat(80) })).toBe(true);
   expect(accepts({ target: { kind: 'page', path: '/reports' } })).toBe(true);
@@ -25,4 +25,11 @@ it('counts link text and its separator in the line limit', () => {
   expect(accepts('a'.repeat(230))).toBe(false);
   link.target.path = '/automations/../log';
   expect(accepts('Origin')).toBe(false);
+});
+
+it('lets the Reports plugin own its page while Automations stays a reserved built-in', () => {
+  expect(builtInPage.safeParse('/reports').success).toBe(false);
+  expect(cockpitScreenSchema.shape.route.safeParse('/reports').success).toBe(true);
+  expect(builtInPage.safeParse('/automations').success).toBe(true);
+  expect(cockpitScreenSchema.shape.route.safeParse('/automations').success).toBe(false);
 });

@@ -20,12 +20,12 @@ it('checks files, names and static route boundaries before publishing any item',
     { id: 'Bad' }, { title: '' }, { title: ' x' }, { title: 'x\ny' }, { title: 'x'.repeat(81) },
     { entryPath: 'local.js' }, { entryPath: import.meta.filename }, { entryPath: `${entryPath}.js` },
     { entryPath: import.meta.dirname }, { stylePath: entryPath }, { stylePath: `${entryPath}.css` },
-    ...['/', '/tasks/foo', '/reports', '/automations', '/api', '/activity', '/git', '/github', '/new',
+    ...['/', '/tasks/foo', '/automations', '/api', '/activity', '/git', '/github', '/new',
       '/settings', '/skills', '/tools', '/workflows', '/notes/', '/a//b', '/a?b'].map(route => ({ route })),
     { scope: 'workspace' as const, route: '/p/project' },
   ]) {
     await expect(runPluginSetup(api => {
-      api.registerCockpitNavigation({ ...nav, target: { kind: 'page', path: '/reports' } });
+      api.registerCockpitNavigation({ ...nav, target: { kind: 'page', path: '/activity' } });
       api.registerCockpitScreen({ ...screen, ...patch });
     })).rejects.toThrow();
   }
@@ -53,7 +53,7 @@ it('checks overlaps in either order, snapshots definitions and seals at boot', a
 
 it('requires local screen ownership at setup for navigation and at render for task links', async () => {
   const { runPluginSetup, cockpitTaskLines, sealCockpitItems, cockpitNavigation } = await fresh();
-  for (const path of ['/unknown', '/notes/all']) {
+  for (const path of ['/unknown', '/notes/all', '/reports']) {
     await expect(runPluginSetup(api => {
       api.registerCockpitScreen(screen);
       api.registerCockpitNavigation({ ...nav, target: { kind: 'page', path } });

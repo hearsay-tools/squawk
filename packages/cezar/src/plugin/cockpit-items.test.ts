@@ -22,8 +22,8 @@ it('resolves routes after setup, orders visible links by order then ID and seals
   await runPluginSetup(api => {
     api.registerCockpitNavigation(mutable);
     api.registerCockpitNavigation({ ...item, id: 'all', scope: 'workspace', enabled: env => env.SHOW === 'yes' });
-    api.registerCockpitNavigation({ ...item, id: 'early', order: 1, target: { kind: 'page', path: '/reports' } });
-    api.registerCockpitNavigation({ ...item, id: 'hidden', target: { kind: 'page', path: '/activity' }, enabled: () => { throw new Error('broken'); } });
+    api.registerCockpitNavigation({ ...item, id: 'early', order: 1, target: { kind: 'page', path: '/activity' } });
+    api.registerCockpitNavigation({ ...item, id: 'hidden', scope: 'workspace', target: { kind: 'page', path: '/activity' }, enabled: () => { throw new Error('broken'); } });
     api.registerHttpRoute(route);
   });
   expect(cockpitNavigation({})).toEqual([]);
