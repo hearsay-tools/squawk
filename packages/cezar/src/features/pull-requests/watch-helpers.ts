@@ -49,7 +49,7 @@ export function decidingCancellations(checks: ForgeCheck[], requiredNames?: read
   return checks.filter(c => requiredNames.includes(c.name));
 }
 
-/** The outcome of settled checks. A cancelled check that is not required never decides it. */
+/** The outcome of settled checks. Only a cancelled check that `decidingCancellations` selects decides it. */
 export function settledChecksOutcome(checks: ForgeCheck[], requiredNames?: readonly string[]): 'failed' | 'cancelled' | 'passed' | 'skipped' {
   if (checks.some(c => c.bucket === 'fail')) return 'failed';
   if (decidingCancellations(checks, requiredNames).some(c => c.bucket === 'cancel')) return 'cancelled';
