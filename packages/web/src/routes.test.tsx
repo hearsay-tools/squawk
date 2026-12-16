@@ -952,3 +952,17 @@ describe('server with no boot project (hearsay-tools/squawk#4538)', () => {
     expect(link.getAttribute('href')).toBe('/')
   })
 })
+
+it('offers Retry on a cold project screen until health can confirm the screen is absent', async () => {
+  const health = vi.fn()
+    .mockResolvedValueOnce(Response.json({ error: 'Unavailable' }, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ ...HEALTH, navigation: [], cockpitScreens: [] }))
+  vi.stubGlobal('fetch', (input: RequestInfo | URL) => String(input).startsWith('/api/v1/health')
+    ? health() : new Promise<never>(() => {}))
+  renderAt('/p/boot/reports', { health: null })
+  expect((await screen.findByRole('alert')).textContent).toContain('Could not load page')
+  expect(screen.queryByText('Page not found')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await screen.findByText('Page not found')
+  expect(health).toHaveBeenCalledTimes(2)
+})

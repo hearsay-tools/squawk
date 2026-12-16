@@ -1,6 +1,9 @@
 import { matchScreen } from './lib/plugin-screens'
 import { PluginScreenHost } from './routes/plugin-screens/plugin-screen-host'
 import { WORKSPACE_PLUGIN_PAGE } from './lib/project-route-matcher'
+import { CircleAlertIcon } from 'lucide-react'
+import { CenteredState } from './components/centered-state'
+import { Button } from './components/ui/button'
 import { Suspense, lazy } from 'react'
 import {
   createRoutesFromElements,
@@ -433,6 +436,19 @@ function ScreenFallback({ scope }: { scope: 'workspace' | 'project' }) {
   const screen = matchScreen(path, scope, screens)
   // Match a second time inside the splat so nested plugin routes start at the screen root.
   if (screen) return <Routes><Route caseSensitive path={`${screen.route.slice(1)}/*`} element={<PluginScreenHost screen={screen} />} /></Routes>
+  if (scope === 'project' && !screens && health.isError) {
+    return (
+      <div role="alert">
+        <CenteredState
+          title="Could not load page"
+          subtitle={health.error.message}
+          icon={<CircleAlertIcon />}
+          tone="danger"
+          actions={<Button onClick={() => void health.refetch()}>Retry</Button>}
+        />
+      </div>
+    )
+  }
   const legacy = scope === 'workspace' && (path === '/' || path === '/p' || matchProjectRoute(`/p/default${path}`, screens))
   if (!legacy && !screens && !health.isError) return <p role="status">Loading…</p>
   return scope === 'workspace' ? <LegacyPathRedirect /> : <NotFoundRoute />
