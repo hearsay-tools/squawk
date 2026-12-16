@@ -1,6 +1,7 @@
 import '../../features/pull-requests/boot.testkit.ts';
 import '../../features/conversations/boot.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,11 +41,12 @@ function fixture() {
   const processExit = deferred<ProcessWaitResult>();
   const watchSignals: AbortSignal[] = [];
   const wakes = { count: 0 };
+  const releaseStandingWatch = vi.fn();
   const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/cezar'), disposed: () => false });
   const host = unused<ConstructorParameters<typeof WaitEngine>[1]>('engine host', {
     active: () => undefined,
     canProceedWithRun: (_id, record): record is NonNullable<typeof record> => record?.status === RUN_STATUS.running,
-    ciSupervisor: () => unused<ReturnType<ConstructorParameters<typeof WaitEngine>[1]['ciSupervisor']>>('ci supervisor', { watch: (_request, signal) => { watchSignals.push(signal); return ci.promise; } }),
+    ciSupervisor: () => unused<ReturnType<ConstructorParameters<typeof WaitEngine>[1]['ciSupervisor']>>('ci supervisor', { watch: (_request, signal) => { watchSignals.push(signal); return ci.promise; }, releaseStandingWatch }),
     // The family reconcile, reduced to what it asks the engine: arm an open worker wait, or
     // resolve it with `timeout` once its deadline passed.
     reconcileWorkerWaits: () => {
@@ -67,7 +69,7 @@ function fixture() {
   });
   const supervisor = unused<ConstructorParameters<typeof WaitEngine>[3] & object>('process supervisor', { watch: (_request, signal) => { watchSignals.push(signal); return processExit.promise; }, close: () => {} });
   const engine = new WaitEngine(context, host, 10, supervisor);
-  return { root, store, run, peer, host, engine, ci, processExit, watchSignals, wakes };
+  return { root, store, run, peer, host, engine, ci, processExit, watchSignals, wakes, releaseStandingWatch };
 }
 
 /** Each kind's entry, and how its own watch resolves it. A new kind fails typecheck here. */
@@ -267,4 +269,15 @@ it('exit-file roots leave out the temp directory while HSQ_AGENT_TMPDIR is unusa
       expect(f.engine.exitFileRoots(f.run.id)).toEqual({ worktree: f.root });
     }
   } finally { vi.unstubAllEnvs(); }
+});
+
+it('withdrawPrWatch names the Pending Finish PR in the audit event when no wait of the watch remains', () => {
+  const f = current = fixture();
+  const watchId = randomUUID();
+  f.store.updateRun(f.run.id, { pendingFinish: { watchId, prKey: 'acme/repo#77', acceptedAt: new Date().toISOString(), stepId: 'task' } });
+  expect(f.engine.withdrawPrWatch(f.run.id, watchId)).toEqual({ ok: true, watchId, clearedPendingFinish: true });
+  expect(f.store.getRun(f.run.id)?.pendingFinish).toBeUndefined();
+  expect(f.releaseStandingWatch).toHaveBeenCalledWith(watchId);
+  const events = f.store.eventLog.readEvents(f.run.id);
+  expect(events.some(event => event.type === 'lifecycle' && String(event.message).includes('acme/repo#77') && !String(event.message).includes(watchId))).toBe(true);
 });

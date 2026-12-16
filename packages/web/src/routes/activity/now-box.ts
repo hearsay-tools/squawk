@@ -1,7 +1,7 @@
 import type { ActivityCheckBucket, ActivityPrProgress, ActivityRun, ActivityWait, ActivityWorker } from '@open-mercato/cezar-api-client/contract/activity'
 
 import { attentionOfRung, type AttentionTone } from '@/lib/attention'
-import { formatPrWatchSnapshotFacts } from '@/lib/pr-watch-display'
+import { formatPrWatchSnapshotFacts } from '@open-mercato/cezar-api-client/contract/ci-wait'
 
 import { clockOf, counter, since, span } from './activity-format'
 

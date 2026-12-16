@@ -23,7 +23,7 @@ export function clipDisplayText(text: string, max = DISPLAY_LABEL_MAX): string {
   return `${trimmed.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** Owed result wording shared across wait kinds (matches `run-waits.tsx`). */
+/** Owed result wording shared across wait kinds. */
 export function owedDisplayLabel(prefix: string, run: Pick<RunRecord, 'status'>): string {
   const owed = run.status === 'failed'
     ? 'not delivered; Continue delivers it, Stop discards it'
@@ -75,10 +75,13 @@ function describeOne(wait: Wait, context: WaitDisplayContext): WaitDisplayRow[] 
   try {
     const raw = describe(wait, context);
     if (!Array.isArray(raw)) return [];
+    const performed = !context.settled && row?.act !== undefined;
     const valid: WaitDisplayRow[] = [];
     for (const item of raw) {
       const parsed = waitDisplayRowSchema.safeParse(item);
-      if (parsed.success) valid.push(parsed.data);
+      if (!parsed.success) continue;
+      const { actions: _actions, ...bare } = parsed.data;
+      valid.push(performed ? parsed.data : bare);
     }
     return valid;
   } catch {
@@ -126,6 +129,41 @@ function selectWaitsForDisplay(run: RunRecord) {
   return { open, settled, error };
 }
 
+interface OpenRow {
+  readonly wait: Wait;
+  readonly row: WaitDisplayRow;
+}
+
+function displayContext(run: RunRecord, store: RunLookup | undefined) {
+  return {
+    run,
+    store,
+    clip: clipDisplayText,
+    owedLabel: (prefix: string) => owedDisplayLabel(prefix, run),
+    titleOf: displayRunTitle,
+  };
+}
+
+/** Every open row with the wait that described it, in display order and before the wire cap. */
+function describeOpenRows(run: RunRecord, store: RunLookup | undefined, open: readonly Wait[]): OpenRow[] {
+  const shared = displayContext(run, store);
+  return open
+    .flatMap(wait => describeOne(wait, { ...shared, settled: false, owed: wait.phase === 'resolved' }).map(row => ({ wait, row })))
+    .sort((a, b) => rowSortKey(a.row) - rowSortKey(b.row));
+}
+
+/**
+ * The rows `run.waitDisplay` lists as open for the wait `waitId`, as its own kind described them.
+ * Empty when the display does not list that wait as open. A row action runs only against these.
+ */
+export function openRowsOfWait(run: RunRecord, waitId: string, store?: RunLookup): WaitDisplayRow[] {
+  if (!waitKindsSealed()) return [];
+  return describeOpenRows(run, store, selectWaitsForDisplay(run).open)
+    .slice(0, DISPLAY_OPEN_MAX)
+    .filter(entry => entry.wait.id === waitId)
+    .map(entry => entry.row);
+}
+
 /**
  * Project a run's open waits, owed results, last settled results, and retained error into
  * schema-validated display rows at read time (hearsay-tools/squawk#5421). Never persisted.
@@ -133,18 +171,10 @@ function selectWaitsForDisplay(run: RunRecord) {
 export function projectWaitDisplay(run: RunRecord, store?: RunLookup): WaitDisplay | undefined {
   if (!waitKindsSealed()) return undefined;
   const { open, settled, error } = selectWaitsForDisplay(run);
-  const shared = {
-    run,
-    store,
-    clip: clipDisplayText,
-    owedLabel: (prefix: string) => owedDisplayLabel(prefix, run),
-    titleOf: displayRunTitle,
-  };
-  const allOpenRows = open
-    .flatMap(wait => describeOne(wait, { ...shared, settled: false, owed: wait.phase === 'resolved' }))
-    .sort((a, b) => rowSortKey(a) - rowSortKey(b));
+  const allOpenRows = describeOpenRows(run, store, open).map(entry => entry.row);
   const openRows = allOpenRows.slice(0, DISPLAY_OPEN_MAX);
   const openTruncated = allOpenRows.length > DISPLAY_OPEN_MAX ? allOpenRows.length - DISPLAY_OPEN_MAX : undefined;
+  const shared = displayContext(run, store);
   const settledRows = settled
     .flatMap(wait => describeOne(wait, { ...shared, settled: true, owed: false }))
     .slice(0, DISPLAY_SETTLED_MAX);

@@ -77,7 +77,7 @@ export class FakeRunManager implements ProjectRunManager {
   answerPendingQuestion(): ReturnType<RunManager['answerPendingQuestion']> {
     return { ok: false, code: 'incompatible_state', error: 'fake run manager' };
   }
-  withdrawPrWatch(): ReturnType<RunManager['withdrawPrWatch']> { return notFaked('withdrawPrWatch'); }
+  performWaitRowAction(): ReturnType<RunManager['performWaitRowAction']> { return notFaked('performWaitRowAction'); }
   submitCard(): ReturnType<RunManager['submitCard']> { notFaked('submitCard'); }
   dismissCard(): ReturnType<RunManager['dismissCard']> { notFaked('dismissCard'); }
   reconcileAutoClearedCards(): void {}

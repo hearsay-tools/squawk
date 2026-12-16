@@ -362,7 +362,6 @@
     "packages/web/src/routes/task-thread/run-reconcile.test.ts": 1,
     "packages/web/src/routes/task-thread/run-session-details.test.tsx": 3,
     "packages/web/src/routes/task-thread/run-status.test.ts": 11,
-    "packages/web/src/routes/task-thread/run-waits.test.tsx": 38,
     "packages/web/src/routes/task-thread/session-transcript.test.tsx": 20,
     "packages/web/src/routes/task-thread/subagent-dock.test.ts": 2,
     "packages/web/src/routes/task-thread/subagent-replay.test.tsx": 1,

@@ -47,7 +47,7 @@ import type {
   RunsSearchResponse,
   SubmitCardResponse,
   TaskResult,
-  WithdrawPrWatchResponse,
+  WaitRowActionResponse,
   WorktreeEntry,
   WorktreeFileEntry,
 } from '@open-mercato/cezar-api-client'
@@ -66,7 +66,7 @@ import {
   dismissCardResponseSchema,
   submitCardResponseSchema,
 } from '@open-mercato/cezar-api-client/contract/cards'
-import { withdrawPrWatchResponseSchema } from '@open-mercato/cezar-api-client/contract/run-requests'
+import { waitRowActionResponseSchema } from '@open-mercato/cezar-api-client/contract/run-requests'
 import {
   TASK_RESULT_DIFF_MAX_CHARS,
   taskResultSchema,
@@ -726,17 +726,18 @@ export async function dismissRunCard(
   return parsed.data
 }
 
-/** Withdraw an active Standing PR Watch chain (`POST /runs/:id/watches/:watchId/withdraw`). */
-export async function withdrawPrWatch(
+/** Perform one action of one display row of a wait (`POST /runs/:id/waits/:waitId/actions`). */
+export async function performWaitRowAction(
   runId: string,
-  watchId: string,
+  { waitId, rowId, actionId }: { waitId: string; rowId: string; actionId: string },
   opts?: { projectId?: string | undefined; hostId?: string | undefined },
-): Promise<WithdrawPrWatchResponse> {
+): Promise<WaitRowActionResponse> {
   const scope = opts?.projectId ?? queryScope()
-  const label = runPath(runId, `/watches/${encodeURIComponent(watchId)}/withdraw`)
-  const parsed = withdrawPrWatchResponseSchema.safeParse(await unwrap(
-    await clientForHost(opts?.hostId).api.v1.p[':projectId'].runs[':id'].watches[':watchId'].withdraw.$post({
-      param: { projectId: scope, id: encodeURIComponent(runId), watchId: encodeURIComponent(watchId) },
+  const label = runPath(runId, `/waits/${encodeURIComponent(waitId)}/actions`)
+  const parsed = waitRowActionResponseSchema.safeParse(await unwrap(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].runs[':id'].waits[':waitId'].actions.$post({
+      param: { projectId: scope, id: encodeURIComponent(runId), waitId: encodeURIComponent(waitId) },
+      json: { rowId, actionId },
     }),
     label,
   ))

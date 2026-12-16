@@ -140,13 +140,23 @@ type Header = {
   overflow: boolean; strip: boolean; extras: string[]
 }
 
+/** The header parts the probe measures. A failure bundle records the same parts in `layout.json`. */
+const PARTS = {
+  bar: '[data-slot="mobile-top-bar"] > div',
+  header: '[data-slot="run-header"]',
+  tabs: '[data-slot="run-tabs"]',
+  title: '[data-slot="mobile-run-title"]',
+  room: '[data-slot="mobile-status-room"]',
+  trigger: TRIGGER,
+}
+
 /** The phone header in one settled sample: the boxes, every top-bar control with a hit test at
  *  its centre, and the trigger hit at its top, centre and bottom edge. */
 const HEADER = `(() => {
   const q = s => document.querySelector(s);
   const box = el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height } };
-  const bar = q('[data-slot="mobile-top-bar"] > div'), header = q('[data-slot="run-header"]'), tabs = q('[data-slot="run-tabs"]');
-  const title = q('[data-slot="mobile-run-title"]'), room = q('[data-slot="mobile-status-room"]'), trigger = q('${TRIGGER}');
+  const bar = q('${PARTS.bar}'), header = q('${PARTS.header}'), tabs = q('${PARTS.tabs}');
+  const title = q('${PARTS.title}'), room = q('${PARTS.room}'), trigger = q('${PARTS.trigger}');
   if (!bar || !header || !tabs || !title || !room || !trigger) return null;
   const hit = (el, x, y) => el.contains(document.elementFromPoint(x, y));
   const t = box(trigger);
@@ -174,7 +184,7 @@ const HEADER = `(() => {
     })(),
     notifying: q('${NOTIFYING}')?.getAttribute('aria-label') ?? null,
     overflow: document.documentElement.scrollWidth > innerWidth,
-    // The completion strip (hearsay-tools/squawk#4582) and the agent wait row may sit above the tabs.
+    // The completion strip (hearsay-tools/squawk#4582) may sit above the tabs.
     strip: !!header.querySelector(':scope > [data-slot="completion-status"]'),
     extras: [...header.querySelectorAll(':scope > *, :scope > div > *')]
       .filter(el => el.matches(':not([data-slot="completion-status"], [data-slot="run-tabs"])') && !el.contains(tabs) && el.getBoundingClientRect().height > 0)
@@ -185,15 +195,15 @@ const HEADER = `(() => {
 const measure = () => waitForSettledSample<Header | null>(browser, HEADER, value => value !== null) as Header
 
 /** Two rows: the header under the top bar holds the tab row and nothing else (the completion
- *  and wait strips aside), the top bar keeps its controls on one line, and the
+ *  strip aside), the top bar keeps its controls on one line, and the
  *  status line is one 18px line. The bar is no taller than today's with a two-line title:
  *  8 + 36 + 4 + 18 + 8. */
-const expectTwoRows = (h: Header, width: number, waiting = false) => {
+const expectTwoRows = (h: Header, width: number) => {
+  browser.recordLayout(`two-rows-${width}`, PARTS)
   expect(h.header.top).toBeGreaterThanOrEqual(h.bar.bottom - 0.5)
-  expect(h.extras).toEqual(waiting ? ['wait-header'] : [])
+  expect(h.extras).toEqual([])
   expect(h.header.bottom - h.tabs.bottom).toBeLessThanOrEqual(1.5)
-  if (!h.strip && !waiting) expect(h.tabs.top - h.header.top).toBeLessThanOrEqual(0.5)
-  if (waiting) expect(h.tabs.top - h.header.top).toBeLessThanOrEqual(48)
+  if (!h.strip) expect(h.tabs.top - h.header.top).toBeLessThanOrEqual(0.5)
   expect(h.room.height).toBeLessThanOrEqual(18.5)
   // The status line stays inside the title column: the pill, the chevron and the marks after it.
   expect(h.line.right).toBeLessThanOrEqual(h.room.right + 0.5)
@@ -282,7 +292,7 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       expect(h.status).toMatch(/^Waiting for /)
       expect(h.preview?.name).toBe('Preview :5173')
       expect(h.notifying).toBe('Notifying Ops bot')
-      expectTwoRows(h, width, true)
+      expectTwoRows(h, width)
       expectHitAreas(h)
       expectDropOrder(h)
       browser.screenshot(join(artifacts, `waiting-${width}.png`))

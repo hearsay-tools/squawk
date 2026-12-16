@@ -1,13 +1,15 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ApiRun, WaitDisplay, WaitDisplayRow } from '@open-mercato/cezar-api-client'
+import * as apiClient from '@/api/client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 
-import { ActivityWaits, WAIT_FOLD } from './activity-waits'
+import { ActivityWaits, WAIT_FOLD, WaitList, hasWaitRows } from './activity-waits'
 
 /**
  * The status card's wait list: a dumb renderer over server-projected `run.waitDisplay` rows
@@ -39,6 +41,8 @@ const prRow = (n: number, extra: Partial<WaitDisplayRow> = {}): WaitDisplayRow =
   at: minute(30), ...extra,
 })
 
+const STOP = { id: 'stop-watching', label: 'Stop watching PR' }
+
 const run = (waitDisplay?: WaitDisplay, extra: Partial<ApiRun> = {}): ApiRun => ({
   id: uuid(1), title: 'Task', task: 'Do task', workflow: 'quick-task', status: RUN_STATUS.waiting,
   createdAt: minute(0), tokensUsed: 0, archived: false, steps: [],
@@ -53,6 +57,11 @@ const renderWaits = (record: ApiRun, extra?: { lead?: React.ReactNode; children?
     </MemoryRouter>
   </ProjectScopeProvider>,
 )
+
+const renderWithQuery = (ui: React.ReactElement) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return render(<QueryClientProvider client={client}><ProjectScopeProvider projectId="sample"><MemoryRouter>{ui}</MemoryRouter></ProjectScopeProvider></QueryClientProvider>)
+}
 
 const groups = () => [...document.querySelectorAll<HTMLElement>('[data-slot="activity-wait-group"]')]
 const lines = (group: HTMLElement) => [...group.querySelectorAll<HTMLElement>('li[data-wait-kind]')]
@@ -85,7 +94,8 @@ describe('ActivityWaits', () => {
     expect(open!.querySelector('h4')!.textContent).toBe('Waiting on3')
     expect(lines(open!).map(line => line.dataset.waitKind)).toEqual([WAIT_KIND.timer, WAIT_KIND.task, WAIT_KIND.task])
     expect(lines(open!).map(line => line.dataset.slot)).toEqual(['monitoring-schedule', 'worker-wait-status', 'peer-wait-status'])
-    expect(lines(open!)[0]!.textContent).toContain('Next automatic check — Re-check the threads')
+    expect(lines(open!)[0]!.textContent).toContain('Next automatic check')
+    expect(lines(open!)[0]!.querySelector('[data-slot="activity-wait-detail"]')!.textContent).toBe('Re-check the threads')
 
     const workerLink = lines(open!)[1]!.querySelector('a')!
     expect(workerLink.textContent).toBe('Fix review for #5382')
@@ -201,5 +211,101 @@ describe('ActivityWaits', () => {
     expect(box.textContent).toContain('failed step')
     expect(box.textContent).toContain('GitHub rate limited')
     expect(box.textContent).toContain('worker note')
+  })
+})
+
+describe('hasWaitRows and WaitList', () => {
+  it('say a run has wait rows when it has an open row, a settled row or a retained error', () => {
+    expect(hasWaitRows(run(undefined))).toBe(false)
+    expect(hasWaitRows(run({ open: [timerRow(5)], settled: [] }))).toBe(true)
+    expect(hasWaitRows(run({ open: [], settled: [prRow(474, { label: 'PR merged' })] }))).toBe(true)
+    expect(hasWaitRows(run({ open: [], settled: [], error: 'GitHub rate limited' }))).toBe(true)
+  })
+
+  it('draws the Waiting on and Last result groups without the Overview box', () => {
+    const record = run({ open: [timerRow(5)], settled: [prRow(474, { label: 'PR merged', tone: 'success' })] })
+    const { container } = render(<ProjectScopeProvider projectId="sample"><MemoryRouter><WaitList run={record} /></MemoryRouter></ProjectScopeProvider>)
+    expect(container.querySelector('[data-slot="activity-hero-note"]')).toBeNull()
+    expect(container.querySelector('[data-slot="open-waits"]')).not.toBeNull()
+    expect(groups().map(group => group.querySelector('h4')!.textContent)).toEqual(['Waiting on', 'Last result'])
+    expect(render(<WaitList run={run(undefined)} />).container.firstChild).toBeNull()
+  })
+
+  it('wraps a detail in its own item beside the label, the time and the actions', () => {
+    renderWithQuery(<WaitList run={run({ open: [prRow(474, { detail: 'In merge queue · 3/4 checks', actions: [STOP] })], settled: [] })} />)
+    const line = lines(groups()[0]!)[0]!
+    // The list owns the three columns and every line shares them, so times and menus align.
+    expect(line.parentElement!.className).toContain('grid-cols-[auto_minmax(0,1fr)_auto]')
+    expect(line.className).toContain('grid-cols-subgrid')
+    expect(line.querySelector('[data-slot="activity-wait-detail"]')!.textContent).toBe('In merge queue · 3/4 checks')
+    expect(line.querySelector('[data-action="wait-actions"]')).not.toBeNull()
+  })
+})
+
+describe('wait row actions', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  const open = async (name: RegExp | string) => {
+    fireEvent.keyDown(screen.getByRole('button', { name }), { key: 'Enter' })
+    return screen.findByRole('menuitem', { name: STOP.label })
+  }
+
+  it('draws one menu on a row that has actions and none on a row without', () => {
+    renderWithQuery(<WaitList run={run({ open: [prRow(474, { actions: [STOP] }), timerRow(5)], settled: [] })} />)
+    const [pr, timer] = lines(groups()[0]!)
+    expect(pr!.querySelectorAll('[data-action="wait-actions"]')).toHaveLength(1)
+    expect(pr!.querySelector('[data-action="wait-actions"]')!.getAttribute('aria-label')).toBe('Actions for owner/repo#474')
+    expect(timer!.querySelector('[data-action="wait-actions"]')).toBeNull()
+  })
+
+  it('draws no menu without a query client', () => {
+    renderWaits(run({ open: [prRow(474, { actions: [STOP] })], settled: [] }))
+    expect(document.querySelector('[data-action="wait-actions"]')).toBeNull()
+  })
+
+  it('offers every action of the row as a menu item that names its action and row', async () => {
+    renderWithQuery(<WaitList run={run({ open: [prRow(474, { actions: [STOP, { id: 'pause', label: 'Pause' }] })], settled: [] })} />)
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for owner/repo#474' }), { key: 'Enter' })
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map(item => [item.textContent, item.dataset.action, item.dataset.actionId, item.dataset.rowId])).toEqual([
+      ['Stop watching PR', 'wait-row-action', 'stop-watching', uuid(474)],
+      ['Pause', 'wait-row-action', 'pause', uuid(474)],
+    ])
+  })
+
+  it('sends the wait, the row and the action of the row the menu belongs to', async () => {
+    const perform = vi.spyOn(apiClient, 'performWaitRowAction').mockResolvedValue({ performed: true })
+    const second = workerRow(62, uuid(902), { actions: [STOP] })
+    renderWithQuery(<WaitList run={run({ open: [prRow(474, { actions: [STOP] }), second], settled: [] })} />)
+    fireEvent.click(await open('Actions for Fix review for #5382'))
+    await waitFor(() => expect(perform).toHaveBeenCalledTimes(1))
+    expect(perform).toHaveBeenCalledWith(uuid(1), { waitId: uuid(62), rowId: second.id, actionId: 'stop-watching' }, { projectId: undefined, hostId: undefined })
+    cleanup()
+    perform.mockClear()
+    renderWithQuery(<WaitList run={run({ open: [prRow(474, { actions: [STOP] }), second], settled: [] })} />)
+    fireEvent.click(await open('Actions for owner/repo#474'))
+    await waitFor(() => expect(perform).toHaveBeenCalledTimes(1))
+    expect(perform).toHaveBeenCalledWith(uuid(1), { waitId: uuid(474), rowId: uuid(474), actionId: 'stop-watching' }, { projectId: undefined, hostId: undefined })
+  })
+
+  it('disables the menu while its action runs', async () => {
+    let finish!: (value: { performed: true }) => void
+    vi.spyOn(apiClient, 'performWaitRowAction').mockReturnValue(new Promise(resolve => { finish = resolve }))
+    renderWithQuery(<WaitList run={run({ open: [prRow(474, { actions: [STOP] })], settled: [] })} />)
+    fireEvent.click(await open('Actions for owner/repo#474'))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Actions for owner/repo#474' }) as HTMLButtonElement).disabled).toBe(true))
+    finish({ performed: true })
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Actions for owner/repo#474' }) as HTMLButtonElement).disabled).toBe(false))
+  })
+
+  it('shows what failed in an alert under the row and keeps the menu for a retry', async () => {
+    vi.spyOn(apiClient, 'performWaitRowAction').mockRejectedValue(new apiClient.ApiError(409, 'This action is no longer available.'))
+    renderWithQuery(<WaitList run={run({ open: [prRow(474, { actions: [STOP] })], settled: [] })} />)
+    fireEvent.click(await open('Actions for owner/repo#474'))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Could not stop watching PR for owner/repo#474')
+    expect(alert.textContent).toContain('This action is no longer available.')
+    expect(alert.textContent).toContain('Try again from the menu.')
+    expect((screen.getByRole('button', { name: 'Actions for owner/repo#474' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

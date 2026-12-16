@@ -1460,7 +1460,7 @@ The wake text names the PID and note and tells the agent to read its own log.
 - `waitingOn` gains `{ kind: 'process', waitId, pid, deadline, note? }`, ranked after CI.
 - `deriveAttention` adds the rung `waiting for a command` (bucket running, ring), after CI and
   before timer. The open-wait list and footer say `process wait <id> on PID N (note), deadline …`.
-- The cockpit's waits section (`run-waits.tsx`) shows the open wait (PID, note, deadline) and,
+- The cockpit's shared wait list (`activity-waits.tsx`) shows the open wait (PID, note, deadline) and,
   once settled, its outcome and exit code. The sidebar meta line follows the timer's.
 
 ### Store and compatibility

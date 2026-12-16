@@ -1,7 +1,8 @@
 import { isPrWait } from '../../runs/wait-helpers.ts';
-import { waitKindForWait, registeredWaitKinds, type WaitDisarmReason, type WaitFeatureServices, type WaitLifecycle, type WaitWatchContext } from './wait-kind-registry.ts';
+import { waitKindForWait, registeredWaitKinds, type WaitDisarmReason, type WaitFeatureServices, type WaitLifecycle, type WaitRowActionResult, type WaitWatchContext } from './wait-kind-registry.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
+import type { WaitRowActionRequest } from '@open-mercato/cezar-contract/run-requests';
 import type { Wait, WaitErrorCode, AskErrorCode, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunModuleContext } from './types.ts';
@@ -18,6 +19,7 @@ import { chargesBudget, openWaits, waitInputId, waitResultText, settledWaitEntry
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { registrationReceipt, type RegistrationIdentity } from './wait-registration.ts';
 import { watchDeadline } from './wait-watches.ts';
+import { openRowsOfWait } from './wait-display.ts';
 
 export function warnRegistrationRefused(code: WaitErrorCode | AskErrorCode): void {
   console.warn(`[hsq] wait registration refused: ${code}`);
@@ -79,6 +81,8 @@ interface CancelWaitsOptions { onCommitFailure?: 'throw' | 'skip'; superseded?: 
 export type WithdrawPrWatchResult =
   | { ok: true; watchId: string; clearedPendingFinish: boolean }
   | { ok: false; status: 404 | 409; code: string; error: string };
+
+const ACTION_NOT_AVAILABLE: WaitRowActionResult = { ok: false, status: 409, code: 'action_not_available', error: 'This action is no longer available.' };
 
 /** Executes the wait-kind rows behind the run facade: open, arm, resolve, re-arm, cancel and forget. */
 export class WaitEngine {
@@ -563,6 +567,38 @@ export class WaitEngine {
     this.host.ciSupervisor().releaseStandingWatch?.(watchId);
     this.recordWithdrawWatchEvent(runId, prLabel, clearedPendingFinish);
     return { ok: true, watchId, clearedPendingFinish };
+  }
+
+  /** The operator's withdrawal of one wait. Only a Standing PR Watch has one: it ends its whole chain. */
+  private withdrawByOperator(runId: string, wait: Wait): WaitRowActionResult {
+    if (!isPrWait(wait) || !wait.watchId) return ACTION_NOT_AVAILABLE;
+    const result = this.withdrawPrWatch(runId, wait.watchId);
+    return result.ok ? { ok: true } : { ok: false, status: result.status, code: result.code, error: result.error };
+  }
+
+  /**
+   * Performs an action of one display row of a wait. The row and the action must be in the
+   * projection `run.waitDisplay` offers now; the wait's kind performs it through `act`.
+   */
+  async performRowAction(runId: string, waitId: string, request: WaitRowActionRequest): Promise<WaitRowActionResult> {
+    const run = this.context.store.getRun(runId);
+    if (!run) return { ok: false, status: 404, code: 'run_not_found', error: 'Task not found.' };
+    const wait = (run.waits ?? []).find(entry => entry.id === waitId);
+    if (!wait) {
+      return (run.lastWaits ?? []).some(entry => entry.id === waitId)
+        ? { ok: false, status: 409, code: 'wait_already_ended', error: 'This wait has already ended.' }
+        : { ok: false, status: 404, code: 'wait_not_found', error: 'Wait not found.' };
+    }
+    const row = openRowsOfWait(run, waitId, this.context.store)
+      .find(entry => entry.id === request.rowId && entry.actions?.some(action => action.id === request.actionId));
+    const act = waitKindForWait(wait)?.act;
+    if (!row || !act) return ACTION_NOT_AVAILABLE;
+    try {
+      return await act(wait, request, { runId, run, row, withdraw: () => this.withdrawByOperator(runId, wait) });
+    } catch (error) {
+      console.warn(`[hsq] wait row action ${request.actionId} failed: ${error instanceof Error ? error.message : String(error)}`);
+      return { ok: false, status: 500, code: 'action_failed', error: 'The action failed. Try again.' };
+    }
   }
 
   /**

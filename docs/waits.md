@@ -335,9 +335,11 @@ The automatic-wake budget is separate from the open-wait limit:
 `squawk_wait` returns the wait ID, deadline and open waits. Use
 `squawk_cancel_wait` to close one by ID. The agent ends its turn to wait, with no
 marker required. The run is then `waiting`, and the pill reads **waiting for CI**,
-**waiting for merge** or **monitoring** rather than Needs you. The header lists every open wait: **Waiting
-for CI — owner/repo#N** or **Waiting for merge — owner/repo#N** with a PR link and the deadline, or **Next automatic check**
-with its time and note. **CI result ready — waiting for capacity** means the
+**waiting for merge** or **monitoring** rather than Needs you. The Overview and the Session activity
+popover list every open wait in one list: **Waiting for CI — owner/repo#N** or **Waiting for merge —
+owner/repo#N** with a PR link and the deadline, or **Next automatic check** with its time and note.
+A row that offers an action, such as **Stop watching PR** on a Standing PR Watch, has a `⋯` menu.
+**CI result ready — waiting for capacity** means the
 observation is owed to the agent and its wake turn has not started yet. A run parked
 on CI or a timer keeps its agent slot, a monitoring slot when one is free, so the
 wake usually starts at once. Claude's `ScheduleWakeup` opens a timer in the same list.

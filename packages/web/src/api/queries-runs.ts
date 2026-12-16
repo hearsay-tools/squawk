@@ -63,7 +63,7 @@ import {
   sendMessage,
   setRunRead,
   submitRunCard,
-  withdrawPrWatch,
+  performWaitRowAction,
   type ContinueOptions,
 } from './client'
 
@@ -604,13 +604,13 @@ export function useDismissRunCard(runId: string, projectId?: string, hostId?: st
   })
 }
 
-/** Withdraw an active Standing PR Watch chain and refresh run detail, summaries, index, and Activity. */
-export function useWithdrawPrWatch(runId: string, projectId?: string, hostId?: string) {
+/** Perform one action of one wait row and refresh run detail, summaries, index, and Activity. */
+export function useWaitRowAction(runId: string, projectId?: string, hostId?: string) {
   return useCardMutation(
     runId,
     projectId,
     hostId,
-    (watchId: string) => withdrawPrWatch(runId, watchId, { projectId, hostId }),
+    (request: { waitId: string; rowId: string; actionId: string }) => performWaitRowAction(runId, request, { projectId, hostId }),
     { invalidateOnErrorStatuses: [404, 409] },
   )
 }

@@ -19,7 +19,8 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
 
 /** Standing PR Watch S4 browser E2E (hearsay-tools/squawk#5191): live fake gh/claude polling,
  *  Waiting for feedback & Pending Finish in Activity Waiting outside, quiet Watching PR pill while
- *  running, tone separation, AA contrast, >= 44px mobile targets, and operator Withdraw watch. */
+ *  running, tone separation, AA contrast, >= 44px mobile targets, and the operator's Stop watching PR
+ *  row action in the Overview wait list. */
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/standing-pr-watch')
 const HEAD_SHA = 'a'.repeat(40)
 const ts = (offsetSec: number) => new Date(Date.now() + offsetSec * 1_000).toISOString()
@@ -121,6 +122,10 @@ const baseRun = (id: string, title: string, extra: Partial<RunRecord>): Partial<
 })
 
 let root: string, binDir: string, server: ChildProcess, base: string, project: string, browser: AgentBrowser
+
+/** The Overview wait list and its PR row. */
+const WAIT_LIST = '[data-slot="open-waits"]'
+const WAIT_ROW = `${WAIT_LIST} [data-slot="ci-wait-status"]`
 
 function snap(name: string, selector: string, theme: 'dark' | 'light') {
   // Scroll the target into view before settleVisual so off-screen `content-visibility: auto`
@@ -300,34 +305,35 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     }
   })
 
-  it('renders Pending Finish row, Watching PR pill, AA contrast, and >= 44px mobile action target in task-thread headers', () => {
+  it('renders the Pending Finish row, its facts and its Stop watching PR menu in the Overview wait list, AA contrast, and a >= 44px mobile target', () => {
     browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.pendingFinishRun}`)
-    browser.waitForFunction(`Boolean(document.querySelector('[data-action="wait-details"]'))`)
-    browser.click('[data-action="wait-details"]')
-    const banner = waitForSettledSample(browser, `(() => {
-      const el = document.querySelector('[data-slot="wait-header"]');
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.pendingFinishRun}/overview`)
+    browser.waitForFunction(`Boolean(document.querySelector(${JSON.stringify(WAIT_ROW)}))`)
+    const row = waitForSettledSample(browser, `(() => {
+      const el = document.querySelector(${JSON.stringify(WAIT_ROW)});
       return el ? {
-        heading: el.querySelector('[data-slot="wait-label"]')?.textContent?.trim(),
-        facts: el.querySelector('[data-slot="wait-detail"]')?.textContent?.trim(),
+        text: el.querySelector('[data-slot="activity-wait-detail"]') ? el.textContent : null,
+        facts: el.querySelector('[data-slot="activity-wait-detail"]')?.textContent?.trim(),
+        link: el.querySelector('a')?.textContent?.trim(),
         buttonText: el.querySelector('[data-action="wait-actions"]')?.getAttribute('aria-label'),
       } : null;
     })()`) as Record<string, string>
 
-    expect(banner).toMatchObject({ heading: 'Will finish on merge', buttonText: 'Actions for PR #5192' })
-    expect(banner.facts).toContain('In merge queue')
-    expect(banner.facts).toContain('Approved')
+    expect(row.text).toContain('Waiting for merge · Will finish on merge')
+    expect(row).toMatchObject({ link: 'hearsay-tools/squawk#5192', buttonText: 'Actions for hearsay-tools/squawk#5192' })
+    expect(row.facts).toContain('In merge queue')
+    expect(row.facts).toContain('Approved')
     for (const theme of ['dark', 'light'] as const) {
-      snap(`thread-pending-finish-desktop-${theme}`, '[data-slot="wait-header"]', theme)
-      assertNoOverflow(`thread-pending-finish-desktop-${theme}`, { banner: '[data-slot="wait-header"]', withdraw: '[data-action="wait-actions"]' })
-      expect((browser.evaluate(contrastSampleExpression('[data-slot="wait-label"]')) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
+      snap(`overview-pending-finish-desktop-${theme}`, WAIT_LIST, theme)
+      assertNoOverflow(`overview-pending-finish-desktop-${theme}`, { list: WAIT_LIST, withdraw: '[data-action="wait-actions"]' })
+      expect((browser.evaluate(contrastSampleExpression(`${WAIT_ROW} [data-slot="activity-wait-detail"]`)) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
       expect((browser.evaluate(contrastSampleExpression('[data-action="wait-actions"]')) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
     }
     browser.setViewport(360, 640)
     for (const theme of ['dark', 'light'] as const) {
-      snap(`thread-pending-finish-mobile-${theme}`, '[data-slot="wait-header"]', theme)
-      assertNoOverflow(`thread-pending-finish-mobile-${theme}`, { banner: '[data-slot="wait-header"]', withdraw: '[data-action="wait-actions"]' })
-      browser.recordLayout(`withdraw-target-mobile-${theme}`, { banner: '[data-slot="wait-header"]', withdraw: '[data-action="wait-actions"]' })
+      snap(`overview-pending-finish-mobile-${theme}`, WAIT_LIST, theme)
+      assertNoOverflow(`overview-pending-finish-mobile-${theme}`, { list: WAIT_LIST, withdraw: '[data-action="wait-actions"]' })
+      browser.recordLayout(`withdraw-target-mobile-${theme}`, { list: WAIT_LIST, withdraw: '[data-action="wait-actions"]' })
       const btn = waitForSettledSample(browser, `(() => { const r = document.querySelector('[data-action="wait-actions"]')?.getBoundingClientRect(); return r ? { w: r.width, h: r.height } : null; })()`) as { w: number; h: number }
       expect(btn.h).toBeGreaterThanOrEqual(44)
       expect(btn.w).toBeGreaterThanOrEqual(44)
@@ -361,30 +367,38 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     expect(rows.pending).toContain('Waiting for CI')
     for (const theme of ['dark', 'light'] as const) snap(`tasks-watching-pr-${theme}`, `[data-task-row="true"][data-run-id="${ids.greenWatchRun}"]`, theme)
 
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.greenWatchRun}`)
-    expect(waitForSettledSample(browser, `document.querySelector('[data-slot="wait-header"] [data-slot="wait-label"]')?.textContent?.trim() ?? null`)).toBe('Watching')
-    expect(browser.text('[data-slot="wait-header"] a')).toBe('PR #5195')
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.greenWatchRun}/overview`)
+    browser.waitForFunction(`Boolean(document.querySelector(${JSON.stringify(WAIT_ROW)}))`)
+    expect(waitForSettledSample(browser, `document.querySelector(${JSON.stringify(WAIT_ROW)})?.textContent ?? null`)).toContain('Watching PR #5195')
+    expect(browser.text(`${WAIT_ROW} a`)).toBe('hearsay-tools/squawk#5195')
     for (const theme of ['dark', 'light'] as const) {
-      snap(`thread-watching-pr-desktop-${theme}`, '[data-slot="wait-header"]', theme)
-      assertNoOverflow(`thread-watching-pr-desktop-${theme}`, { banner: '[data-slot="wait-header"]' })
+      snap(`overview-watching-pr-desktop-${theme}`, WAIT_LIST, theme)
+      assertNoOverflow(`overview-watching-pr-desktop-${theme}`, { list: WAIT_LIST })
     }
   })
 
-  it('withdraws a Pending Finish standing watch via the cockpit button, updates live without reload, and rejects repeat withdraw with 409', async () => {
+  it('stops a Pending Finish standing watch from its row menu, updates live without reload, and rejects the repeated action with 409', async () => {
+    const runUrl = `${base}/api/v1/p/${encodeURIComponent(project)}/runs/${ids.withdrawLiveRun}`
+    const watched = ((await (await fetch(runUrl)).json()) as { waits: Array<{ id: string; watchId?: string }> }).waits.find(wait => wait.watchId === ids.watchWithdraw)
+    expect(watched).toBeDefined()
     browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.withdrawLiveRun}`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.withdrawLiveRun}/overview`)
     browser.waitForFunction(`Boolean(document.querySelector('[data-action="wait-actions"]'))`)
     browser.click('[data-action="wait-actions"]')
-    expect(waitForSettledSample(browser, `document.querySelector('[data-action="withdraw-pr-watch"]')?.getAttribute('data-watch-id') ?? null`)).toBe(ids.watchWithdraw)
-    browser.click('[data-action="withdraw-pr-watch"]')
+    const item = '[data-action="wait-row-action"][data-action-id="stop-watching"]'
+    expect(waitForSettledSample(browser, `document.querySelector(${JSON.stringify(item)})?.getAttribute('data-row-id') ?? null`)).toBe(watched!.id)
+    browser.click(item)
     expect(waitForSettledSample(browser, `(() => {
-      const banner = document.querySelector('[data-slot="wait-header"]');
-      const status = document.querySelector('[data-slot="run-activity-status-label"]')?.textContent?.trim() ?? '';
-      return !banner && status === 'Needs you' ? { bannerGone: true, status } : null;
-    })()`)).toEqual({ bannerGone: true, status: 'Needs you' })
+      const list = document.querySelector(${JSON.stringify(WAIT_LIST)});
+      const open = document.querySelector('[data-action="wait-actions"]') || /Waiting on/.test(list?.textContent ?? '');
+      const status = document.querySelector('[data-slot="run-activity-status"]')?.textContent?.trim() ?? '';
+      return !open && status === 'Needs you' ? { openRowGone: true, status } : null;
+    })()`)).toEqual({ openRowGone: true, status: 'Needs you' })
 
-    const repeatRes = await fetch(`${base}/api/v1/p/${encodeURIComponent(project)}/runs/${ids.withdrawLiveRun}/watches/${ids.watchWithdraw}/withdraw`, { method: 'POST' })
+    const repeatRes = await fetch(`${runUrl}/waits/${watched!.id}/actions`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rowId: watched!.id, actionId: 'stop-watching' }),
+    })
     expect(repeatRes.status).toBe(409)
-    expect(((await repeatRes.json()) as { error?: string }).error).toMatch(/already ended|no active standing PR watch/i)
+    expect(((await repeatRes.json()) as { code?: string }).code).toBe('wait_already_ended')
   })
 })

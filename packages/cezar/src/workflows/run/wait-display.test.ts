@@ -16,6 +16,7 @@ import {
   makeTimerWait,
   makeWorkerWait,
 } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
@@ -359,6 +360,138 @@ describe('projectWaitDisplay', () => {
 
     const feedback = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [pr] }));
     expect(feedback?.open[0]?.label).toBe('Waiting for feedback');
+  });
+
+  describe('Stop watching PR', () => {
+    const watchId = uuid(88);
+    const summary = {
+      state: 'OPEN' as const, isDraft: false, headSha: 'a'.repeat(40), baseRefName: 'main', reviewDecision: 'APPROVED' as const,
+      unresolvedThreads: 2, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: true, autoMergeEnabled: false,
+      checks: { total: 4, passed: 3, failed: 0, pending: 1, skipped: 0, cancelled: 0 }, observedAt: minute(1),
+    };
+    const standing = (over: Partial<ReturnType<typeof makePrWait>> = {}) =>
+      makePrWait({ id: uuid(89), watchId, wakeOn: ['feedback'], watchExpiresAt: minute(59), deadline: minute(30), ...over });
+    const stop = { id: 'stop-watching', label: 'Stop watching PR' };
+
+    it('offers the action and the watch facts on the open row of a standing watch', () => {
+      const row = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [standing({ lastObservationSummary: summary })] }))?.open[0];
+      expect(row?.actions).toEqual([stop]);
+      expect(row?.detail).toBe('In merge queue · 3/4 checks · Approved · 2 unresolved');
+    });
+
+    it('omits the detail when the watch has no facts yet, and still offers the action', () => {
+      const row = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [standing()] }))?.open[0];
+      expect(row?.actions).toEqual([stop]);
+      expect(row).not.toHaveProperty('detail');
+    });
+
+    it('offers no action on a one-shot PR wait, an owed result, or a settled row', () => {
+      const oneShot = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [makePrWait({ id: uuid(90), deadline: minute(30) })] }));
+      expect(oneShot?.open[0]).not.toHaveProperty('actions');
+      const owed = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [standing({ phase: WAIT_PHASE.resolved })] }));
+      expect(owed?.open[0]).toMatchObject({ owed: true });
+      expect(owed?.open[0]).not.toHaveProperty('actions');
+      const settled = projectWaitDisplay(makeRunRecord({
+        status: RUN_STATUS.waiting,
+        waits: [makeTimerWait({ id: uuid(91), deadline: minute(40) })],
+        lastWaits: [standing({ phase: WAIT_PHASE.cancelled, cancelledAt: minute(2) })],
+      }));
+      expect(settled?.settled[0]).toMatchObject({ kind: WAIT_KIND.pr, label: 'CI wait cancelled' });
+      expect(settled?.settled[0]).not.toHaveProperty('actions');
+    });
+
+    it('ends the watch through the withdrawal the engine binds to the wait', () => {
+      const withdraw = vi.fn(() => ({ ok: true as const }));
+      const wait = standing();
+      const run = makeRunRecord({ id: uuid(1), status: RUN_STATUS.waiting, waits: [wait] });
+      const row = projectWaitDisplay(run)!.open[0]!;
+      const result = prWaitKind.act!(wait, { rowId: row.id, actionId: 'stop-watching' }, { runId: run.id, run, row, withdraw });
+      expect(result).toEqual({ ok: true });
+      expect(withdraw).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('passes the engine refusal through and refuses any other action', () => {
+      const refusal = { ok: false as const, status: 409 as const, code: 'watch_already_ended', error: 'Standing PR watch has already ended.' };
+      const withdraw = vi.fn(() => refusal);
+      const wait = standing();
+      const run = makeRunRecord({ id: uuid(1), status: RUN_STATUS.waiting, waits: [wait] });
+      const row = projectWaitDisplay(run)!.open[0]!;
+      const context = { runId: run.id, run, row, withdraw };
+      expect(prWaitKind.act!(wait, { rowId: row.id, actionId: 'stop-watching' }, context)).toEqual(refusal);
+      withdraw.mockClear();
+      expect(prWaitKind.act!(wait, { rowId: row.id, actionId: 'delete' }, context)).toMatchObject({ ok: false, status: 409, code: 'action_not_available' });
+      expect(prWaitKind.act!(makePrWait(), { rowId: row.id, actionId: 'stop-watching' }, context)).toMatchObject({ ok: false, code: 'action_not_available' });
+      expect(withdraw).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('PR wait labels', () => {
+    const headSha = 'abcdef1234567890';
+    const observed = (outcome: CiWaitResult['outcome'], over: Partial<CiWaitResult> = {}): CiWaitResult =>
+      ({ outcome, headSha, observedAt: minute(2), checks: [], totalChecks: 0, truncated: false, ...over });
+    const settledLabel = (wait: ReturnType<typeof makePrWait>) =>
+      projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.done, lastWaits: [wait] }))?.settled[0]?.label;
+
+    it.each([
+      ['merged', 'PR merged'],
+      ['closed', 'PR closed without merge — inspect the PR'],
+      ['deadline', 'Merge wait timed out — merge not confirmed'],
+      ['conflicting', 'PR has merge conflicts — inspect the PR; not merged'],
+      ['cancelled', 'Merge wait cancelled'],
+      ['error', 'Merge wait unavailable — inspect access and the PR'],
+    ] as const)('names a merge wait that ended %s', (outcome, label) => {
+      expect(settledLabel(makePrWait({ until: 'merge', phase: WAIT_PHASE.delivered, result: observed(outcome) }))).toBe(label);
+    });
+
+    it('names a blocked PR watch result without claiming a merge', () => {
+      const watchId = uuid(95);
+      const open = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [makePrWait({ id: uuid(96), until: 'merge', watchId, wakeOn: ['merge_blocked'], deadline: minute(30) })] }));
+      expect(open?.open[0]?.label).toBe('Watching PR #12');
+      expect(settledLabel(makePrWait({ until: 'merge', watchId, wakeOn: ['merge_blocked'], phase: WAIT_PHASE.delivered, result: observed('blocked') })))
+        .toBe('Merge blocked — inspect the PR; not merged');
+    });
+
+    it('says a settled wait without a result is unavailable and names an unknown observed head', () => {
+      expect(settledLabel(makePrWait({ phase: WAIT_PHASE.delivered }))).toBe('CI wait unavailable');
+      const row = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.done, lastWaits: [makePrWait({ phase: WAIT_PHASE.delivered, result: observed('head_changed') })] }))?.settled[0];
+      expect(row?.label).toBe('CI head changed — abcdef1 → unknown');
+      expect(row).not.toHaveProperty('actions');
+    });
+
+    it('shows a settled wait still in waits ahead of an older one in lastWaits', () => {
+      const display = projectWaitDisplay(makeRunRecord({
+        status: RUN_STATUS.done,
+        lastWaits: [makePrWait({ id: uuid(97), phase: WAIT_PHASE.delivered, result: observed('passed') })],
+        waits: [makePrWait({ id: uuid(98), phase: WAIT_PHASE.resolved, result: observed('failed') })],
+      }));
+      expect(display?.settled.map(row => row.label)).toEqual(['CI checks failed — inspect the PR checks']);
+    });
+
+    it('keeps a saved wait error beside an open timer until a CI wait replaces it', () => {
+      const error = 'Saved CI observation is unreadable';
+      const beside = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, lastWaitsError: error, waits: [makeTimerWait({ id: uuid(99), deadline: minute(40) })] }));
+      expect(beside?.error).toBe(error);
+      const replaced = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, lastWaitsError: error, waits: [makePrWait({ id: uuid(100), deadline: minute(30) })] }));
+      expect(replaced?.error).toBeUndefined();
+      expect(replaced?.open[0]?.label).toBe('Waiting for CI');
+    });
+
+    it('derives each open standing watch label from its own observation and wake list', () => {
+      const observation = (pending: number, queued = false) => ({
+        state: 'OPEN' as const, isDraft: false, headSha: 'a'.repeat(40), baseRefName: 'main', reviewDecision: 'NONE' as const,
+        unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: queued, autoMergeEnabled: false,
+        checks: { total: 2, passed: 2 - pending, failed: 0, pending, skipped: 0, cancelled: 0 }, observedAt: minute(1),
+      });
+      const watch = (n: number, over: Partial<ReturnType<typeof makePrWait>>) =>
+        makePrWait({ id: uuid(110 + n), prNumber: 100 + n, watchId: uuid(120 + n), deadline: minute(10 + n), ...over });
+      const display = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [
+        watch(1, { until: 'merge', wakeOn: ['feedback'] }),
+        watch(2, { until: 'checks', wakeOn: ['checks_settled'], lastObservationSummary: observation(1) }),
+        watch(3, { until: 'merge', wakeOn: ['check_failed'], lastObservationSummary: observation(0, true) }),
+        watch(4, { until: 'merge', wakeOn: ['check_failed', 'feedback', 'conflict'], lastObservationSummary: observation(0) }),
+      ] }));
+      expect(display?.open.map(row => row.label)).toEqual(['Waiting for feedback', 'Waiting for CI', 'Waiting for merge', 'Watching PR #104']);
+    });
   });
 
   it('falls back cleanly for unregistered stored plugin waits', () => {

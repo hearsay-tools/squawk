@@ -2,11 +2,11 @@ import { guidance, prInputHelp } from './guidance.ts';
 import { findMergeInFlightStandingWatch, PENDING_FINISH_REQUIRED_TRIGGERS, upgradedPendingFinishWakeOn } from './pr-watch-obligation.ts';
 import { randomUUID } from 'node:crypto';
 import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';
-import { ciWaitResultSchema, type CiPrIdentity, type CiWaitResult } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
+import { ciWaitResultSchema, formatPrWatchSummaryFacts, type CiPrIdentity, type CiWaitResult } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 import { prWaitEndsAt } from '@hearsay-tools/squawk/plugin/contract/waiting-on';
-import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, CiWait, PrWaitEntry, Wait, WaitDisplayRow, WaitDisplayTone, WaitVia } from '@hearsay-tools/squawk/plugin/contract';
+import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, CiWait, PrWaitEntry, Wait, WaitDisplayRow, WaitDisplayTone, WaitRowActionRequest, WaitVia } from '@hearsay-tools/squawk/plugin/contract';
 import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
-import type { WaitDisplayContext, WaitKindRegistration, WaitLifecycle, WaitRequestContext, WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
+import type { WaitDisplayContext, WaitKindRegistration, WaitLifecycle, WaitRequestContext, WaitRowActionContext, WaitRowActionResult, WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
 import { builtInWaitInputs } from '../../workflows/run/wait-input-descriptors.ts';
 import { ENDS_WAITS, WAIT_KINDS, clipWaitSummary, identicalWait, waitSelectors, type BuiltInWaitKindRow } from '../../workflows/run/wait-kinds.ts';
 import { CiWatcherSupervisor } from './supervisor.ts';
@@ -192,6 +192,7 @@ export const PR_WAIT_ROW: BuiltInWaitKindRow<'pr'> = {
   displayOwesResult: true,
   displayLastSettled: { order: 1, clearedByError: true },
   describe: (wait, context) => describePrWait(wait as PrWaitEntry, context),
+  act: (wait, request, context) => actOnPrWait(wait as PrWaitEntry, request, context),
 };
 
 const PR_GOOD_OUTCOMES = new Set<CiWaitResult['outcome']>(['passed', 'merged']);
@@ -251,6 +252,8 @@ function prDisplayTone(wait: PrWaitEntry, settled: boolean): WaitDisplayTone | u
   return PR_GOOD_OUTCOMES.has(wait.result.outcome) ? 'success' : 'danger';
 }
 
+const STOP_WATCHING_ACTION = { id: 'stop-watching', label: 'Stop watching PR' };
+
 function describePrWait(wait: PrWaitEntry, context: WaitDisplayContext): WaitDisplayRow[] {
   const merge = wait.until !== 'checks';
   const noun = merge ? 'Merge' : 'CI';
@@ -265,6 +268,7 @@ function describePrWait(wait: PrWaitEntry, context: WaitDisplayContext): WaitDis
         ? wait.cancelledAt
         : wait.result?.observedAt;
   const tone = prDisplayTone(wait, context.settled);
+  const facts = formatPrWatchSummaryFacts(wait.lastObservationSummary);
   return [{
     id: wait.id,
     waitId: wait.id,
@@ -272,11 +276,21 @@ function describePrWait(wait: PrWaitEntry, context: WaitDisplayContext): WaitDis
     slot: 'ci-wait-status',
     kind: 'pr',
     label: context.clip(label),
+    ...(facts.length > 0 ? { detail: context.clip(facts.join(' · ')) } : {}),
     link: { kind: 'external', label: context.clip(`${wait.repository}#${wait.prNumber}`), url: wait.prUrl },
     ...(at ? { at } : {}),
     ...(context.owed ? { owed: true } : {}),
     ...(tone ? { tone } : {}),
+    ...(wait.watchId && wait.phase === 'open' && !context.settled && !context.owed ? { actions: [STOP_WATCHING_ACTION] } : {}),
   }];
+}
+
+/** The operator's one PR action: end the Standing PR Watch chain this row belongs to. */
+function actOnPrWait(wait: PrWaitEntry, request: WaitRowActionRequest, context: WaitRowActionContext): WaitRowActionResult {
+  if (request.actionId !== STOP_WATCHING_ACTION.id || !wait.watchId) {
+    return { ok: false, status: 409, code: 'action_not_available', error: 'This action is no longer available.' };
+  }
+  return context.withdraw();
 }
 
 function applyProgressUpdate(current: PrWaitEntry, update: StandingWatchProgressUpdate): PrWaitEntry {
