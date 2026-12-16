@@ -144,17 +144,26 @@ it('renders summary counts, multi-card task pill, question preview headline, non
   expect(groups[1]!.querySelector('[data-group-count]')?.textContent).toBe('2')
   expect(within(groups[0] as HTMLElement).getByRole('link', { name: 'Open task' })).toBeTruthy()
 
-  // Question card shows preview as headline, title as muted tag, Required indicator
+  // Question card shows preview as headline first, quiet metadata below (no stacked pills above title)
   const questionRow = document.querySelector('[data-slot="needs-you-row"][data-kind="question"]') as HTMLElement
   expect(questionRow.getAttribute('data-required')).toBe('true')
-  expect(within(questionRow).getByText('Required')).toBeTruthy()
+  expect(questionRow.querySelector('[data-slot="pill"]')).toBeNull()
+  expect(questionRow.querySelector('[data-slot="needs-you-required"]')?.textContent).toContain('Required')
   expect(questionRow.querySelector('[data-slot="needs-you-question-tag"]')?.textContent).toBe('Approval')
-  expect(questionRow.querySelector('[data-slot="needs-you-headline"]')?.textContent).toBe('Deploy the mobile redesign to staging? (+1 more)')
+  const headline = questionRow.querySelector('[data-slot="needs-you-headline"]')!
+  const required = questionRow.querySelector('[data-slot="needs-you-required"]')!
+  expect(headline.textContent).toBe('Deploy the mobile redesign to staging? (+1 more)')
+  expect(headline.compareDocumentPosition(required) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(questionRow.querySelector('[data-slot="needs-you-preview"]')).toBeNull()
+
+  // The first row opens on desktop with the teal active frame
+  expect(questionRow.getAttribute('data-active')).toBe('true')
+  expect(questionRow.firstElementChild?.className).toContain('border-accent-strong')
 
   // Non-question card shows title as headline and 1-line preview below when collapsed
   const startRow = document.querySelector('[data-slot="needs-you-row"][data-kind="start_task"]') as HTMLElement
   expect(startRow.getAttribute('data-required')).toBeNull()
+  expect(startRow.querySelector('[data-slot="needs-you-required"]')).toBeNull()
   expect(startRow.querySelector('[data-slot="needs-you-headline"]')?.textContent).toBe('Follow-up docs')
   expect(startRow.querySelector('[data-slot="needs-you-preview"]')?.textContent).toBe('Update the mobile cockpit guide with screenshots.')
 
@@ -162,6 +171,12 @@ it('renders summary counts, multi-card task pill, question preview headline, non
   expect(screen.queryByRole('button', { name: 'Open' })).toBeNull()
   expect(quickActionCalls).toHaveBeenCalledTimes(1)
   expect(quickActionCalls).toHaveBeenCalledWith(manualCard.id)
+
+  // Clicking a collapsed row switches the teal active highlight to it
+  fireEvent.click(within(startRow).getByRole('button', { expanded: false }))
+  expect(startRow.getAttribute('data-active')).toBe('true')
+  expect(startRow.firstElementChild?.className).toContain('border-accent-strong')
+  expect(startRow.querySelector('[data-slot="needs-you-preview"]')).toBeNull()
 })
 
 it('uses singular summary wording for 1 card and 1 task', () => {

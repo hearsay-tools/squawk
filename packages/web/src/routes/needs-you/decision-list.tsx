@@ -2,13 +2,13 @@ import { Link } from 'react-router'
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 import { Count, RelativeTime } from '@/components/data-primitives'
 import { ArrowUpRightIcon, ChevronDownIcon, ChevronRightIcon } from '@/components/design-icons'
-import { Pill } from '@/components/pill'
 import { ReferenceChip } from '@/components/reference-chip'
 import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import { deriveAttention } from '@/lib/attention'
 import type { NeedsYouGroup, NeedsYouRow } from '@/lib/needs-you-model'
 import { scopeTo } from '@/lib/project-router'
+import { cardKindLabel } from '@/lib/supervisor-cards'
 import { runTitle } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
 import { CardDecision, CardQuickAction } from './card-decision'
@@ -27,10 +27,7 @@ export interface Decision {
 type Selection = ReturnType<typeof useSelection<Decision>>
 type Controls = { selection: Selection; refresh: () => void }
 
-export function kindLabel(kind: string) {
-  if (kind === 'merge_pr') return 'Merge PR'
-  return kind.charAt(0).toUpperCase() + kind.slice(1).replaceAll('_', ' ')
-}
+export { cardKindLabel as kindLabel }
 
 function isQuickActionKind(kind: string) {
   return kind === 'manual' || kind === 'merge_pr'
@@ -62,9 +59,10 @@ function RowActions({ item, active, cardProps }: {
   active: boolean
   cardProps: { projectId: string; runId: string; onResolved: () => void; onStale: () => void }
 }) {
+  if (active) return null
   const { projectId, group, row } = item
   const pr = row.card?.pr
-  const quickCard = !active && row.card && isQuickActionKind(row.card.kind) ? row.card : undefined
+  const quickCard = row.card && isQuickActionKind(row.card.kind) ? row.card : undefined
   if (!pr && !quickCard) return null
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-3 pb-2.5 empty:hidden md:py-2.5 md:ps-0 md:pe-4">
@@ -90,7 +88,7 @@ function ExpandedBody({ item, cardProps }: {
 }) {
   const { projectId, group, row } = item
   return (
-    <div className={cn('min-w-0 pe-3 pb-4 md:pe-4', row.required ? 'ps-3.5 md:ps-4' : 'ps-3 md:ps-4')}>
+    <div className="min-w-0 px-3 pb-4 md:px-4">
       {row.card || row.kind === 'question' ? <CardDecision {...cardProps} cardId={row.card?.id} />
         : row.kind === 'permission' ? <PermissionDecisionRow {...cardProps} />
         : <StateDecision {...cardProps} row={row} />}
@@ -108,16 +106,28 @@ function RowMeta({ row, active, isQuestionPreview, timestamp }: {
   const Chevron = active ? ChevronDownIcon : ChevronRightIcon
   return (
     <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      {row.required ? (
-        <Pill className="bg-inbox-count px-2 py-0.5 text-inbox-count-foreground">Required</Pill>
-      ) : null}
-      <Pill className="px-2 py-0.5">{kindLabel(row.kind)}</Pill>
+      <span className="shrink-0">{cardKindLabel(row.kind)}</span>
       {isQuestionPreview ? (
-        <span data-slot="needs-you-question-tag" className="min-w-0 truncate font-medium text-muted-foreground">{row.title}</span>
+        <>
+          <span aria-hidden="true" className="shrink-0 opacity-50">·</span>
+          <span data-slot="needs-you-question-tag" className="min-w-0 truncate">{row.title}</span>
+        </>
+      ) : null}
+      {row.required ? (
+        <span data-slot="needs-you-required" className="inline-flex shrink-0 items-center gap-1 font-semibold text-semantic-amber">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-pending" />
+          Required
+        </span>
       ) : null}
       <span className="ms-auto flex shrink-0 items-center gap-1.5">
         <RelativeTime iso={timestamp} ago className="text-xs text-muted-foreground" />
-        <Chevron aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+        <Chevron
+          aria-hidden="true"
+          className={cn(
+            'size-3.5 shrink-0 transition-colors',
+            active ? 'text-accent-text' : 'text-muted-foreground group-hover:text-foreground',
+          )}
+        />
       </span>
     </span>
   )
@@ -143,22 +153,26 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
       data-slot="needs-you-row"
       data-kind={row.kind}
       data-required={row.required ? 'true' : undefined}
-      className={cn(
-        'relative min-w-0 border-t border-border',
-        row.required && 'before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:w-[3px] before:bg-pending',
-      )}
+      data-active={active ? 'true' : undefined}
+      className="min-w-0 border-t border-border"
     >
-      <div className="flex min-w-0 flex-col md:flex-row md:items-center">
+      <div
+        className={cn(
+          'flex min-w-0 flex-col md:flex-row md:items-center',
+          active && 'mx-2 mt-2 rounded-lg border border-accent-strong bg-accent-strong/10 md:mx-3 md:mt-2.5',
+        )}
+      >
         <button
           type="button"
           aria-expanded={active}
           onClick={toggle}
           className={cn(
-            'group flex min-h-tap min-w-0 flex-1 flex-col justify-center gap-1.5 py-2.5 pe-3 text-start transition-colors pointer-hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-muted/60 md:pe-4',
-            row.required ? 'ps-3.5 md:ps-4' : 'ps-3 md:ps-4',
+            'group flex min-h-tap min-w-0 flex-1 flex-col justify-center gap-1 text-start transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+            active
+              ? 'rounded-lg px-3 py-2.5 active:opacity-85'
+              : 'px-3 py-2.5 pointer-hover:bg-muted/40 active:bg-muted/60 md:px-4',
           )}
         >
-          <RowMeta row={row} active={active} isQuestionPreview={isQuestionPreview} timestamp={timestamp} />
           <span
             data-slot="needs-you-headline"
             className={cn(
@@ -173,6 +187,7 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
               {subPreview}
             </span>
           ) : null}
+          <RowMeta row={row} active={active} isQuestionPreview={isQuestionPreview} timestamp={timestamp} />
         </button>
         <RowActions item={item} active={active} cardProps={cardProps} />
       </div>

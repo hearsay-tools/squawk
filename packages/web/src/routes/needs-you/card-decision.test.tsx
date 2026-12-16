@@ -32,9 +32,13 @@ function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open
     cardUis: { [id]: ui, [other]: checklist },
   }
   const writes = vi.fn()
+  let reads = 0
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input instanceof Request ? input.url : input)
-    if (path === base) return jsonResponse(run)
+    if (path === base) {
+      reads += 1
+      return jsonResponse(run)
+    }
     if (path === `${base}/history-context`) return jsonResponse({ asOfSeq: 7, contextEvents: [
       { type: 'ask.requested', ts, seq: 7, requestId: 'legacy', questions },
     ] })
@@ -55,7 +59,7 @@ function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open
     run.cardUis = { [next.id]: descriptor }
     await client.invalidateQueries({ queryKey: ['acme', 'runs', 'detail', 'r'] })
   })
-  return { ...props, writes, refresh }
+  return { ...props, writes, refresh, client, reads: () => reads }
 }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -83,7 +87,8 @@ it.each(['manual', 'merge_pr'])('submits a closed %s through its project card en
 
 it('renders nothing instead of an Open button when a required field blocks quick submit', async () => {
   const row = mount({ ...manual }, { ...checklist, fields: [{ type: 'text', id: 'reason', label: 'Reason', required: true }] }, 'quick')
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  await waitFor(() => expect(row.reads()).toBeGreaterThanOrEqual(1))
+  await waitFor(() => expect(row.client.isFetching()).toBe(0))
   expect(screen.queryByRole('button', { name: /Open/ })).toBeNull()
   expect(screen.queryByRole('button', { name: /Done/ })).toBeNull()
   expect(row.writes).not.toHaveBeenCalled()
@@ -128,7 +133,8 @@ it('accepts a required merge target only when prefilled for this PR', async () =
 
 it('renders no quick action when a prefilled merge target points at another repository', async () => {
   const row = mount({ ...merge }, mergeUi('https://github.com/acme/other/pull/12'), 'quick')
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  await waitFor(() => expect(row.reads()).toBeGreaterThanOrEqual(1))
+  await waitFor(() => expect(row.client.isFetching()).toBe(0))
   expect(screen.queryByRole('button', { name: /Merge/ })).toBeNull()
   expect(screen.queryByRole('button', { name: /Open/ })).toBeNull()
   expect(row.writes).not.toHaveBeenCalled()

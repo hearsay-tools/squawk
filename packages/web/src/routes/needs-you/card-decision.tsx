@@ -152,7 +152,7 @@ function OpenCard(props: CardProps) {
   }
   return (
     <CardEngineDraftContext.Provider value={engineDraftStore}>
-      <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null}>
+      <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null} hideHeader>
         <SingleCardPanel tab={tab} renderCard={renderCard} />
       </ActionView>
     </CardEngineDraftContext.Provider>
@@ -183,7 +183,7 @@ function StandaloneDecision({ run, projectId, onResolved, onStale }: CardDecisio
   const tab = buildDockModel(run, host).tabs.find(item => item.kind === 'standalone-ask')
   if (!tab || (sequences && !sequences.includes(tab.ask.askSeq))) return <Stale onStale={onStale} />
   return (
-    <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null}>
+    <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null} hideHeader>
       <StandaloneAskView run={run} projectId={projectId} ask={tab.ask} host={host} surface="thread" compact={compact} onAnswered={onResolved} />
     </ActionView>
   )
