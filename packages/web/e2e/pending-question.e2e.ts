@@ -293,6 +293,32 @@ describe.each([
   })
 })
 
+describe('the Needs you action view', () => {
+  // Regression for hearsay-tools/squawk#5412: "Go to the answer" sat below the scroller, so
+  // hiding it grew the scroller and moved the context under a pointer press.
+  it('keeps the scroller size and content when "Go to the answer" shows or hides', () => {
+    openTask(1440, 900)
+    browser.click('[data-slot="ask-show-context"]')
+    browser.waitForFunction(`document.querySelector('${ACTION_VIEW} [data-slot="ask-context"]') !== null`)
+    const layout = `(() => {
+      const view = document.querySelector('${ACTION_VIEW}')
+      const jump = document.querySelector('[data-route="task-needs-you"] [data-slot="action-view-jump"]')
+      if (!view) return null
+      return {
+        jump: jump !== null && getComputedStyle(jump).visibility === 'visible',
+        clientHeight: view.clientHeight,
+        scrollHeight: view.scrollHeight,
+      }
+    })()`
+    type Layout = { jump: boolean; clientHeight: number; scrollHeight: number }
+    const top = waitForSettledSample<Layout | null>(browser, layout, (value) => value?.jump === true)
+    browser.evaluate(`(() => { const view = document.querySelector('${ACTION_VIEW}'); view.scrollTop = view.scrollHeight })()`)
+    const bottom = waitForSettledSample<Layout | null>(browser, layout, (value) => value?.jump === false)
+    expect(bottom?.clientHeight).toBe(top?.clientHeight)
+    expect(bottom?.scrollHeight).toBe(top?.scrollHeight)
+  })
+})
+
 describe('reopening and reduced motion', () => {
   it('reopening the task keeps the pinned question and its labelled pill', () => {
     openTask(1440, 900)

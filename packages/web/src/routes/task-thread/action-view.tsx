@@ -11,6 +11,7 @@ import { ReferenceChip } from '@/components/reference-chip'
 import { Button } from '@/components/ui/button'
 import type { DockStandaloneAskTab, DockTab } from '@/lib/card-dock-state'
 import { cardLinkPill } from '@/lib/supervisor-cards'
+import { cn } from '@/lib/utils'
 import { AskContext } from './ask-card'
 import { Markdown } from './markdown'
 import { firstAnswerControl } from './pending-ask-navigation'
@@ -184,12 +185,21 @@ export function ActionView({ tab, runId, linkedCardId, ask, children }: {
             </div>
           </TaskFileScope>
         </div>
-      </div>
-      {showJump ? (
-        <Button data-slot="action-view-jump" type="button" variant="outline" size="block" className="shrink-0 active:bg-muted" onClick={jump}>
+        {/* Always mounted and sticky inside the scroller: showing or hiding it must not resize the
+            scroller or move its content under a pointer. */}
+        <Button
+          data-slot="action-view-jump"
+          type="button"
+          variant="outline"
+          size="block"
+          className={cn('sticky bottom-0 z-10 active:bg-muted', !showJump && 'invisible')}
+          inert={!showJump}
+          aria-hidden={showJump ? undefined : true}
+          onClick={jump}
+        >
           Go to the answer
         </Button>
-      ) : null}
+      </div>
     </div>
   )
 }
