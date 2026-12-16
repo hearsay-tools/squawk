@@ -729,7 +729,8 @@ export const waitDisplayRowSchema = z.object({
   at: z.iso.datetime().optional(),
   owed: z.boolean().optional(),
   tone: waitDisplayToneSchema.optional(),
-  actions: z.array(waitDisplayActionSchema).min(1).max(4).optional(),
+  /** Each id once: the server finds the action by its id and the cockpit keys its menu items by it. */
+  actions: z.array(waitDisplayActionSchema).min(1).max(4).refine(actions => new Set(actions.map(action => action.id)).size === actions.length).optional(),
 }).strict();
 export type WaitDisplayRow = z.infer<typeof waitDisplayRowSchema>;
 

@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';
 import { ciWaitResultSchema, formatPrWatchSummaryFacts, type CiPrIdentity, type CiWaitResult } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 import { prWaitEndsAt } from '@hearsay-tools/squawk/plugin/contract/waiting-on';
-import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, CiWait, PrWaitEntry, Wait, WaitDisplayRow, WaitDisplayTone, WaitVia } from '@hearsay-tools/squawk/plugin/contract';
+import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, CiWait, PrWaitEntry, Wait, WaitDisplayRow, WaitDisplayTone, WaitRowActionRequest, WaitVia } from '@hearsay-tools/squawk/plugin/contract';
 import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
-import type { WaitDisplayContext, WaitKindRegistration, WaitLifecycle, WaitRequestContext, WaitRowActionContext, WaitRowActionRequest, WaitRowActionResult, WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
+import type { WaitDisplayContext, WaitKindRegistration, WaitLifecycle, WaitRequestContext, WaitRowActionContext, WaitRowActionResult, WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
 import { builtInWaitInputs } from '../../workflows/run/wait-input-descriptors.ts';
 import { ENDS_WAITS, WAIT_KINDS, clipWaitSummary, identicalWait, waitSelectors, type BuiltInWaitKindRow } from '../../workflows/run/wait-kinds.ts';
 import { CiWatcherSupervisor } from './supervisor.ts';
@@ -290,8 +290,7 @@ function actOnPrWait(wait: PrWaitEntry, request: WaitRowActionRequest, context: 
   if (request.actionId !== STOP_WATCHING_ACTION.id || !wait.watchId) {
     return { ok: false, status: 409, code: 'action_not_available', error: 'This action is no longer available.' };
   }
-  const result = context.engine.withdrawPrWatch(context.runId, wait.watchId);
-  return result.ok ? { ok: true } : { ok: false, status: result.status, code: result.code, error: result.error };
+  return context.withdraw();
 }
 
 function applyProgressUpdate(current: PrWaitEntry, update: StandingWatchProgressUpdate): PrWaitEntry {

@@ -46,7 +46,7 @@ import * as workflowPosition from './run/workflow-position.ts';
 import { type RunExitId, type RunPatch, type ExitCall } from '../runs/run-exits.ts';
 import { deriveAccountHolds } from './run-scheduling.ts';
 export { runAccountKey } from './run-scheduling.ts';
-import type { WaitRowActionRequest } from './run/wait-kind-registry.ts';
+import type { WaitRowActionRequest } from '@open-mercato/cezar-contract/run-requests';
 import type { CiResources } from '../ci-wait/resource-pool.ts';
 import type { CiProgressRegistry } from '../ci-wait/progress.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';

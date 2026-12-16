@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, makePluginWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import type { WaitRowActionRequest } from '@open-mercato/cezar-contract/run-requests';
 import type { WaitDisplayAction, WaitDisplayRow } from '@open-mercato/cezar-contract/waits';
 import { registerBuiltInWaitKinds, sealBuiltInWaitKinds } from '../../built-in-wait-kinds.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
@@ -9,7 +10,7 @@ import type { RunModuleContext } from './types.ts';
 import { WaitEngine } from './wait-engine.ts';
 import { BUILT_IN_WAIT_ROWS } from './wait-kinds.ts';
 import { projectWaitDisplay } from './wait-display.ts';
-import { registerWaitKind, type WaitKindRegistration, type WaitRowActionContext, type WaitRowActionRequest } from './wait-kind-registry.ts';
+import { registerWaitKind, type WaitKindRegistration, type WaitRowActionContext } from './wait-kind-registry.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const RUN_ID = uuid(1);
@@ -110,7 +111,8 @@ describe('WaitEngine.performRowAction', () => {
     expect(calls[0]!.waitId).toBe(multi.id);
     expect(calls[0]!.request).toEqual({ rowId: `${multi.id}:r2`, actionId: 'close-2' });
     expect(calls[0]!.context).toMatchObject({ runId: RUN_ID, run, row: { id: `${multi.id}:r2`, label: 'Row 2' } });
-    expect(typeof calls[0]!.context.engine.withdrawPrWatch).toBe('function');
+    // A plugin wait has no operator withdrawal: the engine refuses, and names no engine operation.
+    expect(calls[0]!.context.withdraw()).toEqual({ ok: false, status: 409, code: 'action_not_available', error: 'This action is no longer available.' });
   });
 
   it('returns what `act` refused, unchanged', async () => {

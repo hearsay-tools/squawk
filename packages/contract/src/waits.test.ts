@@ -1333,6 +1333,7 @@ describe('waitDisplaySchema', () => {
     { actions: [{ id: 'stop', label: '' }] },
     { actions: [{ id: 'stop', label: 'x'.repeat(81) }] },
     { actions: [{ id: 'stop', label: 'Stop', url: 'https://example.com' }] },
+    { actions: [{ id: 'stop', label: 'Stop' }, { id: 'stop', label: 'Stop again' }] },
   ])('rejects malformed row actions %j', (over) => {
     expect(waitDisplayRowSchema.safeParse({ ...validTaskRow, ...over }).success).toBe(false);
   });

@@ -5,7 +5,7 @@
 export type { SquawkPlugin, SquawkPluginApi } from './api.ts';
 export type { RunnerDefinition } from '../core/runner-definition.ts';
 export type { AgentToolDefinition, AgentToolResult, AgentToolRun, AgentToolSession } from '../ci-wait/tool-registry.ts';
-export type { WaitKindRow, WaitKindRegistration, WaitLifecycle, WaitInputDescriptor, WaitDisplayContext, WaitRowActionRequest, WaitRowActionContext, WaitRowActionResult } from '../workflows/run/wait-kind-registry.ts';
+export type { WaitKindRow, WaitKindRegistration, WaitLifecycle, WaitInputDescriptor, WaitDisplayContext, WaitRowActionContext, WaitRowActionResult } from '../workflows/run/wait-kind-registry.ts';
 export type { StepKindDefinition, StepKindContext, StepKindOutcome } from '../workflows/step-kind-registry.ts';
 export type { CapabilityContext, CapabilityDefinition } from '../core/capability-registry.ts';
 export type {

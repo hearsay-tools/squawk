@@ -124,17 +124,14 @@ export interface WaitDisplayContext {
   readonly owedLabel: (prefix: string) => string;
   readonly titleOf: (run: Pick<RunRecord, 'title' | 'titleSummary' | 'titleOrigin'>) => string;
 }
-/** One action of one display row. */
-export interface WaitRowActionRequest {
-  readonly rowId: string;
-  readonly actionId: string;
-}
 /** What a row action reads. `row` is the row as `describe` projects it now. */
 export interface WaitRowActionContext {
   readonly runId: string;
   readonly run: RunRecord;
   readonly row: WaitDisplayRow;
-  readonly engine: Pick<WaitEngine, 'withdrawPrWatch'>;
+  /** Ends this wait on the operator's order, without a wake for the agent. A wait that belongs to
+   *  a chain ends with its chain. A wait with no operator withdrawal refuses with `action_not_available`. */
+  readonly withdraw: () => WaitRowActionResult;
 }
 export type WaitRowActionResult =
   | { ok: true }
