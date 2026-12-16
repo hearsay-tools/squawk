@@ -187,6 +187,11 @@ function ToggleRow({ label, help, checked, onChange }: {
   )
 }
 
+function useTaskAccess(name: 'workers' | 'conversations') {
+  const availability = useCapabilityAvailability(name)
+  return availability === 'disabled' ? 'absent' : availability
+}
+
 /** The right rail's switches, as New Task's Execution settings card holds them: how a run goes,
  *  what happens after Done, what its agents may use, and whether the automation is on. */
 function ExecutionFields({ draft, patch, saving, automation }: {
@@ -195,8 +200,8 @@ function ExecutionFields({ draft, patch, saving, automation }: {
   saving: boolean
   automation?: AutomationDefinition | undefined
 }) {
-  const workers = useCapabilityAvailability('workers')
-  const conversations = useCapabilityAvailability('conversations')
+  const workers = useTaskAccess('workers')
+  const conversations = useTaskAccess('conversations')
   const isSchedule = draft.kind === 'schedule'
   const enableLabel = automation ? 'Enabled' : 'Enable after saving'
   const enableHelp = isSchedule && draft.schedule.type === 'once'

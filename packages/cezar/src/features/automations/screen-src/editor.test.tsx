@@ -125,6 +125,7 @@ it.each<{
   { label: 'workers absent alone', capabilities: { conversations: true }, showWorkers: false, showMessaging: true, showGroup: true },
   { label: 'conversations absent alone', capabilities: { workers: true }, showWorkers: true, showMessaging: false, showGroup: true },
   { label: 'both absent', capabilities: {}, showWorkers: false, showMessaging: false, showGroup: false },
+  { label: 'both disabled', capabilities: { workers: false, conversations: false }, showWorkers: false, showMessaging: false, showGroup: false },
   { label: 'health unknown', capabilities: 'unseeded', showWorkers: false, showMessaging: false, showGroup: false },
 ])('gates task access switches when $label and preserves saved off grants on save (hearsay-tools/squawk#4810)', async ({ capabilities, showWorkers, showMessaging, showGroup }) => {
   const automation: AutomationDefinition = {
