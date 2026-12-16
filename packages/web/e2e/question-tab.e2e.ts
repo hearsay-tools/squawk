@@ -36,6 +36,7 @@ const MERGE = randomUUID()
 const SUPPORT = randomUUID()
 const CLOSED = randomUUID()
 const MERGE_TITLE = 'Merge the release after the staging checks pass'
+const MERGE_CONTEXT = 'The staging checks passed on **the release branch**.'
 const WAITING = 'abababab-4711-4222-8333-000000000001'
 const WORKER = 'abababab-4711-4222-8333-000000000002'
 const PARENT = 'abababab-4711-4222-8333-000000000003'
@@ -92,7 +93,7 @@ function releaseRun() {
       card('Choose the deployment order', { id: ASK, kind: 'question', blocking: true, context: CONTEXT,
         payload: { questions, askSeq: ask.wait.askSeq, askRequestId: `ask-${MIXED}` } }),
       card(MERGE_TITLE, { id: MERGE, kind: 'merge_pr', authority: 'operator', pr: { owner: 'example', repo: 'release', number: 42 },
-        payload: { prNumber: 42, prUrl: 'https://github.com/example/release/pull/42' } }),
+        context: MERGE_CONTEXT, payload: { prNumber: 42, prUrl: 'https://github.com/example/release/pull/42' } }),
       card('Verify the rollback plan', { blocking: true, context: CONTEXT }),
       card('Notify support', { id: SUPPORT }),
       card('Prepare the changelog', { id: CLOSED, phase: 'dismissed', resolvedAt: now }),
@@ -423,10 +424,17 @@ describe('the Needs you tab', () => {
     selected(MERGE, MERGE_TITLE)
     const header = `${VIEW} [data-slot="action-header"]`
     expect(browser.text(header)).toContain(MERGE_TITLE)
-    expect(browser.text(header)).toContain('Merge PR')
+    expect(browser.text(pill(MERGE))).toContain('Merge PR')
+    expect(browser.count(`${header} [data-slot="pill"]`)).toBe(0)
     expect(browser.text(header)).toContain('does not block the task')
     expect(browser.text(`${header} [data-slot="pr-chip"]`)).toContain('#42')
     expect(browser.count(`${header} time[data-slot="relative-time"]`)).toBe(1)
+    expect(browser.text(`${VIEW} article[data-role="agent"] [data-slot="ask-context"]`)).toContain('The staging checks passed on the release branch.')
+    expect(browser.count(`${VIEW} [data-slot="card-context"]`)).toBe(0)
+    const card = `${VIEW} [data-slot="action-view-card"]`
+    expect(browser.text(`${card} [data-slot="card-options"] > summary`)).toContain('Merge target')
+    expect(browser.evaluate(`document.querySelector('${card} [data-slot="card-options"]').open`)).toBe(false)
+    expect(browser.text(`${card} [data-field-control="select"]`)).toContain('Repository default')
     browser.click(`[data-slot="run-tabs"] a[href="${path(MIXED)}"]`)
     routeShown(MIXED)
     browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"] [data-card-id="${MERGE}"]') !== null`)
@@ -449,6 +457,40 @@ describe('the Needs you tab', () => {
     browser.waitForFunction(`document.querySelector('${VIEW}')?.textContent.includes('Required')`)
     browser.click(pill(MERGE))
     selected(MERGE, MERGE_TITLE)
+  })
+
+  it('lays out the merge card on a phone with a full-width method select, stacked toggles and one folded Merge target', () => {
+    open(MIXED, 360, 640, 'off', `needs-you?card=${MERGE}`)
+    selected(MERGE, MERGE_TITLE)
+    const sample = waitForSettledSample<{
+      card: { x: number; w: number }
+      select: { x: number; w: number; h: number }
+      toggles: { y: number; h: number }[]
+      fold: { y: number; h: number; open: boolean; fields: string[] }
+      lastControl: number
+    } | null>(browser, `(() => {
+      const card = document.querySelector(${JSON.stringify(`${VIEW} [data-slot="action-view-card"]`)});
+      const select = card?.querySelector('[data-field-control="select"]');
+      const fold = card?.querySelector('[data-slot="card-options"]');
+      const rows = card ? [...card.querySelectorAll('[data-slot="card-toggles"] label')] : [];
+      if (!card || !select || !fold || rows.length !== 2 || document.fonts.status !== 'loaded') return null;
+      const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+      const summary = fold.querySelector(':scope > summary');
+      return {
+        card: box(card),
+        select: box(select),
+        toggles: rows.map(box),
+        fold: { ...box(summary), open: fold.open, fields: [...fold.querySelectorAll('[data-field-id]')].map((el) => el.getAttribute('data-field-id')) },
+        lastControl: Math.max(...rows.map((row) => row.getBoundingClientRect().bottom)),
+      };
+    })()`, (value) => value !== null, `${VIEW} [data-slot="action-view-card"]`)!
+    expect(sample.select.w).toBeGreaterThanOrEqual(sample.card.w - 2)
+    expect(sample.select.h).toBeGreaterThanOrEqual(44)
+    expect(sample.toggles[1]!.y).toBeGreaterThanOrEqual(sample.toggles[0]!.y + sample.toggles[0]!.h - 1)
+    expect(sample.fold.open).toBe(false)
+    expect(sample.fold.h).toBeGreaterThanOrEqual(44)
+    expect(sample.fold.y).toBeGreaterThanOrEqual(sample.lastControl - 1)
+    expect(sample.fold.fields).toEqual(['prUrl', 'expectedHeadRef', 'expectedHeadSha'])
   })
 
   it('keeps the dock closed and moves focus to the pane for every pill at 1280 px', () => {

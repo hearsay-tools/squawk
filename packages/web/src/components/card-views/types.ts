@@ -26,6 +26,8 @@ export interface CardViewProps<P = unknown> {
   projectId: string | undefined
   card: SupervisorCard
   fields: readonly CardField[]
+  /** The label of the disclosure that holds the fields marked `advanced`; the `fields` view says "More options" without it. */
+  advancedLabel?: string | undefined
   values: Record<string, unknown>
   setValue(fieldId: string, next: unknown): void
   submit(values?: Record<string, unknown>): Promise<string | undefined> | void

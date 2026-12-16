@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest'
 import type { CardField, SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { ApiError } from '@/api/client'
 import {
+  advancedFieldsSummary,
   barrierCounterLabel,
   cardLinkPill,
   describeCardActionError,
   describeResumeRefusal,
+  drawsAsSelect,
   groupOpenCards,
   hasMissingRequiredField,
   engineFieldDefaults,
@@ -108,5 +110,49 @@ describe('supervisor-cards helpers', () => {
     const items = layoutCardFields(fields)
     expect(items.map((item) => item.kind)).toEqual(['field', 'field', 'toggles'])
     expect(items[2]).toMatchObject({ kind: 'toggles', fields: [{ id: 'a' }, { id: 'b' }] })
+  })
+
+  it('draws a single_select as the shared select only without option descriptions and free text', () => {
+    const options = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]
+    expect(drawsAsSelect({ id: 's', type: 'single_select', label: 'Pick', options })).toBe(true)
+    expect(drawsAsSelect({ id: 's', type: 'single_select', label: 'Pick', options, allowFreeText: false })).toBe(true)
+    expect(drawsAsSelect({ id: 's', type: 'single_select', label: 'Pick', options, allowFreeText: true })).toBe(false)
+    expect(drawsAsSelect({ id: 's', type: 'single_select', label: 'Pick', options: [{ value: 'a', label: 'A', description: 'First' }, options[1]!] })).toBe(false)
+    expect(drawsAsSelect({ id: 'm', type: 'multi_select', label: 'Pick', options })).toBe(false)
+    expect(drawsAsSelect({ id: 't', type: 'text', label: 'Pick' })).toBe(false)
+  })
+
+  it('summarizes the folded fields by their current non-empty values and shortens a git SHA and a pull request URL by shape', () => {
+    const sha = 'abcdef0123456789abcdef0123456789abcdef01'
+    const fields: CardField[] = [
+      { id: 'one', type: 'text', label: 'One' },
+      { id: 'two', type: 'text', label: 'Two' },
+      { id: 'three', type: 'text', label: 'Three' },
+      { id: 'four', type: 'text', label: 'Four' },
+      { id: 'five', type: 'text', label: 'Five' },
+    ]
+    expect(advancedFieldsSummary(fields, {
+      one: ' https://github.com/open-mercato/cezar/pull/5381 ',
+      two: 'feature/fold',
+      three: '   ',
+      four: sha,
+      five: sha.slice(0, 39),
+    })).toBe(`open-mercato/cezar#5381 · feature/fold · ${sha.slice(0, 8)} · ${sha.slice(0, 39)}`)
+    expect(advancedFieldsSummary(fields, {})).toBe('')
+    expect(advancedFieldsSummary(fields, { one: 'https://github.com/open-mercato/cezar/issues/9' })).toBe('https://github.com/open-mercato/cezar/issues/9')
+  })
+
+  it('summarizes folded choices, toggles and display fields by what the reader sees', () => {
+    const fields: CardField[] = [
+      { id: 'pick', type: 'single_select', label: 'Pick', options: [{ value: 'squash', label: 'Squash' }] },
+      { id: 'many', type: 'multi_select', label: 'Many', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] },
+      { id: 'on', type: 'toggle', label: 'Is on' },
+      { id: 'off', type: 'toggle', label: 'Is off' },
+      { id: 'note', type: 'display', label: 'Note', value: 'Read me' },
+      { id: 'agent', type: 'engine', label: 'Agent' },
+    ]
+    expect(advancedFieldsSummary(fields, { pick: 'squash', many: ['a', 'b'], on: true, off: false, agent: { runner: 'claude' } }))
+      .toBe('Squash · a, b · Is on · Read me')
+    expect(advancedFieldsSummary(fields, { pick: 'custom' })).toBe('custom · Read me')
   })
 })

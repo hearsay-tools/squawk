@@ -59,13 +59,14 @@ export const cardUiDescriptorSchema = z.object({
   fields: z.array(cardFieldSchema),               // unchanged
   view: cardViewSchema.optional(),                // the view that draws the open card
   tabLabel: z.string().min(1).max(24).optional(), // the card's link in the dock strip
+  advancedLabel: z.string().min(1).max(60).optional(), // the `fields` view's disclosure for `advanced` fields
   submitLabel, dismissLabel,                      // unchanged
 }).strict();
 ```
 
 - `fields` stays required. It is the submit contract and the fallback view.
 - A view may export `cardName(card, values)`. When it does, the dock link and the card heading show that name instead of `tabLabel` and the card title; the stack passes the live form values.
-- Built-in kinds: `question` returns `tabLabel: 'Question'`, and `view: { id: 'question' }` only for a card linked to an ask (`askRequestId` is set); `start_task` returns `view: { id: 'task-launch' }` and `tabLabel: 'Start task'`, and from slice 3 `submitLabel: 'Start task'`; `manual` returns `view: { id: 'checklist' }`; `merge_pr` returns `tabLabel: 'Merge PR'` and no view.
+- Built-in kinds: `question` returns `tabLabel: 'Question'`, and `view: { id: 'question' }` only for a card linked to an ask (`askRequestId` is set); `start_task` returns `view: { id: 'task-launch' }` and `tabLabel: 'Start task'`, and from slice 3 `submitLabel: 'Start task'`; `manual` returns `view: { id: 'checklist' }`; `merge_pr` returns `tabLabel: 'Merge PR'`, `advancedLabel: 'Merge target'` and no view.
 - A plugin kind may name any view id the cockpit ships and must fill that view's `props`. `CardKindDefinition` does not change: `describeUi` already returns the descriptor.
 - The server does not check that a view id exists. The cockpit owns the views.
 
@@ -79,6 +80,7 @@ export interface CardViewProps<P = unknown> {
   projectId: string | undefined   // the card's project, when it is not the active one
   card: SupervisorCard
   fields: readonly CardField[]
+  advancedLabel?: string          // ui.advancedLabel
   values: Record<string, unknown>
   setValue(fieldId: string, next: unknown): void
   submit(values?: Record<string, unknown>): void   // default: the dock's values for the card
@@ -113,7 +115,7 @@ Views:
 
 | View | Kind | Drawn with | Notes |
 | --- | --- | --- | --- |
-| `fields` | fallback, `merge_pr`, plugin kinds | `CardFieldsGrid`, `CardFieldControl` | Today's card, unchanged. |
+| `fields` | fallback, `merge_pr`, plugin kinds | `CardFieldsGrid`, `CardFieldControl`, `CardOptions`, `OptionSelect` | The card's fields in descriptor order. A plain `single_select` is the shared select. Fields marked `advanced` fold behind one disclosure after the others ([Supervisor Cards](2026-12-06-supervisor-cards.md) §5). |
 | `question` | `question` linked to an ask | `AskCard` | `frame: 'own'`. Keeps the answer draft (`useAnswerDraft`). `AskCard` gains two optional props: `optionsDelivery`, which replaces `delivery.send` for an **Options** answer, and `sendLabel`, which replaces `Send answer`. `optionsDelivery(answers)` receives the structured answers of the current action, including a one-tap option that the draft does not hold (`ask-card.tsx:390-394`). The view maps them to card values and calls `submit(values)`; it sets `sendLabel` to `submitLabel`. So an **Options** answer goes through the card route, and the barrier rule of Supervisor Cards §2 holds (a live native ask is answered at once, as today). **Write a reply** uses `host.replyDelivery`, the ask seam, as before `hearsay-tools/squawk#5114`. In the thread: `surface="decision-zone"`. The Needs you tab and page show the context before the card and offer **Write a reply**. |
 | `task-launch` | `start_task` | `Composer`, `EnginePills`, `DisclosureSummary`, `SwitchRow`, `Button` | `Composer` edits `task`; it gains a prop that refuses attachments: no button, and paste and drop stage no file. `EnginePills` edits `engine`. One **Execution settings** disclosure holds text inputs for `title` and `workflow` and `SwitchRow`s for `worktree` and `autonomous`; it is a new small component, not `ExecutionSettings`, which carries base-branch, webhook, completion and access controls the card cannot submit. The pickers are the one pill row of New Task (`engine-row.css`, one shared rule): Runner, Model and Effort on one line when the box is 550px or wider and the viewport is over 767px; otherwise one full-width pill per line in that order, each with its icon and its field label (`hearsay-tools/squawk#4839`). DOM order is Runner, Model, Effort at every width. The disclosure holds `title` and `workflow` side by side from `sm` up and stacked below it, and the two `SwitchRow`s (dense) side by side from `sm` up and stacked below it. The view names the card: the heading and the dock link show the `title` field's live value when it holds text, else the card title without a leading `Start: `, once each. **Dismiss** and the submit button. Dictation and **Template** stay. No skill pick or **Plan first**. On a phone it keeps the layout of `hearsay-tools/squawk#5197`: the preview row, the pickers and the submit button, with the editor in the bottom sheet. |
 | `checklist` | `manual` | Today's checklist row | `group: 'todo'`. |

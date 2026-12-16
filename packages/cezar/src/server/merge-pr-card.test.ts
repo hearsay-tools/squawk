@@ -166,7 +166,17 @@ describe('merge_pr operator card kind', () => {
     const uiRunning = mergePrCardKind.describeUi({ prNumber: 42 }, { run: { id: run.id, status: RUN_STATUS.running, archived: false }, card: created.card });
     expect(uiRunning.tabLabel).toBe('Merge PR');
     expect(uiRunning.submitLabel).toBe('Merge');
-    expect(uiRunning.fields.map((f) => f.id)).toEqual(['prLink', 'prUrl', 'method', 'expectedHeadRef', 'expectedHeadSha', 'requirePassingChecks', 'markReady']);
+    expect(uiRunning.fields.map((f) => f.id)).toEqual(['method', 'requirePassingChecks', 'markReady', 'prUrl', 'expectedHeadRef', 'expectedHeadSha']);
+    expect(uiRunning.fields.filter((f) => 'advanced' in f && f.advanced).map((f) => f.id)).toEqual(['prUrl', 'expectedHeadRef', 'expectedHeadSha']);
+    expect(uiRunning.advancedLabel).toBe('Merge target');
+    expect(uiRunning.fields.find((f) => f.id === 'method')).not.toHaveProperty('header');
+    expect(uiRunning.fields.find((f) => f.id === 'requirePassingChecks')).toMatchObject({ description: 'Merge only when CI checks are present and pass' });
+    expect(uiRunning.fields.find((f) => f.id === 'markReady')).toMatchObject({ description: 'Promote a draft before the merge' });
+    const uiProposedOff = mergePrCardKind.describeUi({ prNumber: 42, requirePassingChecks: false }, { run: { id: run.id, status: RUN_STATUS.running, archived: false }, card: created.card });
+    expect(uiProposedOff.fields.find((f) => f.id === 'requirePassingChecks')).toMatchObject({
+      defaultValue: false,
+      description: 'The agent proposed off. Branch rules still apply.',
+    });
     const uiContinue = mergePrCardKind.describeUi({ prNumber: 42 }, {
       run: { id: run.id, status: RUN_STATUS.done, archived: false },
       card: { ...created.card, notify: 'always' },

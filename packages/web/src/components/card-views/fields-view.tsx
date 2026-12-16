@@ -1,9 +1,10 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { CardField } from '@open-mercato/cezar-api-client'
 import { emptyCardViewPropsSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { CardFieldControl } from '@/components/supervisor-card-fields'
-import { layoutCardFields } from '@/lib/supervisor-cards'
+import { advancedFieldsSummary, drawsAsSelect, hasMissingRequiredField, layoutCardFields } from '@/lib/supervisor-cards'
 import { cn } from '@/lib/utils'
+import { CardOptions } from './card-options'
 import type { CardViewDefinition, CardViewProps } from './types'
 
 /**
@@ -12,15 +13,26 @@ import type { CardViewDefinition, CardViewProps } from './types'
  */
 export const CardDockReadyContext = createContext<((ready: boolean) => void) | undefined>(undefined)
 
-const WIDE_FIELD_TYPES: ReadonlySet<CardField['type']> = new Set(['display', 'single_select', 'multi_select', 'engine'])
+const WIDE_FIELD_TYPES: ReadonlySet<CardField['type']> = new Set(['display', 'multi_select', 'engine'])
 
+/** A field that spans the grid from `sm`; a choice drawn as the shared select takes one column. */
 function isWideField(field: CardField): boolean {
+  if (field.type === 'single_select') return !drawsAsSelect(field)
   return WIDE_FIELD_TYPES.has(field.type) || (field.type === 'text' && field.multiline === true)
 }
 
+/** The disclosure's label when the descriptor names none. */
+const DEFAULT_ADVANCED_LABEL = 'More options'
+
+/**
+ * The `fields` view's grid. Fields without `advanced` draw in order; a run of toggles sits side
+ * by side from `sm`. Every `advanced` field goes into one disclosure after them, closed unless
+ * a required advanced field is empty when the card opens.
+ */
 export function CardFieldsGrid({
   cardId,
   fields,
+  advancedLabel,
   values,
   disabled,
   projectId,
@@ -29,6 +41,7 @@ export function CardFieldsGrid({
 }: {
   cardId?: string | undefined
   fields: readonly CardField[]
+  advancedLabel?: string | undefined
   values: Record<string, unknown>
   disabled: boolean
   projectId: string | undefined
@@ -48,12 +61,13 @@ export function CardFieldsGrid({
       />
     </div>
   )
+  const folded = fields.filter((field) => field.advanced === true)
   return (
     <div data-slot="card-fields" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {layoutCardFields(fields).map((item) => {
+      {layoutCardFields(fields.filter((field) => field.advanced !== true)).map((item) => {
         if (item.kind === 'toggles') {
           return (
-            <div key={`toggles:${item.fields[0]!.id}`} data-slot="card-toggles" className="min-w-0 divide-y divide-border sm:col-span-2">
+            <div key={`toggles:${item.fields[0]!.id}`} data-slot="card-toggles" className="grid min-w-0 grid-cols-1 gap-x-4 divide-y divide-border sm:col-span-2 sm:grid-cols-2 sm:divide-y-0">
               {item.fields.map((field) => renderControl(field))}
             </div>
           )
@@ -64,13 +78,48 @@ export function CardFieldsGrid({
           </div>
         )
       })}
+      {folded.length > 0 ? (
+        <AdvancedFields label={advancedLabel} fields={folded} values={values} renderControl={renderControl} />
+      ) : null}
     </div>
+  )
+}
+
+function AdvancedFields({
+  label,
+  fields,
+  values,
+  renderControl,
+}: {
+  label: string | undefined
+  fields: readonly CardField[]
+  values: Record<string, unknown>
+  renderControl: (field: CardField) => ReactNode
+}) {
+  const [openAtMount] = useState(() => hasMissingRequiredField(fields, values))
+  return (
+    <CardOptions
+      slot="card-options"
+      summarySlot="card-options-summary"
+      label={label ?? DEFAULT_ADVANCED_LABEL}
+      summary={advancedFieldsSummary(fields, values)}
+      open={openAtMount}
+      className="sm:col-span-2"
+      bodyClassName="grid grid-cols-1 gap-2 sm:grid-cols-2"
+    >
+      {fields.map((field) => (
+        <div key={field.id} className={cn('min-w-0', isWideField(field) && 'sm:col-span-2')}>
+          {renderControl(field)}
+        </div>
+      ))}
+    </CardOptions>
   )
 }
 
 function FieldsCardView({
   card,
   fields,
+  advancedLabel,
   values,
   setValue,
   busy,
@@ -90,6 +139,7 @@ function FieldsCardView({
     <CardFieldsGrid
       cardId={card.id}
       fields={fields}
+      advancedLabel={advancedLabel}
       values={values}
       disabled={busy}
       projectId={projectId}

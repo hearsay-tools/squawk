@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { chooseOption } from '@/test/option-select.testkit'
 import { createQueryClient } from '@/api/query-client'
 import { ProposedByLink } from '@/routes/task-thread/parent-task-link'
 import { jsonResponse } from '@/test/fetch-routes'
@@ -277,6 +278,71 @@ describe('SupervisorCardStack', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { values: Record<string, unknown> }
     expect(body.values).toMatchObject({ task: 'Audit logs', effort: 'high', tags: ['ops', 'beta', 'alpha2'], worktree: false })
+  })
+
+  it('draws a merge card with the select, side-by-side toggles, one folded Merge target and the pull request chip, and submits the folded values', async () => {
+    const mergeId = '00000000-0000-4000-8000-000000000051'
+    const url = 'https://github.com/open-mercato/cezar/pull/5381'
+    const sha = 'abcdef0123456789abcdef0123456789abcdef01'
+    const merge = card(mergeId, {
+      kind: 'merge_pr',
+      authority: 'operator',
+      title: 'Merge the card change',
+      pr: { owner: 'open-mercato', repo: 'cezar', number: 5381 },
+    })
+    const cardUis: Record<string, CardUiDescriptor> = {
+      [mergeId]: {
+        tabLabel: 'Merge PR',
+        submitLabel: 'Merge',
+        advancedLabel: 'Merge target',
+        fields: [
+          { id: 'method', type: 'single_select', label: 'Merge method', options: [{ value: '__default__', label: 'Repository default' }, { value: 'squash', label: 'Squash' }], defaultValue: '__default__' },
+          { id: 'requirePassingChecks', type: 'toggle', label: 'Require passing checks', description: 'Merge only when CI checks are present and pass', defaultValue: true },
+          { id: 'markReady', type: 'toggle', label: 'Mark draft ready', description: 'Promote a draft before the merge', defaultValue: true },
+          { id: 'prUrl', type: 'text', label: 'PR URL', defaultValue: url, required: true, advanced: true },
+          { id: 'expectedHeadRef', type: 'text', label: 'Expected branch', defaultValue: 'feature/fold', advanced: true },
+          { id: 'expectedHeadSha', type: 'text', label: 'Expected head SHA', defaultValue: sha, advanced: true },
+        ],
+      },
+    }
+    fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...merge, phase: CARD_SUBMITTED }, resumed: false }))
+    const { container } = renderStack({ id: 'run-merge', status: RUN_STATUS.running, cards: [merge], cardUis })
+
+    const shell = container.querySelector('[data-slot="supervisor-card"]')!
+    expect(shell.querySelector('h3 + [data-slot="pr-chip"]')?.textContent).toContain('#5381')
+    expect(shell.querySelector('[data-slot="card-link-pill"]')).toBeNull()
+    const fold = shell.querySelector<HTMLDetailsElement>('[data-slot="card-options"]')!
+    expect(fold.open).toBe(false)
+    expect(within(fold).getByText('Merge target')).toBeTruthy()
+    expect(fold.querySelector('[data-slot="card-options-summary"]')?.textContent).toBe(`open-mercato/cezar#5381 · feature/fold · ${sha.slice(0, 8)}`)
+    expect(shell.querySelectorAll('[data-slot="card-toggles"] [role="switch"]')).toHaveLength(2)
+
+    await chooseOption('Merge method', 'Squash')
+    fireEvent.change(screen.getByLabelText('Expected branch'), { target: { value: 'release/2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Merge: Merge the card change' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { values: Record<string, unknown> }
+    expect(body.values).toMatchObject({ method: 'squash', requirePassingChecks: true, markReady: true, prUrl: url, expectedHeadRef: 'release/2', expectedHeadSha: sha })
+  })
+
+  it('opens the Merge target fold on a card whose required PR URL is empty and keeps Merge disabled until it is filled', () => {
+    const mergeId = '00000000-0000-4000-8000-000000000052'
+    const merge = card(mergeId, { kind: 'merge_pr', authority: 'operator', title: 'Merge without target' })
+    const { container } = renderStack({
+      id: 'run-merge-empty',
+      status: RUN_STATUS.running,
+      cards: [merge],
+      cardUis: {
+        [mergeId]: {
+          submitLabel: 'Merge',
+          advancedLabel: 'Merge target',
+          fields: [{ id: 'prUrl', type: 'text', label: 'PR URL', defaultValue: '', required: true, advanced: true }],
+        },
+      },
+    })
+    expect(container.querySelector<HTMLDetailsElement>('[data-slot="card-options"]')!.open).toBe(true)
+    expect((screen.getByRole('button', { name: 'Merge: Merge without target' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(container.querySelector('[data-slot="pr-chip"]')).toBeNull()
   })
 
   it('syncs custom select input when a keyed server update changes an untouched card default', async () => {

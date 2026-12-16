@@ -2,9 +2,10 @@ import { createContext, type ChangeEvent, useContext, useEffect, useId, useState
 import { CheckIcon, ExternalLinkIcon, XIcon } from 'lucide-react'
 import type { CardField } from '@open-mercato/cezar-api-client'
 import { EnginePills, engineRunBody, useResolvedEngine, type EnginePick } from '@/components/engine-pills'
+import { OptionSelect } from '@/components/option-select'
 import { SwitchRow } from '@/components/switch-row'
 import { Textarea } from '@/components/ui/textarea'
-import { engineValueOf, sameEngineValue } from '@/lib/supervisor-cards'
+import { drawsAsSelect, engineValueOf, sameEngineValue } from '@/lib/supervisor-cards'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 /**
@@ -23,6 +24,24 @@ export interface CardEngineDraftStore {
 }
 
 export const CardEngineDraftContext = createContext<CardEngineDraftStore | undefined>(undefined)
+
+type LabelledCardField = Extract<CardField, { type: 'text' | 'single_select' | 'multi_select' }>
+
+/** A field's name: its `header` chip when that differs from the label, the label, and the required mark. */
+function FieldCaption({ field }: { field: LabelledCardField }) {
+  const showHeader = Boolean(field.header && field.header.trim().toLowerCase() !== field.label.trim().toLowerCase())
+  return (
+    <>
+      {showHeader ? (
+        <span className="inline-flex items-center rounded-sm bg-muted px-1.5 py-px text-xs font-semibold text-foreground">
+          {field.header}
+        </span>
+      ) : null}
+      <span className="break-words">{field.label}</span>
+      {field.required ? <span className="text-semantic-amber" aria-hidden="true">*</span> : null}
+    </>
+  )
+}
 
 export function CardFieldControl({
   field,
@@ -68,9 +87,6 @@ export function CardFieldControl({
   }
   if (field.type === 'text') {
     const text = typeof value === 'string' ? value : ''
-    const showHeader = Boolean(
-      field.header && field.header.trim().toLowerCase() !== field.label.trim().toLowerCase(),
-    )
     const textControlProps = {
       id: inputId,
       value: text,
@@ -83,13 +99,7 @@ export function CardFieldControl({
     return (
       <div className="flex flex-col gap-1">
         <label htmlFor={inputId} className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
-          {showHeader ? (
-            <span className="inline-flex items-center rounded-sm bg-muted px-1.5 py-px text-xs font-semibold text-foreground">
-              {field.header}
-            </span>
-          ) : null}
-          <span className="break-words">{field.label}</span>
-          {field.required ? <span className="text-semantic-amber" aria-hidden="true">*</span> : null}
+          <FieldCaption field={field} />
         </label>
         {field.multiline ? (
           <Textarea
@@ -236,6 +246,15 @@ function initialCustomSelection(
     : (selected.find((item) => !optionValues.has(item)) ?? '')
 }
 
+type SelectCardField = Extract<CardField, { type: 'single_select' | 'multi_select' }>
+
+/**
+ * The shared way to draw a card choice. A `single_select` whose options carry no `description` and
+ * that takes no free text is the shared select (`OptionSelect`), with its label above and its value
+ * the option's `value`. Every other choice (options with a `description`, `allowFreeText`, every
+ * `multi_select`) is a row of option buttons, so a descriptor picks the form by its data and no view
+ * draws a choice of its own.
+ */
 function CardSelectField({
   field,
   value,
@@ -243,7 +262,59 @@ function CardSelectField({
   inputId,
   onChange,
 }: {
-  field: Extract<CardField, { type: 'single_select' | 'multi_select' }>
+  field: SelectCardField
+  value: unknown
+  disabled: boolean
+  inputId: string
+  onChange: (next: unknown) => void
+}) {
+  if (drawsAsSelect(field)) {
+    return <CardSingleSelect field={field} value={value} disabled={disabled} inputId={inputId} onChange={onChange} />
+  }
+  return <CardOptionButtons field={field} value={value} disabled={disabled} inputId={inputId} onChange={onChange} />
+}
+
+function CardSingleSelect({
+  field,
+  value,
+  disabled,
+  inputId,
+  onChange,
+}: {
+  field: Extract<CardField, { type: 'single_select' }>
+  value: unknown
+  disabled: boolean
+  inputId: string
+  onChange: (next: unknown) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={inputId} className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
+        <FieldCaption field={field} />
+      </label>
+      <OptionSelect
+        id={inputId}
+        data-field-control="select"
+        aria-required={field.required || undefined}
+        value={typeof value === 'string' ? value : ''}
+        onValueChange={onChange}
+        options={field.options.map((option) => ({ value: option.value, label: option.label }))}
+        disabled={disabled}
+        placeholder="Choose one"
+        className="w-full min-w-0 bg-background data-[size=default]:h-9 max-md:data-[size=default]:h-tap touch:data-[size=default]:h-tap"
+      />
+    </div>
+  )
+}
+
+function CardOptionButtons({
+  field,
+  value,
+  disabled,
+  inputId,
+  onChange,
+}: {
+  field: SelectCardField
   value: unknown
   disabled: boolean
   inputId: string
@@ -292,13 +363,7 @@ function CardSelectField({
   return (
     <fieldset className="flex flex-col gap-1.5" disabled={disabled} aria-required={field.required || undefined}>
       <legend className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
-        {field.header && field.header.trim().toLowerCase() !== field.label.trim().toLowerCase() ? (
-          <span className="inline-flex items-center rounded-sm bg-muted px-1.5 py-px text-xs font-semibold text-foreground">
-            {field.header}
-          </span>
-        ) : null}
-        <span className="break-words">{field.label}</span>
-        {field.required ? <span className="text-semantic-amber" aria-hidden="true">*</span> : null}
+        <FieldCaption field={field} />
       </legend>
       <div className="flex flex-wrap gap-1.5">
         {field.options.map((option) => {

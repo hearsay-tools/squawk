@@ -75,6 +75,30 @@ describe('Supervisor Cards contract', () => {
     expect(CARD_CLOSED_RETENTION_LIMIT).toBe(16);
   });
 
+  it('accepts advanced on every field type and refuses other unknown keys', () => {
+    for (const field of [
+      { id: 't', type: 'text', label: 'Note' },
+      { id: 's', type: 'single_select', label: 'Pick', options: [{ value: 'a', label: 'A' }] },
+      { id: 'm', type: 'multi_select', label: 'Many', options: [{ value: 'a', label: 'A' }] },
+      { id: 'g', type: 'toggle', label: 'Flag' },
+      { id: 'e', type: 'engine', label: 'Agent' },
+      { id: 'd', type: 'display', label: 'PR', value: '#5037' },
+    ]) {
+      expect(cardFieldSchema.safeParse({ ...field, advanced: true }).success).toBe(true);
+      expect(cardFieldSchema.safeParse({ ...field, advanced: false }).success).toBe(true);
+      expect(cardFieldSchema.safeParse({ ...field, advanced: 'yes' }).success).toBe(false);
+      expect(cardFieldSchema.safeParse({ ...field, folded: true }).success).toBe(false);
+    }
+  });
+
+  it('validates advancedLabel on cardUiDescriptorSchema', () => {
+    expect(cardUiDescriptorSchema.safeParse({ fields: [], advancedLabel: 'Merge target' }).success).toBe(true);
+    expect(cardUiDescriptorSchema.safeParse({ fields: [], advancedLabel: 'x'.repeat(60) }).success).toBe(true);
+    expect(cardUiDescriptorSchema.safeParse({ fields: [], advancedLabel: '' }).success).toBe(false);
+    expect(cardUiDescriptorSchema.safeParse({ fields: [], advancedLabel: 'x'.repeat(61) }).success).toBe(false);
+    expect(cardUiDescriptorSchema.safeParse({ fields: [], advancedlabel: 'Merge target' }).success).toBe(false);
+  });
+
   it('validates cardViewSchema and view / tabLabel keys on cardUiDescriptorSchema', () => {
     expect(cardViewSchema.safeParse({ id: 'question' }).success).toBe(true);
     expect(cardViewSchema.safeParse({ id: 'task-launch', props: { mode: 'compact' } }).success).toBe(true);
