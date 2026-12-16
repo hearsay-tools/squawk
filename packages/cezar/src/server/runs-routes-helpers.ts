@@ -98,7 +98,7 @@ export function withCardUis(
   store?: RunLookup,
 ): RunRecord & { cardUis?: Record<string, CardUiDescriptor>; waitDisplay?: WaitDisplay } {
   const cardUis = projectCardUis(run);
-  const waitDisplay = projectWaitDisplay(run, store);
+  const waitDisplay = store ? projectWaitDisplay(run, store) : undefined;
   if (!cardUis && !waitDisplay) return run;
   return {
     ...run,
@@ -112,7 +112,7 @@ export function withUsage(run: RunRecord, finishBlocked?: string | null, store?:
   const { sessionId, backend } = latestSession(run);
   const command = sessionId ? resumeCommand(resolveRunnerId(backend), sessionId) : null;
   const cardUis = projectCardUis(run);
-  const waitDisplay = projectWaitDisplay(run, store);
+  const waitDisplay = store ? projectWaitDisplay(run, store) : undefined;
   return {
     ...run,
     ...(usage ? { usage } : {}),

@@ -147,9 +147,11 @@ export type WaitKindRegistration = Policy & {
   awaitsTask?: (wait: Wait, taskId: string, store: RunLookup) => boolean;
   /** Read-time projection of this wait into display rows for the cockpit Overview card. */
   describe?: (wait: Wait, context: WaitDisplayContext) => WaitDisplayRow[];
-  /** Whether a resolved wait of this kind shows as an owed result while waiting for delivery. */
+  /** Whether a resolved wait of this kind shows as an owed result while waiting for delivery.
+   *  Defaults to `true` for plugin wait kinds and `false` for built-in kinds. */
   displayOwesResult?: boolean;
-  /** Whether the newest settled wait of this kind shows under "Last result" when none is open. */
+  /** Shows the newest settled wait of this kind under "Last result" when none is open. `order` sorts kinds
+   *  there; `clearedByError` hides it while a wait error is retained, and an open wait of this kind hides that error. */
   displayLastSettled?: { order: number; clearedByError?: boolean };
 };
 export type WaitKindRow = WaitKindRegistration;

@@ -233,6 +233,11 @@ describe('projectWaitDisplay', () => {
         label: 'Waiting for request reply', at: minute(15),
       },
     ]);
+
+    const omittedMode = makeRequestWait({ id: uuid(54), requestIds: [reqId, unknownReqId], deadline: minute(15) });
+    delete (omittedMode as { mode?: string }).mode;
+    const omittedDisplay = projectWaitDisplay({ ...parent, waits: [omittedMode] }, makeStore([parent, worker]));
+    expect(omittedDisplay?.open.map(row => row.detail)).toEqual(['any', 'any']);
   });
 
   it('projects pr, timer, process, subagent, and plugin waits in owed-then-deadline order', () => {
@@ -331,6 +336,7 @@ describe('projectWaitDisplay', () => {
     const store = makeStore([parent, worker]);
 
     expect(withUsage(parent, null, store).waitDisplay?.open[0]?.label).toBe('Live worker title');
+    expect(withUsage(parent, null).waitDisplay).toBeUndefined();
     expect(withCardUis(parent, store).waitDisplay?.open[0]?.label).toBe('Live worker title');
   });
 

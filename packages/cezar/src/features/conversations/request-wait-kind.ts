@@ -238,7 +238,7 @@ function describeRequestWait(wait: RequestWaitEntry, context: WaitDisplayContext
   const pendingIds = wait.requestIds.filter(id => !answered.has(id));
   const root = context.store ? familyRecordOf(context.run, id => context.store?.getRun(id)) : undefined;
   const messages = conversationOf(root)?.messages;
-  const detail = pendingIds.length > 1 && wait.mode === 'any' ? 'any' : undefined;
+  const detail = pendingIds.length > 1 && (wait.mode ?? 'any') === 'any' ? 'any' : undefined;
   return pendingIds.map((requestId) => {
     const recipientRunId = messages?.find(message => message.id === requestId)?.recipientRunId;
     const target = recipientRunId ? context.store?.getRun(recipientRunId) : undefined;
