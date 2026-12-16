@@ -39,13 +39,14 @@ export function decidingChecks(checks: ForgeCheck[]): ForgeCheck[] {
 }
 
 /**
- * The checks that decide a cancellation (hearsay-tools/squawk#5425). With the base branch's required
- * names known, only a required row or a row of a required name decides, also before the required rows
- * appear. While the names are unknown or empty, the rule of `decidingChecks` holds.
+ * The checks that decide a cancellation (hearsay-tools/squawk#5425). Once a row is marked required,
+ * only required rows decide. Before any is, with the base branch's required names known, only a row of
+ * a required name decides, so an optional cancel never does. While the names are unknown or empty, the
+ * rule of `decidingChecks` holds.
  */
 export function decidingCancellations(checks: ForgeCheck[], requiredNames?: readonly string[]): ForgeCheck[] {
-  if (!requiredNames?.length) return decidingChecks(checks);
-  return checks.filter(c => c.required || requiredNames.includes(c.name));
+  if (!requiredNames?.length || checks.some(c => c.required)) return decidingChecks(checks);
+  return checks.filter(c => requiredNames.includes(c.name));
 }
 
 /** The outcome of settled checks. A cancelled check that is not required never decides it. */
