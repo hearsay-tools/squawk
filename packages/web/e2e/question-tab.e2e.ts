@@ -399,7 +399,8 @@ describe('the Needs you tab', () => {
           && jump.contains(document.elementFromPoint(x, y));
       })()`, undefined, JUMP)).toBe(true)
       browser.click(JUMP)
-      browser.waitForFunction(`document.querySelector('${JUMP}') === null`)
+      // The button stays mounted so the scroller never resizes; hidden means invisible and inert.
+      browser.waitForFunction(`(() => { const jump = document.querySelector('${JUMP}'); return jump.inert && getComputedStyle(jump).visibility === 'hidden' })()`)
       const after = sampleView()
       expect(after.scrollTop).toBeGreaterThan(0)
       expect(after.windowScroll).toBe(0)
