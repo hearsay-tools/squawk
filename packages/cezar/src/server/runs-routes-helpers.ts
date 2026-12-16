@@ -7,6 +7,7 @@ import { loadConfig } from '../config.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { profileEnv } from '../core/agent-profiles.ts';
 import { cardKind, cardKindsSealed } from '../core/card-kind-registry.ts';
+import { activeTaskFilters, projectCockpitTaskFilters, type ActiveCockpitTaskFilters } from '../core/cockpit-items.ts';
 import { delegationFailure } from '../core/delegation-error.ts';
 import { currentUsage } from '../core/process-usage.ts';
 import type { ProviderId } from '../core/provider-auth.ts';
@@ -68,9 +69,29 @@ export function foldedLength(task: string, stack: Array<{ text: string }>): numb
     .join('\n\n').length;
 }
 
-export function withLiveUsage(summary: RunSummary): RunSummary {
+function withRunSummaryProjections(summary: RunSummary, active: ActiveCockpitTaskFilters): RunSummary {
   const usage = currentUsage(summary.id);
-  return usage ? { ...summary, usage } : summary;
+  const projected = projectCockpitTaskFilters(summary, process.env, active);
+  if (!usage && !projected.cockpitFilters && !projected.cockpitFilterUnknown) {
+    if (summary.cockpitFilters === undefined && summary.cockpitFilterUnknown === undefined) return summary;
+    const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, ...rest } = summary;
+    return rest;
+  }
+  const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, ...base } = summary;
+  return {
+    ...base,
+    ...(usage ? { usage } : {}),
+    ...projected,
+  };
+}
+
+export function withLiveUsage(summary: RunSummary): RunSummary {
+  return withRunSummaryProjections(summary, activeTaskFilters(process.env));
+}
+
+export function withLiveUsageList(summaries: readonly RunSummary[]): RunSummary[] {
+  const active = activeTaskFilters(process.env);
+  return summaries.map((summary) => withRunSummaryProjections(summary, active));
 }
 
 export function projectCardUis(run: RunRecord): Record<string, CardUiDescriptor> | undefined {

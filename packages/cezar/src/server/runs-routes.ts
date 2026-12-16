@@ -15,11 +15,9 @@ import { gitCommitSchema } from '@open-mercato/cezar-contract/repo-requests';
 import { ARCHIVED_RUNS_PAGE_DEFAULT } from '@open-mercato/cezar-contract/run-limits';
 import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
 import {
-  archiveFinishedRequestSchema,
   archiveSchema,
   continueSchema,
   deleteRunQuerySchema,
-  markAllReadRequestSchema,
   messageInputSchema as messageSchema,
   notifyRunInputSchema,
   openInSchema,
@@ -79,6 +77,7 @@ import type { ProjectContext } from './project-context.ts';
 import { protectFallbackRun, runArtifactDirectory } from './project-run-files.ts';
 import { preparePublishCheckout, runCheckout } from './run-checkout.ts';
 import { createCockpitItemsRoutes } from './cockpit-items-routes.ts';
+import { createRunBulkRoutes } from './runs-bulk-routes.ts';
 import { runRelationships } from './run-relationships.ts';
 import type {
   ProjectApiEnv,
@@ -135,11 +134,12 @@ import {
   continuePick,
   liveNativeQuestionMessageRefusal,
   withLiveUsage,
+  withLiveUsageList,
   withUsage,
 } from './runs-routes-helpers.ts';
 import type { WorkspaceProjects } from './workspace-projects.ts';
 
-export { withLiveUsage } from './runs-routes-helpers.ts';
+export { withLiveUsage, withLiveUsageList } from './runs-routes-helpers.ts';
 
 export interface RunsRouteDeps {
   servesCockpitLink?: (path: string) => boolean;
@@ -236,7 +236,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         catch (error) { return taskFailure(c, error); }
       }
       const archivedWindow = c.req.valid('query').archived === 'recent' ? ARCHIVED_WINDOW : undefined;
-      return c.json(project.store.queries.listRunSummaries({ archivedWindow }).runs.map(withLiveUsage));
+      return c.json(withLiveUsageList(project.store.queries.listRunSummaries({ archivedWindow }).runs));
     })
     .get('/run-summaries/archived', queryZodValidator(archivedRunsQuerySchema), (c) => {
       const { before, limit, q } = c.req.valid('query');
@@ -249,7 +249,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         ...(q !== undefined ? { q } : {}),
       });
       if ('error' in page) return c.json({ error: page.error }, 400);
-      const body: ArchivedRunsResponse = { ...page, runs: page.runs.map(withLiveUsage) };
+      const body: ArchivedRunsResponse = { ...page, runs: withLiveUsageList(page.runs) };
       return c.json(body);
     })
     .route('/', createCockpitItemsRoutes(deps.servesCockpitLink))
@@ -266,10 +266,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         return result.status === 200 ? c.json(result.body, 200) : c.json(result.body, 409);
       } catch (error) { return taskFailure(c, error); }
     })
-    .post('/runs/archive-finished', jsonZodValidator(archiveFinishedRequestSchema, { absent: {}, malformed: null }), (c) =>
-      c.json(c.get('project').store.archive.archiveFinished(c.req.valid('json').scope, c.req.valid('json').automation)))
-    .post('/runs/read-all', jsonZodValidator(markAllReadRequestSchema, { absent: {}, malformed: null }), (c) =>
-      c.json({ read: c.get('project').store.readFlags.markAllRead(c.req.valid('json').automation) }))
+    .route('/', createRunBulkRoutes())
     .post('/runs/:id/archive', jsonZodValidator(archiveSchema, { absent: ({}) }), async (c) => {
       const { store } = c.get('project');
       const id = c.req.param('id');

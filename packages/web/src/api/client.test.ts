@@ -250,11 +250,11 @@ describe('request shapes', () => {
       body: { scope: 'unpinned' },
     },
     {
-      name: 'archiveProjectFinished (sidebar tab filter, #1332)',
-      call: () => archiveFinished(projectAddress({ projectId: 'other' }), 'unpinned', true),
+      name: 'archiveProjectFinished (sidebar tab filter, #1332, #5459)',
+      call: () => archiveFinished(projectAddress({ projectId: 'other' }), 'unpinned', 'automations'),
       path: '/api/v1/p/other/runs/archive-finished',
       method: 'POST',
-      body: { scope: 'unpinned', automation: true },
+      body: { scope: 'unpinned', filter: 'automations' },
     },
     { name: 'finishRun', call: () => finishRun('run-1'), path: '/api/v1/runs/run-1/finish', method: 'POST' },
     {

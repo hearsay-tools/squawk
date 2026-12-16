@@ -49,3 +49,16 @@ export const cockpitTaskLineSchema = z.strictObject({
 }).refine(line => !line.link || [...line.text, ' ', ...line.link.label].length <= 240);
 export type CockpitTaskLine = z.infer<typeof cockpitTaskLineSchema>;
 export const cockpitTaskItemsSchema = z.object({ lines: z.array(cockpitTaskLineSchema) });
+
+export const RESERVED_TASK_FILTER_IDS = ['all', 'direct'] as const;
+export const cockpitTaskFilterIdSchema = cockpitItemIdSchema.refine(
+  id => id !== 'all' && id !== 'direct',
+  'reserved task filter id',
+);
+export const cockpitTaskFilterItemSchema = z.strictObject({
+  id: cockpitTaskFilterIdSchema,
+  label: text(40),
+  emptyText: text(160).optional(),
+  order: z.int(),
+});
+export type CockpitTaskFilterItem = z.infer<typeof cockpitTaskFilterItemSchema>;

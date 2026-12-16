@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { RunSummary } from '@open-mercato/cezar-api-client'
+import type { CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { useTaskPreviewHandoff } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
@@ -16,22 +16,23 @@ import { cn } from '@/lib/utils'
  * so the two pages read as one surface.
  */
 
-/** All / Direct tasks / Automations, each with the count it would show. Independent of the
- *  Active / Archived tabs: switching tabs keeps the origin. `automations` is
- *  `useAutomationsAvailable`: without it there is no Automations chip. */
+/** All / Direct / registered plugin task filters, each with the count it would show. Hidden when
+ *  no plugin task filters are registered. Independent of Active / Archived tabs. */
 export function OriginFilter({
   origin,
   counts,
-  automations,
+  taskFilters,
   onChange,
   compact = false,
 }: {
   origin: TaskOrigin
-  counts: Record<TaskOrigin, number>
-  automations: boolean
+  counts: Record<string, number>
+  taskFilters: readonly CockpitTaskFilterItem[]
   onChange: (origin: TaskOrigin) => void
   compact?: boolean
 }) {
+  const origins = taskOrigins(taskFilters)
+  if (origins.length === 0) return null
   return (
     <div
       role="group"
@@ -42,7 +43,7 @@ export function OriginFilter({
         compact ? 'inline-flex rounded-md border border-border bg-card p-0.5 gap-0.5' : 'gap-1.5',
       )}
     >
-      {taskOrigins(automations).map((option) => {
+      {origins.map((option) => {
         const pressed = option.value === origin
         return (
           <button
@@ -59,7 +60,7 @@ export function OriginFilter({
             )}
           >
             {option.label}{' '}
-            <Count value={counts[option.value]} />
+            <Count value={counts[option.value] ?? 0} />
           </button>
         )
       })}

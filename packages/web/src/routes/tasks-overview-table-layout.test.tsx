@@ -25,7 +25,7 @@ describe('TasksOverview — mobile actions', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task actions' }), { key: 'ArrowDown' })
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Archive finished (1)', 'Mark all read (1)'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Mark all read (1)' }))
-    expect(onMarkAllRead).toHaveBeenCalledWith(false)
+    expect(onMarkAllRead).toHaveBeenCalledWith('direct')
   })
 
   it('disables the shared archive controls while a request is pending', () => {
@@ -45,7 +45,7 @@ describe('TasksOverview — mobile actions', () => {
     const search = screen.getByRole('textbox', { name: 'Search tasks' })
     expect(search.getAttribute('placeholder')).toBe('Search tasks…')
     setOverviewDesktop(true)
-    expect(search.getAttribute('placeholder')).toBe('Search tasks or automations…')
+    expect(search.getAttribute('placeholder')).toBe('Search tasks, branches, workflows…')
   })
 
   it.each([
@@ -687,7 +687,6 @@ describe('TasksOverview — usage cells', () => {
             <TasksOverview
               runs={runs}
               view="active"
-              automations
               onViewChange={vi.fn()}
               onArchiveFinished={vi.fn()}
               onMarkAllRead={vi.fn()}

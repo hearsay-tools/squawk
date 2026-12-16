@@ -13,7 +13,7 @@ async function fresh() {
 const route = { id: 'notice', method: 'GET', path: '/api/v1/notice', handle: () => new Response() } as const;
 const target = { kind: 'route', path: route.path } as const;
 const item = { id: 'notice', scope: 'project', label: 'Notice', icon: 'Bell', order: 10, target } as const;
-const run = { id: 'task', status: RUN_STATUS.done, automationId: 'auto' };
+const run = { id: 'task', status: RUN_STATUS.done, archived: false, automationId: 'auto' };
 
 it('resolves routes after setup, orders visible links by order then ID and seals snapshots', async () => {
   const { runPluginSetup, cockpitNavigation, sealCockpitItems } = await fresh();
@@ -92,4 +92,114 @@ it('isolates broken providers, passes only task facts and checks ownership on ea
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'broken' failed"));
   expect(render).toHaveBeenCalledWith(run, {});
   expect(cockpitTaskLines(run, { SHOW: 'yes' })).toEqual([{ id: 'mine', text: 'Open', link }, ok]);
+});
+
+it('registers task filters in their own namespace, validates bounds and rolls back failures atomically', async () => {
+  const { runPluginSetup, sealCockpitItems, cockpitTaskFilters, cockpitNavigation, MAX_COCKPIT_TASK_FILTERS } = await fresh();
+  // Same ID across navigation and taskFilter namespaces is allowed.
+  const contributions = await runPluginSetup(api => {
+    api.registerHttpRoute(route);
+    api.registerCockpitNavigation({ ...item, id: 'shared' });
+    api.registerCockpitTaskFilter({ id: 'shared', label: 'Shared', emptyText: 'No shared tasks.', order: 20, matches: () => true });
+    api.registerCockpitTaskFilter({ id: 'beta', label: 'Beta', order: 10, enabled: env => env.BETA !== '0', matches: () => false });
+    api.registerCockpitTaskFilter({ id: 'alpha', label: 'Alpha', order: 10, matches: () => false });
+  });
+  expect(contributions.cockpitTaskFilters).toEqual(['shared', 'beta', 'alpha']);
+  expect(cockpitTaskFilters({})).toEqual([]);
+
+  // Reserved IDs, duplicates inside taskFilter, bad schema, and async callbacks all roll back the whole plugin.
+  for (const bad of [
+    { id: 'all', label: 'All', order: 1, matches: () => true },
+    { id: 'direct', label: 'Direct', order: 1, matches: () => true },
+    { id: 'shared', label: 'Dup across plugins', order: 1, matches: () => true },
+    { id: 'too-long-label', label: 'x'.repeat(41), order: 1, matches: () => true },
+    { id: 'too-long-empty', label: 'Ok', emptyText: 'x'.repeat(161), order: 1, matches: () => true },
+    { id: 'control-char', label: 'Bad\nLabel', order: 1, matches: () => true },
+    { id: 'untrimmed', label: ' Spaced ', order: 1, matches: () => true },
+    { id: 'float-order', label: 'Float', order: 1.5, matches: () => true },
+    { id: 'async-matches', label: 'Async', order: 1, matches: (async () => true) as unknown as () => boolean },
+    { id: 'async-enabled', label: 'Async', order: 1, enabled: (async () => true) as unknown as () => boolean, matches: () => true },
+  ]) {
+    await expect(runPluginSetup(api => {
+      api.registerCockpitTaskFilter({ id: 'innocent', label: 'Innocent', order: 99, matches: () => false });
+      api.registerCockpitTaskFilter(bad);
+    })).rejects.toThrow(/Cockpit task filter/);
+  }
+  await expect(runPluginSetup(api => {
+    api.registerCockpitTaskFilter({ id: 'dup', label: 'One', order: 1, matches: () => false });
+    api.registerCockpitTaskFilter({ id: 'dup', label: 'Two', order: 2, matches: () => false });
+  })).rejects.toThrow(/twice/);
+
+  // Cap at 16 filters per host; 17th rolls back cleanly.
+  const remaining = MAX_COCKPIT_TASK_FILTERS - 3;
+  await runPluginSetup(api => {
+    for (let i = 0; i < remaining; i++) {
+      api.registerCockpitTaskFilter({ id: `f-${String(i).padStart(2, '0')}`, label: `F${i}`, order: 50 + i, matches: () => false });
+    }
+  });
+  await expect(runPluginSetup(api => {
+    api.registerCockpitTaskFilter({ id: 'seventeenth', label: 'Too many', order: 99, matches: () => false });
+  })).rejects.toThrow(/at most 16/);
+
+  sealCockpitItems();
+  expect(cockpitNavigation({}).map(link => link.id)).toEqual(['shared']);
+  expect(cockpitTaskFilters({}).slice(0, 3).map(filter => filter.id)).toEqual(['alpha', 'beta', 'shared']);
+  expect(cockpitTaskFilters({ BETA: '0' }).map(filter => filter.id)).not.toContain('beta');
+  expect(cockpitTaskFilters({}).map(filter => filter.id)).not.toContain('innocent');
+  await expect(runPluginSetup(api => api.registerCockpitTaskFilter({ id: 'late', label: 'Late', order: 1, matches: () => false }))).rejects.toThrow(/sealed/);
+});
+
+it('projects active filters, marks throwing or invalid predicates unknown, and excludes unknown runs from direct and filter sweeps', async () => {
+  const { runPluginSetup, sealCockpitItems, projectCockpitTaskFilters, resolveCockpitTaskFilterPredicate } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const seen: unknown[] = [];
+  await runPluginSetup(api => {
+    api.registerCockpitTaskFilter({
+      id: 'flagged', label: 'Flagged', order: 10, enabled: env => env.ON !== '0',
+      matches: (summary) => { seen.push(summary); return summary.id.startsWith('flag-'); },
+    });
+    api.registerCockpitTaskFilter({
+      id: 'flaky', label: 'Flaky', order: 20,
+      matches: (summary) => {
+        if (summary.id === 'throws') throw new Error('boom');
+        if (summary.id === 'async-ret') return Promise.resolve(true) as unknown as boolean;
+        if (summary.id === 'non-bool') return 'yes' as unknown as boolean;
+        return summary.id === 'flaky-hit';
+      },
+    });
+  });
+  sealCockpitItems();
+
+  const directRun = { id: 'plain', status: RUN_STATUS.done, archived: false, automationId: undefined };
+  const flaggedRun = { id: 'flag-1', status: RUN_STATUS.done, archived: false, automationId: undefined };
+  const throwingRun = { id: 'throws', status: RUN_STATUS.done, archived: false, automationId: undefined };
+  const asyncRun = { id: 'async-ret', status: RUN_STATUS.done, archived: false, automationId: undefined };
+  const nonBoolRun = { id: 'non-bool', status: RUN_STATUS.done, archived: false, automationId: undefined };
+
+  expect(projectCockpitTaskFilters({ ...directRun, secret: 'nope' } as typeof directRun, {})).toEqual({});
+  expect(seen[0]).toEqual(directRun);
+  expect(Object.isFrozen(seen[0])).toBe(true);
+  expect(projectCockpitTaskFilters(flaggedRun, {})).toEqual({ cockpitFilters: ['flagged'] });
+  expect(projectCockpitTaskFilters(flaggedRun, { ON: '0' })).toEqual({});
+  expect(projectCockpitTaskFilters(throwingRun, {})).toEqual({ cockpitFilterUnknown: true });
+  expect(projectCockpitTaskFilters(asyncRun, {})).toEqual({ cockpitFilterUnknown: true });
+  expect(projectCockpitTaskFilters(nonBoolRun, {})).toEqual({ cockpitFilterUnknown: true });
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("'flaky' failed"));
+
+  expect(resolveCockpitTaskFilterPredicate(undefined, {})).toBeUndefined();
+  expect(resolveCockpitTaskFilterPredicate('unknown', {})).toBeNull();
+  expect(resolveCockpitTaskFilterPredicate('all', {})).toBeNull();
+  expect(resolveCockpitTaskFilterPredicate('flagged', { ON: '0' })).toBeNull();
+
+  const directPredicate = resolveCockpitTaskFilterPredicate('direct', {})!;
+  expect(directPredicate(directRun)).toBe(true);
+  expect(directPredicate(flaggedRun)).toBe(false);
+  expect(directPredicate(throwingRun)).toBe(false);
+  expect(directPredicate(asyncRun)).toBe(false);
+  expect(directPredicate(nonBoolRun)).toBe(false);
+
+  const flakyPredicate = resolveCockpitTaskFilterPredicate('flaky', {})!;
+  expect(flakyPredicate({ id: 'flaky-hit', status: RUN_STATUS.done, archived: false })).toBe(true);
+  expect(flakyPredicate(throwingRun)).toBe(false);
+  expect(flakyPredicate(directRun)).toBe(false);
 });

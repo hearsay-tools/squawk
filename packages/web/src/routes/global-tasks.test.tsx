@@ -214,7 +214,12 @@ function stubFetch({
     {
       path: '/api/v1/health',
       respond: () =>
-        jsonResponse({ capabilities: { costMetrics, tokenUsageMetrics: true, automations: automations !== undefined } }),
+        jsonResponse({
+          capabilities: { costMetrics, tokenUsageMetrics: true, automations: automations !== undefined },
+          ...(automations !== undefined
+            ? { cockpitTaskFilters: [{ id: 'automations', label: 'Automations', emptyText: 'No automation started a task here.', order: 10 }] }
+            : {}),
+        }),
     },
     { method: 'POST', path: /^\/api\/v1\/p\/([^/]+)\/runs\/([^/]+)\/(messages|continue)$/, respond: () => jsonResponse({ ok: true }) },
     { path: '/api/v1/projects', respond: () => jsonResponse({ projects, bootProject: 'api', projectsDir: '/repos' }) },
@@ -1393,7 +1398,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
   })
 
   const automated: RunIndexEntry = {
-    ...RUNS[2]!, projectId: 'web', id: 'nightly-run', title: 'Nightly health', automationId: 'health', status: RUN_STATUS.done, createdAt: '2026-07-14T07:00:00Z',
+    ...RUNS[2]!, projectId: 'web', id: 'nightly-run', title: 'Nightly health', automationId: 'health', cockpitFilters: ['automations'], status: RUN_STATUS.done, createdAt: '2026-07-14T07:00:00Z',
   }
   const automationBadges = () => [...document.querySelectorAll('[data-slot="global-task-row"] [data-slot="task-automation-badge"]')].map((line) => line.textContent)
   const projectBadges = () => [...document.querySelectorAll('[data-slot="global-task-row"] [data-slot="task-project"]')].map((line) => line.textContent)
@@ -1419,13 +1424,11 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     await waitFor(() => expect(search()).toBe('?archived=1&origin=automations'))
   })
 
-  it('hides the Automations origin, and lists every origin, while automations are off (hearsay-tools/squawk#1401)', async () => {
+  it('hides the origin filter strip and lists every task when no plugin filters are registered (hearsay-tools/squawk#5459)', async () => {
     stubFetch({ runs: [...RUNS, automated] })
     renderPage(createQueryClient(), '/tasks?origin=automations')
     await screen.findByText('Nightly health')
-    const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
-    expect(chips.queryByRole('button', { name: /^Automations/ })).toBeNull()
-    expect(chips.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector('[data-slot="origin-filter"]')).toBeNull()
     expect(rowIds()).toContain('nightly-run')
     expect(rowIds()).toContain('a1')
   })
@@ -1481,7 +1484,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
   })
 
   it('keeps the project filter visible with multiple selections across origin changes', async () => {
-    stubFetch({ runs: [...RUNS, automated] })
+    stubFetch({ runs: [...RUNS, automated], automations: {} })
     renderPage(createQueryClient(), '/tasks?project=api&project=web&origin=direct')
     await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))
     expect(document.querySelector('[data-slot="facet-project"]')).not.toBeNull()

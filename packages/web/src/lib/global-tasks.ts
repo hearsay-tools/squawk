@@ -1,4 +1,5 @@
 import type {
+  CockpitTaskFilterItem,
   HostRunIndexEntry,
   HostRunsIndexState,
   HostState,
@@ -550,14 +551,17 @@ export function urlStateToSearchParams(state: GlobalTasksUrlState): URLSearchPar
  * whatever a pasted, hand-edited or older-version URL happens to carry, so an unknown `group`
  * degrades to "not grouped" rather than to a blank page, and absent keys are simply the defaults.
  * A filter naming a tag or workflow nothing has just leaves an empty table, which is the honest
- * answer to what the URL asked for. While automations are off (`automationsAvailable`), an
- * Automations origin reads as All.
+ * answer to what the URL asked for. Once `taskFilters` settles, an absent or unregistered origin
+ * reads as All; while `taskFilters` is undefined, the URL origin is kept pending health settlement.
  */
-export function urlStateFromSearchParams(params: URLSearchParams, automations: boolean): GlobalTasksUrlState {
+export function urlStateFromSearchParams(
+  params: URLSearchParams,
+  taskFilters?: readonly CockpitTaskFilterItem[],
+): GlobalTasksUrlState {
   const tags = params.getAll(SEARCH_PARAMS.tag).filter((tag) => tag !== '')
   if (params.get(SEARCH_PARAMS.untagged) === '1') tags.push(UNTAGGED)
   const group = params.get(SEARCH_PARAMS.groupBy) ?? ''
-  const origin = availableOrigin(parseOrigin(params.get(SEARCH_PARAMS.origin)), automations)
+  const origin = availableOrigin(parseOrigin(params.get(SEARCH_PARAMS.origin)), taskFilters)
   return {
     filters: {
       query: params.get(SEARCH_PARAMS.query) ?? '',

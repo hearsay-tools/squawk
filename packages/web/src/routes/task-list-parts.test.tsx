@@ -16,9 +16,9 @@ function Harness({ initial }: { initial: string }) {
         onQueryChange={setQuery}
         searchPlaceholder="Search tasks"
         searchLabel="Search tasks"
-        origin={'all' as never}
-        originCounts={{ all: 0, manual: 0, automation: 0 } as never}
-        automations={false}
+        origin="all"
+        originCounts={{ all: 0, direct: 0 }}
+        taskFilters={[]}
         onOriginChange={() => {}}
         columns={[]}
         expandedColumns={{} as never}

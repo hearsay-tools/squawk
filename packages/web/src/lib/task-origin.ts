@@ -1,5 +1,5 @@
-import { isAutomationTask } from '@open-mercato/cezar-api-client/contract/runs'
-import type { RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
+import { cockpitTaskFilterIdSchema } from '@open-mercato/cezar-api-client/contract/cockpit-items'
+import type { CockpitTaskFilterItem, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { deriveAttention, type AttentionTone } from './attention'
 import {
@@ -18,12 +18,12 @@ import {
 } from './task-groups'
 
 /**
- * The Tasks pages' origin filter and status groups (hearsay-tools/cezarion#1616): the pure half
- * shared by Project tasks and All tasks.
+ * The Tasks pages' origin filter and status groups (hearsay-tools/cezarion#1616,
+ * hearsay-tools/squawk#5459): the pure half shared by Project tasks and All tasks.
  *
- * Origin is the RECORDED provenance (`automationId`, from `automation` or `automationTrigger`), the
- * rule the sidebar's origin filter and zap mark use through `isAutomationTask`. An autonomous task a
- * person started is still a direct task: the flag says how it runs, not who started it.
+ * Filtering operates purely on server-published `health.cockpitTaskFilters` and server-projected
+ * `run.cockpitFilters` / `run.cockpitFilterUnknown`. Built-in origins are `'all'` and `'direct'`;
+ * plugin-registered filter IDs extend the strip in `(order, id)` order.
  *
  * Grouping is the sidebar's own `groupRuns`, called directly so the two surfaces cannot disagree
  * about which task needs you. What this module adds is the part the sidebar never needed: the
@@ -31,53 +31,113 @@ import {
  * before grouping and mapped back after.
  */
 
-export type TaskOrigin = 'all' | 'direct' | 'automations'
+export type TaskOrigin = 'all' | 'direct' | (string & {})
 
-const TASK_ORIGINS: readonly { value: TaskOrigin; label: string }[] = [
+export interface TaskOriginOption {
+  value: TaskOrigin
+  label: string
+}
+
+const BUILTIN_TASK_ORIGINS: readonly TaskOriginOption[] = [
   { value: 'all', label: 'All' },
   { value: 'direct', label: 'Direct' },
-  { value: 'automations', label: 'Automations' },
 ]
 
-/** The origin chips a Tasks page offers: no Automations while automations are off
- *  (`automationsAvailable`, hearsay-tools/squawk#1401). */
-export function taskOrigins(automations: boolean): readonly { value: TaskOrigin; label: string }[] {
-  return automations ? TASK_ORIGINS : TASK_ORIGINS.filter((option) => option.value !== 'automations')
+/** Sort plugin task filters deterministically by `(order, id)`. */
+export function sortTaskFilters(filters: readonly CockpitTaskFilterItem[]): CockpitTaskFilterItem[] {
+  return [...filters].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
 }
 
-/** The origin a page lists: a picked or linked Automations origin reads as All while automations
- *  are off, so the list shows what the chips say. */
-export function availableOrigin(origin: TaskOrigin, automations: boolean): TaskOrigin {
-  return origin === 'automations' && !automations ? 'all' : origin
+/** Union plugin task filters across one or more hosts by `id`, sorted by `(order, id)`. */
+export function mergeTaskFilters(
+  lists: readonly (readonly CockpitTaskFilterItem[] | undefined)[],
+): CockpitTaskFilterItem[] {
+  const byId = new Map<string, CockpitTaskFilterItem>()
+  for (const list of lists) {
+    if (!list) continue
+    for (const item of list) {
+      if (!byId.has(item.id)) byId.set(item.id, item)
+    }
+  }
+  return sortTaskFilters([...byId.values()])
 }
 
-/** The URL spelling: `origin=direct|automations`, absent for All. Anything else reads as All. */
+/** The origin chips a Tasks page offers: hidden (`[]`) when no plugin filters are registered. */
+export function taskOrigins(
+  filters: readonly CockpitTaskFilterItem[] | undefined,
+): readonly TaskOriginOption[] {
+  if (!filters || filters.length === 0) return []
+  return [
+    ...BUILTIN_TASK_ORIGINS,
+    ...sortTaskFilters(filters).map((filter) => ({ value: filter.id, label: filter.label })),
+  ]
+}
+
+/** The origin a page lists: while `filters` is unknown (`undefined`), keeps `origin` without
+ *  coercing; once settled, coerces to `'all'` when no filters exist or the ID is unregistered. */
+export function availableOrigin(
+  origin: TaskOrigin,
+  filters: readonly CockpitTaskFilterItem[] | undefined,
+): TaskOrigin {
+  if (filters === undefined) return origin
+  if (filters.length === 0) return 'all'
+  if (origin === 'all' || origin === 'direct') return origin
+  return filters.some((filter) => filter.id === origin) ? origin : 'all'
+}
+
+/** The URL/storage spelling: `origin=direct|<pluginFilterId>`, absent for All. Invalid IDs read as All. */
 export function parseOrigin(value: string | null | undefined): TaskOrigin {
-  return value === 'direct' || value === 'automations' ? value : 'all'
+  if (value === 'direct') return 'direct'
+  if (value && cockpitTaskFilterIdSchema.safeParse(value).success) return value
+  return 'all'
 }
 
-export function matchesOrigin(run: { automationId?: string | undefined }, origin: TaskOrigin): boolean {
+export function matchesOrigin(
+  run: Pick<RunSummary, 'cockpitFilters' | 'cockpitFilterUnknown'>,
+  origin: TaskOrigin,
+): boolean {
   if (origin === 'all') return true
-  return isAutomationTask(run) === (origin === 'automations')
+  if (origin === 'direct') return (run.cockpitFilters?.length ?? 0) === 0 && run.cockpitFilterUnknown !== true
+  return run.cockpitFilters?.includes(origin) === true
 }
 
-/** The `automation` flag the bulk routes take (`archive-finished`, `read-all`): absent for All. */
-export function originAutomationFlag(origin: TaskOrigin): boolean | undefined {
-  return origin === 'all' ? undefined : origin === 'automations'
+/** The `filter` parameter the bulk routes take (`archive-finished`, `read-all`): absent for All. */
+export function originFilterParam(origin: TaskOrigin): string | undefined {
+  return origin === 'all' ? undefined : origin
+}
+
+/** Empty-state text for an active origin filter, falling back to a generic sentence. */
+export function originEmptyText(
+  origin: TaskOrigin,
+  filters: readonly CockpitTaskFilterItem[] | undefined,
+  fallback = 'No tasks match this filter.',
+): string {
+  if (origin === 'direct') return 'No task here was started directly.'
+  const matched = filters?.find((filter) => filter.id === origin)?.emptyText
+  return matched && matched.length > 0 ? matched : fallback
 }
 
 /** The origin chips' counts, for the archive view in front of the reader. Owned workers are not
  *  rows, so they are not counted. */
 export function originCounts(
-  runs: readonly (Pick<RunSummary, 'archived' | 'automationId'> & { delegation?: { role?: string } | null | undefined })[],
+  runs: readonly (Pick<RunSummary, 'archived' | 'cockpitFilters' | 'cockpitFilterUnknown'> & {
+    delegation?: { role?: string } | null | undefined
+  })[],
   view: ListView,
-): Record<TaskOrigin, number> {
-  const counts = { all: 0, direct: 0, automations: 0 }
+  filters?: readonly CockpitTaskFilterItem[],
+): Record<string, number> {
+  const counts: Record<string, number> = { all: 0, direct: 0 }
+  for (const filter of filters ?? []) counts[filter.id] = 0
   for (const run of runs) {
     if (isOwnedWorker(run) || run.archived !== (view === 'archived')) continue
-    counts.all += 1
-    if (isAutomationTask(run)) counts.automations += 1
-    else counts.direct += 1
+    counts.all = (counts.all ?? 0) + 1
+    const matched = run.cockpitFilters ?? []
+    if (matched.length === 0 && run.cockpitFilterUnknown !== true) {
+      counts.direct = (counts.direct ?? 0) + 1
+    }
+    for (const id of matched) {
+      counts[id] = (counts[id] ?? 0) + 1
+    }
   }
   return counts
 }
@@ -93,11 +153,12 @@ export function archivedTabCount(
   origin: TaskOrigin,
   plainHasMore: boolean | undefined,
   archivedTotal: number | undefined,
+  filters?: readonly CockpitTaskFilterItem[],
 ): number | string {
   const archived = listCounts(all).archived
   const full = archived >= ARCHIVED_WINDOW
   if (origin === 'all') return archivedTotal ?? (full ? `${ARCHIVED_WINDOW}+` : archived)
-  const loaded = originCounts(withPages, 'archived')[origin]
+  const loaded = originCounts(withPages, 'archived', filters)[origin] ?? 0
   // Whether the plain archive has older pages; a search's own paging says nothing about that.
   return full && plainHasMore !== false ? `${loaded}+` : loaded
 }

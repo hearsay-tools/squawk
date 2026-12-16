@@ -378,9 +378,9 @@ describe('indexed queries reach runs not in memory', () => {
     // One of each side in memory, so the held branch and the stored-summary branch both decide.
     store.readFlags.setPinned(nightly.id, false);
     store.readFlags.setPinned(manual.id, false);
-    expect(store.archive.archiveFinished(undefined, true).ids.sort()).toEqual(ids([nightly, github]).sort());
+    expect(store.archive.archiveFinished(undefined, (run) => run.automationId !== undefined).ids.sort()).toEqual(ids([nightly, github]).sort());
     expect(store.getRun(manual.id)?.archived).toBe(false);
-    expect(store.archive.archiveFinished(undefined, false).ids).toEqual([manual.id]);
+    expect(store.archive.archiveFinished(undefined, (run) => run.automationId === undefined).ids).toEqual([manual.id]);
   });
 
   it('let archive-finished and mark-all-read reach every finished run', () => {

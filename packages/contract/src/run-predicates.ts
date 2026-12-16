@@ -1,5 +1,5 @@
 import { hasCardArchiveBlocker, type CardPresenceInput } from './cards.ts';
-import { isAutomationTask, type RunRecord, type StepState } from './runs.ts';
+import type { RunRecord, StepState } from './runs.ts';
 import type { ArchiveFinishedScope } from './run-requests.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 
@@ -117,20 +117,23 @@ export function isSessionOpen(run: OwnershipInput): boolean {
 /** What the archive sweep reads. The store passes records and summaries, the cockpit summaries. */
 export type SweepInput = Pick<RunRecord, 'archived' | 'status'> & Partial<Pick<RunRecord, 'pinned'>> & CardPresenceInput & {
   delegation?: { role?: string } | null | undefined;
-  automationId?: string | undefined;
 };
 
 /**
  * The bulk-archive sweep's one predicate (hearsay-tools/cezarion#780, `POST /runs/archive-finished`): finished (a
  * usage-limit hold is `waiting`, hearsay-tools/cezarion#1236), not archived, not an owned worker
- * (those leave with their parent), in the tab `automation` names when given, then filtered by pin
+ * (those leave with their parent), matching `predicate` when given, then filtered by pin
  * state (`scope` absent = both). Runs with open cards or pending card delivery stay out (§6).
  */
-export function isSweepable(run: SweepInput, scope?: ArchiveFinishedScope, automation?: boolean): boolean {
+export function isSweepable<R extends SweepInput>(
+  run: R,
+  scope?: ArchiveFinishedScope,
+  predicate?: (run: R) => boolean,
+): boolean {
   if (run.archived || !(run.status === 'done' || run.status === 'failed' || run.status === 'cancelled')) return false;
   if (run.delegation?.role === 'worker') return false;
   if (hasCardArchiveBlocker(run)) return false;
-  if (automation !== undefined && isAutomationTask(run) !== automation) return false;
+  if (predicate !== undefined && !predicate(run)) return false;
   if (scope === 'unpinned') return !run.pinned;
   if (scope === 'pinned') return run.pinned === true;
   return true;

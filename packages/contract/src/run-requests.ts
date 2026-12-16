@@ -128,11 +128,11 @@ export type CancelAutoResumeResponse = z.infer<typeof cancelAutoResumeResponseSc
 export const archiveFinishedScopeSchema = z.enum(['unpinned', 'pinned']);
 export type ArchiveFinishedScope = z.infer<typeof archiveFinishedScopeSchema>;
 
-/** `POST /runs/archive-finished` body — optional; absent body sweeps both scopes. */
+/** `POST /runs/archive-finished` body — optional; absent body sweeps both scopes and all filters. */
 export const archiveFinishedRequestSchema = z.object({
   scope: archiveFinishedScopeSchema.optional(),
-  automation: z.boolean().optional(),
-});
+  filter: z.string().min(1).max(80).optional(),
+}).strict();
 export type ArchiveFinishedRequest = z.infer<typeof archiveFinishedRequestSchema>;
 
 /** `POST /runs/archive-finished` response. */
@@ -143,8 +143,8 @@ export const archiveFinishedResponseSchema = z.object({
 });
 export type ArchiveFinishedResponse = z.infer<typeof archiveFinishedResponseSchema>;
 
-/** `POST /runs/read-all` body — optional; absent body stamps every origin. */
-export const markAllReadRequestSchema = z.object({ automation: z.boolean().optional() });
+/** `POST /runs/read-all` body — optional; absent body stamps every filter. */
+export const markAllReadRequestSchema = z.object({ filter: z.string().min(1).max(80).optional() }).strict();
 export type MarkAllReadRequest = z.infer<typeof markAllReadRequestSchema>;
 
 export const markAllReadResponseSchema = z.object({ read: z.number() });

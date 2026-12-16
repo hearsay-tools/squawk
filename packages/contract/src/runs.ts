@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { agentInputSchema } from './agent-input.ts';
+import { cockpitItemIdSchema } from './cockpit-items.ts';
 import { projectDelegationSummary, delegationStateSchema, runDelegationSummarySchema, workerContextSchema, workerDestroyRetrySchema } from './delegation.ts';
 import { runnerSchema } from './runner.ts';
 import { runStatusSchema, stepKindSchema, stepStatusSchema } from './run-status.ts';
@@ -646,6 +647,10 @@ export const runSummarySchema = z.object({
   pendingFinish: z.literal(true).optional(),
   /** Present while a `running` run also has an open Standing PR Watch armed (independent of `waitingOn`). */
   watchingPrNumber: z.number().int().positive().optional(),
+  /** Active plugin task-list filter IDs matched by this run; projected in memory, never persisted. */
+  cockpitFilters: z.array(cockpitItemIdSchema).optional(),
+  /** Present when at least one active task-list filter predicate failed for this run; projected in memory, never persisted. */
+  cockpitFilterUnknown: z.boolean().optional(),
 });
 export type RunSummary = z.infer<typeof runSummarySchema>;
 
