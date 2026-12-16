@@ -186,18 +186,18 @@ function captureScrollState(name: string) {
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-thread-scroll-'))
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   seedRuns(dataRoot, [RUN, { ...RUN, id: REVIEW_ID, status: RUN_STATUS.review }, ({ ...RUN, id: REPLAY_ID, title: 'Held progressive cache replay' } satisfies Partial<RunRecord>)])
   seedTranscript(
-    join(dataRoot, '.ai/cezar/runs', `${RUN_ID}.ndjson`),
+    join(dataRoot, '.ai/squawk/runs', `${RUN_ID}.ndjson`),
     largeThreadEvents(TURNS)
       .map((line) => JSON.stringify(line))
       .join('\n') + '\n',
   )
 
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${REVIEW_ID}.ndjson`), largeThreadEvents(TURNS).map(line => JSON.stringify(line)).join('\n') + '\n')
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${REVIEW_ID}.ndjson`), largeThreadEvents(TURNS).map(line => JSON.stringify(line)).join('\n') + '\n')
 
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${REPLAY_ID}.ndjson`), replayEvents.map(line => JSON.stringify(line)).join('\n') + '\n')
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${REPLAY_ID}.ndjson`), replayEvents.map(line => JSON.stringify(line)).join('\n') + '\n')
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
     { env: fixtureServeEnv(dataRoot), stdio: 'ignore' },

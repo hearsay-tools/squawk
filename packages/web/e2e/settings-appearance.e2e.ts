@@ -25,7 +25,7 @@ const DESKTOP = { width: 1440, height: 900 }
 
 // Appearance persists in the WORKSPACE ui-state since step 3.5. `.ai/scripts/test-env-up.sh`
 // pins `CEZ_HOME` under `.ai/qa/cez-home`, so that — not the developer's `~/.cezar`, and not
-// the repo's `.ai/cezar` — is the file this suite reads and restores.
+// the repo's `.ai/squawk` — is the file this suite reads and restores.
 let browser: AgentBrowser
 let baseUrl: string
 let restoreUiState: () => void

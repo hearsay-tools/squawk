@@ -28,8 +28,8 @@ beforeAll(async () => {
   const pi = join(root, 'pi-fixture')
   writeFileSync(pi, '#!/bin/sh\necho 1.0.0\n')
   chmodSync(pi, 0o755)
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
-  writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify({
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
+  writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify({
     defaultModels: { opencode: 'opencode/muse-spark-1.3-contributor-free' },
   }))
   git('add', '.')

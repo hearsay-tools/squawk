@@ -286,18 +286,17 @@ function parkCurrentThread(): number {
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-progressive-history-'))
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
-  // The recovered runs continue in their own project: a worktree path under another, absent
-  // root names a fresh project there, whose `.ai/cezar` is read-only with the release switch on.
-  seedRuns(dataRoot, [RUN, RUN_B, RUN_LONG_PROMPT].map(run => ({ ...run, worktreePath: join(dataRoot, '.ai/cezar/worktrees', run.id) })))
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
+  // Keep seeded worktree paths inside this fixture root rather than the captured snapshot's /tmp path.
+  seedRuns(dataRoot, [RUN, RUN_B, RUN_LONG_PROMPT].map(run => ({ ...run, worktreePath: join(dataRoot, '.ai/squawk/worktrees', run.id) })))
   for (const runId of [RUN_ID, RUN_B_ID]) {
     seedTranscript(
-      join(dataRoot, '.ai/cezar/runs', `${runId}.ndjson`),
+      join(dataRoot, '.ai/squawk/runs', `${runId}.ndjson`),
       events.map((event) => JSON.stringify(event)).join('\n') + '\n',
     )
   }
   seedTranscript(
-    join(dataRoot, '.ai/cezar/runs', `${RUN_LONG_PROMPT_ID}.ndjson`),
+    join(dataRoot, '.ai/squawk/runs', `${RUN_LONG_PROMPT_ID}.ndjson`),
     longPromptEvents.map((event) => JSON.stringify(event)).join('\n') + '\n',
   )
 

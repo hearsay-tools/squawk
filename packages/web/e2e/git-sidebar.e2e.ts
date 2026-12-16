@@ -82,7 +82,7 @@ beforeAll(async () => {
     // fixtureServeEnv puts the server's homes inside the repo; the server writes there while
     // the spec runs, so counting them made the uncommitted line change between two reads.
     writeFileSync(join(dir, '.git/info/exclude'), '.ai/\n/.cez-home/\n/.server-home/\npayload.bin\n')
-    mkdirSync(join(dir, '.ai/cezar/worktrees'), { recursive: true })
+    mkdirSync(join(dir, '.ai/squawk/worktrees'), { recursive: true })
   }
   seed(root, 'main', ['fixture: first', 'fixture: second', 'fixture: third'])
   execFileSync('git', ['-C', root, 'branch', 'feature'])
@@ -98,13 +98,13 @@ beforeAll(async () => {
   execFileSync('git', ['-C', root, 'branch', 'cez/merged1', 'main~1'])
   // Retention 0 keeps the boot-time branch sweep (hearsay-tools/cezarion#2268) off: it would delete
   // `cez/merged1` before this spec lists it and deletes it by hand.
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
-  writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify({ worktreeRetention: 0 }))
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
+  writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify({ worktreeRetention: 0 }))
   writeFileSync(join(root, 'dirty.txt'), 'uncommitted\n')
   seed(rootB, 'b-main', ['fixture: b'])
 
   const worktree = (dir: string, id: string) => {
-    const path = join(dir, '.ai/cezar/worktrees', id)
+    const path = join(dir, '.ai/squawk/worktrees', id)
     // Register a real clean linked worktree at HEAD (kept by refs/heads/<branch>, no extra branch created).
     execFileSync('git', ['-C', dir, 'worktree', 'add', '--detach', '-q', path, 'HEAD'], { stdio: 'ignore' })
     // Something for `du` to measure, so Cleanup has a real size to show (ignored so the checkout stays clean).

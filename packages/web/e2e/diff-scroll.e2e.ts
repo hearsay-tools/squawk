@@ -68,7 +68,7 @@ let server: ChildProcess
 let repo: string
 let baseUrl: string
 /** The server's own count. NOT `FIXTURE_FILES`: booting Squawk against the fixture writes
- *  `.ai/cezar/.gitignore` into it, which is itself an honest untracked change the view shows. */
+ *  `.ai/squawk/.gitignore` into it, which is itself an honest untracked change the view shows. */
 let changedFiles = 0
 
 
@@ -164,7 +164,7 @@ describe(`diff virtualization on a generated ${FIXTURE_FILES}-file changeset`, (
     //
     // The offset starts at 900 and steps 60 px down while no card straddles the fold. A fixed
     // offset depends on the height of every card above it, and the fixture's first cards are
-    // files Squawk itself writes (`.ai/cezar/.gitignore`, `.cez-home/config.json`).
+    // files Squawk itself writes (`.ai/squawk/.gitignore`, `.cez-home/config.json`).
     // hearsay-tools/cezarion#1037 added one `.gitignore` line, and the fold then sat at the
     // boundary between those two cards: no card had more than 40 px below it. Every card is far taller than 60 + 40 px, so one step leaves
     // that band. The cap of 10 steps keeps a real sticky failure a failure.

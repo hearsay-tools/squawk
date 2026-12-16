@@ -38,7 +38,7 @@ beforeAll(async () => {
   execFileSync('git', ['-C', root, 'add', '.'])
   execFileSync('git', ['-C', root, 'commit', '-qm', 'init'])
   execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/o/r.git'])
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   mkdirSync(artifacts, { recursive: true })
   const now = Date.now()
   const records = cases.map((status, index) => ({

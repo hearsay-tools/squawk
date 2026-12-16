@@ -44,7 +44,7 @@ beforeAll(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-report-cards-')))
   const project = join(root, 'project')
   execFileSync('git', ['init', '-q', '-b', 'main', project])
-  mkdirSync(join(project, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true })
   const env = fixtureServeEnv(project)
   mkdirSync(env.CEZ_HOME!, { recursive: true })
   const home = Home.sandbox(env.CEZ_HOME!)
@@ -52,10 +52,10 @@ beforeAll(async () => {
   const source = join(root, 'published-results.html')
   writeFileSync(source, '<!doctype html><title>Published research results</title><main><h1>Research results</h1><p style="height:3000px">Long report body</p><p>End of report</p></main>')
   publication = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-    cwd: project, env: { ...env, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(project, '.ai/cezar/runs', `${runId}-artifacts`) }, encoding: 'utf8',
+    cwd: project, env: { ...env, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${runId}-artifacts`) }, encoding: 'utf8',
   }))
   unreferencedPublication = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-    cwd: project, env: { ...env, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: otherRunId, CEZ_ARTIFACTS_DIR: join(project, '.ai/cezar/runs', `${otherRunId}-artifacts`) }, encoding: 'utf8',
+    cwd: project, env: { ...env, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: otherRunId, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${otherRunId}-artifacts`) }, encoding: 'utf8',
   }))
   rmSync(source)
   const records = [[runId, 'Report card source'], [otherRunId, 'Other conversation'], [agentRunId, 'Agent report conversation']].map(([id, title]) => makeRunRecord({
@@ -72,8 +72,8 @@ beforeAll(async () => {
     if (event.item?.kind === 'message') event.item.text += ` ${publication.markdown}`
     return JSON.stringify(event)
   }).join('\n')
-  seedTranscript(join(project, '.ai/cezar/runs', `${agentRunId}.ndjson`), agentEvents + '\n')
-  seedTranscript(join(project, '.ai/cezar/runs', `${runId}.ndjson`), events.map(event => JSON.stringify(event)).join('\n') + '\n')
+  seedTranscript(join(project, '.ai/squawk/runs', `${agentRunId}.ndjson`), agentEvents + '\n')
+  seedTranscript(join(project, '.ai/squawk/runs', `${runId}.ndjson`), events.map(event => JSON.stringify(event)).join('\n') + '\n')
   mkdirSync(evidence, { recursive: true })
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', project, '--port', '0', '--no-open'], { env })
   base = await waitForFixtureServer(server)

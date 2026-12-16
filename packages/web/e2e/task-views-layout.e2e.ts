@@ -24,9 +24,9 @@ beforeAll(async () => {
   const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args])
   git('init', '-q', '-b', 'main'); git('config', 'user.email', 'fixture@cezar.test'); git('config', 'user.name', 'Fixture')
   writeFileSync(join(root, 'README.md'), '# Task views fixture\n'); git('add', '.'); git('commit', '-qm', 'Fixture')
-  mkdirSync(join(root, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk/runs'), { recursive: true })
   const runs = ['A', 'B'].map((variant) => {
-    const worktreePath = join(root, '.ai/cezar/worktrees', `fixture-${variant}`)
+    const worktreePath = join(root, '.ai/squawk/worktrees', `fixture-${variant}`)
     git('worktree', 'add', '-b', `cez/fixture-${variant}`, worktreePath, 'main')
     writeFileSync(join(worktreePath, 'comparison.md'), `# Variant ${variant}\nDifferent implementation ${variant}.\n`)
     execFileSync('git', ['-C', worktreePath, 'add', 'comparison.md'])

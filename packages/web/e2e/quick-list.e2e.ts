@@ -27,7 +27,7 @@ import {
  * The task quick-list, in a real browser, against a real Squawk serving real runs.
  *
  * Why this spec boots its own server instead of using the shared test env: the run store reads
- * `.ai/cezar/runs.json` **once, at startup** (`RunStore.open`) and is in-memory from then on, so
+ * `.ai/squawk/runs.json` **once, at startup** (`RunStore.open`) and is in-memory from then on, so
  * writing that file under the already-running instance would change nothing — the way the inbox
  * spec can, because todos are file-watched and re-broadcast. The list would just render the empty
  * state. And "whatever runs happen to be in the dev checkout" is not a fixture: it is whatever the
@@ -190,7 +190,7 @@ function withHoverBrowser(body: () => void): void {
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-'))
-  mkdirSync(join(dataRoot, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk'), { recursive: true })
   seedRuns(dataRoot, FIXTURE)
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
@@ -736,7 +736,7 @@ describe('the tasks table under worst-case row content', () => {
 
   beforeAll(async () => {
     worstRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-worst-'))
-    mkdirSync(join(worstRoot, '.ai/cezar'), { recursive: true })
+    mkdirSync(join(worstRoot, '.ai/squawk'), { recursive: true })
     seedRuns(worstRoot, WORST)
 
     worstServer = spawnFixtureServer([squawkCli, 'serve', '--repo', worstRoot, '--port', '0', '--no-open'],
@@ -1097,7 +1097,7 @@ describe('a row under width contention, in a column the user can widen', () => {
 
   beforeAll(async () => {
     wideRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-wide-'))
-    mkdirSync(join(wideRoot, '.ai/cezar'), { recursive: true })
+    mkdirSync(join(wideRoot, '.ai/squawk'), { recursive: true })
     seedRuns(wideRoot, [
           ({
             id: 'wide-load',
@@ -1446,7 +1446,7 @@ describe('archive from the sidebar (#780)', () => {
     process.env.AGENT_BROWSER_ARGS = [originalArgs, ...HOVER_POINTER_ARGS].filter(Boolean).join(',')
     browser = AgentBrowser.open(`${runId}-archive`)
     archiveRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-archive-'))
-    mkdirSync(join(archiveRoot, '.ai/cezar'), { recursive: true })
+    mkdirSync(join(archiveRoot, '.ai/squawk'), { recursive: true })
     seedRuns(archiveRoot, ARCHIVE_FIXTURE)
 
     archiveServer = spawnFixtureServer([squawkCli, 'serve', '--repo', archiveRoot, '--port', '0', '--no-open'], {
@@ -1724,7 +1724,7 @@ describe('swipe to archive on touch (#780 §7)', () => {
   beforeAll(async () => {
     browser = AgentBrowser.open(`${runId}-swipe`)
     swipeRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-swipe-'))
-    mkdirSync(join(swipeRoot, '.ai/cezar'), { recursive: true })
+    mkdirSync(join(swipeRoot, '.ai/squawk'), { recursive: true })
     seedRuns(swipeRoot, SWIPE_FIXTURE)
 
     swipeServer = spawnFixtureServer([squawkCli, 'serve', '--repo', swipeRoot, '--port', '0', '--no-open'], {

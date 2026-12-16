@@ -58,12 +58,12 @@ const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/pe
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cezar-peer-cards-'))
-  mkdirSync(join(root, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk/runs'), { recursive: true })
   mkdirSync(artifacts, { recursive: true })
   // `deletedPeer` has no record: the run list does not name it and a direct read answers 404.
   seedRuns(root, [[self, 'Coordinator'], [schemaPeer, 'Schema task']]
     .map(([id, title]) => ({ ...record, id: id!, title: title!, titleSummary: title, task: 'Coordinate the peers.', pullRequestUrl: undefined } satisfies Partial<RunRecord>)))
-  seedTranscript(join(root, '.ai/cezar/runs', `${self}.ndjson`),
+  seedTranscript(join(root, '.ai/squawk/runs', `${self}.ndjson`),
     events.map((event, n) => JSON.stringify({ seq: n + 1, ts: '2026-10-28T12:05:00Z', ...event })).join('\n') + '\n')
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env: fixtureServeEnv(root), stdio: 'ignore' })
   base = await waitForFixtureServer(server)

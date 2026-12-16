@@ -31,7 +31,7 @@ beforeAll(async () => {
   // reports a primary pointer that cannot, which would render them as inert text.
   process.env.AGENT_BROWSER_ARGS = [originalArgs, '--blink-settings=primaryHoverType=2'].filter(Boolean).join(',')
   root = mkdtempSync(join(tmpdir(), 'cez-ellipsis-click-'))
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   const finished = new Date(Date.now() - 60 * 60_000).toISOString()
   // Three references with long numbers: wider than the default 264px column's meta line.
   seedRuns(root, [({

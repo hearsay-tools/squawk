@@ -59,9 +59,9 @@ beforeAll(async () => {
   // `quick-task` is not a row of its own any more (it IS the "No skill" row), and a fixture with
   // only the built-in would leave the group empty for reasons that have nothing to do with the
   // grouping under test.
-  mkdirSync(join(dataRoot, '.ai/cezar/workflows'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk/workflows'), { recursive: true })
   writeFileSync(
-    join(dataRoot, '.ai/cezar/workflows/fix-and-verify.yaml'),
+    join(dataRoot, '.ai/squawk/workflows/fix-and-verify.yaml'),
     'name: fix-and-verify\ndescription: Fix, then prove it with the tests\nskills:\n  - lint-fix\n',
     'utf8',
   )

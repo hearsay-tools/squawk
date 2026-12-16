@@ -48,7 +48,7 @@ function waitingRun(id: string, prs: number[], sessionId: string): Partial<RunRe
     { type: 'item.completed', stepId: 'task', item: { kind: 'message', id: 'update_1', role: 'assistant', text: 'I compared the two designs.' } },
     { type: 'ask.requested', stepId: 'task', requestId: `ask-${id}`, context: 'Two designs.', questions: [{ header: 'Approach', question: 'Which approach?', options: [{ label: 'Minimal' }, { label: 'Expanded' }] }] },
   ]
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${id}.ndjson`),
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${id}.ndjson`),
     lines.map((line, index) => JSON.stringify({ ...line, seq: index + 1, ts: new Date(Date.parse(now) + index * 10).toISOString(), runId: id })).join('\n') + '\n')
   const [first, ...rest] = prs
   return {
@@ -75,7 +75,7 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-qm', 'init')
   git('remote', 'add', 'origin', 'git@github.com:mock/repo.git')
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   seedRuns(dataRoot, [
     waitingRun(THREE, [128, 129], 'a0000000-0000-4000-8000-000000004799'),
     waitingRun(FIVE, [128, 129, 130, 131], 'a0000000-0000-4000-8000-000000004800'),

@@ -95,8 +95,8 @@ function seedAskQuestionTranscript(dataRoot: string, runId: string, requestId: s
   const ndjson = events
     .map((event, index) => JSON.stringify({ ...event, seq: index + 1, ts: new Date(baseMs + index * 100).toISOString(), runId }))
     .join('\n') + '\n'
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${runId}.ndjson`), ndjson)
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${runId}.ndjson`), ndjson)
   return events.length
 }
 

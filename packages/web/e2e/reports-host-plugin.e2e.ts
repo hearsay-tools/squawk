@@ -25,7 +25,7 @@ afterAll(async () => {
 
 function publish(repo: string, env: NodeJS.ProcessEnv) {
   const runId = randomUUID()
-  const dir = join(repo, '.ai/cezar/runs')
+  const dir = join(repo, '.ai/squawk/runs')
   mkdirSync(dir, { recursive: true })
   const source = join(root, 'quarterly.html')
   writeFileSync(source, '<title>Quarterly report</title><h1>Published results</h1>')

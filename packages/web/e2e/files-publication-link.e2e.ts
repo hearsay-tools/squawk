@@ -27,7 +27,7 @@ beforeAll(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-files-publication-')))
   const project = join(root, 'project')
   execFileSync('git', ['init', '-q', '-b', 'main', project])
-  const dir = join(project, '.ai/cezar/runs')
+  const dir = join(project, '.ai/squawk/runs')
   mkdirSync(dir, { recursive: true })
   const env = fixtureServeEnv(project)
   mkdirSync(env.CEZ_HOME!, { recursive: true })

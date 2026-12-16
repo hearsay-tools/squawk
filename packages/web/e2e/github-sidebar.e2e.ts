@@ -179,7 +179,7 @@ beforeAll(async () => {
   git('init', '-q', '-b', 'main')
   git('-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', 'commit', '--allow-empty', '-m', 'fixture')
   git('remote', 'add', 'origin', `https://github.com/${REPO}.git`)
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   seedRuns(root, [
     run('task-numeric', { issueNumber: 101 }),
     run('task-url', { referencedIssueUrl: `https://github.com/${REPO}/issues/103` }),

@@ -15,7 +15,7 @@ import { waitForConfig } from './poll'
  * the empty state) with the keep-limit footer.
  *
  * Reachability: fully reachable — the section needs no forge and no agent CLI. It mutates one
- * store, `.ai/cezar/config.json`, saved in beforeAll and restored byte-for-byte in afterAll.
+ * store, `.ai/squawk/config.json`, saved in beforeAll and restored byte-for-byte in afterAll.
  */
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
