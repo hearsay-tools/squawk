@@ -97,8 +97,10 @@ it('carries the titles of the parent and of every worker, archived ones included
   f.store.updateRun(f.parent.id, { title: 'Parent task' });
   const app = createApp({ home: testHome(), repoRoot: f.root, store: f.store, manager: f.manager, version: 'test', bootProjectId: 'project' });
   const read = async (id: string) => runRelationshipsSchema.parse(await (await app.request(`http://127.0.0.1/api/v1/runs/${id}/relationships`, { headers: { host: '127.0.0.1' } })).json());
-  expect((await read(f.parent.id)).titles).toEqual([{ id: workerId, title: 'Child task', titleSummary: 'Fix the child' }]);
-  expect((await read(workerId)).titles).toEqual([{ id: f.parent.id, title: 'Parent task' }]);
+  const parentCode = f.store.codes.squawkCode(f.parent.id);
+  expect(parentCode).toMatch(/^\d{4}$/);
+  expect((await read(f.parent.id)).titles).toEqual([{ id: workerId, squawkCode: `${parentCode}.1`, title: 'Child task', titleSummary: 'Fix the child' }]);
+  expect((await read(workerId)).titles).toEqual([{ id: f.parent.id, squawkCode: parentCode, title: 'Parent task' }]);
 });
 
 it('keeps supervisorRunId distinct from parentRunId on new E5 workers and deduplicates titles', async () => {
