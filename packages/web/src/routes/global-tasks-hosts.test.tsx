@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { HostsRunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { __clearRememberedStatusesForTests } from '@/api/queries'
+import { reconcileMainHosts } from '@/api/global-host-events'
 import { applyHostsIndexBatch, applyHostsIndexUsage } from '@/api/runs-index-cache'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, RUNS_INDEX_QUERY_KEY } from '@/api/runs-index-sync'
 import { resetToasts } from '@/components/ui/toaster'
@@ -272,5 +273,31 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     await waitFor(() => expect(requests.some((r) => r.method === 'POST' && r.url === '/api/v1/hosts/lab-a/api/v1/p/p1/runs/archive-finished')).toBe(true))
     expect(requests.some((r) => r.method === 'POST' && r.url.includes('/lab-b/') && r.url.endsWith('/archive-finished'))).toBe(false)
     expect(requests.some((r) => r.method === 'POST' && r.url === '/api/v1/p/p1/runs/archive-finished')).toBe(false)
+  })
+
+  it('coerces an unavailable saved origin for extra remote search hits and recovers failed remote health on reconciliation', async () => {
+    const proj = makeProject('p1', 'App')
+    const nightlyFilter = { id: 'nightly', label: 'Nightly', emptyText: 'No nightly tasks.', order: 5 }
+    const extraRun = makeHostRunEntry('lab-a', 'p1', 'old-hit', { title: 'Archived needle match', createdAt: '2026-10-01T10:00:00Z' })
+    const { client } = mountAllTasks({
+      localProjects: [proj],
+      hostTaskFilters: { 'lab-a': [nightlyFilter] },
+      failOncePaths: { '/api/v1/hosts/lab-a/api/v1/health': { status: 502, body: { error: 'transient gateway error' } } },
+      hostProjects: [makeHostProjectsEntry('lab-a', 'connected', [proj], 'Lab A')],
+      hostStates: [makeHostRunsIndexState('lab-a', { label: 'Lab A' })],
+      hostRuns: [makeHostRunEntry('lab-a', 'p1', 'live-hit', { title: 'Live hit' })],
+      hostSearchResponses: { needle: { runs: [extraRun], truncated: [], unanswered: [] } },
+      initialEntry: '/tasks?origin=missing&q=needle',
+    })
+    // Initial health fails transiently on lab-a -> no filters -> ?origin=missing coerces to All so extra hit renders.
+    await waitFor(() => expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="old-hit"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="origin-filter"]')).toBeNull()
+
+    // Later host reconciliation invalidates host health and recovers lab-a's nightly filter chip.
+    await act(async () => { await Promise.all(reconcileMainHosts(client, false)) })
+    await waitFor(() => {
+      const chips = [...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((el) => el.getAttribute('data-origin'))
+      expect(chips).toEqual(['all', 'direct', 'nightly'])
+    })
   })
 })

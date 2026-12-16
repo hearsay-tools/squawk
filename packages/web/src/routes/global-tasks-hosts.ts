@@ -31,14 +31,16 @@ import {
   taskHostValue,
   toGlobalTasks,
   truncatedProjectNames,
+  withOrigin,
   type GlobalTask,
   type GlobalTaskFilters,
   type RemoteHostsTaskInput,
 } from '@/lib/global-tasks'
 import { formatRemoteTruncatedLabels, selectExtraHostSearchHits } from '@/lib/host-search'
+import { liveRefetchInterval } from '@/lib/live-refetch'
 import { isUnread, unreadDoneCount } from '@/lib/read-state'
 import type { ListView } from '@/lib/task-groups'
-import { matchesOrigin, mergeTaskFilters, originFilterParam, type TaskOrigin } from '@/lib/task-origin'
+import { availableOrigin, matchesOrigin, mergeTaskFilters, originFilterParam, type TaskOrigin } from '@/lib/task-origin'
 import { finishedRunCount } from '@/lib/tasks-table'
 import type { HostIndexStatusEntry } from './global-tasks-states'
 import { awaitingFirstAnswer } from './task-list-parts'
@@ -357,19 +359,34 @@ function projectExtraSearchHits(
   })
 }
 
-/** Query live connected, non-stale remote hosts' health for their plugin task filters. */
+function resolveOriginFilter(
+  filters: GlobalTaskFilters,
+  originsKnown: boolean,
+  taskFilters: readonly CockpitTaskFilterItem[],
+): GlobalTaskFilters {
+  if (!originsKnown) return filters
+  const current = filters.origin ?? 'all'
+  const resolved = availableOrigin(current, taskFilters)
+  return resolved === current ? filters : withOrigin(filters, resolved)
+}
+
+/** Query live connected, non-stale remote hosts' health and merge with local plugin task filters. */
 function useRemoteTaskFilters({
   hostPrefixed,
   hasHosts,
   remoteHostStates,
   indexSettled,
   hostsProjectsPending,
+  localTaskFilters,
+  localFiltersKnown,
 }: {
   hostPrefixed: boolean
   hasHosts: boolean
   remoteHostStates: readonly HostRunsIndexState[] | undefined
   indexSettled: boolean
   hostsProjectsPending: boolean
+  localTaskFilters: readonly CockpitTaskFilterItem[] | undefined
+  localFiltersKnown: boolean
 }) {
   const liveRemoteHostIds = React.useMemo(() => {
     if (hostPrefixed || !hasHosts || !remoteHostStates) return []
@@ -384,9 +401,15 @@ function useRemoteTaskFilters({
       queryFn: ({ signal }: { signal: AbortSignal }) => getHostHealth(hostId, { signal }),
       staleTime: HOSTS_REFRESH_MS,
       retry: false,
+      refetchOnWindowFocus: 'always' as const,
+      refetchOnReconnect: true,
+      refetchInterval: (q: { state: { status: string } }) =>
+        q.state.status === 'error' ? liveRefetchInterval(HOSTS_REFRESH_MS) : false,
     })),
   })
-  const remoteTaskFiltersKey = remoteHealthQueries.map((q) => `${q.dataUpdatedAt}:${q.status}`).join(',')
+  const remoteTaskFiltersKey = remoteHealthQueries
+    .map((q, index) => `${liveRemoteHostIds[index]}:${q.dataUpdatedAt}:${q.status}`)
+    .join(',')
   const remoteTaskFilters = React.useMemo<readonly CockpitTaskFilterItem[]>(
     () => mergeTaskFilters(remoteHealthQueries.map((q) => q.data?.cockpitTaskFilters)),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by settled timestamps/statuses across dynamic host list
@@ -396,25 +419,31 @@ function useRemoteTaskFilters({
     hostPrefixed ||
     (!hostsProjectsPending &&
       (!hasHosts || (indexSettled && remoteHealthQueries.every((q) => !awaitingFirstAnswer(q)))))
-  return { remoteTaskFilters, remoteTaskFiltersKnown }
+  const taskFilters = React.useMemo(
+    () => mergeTaskFilters([localTaskFilters, remoteTaskFilters]),
+    [localTaskFilters, remoteTaskFilters],
+  )
+  return { taskFilters, originsKnown: localFiltersKnown && remoteTaskFiltersKnown }
 }
 
 export function useRemoteHostsData(
   hostPrefixed: boolean,
   rawFilters: GlobalTaskFilters,
   view: ListView = 'active',
+  localTaskFilters?: readonly CockpitTaskFilterItem[],
+  localFiltersKnown?: boolean,
 ) {
   const queryClient = useQueryClient()
   const { mainHostsProjects, savedHosts, hasHosts, hostLabels, projectsByHost } = useRootHostsDirectory(hostPrefixed)
   const hostsResolved = hostPrefixed || mainHostsProjects.isSuccess
-  const filters = React.useMemo(
+  const hostFilters = React.useMemo(
     () => normalizeHostFilters(rawFilters, hostPrefixed, hostsResolved, savedHosts),
     [rawFilters, hostPrefixed, hostsResolved, savedHosts],
   )
-  const effectiveHostFilter = filters.hosts ?? []
+  const effectiveHostFilter = hostFilters.hosts ?? []
   const hostsIndex = useHostsRunsIndex(hasHosts)
   const localOnly = effectiveHostFilter.length > 0 && !effectiveHostFilter.some((id) => id !== LOCAL_HOST_FILTER)
-  const trimmedQuery = filters.query.trim()
+  const trimmedQuery = hostFilters.query.trim()
   const searchEnabled = !hostPrefixed && hasHosts && !localOnly && trimmedQuery.length >= MIN_RUNS_SEARCH_LENGTH
   const hostsSearch = useMainHostsRunsSearch(trimmedQuery, searchEnabled)
   const freshSearch = searchEnabled && !hostsSearch.isPlaceholderData ? hostsSearch.data : undefined
@@ -428,13 +457,19 @@ export function useRemoteHostsData(
   }, [remoteHostStates])
 
   const indexSettled = hostsIndex.data !== undefined || hostsIndex.isError
-  const { remoteTaskFilters, remoteTaskFiltersKnown } = useRemoteTaskFilters({
+  const { taskFilters, originsKnown } = useRemoteTaskFilters({
     hostPrefixed,
     hasHosts,
     remoteHostStates,
     indexSettled,
     hostsProjectsPending: awaitingFirstAnswer(mainHostsProjects),
+    localTaskFilters,
+    localFiltersKnown: localFiltersKnown !== false,
   })
+  const filters = React.useMemo(
+    () => resolveOriginFilter(hostFilters, originsKnown, taskFilters),
+    [hostFilters, originsKnown, taskFilters],
+  )
 
   // Live index rows stay strictly separate from server search hits so row events and usage ticks
   // never re-scan search results and deleted/archived rows can never reappear from a cached search.
@@ -516,7 +551,7 @@ export function useRemoteHostsData(
     searchUnanswered,
     searchError: searchEnabled && hostsSearch.isError && !hostsSearch.isPlaceholderData,
     searchWarning: freshSearch?.warning,
-    remoteTaskFilters,
-    remoteTaskFiltersKnown,
+    taskFilters,
+    originsKnown,
   }
 }

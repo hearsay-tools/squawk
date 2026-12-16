@@ -48,6 +48,7 @@ const fetchGenByHostsData = new WeakMap<object, number>()
  */
 export const mainQueryKeys = {
   health: ['main', 'health'] as const,
+  hostHealthRoot: ['main', 'hosts', 'health'] as const,
   hostHealth: (hostId: string) => ['main', 'hosts', 'health', hostId] as const,
   hosts: ['main', 'hosts', 'list'] as const,
   hostsProjects: ['main', 'hosts', 'projects'] as const,

@@ -84,9 +84,7 @@ import { unifiedTableColumns, type NormalizedExpandedColumns } from '@/lib/task-
 import { BUCKET_ORDER, type BucketLabel, type ListView } from '@/lib/task-groups'
 import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import {
-  availableOrigin,
   groupIndexedTasks,
-  mergeTaskFilters,
   originCounts,
   rowTasks,
   type TaskOrigin,
@@ -326,17 +324,8 @@ export function GlobalTasksRoute() {
     () => urlStateFromSearchParams(searchParams),
     [searchParams],
   )
-  const remote = useRemoteHostsData(hostPrefixed, rawFilters, view)
-  const originsKnown = localFiltersKnown && remote.remoteTaskFiltersKnown
-  const taskFilters = React.useMemo(
-    () => mergeTaskFilters([localTaskFilters, remote.remoteTaskFilters]),
-    [localTaskFilters, remote.remoteTaskFilters],
-  )
-  const filters = React.useMemo(() => {
-    if (!originsKnown) return remote.filters
-    const resolved = availableOrigin(remote.filters.origin ?? 'all', taskFilters)
-    return resolved === (remote.filters.origin ?? 'all') ? remote.filters : withOrigin(remote.filters, resolved)
-  }, [originsKnown, remote.filters, taskFilters])
+  const remote = useRemoteHostsData(hostPrefixed, rawFilters, view, localTaskFilters, localFiltersKnown)
+  const { filters, taskFilters, originsKnown } = remote
   const now = useNow(30_000)
 
   const commit = (next: (current: GlobalTasksUrlState) => GlobalTasksUrlState) =>
