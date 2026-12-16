@@ -137,7 +137,7 @@ describe('ReviewStrip', () => {
     act(() => addLineNote('r1', { path: 'a.ts', side: 'new', line: 2, hunk: false }, 'Fix', 'one'))
     expect(screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent').value).toContain('`a.ts:2` — Fix')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    rerenderStrip(task, '/p/one/tasks/r1')
+    rerenderStrip(task)
     expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
   })
 
