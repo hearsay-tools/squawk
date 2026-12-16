@@ -135,7 +135,7 @@ export const UserBubble = memo(function UserBubble({
   /** Structured answer details replace the raw reply, keeping the same attachments and clock. */
   children?: ReactNode
 }) {
-  const projectId = useProjectScope().projectId ?? undefined
+  const projectId = useProjectScope().projectId
   const missing = imageCount - images.length
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(text)

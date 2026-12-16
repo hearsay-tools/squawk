@@ -28,7 +28,7 @@ export function ZoomableImage({
   className?: string | undefined
 } & Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'className' | 'onClick'>) {
   const [open, setOpen] = useState(false)
-  const src = resolveApiUrl(rawSrc, useProjectScope().projectId ?? undefined)
+  const src = resolveApiUrl(rawSrc, useProjectScope().projectId)
 
   useEffect(() => {
     if (!open) return
