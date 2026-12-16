@@ -37,7 +37,7 @@ import {
   HOST_INDEX_STABLE_RESET_MS,
   HostRunsIndexManager,
 } from './runs-index.ts';
-import { HostIndexStore, SseEventParser } from './runs-index-patch.ts';
+import { HostIndexStore, HostStreamOverlay, SseEventParser } from './runs-index-patch.ts';
 import {
   FakeReactiveSupervisor,
   MockHostTransport,
@@ -263,6 +263,38 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       hostIds: ['box-1'], stateChanged: false, indexChanged: false, projectsChanged: true,
     } }]);
     expect(remote.indexRequests).toHaveLength(1);
+  });
+
+  it('ignores a snapshot overtaken by a push, then detects a CLI reversal even with the original digest', () => {
+    const overlay = new HostStreamOverlay();
+    const original = 'a'.repeat(64);
+    expect(overlay.beginProjectSnapshot()(original)).toBe(false);
+    const late = overlay.beginProjectSnapshot();
+    overlay.recordProjectEvent({ type: 'project-updated' });
+    expect(late(original)).toBe(false);
+    expect(overlay.beginProjectSnapshot()(original)).toBe(true);
+    expect(overlay.beginProjectSnapshot()(original)).toBe(false);
+  });
+
+  it('uses the existing backstop to detect out-of-process project changes without task changes', async () => {
+    vi.useFakeTimers({ now: FIXED_NOW });
+    const { home, supervisor, workspace, transport, manager } = setupIndex({ coalesceMs: 0, backstopMs: HOST_INDEX_BACKSTOP_MS });
+    addHost(home, { id: 'box-1', sshAlias: 'box1', label: 'Box 1' });
+    const initial = { ...makeRunsIndexSnapshot(), projectsDigest: 'a'.repeat(64) };
+    const remote = transport.registerHost(10010, initial);
+    manager.start();
+    supervisor.setState('box-1', 'connected', { localPort: 10010 });
+    await flushMicrotasks();
+    workspace.clear();
+    remote.setSnapshot({ ...initial, projectsDigest: 'b'.repeat(64) });
+    for (let i = 0; i < 2; i++) {
+      vi.advanceTimersByTime(HOST_INDEX_BACKSTOP_MS);
+      await flushMicrotasks();
+    }
+    expect(remote.indexRequests).toHaveLength(3);
+    expect(workspace.events).toEqual([{ event: HOSTS_CHANGED_EVENT, data: {
+      hostIds: ['box-1'], stateChanged: false, indexChanged: false, projectsChanged: true,
+    } }]);
   });
 
   it('marks stale on disconnect, recovers on reconnect, and drops rows on main-server restart', async () => {

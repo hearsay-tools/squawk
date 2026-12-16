@@ -26,6 +26,7 @@ import { WorkspaceEventBus } from '../../server/server.ts';
 import { startServer } from '../../server/start-server.ts';
 import { RunManager } from '../../workflows/run.ts';
 import { mergeWriteWorkspaceConfig } from '../../workspace/config.ts';
+import { runProjectsCommand } from '../../workspace/projects-cli.ts';
 import { registerProject } from '../../workspace/projects.ts';
 import { createHostGatewayHttpRoute } from './gateway-routes.ts';
 import { GatewayTestRig } from './gateway.testkit.ts';
@@ -155,6 +156,18 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
         const idleRoot = rig.makeGitRepo('idle-project');
         await mergeWriteWorkspaceConfig((config) => { config.browseRoot = idleRoot; }, remoteHome);
         await checkProjectEvents(mainOrigin, remotePort, idleRoot);
+
+        // A CLI edit bypasses the remote server's event bus but changes its next task snapshot.
+        const digest = async () => {
+          const response = await fetch(`http://127.0.0.1:${remotePort}/api/v1/workspace/runs-index`);
+          return (await response.json() as { projectsDigest: string }).projectsDigest;
+        };
+        const before = await digest();
+        expect(before).toMatch(/^[a-f0-9]{64}$/);
+        expect(await runProjectsCommand(['tag', remoteProject.id, 'from-cli'], {
+          home: remoteHome, defaultRoot: remoteRepo,
+        })).toBe(0);
+        expect(await digest()).not.toBe(before);
 
         // Observe local seq BEFORE remote host deltas so any accidental seq advance is caught.
         const localRun1 = localStore.createRun({ title: 'L1', workflow: 'quick-task', task: 't', steps: [] });

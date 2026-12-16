@@ -66,6 +66,8 @@ export type WorkspaceUsageEvent = z.infer<typeof workspaceUsageEventSchema>;
  * the stream contract because `generation` and `eventSeq` place it in the stream's order.
  */
 export const runsIndexResponseSchema = z.object({
+  /** Detect registry edits from other processes during an existing host snapshot read. */
+  projectsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   /** Newest first, across every registered project: each project's window
    *  (hearsay-tools/cezarion#864) — every unarchived root run, plus its newest `perProjectLimit`
    *  archived root runs. Owned workers are never included. Older archived runs are reached

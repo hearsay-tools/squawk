@@ -717,6 +717,7 @@ export class HostRunsIndexManager {
 
   private handleSseEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, sse: ParsedSseEvent): void {
     const parsed = parseWorkspaceSseEvent(sse);
+    if (reader.overlay.recordProjectEvent(parsed)) this.events.scheduleProjectsChanged(tracked.id);
     switch (parsed.type) {
       case 'invalid-ready':
         reader.readyTimer = clearTimer(reader.readyTimer);
@@ -732,16 +733,11 @@ export class HostRunsIndexManager {
         this.handleUsageEvent(tracked, reader, parsed.project, parsed.usage);
         return;
       case 'project-updated':
-        this.events.scheduleProjectsChanged(tracked.id);
-        return;
-      case 'project-added':
-        this.events.scheduleProjectsChanged(tracked.id);
-        this.triggerSnapshotRefresh(tracked, reader);
         return;
       case 'project-removed':
-        this.events.scheduleProjectsChanged(tracked.id);
         this.handleProjectRemovedEvent(tracked, reader, parsed.projectId);
         return;
+      case 'project-added':
       case 'project-refresh':
         this.triggerSnapshotRefresh(tracked, reader);
         return;
@@ -847,6 +843,7 @@ export class HostRunsIndexManager {
       for (;;) {
         reader.refreshTrailing = false;
         reader.removedProjectsDuringFetch.clear();
+        const projectsChanged = reader.overlay.beginProjectSnapshot();
         const snapshot = await this.fetchHostSnapshot(tracked, reader);
         if (!this.isCurrentReader(tracked.id, reader.token) || reader.abort.signal.aborted) return;
         if (!snapshot) {
@@ -858,6 +855,7 @@ export class HostRunsIndexManager {
           this.failReaderRefresh(tracked, reader);
           return;
         }
+        if (projectsChanged(snapshot.projectsDigest)) this.events.scheduleProjectsChanged(tracked.id);
         const postChanged = this.applyPendingPostSnapshot(tracked, reader);
         if (reconciled.needsRefresh) {
           tracked.loaded = true;
