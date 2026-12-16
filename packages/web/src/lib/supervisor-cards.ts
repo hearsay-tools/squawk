@@ -153,14 +153,19 @@ function shortCardText(text: string): string {
   return pr ? `${pr.owner}/${pr.repo}#${pr.number}` : text
 }
 
+/** A chosen value as its button or select item names it; a free-text value stands for itself. */
+function optionText(field: Extract<CardField, { type: 'single_select' | 'multi_select' }>, value: string): string {
+  return field.options.find((option) => option.value === value)?.label ?? value.trim()
+}
+
 function foldedFieldText(field: CardField, value: unknown): string {
   switch (field.type) {
     case 'text':
       return typeof value === 'string' ? shortCardText(value.trim()) : ''
     case 'single_select':
-      return field.options.find((option) => option.value === value)?.label ?? (typeof value === 'string' ? value.trim() : '')
+      return typeof value === 'string' ? optionText(field, value) : ''
     case 'multi_select':
-      return Array.isArray(value) ? value.map(String).join(', ') : ''
+      return Array.isArray(value) ? value.map((entry) => optionText(field, String(entry))).join(', ') : ''
     case 'toggle':
       return value === true ? field.label : ''
     case 'display':
