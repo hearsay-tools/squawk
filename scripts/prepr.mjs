@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { PR_REPO, readOpenPullRequest } from './branch-pr.mjs';
 import { directImporters } from './direct-importers.mjs';
 import { shellWord } from './restack-after-squash.mjs';
 import { nodeTestReaders } from './test-inputs.mjs';
@@ -424,36 +425,6 @@ const prReads = new WeakMap();
 function openPullRequest(io) {
   if (!prReads.has(io)) prReads.set(io, readOpenPullRequest(io));
   return prReads.get(io);
-}
-
-// PR branches live in this repository; a fork or upstream default remote must not pick the PR.
-const PR_REPO = 'hearsay-tools/squawk';
-const PR_READ_MS = 30_000;
-
-/** The branch name `git push` targets for a local branch: the remote name under `push.default=upstream`, else the local name. */
-function pushedBranch(io, local) {
-  const remote = io.git('for-each-ref', '--format=%(push:remotename)', `refs/heads/${local}`).trim();
-  const ref = io.git('rev-parse', '--symbolic-full-name', '@{push}').trim();
-  const prefix = `refs/remotes/${remote}/`;
-  return remote && ref.startsWith(prefix) ? ref.slice(prefix.length) : local;
-}
-
-async function readOpenPullRequest(io) {
-  const local = io.git('rev-parse', '--abbrev-ref', 'HEAD').trim();
-  if (!local || local === 'HEAD') return { failed: 'HEAD is detached, so no branch names the PR' };
-  const branch = pushedBranch(io, local);
-  // `--head` matches the branch name only: `gh pr view <branch>` reads a numeric name as a PR number.
-  const command = `gh pr list --head ${branch} --state open`;
-  const r = await io.run('gh', ['pr', 'list', '--head', branch, '--state', 'open', '--repo', PR_REPO, '--json', 'number,headRefName,isCrossRepository,body,labels'], { timeout: PR_READ_MS });
-  if (r.killed) return { failed: `\`${command}\` was stopped at the ${PR_READ_MS / 1000} s bound` };
-  if (r.code !== 0) return { failed: `\`${command}\` exited ${r.signal ?? r.code}: ${tail(r.err || r.out, 1) || 'no output'}` };
-  let prs;
-  try { prs = JSON.parse(r.out); } catch { return { failed: `\`${command}\` printed no JSON` }; }
-  if (!Array.isArray(prs)) return { failed: `\`${command}\` printed no list` };
-  // A fork's PR can share the branch name; only this repository's branch is ours.
-  const pr = prs.find(p => p?.headRefName === branch && p.isCrossRepository === false);
-  if (!pr) return { none: true };
-  return Array.isArray(pr.labels) ? { pr } : { failed: `\`${command}\` printed no labels` };
 }
 
 /** CI's complexity ratchet on the committed head, with --allow-growth when the owner approved growth. */

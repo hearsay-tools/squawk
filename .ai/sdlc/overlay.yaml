@@ -57,6 +57,7 @@ protected:
   - path: "scripts/test-inputs.mjs"
   - path: "scripts/test-git-env.mjs"
   - path: "scripts/prepr.mjs"
+  - path: "scripts/branch-pr.mjs"
   - path: "scripts/direct-importers.mjs"
   - path: "scripts/check-typecheck-coverage.mjs"
   - path: "scripts/test-home-env.mjs"
