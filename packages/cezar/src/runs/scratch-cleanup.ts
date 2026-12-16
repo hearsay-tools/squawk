@@ -79,10 +79,12 @@ export class TaskScratchCleanup {
    * (plain-task end reaps), still arming backoff retries when a live scope or job holds scratch. */
   schedule(id: string, opts: { sweep?: boolean; immediate?: boolean } = {}): void {
     const pending = this.due.get(id);
-    const run = this.store.getRun(id);
-    if (pending && this.store.taskExecutions.readTaskExecution(id)?.generation === pending.generation &&
-      pending.archived === Boolean(run?.archived) && pending.finishedAt === run?.finishedAt &&
-      (opts.sweep || !pending.sweep)) return;
+    if (pending) {
+      const run = this.store.getRun(id);
+      if (this.store.taskExecutions.readTaskExecution(id)?.generation === pending.generation &&
+        pending.archived === Boolean(run?.archived) && pending.finishedAt === run?.finishedAt &&
+        (opts.sweep || !pending.sweep)) return;
+    }
     const now = Date.now();
     if (opts.immediate && !this.ticking) {
       this.ticking = true;
