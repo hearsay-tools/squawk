@@ -75,7 +75,8 @@ export function launchRunSnapshot(store: RunStore, runId: string): LaunchRunSnap
   const autoMergePr = atTaskHead.autoMergePr(run);
   return Object.freeze({
     id: run.id,
-    ...(supervisorRunId === undefined ? {} : { supervisorRunId }),
+    ...(run.squawkCode ? { squawkCode: run.squawkCode } : {}),
+    ...(supervisorRunId === undefined ? {} : { supervisorRunId, supervisorSquawkCode: store.getRun(supervisorRunId)?.squawkCode }),
     ...(recordedRunner === undefined ? {} : { runner: recordedRunner }),
     allowWorkers: workersAllowed(run),
     allowMessaging: messagingAllowed(run),

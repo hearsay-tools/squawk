@@ -1230,6 +1230,8 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     })).status).toBe(404);
 
     // Allowlist check: only POST /runs/cancel-wait and POST /discover join the allowlist; other verbs stay denied.
+    expect(isTaskActorRouteAllowed('GET', '/api/v1/runs/0814.1/resolve')).toBe(true);
+    expect(isTaskActorRouteAllowed('POST', '/api/v1/runs/0814.1/resolve')).toBe(false);
     expect(isTaskActorRouteAllowed('POST', '/api/v1/runs/cancel-wait')).toBe(true);
     expect(isTaskActorRouteAllowed('PUT', '/api/v1/runs/cancel-wait')).toBe(false);
     expect((await harness.request('GET', '/api/v1/runs/cancel-wait')).status).toBe(403);

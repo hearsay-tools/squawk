@@ -67,13 +67,20 @@ function assertSendResume(recipient: RunRecord, resume: boolean, destroyed: bool
     recipient.stopping)) throw new DelegationPolicyError('incompatible_state',
       `Worker is ${destroyed ? 'destroyed' : 'stopped or being destroyed'}; --resume cannot restart it. Spawn a new worker with the follow-up instruction`);
 }
+function messageCodes({ sender, recipient }: ConversationPair) {
+  return {
+    ...(sender.squawkCode ? { senderSquawkCode: sender.squawkCode } : {}),
+    ...(recipient.squawkCode ? { recipientSquawkCode: recipient.squawkCode } : {}),
+  };
+}
+
 export function sendMessage(pair: ConversationPair, request: ConversationSendRequest, requestHash: string, now: string,
   settled: RequestOutcome | undefined, admission: { destroyed: boolean; resumable: boolean; resume: boolean; instruction: string | undefined }): ConversationMessage {
   const { project, sender, recipient, relationship } = pair;
   const peer = relationship === 'peer';
   const { destroyed, resumable, resume, instruction } = admission;
   const message: ConversationMessage = { id: request.id, senderRunId: sender.id, recipientRunId: recipient.id,
-    kind: request.kind, ...(request.requestId ? { requestId: request.requestId } : {}), ...(peer ? { relationship } : {}),
+    ...messageCodes(pair), kind: request.kind, ...(request.requestId ? { requestId: request.requestId } : {}), ...(peer ? { relationship } : {}),
     text: project.store.redaction.redactText(request.text), createdAt: now, requestHash,
     // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
     ...(request.kind === 'request' && !destroyed && (!resumable || resume) ? { deadline: new Date(Date.parse(now) + request.timeoutSeconds * 1000).toISOString() } : {}),
@@ -86,7 +93,7 @@ export function sendInput(pair: ConversationPair, root: RunRecord, message: Conv
   const peer = relationship === 'peer';
   // `parentRunId` keeps its name and holds the ledger owner (spec § 2, Message identity).
   const input = { id: message.id, source: 'agent' as const, parentRunId: root.id, text: message.text, createdAt: now,
-    conversation: { senderRunId: sender.id, recipientRunId: recipient.id, kind: message.kind, ...(message.requestId ? { requestId: message.requestId } : {}), ...(peer ? { relationship } : {}) },
+    conversation: { ...messageCodes(pair), senderRunId: sender.id, recipientRunId: recipient.id, kind: message.kind, ...(message.requestId ? { requestId: message.requestId } : {}), ...(peer ? { relationship } : {}) },
     // A peer input outlives its sender's ledger: it keeps the message's identity for the recipient's inbox.
     ...(peer ? { requestHash, ...(message.deadline ? { deadline: message.deadline } : {}) } : {}) };
   return input;

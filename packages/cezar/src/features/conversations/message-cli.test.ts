@@ -57,6 +57,33 @@ describe('task message command family', () => {
     expect(await message([kind, target.id, 'hello', '--id', id])).toBe(0);
     expect(json()).toMatchObject({ message: { id, kind, recipientRunId: target.id }, delivery: 'queued' });
   });
+  it('addresses peers by code, stores canonical IDs and treats a UUID retry as the same send', async () => {
+    const target = peer();
+    expect(await message(['tasks'])).toBe(0);
+    const { squawkCode } = json().tasks[0];
+    expect(squawkCode).toMatch(/^\d{4,}$/);
+    const id = randomUUID();
+    expect(await message(['progress', `@${squawkCode}`, 'hello', '--id', id])).toBe(0);
+    const attribution = { recipientRunId: target.id, senderRunId: f.parent.id,
+      recipientSquawkCode: squawkCode, senderSquawkCode: expect.any(String) };
+    expect(json().message).toMatchObject(attribution);
+    expect(f.store.getRun(target.id)?.agentInputs?.[0]?.conversation).toMatchObject(attribution);
+    expect(await message(['progress', target.id, 'hello', '--id', id])).toBe(0);
+    expect(json().effect).toBe('unchanged');
+    expect(await message(['conversation', squawkCode])).toBe(0);
+    expect(json().messages).toEqual([expect.objectContaining({ id, ...attribution })]);
+    expect(await message(['progress', target.id, 'hello', '--id', squawkCode])).toBe(1);
+    expect(json().code).toBe('invalid_input');
+  });
+  it('gives a worker the same refusal for an unrelated peer code and an unknown code', async () => {
+    const { workerId } = await f.service.spawn(f.caller, { task: 'worker', baseline: 'parent-head', requestId: randomUUID() });
+    const token = controller.credentials.issue('project', workerId, randomUUID());
+    const target = peer();
+    for (const address of [target.squawkCode!, '9999999999']) {
+      expect(await message(['progress', address, 'hello', '--id', randomUUID()], { ...env, CEZ_DELEGATION_TOKEN: token })).toBe(1);
+      expect(json()).toEqual({ code: 'denied_scope', error: 'Worker scope denied' });
+    }
+  });
   it('keeps text after -- literal and never treats it as help', async () => {
     const target = peer();
     expect(await message(['request', '--id', randomUUID(), '--', target.id, '--help'])).toBe(0);

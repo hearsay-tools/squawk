@@ -89,18 +89,25 @@ function rootRolePrompt(run: LaunchRunSnapshot, workerCmd: string, taskCmd: stri
 /** Render worker/supervision instructions for a launched session. */
 export function workersInstructions(run: LaunchRunSnapshot, runner: string | undefined, hasToken: boolean): string {
   const allowNativeSubagents = nativeSubagentsEnabled(runner ?? run.runner);
+  const identity = run.squawkCode && `Your Squawk code is @${run.squawkCode}.`;
   if (!hasToken) {
     const subagentOnly = allowNativeSubagents
       ? `You may use native subagents and message them with your runner's tools.`
       : '';
-    return [`Squawk workers are off for this task; a human can turn them on in the task menu, and they reach you at your next session.`, subagentOnly].filter(Boolean).join(' ');
+    return [`Squawk workers are off for this task; a human can turn them on in the task menu, and they reach you at your next session.`, subagentOnly, identity].filter(Boolean).join(' ');
   }
   const workerCmd = bundledCliInvocation('worker');
   const taskCmd = bundledCliInvocation('task');
   const discoverCmd = bundledCliInvocation('discover');
-  return run.delegationRole === 'worker'
+  const instructions = run.delegationRole === 'worker'
     ? workerRolePrompt(run, workerCmd, allowNativeSubagents)
     : rootRolePrompt(run, workerCmd, taskCmd, discoverCmd, allowNativeSubagents);
+  return [
+    instructions,
+    identity,
+    run.supervisorSquawkCode && `Your parent's code is @${run.supervisorSquawkCode}.`,
+    `When the user says “ask 0814” or “check @3529.2.1”, use that exact Squawk code as the task or worker ID. Keep leading zeroes. If the reference is unclear, check the tasks you can list or ask. Codes are project-local and grant no permissions. Keep UUIDs in URLs and for message, request and wait IDs.`,
+  ].filter(Boolean).join(' ');
 }
 
 /** Bundled workers prompt launch part (`order: 20`, teaching `task_*` / `hsq task` first). */

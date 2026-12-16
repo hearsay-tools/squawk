@@ -49,6 +49,7 @@ function sharedRunFields(run: RunSummary | ApiRun) {
   const openCards = openCardsOf(run);
   return {
     id: run.id,
+    squawkCode: run.squawkCode,
     title: runTitle(run),
     status: run.status,
     ...attentionFields(run),

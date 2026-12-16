@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseSquawkCode } from './run-limits.ts';
 import {
   workerChangeReportSchema,
   workerResultFileSchema,
@@ -23,6 +24,9 @@ import { commitShaSchema } from './task-workspace.ts';
 export const taskResultIdSchema = z.string().min(1).max(128)
   .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/)
   .refine(id => !id.includes('..'));
+
+/** CLI and tool inputs only. Stored results and HTTP paths still use IDs. */
+export const taskResultAddressSchema = taskResultIdSchema.or(z.string().refine(value => parseSquawkCode(value) !== undefined));
 
 export const TASK_RESULT_DIFF_DEFAULT_MAX_CHARS = 32_000;
 export const TASK_RESULT_DIFF_MAX_CHARS = 200_000;

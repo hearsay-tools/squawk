@@ -21,7 +21,7 @@ export function discoverTasks(store: RunStore, callerId: string, request: Extrac
     const open = messagingAllowed(current);
     const accepts = open && ['queued', 'running', 'waiting'].includes(current.status) && !current.stopping && !finishing(current);
     const state = current.stopping ? 'stopping' : finishing(current) ? 'finishing' : current.status;
-    return [{ id: run.id, title: run.titleSummary ?? run.title, ...(run.runner === undefined ? {} : { runner: run.runner }),
+    return [{ id: run.id, squawkCode: current.squawkCode, title: run.titleSummary ?? run.title, ...(run.runner === undefined ? {} : { runner: run.runner }),
       status: run.status, attention: attention.bucket, attentionLabel: attention.label, accepts,
       ...(accepts ? {} : { reason: open ? `${state}: only its human can continue it` : 'task messaging is off: it does not accept task messages' }) }];
   });

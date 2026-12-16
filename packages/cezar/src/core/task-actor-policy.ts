@@ -99,6 +99,7 @@ const TASK_ACTOR_ALLOWED_ROUTES: Readonly<Record<string, readonly RegExp[]>> = {
     /^\/runs$/,
     /^\/run-summaries$/,
     /^\/runs\/[^/]+$/,
+    /^\/runs\/[^/]+\/resolve$/,
     /^\/runs\/[^/]+\/history$/,
     /^\/runs\/[^/]+\/history-context$/,
     /^\/runs\/[^/]+\/result$/,
@@ -169,7 +170,7 @@ export function authorizeTaskOperation(
   target: RunRecord | undefined,
   projectId: string,
   operation: WorkerOperation,
-  options: { legacySteerHint?: boolean } = {},
+  options: { legacySteerHint?: boolean; resolveOnly?: boolean } = {},
 ): asserts actorRun is RunRecord {
   requireActorRecord(caller, actorRun, projectId, operation);
   const parsed = delegationStateSchema.safeParse(target?.delegation);
@@ -179,7 +180,8 @@ export function authorizeTaskOperation(
     throw new DelegationPolicyError('incompatible_state', 'Parent finish is pending');
   }
   const destroy = parsed.data.role === 'worker' ? parsed.data.destroy : undefined;
-  if (operation === 'steer' && (destroy || !['queued', 'running', 'waiting'].includes(target.status))) {
+  // Address resolution checks the grant. The write checks state, including live resume fallback.
+  if (!options.resolveOnly && operation === 'steer' && (destroy || !['queued', 'running', 'waiting'].includes(target.status))) {
     const instruction = !destroy && !target.stopping && ['review', 'done', 'failed'].includes(target.status)
       ? (options.legacySteerHint
           ? ` To resume it with a new instruction, run worker resume ${target.id} "<instruction>".`

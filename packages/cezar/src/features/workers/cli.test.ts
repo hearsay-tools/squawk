@@ -64,6 +64,22 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(json().workers).toHaveLength(32);
     expect(json().workers.some((w: { workerId: string }) => w.workerId === first.workerId)).toBe(true);
   });
+  it('lists and addresses a spawned worker by its code without changing its UUID', async () => {
+    expect(await runWorkerCommand(['spawn', '--baseline', 'parent-head', '--request-id', randomUUID(), 'work'], env)).toBe(0);
+    const { workerId, squawkCode } = json();
+    expect(squawkCode).toMatch(/^\d{4,}\.\d+$/);
+    expect(await runWorkerCommand(['list'], env)).toBe(0);
+    expect(json().workers).toEqual([expect.objectContaining({ workerId, squawkCode })]);
+    expect(await runWorkerCommand(['inspect', `@${squawkCode}`], env)).toBe(0);
+    expect(json()).toMatchObject({ workerId, squawkCode, id: workerId });
+    const parent = f.store.getRun(f.parent.id)!;
+    if (parent.delegation?.role !== 'root') throw new Error('Expected root');
+    f.store.updateRun(parent.id, { delegation: { ...parent.delegation, permissions: ['steer'] } });
+    expect(await runWorkerCommand(['inspect', squawkCode], env)).toBe(1);
+    expect(json().code).toBe('denied_scope');
+    expect(await runWorkerCommand(['steer', squawkCode, 'update'], env)).toBe(0);
+    expect(json().workerId).toBe(workerId);
+  });
   it('preserves JSON usage for no args', async () => {
     expect(await runWorkerCommand([], env)).toBe(1);
     const help = json();

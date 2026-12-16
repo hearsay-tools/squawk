@@ -4,7 +4,10 @@ import {
   cancelResponseSchema,
   finishResponseSchema,
   messageResponseSchema,
+  resolutionPath,
+  resolvedTaskSchema,
   taskRemoveResultSchema,
+  type AddressOperation,
   type TaskRemoveResult,
 } from '@open-mercato/cezar-contract/run-requests';
 import {
@@ -134,6 +137,15 @@ export async function resolveProjectCockpit(
   return cockpitForProject(origin, trimmed, options.fetch);
 }
 
+export async function resolveTaskId(cockpit: Cockpit, address: string, operation: AddressOperation, signal?: AbortSignal): Promise<string> {
+  const path = resolutionPath(address, operation);
+  if (!path) return address;
+  const result = await request(cockpit, path, { signal });
+  if (result.status !== 200) refuse(result);
+  const parsed = resolvedTaskSchema.safeParse(result.data);
+  return parsed.success ? parsed.data.id : invalidResponse('task address');
+}
+
 export async function getRun(cockpit: Cockpit, id: string, signal?: AbortSignal): Promise<ApiRun> {
   const result = await request(cockpit, `/runs/${encodeURIComponent(id)}`, { signal });
   if (result.status !== 200) refuse(result);
@@ -225,6 +237,7 @@ export interface StartTaskInput {
 }
 
 export interface StartTaskResult {
+  squawkCode?: string | undefined;
   id: string;
   url: string;
   status: RunRecord['status'];
@@ -274,6 +287,7 @@ export async function startTask(cockpit: Cockpit, input: StartTaskInput): Promis
   if (!run.success) invalidResponse('start');
   return {
     id: run.data.id,
+    squawkCode: run.data.squawkCode,
     url: threadUrl(cockpit, run.data.id),
     status: run.data.status,
     created: result.status === 201,
@@ -285,6 +299,7 @@ export async function startTask(cockpit: Cockpit, input: StartTaskInput): Promis
 }
 
 export async function setTaskNotify(cockpit: Cockpit, id: string, notify: boolean, message: string | undefined, signal?: AbortSignal): Promise<RunRecord> {
+  id = await resolveTaskId(cockpit, id, 'inspect', signal);
   const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/notify`, {
     signal,
     body: { notify, message },
@@ -332,11 +347,16 @@ function continueBody(input: SendTaskMessageInput): Record<string, unknown> {
   };
 }
 
+function sendOperation(input: SendTaskMessageInput): AddressOperation {
+  return input.askSeq !== undefined ? 'answer' : input.resume ? 'continue' : 'steer';
+}
+
 export async function sendTaskMessage(
   cockpit: Cockpit,
   input: SendTaskMessageInput,
   options: { closedHintStyle?: 'cli' | 'mcp' } = {},
 ): Promise<SendTaskMessageResult> {
+  input = { ...input, id: await resolveTaskId(cockpit, input.id, sendOperation(input), input.signal) };
   const path = `/runs/${encodeURIComponent(input.id)}`;
   // For task actors, `--resume` targets settled or usage-limit-held workers directly on /continue
   // so model/effort pins and held-worker resumes work without routing through live steering first.
@@ -407,15 +427,15 @@ async function readBoundedHandoff(
 export async function getTaskStatus(cockpit: Cockpit, input: GetTaskStatusInput): Promise<Record<string, unknown>> {
   const run = await getRun(cockpit, input.id, input.signal);
   const handoffFields = input.includeHandoff
-    ? await readBoundedHandoff(cockpit, input.id, input.maxChars ?? DEFAULT_HANDOFF_MAX_CHARS, input.signal)
+    ? await readBoundedHandoff(cockpit, run.id, input.maxChars ?? DEFAULT_HANDOFF_MAX_CHARS, input.signal)
     : undefined;
   if (input.full) {
     return handoffFields ? { ...run, ...handoffFields } : { ...run };
   }
-  const question = openQuestionCardAsk(run) ?? (asksQuestion(run) ? await pendingQuestion(cockpit, input.id, input.signal) : undefined);
+  const question = openQuestionCardAsk(run) ?? (asksQuestion(run) ? await pendingQuestion(cockpit, run.id, input.signal) : undefined);
   return {
-    ...projectStatus(run, threadUrl(cockpit, input.id), question),
-    handoffUrl: handoffUrl(cockpit, input.id),
+    ...projectStatus(run, threadUrl(cockpit, run.id), question),
+    handoffUrl: handoffUrl(cockpit, run.id),
     ...handoffFields,
   };
 }
@@ -429,6 +449,7 @@ export interface GetTaskLogInput {
 }
 
 export async function getTaskLog(cockpit: Cockpit, input: GetTaskLogInput): Promise<LogSnapshot & { id: string }> {
+  input = { ...input, id: await resolveTaskId(cockpit, input.id, 'inspect', input.signal) };
   const snapshot = await readLogSnapshot(cockpit, input.id, {
     afterSeq: input.since ?? 0,
     maxChars: input.maxChars ?? 8_000,
@@ -446,6 +467,7 @@ export interface GetTaskDiffInput {
 }
 
 export async function getTaskDiff(cockpit: Cockpit, input: GetTaskDiffInput): Promise<Record<string, unknown>> {
+  input = { ...input, id: await resolveTaskId(cockpit, input.id, 'diff', input.signal) };
   const path = `/runs/${encodeURIComponent(input.id)}`;
   if (input.stat) {
     const result = await request(cockpit, `${path}/changes`, { signal: input.signal });
@@ -520,6 +542,7 @@ export async function acknowledgeTaskResult(
 }
 
 export async function getTaskResult(cockpit: Cockpit, input: GetTaskResultInput): Promise<TaskResult> {
+  input = { ...input, id: await resolveTaskId(cockpit, input.id, 'inspect', input.signal) };
   if (!taskResultIdSchema.safeParse(input.id).success) {
     throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${input.id}'` });
   }
@@ -546,6 +569,7 @@ export interface GetTaskSummaryInput {
 }
 
 export async function getTaskSummary(cockpit: Cockpit, input: GetTaskSummaryInput): Promise<TaskSummaryPage> {
+  input = { ...input, id: await resolveTaskId(cockpit, input.id, 'inspect', input.signal) };
   if (!taskResultIdSchema.safeParse(input.id).success) {
     throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${input.id}'` });
   }
@@ -572,6 +596,7 @@ export interface RemoveTaskInput {
 }
 
 export async function removeTask(cockpit: Cockpit, input: RemoveTaskInput): Promise<TaskRemoveResult> {
+  input = { ...input, id: await resolveTaskId(cockpit, input.id, 'destroy', input.signal) };
   const query = input.discardWork === undefined ? '' : `?discardWork=${input.discardWork ? 'true' : 'false'}`;
   const result = await request(cockpit, `/runs/${encodeURIComponent(input.id)}${query}`, {
     method: 'DELETE',
@@ -595,6 +620,7 @@ export function waitForTasks(cockpit: Cockpit, { ids, ...options }: WaitForTasks
 }
 
 export async function stopTask(cockpit: Cockpit, id: string, signal?: AbortSignal): Promise<{ id: string; cancelled: boolean }> {
+  id = await resolveTaskId(cockpit, id, 'stop', signal);
   const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/cancel`, { signal, body: {} });
   const answer = cancelResponseSchema.safeParse(result.data);
   if (result.status !== 200) refuse(result);
@@ -603,6 +629,7 @@ export async function stopTask(cockpit: Cockpit, id: string, signal?: AbortSigna
 }
 
 export async function finishTask(cockpit: Cockpit, id: string, signal?: AbortSignal): Promise<{ id: string; finished: true }> {
+  id = await resolveTaskId(cockpit, id, 'inspect', signal);
   const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/finish`, { signal, body: {} });
   if (result.status !== 200) refuse(result);
   if (!finishResponseSchema.safeParse(result.data).success) invalidResponse('finish');
@@ -615,6 +642,7 @@ export async function archiveTask(
   archived: boolean,
   signal?: AbortSignal,
 ): Promise<{ id: string; archived: boolean }> {
+  id = await resolveTaskId(cockpit, id, 'inspect', signal);
   const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/archive`, { signal, body: { archived } });
   if (result.status !== 200) refuse(result);
   const run = runRecordSchema.safeParse(result.data);

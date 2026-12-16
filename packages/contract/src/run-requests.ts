@@ -3,6 +3,21 @@ import { attachmentInputSchema } from './create-run-input.ts';
 import { workerDestroyWorkSchema } from './delegation.ts';
 import { queuedMessageSchema } from './queued-messages.ts';
 import { runnerSchema } from './runner.ts';
+import { parseSquawkCode } from './run-limits.ts';
+
+export const squawkResolveQuerySchema = z.object({
+  operation: z.enum(['inspect', 'diff', 'steer', 'answer', 'continue', 'stop', 'destroy']),
+}).strict();
+export type AddressOperation = z.infer<typeof squawkResolveQuerySchema>['operation'];
+export const TASK_ADDRESS_HELP = 'A task or worker ID can be a UUID or a Squawk code (0814, @0814, 3529.2.1). Keep leading zeroes.';
+
+/** Resolve only addresses. The server checks the requested operation, not a broader read grant. */
+export function resolutionPath(address: string, operation: AddressOperation): string | undefined {
+  const code = parseSquawkCode(address);
+  return code && `/runs/${encodeURIComponent(code)}/resolve?operation=${operation}`;
+}
+
+export const resolvedTaskSchema = z.object({ id: z.uuid() });
 
 // PATCH semantics are load-bearing here: an omitted field keeps its current value.
 // In particular, the cockpit edits text without re-uploading existing attachments.

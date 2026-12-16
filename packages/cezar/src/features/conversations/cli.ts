@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { TASK_ADDRESS_HELP } from '@hearsay-tools/squawk/plugin/contract/run-requests';
 import { z } from '@hearsay-tools/squawk/plugin';
 import {
   conversationCancelRequestSchema,
@@ -59,6 +60,7 @@ function messageHelp(operation?: string): string {
   return [
     'Squawk message — task conversations', '', 'Usage:',
     ...entries.map(([name, args]) => commandText(`  cez message ${name} ${args}`)), '',
+    TASK_ADDRESS_HELP,
     'Commands require an active session and return JSON.',
   ].join('\n');
 }

@@ -516,7 +516,9 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     expect(listed.isError).toBe(false);
     expect((listed.json.runs as Array<{ id: string }>).map((r) => r.id)).toContain(childId);
 
-    const status = await callSession('task_status', { id: childId });
+    const childCode = sStart.json.squawkCode as string;
+    expect(childCode).toMatch(/^\d{4,}\.\d+$/);
+    const status = await callSession('task_status', { id: `@${childCode}` });
     expect(status.isError).toBe(false);
     expect(status.json.id).toBe(childId);
 
@@ -525,7 +527,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     expect(log.json.id).toBe(childId);
 
     await until(() => h.store.getRun(childId)?.status === RUN_STATUS.waiting);
-    const sent = await callSession('task_send', { id: childId, text: 'follow-up without project' });
+    const sent = await callSession('task_send', { id: childCode, resume: true, text: 'follow-up without project' });
     expect(sent.isError, sent.text).toBe(false);
     expect(sent.json).toMatchObject({ id: childId, delivery: expect.any(String) });
 
@@ -550,7 +552,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     // 4. Inline match on BOTH surfaces: session matches AFTER the hold starts (in-hold transition, no parked wait); outside MCP adds project.
     const subscribeSpy = vi.spyOn(h.store.lifecycle, 'subscribe');
     const subsBefore = subscribeSpy.mock.calls.length;
-    const sMatchPromise = callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 5 });
+    const sMatchPromise = callSession('task_wait', { ids: [childCode], for: ['settled'], timeoutSeconds: 5 });
     await until(() => subscribeSpy.mock.calls.length > subsBefore);
     subscribeSpy.mockRestore();
     await h.settleChild(childId, RUN_STATUS.done);
@@ -570,7 +572,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     expect(parsedOpWait.runs[0]).toMatchObject({ id: opRunId, matched: true, reason: 'settled' });
 
     // 5. task_result parity (outside MCP adds top-level project).
-    const sRes = await callSession('task_result', { id: childId });
+    const sRes = await callSession('task_result', { id: `@${childCode}` });
     const oRes = await callOperator('task_result', { project: h.projectId, id: opRunId });
     expect(sRes.isError).toBe(false);
     expect(oRes.isError).toBe(false);

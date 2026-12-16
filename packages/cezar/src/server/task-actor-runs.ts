@@ -117,6 +117,7 @@ export function compactTaskActorRun(run: RunRecord): ApiRun {
   const delegation = compactTaskActorDelegation(run.delegation);
   return {
     id: run.id,
+    squawkCode: run.squawkCode,
     title: run.title.slice(0, 240),
     workflow: run.workflow,
     task: '',

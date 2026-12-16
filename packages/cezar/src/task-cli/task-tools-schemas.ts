@@ -2,7 +2,7 @@ import { runStatusSchema } from '@open-mercato/cezar-contract/runs';
 import {
   TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
   TASK_RESULT_DIFF_MAX_CHARS,
-  taskResultIdSchema,
+  taskResultAddressSchema,
 } from '@open-mercato/cezar-contract/task-result';
 import {
   TASK_WAIT_HTTP_DEFAULT_TIMEOUT_SECONDS,
@@ -134,7 +134,7 @@ export const operatorTaskDiffInputSchema = z.object({ project: nonEmptyString, .
 export const sessionTaskDiffInputSchema = z.object(sharedDiffFields).strict();
 
 const sharedResultFields = {
-  id: taskResultIdSchema,
+  id: taskResultAddressSchema,
   includeDiff: z.boolean().optional(),
   maxChars: z.number().int().min(1).max(TASK_RESULT_DIFF_MAX_CHARS).optional(),
 };
@@ -263,6 +263,7 @@ export function sharedStartOptions(args: Pick<z.output<typeof sessionTaskStartIn
 export function formatStartResult(started: StartTaskResult, project?: string) {
   return {
     id: started.id,
+    squawkCode: started.squawkCode,
     ...(project !== undefined ? { project } : {}),
     status: started.status,
     created: started.created,
@@ -360,7 +361,7 @@ export async function runList(
 // ---------------------------------------------------------------------------
 
 export const PROJECT_PROP = { type: 'string', minLength: 1, description: 'Registered project ID from project_list (required; no default project).' } as const;
-export const TASK_ID_PROP = { type: 'string', minLength: 1, description: 'Task run ID.' } as const;
+export const TASK_ID_PROP = { type: 'string', minLength: 1, description: 'Task run UUID or Squawk code (0814, @0814, 3529.2.1).' } as const;
 
 export const SHARED_START_PROPS = {
   task: { type: 'string', minLength: 1, maxLength: TASK_TEXT_MAX_CHARS, description: 'Task prompt text (1–100,000 characters).' },

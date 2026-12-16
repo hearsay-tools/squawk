@@ -155,7 +155,11 @@ describe('session provisioning', () => {
     const notice = "You share your parent's worktree: do not write there unless your task says so.";
     const shared = await f.service.spawn(f.caller, { task: 'review', workspace: 'shared', requestId: randomUUID() });
     const isolated = await f.service.spawn(f.caller, { task: 'build', baseline: 'HEAD', requestId: randomUUID() });
-    expect((await provision(shared.workerId))!.instructions).toContain(`Your parent run ID is ${f.parent.id}. ${notice}`);
+    const instructions = (await provision(shared.workerId))!.instructions;
+    expect(instructions).toContain(`Your Squawk code is @${f.store.getRun(shared.workerId)!.squawkCode}.`);
+    expect(instructions).toContain(`Your parent's code is @${f.store.getRun(f.parent.id)!.squawkCode}.`);
+    expect(instructions).toContain('grant no permissions');
+    expect(instructions).toContain(`Your parent run ID is ${f.parent.id}. ${notice}`);
     expect((await provision(isolated.workerId))!.instructions).not.toContain(notice);
     const root = (await provision())!.instructions;
     expect(root).toContain('--workspace shared (the worker runs in your worktree at your HEAD, with no worktree or branch of its own and no --baseline; see spawn --help)');
