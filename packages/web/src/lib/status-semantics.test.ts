@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunStatus } from '@open-mercato/cezar-api-client'
 import { ATTENTION_RUNGS } from '@open-mercato/cezar-api-client/contract/attention'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import {
   ARCHIVED_STATUS,
   CI_CHECK_PRESENTATION,
@@ -79,6 +80,26 @@ describe('status-semantics', () => {
     expect(canonicalRungLabel('waiting-on-workers', 'waiting on parent reply')).toBe('Waiting for parent reply')
     expect(canonicalRungLabel('waiting-on-workers', 'waiting on 3 tasks')).toBe('Waiting for 3 tasks')
     expect(canonicalRungLabel('waiting-on-subagents', 'waiting for 2 subagents')).toBe('Waiting for 2 subagents')
+  })
+
+  it('prefixes target-only plugin waits with Waiting on in status headings', () => {
+    expect(
+      runStatusPresentation({
+        status: RUN_STATUS.waiting,
+        waitingOn: {
+          kind: WAIT_KIND.plugin,
+          pluginKind: 'workflow_run',
+          waitId: '00000000-0000-4000-8000-000000000099',
+          summary: 'GitHub Actions · hearsay-tools/squeal · run 49751582274 attempt ≥2',
+          deadline: '2026-12-16T09:47:00.000Z',
+        },
+      }),
+    ).toMatchObject({
+      category: 'execution',
+      label: 'Waiting on GitHub Actions · hearsay-tools/squeal · run 49751582274 attempt ≥2',
+      tone: 'running',
+      shape: 'ring',
+    })
   })
 
   it('maps every bare RunStatus enum to its canonical Sentence-case presentation without claiming Needs you for generic waiting', () => {

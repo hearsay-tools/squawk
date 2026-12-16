@@ -27,6 +27,14 @@ export const workflowRequest = z.object({
 });
 export type WorkflowRequest = z.infer<typeof workflowRequest>;
 
+export const workflowPayloadSchema = z.object({
+  target: workflowRequest,
+  sha: commitSha.optional(),
+  selected: id.optional(),
+  since: z.iso.datetime().optional(),
+});
+export type WorkflowPayload = z.infer<typeof workflowPayloadSchema>;
+
 export const workflowInput: WaitInputDescriptor = {
   kind: 'workflow_run', order: 10, inputSchema: workflowRequest,
   properties: z.toJSONSchema(workflowRequest, { io: 'input' }).properties ?? {},
@@ -41,11 +49,15 @@ export const workflowInput: WaitInputDescriptor = {
   },
 };
 
-export function workflowSummary(target: WorkflowRequest, sha?: string, selected?: number): string {
+export function workflowTargetLabel(target: WorkflowRequest, sha?: string, runId?: number): string {
   const attempt = target.run_attempt ? ` attempt ≥${target.run_attempt}` : '';
   const next = target.after_run_id || target.after_timestamp ? 'next ' : '';
-  const run = target.run_id ?? selected;
-  const ref = run ? `run ${run}${attempt}` : target.branch ?? target.head_sha?.slice(0, 12);
+  const run = target.run_id ?? runId;
+  const ref = run ? `run ${run}${attempt}` : target.branch ?? target.head_sha?.slice(0, 12) ?? 'actions';
   const filter = target.workflow ? `${run ? '' : next}${target.workflow} · ` : '';
-  return clipWaitSummary(`GitHub Actions · ${target.repository} · ${filter}${ref}${sha ? ` @ ${sha.slice(0, 12)}` : ''}`);
+  return `${target.repository} · ${filter}${ref}${sha ? ` @ ${sha.slice(0, 12)}` : ''}`;
+}
+
+export function workflowSummary(target: WorkflowRequest, sha?: string, selected?: number): string {
+  return clipWaitSummary(`GitHub Actions · ${workflowTargetLabel(target, sha, selected)}`);
 }
