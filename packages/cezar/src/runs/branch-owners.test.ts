@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import type { BranchOwnerRow } from './run-database.ts';
 import { listBranchOwners } from './branch-owners.ts';
@@ -22,5 +22,34 @@ describe('branch owners of an ended worker family', () => {
 
   it('keeps the mark off while a sibling row another process keeps live exists', () => {
     expect(ended([worker('settled', false), worker('sibling', true)])).toBeUndefined();
+  });
+
+  it.each([
+    ['done', true, false, true], ['failed', true, false, true], ['cancelled', true, false, true],
+    ['done', false, false, undefined], ['review', true, false, undefined], ['done', true, true, undefined],
+  ] as const)('uses the parent row: %s archived=%s live=%s', (status, archived, live, expected) => {
+    const parent = { ...worker('root', live), status, archived,
+      summary: JSON.stringify({ ...root, status, archived, delegation: { role: 'root' } }) };
+    const get = vi.fn(() => undefined);
+    expect(listBranchOwners([worker('settled', false), parent], [], get)[0]?.endedWorker).toBe(expected);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('uses a held parent even without a branch and honours a live sibling', () => {
+    const get = vi.fn(() => undefined);
+    const rows = [worker('settled', false)];
+    expect(listBranchOwners(rows, [root], get)[0]?.endedWorker).toBe(true);
+    expect(listBranchOwners([...rows, worker('other', true)], [root], get)[0]?.endedWorker).toBeUndefined();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '{', JSON.stringify({ ...root, id: 'other' }),
+    JSON.stringify({ ...root, delegation: { role: 'invalid' } }), JSON.stringify({ ...root, delegation: { role: 'worker' } }),
+  ])('decodes an absent or untrusted parent once: %s', summary => {
+    const get = vi.fn(() => root);
+    const rows = [worker('settled', false), worker('another', false)];
+    if (summary) rows.push({ ...worker('root', false), summary });
+    expect(listBranchOwners(rows, [], get)[0]?.endedWorker).toBe(true);
+    expect(get).toHaveBeenCalledExactlyOnceWith('root');
   });
 });

@@ -3,11 +3,11 @@ import { productIdentity } from '../home/identity.ts';
 import { markFreshProject } from './fresh.ts';
 import type { Home } from '../home/home.ts';
 import { noticeLegacyProject, pathPresent, projectMoveMarked, projectPaths } from '../project-paths.ts';
-import { CockpitOwnership, migrationFencePaths } from '../server/cockpit-ownership.ts';
-import { ProjectMigrationRefusedError, resolveKeptRunIds } from './engine.ts';
-import { projectCockpits, projectForeignTasksOffline } from './live.ts';
-import { moveUnderFence } from './offline.ts';
-import { LEGACY_PROJECT_DIR, planProjectMigration, type ProjectMigrationPlan } from './plan.ts';
+import { CockpitOwnership, migrationFencePaths, ProjectMigrationBusyError } from '../server/cockpit-ownership.ts';
+import { ProjectMigrationRefusedError, planWithKeptRuns } from './engine.ts';
+import { projectCockpits } from './live.ts';
+import { moveUnderFence, OfflineInspection } from './offline.ts';
+import { LEGACY_PROJECT_DIR, type ProjectMigrationPlan } from './plan.ts';
 import { legacyMoveWorkLeft } from './pending.ts';
 import { ProjectMigrationRecoveryError, recoverProjectMigration } from './recovery.ts';
 import type { ArchiveOnMergeDeps } from '../server/archive-on-merge.ts';
@@ -41,15 +41,13 @@ export type AutomaticMove =
  *  caller that comes while the attempt runs waits on it instead of reading the project first. */
 const attempts = new WeakMap<CockpitOwnership, Map<string, Promise<AutomaticMove>>>();
 
-/** Why the move does not run now, or '' when no other writer is live. The caller's own process never counts. */
+/** Check cockpits and leases first. Check task claims only once, under the fence. */
 async function blocker(root: string, homes: readonly Home[]): Promise<string> {
   const cockpits = await projectCockpits(root, homes);
-  const tasks = projectForeignTasksOffline(root);
   const reasons = [
     // A lease this process holds would be renamed from under its holder (e.g. a schedule fire opening the project).
     ...heldProjectLeaseReasons(projectPaths(root).write),
     ...cockpits.map(cockpit => `cockpit pid ${cockpit.pid}${cockpit.url ? ` at ${cockpit.url}` : cockpit.port ? ` on port ${cockpit.port}` : ''} serves it`),
-    ...tasks.map(task => `task ${task.id} ${task.title} is live in another process (${task.state})`),
   ];
   return reasons.join('; ');
 }
@@ -73,12 +71,18 @@ async function precheck(root: string, homes: readonly Home[]): Promise<'nothing'
   if (!projectMoveMarked(root) && !pathPresent(join(root, ...LEGACY_PROJECT_DIR.split('/')))) return 'nothing';
   const live = await blocker(root, homes).catch(errorText);
   if (!live) return undefined;
+  const check = new OfflineInspection(root);
+  try { return await explainBusy(check, live); } finally { check.stores.close(); }
+}
+
+async function explainBusy(check: OfflineInspection, live: string): Promise<'nothing' | { reason: string }> {
   try {
-    const plan = await planProjectMigration(root, { keep: await resolveKeptRunIds({ repoRoot: root }) });
+    const plan = await planWithKeptRuns({ repoRoot: check.repoRoot, keptRunIds: check.keptRunIds, inspection: { automatic: true, stores: check.stores } });
     const refused = refusal(plan);
     if (refused) return { reason: refused };
     if (plan.alreadyMoved) return 'nothing';
-    return { reason: live };
+    const claims = check.foreign().map(task => `task ${task.id} ${task.title} is live in another process (${task.state})`);
+    return { reason: [live, ...claims].filter(Boolean).join('; ') };
   } catch (error) {
     // As in the move itself, a plan refused anyway names its own refusal, not a failure to read the kept tasks.
     if (error instanceof ProjectMigrationRefusedError) return { reason: refusal(error.plan) };
@@ -93,16 +97,18 @@ async function precheck(root: string, homes: readonly Home[]): Promise<'nothing'
  * tasks. Only a failure after the journal exists closes the project through recovery.
  */
 async function move(root: string, ownership: CockpitOwnership, fault: MigrationFault | undefined): Promise<{ gitMv: string[]; leftovers: string[] } | { reason: string } | 'nothing'> {
+  const check = new OfflineInspection(root);
   try {
-    const answer = await moveUnderFence(root, ownership, fault);
+    const answer = await moveUnderFence(root, ownership, fault, check);
     if (answer.alreadyMoved) return 'nothing';
     return { gitMv: answer.gitMv, leftovers: answer.leftovers };
   } catch (error) {
     const journal = migrationFencePaths(projectPaths(root).write)!.journal;
     if (pathPresent(journal)) throw new ProjectMigrationRecoveryError(journal, root, error);
+    if (error instanceof ProjectMigrationBusyError || check.failed) return await explainBusy(check, '');
     if (error instanceof ProjectMigrationRefusedError) return { reason: refusal(error.plan) };
     return { reason: errorText(error) };
-  }
+  } finally { check.stores.close(); }
 }
 
 /** What a later caller of an attempt that already ran sees: nothing left for it to move. */

@@ -198,14 +198,19 @@ it('sends a deleted snapshot\'s row to its task and drops reports after snapshot
     const baseUrl = await waitForFixtureServer(deletionServer)
     browser.goto(baseUrl + path)
     browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 25`)
+    // Save the shelf link before deletion: a live refresh can remove the row during a click.
+    const reportUrl = browser.waitForValue<string>(`document.querySelector('[data-report-id="${ids[0]}"]')?.href`)
+    expect(reportUrl).toBe(`${baseUrl}/p/shelf/tasks/${runIds[0]}/report/${ids[0]}`)
     // The tasks are done, not archived: after the boot's move they keep their artifacts in .ai/cezar/ (owner decision A).
     rmSync(join(runDataDir(projectPaths(project).write, runIds[0]!), 'runs', `${runIds[0]}-artifacts`, ids[0]!, 'content'))
-    browser.click(`[data-report-id="${ids[0]}"]`)
+    browser.goto(reportUrl)
     // The task's report list no longer has it: its tab is unknown, so the page goes to the task and
     // replaces the entry (hearsay-tools/squawk#4744). Back returns to the Reports page.
     pathShown(browser, `/p/shelf/tasks/${runIds[0]}`)
     browser.evaluate('history.back()')
+    pathShown(browser, path)
     browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 24`)
+    expect(browser.waitForValue(`document.querySelector('[data-report-id="${ids[0]}"]') === null`)).toBe(true)
     const response = await fetch(`${baseUrl}/api/v1/p/shelf/runs/${runIds[1]}`, { method: 'DELETE' })
     expect(response.status).toBe(200)
     // The mounted shelf receives run-deleted and refetches through the shared debounce.

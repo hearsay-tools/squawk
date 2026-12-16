@@ -1,44 +1,22 @@
 /** The owned-workspace record: receipt and cleanup checkpoint schemas, identity files and the intent check, on top of the Git layer. */
 import { projectPaths } from '../project-paths.ts';
-import { ReceiptCache } from './receipt-cache.ts';
-import { posixIdentityFileStore } from './posix-workspace-identity.ts';
+import { cachedRecord, receiptCache, receiptSchema, RECEIPT_CAP, type Receipt } from './receipt-cache.ts';
 import { identityFileStore } from './identity-file-store.ts';
 import { entryExists as exists } from './entry-exists.ts';
 import { createHash } from 'node:crypto';
-import { lstat, readdir, realpath } from 'node:fs/promises';
+import { readdir, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { z } from 'zod';
 import { ownedWorkspaceSchema } from '@open-mercato/cezar-contract/delegation';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { branchFor } from '../git-worktree.ts';
 import { checkedGit, gitCommonDir } from './workspace-git.ts';
 
-export const RECEIPT_CAP = 16_384;
-// Identify owned branches by tip and reflog contents, not inode identity.
-// Keep file/logFile fields for older strict checkpoint readers.
-const fileIdentitySchema = z.object({ dev: z.number(), ino: z.number(), birthtimeMs: z.number() }).strict();
-const branchIdentitySchema = z.object({ file: fileIdentitySchema, prefixBytes: z.number().int().min(1).max(4096), prefixHash: z.string().length(64) }).strict();
-const receiptSchema = z.object({
-  workspace: ownedWorkspaceSchema,
-  gitDir: z.string().min(1),
-  branchIdentity: branchIdentitySchema.optional(),
-  reclaimedAt: z.iso.datetime().optional(),
-  rematerializing: z.literal(true).optional(),
-}).strict();
-// `forced`: the branch goes at `sha` whatever it holds (hearsay-tools/squawk#911): the destroy that
-// wrote it was allowed to discard the work (hearsay-tools/squawk#3553). Without it, every attempt
-// proves no work is lost.
-export const cleanupSchema = z.object({ workspace: ownedWorkspaceSchema, gitDir: z.string(), sha: ownedWorkspaceSchema.shape.baselineSha,
-  logFile: fileIdentitySchema, logHash: z.string().length(64), phase: z.enum(['prepared', 'worktree-removed', 'complete']),
-  forced: z.literal(true).optional() }).strict();
-export type Cleanup = z.infer<typeof cleanupSchema>;
+export { cleanupSchema, RECEIPT_CAP, type Cleanup, type Receipt } from './receipt-cache.ts';
 export const hash = (content: Buffer) => createHash('sha256').update(content).digest('hex');
 export async function replaceIdentityFile(path: string, content: string, assertCurrent?: () => void): Promise<void> {
   assertCurrent?.();
   await identityFileStore().replace(path, content, RECEIPT_CAP, assertCurrent);
 }
-
-export type Receipt = z.infer<typeof receiptSchema>;
 
 export async function validateIntent(repoRoot: string, value: OwnedWorkerWorkspace): Promise<OwnedWorkerWorkspace> {
   const workspace = ownedWorkspaceSchema.parse(value);
@@ -72,21 +50,6 @@ export async function ownedWorkspaceRecordFiles(repoRoot: string): Promise<strin
   if (!await exists(dir)) return [];
   return (await readdir(dir)).filter(name => name.endsWith('.json')).sort().map(name => join(dir, name));
 }
-const receiptCache = new ReceiptCache<Receipt | Cleanup>();
-
-async function cachedRecord<T extends Receipt | Cleanup>(path: string, schema: z.ZodType<T>): Promise<T> {
-  const info = await lstat(path);
-  // Native Windows ACL checks cannot be represented by POSIX stat fields. Keep its checked read.
-  const cacheable = identityFileStore() === posixIdentityFileStore && info.isFile() &&
-    !info.isSymbolicLink() && info.size <= RECEIPT_CAP && (info.mode & 0o077) === 0;
-  const cached = cacheable ? receiptCache.get(path, info) : undefined;
-  if (cached) return cached as T;
-  const value = schema.parse(JSON.parse(await readIdentityFile(path, RECEIPT_CAP)));
-  // A replacement during the checked read must not associate different bytes with the old stat.
-  const after = await lstat(path);
-  if (cacheable && receiptCache.key(info) === receiptCache.key(after)) receiptCache.set(path, info, value);
-  return value;
-}
 
 /** Each readable receipt's workspace and cleanup state. Unreadable records are skipped. */
 export async function ownedWorkspaceReceipts(repoRoot: string): Promise<Array<{ workspace: OwnedWorkerWorkspace; cleaned: boolean }>> {
@@ -101,9 +64,9 @@ export async function ownedWorkspaceReceipts(repoRoot: string): Promise<Array<{ 
       const path = files[next++]!;
       if (path.endsWith('.cleanup.json')) continue;
       try {
-        const receipt = await cachedRecord(path, receiptSchema);
+        const receipt = await cachedRecord(path);
         const checkpoint = path.replace(/\.json$/, '.cleanup.json');
-        const cleaned = await exists(checkpoint) && (await cachedRecord(checkpoint, cleanupSchema)).phase === 'complete';
+        const cleaned = await exists(checkpoint) && (await cachedRecord(checkpoint)).phase === 'complete';
         receipts.set(path, { workspace: receipt.workspace, cleaned });
       } catch { /* unreadable */ }
     }

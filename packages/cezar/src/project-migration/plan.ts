@@ -1,10 +1,11 @@
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, type Dirent } from 'node:fs';
+import { constants, copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, type Dirent } from 'node:fs';
 import { tmpdir } from 'node:os';
 import nodePath, { dirname, posix, join, resolve, sep } from 'node:path';
 import { shellQuote } from '../core/shell-env.ts';
 import { ownedWorkspaceRecordFiles, readOwnedWorkspaceRecord } from '../workspaces/workspace-record.ts';
 import { pathPresent, projectDestinationAvailable, projectMovedMarker, projectMoveMarked, realDirectory } from '../project-paths.ts';
 import { forgetLegacyRunIds, legacyItemOwner, legacyRunIds, LegacyRunsUnreadableError } from '../legacy-runs.ts';
+import { guardedJsonSql } from '../runs/guarded-json-sql.ts';
 import { LEGACY_INDEX_FILE } from '../runs/legacy-index.ts';
 import { RUN_DATABASE_SCHEMA_VERSION, RUNS_DB_FILE, RUNS_IMPORT_COMPLETE_KEY, RunDatabase, RunDatabaseUnsupportedSchemaError } from '../runs/run-database.ts';
 import { migrationFencePaths } from '../server/cockpit-ownership.ts';
@@ -66,6 +67,9 @@ export interface ProjectMigrationPlan {
 export interface ProjectMigrationPlanOptions {
   /** The tasks that can still resume at planning (live or not archived): their own items stay where they are. */
   keep?: ReadonlySet<string>;
+  /** Automatic attempts need only the walk refusal; explicit dry runs enumerate every rewrite. */
+  automatic?: boolean;
+  stores?: QuiescentStores;
 }
 
 
@@ -86,16 +90,32 @@ export async function trackedPaths(root: string): Promise<Set<string> | undefine
  * from a private copy when a WAL file exists, because even a read-only connection writes
  * shared-memory state beside the database it reads.
  */
-export function readQuiescentRunDatabase<T>(path: string, read: (db: RunDatabase) => T): T {
-  const copy = pathPresent(`${path}-wal`) ? mkdtempSync(join(tmpdir(), 'cez-migration-plan-')) : undefined;
-  let db: RunDatabase | null = null;
-  try {
-    if (copy) for (const suffix of ['', '-wal']) copyFileSync(`${path}${suffix}`, join(copy, `${RUNS_DB_FILE}${suffix}`));
-    db = RunDatabase.openReadOnly(copy ? join(copy, RUNS_DB_FILE) : path, RUN_DATABASE_SCHEMA_VERSION, { quiescent: true })!;
-    return read(db);
-  } finally {
-    db?.close();
-    if (copy) rmSync(copy, { recursive: true, force: true });
+export class QuiescentStores {
+  private readonly databases = new Map<string, RunDatabase>();
+  private readonly copies: string[] = [];
+
+  /** Share only within a single inspection, never across acquisition of the migration fence. */
+  open(path: string): RunDatabase {
+    const key = join(realpathSync(dirname(path)), RUNS_DB_FILE);
+    const existing = this.databases.get(key);
+    if (existing) return existing;
+    let target = path;
+    if (pathPresent(`${path}-wal`)) {
+      const copy = mkdtempSync(join(tmpdir(), 'cez-migration-plan-'));
+      this.copies.push(copy);
+      target = join(copy, RUNS_DB_FILE);
+      for (const suffix of ['', '-wal']) copyFileSync(path + suffix, target + suffix, constants.COPYFILE_FICLONE);
+    }
+    const db = RunDatabase.openReadOnly(target, RUN_DATABASE_SCHEMA_VERSION, { quiescent: true });
+    if (!db) throw new Error(`Cannot open ${path}`);
+    this.databases.set(key, db);
+    return db;
+  }
+
+  close(): void {
+    for (const db of this.databases.values()) db.close();
+    this.databases.clear();
+    for (const copy of this.copies.splice(0)) rmSync(copy, { recursive: true, force: true });
   }
 }
 
@@ -273,7 +293,8 @@ class Planner {
   private readonly leftovers = new Set<string>();
   private marked = false;
 
-  constructor(private readonly given: string, readonly root: string, private readonly keep: ReadonlySet<string>) {
+  constructor(private readonly given: string, readonly root: string, private readonly keep: ReadonlySet<string>,
+    private readonly options: ProjectMigrationPlanOptions) {
     const source = join(root, ...LEGACY_PROJECT_DIR.split('/'));
     this.plan = { repoRoot: root, source, destination: join(root, ...MIGRATED_PROJECT_DIR.split('/')),
       journal: migrationFencePaths(source)!.journal, moves: [], tracked: [], worktrees: [], rewrites: [], conflicts: [],
@@ -324,6 +345,7 @@ class Planner {
     this.walk(plan.source, plan.destination, LEGACY_PROJECT_DIR, true);
     plan.leftovers = [...this.leftovers].sort();
     plan.gitMv = gitMvCommands(this.root, plan.tracked);
+    if (this.options.automatic && (plan.conflicts.length || plan.blockers.length)) return;
     const map = pathMapper({ roots: [...new Set([resolve(this.given), this.root])], realRoot: this.root, source: plan.source,
       destination: plan.destination, moves: plan.moves, tracked: this.trackedFiles, keep: this.keep });
     await this.worktreeRepairs(map);
@@ -435,28 +457,35 @@ class Planner {
       if (legacyIndex && !this.marked) this.plan.blockers.push(`${join(this.plan.source, LEGACY_INDEX_FILE)} has not been imported into a run store; open the project with this build first`);
       return;
     }
+    const stores = this.options.stores ?? new QuiescentStores();
     try {
-      readQuiescentRunDatabase(path, (db) => {
-        if (legacyIndex && !this.marked && db.getMeta(RUNS_IMPORT_COMPLETE_KEY) === undefined) {
-          this.plan.blockers.push(`${join(this.plan.source, LEGACY_INDEX_FILE)} has not been imported into ${path}; open the project with this build first`);
-          return;
+      const db = stores.open(path);
+      if (legacyIndex && !this.marked && db.getMeta(RUNS_IMPORT_COMPLETE_KEY) === undefined) {
+        this.plan.blockers.push(`${join(this.plan.source, LEGACY_INDEX_FILE)} has not been imported into ${path}; open the project with this build first`);
+        return;
+      }
+      // Even absent files can map. Include escaped separators and Unicode escapes, and
+      // retain malformed JSON so it still blocks a move rather than being silently lost.
+      const prefix = LEGACY_PROJECT_DIR.split('/').join(sep);
+      const encoded = JSON.stringify(prefix).slice(1, -1);
+      const candidates = db.listWhere(guardedJsonSql(`archived = 0 OR instr(worktree_path, ?) OR instr(data, ?) OR instr(summary, ?)
+        OR instr(data, char(92) || 'u') OR instr(summary, char(92) || 'u')
+        OR instr(data, char(92) || '/') OR instr(summary, char(92) || '/')`, 1, ['data', 'summary']), [prefix, encoded, encoded]);
+      for (const row of candidates) {
+        const data: unknown = JSON.parse(row.data);
+        for (const field of runRecordPathFields(data)) {
+          // A kept task's worker identity binds these by hash: rewriting them would refuse its Continue.
+          if (this.keep.has(row.id) && identityBoundField(field)) continue;
+          this.rowField(row.id, { data: field }, valueAt(data, field), map);
         }
-        for (const row of db.listAll()) {
-          const data: unknown = JSON.parse(row.data);
-          for (const field of runRecordPathFields(data)) {
-            // A kept task's worker identity binds these by hash: rewriting them would refuse its Continue.
-            if (this.keep.has(row.id) && identityBoundField(field)) continue;
-            this.rowField(row.id, { data: field }, valueAt(data, field), map);
-          }
-          this.rowField(row.id, { summary: ['worktreePath'] }, valueAt(JSON.parse(row.summary), ['worktreePath']), map);
-          this.rowField(row.id, { column: 'worktree_path' }, row.worktreePath, map);
-        }
-      });
+        this.rowField(row.id, { summary: ['worktreePath'] }, valueAt(JSON.parse(row.summary), ['worktreePath']), map);
+        this.rowField(row.id, { column: 'worktree_path' }, row.worktreePath, map);
+      }
     } catch (error) {
       this.plan.blockers.push(error instanceof RunDatabaseUnsupportedSchemaError
         ? `The run store ${path} is not at this build's schema ${RUN_DATABASE_SCHEMA_VERSION}; open the project with this build first`
         : `Cannot read the run store ${path}: ${(error as Error).message}`);
-    }
+    } finally { if (!this.options.stores) stores.close(); }
   }
 
   private rowField(runId: string, field: Extract<PathRewrite, { kind: 'run-row' }>['field'], from: unknown, map: (path: string) => string | undefined): void {
@@ -508,7 +537,7 @@ class Planner {
 
 /** The dry run, and the plan a real migration writes into its journal. Writes nothing. */
 export async function planProjectMigration(repoRoot: string, options: ProjectMigrationPlanOptions = {}): Promise<ProjectMigrationPlan> {
-  return new Planner(repoRoot, realpathSync(resolve(repoRoot)), options.keep ?? new Set()).build();
+  return new Planner(repoRoot, realpathSync(resolve(repoRoot)), options.keep ?? new Set(), options).build();
 }
 
 /** Whether the old directory `source` holds anything but the `cockpit.lock*` ownership claims.
