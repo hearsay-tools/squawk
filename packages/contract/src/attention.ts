@@ -245,10 +245,10 @@ export function deriveAttention(run: AttentionInput): Attention {
   return labelledAttention(run, attentionRung(run, waitingOn), waitingOn);
 }
 
-const PLUGIN_STATUS_PREFIX = /^(?:waiting|watching|checking|monitoring)\b/i;
+const PLUGIN_STATUS_PREFIX = /^(?:waiting|awaiting|watching|checking|monitoring|polling|pending)\b/i;
 
-/** Keep plugin summaries that already read as a status phrase; prefix target noun phrases so
- *  headings never drop "Waiting on" (e.g. `GitHub Actions · org/repo · run 42`). */
+/** Keep plugin summaries that already start with a wait-status word; prefix bare target noun
+ *  phrases so headings never drop "Waiting on" (e.g. `GitHub Actions · org/repo · run 42`). */
 function pluginAttentionLabel(summary: string): string {
   const trimmed = summary.trim();
   if (!trimmed) return 'waiting';

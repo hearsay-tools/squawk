@@ -5,7 +5,7 @@ import { WaitDeadlineConflict } from '../../ci-wait/errors.ts';
 import type { WaitDisplayContext, WaitKindRegistration } from '../../workflows/run/wait-kind-registry.ts';
 import { BUILT_IN_WAIT_ROWS } from '../../workflows/run/wait-kinds.ts';
 import { armWorkflowRun } from './workflow-run-poll.ts';
-import { workflowInput, workflowPayloadSchema, workflowRequest, workflowSummary, type WorkflowPayload } from './workflow-run-request.ts';
+import { workflowInput, workflowPayloadSchema, workflowRequest, workflowSummary, workflowTargetLabel, type WorkflowPayload } from './workflow-run-request.ts';
 
 interface ObservedWorkflowRun {
   run_id?: unknown;
@@ -53,14 +53,8 @@ function workflowDisplayUrl(target: WorkflowPayload['target'], runId: number | u
 function workflowDisplayLink(payload: WorkflowPayload, observedRunId: number | undefined, clip: WaitDisplayContext['clip']): WaitDisplayLink {
   const { target, sha, selected } = payload;
   const runId = selected ?? target.run_id ?? observedRunId;
-  const attempt = target.run_attempt ? ` attempt ≥${target.run_attempt}` : '';
-  const next = target.after_run_id || target.after_timestamp ? 'next ' : '';
-  const filter = target.workflow ? `${runId ? '' : next}${target.workflow} · ` : '';
   const commit = sha ?? target.head_sha;
-  const ref = runId ? `run ${runId}${attempt}` : target.branch ?? commit?.slice(0, 12) ?? 'actions';
-  const commitSuffix = sha ? ` @ ${sha.slice(0, 12)}` : '';
-  const label = clip(`${target.repository} · ${filter}${ref}${commitSuffix}`);
-  return { kind: 'external', label, url: workflowDisplayUrl(target, runId, commit) };
+  return { kind: 'external', label: clip(workflowTargetLabel(target, sha, runId)), url: workflowDisplayUrl(target, runId, commit) };
 }
 
 function settledTone(wait: PluginWaitEntry, outcome: string | undefined): WaitDisplayTone | undefined {

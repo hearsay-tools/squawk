@@ -308,4 +308,50 @@ it('builds workflow, commit, and repo Actions URLs when no run_id is known yet',
     `https://github.com/acme/demo/commit/${sha}`,
     'https://github.com/acme/demo/actions',
   ]);
+
+  const pinnedNext = makePluginWait({
+    pluginKind: 'workflow_run',
+    summary: `GitHub Actions · acme/demo · next ci.yml · main @ ${sha.slice(0, 12)}`,
+    payload: {
+      target: { kind: 'workflow_run', repository: 'acme/demo', branch: 'main', workflow: 'ci.yml', after_run_id: 100, until: 'completed', timeout_seconds: 1800 },
+      sha,
+    },
+  });
+  const selectedRun = makePluginWait({
+    pluginKind: 'workflow_run',
+    summary: `GitHub Actions · acme/demo · ci.yml · run 205 @ ${sha.slice(0, 12)}`,
+    payload: {
+      target: { kind: 'workflow_run', repository: 'acme/demo', branch: 'main', workflow: 'ci.yml', after_run_id: 100, until: 'completed', timeout_seconds: 1800 },
+      sha,
+      selected: 205,
+    },
+  });
+  const settledObserved = makePluginWait({
+    pluginKind: 'workflow_run',
+    phase: WAIT_PHASE.delivered,
+    resolvedAt: '2026-12-16T09:10:00Z',
+    summary: `GitHub Actions · acme/demo · ${sha.slice(0, 12)}`,
+    payload: { target: { kind: 'workflow_run', repository: 'acme/demo', head_sha: sha, until: 'completed', timeout_seconds: 1800 } },
+    result: { outcome: 'passed', runs: [{ run_id: 9001 }] },
+  });
+
+  const discovered = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [pinnedNext, selectedRun] }));
+  expect(discovered?.open.map(row => row.link)).toEqual([
+    {
+      kind: 'external',
+      label: `acme/demo · next ci.yml · main @ ${sha.slice(0, 12)}`,
+      url: 'https://github.com/acme/demo/actions/workflows/ci.yml',
+    },
+    {
+      kind: 'external',
+      label: `acme/demo · ci.yml · run 205 @ ${sha.slice(0, 12)}`,
+      url: 'https://github.com/acme/demo/actions/runs/205',
+    },
+  ]);
+  const settled = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.running, waits: [settledObserved] }));
+  expect(settled?.settled[0]?.link).toEqual({
+    kind: 'external',
+    label: 'acme/demo · run 9001',
+    url: 'https://github.com/acme/demo/actions/runs/9001',
+  });
 });

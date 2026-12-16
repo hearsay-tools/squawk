@@ -680,6 +680,10 @@ describe('plugin wait attention', () => {
     expect(deriveAttention(deploy)).toMatchObject({ rung: 'monitoring', label: 'waiting on deploy to staging' });
     const alreadyPrefixed = run({ status: RUN_STATUS.waiting, waits: [makePluginWait({ summary: 'Waiting for example check' })] });
     expect(deriveAttention(alreadyPrefixed)).toMatchObject({ rung: 'monitoring', label: 'Waiting for example check' });
+    for (const phrase of ['Awaiting deployment', 'Polling build status', 'Pending approval']) {
+      expect(deriveAttention(run({ status: RUN_STATUS.waiting, waits: [makePluginWait({ summary: phrase })] })))
+        .toMatchObject({ rung: 'monitoring', label: phrase });
+    }
   });
 
   it('keeps a resolved plugin result on the capacity rung until delivered', () => {
