@@ -44,9 +44,14 @@ const ago = (ms: number) => new Date(NOW - ms).toISOString()
 
 let seq = 0
 
-/** A task matched by the Automations plugin filter (hearsay-tools/squawk#5459). */
+/** A task matched by the Automations plugin filter and row-label provider (hearsay-tools/squawk#5459, #5460). */
 function auto(over: Partial<RunRecord> = {}): RunSummary {
-  return { ...run(over), automationId: 'auto-1', cockpitFilters: ['automations'] }
+  return {
+    ...run(over),
+    automationId: 'auto-1',
+    cockpitFilters: ['automations'],
+    cockpitRowLabels: [{ id: 'automation', text: 'auto-1', icon: 'zap', title: 'Automation: auto-1', sidebarMark: true }],
+  }
 }
 
 function run(over: Partial<RunRecord> = {}): RunSummary {
@@ -896,6 +901,23 @@ describe('TaskQuickList', () => {
       expect(mark.getAttribute('data-slot')).toBe('task-row-automation')
       expect(mark.getAttribute('title')).toBe('Automation: auto-1')
       expect((row('a') as HTMLElement).querySelector('[data-slot="task-row-automation"]')).toBeNull()
+    })
+
+    it('renders sidebar marks only for cockpitRowLabels with sidebarMark: true and falls back cleanly on unknown icons', () => {
+      const labeled = {
+        ...run({ id: 'custom', status: RUN_STATUS.done }),
+        cockpitRowLabels: [
+          { id: 'pill-only', text: 'Pill only', icon: 'zap' },
+          { id: 'tier', text: 'Gold', icon: 'unknown-icon', title: 'Tier: Gold', sidebarMark: true },
+        ],
+      }
+      renderList({ runs: [labeled] })
+      const el = row('custom') as HTMLElement
+      expect(el.querySelector('[data-slot="task-row-pill-only"]')).toBeNull()
+      const mark = within(el).getByRole('img', { name: 'Tier: Gold' })
+      expect(mark.getAttribute('data-slot')).toBe('task-row-tier')
+      expect(mark.getAttribute('title')).toBe('Tier: Gold')
+      expect(mark.querySelector('svg')).not.toBeNull()
     })
 
     it('puts the zap first on the meta line, before the webhook glyph', () => {

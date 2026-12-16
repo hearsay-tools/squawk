@@ -38,7 +38,6 @@ import { Link } from 'react-router'
 import { archiveRun, formatApiError, pinRun, setRunRead } from '@/api/client'
 import {
   rememberReferenceStatuses,
-  useAutomationNames,
   useHealth,
   useProjects,
   useRunsIndex,
@@ -90,7 +89,7 @@ import {
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
-import { useAutomationsAvailable, useCockpitTaskFilters } from '@/lib/capabilities'
+import { useCockpitTaskFilters } from '@/lib/capabilities'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { useTaskListFolds } from '@/lib/use-task-list-folds'
 import { useTaskTableColumns } from '@/lib/use-task-table-columns'
@@ -319,7 +318,6 @@ export function GlobalTasksRoute() {
   const [searchParams, writeSearchParams] = useSearchParamsWriter()
   const localTaskFilters = useCockpitTaskFilters()
   const localFiltersKnown = localTaskFilters !== undefined || answeredOnce(health)
-  const automations = useAutomationsAvailable()
   const { filters: rawFilters, groupBy, view } = React.useMemo(
     () => urlStateFromSearchParams(searchParams),
     [searchParams],
@@ -377,13 +375,12 @@ export function GlobalTasksRoute() {
     () => toGlobalTasks(indexRuns, registry, remote.remoteInput),
     [indexRuns, registry, remote.remoteInput],
   )
-  const { nameOf, visible, originTotals, statusGroups, folds } = useStatusGroups({
+  const { visible, originTotals, statusGroups, folds } = useStatusGroups({
     tasks,
     filters,
     view,
     groupBy,
     index: allIndexRuns,
-    automationsOn: automations,
     taskFilters,
   })
   const groups = React.useMemo(() => groupGlobalTasks(visible, groupBy), [visible, groupBy])
@@ -584,7 +581,6 @@ export function GlobalTasksRoute() {
             tasks={tasks}
             visible={visible}
             view={view}
-            automationName={nameOf}
           />
 
           <BulkActionErrorAlert message={bulk.bulkError} onDismiss={bulk.dismissBulkError} />
@@ -628,7 +624,6 @@ export function GlobalTasksRoute() {
                     runners: runners.data,
                     showTokens: metrics.tokens,
                     showCost: metrics.cost,
-                    automationName: nameOf,
                     onTogglePin: view === 'archived' ? undefined : rowActions.onTogglePin,
                     onArchive: rowActions.onArchive,
                     onSwipeArchive: rowActions.onSwipeArchive,
@@ -684,7 +679,6 @@ function GroupedTaskLists({
   runners,
   showTokens,
   showCost,
-  automationName,
   onTogglePin,
   onArchive,
   onSwipeArchive,
@@ -704,7 +698,6 @@ function GroupedTaskLists({
   runners: RunnersResponse | undefined
   showTokens: boolean
   showCost: boolean
-  automationName: (task: GlobalTask) => string | undefined
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   onArchive: (item: TaskRowModel, archived: boolean) => void
   onSwipeArchive: (item: TaskRowModel) => Promise<unknown>
@@ -720,7 +713,6 @@ function GroupedTaskLists({
         task,
         queuePosition,
         runners,
-        automationName,
         now,
         showTokens,
         showCost,
@@ -770,7 +762,6 @@ function GroupedTaskLists({
                         task: row.run,
                         queuePosition: row.run.run.status === 'queued' ? row.queuePosition : null,
                         runners,
-                        automationName,
                         now,
                         showTokens,
                         showCost,
@@ -855,7 +846,6 @@ function useStatusGroups({
   view,
   groupBy,
   index,
-  automationsOn,
   taskFilters,
 }: {
   tasks: readonly GlobalTask[]
@@ -863,44 +853,20 @@ function useStatusGroups({
   view: ListView
   groupBy: GroupBy
   index: readonly (RunIndexEntry & { hostId?: string | undefined })[]
-  automationsOn: boolean
   taskFilters: readonly CockpitTaskFilterItem[]
 }) {
-  const automationTargets = React.useMemo(() => {
-    const seen = new Map<string, { projectId: string; hostId?: string | undefined }>()
-    for (const task of tasks) {
-      // Stale remote hosts keep their cached state without firing gateway automation reads.
-      if (task.run.automationId === undefined || task.hostStale) continue
-      const key = `${task.hostId ?? ''}\u0000${task.run.projectId}`
-      if (!seen.has(key)) {
-        seen.set(key, {
-          projectId: task.run.projectId,
-          ...(task.hostId === undefined ? {} : { hostId: task.hostId }),
-        })
-      }
-    }
-    return [...seen.values()]
-  }, [tasks])
-  const automationNameIn = useAutomationNames(automationTargets, automationsOn && automationTargets.length > 0)
-  const nameOf = React.useCallback(
-    (task: GlobalTask) =>
-      task.run.automationId === undefined
-        ? undefined
-        : automationNameIn(task.run.projectId, task.run.automationId, task.hostId),
-    [automationNameIn],
-  )
-  const visible = React.useMemo(() => filterGlobalTasks(tasks, filters, view, nameOf), [tasks, filters, view, nameOf])
+  const visible = React.useMemo(() => filterGlobalTasks(tasks, filters, view), [tasks, filters, view])
   const originTotals = React.useMemo(
     () =>
       originCounts(
         (filters.origin === undefined || filters.origin === 'all'
           ? visible
-          : tasksExcludingFacet(tasks, filters, view, 'origin', nameOf)
+          : tasksExcludingFacet(tasks, filters, view, 'origin')
         ).map((task) => task.run),
         view,
         taskFilters,
       ),
-    [tasks, visible, filters, view, nameOf, taskFilters],
+    [tasks, visible, filters, view, taskFilters],
   )
   const statusGroups = React.useMemo(
     () => (groupBy === 'none' ? groupIndexedTasks(visible, view, index) : []),
@@ -911,7 +877,7 @@ function useStatusGroups({
     [filters.query, statusGroups],
   )
   const folds = useTaskListFolds('global', view, revealed)
-  return { nameOf, visible, originTotals, statusGroups, folds }
+  return { visible, originTotals, statusGroups, folds }
 }
 
 /** A project's tag chip, quiet muted pill used in FilterBar and metadata. */

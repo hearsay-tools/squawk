@@ -384,7 +384,7 @@ describe('per-host cache isolation, read routing, error prefixing, and WeakMap/b
     })
     const projectsByHost = new Map([['h1', [project]]])
     const beforeTasks = toGlobalTasks([], [], { runs: base.runs, hosts: base.hosts, projectsByHost })
-    const beforeModel = globalTaskToTaskModel({ task: beforeTasks[0]!, queuePosition: null, runners: undefined, automationName: () => undefined, now: 0, showTokens: true, showCost: true })
+    const beforeModel = globalTaskToTaskModel({ task: beforeTasks[0]!, queuePosition: null, runners: undefined, now: 0, showTokens: true, showCost: true })
     expect(beforeModel.title).toBe('Old title')
     expect(ownRepoReferences(beforeTasks[0]!.run, project.repoUrl)).toHaveLength(1)
     expect(taskReferences(beforeTasks[0]!.run, project.repoUrl)[0]?.number).toBe(7)
@@ -396,8 +396,8 @@ describe('per-host cache isolation, read routing, error prefixing, and WeakMap/b
       hosts: base.hosts, projectsByHost,
       runs: [makeHostRunEntry('h1', 'p1', 'r-hold', { status: RUN_STATUS.waiting, autoResumeAt: resumeAt })],
     })[0]!
-    const prevDayLabel = globalTaskToTaskModel({ task: heldTask, queuePosition: null, runners: undefined, automationName: () => undefined, now: beforeMidnight }).scheduled?.label
-    const sameDayLabel = globalTaskToTaskModel({ task: heldTask, queuePosition: null, runners: undefined, automationName: () => undefined, now: afterMidnight }).scheduled?.label
+    const prevDayLabel = globalTaskToTaskModel({ task: heldTask, queuePosition: null, runners: undefined, now: beforeMidnight }).scheduled?.label
+    const sameDayLabel = globalTaskToTaskModel({ task: heldTask, queuePosition: null, runners: undefined, now: afterMidnight }).scheduled?.label
     expect(prevDayLabel).toBeTruthy()
     expect(sameDayLabel).toBeTruthy()
     expect(sameDayLabel).not.toBe(prevDayLabel)
@@ -407,7 +407,7 @@ describe('per-host cache isolation, read routing, error prefixing, and WeakMap/b
       { type: 'change', change: { type: 'run', hostId: 'h1', project: 'p1', seq: 12, run: makeHostRunSummary('r-mid', { createdAt: '2026-11-30T12:02:00Z', title: 'Inserted middle' }) } },
     ]).index
     const afterTasks = toGlobalTasks([], [], { runs: next.runs, hosts: next.hosts, projectsByHost })
-    const afterModel = globalTaskToTaskModel({ task: afterTasks[0]!, queuePosition: null, runners: undefined, automationName: () => undefined, now: 0, showTokens: true, showCost: true })
+    const afterModel = globalTaskToTaskModel({ task: afterTasks[0]!, queuePosition: null, runners: undefined, now: 0, showTokens: true, showCost: true })
     expect(afterModel.title).toBe('New title')
     expect(ownRepoReferences(afterTasks[0]!.run, project.repoUrl)[0]?.number).toBe(9)
     const grouped = groupIndexedTasks(afterTasks, 'active', next.runs)

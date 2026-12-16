@@ -30,20 +30,20 @@ function makeSummary(over: Partial<RunSummary> = {}): RunSummary {
 }
 
 describe('task-model', () => {
-  it('omits automationBadge for direct tasks and populates it for automation tasks', () => {
+  it('leaves rowLabels empty for plain tasks and forwards server-projected cockpitRowLabels', () => {
     const direct = projectRunToTaskModel({
       run: makeSummary({ id: 'r1', title: 'Manual fix', runner: 'claude', model: 'opus-4.6' }),
       runners: RUNNERS_RESPONSE,
     })
-    expect(direct.automationBadge).toBeUndefined()
+    expect(direct.rowLabels).toEqual([])
     expect(direct.runnerModel).toBe('Claude Code · opus-4.6')
 
+    const label = { id: 'automation', text: 'security-scan', icon: 'zap', title: 'Automation: security-scan', sidebarMark: true }
     const auto = projectRunToTaskModel({
-      run: makeSummary({ id: 'r2', title: 'Nightly audit', automationId: 'sec-1', runner: 'codex', model: 'gpt-6.1' }),
+      run: makeSummary({ id: 'r2', title: 'Nightly audit', cockpitRowLabels: [label], runner: 'codex', model: 'gpt-6.1' }),
       runners: RUNNERS_RESPONSE,
-      automationName: (id) => (id === 'sec-1' ? 'security-scan' : undefined),
     })
-    expect(auto.automationBadge).toEqual({ id: 'sec-1', label: 'security-scan' })
+    expect(auto.rowLabels).toEqual([label])
     expect(auto.runnerModel).toBe('Codex · gpt-6.1')
   })
 

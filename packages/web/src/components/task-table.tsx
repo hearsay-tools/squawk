@@ -1,14 +1,15 @@
 import { SquawkCode } from '@/components/squawk-code'
 import * as React from 'react'
-import { ArchiveRestoreIcon, EyeIcon, EyeOffIcon, PencilIcon, ZapIcon } from 'lucide-react'
+import { ArchiveRestoreIcon, EyeIcon, EyeOffIcon, PencilIcon } from 'lucide-react'
 import { Link as RouterLink, useNavigate as useRouterNavigate } from 'react-router'
 
-import type { RunStatePreview, RunSummary } from '@open-mercato/cezar-api-client'
+import type { CockpitTaskRowLabel, RunStatePreview, RunSummary } from '@open-mercato/cezar-api-client'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { DiffStat, Path, RelativeTime } from '@/components/data-primitives'
 import { ArchiveIcon } from '@/components/design-icons'
 import { TitleEditInput } from '@/components/editable-title'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
+import { cockpitIcon } from '@/components/nav-items'
 import { Pill } from '@/components/pill'
 import { PinToggle } from '@/components/pin-toggle'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
@@ -161,16 +162,17 @@ export function TaskStatePreview({
   )
 }
 
-function AutomationBadge({ badge }: { badge: NonNullable<TaskRowModel['automationBadge']> }) {
+export function TaskRowLabelPill({ label }: { label: CockpitTaskRowLabel }) {
+  const Icon = label.icon !== undefined ? cockpitIcon(label.icon) : null
   return (
     <span
-      data-slot="task-automation-badge"
-      data-origin="automation"
-      title={`Automation ${badge.id}`}
+      data-slot="task-row-label"
+      data-label-id={label.id}
+      title={label.title ?? label.text}
       className="inline-flex max-w-[180px] shrink-0 items-center gap-1 truncate rounded-full border border-info/30 bg-info/10 px-2 py-px text-xs font-medium text-semantic-info"
     >
-      <ZapIcon className="size-2.5 shrink-0" aria-hidden="true" />
-      <span className="truncate">{badge.label}</span>
+      {Icon ? <Icon className="size-2.5 shrink-0" aria-hidden="true" /> : null}
+      <span className="truncate">{label.text}</span>
     </span>
   )
 }
@@ -233,7 +235,7 @@ export function EditableRunTitle({
   title,
   isWorker,
   pinned,
-  automationBadge,
+  rowLabels,
   scoped = true,
   onTogglePin,
   lines = 1,
@@ -244,7 +246,7 @@ export function EditableRunTitle({
   title: string
   isWorker: boolean
   pinned: boolean
-  automationBadge?: TaskRowModel['automationBadge'] | undefined
+  rowLabels?: readonly CockpitTaskRowLabel[] | undefined
   scoped?: boolean
   onTogglePin?: ((pinned: boolean) => void) | undefined
   lines?: 1 | 2
@@ -278,7 +280,7 @@ export function EditableRunTitle({
       <TaskLink scoped={scoped} to={to} title={title} data-task-control="title" className={titleClass}>
         {title}
       </TaskLink>
-      {automationBadge ? <AutomationBadge badge={automationBadge} /> : null}
+      {rowLabels?.map((label) => <TaskRowLabelPill key={label.id} label={label} />)}
       {isUnread(run) ? <UnreadMark /> : null}
       <button
         type="button"
@@ -314,7 +316,7 @@ function EditableTaskTitle({ model, scoped, onTogglePin, compact }: {
       title={model.title}
       isWorker={model.isWorker}
       pinned={model.pinned}
-      automationBadge={model.automationBadge}
+      rowLabels={model.rowLabels}
       scoped={scoped}
       onTogglePin={onTogglePin ? (pinned) => onTogglePin(model, pinned) : undefined}
       compact={compact}
@@ -335,7 +337,7 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
       <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.run, clamp), clamp && 'flex-1')}>
         {model.title}
       </TaskLink>
-      {!clamp && model.automationBadge ? <AutomationBadge badge={model.automationBadge} /> : null}
+      {!clamp ? model.rowLabels.map((label) => <TaskRowLabelPill key={label.id} label={label} />) : null}
       {model.unread ? <UnreadMark /> : null}
       {!clamp ? <span aria-hidden="true" className="flex-1" /> : null}
       {onTogglePin ? (
@@ -380,10 +382,10 @@ function RowStatusPills({ model }: { model: TaskRowModel }) {
   )
 }
 
-function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = false, trailing, className }: {
+function RowMetaLine({ model, showProject, showRowLabelsOnMeta, singleLine = false, trailing, className }: {
   model: TaskRowModel
   showProject: boolean
-  showAutomationOnMeta: boolean
+  showRowLabelsOnMeta: boolean
   singleLine?: boolean
   trailing?: React.ReactNode
   className?: string | undefined
@@ -406,7 +408,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
       {model.hostStale ? <HostStalePill /> : null}
       {showProject && model.hostLabel ? <HostBadge label={model.hostLabel} hostId={model.hostId} /> : null}
       {showProject && model.projectName ? <ProjectBadge name={model.projectName} href={model.projectHref} fullPage={model.fullPageNav} /> : null}
-      {showAutomationOnMeta && model.automationBadge ? <AutomationBadge badge={model.automationBadge} /> : null}
+      {showRowLabelsOnMeta ? model.rowLabels.map((label) => <TaskRowLabelPill key={label.id} label={label} />) : null}
       {runnerModel ? (
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <span aria-hidden="true" className="max-md:hidden">·</span>
@@ -563,7 +565,7 @@ function TableCell({
           <RowMetaLine
             model={model}
             showProject={showProject}
-            showAutomationOnMeta={false}
+            showRowLabelsOnMeta={false}
             singleLine
           />
           <TaskStatePreview preview={model.statePreview} />
@@ -620,6 +622,21 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest('a, button, input, [role="dialog"]'))
 }
 
+function sameRowLabels(a: readonly CockpitTaskRowLabel[], b: readonly CockpitTaskRowLabel[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  return a.every((label, index) => {
+    const other = b[index]!
+    return (
+      label.id === other.id &&
+      label.text === other.text &&
+      label.icon === other.icon &&
+      label.title === other.title &&
+      label.sidebarMark === other.sidebarMark
+    )
+  })
+}
+
 function sameTaskModel(a: TaskRowModel, b: TaskRowModel): boolean {
   if (a === b) return true
   return (
@@ -635,7 +652,7 @@ function sameTaskModel(a: TaskRowModel, b: TaskRowModel): boolean {
     a.queuePosition === b.queuePosition &&
     a.pendingFinish === b.pendingFinish &&
     a.watchingPrNumber === b.watchingPrNumber &&
-    a.automationBadge?.label === b.automationBadge?.label &&
+    sameRowLabels(a.rowLabels, b.rowLabels) &&
     a.tags.length === b.tags.length &&
     a.tags.every((tag, index) => tag === b.tags[index])
   )
@@ -786,7 +803,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
       <RowMetaLine
         model={model}
         showProject={showProject}
-        showAutomationOnMeta
+        showRowLabelsOnMeta
         className="mt-0"
         trailing={
           !model.runnerModel ? (

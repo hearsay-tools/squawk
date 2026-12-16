@@ -1,19 +1,19 @@
 import { SquawkCode } from '@/components/squawk-code'
 import { projectAddress } from '@/api/run-address'
-import { ArchiveIcon, ChevronRightIcon, ZapIcon } from '@/components/design-icons'
+import { ArchiveIcon, ChevronRightIcon } from '@/components/design-icons'
 import { SendIcon } from 'lucide-react'
 import * as React from 'react'
 import { controlLocation } from '@open-mercato/cezar-api-client/contract/control-locations'
 import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
-import { isAutomationTask } from '@open-mercato/cezar-api-client/contract/runs'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { cockpitIcon } from '@/components/nav-items'
 import { useSidebarArchive } from '@/components/sidebar-archive'
 import { useSidebarNavigate } from '@/components/shell-contexts'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
-import { useAutomationNames, useHealth, usePinRun, useProjectUiState, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
+import { useHealth, usePinRun, useProjectUiState, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
 import { Link, scopeTo, useNavigate, useProjectMatch } from '@/lib/project-router'
-import type { ArchiveFinishedScope, CockpitTaskFilterItem, RunSummary, SidebarLimits } from '@open-mercato/cezar-api-client'
+import type { ArchiveFinishedScope, CockpitTaskFilterItem, CockpitTaskRowLabel, RunSummary, SidebarLimits } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
 import { ReferenceList } from '@/components/reference-overflow'
 import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
@@ -382,36 +382,21 @@ function useRowReferencesInert(): boolean {
   return noHover || !desktop
 }
 
-/** Names an automation for a row's zap. The container answers from the project's automations;
- *  without one the zap names the automation by id. */
-const AutomationNameContext = React.createContext<(automationId: string) => string | undefined>(() => undefined)
-
-/**
- * Started by an automation: the Tasks table's automation tag, as its zap alone in the tag's info
- * ink. The automation's name is the glyph's name and tooltip; the table shows it in words. First
- * on the meta line like the notify glyph: a fact, no part of the line's `parts`, no separator.
- */
-function AutomationMark({ automationId }: { automationId: string }) {
-  const label = `Automation: ${React.useContext(AutomationNameContext)(automationId) ?? automationId}`
+/** Plugin-contributed task-row mark rendered at the lead of the sidebar meta line. */
+function RowLabelMark({ label }: { label: CockpitTaskRowLabel }) {
+  const Icon = cockpitIcon(label.icon)
+  const title = label.title ?? label.text
   return (
-    <span data-slot="task-row-automation" role="img" aria-label={label} title={label} className="mr-[4px] inline-block shrink-0 align-[-1px] text-semantic-info">
-      <ZapIcon aria-hidden="true" className="size-[10px]" />
+    <span
+      data-slot={`task-row-${label.id}`}
+      role="img"
+      aria-label={title}
+      title={title}
+      className="mr-[4px] inline-block shrink-0 align-[-1px] text-semantic-info"
+    >
+      <Icon aria-hidden="true" className="size-[10px]" />
     </span>
   )
-}
-
-/** The lookup behind the zap's tooltip: one read of the project's automations, and only where a
- *  zap shows. */
-function useSidebarAutomationName({ runs, projectId, boot, enabled }: {
-  runs: readonly RunSummary[] | undefined
-  projectId: string | undefined
-  boot: boolean
-  enabled: boolean
-}) {
-  const target = boot ? undefined : projectId
-  const hasAutomationTask = (runs ?? []).some(run => !run.archived && isAutomationTask(run))
-  const nameIn = useAutomationNames([target], enabled && hasAutomationTask)
-  return React.useCallback((automationId: string) => nameIn(target, automationId), [nameIn, target])
 }
 
 function MetaSeparator() {
@@ -736,9 +721,9 @@ function RunRowMetaLine({
 }) {
   const { stateWord, references, age, key } = meta
   const showNotify = webhooks && run.notify === true
-  const automationId = run.automationId
+  const sidebarMarks = (run.cockpitRowLabels ?? []).filter((label) => label.sidebarMark === true)
   const openCards = run.archived ? [] : openCardsOf(run)
-  const metaKey = [key, run.squawkCode, showNotify, openCards.length].join('|')
+  const metaKey = [key, run.squawkCode, showNotify, sidebarMarks.map((label) => label.id).join(','), openCards.length].join('|')
   const referenceScope = useReferenceScope()
   // Width priority on the meta line, every row (#729): the age is the least important item and
   // goes first, whole and with its separator, before anything is ellipsized. The hand-off glyph
@@ -771,8 +756,8 @@ function RunRowMetaLine({
         isActive && 'text-muted-foreground',
       )}
     >
-      {automationId === undefined ? null : <AutomationMark automationId={automationId} />}
-      {/* Handed off to the task webhook (#729): at the line's start, after the automation zap, in the line's own colour
+      {sidebarMarks.map((label) => <RowLabelMark key={label.id} label={label} />)}
+      {/* Handed off to the task webhook (#729): at the line's start, after any row label marks, in the line's own colour
           (`currentColor`: `--soft-foreground`, one step up when selected) — a fact, not a
           status, so no tone. NOT part of `parts`: it must not count as content for the
           needs-you fallback above, and it takes no separator. */}
@@ -789,7 +774,7 @@ function RunRowMetaLine({
           <SendIcon aria-hidden="true" className="size-[10px]" />
         </span>
       ) : null}
-      {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : showNotify || automationId !== undefined ? null : ' '}
+      {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : showNotify || sidebarMarks.length > 0 ? null : ' '}
     </div>
   )
 }
@@ -868,15 +853,12 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
     ),
   )
 
-  const automationName = useSidebarAutomationName({ runs: runs.data, projectId: explicitProjectId, boot, enabled })
-
   // Nothing at all until the list has answered: a skeleton here would be inventing rows, and an
   // empty state would claim "No tasks yet" before we know whether there are any.
   if (!runs.data) return null
 
   return (
     <ReferenceStatusProvider projectId={projectId} repoBase={repoBase} requests={referenceRequests}>
-      <AutomationNameContext.Provider value={automationName}>
       <TaskQuickList
         showViewControls={showViewControls}
         sidebarLimits={sidebarLimits}
@@ -898,7 +880,6 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
         onSweep={(scope) => archive.sweep(scope, originFilterParam(origin))}
         sweeping={archive.sweeping}
       />
-      </AutomationNameContext.Provider>
     </ReferenceStatusProvider>
   )
 }

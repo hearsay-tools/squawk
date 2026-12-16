@@ -50,13 +50,17 @@ const icons = new Map<string, NavItem['icon']>([
   ['activity', ActivityIcon], ['file-text', FileTextIcon], ['zap', ZapIcon],
 ])
 
+export function cockpitIcon(icon: string | undefined): NavItem['icon'] {
+  return (icon !== undefined ? icons.get(icon) : undefined) ?? PuzzleIcon
+}
+
 function mergeItems(core: NavItem[], navigation: Navigation, scope: CockpitNavigationItem['scope'], needsYou?: number): NavItem[] {
   const items = core.map(item => item === NEEDS_YOU && needsYou ? { ...item, badge: needsYou } : item)
   for (const { id, scope: owner, order, target, label, icon, mobile } of navigation ?? []) {
     if (owner !== scope) continue
     const external = target.kind === 'route'
     items.push({ id, order, to: target.path, label, mobile, external,
-      match: external ? [] : [target.path], icon: icons.get(icon) ?? PuzzleIcon })
+      match: external ? [] : [target.path], icon: cockpitIcon(icon) })
   }
   return items.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }

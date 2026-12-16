@@ -14,7 +14,6 @@ import {
   DollarSignIcon,
   LinkIcon,
   MemoryStickIcon,
-  ZapIcon,
 } from 'lucide-react'
 import { CpuIcon, FileDiffIcon, GitBranchIcon, WorkflowIcon } from '@/components/design-icons'
 import * as React from 'react'
@@ -24,7 +23,6 @@ import { useStableArchiveOne } from '@/components/sidebar-archive'
 import { BoundedMetric, FoldedTd, TD_BASE, UsageTds } from './task-resource-cells'
 import {
   queryKeys,
-  useAutomationNames,
   useHealth,
   usePinRun,
   useProjects,
@@ -64,7 +62,7 @@ import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TaskListFrame } from '@/components/task-section-card'
 import { StatusGroupSection } from '@/components/task-status-groups'
-import { EditableRunTitle, TaskTable } from '@/components/task-table'
+import { EditableRunTitle, TaskRowLabelPill, TaskTable } from '@/components/task-table'
 import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { toast } from '@/components/ui/toaster'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -94,7 +92,7 @@ import {
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
-import { useAutomationsAvailable, useCockpitTaskFilters } from '@/lib/capabilities'
+import { useCockpitTaskFilters } from '@/lib/capabilities'
 import { useTasksUrlState, useUrlQuery, type TasksQueryWriter } from './tasks-overview-url-state'
 import { useTaskListFoldsFromUrl } from '@/lib/use-task-list-folds'
 import {
@@ -128,7 +126,6 @@ export type ArchivedPages = {
   plainHasMore?: boolean | undefined
 }
 
-const noAutomationName = () => undefined
 const EMPTY_TASK_FILTERS: readonly CockpitTaskFilterItem[] = []
 
 /**
@@ -170,7 +167,6 @@ export function TasksOverview({
   urlQuery = '',
   onQueryChange,
   foldScope = 'project',
-  automationName = noAutomationName,
 }: {
   runs: RunSummary[] | undefined
   view: ListView
@@ -205,7 +201,6 @@ export function TasksOverview({
   urlQuery?: string
   onQueryChange?: TasksQueryWriter
   foldScope?: string
-  automationName?: (automationId: string) => string | undefined
 }) {
   const [query, setQuery] = useUrlQuery(urlQuery, onQueryChange)
   React.useEffect(() => {
@@ -216,8 +211,8 @@ export function TasksOverview({
   const desktop = useIsDesktop()
   const all = React.useMemo(() => runs ?? [], [runs])
   const derived = React.useMemo(
-    () => deriveProjectTaskGroups({ all, view, query, origin, archivedPages, archivedTotal, automationName, taskFilters }),
-    [all, view, query, origin, archivedPages, archivedTotal, automationName, taskFilters],
+    () => deriveProjectTaskGroups({ all, view, query, origin, archivedPages, archivedTotal, taskFilters }),
+    [all, view, query, origin, archivedPages, archivedTotal, taskFilters],
   )
   const { groups, needle, revealed } = derived
   const resourceColumns = React.useMemo(
@@ -320,7 +315,6 @@ export function TasksOverview({
                   showTokens,
                   showCost,
                   runners,
-                  automationName,
                 }}
               />
             )}
@@ -339,7 +333,6 @@ function deriveProjectTaskGroups({
   origin,
   archivedPages,
   archivedTotal,
-  automationName,
   taskFilters,
 }: {
   all: readonly RunSummary[]
@@ -348,16 +341,13 @@ function deriveProjectTaskGroups({
   origin: TaskOrigin
   archivedPages: ArchivedPages | undefined
   archivedTotal: number | undefined
-  automationName: (automationId: string) => string | undefined
   taskFilters: readonly CockpitTaskFilterItem[]
 }) {
   const needle = query.trim()
-  const nameOf = (run: RunSummary) =>
-    run.automationId === undefined ? '' : automationName(run.automationId) ?? run.automationId
   const answered = archivedPages?.query === needle
   const matched = new Set(answered ? archivedPages.runs.map((run) => run.id) : [])
   const paged = withArchivedPages(all, answered || needle === '' ? archivedPages?.runs ?? [] : []).slice(all.length)
-  const listed = filterRuns(all, query, nameOf)
+  const listed = filterRuns(all, query)
   const listedIds = new Set(listed.map((run) => run.id))
   const serverMatched = filterRuns(
     all.filter((run) => matched.has(run.id) && !listedIds.has(run.id)),
@@ -448,7 +438,6 @@ function GroupedTasks({
   showTokens,
   showCost,
   runners,
-  automationName,
 }: {
   showHeader: boolean
   showReference: boolean
@@ -466,7 +455,6 @@ function GroupedTasks({
   showTokens: boolean
   showCost: boolean
   runners?: RunnersResponse | undefined
-  automationName: (automationId: string) => string | undefined
 }) {
   const rows: GroupedTask[] = React.useMemo(
     () =>
@@ -482,13 +470,12 @@ function GroupedTasks({
           run,
           queuePosition,
           runners,
-          automationName,
           now,
           showTokens,
           showCost,
         }),
       ),
-    [rows, runners, automationName, now, showTokens, showCost],
+    [rows, runners, now, showTokens, showCost],
   )
 
   const handleTogglePin = React.useCallback(
@@ -534,7 +521,6 @@ function GroupedTasks({
                   now={now}
                   columns={columns}
                   expandedColumns={expandedColumns}
-                  automationName={automationName}
                 />
               )}
             </TaskListItems>
@@ -683,7 +669,6 @@ const TableRow = React.memo(function TableRow({
   now,
   columns,
   expandedColumns,
-  automationName,
 }: {
   rowIndex: number
   run: RunSummary
@@ -693,7 +678,6 @@ const TableRow = React.memo(function TableRow({
   now: number
   columns: readonly TaskColumnDefinition[]
   expandedColumns: NormalizedExpandedColumns
-  automationName: (automationId: string) => string | undefined
 }) {
   const navigate = useNavigate()
   const attention = deriveAttention(run)
@@ -749,7 +733,6 @@ const TableRow = React.memo(function TableRow({
             onRename={onRename}
             onTogglePin={onTogglePin}
             now={now}
-            automationName={automationName}
           />
         )
       })}
@@ -762,29 +745,21 @@ function DetailedTaskCell({
   to,
   onRename,
   onTogglePin,
-  automationName,
 }: {
   run: RunSummary
   to: string
   onRename: (id: string, title: string) => void
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
-  automationName: (automationId: string) => string | undefined
 }) {
-  const autoLabel =
-    run.automationId !== undefined ? automationName(run.automationId) ?? run.automationId : undefined
+  const rowLabels = run.cockpitRowLabels ?? []
   return (
     <div role="cell" data-column-id="task" className={cn(TD_BASE, 'min-w-0 whitespace-normal')}>
       <TitleCell lines={2} run={run} to={to} onRename={onRename} onTogglePin={onTogglePin} />
-      {autoLabel ? (
-        <div className="mt-1">
-          <span
-            data-slot="task-automation-badge"
-            data-origin="automation"
-            className="inline-flex max-w-[180px] items-center gap-1 truncate rounded-full border border-info/30 bg-info/10 px-2 py-px text-xs font-medium text-semantic-info"
-          >
-            <ZapIcon className="size-2.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">{autoLabel}</span>
-          </span>
+      {rowLabels.length > 0 ? (
+        <div className="mt-1 flex flex-wrap items-center gap-1">
+          {rowLabels.map((label) => (
+            <TaskRowLabelPill key={label.id} label={label} />
+          ))}
         </div>
       ) : null}
     </div>
@@ -836,7 +811,6 @@ function TaskTableCell({
   onRename,
   onTogglePin,
   now,
-  automationName,
 }: {
   column: TaskColumnDefinition
   expanded: boolean
@@ -849,7 +823,6 @@ function TaskTableCell({
   onRename: (id: string, title: string) => void
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   now: number
-  automationName: (automationId: string) => string | undefined
 }) {
   if (!expanded) return <FoldedTd column={column.id} />
 
@@ -863,7 +836,6 @@ function TaskTableCell({
           to={to}
           onRename={onRename}
           onTogglePin={onTogglePin}
-          automationName={automationName}
         />
       )
     case 'workflow':
@@ -961,7 +933,6 @@ export function TasksOverviewRoute() {
   const health = useHealth()
   const metricVisibility = usageMetricVisibility(health.data)
   const taskFilters = useCockpitTaskFilters()
-  const automations = useAutomationsAvailable()
   const { view, setView, origin, setOrigin, urlQuery, writeQuery } = useTasksUrlState()
   const writer = useRunCacheWriter()
   const queryClient = useQueryClient()
@@ -993,14 +964,6 @@ export function TasksOverviewRoute() {
   const projectScopePending =
     projectName === undefined &&
     (awaitingFirstAnswer(projects) || (projectId === undefined && awaitingFirstAnswer(health)))
-  const hasAutomationTasks = [...(runs.data ?? []), ...(archived.pages?.runs ?? [])].some(
-    (run) => run.automationId !== undefined,
-  )
-  const automationNameIn = useAutomationNames([undefined], automations && hasAutomationTasks)
-  const automationName = React.useCallback(
-    (automationId: string) => automationNameIn(undefined, automationId),
-    [automationNameIn],
-  )
   const referenceRequests = React.useMemo(
     () =>
       projectId === undefined
@@ -1036,7 +999,6 @@ export function TasksOverviewRoute() {
         urlQuery={urlQuery}
         onQueryChange={writeQuery}
         foldScope={`project:${projectId ?? 'default'}`}
-        automationName={automationName}
         onArchiveFinished={(filter) => {
           if (!archive.isPending) archive.mutate(filter)
         }}

@@ -1165,6 +1165,30 @@ describe('useGlobalEvents — run events', () => {
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
   })
 
+  it('refreshes active run lists, archived lists, and runs-index on cockpit-row-labels-changed without invalidating projects (hearsay-tools/squawk#5460)', async () => {
+    client.setQueryData(['default', 'runs', 'list'], [])
+    client.setQueryData([BOOT, 'runs', 'list'], [])
+    client.setQueryData([BOOT, 'runs', 'archived', ''], { runs: [], nextCursor: null, total: 0 })
+    client.setQueryData(['other-project', 'runs', 'list'], [])
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const { source } = mount()
+
+    source.emit('cockpit-row-labels-changed', JSON.stringify({ projectId: BOOT }))
+
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.runsIndex }),
+    )
+    const predicate = invalidate.mock.calls.find(([arg]) => typeof arg?.predicate === 'function')?.[0]?.predicate
+    expect(predicate).toBeDefined()
+    const matches = (queryKey: readonly unknown[]) =>
+      predicate!({ queryKey } as Parameters<NonNullable<typeof predicate>>[0])
+    expect(matches(['default', 'runs', 'list'])).toBe(true)
+    expect(matches([BOOT, 'runs', 'list'])).toBe(true)
+    expect(matches([BOOT, 'runs', 'archived', 'nightly'])).toBe(true)
+    expect(matches(['other-project', 'runs', 'list'])).toBe(false)
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+  })
+
 
   it('patches a burst of run events in one animation frame and never refetches the index', () => {
     vi.useFakeTimers()

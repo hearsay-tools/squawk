@@ -60,9 +60,14 @@ describe('TaskTable', () => {
   it('renders table density with urgent 1-line preview, runner/model, no Direct task, and explicit Usage popover', () => {
     const direct = projectRunToTaskModel({ run: makeRun(), runners: RUNNERS_RESPONSE, now })
     const auto = projectRunToTaskModel({
-      run: makeRun({ id: 'run-2', title: 'Nightly scan', status: RUN_STATUS.review, statePreview: { kind: 'review', text: '3 checks passed' }, automationId: 'auto-1' }),
+      run: makeRun({
+        id: 'run-2',
+        title: 'Nightly scan',
+        status: RUN_STATUS.review,
+        statePreview: { kind: 'review', text: '3 checks passed' },
+        cockpitRowLabels: [{ id: 'automation', text: 'security-scan', icon: 'zap', title: 'Automation: security-scan', sidebarMark: true }],
+      }),
       runners: RUNNERS_RESPONSE,
-      automationName: () => 'security-scan',
       now,
     })
 
@@ -89,6 +94,38 @@ describe('TaskTable', () => {
     fireEvent.click(usageBtn)
     expect(screen.getByText('Task telemetry')).toBeTruthy()
     expect(screen.getByText('feat/unified-task-table')).toBeTruthy()
+  })
+
+  it('renders multiple plugin task-row labels generically with icon fallback and title fallback', () => {
+    const labeled = projectRunToTaskModel({
+      run: makeRun({
+        id: 'run-labels',
+        title: 'Release check',
+        cockpitRowLabels: [
+          { id: 'automation', text: 'Nightly', icon: 'zap', title: 'Automation: Nightly' },
+          { id: 'tier', text: 'Gold', icon: 'unknown-icon' },
+          { id: 'plain', text: 'No icon' },
+        ],
+      }),
+      runners: RUNNERS_RESPONSE,
+      now,
+    })
+
+    const { container } = renderWithRouter(
+      <TaskTable items={[labeled]} density="table" now={now} liveUsageSource="snapshot" showReferences={false} />,
+    )
+
+    const pills = [...container.querySelectorAll('[data-slot="task-row-label"]')]
+    expect(pills.map((pill) => ({
+      id: pill.getAttribute('data-label-id'),
+      text: pill.textContent,
+      title: pill.getAttribute('title'),
+      hasIcon: pill.querySelector('svg') !== null,
+    }))).toEqual([
+      { id: 'automation', text: 'Nightly', title: 'Automation: Nightly', hasIcon: true },
+      { id: 'tier', text: 'Gold', title: 'Gold', hasIcon: true },
+      { id: 'plain', text: 'No icon', title: 'No icon', hasIcon: false },
+    ])
   })
 
   it('shows full Changes counts below 10,000 and the compact form above, with exact counts in the title', () => {
