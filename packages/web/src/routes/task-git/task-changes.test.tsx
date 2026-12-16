@@ -137,12 +137,12 @@ function stubFetch(overrides: Record<string, () => Response> = {}): SentRequest[
   return sent
 }
 
-function renderChangesRoute() {
+function renderChangesRoute(prefix = '') {
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={['/tasks/r1/changes']}>
+      <MemoryRouter initialEntries={[`${prefix}/tasks/r1/changes`]}>
         <Routes>
-          <Route path="/tasks/:id/changes" element={<TaskChangesRoute />} />
+          <Route path={`${prefix}/tasks/:id/changes`} element={<TaskChangesRoute />} />
         </Routes>
         <Toaster />
       </MemoryRouter>
@@ -783,16 +783,16 @@ describe('Changes tab action and file outcomes', () => {
 describe('diff line notes on the Changes tab', () => {
   afterEach(() => resetReviewNotesDrafts())
 
-  it('adds a line note to the Send back draft while the task waits for review', async () => {
+  it.each(['', '/p/one'])('adds a line note to the Send back draft at %s while the task waits for review', async prefix => {
     stubFetch()
-    renderChangesRoute()
+    renderChangesRoute(prefix)
     await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Add a note on line 3' })[0]!)
     fireEvent.change(screen.getByRole('textbox', { name: 'Note on line 3 of src/util/a.ts' }), { target: { value: 'Name it' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-    expect(reviewNotesDraft('r1')).toEqual({ open: true, notes: '- `src/util/a.ts:3` — Name it' })
+    expect(reviewNotesDraft(prefix ? JSON.stringify(['one', 'r1']) : 'r1')).toEqual({ open: true, notes: '- `src/util/a.ts:3` — Name it' })
   })
 
   it('drops an unsaved line note when the Changes tab moves to another task', async () => {

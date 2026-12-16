@@ -1,4 +1,3 @@
-import { useProjectScope } from '@/api/project-scope-context'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { runAddress } from '@/api/run-address'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -16,7 +15,7 @@ import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
 import { draftPrForgeReason } from '@/lib/git-actions'
 import { prNumber } from '@/lib/tasks-table'
-import { Link } from '@/lib/project-router'
+import { Link, useActiveProjectId } from '@/lib/project-router'
 import { isChordSubmit } from '@/lib/use-submit-shortcut'
 import { cn, isHttpUrl } from '@/lib/utils'
 
@@ -362,6 +361,6 @@ function ManualMergeLine({ command }: { command: string }) {
 }
 
 function useReviewDraftKey(runId: string, projectId: string | undefined) {
-  const scope = useProjectScope()
-  return reviewDraftKey(runId, projectId ?? scope.projectId)
+  const activeProjectId = useActiveProjectId()
+  return reviewDraftKey(runId, projectId ?? activeProjectId)
 }

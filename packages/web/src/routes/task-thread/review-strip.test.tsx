@@ -49,9 +49,9 @@ function stubFetch() {
   }))
 }
 
-function renderStrip(ui: ReactElement) {
+function renderStrip(ui: ReactElement, path = '/') {
   const client = createQueryClient()
-  const wrap = (node: ReactElement) => <QueryClientProvider client={client}><MemoryRouter>{node}<Toaster /></MemoryRouter></QueryClientProvider>
+  const wrap = (node: ReactElement) => <QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}>{node}<Toaster /></MemoryRouter></QueryClientProvider>
   const view = render(wrap(ui))
   return { ...view, rerenderStrip: (next: ReactElement) => view.rerender(wrap(next)) }
 }
@@ -121,13 +121,13 @@ describe('ReviewStrip', () => {
     expect(screen.getByRole('button', { name: 'Send back' })).toBeTruthy()
   })
 
-  it('shares and clears the project review draft across Changes, task and workspace', async () => {
+  it.each(['one', null])('shares and clears the review draft across Changes, task and workspace with API scope %s', async projectId => {
     stubFetch()
-    const task = <ProjectScopeContext.Provider value={{ projectId: 'one', apiBase: '/api/v1/p/one' }}>
+    const task = <ProjectScopeContext.Provider value={{ projectId, apiBase: projectId ? '/api/v1/p/one' : '/api/v1' }}>
       <ReviewStrip run={reviewRun()} />
     </ProjectScopeContext.Provider>
     const page = <ReviewStrip projectId="one" run={reviewRun()} />
-    const { rerenderStrip } = renderStrip(task)
+    const { rerenderStrip } = renderStrip(task, '/p/one/tasks/r1')
     const sendBack = screen.getByRole('button', { name: 'Send back' }) as HTMLButtonElement
     await waitFor(() => expect(sendBack.disabled).toBe(false))
     fireEvent.click(sendBack)
@@ -137,7 +137,7 @@ describe('ReviewStrip', () => {
     act(() => addLineNote('r1', { path: 'a.ts', side: 'new', line: 2, hunk: false }, 'Fix', 'one'))
     expect(screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent').value).toContain('`a.ts:2` — Fix')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    rerenderStrip(task)
+    rerenderStrip(task, '/p/one/tasks/r1')
     expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
   })
 

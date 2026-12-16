@@ -1,4 +1,4 @@
-import { useProjectScope } from '@/api/project-scope-context'
+import { useActiveProjectId } from '@/lib/project-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -197,7 +197,7 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
   revealRef?: { current: ((path: string) => boolean) | null } | undefined
 }) {
   const health = useHealth()
-  const { projectId } = useProjectScope()
+  const projectId = useActiveProjectId()
   const changes = useRunChanges(run.id, engineOwnsRun(run))
   // Diff pane "open in default app" (#365, local mode only) — the mutation itself is safe to
   // wire unconditionally; only its trigger (the `onOpenInApp` prop below) is capability-gated.
