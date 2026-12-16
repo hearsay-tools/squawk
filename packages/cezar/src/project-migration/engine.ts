@@ -6,7 +6,7 @@ import {
   PROJECT_MIGRATION_STEPS, readProjectMigrationJournal, removeProjectMigrationJournal, writeProjectMigrationJournal, type ProjectMigrationJournal,
   type ProjectMigrationStep,
 } from './journal.ts';
-import { gitMvCommands, LEGACY_PROJECT_DIR, planProjectMigration, type ProjectMigrationPlan } from './plan.ts';
+import { gitMvCommands, LEGACY_PROJECT_DIR, planProjectMigration, type ProjectMigrationPlan, type ProjectMigrationPlanOptions } from './plan.ts';
 import { GIT_MIGRATION_STEPS, MIGRATION_STEP_RUNNERS, type MigrationFault } from './steps.ts';
 import { withWorktreeMutation, type WorktreeGit } from '../git-worktree-lock.ts';
 import { assertJournalContained, assertJournalFile } from './containment.ts';
@@ -95,7 +95,7 @@ export async function resumeProjectMigration(options: ProjectMigrationOptions): 
   return asFenceHolder(options.fence, async () => resumeHeld(options));
 }
 
-async function resumeHeld(options: ProjectMigrationOptions): Promise<ProjectMigrationResult | undefined> {
+async function resumeHeld(options: ProjectMigrationOptions & { inspection?: Omit<ProjectMigrationPlanOptions, 'keep'> }): Promise<ProjectMigrationResult | undefined> {
   const root = realpathSync(resolve(options.repoRoot));
   // The file is accepted before anything reads it: a symlink, a huge file or a committed one is refused.
   if (!await assertJournalFile(options.fence.journal, root)) return undefined;
@@ -104,6 +104,7 @@ async function resumeHeld(options: ProjectMigrationOptions): Promise<ProjectMigr
   if (journal.repoRoot !== root) throw new Error(`The migration journal ${options.fence.journal} belongs to ${journal.repoRoot}, not ${root}`);
   // Read back from disk, so untrusted: nothing outside the project's own state may be named in it.
   await assertJournalContained(options.fence.journal, journal);
+  options.inspection?.stores?.close();
   return runJournal(options.fence.journal, journal, true, options.fault ?? (() => undefined));
 }
 
@@ -111,13 +112,17 @@ async function resumeHeld(options: ProjectMigrationOptions): Promise<ProjectMigr
  * The tasks that can still resume: live or not archived. When their records cannot be read, a plan that is refused anyway reports its
  * own conflicts and blockers rather than the read failure.
  */
-export async function resolveKeptRunIds(options: { repoRoot: string; keptRunIds?: () => ReadonlySet<string> }): Promise<ReadonlySet<string>> {
-  try { return (options.keptRunIds ?? (() => projectKeptRunIds(options.repoRoot)))(); }
+export async function planWithKeptRuns(options: {
+  repoRoot: string; keptRunIds?: () => ReadonlySet<string>; inspection?: Omit<ProjectMigrationPlanOptions, 'keep'>;
+}): Promise<ProjectMigrationPlan> {
+  let keep: ReadonlySet<string>;
+  try { keep = options.keptRunIds?.() ?? projectKeptRunIds(options.repoRoot); }
   catch (error) {
-    const plan = await planProjectMigration(options.repoRoot);
+    const plan = await planProjectMigration(options.repoRoot, options.inspection);
     if (plan.blockers.length > 0 || plan.conflicts.length > 0) throw new ProjectMigrationRefusedError(plan);
     throw error;
   }
+  return planProjectMigration(options.repoRoot, { ...options.inspection, keep });
 }
 
 /**
@@ -125,6 +130,7 @@ export async function resolveKeptRunIds(options: { repoRoot: string; keptRunIds?
  * plan: the CLI closes the store it opened for its live-task check. A refused plan writes nothing.
  */
 export async function migrateProject(options: ProjectMigrationOptions & {
+  inspection?: Omit<ProjectMigrationPlanOptions, 'keep'>;
   closeProject?: () => void | Promise<void>;
   /** The tasks that keep their items (live or not archived), read after `closeProject`; by default read from the project's run stores. */
   keptRunIds?: () => ReadonlySet<string>;
@@ -135,7 +141,8 @@ export async function migrateProject(options: ProjectMigrationOptions & {
     await options.closeProject?.();
     const unfinished = await resumeHeld(options);
     if (unfinished) return unfinished;
-    const plan = await planProjectMigration(options.repoRoot, { keep: await resolveKeptRunIds(options) });
+    const plan = await planWithKeptRuns(options);
+    options.inspection?.stores?.close();
     if (plan.blockers.length > 0 || plan.conflicts.length > 0) throw new ProjectMigrationRefusedError(plan);
     const journal: ProjectMigrationJournal = {
       version: 1, id: randomUUID(), createdAt: new Date().toISOString(), repoRoot: plan.repoRoot, source: plan.source,

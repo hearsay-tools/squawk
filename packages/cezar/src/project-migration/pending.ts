@@ -18,7 +18,7 @@ async function untrackedListing(root: string): Promise<string | undefined> {
 
 /**
  * Whether a moved project's `.ai/cezar/` holds anything a move would act on now: the cockpit's
- * check before it plans a moved project at a start. The plan reads every run row, receipt and
+ * check before it plans a moved project at a start. The plan checks run paths, receipts and
  * evidence file, so it runs only when this answers true. Three kinds of item never move and do not
  * count: the `cockpit.lock*` ownership claims, tracked files (the move prints their `git mv`), and
  * the items of the tasks the kept-task list names while each can still resume. An item of any
