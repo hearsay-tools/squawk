@@ -1973,6 +1973,27 @@ describe('useGlobalEvents — runs index patches (hearsay-tools/cezarion#2729)',
     expect(indexInvalidations(invalidate)).toBe(0)
   })
 
+  it('refreshes project lists once when a local CLI tag edit changes only the snapshot digest', () => {
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({
+      localProjects: [makeProject(BOOT)], hosts: [makeHostProjectsEntry('h1', 'connected', [])],
+    }))
+    const before = { ...client.getQueryData<RunsIndexResponse>(workspaceQueryKeys.runsIndex)!, projectsDigest: 'a'.repeat(64) }
+    client.setQueryData(workspaceQueryKeys.runsIndex, before)
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const edited = { ...before, projectsDigest: 'b'.repeat(64) }
+    const sync = runsIndexSync(client)
+    const next = sync.merge(edited)
+    expect(next.projectsDigest).toBe(edited.projectsDigest)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: mainQueryKeys.hostsProjects, exact: true })
+    client.setQueryData(workspaceQueryKeys.runsIndex, next)
+    invalidate.mockClear()
+    sync.merge(edited)
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({ hosts: [] }))
+    sync.merge(before)
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
   it('a removed project leaves the index whole at once, with no request', () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     const { source } = mount()
