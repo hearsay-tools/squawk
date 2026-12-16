@@ -10,3 +10,7 @@ export function bundledNavigation({ activity = true, automations = true, reports
   if (reports) items.push({ id: 'reports', scope: 'project', label: 'Reports', order: 80, icon: 'file-text', target: { kind: 'page', path: '/reports' } })
   return items
 }
+
+export const reportsScreen = {
+  id: 'reports', scope: 'project', route: '/reports', title: 'Reports', entryUrl: '/api/v1/cockpit/screens/reports/entry.mjs',
+} as const

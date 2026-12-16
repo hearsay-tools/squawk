@@ -1,4 +1,4 @@
-import { bundledNavigation } from '@/test/navigation.testkit'
+import { bundledNavigation, reportsScreen } from '@/test/navigation.testkit'
 import { runAddress } from '@/api/run-address'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -122,8 +122,8 @@ describe('projectSwitchTarget', () => {
 
   it.each(['/p/other/reports', '/p/other/automations/a/log'])('restores %s only with its project contribution', pathname => {
     const memory = saved(pathname, { search: '?x=1' })
-    expect(projectSwitchTarget('other', memory, ctx).href).toBe(`${pathname}?x=1`)
-    expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [] }).href).toBe('/p/other/')
+    expect(projectSwitchTarget('other', memory, { ...ctx, screens: [reportsScreen] }).href).toBe(`${pathname}?x=1`)
+    expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [], screens: [] }).href).toBe('/p/other/')
   })
 
   it('keeps every other remembered page while Activity is absent', () => {

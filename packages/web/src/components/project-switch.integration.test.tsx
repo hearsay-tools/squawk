@@ -17,7 +17,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { PROJECT_LOCATIONS_STORAGE_KEY } from '@/lib/last-location'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
-import { bundledNavigation } from '@/test/navigation.testkit'
+import { bundledNavigation, reportsScreen } from '@/test/navigation.testkit'
 import { matchProjectRoute } from '@/routes'
 
 /**
@@ -202,7 +202,7 @@ describe('switch intent', () => {
       fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
       fireEvent.click(screen.getByRole('button', { name: 'unmount palette' }))
     }
-    act(() => { cache.setQueryData(queryKeys.health, { navigation: bundledNavigation() }) })
+    act(() => { cache.setQueryData(queryKeys.health, { navigation: bundledNavigation(), cockpitScreens: [reportsScreen] }) })
     await waitFor(() => expect(at()).toBe(pathname))
     expect(localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)).toContain(pathname)
   })
@@ -217,7 +217,7 @@ describe('switch intent', () => {
       await act(() => vi.advanceTimersByTimeAsync(2_500))
       expect(at()).toBe('/p/other/')
       await act(async () => {
-        cache.setQueryData(queryKeys.health, { navigation: bundledNavigation() })
+        cache.setQueryData(queryKeys.health, { navigation: bundledNavigation(), cockpitScreens: [reportsScreen] })
         await vi.advanceTimersByTimeAsync(1)
       })
       expect(at()).toBe('/p/other/')
@@ -241,7 +241,7 @@ describe('switch intent', () => {
     const cache = mount('/p/boot/skills')
     fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
     fireEvent.click(screen.getByRole('button', { name: 'explicit' }))
-    act(() => { cache.setQueryData(queryKeys.health, { navigation: bundledNavigation() }) })
+    act(() => { cache.setQueryData(queryKeys.health, { navigation: bundledNavigation(), cockpitScreens: [reportsScreen] }) })
     await waitFor(() => expect(href('other')).toBe('/p/other/reports'))
     expect(at()).toBe('/p/boot/skills?q=1')
   })
