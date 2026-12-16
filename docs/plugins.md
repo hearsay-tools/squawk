@@ -75,12 +75,24 @@ The fields of each registration are in the types that `@hearsay-tools/squawk/plu
 `registerTaskSpawnGate`, `registerActivityRequestReader`, `registerSessionRoute`,
 `registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
 
-A plugin imports Squawk code only from `@hearsay-tools/squawk/plugin` and these subpaths:
+A server plugin imports Squawk code only from `@hearsay-tools/squawk/plugin` and these subpaths:
 `/feature`, `/contract/<module>`, `/contract` (types only), `/runtime`, `/model-settings`,
 `/managed-cli`, `/pi-rpc` and `/acp`. Squawk maps them to
 its own running copy, so a plugin needs no installed copy of Squawk. Any other `@hearsay-tools/squawk` import
 fails. `packages/cezar/src/plugin/__fixtures__/external-runner/` is a complete runner plugin in
 plain JavaScript.
+
+### Browser screens
+
+For `registerCockpitScreen`, bundle all screen-local code into one browser ESM file
+(`screen.mjs`) with a default React component export. Squawk serves only the entry
+and optional stylesheet, not sibling modules or split chunks. Leave only `react`,
+`react/jsx-runtime`, `react-router` and `@hearsay-tools/squawk/cockpit-kit` external.
+The cockpit import map supplies those modules at runtime.
+
+To type-check a screen against the kit, install `react@19`, `@types/react@19` and
+`react-router@7` as development dependencies in the screen project. The CLI does
+not require these packages from users who install it.
 
 ### Outside runners
 

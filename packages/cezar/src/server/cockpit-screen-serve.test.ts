@@ -13,7 +13,7 @@ it('serves registered files only, and uses the same browser build in memory and 
     const entryPath = join(dir, 'index.tsx');
     const stylePath = join(dir, 'style.css');
     const prebuilt = join(dir, 'demo.js');
-    writeFileSync(entryPath, 'export default function Notes() { return <div className="p-2 bg-card touch:flex"/> }');
+    writeFileSync(entryPath, `export default function Notes() { return <div className="p-2 bg-card touch:flex data-[state='open']:p-[13px]"/> }`);
     writeFileSync(stylePath, '.demo { display: grid; }');
     writeFileSync(prebuilt, 'export default () => null');
     const screen = { id: 'notes', route: '/notes', title: 'Notes', entryPath };
@@ -38,7 +38,7 @@ it('serves registered files only, and uses the same browser build in memory and 
     const js = await (await get('notes/entry.mjs')).text();
     expect(js).toContain('react/jsx-runtime');
     const css = await (await get('notes/style.css')).text();
-    for (const token of ['@layer utilities', '.bg-card', '.p-2', '.touch', '@layer components', '.demo']) expect(css).toContain(token);
+    for (const token of ['@layer utilities', '.bg-card', '.p-2', '.touch', '13px', '@layer components', '.demo']) expect(css).toContain(token);
     expect(css).not.toContain(':root');
     const out = join(dir, 'dist');
     await buildScreen(entryPath, out);

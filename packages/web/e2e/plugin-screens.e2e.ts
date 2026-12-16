@@ -10,10 +10,10 @@ import { settleVisual } from './visual-ready'
 // fixture-server starts: 1
 
 const setup = `export default function setup(api) {
-  api.registerCockpitScreen({ id: 'notes', title: 'Notes', route: '/notes',
+  api.registerCockpitScreen({ id: 'notes', title: 'Notes', route: '/p/notes',
     entryPath: import.meta.dirname + '/screen.mjs', stylePath: import.meta.dirname + '/style.css' })
   api.registerCockpitNavigation({ id: 'notes', scope: 'project', icon: 'notes', order: 75,
-    label: 'Notes', target: { kind: 'page', path: '/notes' } })
+    label: 'Notes', target: { kind: 'page', path: '/p/notes' } })
 }`
 
 // Hook calls fail with a second React, router or Query instance. The project comes from the shell.
@@ -47,7 +47,7 @@ afterAll(async () => {
 async function start(repo: string, env: NodeJS.ProcessEnv, origin?: string) {
   const port = origin ? new URL(origin).port : '0'
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', repo, '--port', port, '--no-open'], { env })
-  return waitForFixtureServer(server, origin ? { expectedOrigin: origin } : {})
+  return await waitForFixtureServer(server, origin ? { expectedOrigin: origin } : {})
 }
 
 it('shares the built cockpit runtime with a host screen and forgets the screen on restart', async () => {
@@ -78,15 +78,15 @@ it('shares the built cockpit runtime with a host screen and forgets the screen o
   browser.click('#note')
   browser.waitForFunction(`document.querySelector('#note')?.textContent === 'Add note (1)'`)
   browser.setViewport(360, 640)
-  browser.goto(`${url}/notes/detail`)
+  browser.goto(`${url}/p/notes/detail`)
   settleVisual(browser, '#note:enabled', { idle: true })
-  expect(browser.text('#notes p')).toBe(`/p/${project}/notes/detail`)
+  expect(browser.text('#notes p')).toBe(`/p/${project}/p/notes/detail`)
   expect(browser.evaluate(`document.querySelector('#note').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44)
   browser.goto('about:blank')
   await stopFixtureServer(server)
   rmSync(plugin, { recursive: true })
   await start(repo, env, base)
-  browser.goto(`${url}/notes`)
+  browser.goto(`${url}/p/notes`)
   browser.waitForFunction(`document.body.innerText.includes('Page not found')`)
   expect(browser.count('#notes')).toBe(0)
   expect((await fetch(`${base}/api/v1/cockpit/screens/notes/entry.mjs`)).status).toBe(404)

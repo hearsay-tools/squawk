@@ -36,7 +36,11 @@ function screenSources(dir, stylePath) {
     const file = join(dir, name);
     if (name.endsWith('.css')) styles.add(file);
     if (!/\.tsx?$/.test(name) || /\.(?:test|testkit)\.tsx?$/.test(name)) continue;
-    for (const token of read(file).split(/[\s"'`]+/)) if (token) candidates.add(token);
+    // Scan each string delimiter separately: quotes inside arbitrary variants are significant.
+    const source = read(file);
+    for (const delimiter of [/[\s"]+/, /[\s']+/, /[\s`]+/]) {
+      for (const token of source.split(delimiter)) if (token) candidates.add(token);
+    }
   }
   if (stylePath) styles.add(stylePath);
   return { candidates: [...candidates], custom: [...styles].map(read).join('\n') };

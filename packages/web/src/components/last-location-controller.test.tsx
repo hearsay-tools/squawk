@@ -64,17 +64,18 @@ function mount(entry: string, { activity }: { activity?: boolean } = {}) {
   clients.push(client)
   client.setQueryData(workspaceQueryKeys.projects, REGISTRY)
   if (activity !== undefined) client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: { activity } })
+  const matcher = vi.fn(matchProjectRoute)
   const rendered = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
-        <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
+        <ProjectRouteMatcherContext.Provider value={matcher}>
           <LastLocationController />
         </ProjectRouteMatcherContext.Provider>
         <NavigationControls />
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  return { client, ...rendered }
+  return { client, matcher, ...rendered }
 }
 
 function stored(): unknown {
@@ -259,9 +260,10 @@ describe('LastLocationController', () => {
 })
 
 it('files a nested screen only after this host confirms its route, even with no visible link', async () => {
-  const { client } = mount('/p/other/notes/42?tab=open')
+  const { client, matcher } = mount('/p/other/notes/42?tab=open')
   expect(stored()).toBeNull()
   act(() => client.setQueryData(queryKeys.health, { cockpitScreens: [] }))
+  await waitFor(() => expect(matcher).toHaveBeenCalledWith('/p/other/notes/42', []))
   expect(stored()).toBeNull()
   const notes = { id: 'notes', scope: 'project', route: '/notes', title: 'Notes', entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs' }
   act(() => client.setQueryData(queryKeys.health, { cockpitScreens: [notes] }))

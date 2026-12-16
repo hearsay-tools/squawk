@@ -3,16 +3,17 @@ import React from 'react'
 import { jsx } from 'react/jsx-runtime'
 import { Link } from 'react-router'
 import * as kit from './index'
-import shim, { useEffectEvent, useState } from './react-shim'
+import * as shim from './react-shim'
 import * as jsxShim from './jsx-runtime-shim'
 import * as router from './react-router-shim'
 import { Button } from '@/components/ui/button'
 import { useActiveProjectId } from '@/lib/project-router'
 
 it('shares the source runtime, router, project context and cockpit components', () => {
-  expect(shim).toBe(React)
-  expect(useState).toBe(React.useState)
-  expect(useEffectEvent).toBe(React.useEffectEvent)
+  expect(shim.default).toBe(React)
+  for (const [name, value] of Object.entries(React)) {
+    if (!/^(?:_|unstable_)/.test(name)) expect(Reflect.get(shim, name), name).toBe(value)
+  }
   expect(jsxShim.jsx).toBe(jsx)
   expect(router.Link).toBe(Link)
   expect(kit.Button).toBe(Button)

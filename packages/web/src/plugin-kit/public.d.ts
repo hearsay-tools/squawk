@@ -91,7 +91,7 @@ export function modelsForRunner(runner: string, runners: RunnersResponse | undef
 export function runnerPickerLabel(runners: RunnersResponse | undefined, id: string): string
 type Query<T> = { data: T | undefined; isPending: boolean; isSuccess: boolean; isLoading: boolean; isFetching: boolean; isError: boolean; error: Error | null; refetch(): Promise<unknown> }
 export function useConfig(projectId?: string, enabled?: boolean): Query<ConfigResponse>
-export function useResolvedRunner<T extends string>(stored: T): { runner: T; ready: boolean }
+export function useResolvedRunner(stored: string): { runner: string; ready: boolean }
 export function useRunnerAvailability(projectId?: string): {
   runners: string[]; signedOut: string[]; uninstalled: string[]
   accounts: readonly { provider: string; id: string; label: string; configDir?: string | undefined; isDefault?: boolean | undefined }[]

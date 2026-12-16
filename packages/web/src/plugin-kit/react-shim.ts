@@ -3,6 +3,7 @@ import React from 'react'
 // Explicit named re-exports from the single cockpit React runtime instance so both Vite dev
 // and Rolldown production builds expose standard ESM bindings through the browser import map.
 export const {
+  Activity,
   Children,
   Component,
   Fragment,
@@ -12,6 +13,8 @@ export const {
   Suspense,
   act,
   cache,
+  cacheSignal,
+  captureOwnerStack,
   cloneElement,
   createContext,
   createElement,
