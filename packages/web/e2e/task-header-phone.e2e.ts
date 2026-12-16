@@ -140,13 +140,23 @@ type Header = {
   overflow: boolean; strip: boolean; extras: string[]
 }
 
+/** The header parts the probe measures. A failure bundle records the same parts in `layout.json`. */
+const PARTS = {
+  bar: '[data-slot="mobile-top-bar"] > div',
+  header: '[data-slot="run-header"]',
+  tabs: '[data-slot="run-tabs"]',
+  title: '[data-slot="mobile-run-title"]',
+  room: '[data-slot="mobile-status-room"]',
+  trigger: TRIGGER,
+}
+
 /** The phone header in one settled sample: the boxes, every top-bar control with a hit test at
  *  its centre, and the trigger hit at its top, centre and bottom edge. */
 const HEADER = `(() => {
   const q = s => document.querySelector(s);
   const box = el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height } };
-  const bar = q('[data-slot="mobile-top-bar"] > div'), header = q('[data-slot="run-header"]'), tabs = q('[data-slot="run-tabs"]');
-  const title = q('[data-slot="mobile-run-title"]'), room = q('[data-slot="mobile-status-room"]'), trigger = q('${TRIGGER}');
+  const bar = q('${PARTS.bar}'), header = q('${PARTS.header}'), tabs = q('${PARTS.tabs}');
+  const title = q('${PARTS.title}'), room = q('${PARTS.room}'), trigger = q('${PARTS.trigger}');
   if (!bar || !header || !tabs || !title || !room || !trigger) return null;
   const hit = (el, x, y) => el.contains(document.elementFromPoint(x, y));
   const t = box(trigger);
@@ -189,6 +199,7 @@ const measure = () => waitForSettledSample<Header | null>(browser, HEADER, value
  *  status line is one 18px line. The bar is no taller than today's with a two-line title:
  *  8 + 36 + 4 + 18 + 8. */
 const expectTwoRows = (h: Header, width: number) => {
+  browser.recordLayout(`two-rows-${width}`, PARTS)
   expect(h.header.top).toBeGreaterThanOrEqual(h.bar.bottom - 0.5)
   expect(h.extras).toEqual([])
   expect(h.header.bottom - h.tabs.bottom).toBeLessThanOrEqual(1.5)

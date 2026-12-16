@@ -112,6 +112,7 @@ describe('CI wait list browser accessibility', () => {
             return {height: rect.height, width: rect.width, left: rect.left, right: rect.right,
               viewport: innerWidth, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth};
           })()`) as { height: number; width: number; left: number; right: number; viewport: number; overflow: boolean }
+          browser.recordLayout(`wait-link-${theme}-${width}-${zoom}`, { status, link })
           if (phone) {
             expect(geometry.height).toBeGreaterThanOrEqual(44)
             expect(geometry.width).toBeGreaterThanOrEqual(44)
