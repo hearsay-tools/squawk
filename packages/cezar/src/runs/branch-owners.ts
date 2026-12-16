@@ -1,7 +1,8 @@
 /** What branch cleanup and git-log attribution read about each run (`store.queries.listBranchOwners`). */
 import type { RunRecord, RunStatus } from '@open-mercato/cezar-contract';
+import { runDelegationSummarySchema } from '@open-mercato/cezar-contract/delegation';
 import type { BranchOwnerRow } from './run-database.ts';
-import { encodeRunRow, isEndedRoot, isLiveRecord } from './run-row.ts';
+import { encodeRunRow, endedRootState, isEndedRoot, isLiveRecord } from './run-row.ts';
 import { parseStoredSummary } from './run-summary-page.ts';
 
 /** What branch cleanup and git-log attribution read about a run (`store.queries.listBranchOwners`). */
@@ -62,9 +63,13 @@ function branchOwnerOfRow(row: BranchOwnerRow, summary: ReturnType<typeof parseS
 
 /** A stored row as a branch owner. A live worker row names its family in `live`; a settled
  *  worker row names its parent in `parents`. */
-function readOwnerRow(row: BranchOwnerRow, parents: Map<string, string>, live: Set<string>): BranchOwner {
+function readOwnerRow(row: BranchOwnerRow, parents: Map<string, string>, live: Set<string>, ended: Map<string, boolean>): BranchOwner {
   const summary = parseStoredSummary(row.summary);
   const delegation = summary?.delegation;
+  if (summary && summary.id === row.id && summary.archived === row.archived && summary.status === row.status &&
+      (delegation === undefined || (delegation?.role === 'root' && runDelegationSummarySchema.safeParse(delegation).success))) {
+    ended.set(row.id, endedRootState(row, row.live));
+  }
   if (row.live && delegation?.role === 'worker') live.add(delegation.parentRunId);
   const parent = !row.live && summary && settledWorkerParent({ status: row.status as RunStatus, delegation });
   if (parent) parents.set(row.id, parent);
@@ -74,16 +79,18 @@ function readOwnerRow(row: BranchOwnerRow, parents: Map<string, string>, live: S
 /**
  * The branch owners of the stored `rows` (rows no held run replaces) and of the `held` runs, which
  * answer from memory. A settled worker is marked `endedWorker` once its root is archived and settled
- * and no worker of the family is live, held or in a row another process keeps live. `getRun` finds
- * a root.
+ * and no worker of the family is live, held or in a row another process keeps live. `getRun` fills in only
+ * missing roots or roots without a trusted projection.
  */
 export function listBranchOwners(rows: readonly BranchOwnerRow[], held: readonly RunRecord[],
   getRun: (id: string) => RunRecord | undefined): BranchOwner[] {
   const owners = new Map<string, BranchOwner>();
   const parents = new Map<string, string>();
   const live = new Set<string>();
-  for (const row of rows) owners.set(row.id, readOwnerRow(row, parents, live));
+  const ended = new Map<string, boolean>();
+  for (const row of rows) owners.set(row.id, readOwnerRow(row, parents, live, ended));
   for (const run of held) {
+    ended.set(run.id, isEndedRoot(run));
     const owner = branchOwnerOf(run);
     if (!owner) continue;
     owners.set(run.id, owner);
@@ -91,9 +98,9 @@ export function listBranchOwners(rows: readonly BranchOwnerRow[], held: readonly
     if (parent) parents.set(run.id, parent);
   }
   for (const run of held) if (isLiveRecord(run) && run.delegation?.role === 'worker') live.add(run.delegation.parentRunId);
-  const ended = new Map<string, boolean>();
   for (const [id, parent] of parents) {
-    if (!ended.has(parent)) { const root = getRun(parent); ended.set(parent, !!root && isEndedRoot(root) && !live.has(parent)); }
+    if (live.has(parent)) continue;
+    if (!ended.has(parent)) { const root = getRun(parent); ended.set(parent, !!root && isEndedRoot(root)); }
     if (ended.get(parent)) owners.get(id)!.endedWorker = true;
   }
   return [...owners.values()];

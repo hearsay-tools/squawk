@@ -8,6 +8,30 @@ import { identityFileStore } from './identity-file-store.ts';
 
 // Both consumers must see edits on their next call, including after a successful cache hit.
 describe('stat-validated owned receipts', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, () => {
+  it('shares each checked receipt and checkpoint in both directions, but rechecks resource identity', async () => {
+    const { root, first } = await fixture();
+    const workspace = await createOwnedWorkspace(root, crypto.randomUUID(), first);
+    const path = receiptPath(root, workspace);
+    const checkpoint = path.replace(/\.json$/, '.cleanup.json');
+    await writeFile(checkpoint, JSON.stringify({ workspace, gitDir: root, sha: first,
+      logFile: { dev: 1, ino: 1, birthtimeMs: 1 }, logHash: 'a'.repeat(64), phase: 'complete' }), { mode: 0o600 });
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      expect(await ownedWorkspaceReceipts(root)).toEqual([{ workspace, cleaned: true }]);
+      expect((await ownedCleanupProtection(root)).uncertain).toBe(false);
+      const parses = () => parse.mock.calls.filter(([text]) => text.includes(workspace.resourceId)).length;
+      expect(parses()).toBe(2);
+      await writeFile(path + '.new', JSON.stringify({ workspace, gitDir: root }), { mode: 0o600 });
+      await rename(path + '.new', path);
+      expect((await ownedCleanupProtection(root)).uncertain).toBe(false);
+      expect(await ownedWorkspaceReceipts(root)).toEqual([{ workspace, cleaned: true }]);
+      expect(parses()).toBe(3);
+      await writeFile(path, JSON.stringify({ workspace: { ...workspace, resourceId: crypto.randomUUID() }, gitDir: root }));
+      expect(await ownedWorkspaceReceipts(root)).toHaveLength(1);
+      expect((await ownedCleanupProtection(root)).uncertain).toBe(true);
+    } finally { parse.mockRestore(); }
+  });
+
   it('reuses checked reads, isolates returned objects, and detects receipt changes', async () => {
     const { root, first } = await fixture();
     const workspace = await createOwnedWorkspace(root, crypto.randomUUID(), first);

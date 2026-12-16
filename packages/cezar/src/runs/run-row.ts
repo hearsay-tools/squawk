@@ -52,7 +52,12 @@ export function familyRootOf(run: Pick<RunRecord, 'id' | 'delegation'>): string 
 /** A worker family's root once the family may end (hearsay-tools/squawk#911): archived, settled
  *  (done, failed or cancelled) and not live. A user may archive a running root; that is no end. */
 export function isEndedRoot(run: RunRecord): boolean {
-  return run.archived && (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled') && !isLiveRecord(run);
+  return endedRootState(run, isLiveRecord(run));
+}
+
+/** The live column stores isLiveRecord, including holds not present in the summary. */
+export function endedRootState(run: { archived: boolean; status: string }, live: boolean): boolean {
+  return run.archived && (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled') && !live;
 }
 
 /** The worktree directory a run may still have on disk: its path, unless retention reclaimed it or

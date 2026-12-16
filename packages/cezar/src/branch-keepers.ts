@@ -30,6 +30,84 @@ export async function retainingRef(raw: RefGit, sha: string, excluded: ReadonlyS
   return null;
 }
 
+/** Exact reachability for the sweep only. Worker destroy needs ordered content and
+ * supersession proofs and continues to use branchKeepers. */
+export interface ReflogQuery { branchRef: string; tip: string; entries: string[] }
+
+type Reach = { witness: RefWitness; tips: bigint };
+
+/** A child precedes all its parents in topo order. Propagate the first containing
+ * ref and one bit per queried tip, discarding the frontier as we go. If a tip
+ * reaches an entry it needs no witness, otherwise the first ref cannot be self. */
+function propagate(frontier: Map<string, Reach>, sha: string, from: Reach): void {
+  const prior = frontier.get(sha);
+  if (!prior) { frontier.set(sha, from); return; }
+  const witness = prior.witness.ref < from.witness.ref ? prior.witness : from.witness;
+  frontier.set(sha, { witness, tips: prior.tips | from.tips });
+}
+
+/** Deliver complete commit lines and report whether Git exited successfully. */
+export type WalkHistory = (args: string[], visit: (line: string) => void) => Promise<boolean>;
+
+async function indexReachability(walk: WalkHistory, refs: string, bits: ReadonlyMap<string, bigint>, wanted: ReadonlySet<string>) {
+  const frontier = new Map<string, Reach>();
+  const tips = new Map<string, string>();
+  for (const line of refs.split('\n')) {
+    const [ref, sha, symref] = line.split('\0');
+    if (!ref || !sha || symref !== '') continue;
+    if (tips.has(ref) && tips.get(ref) !== sha) return null;
+    tips.set(ref, sha);
+    propagate(frontier, sha, { witness: { ref, sha }, tips: bits.get(sha) ?? 0n });
+  }
+  const found = new Map<string, Reach>();
+  const ok = await walk(['--no-replace-objects', 'rev-list', '--parents', '--topo-order', '--branches', '--remotes'], line => {
+    if (found.size === wanted.size) return;
+    const [sha, ...parents] = line.split(' ');
+    if (!sha) return;
+    const reach = frontier.get(sha);
+    if (!reach) return;
+    frontier.delete(sha);
+    if (wanted.has(sha)) found.set(sha, reach);
+    for (const parent of parents) propagate(frontier, parent, reach);
+  });
+  if (!ok) return null;
+  return { tips, found };
+}
+
+/** One snapshot and one streamed walk for all nontrivial reflogs. Never consume partial
+ * output on failure. Only the exact snapshotted tips can start a proof, even
+ * when a ref moves before rev-list. The delete transaction verifies them again. */
+export async function reflogWitnesses(raw: RefGit, walk: WalkHistory, queries: readonly ReflogQuery[]): Promise<Map<string, RefWitness[]>> {
+  const proofs = new Map<string, RefWitness[]>();
+  const bits = new Map<string, bigint>();
+  const wanted = new Set<string>();
+  for (const { branchRef, tip, entries } of queries) {
+    if (!entries.length) { proofs.set(branchRef, []); continue; }
+    if (!bits.has(tip)) bits.set(tip, 1n << BigInt(bits.size));
+    for (const entry of entries) wanted.add(entry);
+  }
+  if (!wanted.size) return proofs;
+  const run = stored(raw);
+  const refs = await run(['for-each-ref', '--format=%(refname)%00%(objectname)%00%(symref)', 'refs/heads', 'refs/remotes']);
+  if (!refs.ok) return proofs;
+  const index = await indexReachability(walk, refs.stdout, bits, wanted);
+  if (!index) return proofs;
+  for (const { branchRef, tip, entries } of queries) {
+    if (!entries.length || index.tips.get(branchRef) !== tip) continue;
+    const witnesses = new Set<RefWitness>();
+    const kept = entries.every(sha => {
+      const reach = index.found.get(sha);
+      if (!reach) return false;
+      if (reach.tips & bits.get(tip)!) return true;
+      if (reach.witness.ref === branchRef) return false;
+      witnesses.add(reach.witness);
+      return true;
+    });
+    if (kept) proofs.set(branchRef, [...witnesses]);
+  }
+  return proofs;
+}
+
 /** A second proof for a commit no ref contains: a ref that already holds its changes. */
 export type ContentWitness = (sha: string) => Promise<RefWitness | null>;
 
