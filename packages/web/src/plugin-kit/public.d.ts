@@ -89,7 +89,7 @@ export function agentCardPath(runner: string): string
 export function modelsForRunner(runner: string, runners: RunnersResponse | undefined, catalog?: RunnerModelCatalogResponse,
   customIds?: readonly (string | null | undefined)[]): readonly RunnerModelPreset[]
 export function runnerPickerLabel(runners: RunnersResponse | undefined, id: string): string
-type Query<T> = { data: T | undefined; isPending: boolean; isLoading: boolean; isFetching: boolean; isError: boolean; error: Error | null; refetch(): Promise<unknown> }
+type Query<T> = { data: T | undefined; isPending: boolean; isSuccess: boolean; isLoading: boolean; isFetching: boolean; isError: boolean; error: Error | null; refetch(): Promise<unknown> }
 export function useConfig(projectId?: string, enabled?: boolean): Query<ConfigResponse>
 export function useResolvedRunner<T extends string>(stored: T): { runner: T; ready: boolean }
 export function useRunnerAvailability(projectId?: string): {
@@ -123,6 +123,7 @@ export interface KitRequestOptions {
   body?: unknown
   query?: Record<string, string | undefined> | undefined
   signal?: AbortSignal | undefined
+  /** Default 'project' prefixes /api/v1/p/<scope>; 'workspace' uses /api/v1. */
   scope?: 'project' | 'workspace' | undefined
 }
 export function pluginApiUrl(path: string, scope?: KitRequestOptions['scope'], query?: KitRequestOptions['query']): string

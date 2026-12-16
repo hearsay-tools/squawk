@@ -1,3 +1,4 @@
+import type { KitRequestOptions } from './public'
 import { ApiError, errorFor } from '@/api/client-core'
 import { getApiBaseUrl, queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
@@ -68,14 +69,7 @@ export { runnerPickerLabel, useResolvedRunner, useRunners } from '@/api/runners'
 export { ApiError }
 
 // ---- Generic HTTP transport for plugin-owned endpoints -------------------------------------
-export interface KitRequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | undefined
-  body?: unknown
-  query?: Record<string, string | undefined> | undefined
-  signal?: AbortSignal | undefined
-  /** Default `'project'` prefixes `/api/v1/p/<scope>`; `'workspace'` uses `/api/v1`. */
-  scope?: 'project' | 'workspace' | undefined
-}
+export type { KitRequestOptions }
 
 /** Build a scoped API URL for a plugin-owned route. */
 export function pluginApiUrl(path: string, scope: 'project' | 'workspace' = 'project', query?: Record<string, string | undefined>): string {
