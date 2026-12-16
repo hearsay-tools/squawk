@@ -1,9 +1,13 @@
 import { Component, useEffect, useState, type ComponentType, type ReactNode } from 'react'
-import { CircleAlertIcon } from 'lucide-react'
+import { CircleAlertIcon, ShieldAlertIcon } from 'lucide-react'
 import type { CockpitScreen } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { useMainHealth } from '@/api/hosts'
 import { CenteredState } from '@/components/centered-state'
 import { Button } from '@/components/ui/button'
+import { getActiveHostId, getMainApiBaseUrl, HOST_GATEWAY_SEGMENT } from '@/lib/host-context'
+import { matchMainScreen } from '@/lib/plugin-screens'
+import { Link } from '@/lib/project-router'
 
 type Loader = (url: string) => Promise<{ default: ComponentType }>
 const loadModule: Loader = url => import(/* @vite-ignore */ url)
@@ -35,6 +39,33 @@ class ScreenBoundary extends Component<{ children: ReactNode; fallback: ReactNod
 
 type Props = { screen: CockpitScreen; load?: Loader }
 
+function ScreenErrorFallback({ title, onRetry }: { title: string; onRetry: () => void }) {
+  return (
+    <div role="alert">
+      <CenteredState
+        title={`Could not open ${title}`}
+        icon={<CircleAlertIcon />}
+        tone="danger"
+        actions={<Button onClick={onRetry}>Retry</Button>}
+      />
+    </div>
+  )
+}
+
+function RemoteScreenNotice({ title }: { title: string }) {
+  return (
+    <div data-slot="plugin-screen-remote-notice" className="flex min-h-full flex-1 flex-col">
+      <CenteredState
+        title={`${title} isn’t available on remote hosts`}
+        subtitle="This screen comes from a plugin installed only on the remote host. The cockpit loads screen code only from the main server."
+        icon={<ShieldAlertIcon />}
+        tone="neutral"
+        actions={<Button asChild variant="outline"><Link to="/">Back to tasks</Link></Button>}
+      />
+    </div>
+  )
+}
+
 function ScreenAttempt({ screen, load = loadModule, base, retry }: Props & { base: string; retry: string }) {
   const [result, setResult] = useState<{ page: ComponentType } | 'failed'>()
   const { entryUrl, styleUrl, title } = screen
@@ -53,14 +84,41 @@ function ScreenAttempt({ screen, load = loadModule, base, retry }: Props & { bas
 }
 
 export function PluginScreenHost(props: Props) {
-  const base = getApiBaseUrl()
-  const { entryUrl, styleUrl, title } = props.screen
+  const activeHostId = getActiveHostId()
+  const hostPrefixed = activeHostId !== null
+  const mainHealth = useMainHealth(hostPrefixed)
   const [retry, setRetry] = useState('')
-  const fallback = <div role="alert">
-    <CenteredState title={`Could not open ${title}`} icon={<CircleAlertIcon />} tone="danger"
-      actions={<Button onClick={() => setRetry(`?retry=${crypto.randomUUID()}`)}>Retry</Button>} />
-  </div>
-  return <ScreenBoundary key={JSON.stringify([base, entryUrl, styleUrl, retry])} fallback={fallback}>
-    <ScreenAttempt {...props} base={base} retry={retry} />
-  </ScreenBoundary>
+  const { title } = props.screen
+
+  let targetScreen: CockpitScreen = props.screen
+  let assetBase = getApiBaseUrl()
+
+  if (hostPrefixed) {
+    if (!mainHealth.data) {
+      if (mainHealth.isError) {
+        return <ScreenErrorFallback title={title} onRetry={() => void mainHealth.refetch()} />
+      }
+      return <p role="status">Loading {title}…</p>
+    }
+    const matched = matchMainScreen(props.screen, mainHealth.data.cockpitScreens)
+    const mainBase = getMainApiBaseUrl()
+    if (!matched || mainBase.includes(HOST_GATEWAY_SEGMENT)) {
+      return <RemoteScreenNotice title={title} />
+    }
+    targetScreen = matched
+    assetBase = mainBase
+  }
+
+  const { entryUrl, styleUrl } = targetScreen
+  const fallback = (
+    <ScreenErrorFallback
+      title={targetScreen.title}
+      onRetry={() => setRetry(`?retry=${crypto.randomUUID()}`)}
+    />
+  )
+  return (
+    <ScreenBoundary key={JSON.stringify([activeHostId, assetBase, entryUrl, styleUrl, retry])} fallback={fallback}>
+      <ScreenAttempt {...props} screen={targetScreen} base={assetBase} retry={retry} />
+    </ScreenBoundary>
+  )
 }
