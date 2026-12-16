@@ -337,8 +337,6 @@
     "packages/web/src/routes/repo-git/git-sidebar.test.tsx": 4,
     "packages/web/src/routes/repo-git/repo-not-landed.test.tsx": 1,
     "packages/web/src/routes/repo-git/worktrees-panel.test.tsx": 4,
-    "packages/web/src/routes/reports-restore.test.tsx": 1,
-    "packages/web/src/routes/reports.test.tsx": 1,
     "packages/web/src/routes/settings/appearance.test.tsx": 2,
     "packages/web/src/routes/settings/control-locations.test.tsx": 1,
     "packages/web/src/routes/settings/project-general.test.tsx": 4,

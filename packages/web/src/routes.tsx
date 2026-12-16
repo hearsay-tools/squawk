@@ -1,6 +1,9 @@
 import { matchScreen } from './lib/plugin-screens'
 import { PluginScreenHost } from './routes/plugin-screens/plugin-screen-host'
 import { WORKSPACE_PLUGIN_PAGE } from './lib/project-route-matcher'
+import { CircleAlertIcon } from 'lucide-react'
+import { CenteredState } from './components/centered-state'
+import { Button } from './components/ui/button'
 import { Suspense, lazy } from 'react'
 import {
   createRoutesFromElements,
@@ -94,7 +97,6 @@ const GithubRoute = lazy(() =>
 
 /** Lazy because the builder carries dnd-kit (R6 Step 1.6) — drag machinery only this surface
  *  uses, so only this surface pays for it. */
-const ReportsRoute = lazy(() => import('./routes/reports').then(m => { return { default: m.ReportsRoute }; }))
 const WorkflowsRoute = lazy(() =>
   import('./routes/workflows/workflows').then((m) => ({ default: m.WorkflowsRoute })),
 )
@@ -434,6 +436,19 @@ function ScreenFallback({ scope }: { scope: 'workspace' | 'project' }) {
   const screen = matchScreen(path, scope, screens)
   // Match a second time inside the splat so nested plugin routes start at the screen root.
   if (screen) return <Routes><Route caseSensitive path={`${screen.route.slice(1)}/*`} element={<PluginScreenHost screen={screen} />} /></Routes>
+  if (scope === 'project' && !screens && health.isError) {
+    return (
+      <div role="alert">
+        <CenteredState
+          title="Could not load page"
+          subtitle={health.error.message}
+          icon={<CircleAlertIcon />}
+          tone="danger"
+          actions={<Button onClick={() => void health.refetch()}>Retry</Button>}
+        />
+      </div>
+    )
+  }
   const legacy = scope === 'workspace' && (path === '/' || path === '/p' || matchProjectRoute(`/p/default${path}`, screens))
   if (!legacy && !screens && !health.isError) return <p role="status">Loading…</p>
   return scope === 'workspace' ? <LegacyPathRedirect /> : <NotFoundRoute />
@@ -677,10 +692,6 @@ function projectScopeRoute() {
       />
       {/* The workflow builder (R6 Step 1.6): /workflows opens the canvas on the repo's first
           saved chain, /workflows/:name deep-links a specific one. */}
-      <Route
-        path="reports" handle={{ navigationPage: '/reports' }}
-        element={<Suspense fallback={<p role="status">Loading reports…</p>}><ReportsRoute /></Suspense>}
-      />
       <Route
         path="workflows"
         element={

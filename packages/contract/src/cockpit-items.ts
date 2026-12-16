@@ -9,8 +9,8 @@ const route = z.strictObject({
   kind: z.literal('route'),
   path: z.string().regex(/^\/api\/v1(?:\/[a-zA-Z0-9_-]+)+$/),
 });
-export const builtInPage = z.enum(['/activity', '/reports', '/automations']);
-const reserved = /^\/(?:activity|api|git|github|new|settings|skills|tasks|tools|workflows|reports|automations)(?:\/|$)/;
+export const builtInPage = z.enum(['/activity', '/automations']);
+const reserved = /^\/(?:activity|api|git|github|new|settings|skills|tasks|tools|workflows|automations)(?:\/|$)/;
 export const cockpitScreenSchema = z.strictObject({
   id: cockpitItemIdSchema,
   scope: z.enum(['project', 'workspace']),
