@@ -154,5 +154,6 @@ describe('supervisor-cards helpers', () => {
     expect(advancedFieldsSummary(fields, { pick: 'squash', many: ['a', 'b'], on: true, off: false, agent: { runner: 'claude' } }))
       .toBe('Squash · A, B · Is on · Read me')
     expect(advancedFieldsSummary(fields, { pick: 'custom', many: ['b', 'own words'] })).toBe('custom · B, own words · Read me')
+    expect(advancedFieldsSummary(fields, { pick: ' ', many: ['a', '  '] })).toBe('A · Read me')
   })
 })

@@ -165,7 +165,7 @@ function foldedFieldText(field: CardField, value: unknown): string {
     case 'single_select':
       return typeof value === 'string' ? optionText(field, value) : ''
     case 'multi_select':
-      return Array.isArray(value) ? value.map((entry) => optionText(field, String(entry))).join(', ') : ''
+      return Array.isArray(value) ? value.map((entry) => optionText(field, String(entry))).filter((text) => text !== '').join(', ') : ''
     case 'toggle':
       return value === true ? field.label : ''
     case 'display':
