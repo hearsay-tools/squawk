@@ -15,6 +15,7 @@ export function useSelection<T extends Item>(items: T[], desktop: boolean) {
     setRemoved(removed.filter(key => items.some(item => item.key === key)))
   }
   if (!stale && (order.length !== visible.length || visible.some((item, i) => order[i] !== item.key))) {
+    if (desktop && !order.length && visible.length) setSelected(visible[0])
     setOrder(visible.map(item => item.key))
   }
   function select(key: string) {

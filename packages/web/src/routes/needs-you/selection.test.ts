@@ -53,3 +53,12 @@ it('advances without hiding a recurring permission key when the list skips the g
   expect(result.current.open?.key).toBe('b')
   expect(result.current.visible).toEqual(rows)
 })
+
+it('opens the first desktop arrival after an empty read but respects collapse', () => {
+  const { result, rerender } = renderHook(items => useSelection(items, true), { initialProps: rows.slice(0, 0) })
+  rerender(rows.slice(0, 1))
+  expect(result.current.open?.key).toBe('a')
+  act(() => result.current.select(''))
+  rerender(rows)
+  expect(result.current.open).toBeUndefined()
+})
