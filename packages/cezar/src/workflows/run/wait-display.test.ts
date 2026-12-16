@@ -400,28 +400,28 @@ describe('projectWaitDisplay', () => {
       expect(settled?.settled[0]).not.toHaveProperty('actions');
     });
 
-    it('withdraws the watch chain the row belongs to through the engine', () => {
-      const withdrawPrWatch = vi.fn(() => ({ ok: true as const, watchId, clearedPendingFinish: false }));
+    it('ends the watch through the withdrawal the engine binds to the wait', () => {
+      const withdraw = vi.fn(() => ({ ok: true as const }));
       const wait = standing();
       const run = makeRunRecord({ id: uuid(1), status: RUN_STATUS.waiting, waits: [wait] });
       const row = projectWaitDisplay(run)!.open[0]!;
-      const result = prWaitKind.act!(wait, { rowId: row.id, actionId: 'stop-watching' }, { runId: run.id, run, row, engine: { withdrawPrWatch } });
+      const result = prWaitKind.act!(wait, { rowId: row.id, actionId: 'stop-watching' }, { runId: run.id, run, row, withdraw });
       expect(result).toEqual({ ok: true });
-      expect(withdrawPrWatch).toHaveBeenCalledExactlyOnceWith(run.id, watchId);
+      expect(withdraw).toHaveBeenCalledExactlyOnceWith();
     });
 
     it('passes the engine refusal through and refuses any other action', () => {
       const refusal = { ok: false as const, status: 409 as const, code: 'watch_already_ended', error: 'Standing PR watch has already ended.' };
-      const withdrawPrWatch = vi.fn(() => refusal);
+      const withdraw = vi.fn(() => refusal);
       const wait = standing();
       const run = makeRunRecord({ id: uuid(1), status: RUN_STATUS.waiting, waits: [wait] });
       const row = projectWaitDisplay(run)!.open[0]!;
-      const context = { runId: run.id, run, row, engine: { withdrawPrWatch } };
+      const context = { runId: run.id, run, row, withdraw };
       expect(prWaitKind.act!(wait, { rowId: row.id, actionId: 'stop-watching' }, context)).toEqual(refusal);
-      withdrawPrWatch.mockClear();
+      withdraw.mockClear();
       expect(prWaitKind.act!(wait, { rowId: row.id, actionId: 'delete' }, context)).toMatchObject({ ok: false, status: 409, code: 'action_not_available' });
       expect(prWaitKind.act!(makePrWait(), { rowId: row.id, actionId: 'stop-watching' }, context)).toMatchObject({ ok: false, code: 'action_not_available' });
-      expect(withdrawPrWatch).not.toHaveBeenCalled();
+      expect(withdraw).not.toHaveBeenCalled();
     });
   });
 
