@@ -177,20 +177,22 @@ export type OpenInCliResponse = z.infer<typeof openInCliResponseSchema>;
 export const removeWorktreeResponseSchema = z.object({ removed: z.literal(true) });
 export type RemoveWorktreeResponse = z.infer<typeof removeWorktreeResponseSchema>;
 
-/** Path parameters for `POST /runs/:id/watches/:watchId/withdraw`. */
-export const withdrawPrWatchParamsSchema = z.object({
+/** Path parameters for `POST /runs/:id/waits/:waitId/actions`. */
+export const waitRowActionParamsSchema = z.object({
   id: z.string().min(1),
-  watchId: z.uuid(),
+  waitId: z.uuid(),
 });
-export type WithdrawPrWatchParams = z.infer<typeof withdrawPrWatchParamsSchema>;
+export type WaitRowActionParams = z.infer<typeof waitRowActionParamsSchema>;
 
-/** `POST /runs/:id/watches/:watchId/withdraw` — operator cancels a Standing PR Watch chain and clears Pending Finish. */
-export const withdrawPrWatchResponseSchema = z.object({
-  withdrawn: z.literal(true),
-  watchId: z.uuid(),
-  clearedPendingFinish: z.boolean(),
+/** One action of one display row, as `run.waitDisplay` offered it. */
+export const waitRowActionRequestSchema = z.object({
+  rowId: z.string().min(1).max(256),
+  actionId: z.string().min(1).max(64),
 }).strict();
-export type WithdrawPrWatchResponse = z.infer<typeof withdrawPrWatchResponseSchema>;
+export type WaitRowActionRequest = z.infer<typeof waitRowActionRequestSchema>;
+
+export const waitRowActionResponseSchema = z.object({ performed: z.literal(true) }).strict();
+export type WaitRowActionResponse = z.infer<typeof waitRowActionResponseSchema>;
 
 export {
   cardParamsSchema,

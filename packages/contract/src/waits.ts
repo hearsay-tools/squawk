@@ -708,6 +708,14 @@ export const waitDisplayLinkSchema = z.discriminatedUnion('kind', [
 ]);
 export type WaitDisplayLink = z.infer<typeof waitDisplayLinkSchema>;
 
+/** One operator action a wait kind offers on one display row. The cockpit draws it in that row's
+ *  menu and sends back the row id and this id. */
+export const waitDisplayActionSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(64),
+  label: z.string().min(1).max(80),
+}).strict();
+export type WaitDisplayAction = z.infer<typeof waitDisplayActionSchema>;
+
 /** Read-time projected wait line for the cockpit Overview card (hearsay-tools/squawk#5421). */
 export const waitDisplayRowSchema = z.object({
   id: z.string().min(1).max(256),
@@ -721,6 +729,7 @@ export const waitDisplayRowSchema = z.object({
   at: z.iso.datetime().optional(),
   owed: z.boolean().optional(),
   tone: waitDisplayToneSchema.optional(),
+  actions: z.array(waitDisplayActionSchema).min(1).max(4).optional(),
 }).strict();
 export type WaitDisplayRow = z.infer<typeof waitDisplayRowSchema>;
 

@@ -53,12 +53,12 @@ export type ProjectRunManager = Pick<RunManager,
   | 'claimForPublish' | 'claimWorkerCleanup' | 'claimWorktreeReclaim' | 'cockpitAddress' | 'continueRun'
   | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dismissCard' | 'dispose' | 'editQueuedMessage' | 'editTask'
   | 'enqueueMessage' | 'enqueueOwnedRun' | 'finish' | 'finishBlockedReason' | 'isActive' | 'pauseWorkerCleanup'
-  | 'providerOwnsInboxInput' | 'reconcileAutoClearedCards' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
+  | 'performWaitRowAction' | 'providerOwnsInboxInput' | 'reconcileAutoClearedCards' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
   | 'registerRequestWait' | 'registerTaskWait' | 'registerWorkerWait' | 'releaseInbox' | 'removeQueuedMessage' | 'requestWorkerStop'
   | 'reserveInboxInputs' | 'respondPermission' | 'retirePendingQuestionNotice' | 'runnerSkills'
   | 'selectDelegationExecutionSettings' | 'sendMessage' | 'setCockpitAddress' | 'setFamilyReconcileParticipant'
   | 'setLaunchSession' | 'setSkillCatalog' | 'setToolService' | 'setWorkerWorkspaces'
-  | 'settleOrphanedWorkerExecution' | 'startRun' | 'startRunIdempotent' | 'steerWorker' | 'submitCard' | 'takeWorkerTerminationBlocker' | 'withdrawPrWatch'>;
+  | 'settleOrphanedWorkerExecution' | 'startRun' | 'startRunIdempotent' | 'steerWorker' | 'submitCard' | 'takeWorkerTerminationBlocker'>;
 
 /** Minimal registry shape the context map needs — matches
  *  `workspace/projects.ts` `ProjectListEntry` structurally, but injected so

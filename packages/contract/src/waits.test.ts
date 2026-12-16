@@ -19,6 +19,7 @@ import {
   workerWaitEntryToLegacy,
   openWaitSchema,
   peerWaitView,
+  waitDisplayActionSchema,
   waitDisplayRowSchema,
   waitDisplaySchema,
   doneDeliveredInputSchema,
@@ -1316,5 +1317,28 @@ describe('waitDisplaySchema', () => {
     { extra: true },
   ])('rejects malformed wait display row %j', (over) => {
     expect(waitDisplayRowSchema.safeParse({ ...validTaskRow, ...over }).success).toBe(false);
+  });
+
+  it('accepts one to four actions on a row, each with a lowercase id and a label', () => {
+    const actions = [{ id: 'stop-watching', label: 'Stop watching PR' }, { id: 'a1', label: 'Another' }];
+    expect(waitDisplayRowSchema.parse({ ...validTaskRow, actions }).actions).toEqual(actions);
+  });
+
+  it.each([
+    { actions: [] },
+    { actions: [1, 2, 3, 4, 5].map(n => ({ id: `act-${n}`, label: `Action ${n}` })) },
+    { actions: [{ id: 'Stop', label: 'Stop' }] },
+    { actions: [{ id: '-stop', label: 'Stop' }] },
+    { actions: [{ id: 'a'.repeat(65), label: 'Stop' }] },
+    { actions: [{ id: 'stop', label: '' }] },
+    { actions: [{ id: 'stop', label: 'x'.repeat(81) }] },
+    { actions: [{ id: 'stop', label: 'Stop', url: 'https://example.com' }] },
+  ])('rejects malformed row actions %j', (over) => {
+    expect(waitDisplayRowSchema.safeParse({ ...validTaskRow, ...over }).success).toBe(false);
+  });
+
+  it('bounds an action on its own', () => {
+    expect(waitDisplayActionSchema.safeParse({ id: 'x'.repeat(64), label: 'x'.repeat(80) }).success).toBe(true);
+    expect(waitDisplayActionSchema.safeParse({ id: 'stop watching', label: 'Stop' }).success).toBe(false);
   });
 });

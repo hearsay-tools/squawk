@@ -46,6 +46,7 @@ import * as workflowPosition from './run/workflow-position.ts';
 import { type RunExitId, type RunPatch, type ExitCall } from '../runs/run-exits.ts';
 import { deriveAccountHolds } from './run-scheduling.ts';
 export { runAccountKey } from './run-scheduling.ts';
+import type { WaitRowActionRequest } from './run/wait-kind-registry.ts';
 import type { CiResources } from '../ci-wait/resource-pool.ts';
 import type { CiProgressRegistry } from '../ci-wait/progress.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';
@@ -623,7 +624,7 @@ export class RunManager {
     expectedRelation?: 'supervised' | 'peer',
   ): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerTaskWait(runId, request, via, expectedRelation); }
   cancelPeerWait(runId: string, waitId: string): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.cancelPeerWait(runId, waitId); }
-  withdrawPrWatch(runId: string, watchId: string) { return this.#modules.waitEngine.withdrawPrWatch(runId, watchId); }
+  performWaitRowAction(runId: string, waitId: string, request: WaitRowActionRequest) { return this.#modules.waitEngine.performRowAction(runId, waitId, request); }
 
   #hasUnansweredHumanAsk(runId: string): boolean {
     return pendingAskFacts.hasUnansweredHumanAsk(runId, this.#active, id => this.#pendingHumanAskSeq(id));

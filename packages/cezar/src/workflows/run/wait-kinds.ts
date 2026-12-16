@@ -1,4 +1,4 @@
-import { waitKindRow, registeredWaitKinds, registerWaitKind, waitKindForWait, type WaitDisplayContext, type WaitLifecycle, type WaitRegistryPort, type WaitWatchContext } from './wait-kind-registry.ts';
+import { waitKindRow, registeredWaitKinds, registerWaitKind, waitKindForWait, type WaitDisplayContext, type WaitLifecycle, type WaitRegistryPort, type WaitRowActionContext, type WaitRowActionRequest, type WaitRowActionResult, type WaitWatchContext } from './wait-kind-registry.ts';
 import { clipDisplayText, describePluginWait, owedDisplayLabel } from './wait-display.ts';
 import { builtInWaitInputs } from './wait-input-descriptors.ts';
 import type { WaitResult } from '../waits.ts';
@@ -115,6 +115,9 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   holdsConversationInput: boolean | ((wait: Wait) => boolean);
   runnerResumeCancels: readonly Wait['phase'][];
   describe?: (wait: Wait, context: WaitDisplayContext) => WaitDisplayRow[];
+  /** Performs an action that `describe` offered on a row of this wait. Called only for an action
+   *  the current projection lists on that row. */
+  act?: (wait: Wait, request: WaitRowActionRequest, context: WaitRowActionContext) => WaitRowActionResult | Promise<WaitRowActionResult>;
   displayOwesResult?: boolean;
   displayLastSettled?: { order: number; clearedByError?: boolean };
 } & {

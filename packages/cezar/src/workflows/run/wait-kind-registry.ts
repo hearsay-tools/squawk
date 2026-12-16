@@ -124,6 +124,21 @@ export interface WaitDisplayContext {
   readonly owedLabel: (prefix: string) => string;
   readonly titleOf: (run: Pick<RunRecord, 'title' | 'titleSummary' | 'titleOrigin'>) => string;
 }
+/** One action of one display row. */
+export interface WaitRowActionRequest {
+  readonly rowId: string;
+  readonly actionId: string;
+}
+/** What a row action reads. `row` is the row as `describe` projects it now. */
+export interface WaitRowActionContext {
+  readonly runId: string;
+  readonly run: RunRecord;
+  readonly row: WaitDisplayRow;
+  readonly engine: Pick<WaitEngine, 'withdrawPrWatch'>;
+}
+export type WaitRowActionResult =
+  | { ok: true }
+  | { ok: false; status: 404 | 409 | 500; code: string; error: string };
 type Policy = Omit<BuiltInWaitKindRow<Wait['kind']>, 'entry' | 'registration' | 'chargesWake' | 'answerKind' | 'requestKinds'>;
 export type WaitKindRegistration = Policy & {
   kind: string;

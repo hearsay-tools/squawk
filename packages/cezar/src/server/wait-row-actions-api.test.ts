@@ -19,6 +19,10 @@ import { RunManager } from '../workflows/run.ts';
 import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
+import { claudeRunner } from '../runners/claude/definition.ts';
+import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+
+sealTestRunners(claudeRunner);
 
 function silentStandingPort(): PrWaitPort {
   return {
@@ -38,7 +42,13 @@ function silentStandingPort(): PrWaitPort {
   };
 }
 
-describe('POST /api/v1/runs/:id/watches/:watchId/withdraw (S4)', () => {
+function stopWatching(app: Hono, path: string, waitId: string, body: unknown = { rowId: waitId, actionId: 'stop-watching' }): Promise<Response> {
+  return apiRequest(app, `${path}/waits/${waitId}/actions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+}
+
+describe('POST /api/v1/runs/:id/waits/:waitId/actions (stop-watching)', () => {
   let repoRoot: string;
   let store: RunStore;
   let progress: CiProgressRegistry;
@@ -47,14 +57,14 @@ describe('POST /api/v1/runs/:id/watches/:watchId/withdraw (S4)', () => {
   let app: Hono;
 
   beforeEach(() => {
-    repoRoot = mkdtempSync(join(tmpdir(), 'cez-withdraw-watch-api-'));
+    repoRoot = mkdtempSync(join(tmpdir(), 'cez-wait-row-actions-api-'));
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     progress = new CiProgressRegistry();
     supervisor = new CiWatcherSupervisor({ port: silentStandingPort(), progress });
     const home = testHome();
     manager = new RunManager(store, repoRoot, {
       home,
-      createRunner: () => { throw new Error('runner should not start in withdraw watch API tests'); },
+      createRunner: () => { throw new Error('runner should not start in wait row action API tests'); },
       acquireCiResources: () => ({ supervisor, progress, controller: () => Promise.reject(new Error('unused')), release: () => {} }),
     });
     app = createApp({ home, repoRoot, store, manager, version: '0.0.0-test' });
@@ -92,9 +102,9 @@ describe('POST /api/v1/runs/:id/watches/:watchId/withdraw (S4)', () => {
     expect(supervisor.activeStandingWatchCount()).toBe(1);
     expect(progress.read(watchId)).toBeDefined();
 
-    const res = await apiRequest(app, `/api/v1/p/default/runs/${run.id}/watches/${watchId}/withdraw`, { method: 'POST' });
+    const res = await stopWatching(app, `/api/v1/p/default/runs/${run.id}`, wait.id);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ withdrawn: true, watchId, clearedPendingFinish: true });
+    expect(await res.json()).toEqual({ performed: true });
 
     const updated = store.getRun(run.id)!;
     expect(updated.status).toBe(RUN_STATUS.waiting);
@@ -121,47 +131,69 @@ describe('POST /api/v1/runs/:id/watches/:watchId/withdraw (S4)', () => {
     store.commitWait(run.id, wait);
     progress.publish(watchId, [{ name: 'lint', state: 'SUCCESS', link: '', bucket: 'pass' }]);
 
-    const res = await apiRequest(app, `/api/v1/runs/${run.id}/watches/${watchId}/withdraw`, { method: 'POST' });
+    const res = await stopWatching(app, `/api/v1/runs/${run.id}`, wait.id);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ withdrawn: true, watchId, clearedPendingFinish: false });
+    expect(await res.json()).toEqual({ performed: true });
 
     const updated = store.getRun(run.id)!;
     expect(updated.status).toBe(RUN_STATUS.running);
     expect(updated.waits ?? []).toEqual([]);
     expect(progress.read(watchId)).toBeUndefined();
 
-    // A second withdraw returns a clear 409 explaining the watch already ended.
-    const repeat = await apiRequest(app, `/api/v1/runs/${run.id}/watches/${watchId}/withdraw`, { method: 'POST' });
+    // A second request names a wait that ended: 409, and the watch stays ended.
+    const repeat = await stopWatching(app, `/api/v1/runs/${run.id}`, wait.id);
     expect(repeat.status).toBe(409);
-    expect(await repeat.json()).toMatchObject({ code: 'watch_already_ended' });
+    expect(await repeat.json()).toMatchObject({ code: 'wait_already_ended' });
   });
 
-  it('returns 404 for unknown run or watchId and 409 when family claim is refused', async () => {
+  it('refuses an unknown run, an unknown wait, an action nobody offered and a body that is not a row action', async () => {
     const watchId = randomUUID();
-    expect((await apiRequest(app, `/api/v1/runs/missing/watches/${watchId}/withdraw`, { method: 'POST' })).status).toBe(404);
+    const missing = await stopWatching(app, '/api/v1/runs/missing', randomUUID());
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'not found' });
 
     const run = store.createRun({ title: 'Owned elsewhere', workflow: 'quick-task', task: 'Owned elsewhere', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.waiting);
-    expect((await apiRequest(app, `/api/v1/runs/${run.id}/watches/${watchId}/withdraw`, { method: 'POST' })).status).toBe(404);
+    const unknownWait = await stopWatching(app, `/api/v1/runs/${run.id}`, randomUUID());
+    expect(unknownWait.status).toBe(404);
+    expect(await unknownWait.json()).toMatchObject({ code: 'wait_not_found' });
 
     const wait = makePrWait({ watchId, wakeOn: ['feedback'] });
     store.commitWait(run.id, wait);
-    vi.spyOn(store.claims, 'claimFamilies').mockReturnValueOnce(new Set());
-    const refused = await apiRequest(app, `/api/v1/runs/${run.id}/watches/${watchId}/withdraw`, { method: 'POST' });
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toMatchObject({ code: 'run_owned_by_other_process' });
-    // Watch stays intact when claim is refused.
+    const unoffered = await stopWatching(app, `/api/v1/runs/${run.id}`, wait.id, { rowId: wait.id, actionId: 'delete-everything' });
+    expect(unoffered.status).toBe(409);
+    expect(await unoffered.json()).toMatchObject({ code: 'action_not_available' });
+    const otherRow = await stopWatching(app, `/api/v1/runs/${run.id}`, wait.id, { rowId: `${wait.id}:elsewhere`, actionId: 'stop-watching' });
+    expect(otherRow.status).toBe(409);
+    expect((await stopWatching(app, `/api/v1/runs/${run.id}`, wait.id, { rowId: wait.id, actionId: 'stop-watching', extra: true })).status).toBe(400);
+    expect((await stopWatching(app, `/api/v1/runs/${run.id}`, 'not-a-uuid')).status).toBe(400);
     expect(store.getRun(run.id)?.waits?.some((entry) => entry.id === wait.id && entry.phase === WAIT_PHASE.open)).toBe(true);
   });
 
-  it('uses pendingFinish.prKey in the lifecycle audit event when only pendingFinish remained', async () => {
+  it('answers 409 when another process holds the task, and keeps the watch', async () => {
     const watchId = randomUUID();
-    const run = store.createRun({ title: 'Held finish', workflow: 'quick-task', task: 'Held finish', steps: [] });
+    const run = store.createRun({ title: 'Owned elsewhere', workflow: 'quick-task', task: 'Owned elsewhere', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.waiting);
-    store.updateRun(run.id, { pendingFinish: { watchId, prKey: 'acme/repo#77', acceptedAt: new Date().toISOString(), stepId: 'task' } });
-    const res = await apiRequest(app, `/api/v1/runs/${run.id}/watches/${watchId}/withdraw`, { method: 'POST' });
-    expect(res.status).toBe(200);
-    const events = store.eventLog.readEvents(run.id);
-    expect(events.some((event) => event.type === 'lifecycle' && String(event.message).includes('acme/repo#77') && !String(event.message).includes(watchId))).toBe(true);
+    const wait = makePrWait({ watchId, wakeOn: ['feedback'] });
+    store.commitWait(run.id, wait);
+    vi.spyOn(store.claims, 'claimFamilies').mockReturnValueOnce(new Set());
+    const refused = await stopWatching(app, `/api/v1/runs/${run.id}`, wait.id);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'run_owned_by_other_process' });
+    expect(store.getRun(run.id)?.waits?.some((entry) => entry.id === wait.id && entry.phase === WAIT_PHASE.open)).toBe(true);
+  });
+
+  it('offers the action on the row of run.waitDisplay and no other route withdraws a watch', async () => {
+    const watchId = randomUUID();
+    const run = store.createRun({ title: 'Watching', workflow: 'quick-task', task: 'Watching', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.waiting);
+    const wait = makePrWait({ watchId, wakeOn: ['feedback'] });
+    store.commitWait(run.id, wait);
+    const read = await apiRequest(app, `/api/v1/runs/${run.id}`);
+    const body = await read.json() as { waitDisplay?: { open: Array<{ id: string; actions?: unknown }> } };
+    expect(body.waitDisplay?.open[0]).toMatchObject({ id: wait.id, actions: [{ id: 'stop-watching', label: 'Stop watching PR' }] });
+    const old = await apiRequest(app, `/api/v1/runs/${run.id}/watches/${watchId}/withdraw`, { method: 'POST' });
+    expect(old.status).toBe(404);
+    expect(store.getRun(run.id)?.waits?.some((entry) => entry.id === wait.id && entry.phase === WAIT_PHASE.open)).toBe(true);
   });
 });
