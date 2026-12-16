@@ -32,7 +32,7 @@ beforeAll(async () => {
   const owner = join(root, 'owner')
   for (const project of [boot, owner]) {
     execFileSync('git', ['init', '-q', '-b', 'main', project])
-    mkdirSync(join(project, '.ai/cezar/runs'), { recursive: true })
+    mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true })
   }
   const env = fixtureServeEnv(boot)
   mkdirSync(env.CEZ_HOME!, { recursive: true })
@@ -45,7 +45,7 @@ beforeAll(async () => {
   const publish = (project: string, runId: string) => JSON.parse(execFileSync(process.execPath,
     [squawkCli, 'artifact', 'publish', source], {
       // Deliberately publish from the boot cwd even when the owner is the other project.
-      cwd: boot, env: { ...env, CEZ_PROJECT_ID: basename(project), CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(project, '.ai/cezar/runs', `${runId}-artifacts`) },
+      cwd: boot, env: { ...env, CEZ_PROJECT_ID: basename(project), CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${runId}-artifacts`) },
       encoding: 'utf8',
     }))
   publication = publish(owner, ownerRun)

@@ -32,7 +32,7 @@ beforeAll(async () => {
   process.env.AGENT_BROWSER_ARGS = [originalBrowserArgs, '--blink-settings=primaryHoverType=2'].filter(Boolean).join(',')
   // No Git: model selection stays available.
   root = mkdtempSync(join(tmpdir(), 'cez-states-'))
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   writeMockSkills(root, ['review', 'ship'].map(name => ({ name, description: `${name} the changes`, scope: 'repo' })))
   // An unread finished run never contributes to the Needs you count.
   const fin = { id: 'fin', title: 'Finished task', task: 'Check the work', workflow: 'default', status: RUN_STATUS.done, tokensUsed: 0,

@@ -94,16 +94,16 @@ beforeAll(async () => {
   writeFileSync(join(dataRoot, 'README.md'), '# phone ask card e2e fixture repo\n', 'utf8')
   git('add', '.')
   git('commit', '-qm', 'init')
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   const four = transcript(FOUR_ID, 'a0000000-0000-4000-8000-000000004584', {
     questions: [{ header: 'Label', question: 'Name for the empty model/effort choice (no flag sent; the runner CLI decides)?', options: FOUR_OPTIONS }],
   })
   const steps = transcript(STEPS_ID, 'a0000000-0000-4000-8000-000000004585', { questions: STEP_QUESTIONS })
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${FOUR_ID}.ndjson`), four.ndjson)
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${FOUR_ID}.ndjson`), four.ndjson)
   // A question with no context (a Codex native question has none): the header shows the origin control.
   const bare = transcript(BARE_ID, 'a0000000-0000-4000-8000-000000004586', { context: undefined, questions: [STEP_QUESTIONS[0]] })
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${STEPS_ID}.ndjson`), steps.ndjson)
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${BARE_ID}.ndjson`), bare.ndjson)
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${STEPS_ID}.ndjson`), steps.ndjson)
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${BARE_ID}.ndjson`), bare.ndjson)
   seedRuns(dataRoot, [
     waitingRun(FOUR_ID, 'Name the empty model choice', 'a0000000-0000-4000-8000-000000004584', four.wait),
     waitingRun(STEPS_ID, 'Answer three steps', 'a0000000-0000-4000-8000-000000004585', steps.wait),

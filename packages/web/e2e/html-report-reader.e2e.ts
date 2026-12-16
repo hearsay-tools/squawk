@@ -210,7 +210,7 @@ beforeAll(async () => {
 
   const project = join(root, 'project')
   execFileSync('git', ['init', '-q', '-b', 'main', project])
-  mkdirSync(join(project, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true })
   const env = fixtureServeEnv(project)
   mkdirSync(env.CEZ_HOME!, { recursive: true })
   const home = Home.sandbox(env.CEZ_HOME!)
@@ -219,7 +219,7 @@ beforeAll(async () => {
     const source = join(root, name)
     writeFileSync(source, html)
     const published = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-      cwd: project, env: { ...env, CEZ_PROJECT_ID: 'reader', CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(project, '.ai/cezar/runs', `${runId}-artifacts`) }, encoding: 'utf8',
+      cwd: project, env: { ...env, CEZ_PROJECT_ID: 'reader', CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${runId}-artifacts`) }, encoding: 'utf8',
     }))
     rmSync(source)
     return published

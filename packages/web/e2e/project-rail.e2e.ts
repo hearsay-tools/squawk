@@ -21,7 +21,7 @@ import { pathShown, urlShown } from './route-shown'
  * resizable sidebar.
  *
  * The other project is a throwaway git repo registered next to the boot project, with a
- * `.ai/cezar/runs.json` seeded before the server ever opens it. `GET /workspace/runs-index` reads
+ * `.ai/squawk/runs.json` seeded before the server ever opens it. `GET /workspace/runs-index` reads
  * a project the process does not own straight from that file, so no server restart and no agent
  * run is involved. `review` is the terminal state that counts amber (needs your review); the
  * `done` and `failed` rows have no `seenAt`, so they are unread and count green and red.
@@ -65,7 +65,7 @@ beforeAll(async () => {
 
   const otherRoot = join(seedDir, 'other')
   execFileSync('git', ['init', '-q', '-b', 'main', otherRoot], { stdio: 'ignore' })
-  mkdirSync(join(otherRoot, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(otherRoot, '.ai/squawk'), { recursive: true })
   seedRuns(otherRoot, [
       record('rail-review', RUN_STATUS.review, { finishedAt: ago(30 * 60_000) }),
       record('rail-failed', RUN_STATUS.failed, { finishedAt: ago(20 * 60_000), error: 'boom' }),

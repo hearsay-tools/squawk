@@ -38,7 +38,7 @@ const fixture = (id: string): RunRecord => ({
 beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
   root = mkdtempSync(join(tmpdir(), 'cez-handoff-'))
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   seedRuns(root, [fixture('desktop'), fixture('mobile')])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root), stdio: 'ignore',

@@ -16,7 +16,7 @@ import { waitForSettledSample } from './visual-ready'
  * its first agent turn, and the thread shows the "Ran …" card and the done note.
  *
  * Own fixture server over its own git repo, like `review-gate.e2e.ts`: saving the setting writes
- * that repo's `.ai/cezar/config.json`, never the shared environment's, so no other spec can start
+ * that repo's `.ai/squawk/config.json`, never the shared environment's, so no other spec can start
  * a task that runs these commands. The server binds loopback, so the cockpit is local and the
  * field is editable.
  */

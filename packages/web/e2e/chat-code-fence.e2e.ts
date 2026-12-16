@@ -62,10 +62,10 @@ function transcript(): string {
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-fence-'))
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   seedRuns(dataRoot, [record])
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${RUN_ID}.ndjson`), transcript())
-  cpSync(resolve(import.meta.dirname, 'fixtures/thread-run-images'), join(dataRoot, '.ai/cezar/runs', `${RUN_ID}-images`), { recursive: true })
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${RUN_ID}.ndjson`), transcript())
+  cpSync(resolve(import.meta.dirname, 'fixtures/thread-run-images'), join(dataRoot, '.ai/squawk/runs', `${RUN_ID}-images`), { recursive: true })
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(dataRoot), stdio: 'ignore',

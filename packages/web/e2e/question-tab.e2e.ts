@@ -83,7 +83,7 @@ function releaseRun() {
   const sessionId = randomUUID()
   const questions = [{ header: 'Rollout', question: 'Where should we deploy first?', options: [{ label: 'Canary' }, { label: 'All regions' }] }]
   const ask = transcript(MIXED, sessionId, { context: CONTEXT, questions })
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${MIXED}.ndjson`), ask.ndjson)
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${MIXED}.ndjson`), ask.ndjson)
   const card = (title: string, extra: Partial<SupervisorCard> = {}): SupervisorCard => ({
     id: randomUUID(), title, createdAt: now, updatedAt: now, createdByRunId: MIXED,
     phase: CARD_OPEN, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'while-open', payload: {}, ...extra,
@@ -134,7 +134,7 @@ beforeAll(async () => {
   writeFileSync(join(dataRoot, 'README.md'), '# question tab e2e fixture repo\n', 'utf8')
   git('add', '.')
   git('commit', '-qm', 'init')
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   const waiting = transcript(WAITING, 'a0000000-0000-4000-8000-000000004711', {
     context: CONTEXT,
     questions: [{ header: 'Approach', question: 'Which approach should I take?', options: [{ label: 'Minimal', description: 'Small change' }, { label: 'Expanded', description: 'Wider change' }] }],
@@ -163,10 +163,10 @@ beforeAll(async () => {
       { label: 'Bypass authenticated callers only', description: 'Fail open for signed-in accounts and limit anonymous IPs locally.' },
     ] }],
   })
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${SHORT}.ndjson`), short.ndjson)
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${STEPPED}.ndjson`), stepped.ndjson)
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WAITING}.ndjson`), waiting.ndjson)
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WORKER}.ndjson`), routed.ndjson)
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${SHORT}.ndjson`), short.ndjson)
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${STEPPED}.ndjson`), stepped.ndjson)
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${WAITING}.ndjson`), waiting.ndjson)
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${WORKER}.ndjson`), routed.ndjson)
   seedRuns(dataRoot, [
     releaseRun(),
     waitingRun(WAITING, 'Answer a question with long context', 'a0000000-0000-4000-8000-000000004711', waiting.wait),
@@ -175,7 +175,7 @@ beforeAll(async () => {
     waitingRun(WORKER, 'Worker asks its parent', 'a0000000-0000-4000-8000-000000004712', routed.wait, {
       delegation: {
         role: 'worker', parentRunId: PARENT, permissions: [],
-        workspace: { ownerRunId: WORKER, resourceId: randomUUID(), kind: 'owned-isolated', path: join(dataRoot, '.ai/cezar/worktrees', WORKER), branch: `cez/${WORKER.slice(0, 8)}`, baselineSha: 'a'.repeat(40) },
+        workspace: { ownerRunId: WORKER, resourceId: randomUUID(), kind: 'owned-isolated', path: join(dataRoot, '.ai/squawk/worktrees', WORKER), branch: `cez/${WORKER.slice(0, 8)}`, baselineSha: 'a'.repeat(40) },
       },
     }),
     {

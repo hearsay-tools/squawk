@@ -20,7 +20,7 @@ let base: string
 let project: string
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-sidebar-limits-'))
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   mkdirSync(artifacts, { recursive: true })
   const runs = [RUN_STATUS.waiting, RUN_STATUS.done, RUN_STATUS.running].flatMap((status, section) => Array.from({ length: 4 }, (_, i) => ({
     id: `limit-${section}-${i}`, title: `${['Needs attention', 'Finished task', 'Working task'][section]} ${i + 1}`, task: 'Sidebar fixture',

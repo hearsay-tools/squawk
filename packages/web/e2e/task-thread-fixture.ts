@@ -94,7 +94,7 @@ function transcriptFor(id: string): string {
  */
 export function seedThreadDataRoot(prefix: string, runs: readonly ThreadRun[]): string {
   const dataRoot = mkdtempSync(join(tmpdir(), prefix))
-  const runsDir = join(dataRoot, '.ai/cezar/runs')
+  const runsDir = join(dataRoot, '.ai/squawk/runs')
   mkdirSync(runsDir, { recursive: true })
   seedRuns(dataRoot, [...runs])
   for (const run of runs) seedTranscript(join(runsDir, `${run.id}.ndjson`), transcriptFor(run.id))

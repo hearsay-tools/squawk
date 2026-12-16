@@ -55,7 +55,7 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-qm', 'init')
   const head = git('rev-parse', 'HEAD')
-  mkdirSync(join(root, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk/runs'), { recursive: true })
   const delegation: RootDelegation = {
     role: 'root', permissions: [],
     receipts: [
@@ -79,16 +79,16 @@ beforeAll(async () => {
     }),
     record(subId, 'Check the grammar fixtures', { worktreePath: root, delegation: worker(subId, head, { supervisorRunId: taskId }) }),
   ])
-  seedTranscript(join(root, '.ai/cezar/runs', `${taskId}.ndjson`), [
+  seedTranscript(join(root, '.ai/squawk/runs', `${taskId}.ndjson`), [
     line(taskId, 1, 'turn.started', { turnId: 'turn-1' }),
     line(taskId, 2, 'item.completed', { item: { kind: 'message', id: 'm1', role: 'assistant', text: 'Read the parser grammar: three rules overlap.' } }),
     line(taskId, 3, 'turn.completed', { turnId: 'turn-1' }),
   ].join('\n') + '\n')
   // A Continue (the live-tail case) runs a worker only on the private evidence a spawn leaves: its
   // execution identity, here one created in-process, and proof its last execution finished.
-  writeFileSync(join(root, '.ai/cezar/runs', `${taskId}.identity.json`), JSON.stringify({ kind: 'internal' }), { mode: 0o600 })
-  writeFileSync(join(root, '.ai/cezar/runs', `${taskId}.execution.json`), JSON.stringify({ generation: randomUUID(), phase: 'complete' }), { mode: 0o600 })
-  seedTranscript(join(root, '.ai/cezar/runs', `${askingId}.ndjson`), [
+  writeFileSync(join(root, '.ai/squawk/runs', `${taskId}.identity.json`), JSON.stringify({ kind: 'internal' }), { mode: 0o600 })
+  writeFileSync(join(root, '.ai/squawk/runs', `${taskId}.execution.json`), JSON.stringify({ generation: randomUUID(), phase: 'complete' }), { mode: 0o600 })
+  seedTranscript(join(root, '.ai/squawk/runs', `${askingId}.ndjson`), [
     line(askingId, 1, 'turn.started', { turnId: 'turn-1' }),
     line(askingId, 2, 'ask.requested', {
       requestId: 'ask-entry', context: 'Two entry points parse the same input.',

@@ -26,9 +26,9 @@ beforeAll(async () => {
   root = `${oldRoot}-current`
   seedRuns(oldRoot, [
     { ...record, id: RECOVERY, title: 'Recover after moving the repository', status: RUN_STATUS.running, finishedAt: undefined,
-      worktreePath: join(oldRoot, '.ai/cezar/worktrees', RECOVERY), steps: [record.steps[0]!] },
+      worktreePath: join(oldRoot, '.ai/squawk/worktrees', RECOVERY), steps: [record.steps[0]!] },
     { ...record, id: MANUAL, title: 'Continue after moving the repository',
-      worktreePath: join(oldRoot, '.ai/cezar/worktrees', MANUAL), steps: [record.steps[0]!] },
+      worktreePath: join(oldRoot, '.ai/squawk/worktrees', MANUAL), steps: [record.steps[0]!] },
   ])
   renameSync(oldRoot, root)
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],

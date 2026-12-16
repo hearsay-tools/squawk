@@ -68,7 +68,7 @@ const waiting = (): Partial<RunRecord> => {
 beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
   root = mkdtempSync(join(tmpdir(), 'cez-header-phone-'))
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   seedRuns(root, [
     // No worktree: no Preview. Measured with no project webhook.
     run('plain'),

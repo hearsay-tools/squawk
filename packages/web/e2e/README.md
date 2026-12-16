@@ -431,15 +431,15 @@ The shared server never serves this checkout. Each cold boot serves a fresh isol
 `.ai/qa/served/<checkout name>`, made by `.ai/scripts/e2e-served-repo.mjs` with the same
 construction as a local lane: own objects and refs, current `HEAD`, plus this checkout's tracked
 edits and untracked source files, except the [fixed project catalogs](#fixed-project-catalogs). The descriptor records it as `servedRoot`. The server's runs,
-task worktrees and `.ai/cezar` state live there. Serving the checkout put them in the checkout's
-own `.ai/cezar`, and in the main checkout that is the live cockpit's data dir: the cockpit refused
+task worktrees and `.ai/squawk` state live there. Serving the checkout put them in the checkout's
+own `.ai/squawk`, and in the main checkout that is the live cockpit's data dir: the cockpit refused
 the second server (`A cockpit already serves …`), and a boot that got through would have written
 test runs into it. A lane is already such a clone and serves itself. A reused server keeps
 reading the clone live, as it read the checkout: each `test-env-up.sh` that reuses it first
 syncs the clone to the checkout's current edits (`--sync`), and a moved `HEAD` cold-boots
 with a fresh clone.
 
-A spec that seeds state for the server to read — skills, workflows, `.ai/cezar/config.json`,
+A spec that seeds state for the server to read — skills, workflows, `.ai/squawk/config.json`,
 a registry root for the boot project — writes it under `servedRoot()` from `served-project.ts`,
 never under a path derived from `import.meta.dirname`. The server never reads those paths.
 State in the served project's data folder (`config.json`, saved workflows) goes under

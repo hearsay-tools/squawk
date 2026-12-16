@@ -15,7 +15,7 @@ import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from
  * Reachability: fully reachable. The server discovers skills fresh on every GET, so the suite
  * supplies two skills through the mock runner list and
  * builds a small workflow from them: palette → canvas adds, the YAML preview, Save (a real
- * file lands in `.ai/cezar/workflows/`, read back and parsed here), keyboard reorder through
+ * file lands in `.ai/squawk/workflows/`, read back and parsed here), keyboard reorder through
  * dnd-kit's defaults, Import through the server's `/api/v1/workflows/parse`, and the 8-step
  * limit. The saved file is removed in afterAll so a developer's repo stays clean.
  */

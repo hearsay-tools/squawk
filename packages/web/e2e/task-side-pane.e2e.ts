@@ -117,7 +117,7 @@ beforeAll(async () => {
   }
   writeFileSync(join(gitWorktree, 'notes.md'), '# Notes\n\nNot committed yet.\n', 'utf8')
   writeFileSync(join(project, 'README.md'), '# side pane e2e\n\nA change for the Changes tab.\n', 'utf8')
-  mkdirSync(join(project, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true })
 
   const env = serveEnv = fixtureServeEnv(project, { CEZ_PREVIEW: '1' })
   mkdirSync(env.CEZ_HOME!, { recursive: true })
@@ -148,12 +148,12 @@ beforeAll(async () => {
       referencedPullRequestUrl: 'https://github.com/mock/repo/pull/7', prNumber: 9, issueNumber: ISSUE,
     }),
   ])
-  seedTranscript(join(project, '.ai/cezar/runs', `${AGENTS}.ndjson`), readFileSync(resolve(import.meta.dirname, 'fixtures/subagents-run.ndjson'), 'utf8'))
+  seedTranscript(join(project, '.ai/squawk/runs', `${AGENTS}.ndjson`), readFileSync(resolve(import.meta.dirname, 'fixtures/subagents-run.ndjson'), 'utf8'))
   for (const id of [WALK, FRESH, PLAIN, ITEMS, GIT]) {
     const lines = [`Session of ${id}.`, ...(id === WALK ? [`The report: ${publication.markdown}`] : [])]
     // A transcript taller than the pane, so Session has a scroll position to keep.
     if (id === ITEMS) lines.push(...Array.from({ length: 60 }, (_, n) => `Line ${n + 1} of a long session.`))
-    seedTranscript(join(project, '.ai/cezar/runs', `${id}.ndjson`), lines.map((text, n) => JSON.stringify({
+    seedTranscript(join(project, '.ai/squawk/runs', `${id}.ndjson`), lines.map((text, n) => JSON.stringify({
       seq: n + 1, ts: CREATED, type: 'item.completed', item: { kind: 'message', id: `${id}-message-${n}`, role: 'assistant', text },
     })).join('\n') + '\n')
   }
@@ -167,7 +167,7 @@ beforeAll(async () => {
 /** `hsq artifact publish` for one task, as the agent runs it. */
 function publish(source: string, task: string): { id: string; markdown: string } {
   return JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-    cwd: project, env: { ...serveEnv, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: task, CEZ_ARTIFACTS_DIR: join(project, '.ai/cezar/runs', `${task}-artifacts`) }, encoding: 'utf8',
+    cwd: project, env: { ...serveEnv, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: task, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${task}-artifacts`) }, encoding: 'utf8',
   }))
 }
 

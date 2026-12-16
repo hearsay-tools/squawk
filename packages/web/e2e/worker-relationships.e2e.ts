@@ -39,12 +39,12 @@ const receipts = (workers: string[]) => workers.map(workerId => ({ workerId, req
 const rootMetadata = (workers: string[]): RootDelegation => ({ role: 'root', permissions: [], receipts: receipts(workers) })
 const futureDeadline = new Date(Date.now() + 3_600_000).toISOString()
 const wait = (workerId = absentId): NonNullable<RootDelegation['wait']> => ({ id: randomUUID(), workerIds: [workerId], deadline: futureDeadline, phase: 'parked', outcomes: [] })
-const worker = (id: string, parentRunId: string, extra: Partial<WorkerDelegation> = {}): WorkerDelegation => ({ role: 'worker', parentRunId, permissions: [], workspace: { ownerRunId: id, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, '.ai/cezar/worktrees', id), branch: `cez/${id.slice(0, 8)}`, baselineSha: 'a'.repeat(40) }, ...extra })
+const worker = (id: string, parentRunId: string, extra: Partial<WorkerDelegation> = {}): WorkerDelegation => ({ role: 'worker', parentRunId, permissions: [], workspace: { ownerRunId: id, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, '.ai/squawk/worktrees', id), branch: `cez/${id.slice(0, 8)}`, baselineSha: 'a'.repeat(40) }, ...extra })
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cezar-e2e-relationships-'))
   execFileSync('git', ['init', '-q', '-b', 'main', root])
-  mkdirSync(join(root, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk/runs'), { recursive: true })
   writeMockSkills(root, [])
   const runs = [
     record(parentId, 'Relationship parent with 32 workers', { delegation: rootMetadata(ids), issueNumber: 751, steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0 }] }),
@@ -70,8 +70,8 @@ beforeAll(async () => {
     { seq: 1, ts: now, runId: askId, stepId: 'task', type: 'ask.requested', requestId: 'real-human-question', questions: [{ header: 'Choice', question: 'Which implementation should I use?', options: [{ label: 'Minimal', description: 'Small change' }, { label: 'Expanded', description: 'Wider change' }] }] },
     { seq: 2, ts: now, runId: askId, stepId: 'task', type: 'agent-input', input: { id: randomUUID(), source: WAIT_SOURCE.agent, parentRunId: parentId, text: 'Preserve the human question', createdAt: now } },
   ]
-  seedTranscript(join(root, '.ai/cezar/runs', `${askId}.ndjson`), events.map(event => JSON.stringify(event)).join('\n') + '\n')
-  seedTranscript(join(root, '.ai/cezar/runs', `${longWorkerId}.ndjson`), largeThreadEvents(40).map(event => JSON.stringify({ ...event, runId: longWorkerId })).join('\n') + '\n')
+  seedTranscript(join(root, '.ai/squawk/runs', `${askId}.ndjson`), events.map(event => JSON.stringify(event)).join('\n') + '\n')
+  seedTranscript(join(root, '.ai/squawk/runs', `${longWorkerId}.ndjson`), largeThreadEvents(40).map(event => JSON.stringify({ ...event, runId: longWorkerId })).join('\n') + '\n')
   // A second real registered project exercises the slim workspace index in Tasks/palette.
   const other = join(root, 'other-project')
   execFileSync('git', ['init', '-q', '-b', 'main', other])

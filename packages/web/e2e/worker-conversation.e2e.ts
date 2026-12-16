@@ -58,7 +58,7 @@ const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/wo
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cezar-worker-cards-'))
-  mkdirSync(join(root, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk/runs'), { recursive: true })
   mkdirSync(artifacts, { recursive: true })
   seedRuns(root, [
     [parent, 'Parent coordinator'], [alpha, 'Alpha'], [bravo, 'Bravo — parser review and integration worker'], [large, 'Long conversation'], [diagnostics, 'Delivery feedback'],
@@ -66,9 +66,9 @@ beforeAll(async () => {
   for (const [id, padding] of [[parent, 0], [large, 70]] as const) {
     const lines = events(padding).map((event, n) => ({ seq: n + 1, ts: '2026-09-20T12:05:00Z', ...event }))
     // The long transcript has its own sender identity, keeping direction truthful.
-    seedTranscript(join(root, '.ai/cezar/runs', `${id}.ndjson`), lines.map(line => JSON.stringify(line).replaceAll(parent, id)).join('\n') + '\n')
+    seedTranscript(join(root, '.ai/squawk/runs', `${id}.ndjson`), lines.map(line => JSON.stringify(line).replaceAll(parent, id)).join('\n') + '\n')
   }
-  seedTranscript(join(root, '.ai/cezar/runs', `${alpha}.ndjson`), [projection(reqA), projection(reply)]
+  seedTranscript(join(root, '.ai/squawk/runs', `${alpha}.ndjson`), [projection(reqA), projection(reply)]
     .map((event, n) => JSON.stringify({ seq: n + 1, ts: reply.createdAt, ...event })).join('\n') + '\n')
   const diagnosticEvents = [
     { ...projection(reqA), deliveredAt: '2026-09-20T12:04:00Z' },
@@ -78,7 +78,7 @@ beforeAll(async () => {
     { type: 'conversation-message', delivery: 'not-delivered', message: { ...follow, kind: 'progress', requestId: undefined,
       text: 'Correct the returned result', state: 'continuation-required', instruction: `Not delivered: worker is done. To resume it with a new instruction, run worker resume ${alpha} "<instruction>" --id <new-message-UUID>.` } },
   ]
-  seedTranscript(join(root, '.ai/cezar/runs', `${diagnostics}.ndjson`), diagnosticEvents.map((event, n) =>
+  seedTranscript(join(root, '.ai/squawk/runs', `${diagnostics}.ndjson`), diagnosticEvents.map((event, n) =>
     JSON.stringify({ seq: n + 1, ts: '2026-09-20T12:05:00Z', ...event }).replaceAll(parent, diagnostics)).join('\n') + '\n')
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env: fixtureServeEnv(root), stdio: 'ignore' })
   base = await waitForFixtureServer(server)

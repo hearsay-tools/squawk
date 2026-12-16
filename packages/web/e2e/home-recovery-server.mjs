@@ -14,7 +14,7 @@ const { bootRuntime } = await load('boot.js')
 // This fixture is a process entry like index.ts: boot built-in registries, bundled runners, and bundled features.
 await bootRuntime()
 const home = Home.sandbox(homeRoot, { layout: 'split' })
-const store = RunStore.open(join(root, '.ai/cezar'))
+const store = RunStore.open(join(root, '.ai/squawk'))
 const manager = new RunManager(store, root, { home, acquireCiResources })
 const server = startServer({ home, repoRoot: root, store, manager, createManager: (store, root, options) => new RunManager(store, root, { ...options, acquireCiResources }), version: '0.0.0-test' }, 0)
 if (!server.listening) await once(server, 'listening')

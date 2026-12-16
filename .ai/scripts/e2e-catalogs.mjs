@@ -35,7 +35,7 @@ export function replaceProjectCatalogs(root) {
     { name: 'lint-fix', description: 'Fix lint findings in the changed files', scope: 'repo' },
     { name: 'spec-writer', description: 'Write a feature specification', scope: 'repo' },
   ]);
-  for (const [source, relative] of [['workflows', '.ai/cezar/workflows']]) {
+  for (const [source, relative] of [['workflows', '.ai/squawk/workflows']]) {
     const target = join(root, relative);
     mkdirSync(dirname(target), { recursive: true });
     cpSync(join(fixtures, source), target, { recursive: true });

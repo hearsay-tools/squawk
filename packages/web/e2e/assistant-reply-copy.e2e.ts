@@ -84,10 +84,10 @@ const ACTIONS = `${MESSAGE} [data-slot="bubble-actions"]`
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-reply-copy-'))
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   seedRuns(dataRoot, [RUN])
   seedTranscript(
-    join(dataRoot, '.ai/cezar/runs', `${RUN_ID}.ndjson`),
+    join(dataRoot, '.ai/squawk/runs', `${RUN_ID}.ndjson`),
     events.map((event) => JSON.stringify(event)).join('\n') + '\n',
   )
 
