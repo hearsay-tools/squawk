@@ -45,8 +45,14 @@ describe('Reports shelf', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Storage unavailable')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await screen.findByText('No published reports yet')
-    expect(screen.getByText(`${productCommand()} artifact publish`)).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Start a task' }).getAttribute('href')).toBe('/p/shop/new')
+    const chip = screen.getByText(`${productCommand()} artifact publish`)
+    expect(chip.tagName).toBe('CODE')
+    for (const token of ['rounded', 'bg-muted', 'px-1.5', 'py-0.5', 'font-mono', 'text-xs', 'text-foreground']) {
+      expect(chip.classList).toContain(token)
+    }
+    const startTask = screen.getByRole('link', { name: 'Start a task' })
+    expect(startTask.getAttribute('href')).toBe('/p/shop/new')
+    expect(startTask.getAttribute('data-variant')).toBe('outline')
     expect(fetchPage).toHaveBeenCalledTimes(2)
   })
 

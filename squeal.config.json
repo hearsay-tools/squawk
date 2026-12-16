@@ -252,6 +252,15 @@
     "packages/web/src/test/unit-wait-discipline.test.ts": [
       "packages/web/vitest.setup.ts"
     ],
+    "packages/web/src/test/screen-unit-discovery.test.ts": [
+      "vitest.config.ts",
+      "packages/*/vitest.config.ts",
+      "packages/cezar/src/features/**"
+    ],
+    "packages/web/src/plugin-kit/index.test.ts": [
+      "packages/cezar/src/features/*/screen-src/**/*.{ts,tsx}",
+      ".ai/specs/2026-12-15-plugin-screen-components.md"
+    ],
     "packages/cezar/src/lint/probe-release-port.test.ts": [
       ".oxlintrc.json",
       "scripts",
