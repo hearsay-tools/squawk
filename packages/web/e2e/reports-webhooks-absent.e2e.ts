@@ -131,10 +131,7 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
 
   // Direct /reports: Not Found with no /reports HTTP request and no reports:project: WS subscription.
   browser.setViewport(1440, 900)
-  const observed = await browser.withCdp(async (request, subscribe) => {
-    const targets = await request('Target.getTargets')
-    const page = targets.targetInfos.find((target: { type: string }) => target.type === 'page')
-    const { sessionId: pageSession } = await request('Target.attachToTarget', { targetId: page.targetId, flatten: true })
+  const observed = await browser.withOwnPage(async ({ sessionId: pageSession }, request, subscribe) => {
     const trackedSessions = new Set<string>([pageSession])
     const healthRequests: string[] = []
     const reportsRequests: string[] = []
