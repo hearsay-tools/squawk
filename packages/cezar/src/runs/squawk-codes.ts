@@ -40,6 +40,7 @@ export class SquawkCodes {
     const row = this.sql.owner.get(code);
     return row?.run_id ? { id: row.run_id as string, assignedAt: row.assigned_at as string } : undefined;
   }
+  assignedAt(code: string): string | undefined { return this.sql.owner.get(code)?.assigned_at as string | undefined; }
   retire(id: string): void { this.sql.retire.run(id); }
 
   /** Draw without replacement in the current decimal range, even when only one slot remains. */

@@ -479,6 +479,7 @@ export class RunDatabase {
   familyHasFallback(family: string): boolean { return this.project?.familyHasFallback(family) ?? false; }
 
   squawkCode(id: string): string | undefined { return this.run(() => this.codes.code(id)); }
+  codeAssignedAt(code: string) { return this.run(() => this.codes.assignedAt(code)); }
   codeOwner(code: string) { return this.run(() => this.codes.owner(code)); }
 
   /** A root is published before its debounced save. Reserve its code durably first. */

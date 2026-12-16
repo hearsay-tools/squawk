@@ -20,7 +20,7 @@ export class RunCodesTopic implements RunCodes {
   }
 
   resolveSquawkCode(code: string): string | undefined { return this.owner(code)?.id; }
-  squawkCodeAssignedAt(code: string): string | undefined { return this.owner(code)?.assignedAt; }
+  squawkCodeAssignedAt(code: string): string | undefined { return this.db()?.codeAssignedAt(code); }
 
   ensureSquawkCode(id: string): string {
     const db = this.db();

@@ -132,6 +132,10 @@ describe('workspace runs index API', () => {
     const results = await request('run-summaries/squawk', { codes: [code, code, `${code}.1`] });
     expect(await results.json()).toEqual([expect.objectContaining({ id: run.id, squawkCode: code, squawkCodeAssignedAt: expect.any(String) })]);
     expect((await request('run-summaries/squawk', { codes: ['00'] })).status).toBe(400);
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    expect(store.retention.deleteRun(run.id)).toBe(true);
+    const afterDelete = await request('run-summaries/squawk', { codes: [code] });
+    expect(await afterDelete.json()).toEqual([{ deleted: true, squawkCode: code, squawkCodeAssignedAt: expect.any(String) }]);
   });
 
   it('merges the boot project’s live store with a cold project read off disk, newest first', async () => {
