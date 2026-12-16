@@ -88,7 +88,7 @@ describe('ProjectContexts', () => {
       expect(store.getRun('interrupted')?.status).toBe('running');
     });
     expect(visited).toHaveBeenCalledOnce();
-    expect(readPersistedRuns(dataDir)).toEqual(legacy);
+    expect(readPersistedRuns(dataDir)).toEqual([{ ...legacy[0], squawkCode: expect.stringMatching(/^\d{4}$/) }]);
     expect(prepared).not.toHaveBeenCalled();
     expect(contexts.ids()).toEqual([]);
     contexts.disposeAll();
