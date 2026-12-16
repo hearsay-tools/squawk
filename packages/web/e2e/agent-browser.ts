@@ -849,13 +849,13 @@ export class AgentBrowser {
   }
 
   /** CDP access to this session's own tab, picked by URL; see `onOwnPage`. */
-  withOwnPage<T>(work: OwnPageWork<T>): Promise<T> {
+  async withOwnPage<T>(work: OwnPageWork<T>): Promise<T> {
     const url = this.url()
     return this.withCdp((request, subscribe) => onOwnPage(url, request, subscribe, work))
   }
 
   /** `withOwnPage` with every request bound to this tab, for input the CLI cannot express. */
-  private withPageSession<T>(fn: (request: (method: string, params: object) => Promise<any>) => Promise<T>): Promise<T> {
+  private async withPageSession<T>(fn: (request: (method: string, params: object) => Promise<any>) => Promise<T>): Promise<T> {
     return this.withOwnPage(({ sessionId }, request) => fn((method, params) => request(method, params as Record<string, unknown>, sessionId)))
   }
 

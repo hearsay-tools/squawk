@@ -12,8 +12,9 @@ export type OwnPageWork<T> = (page: { targetId: string; sessionId: string }, req
  *  the tab is no longer visible. */
 export async function onOwnPage<T>(url: string, request: CdpRequest, subscribe: CdpSubscribe, work: OwnPageWork<T>): Promise<T> {
   const { targetInfos } = await request('Target.getTargets')
-  const target = targetInfos.find((entry: { type: string; url: string }) => entry.type === 'page' && entry.url === url)
-  if (!target) throw new Error(`No agent-browser page at ${url}`)
+  const matches = targetInfos.filter((entry: { type: string; url: string }) => entry.type === 'page' && entry.url === url)
+  if (matches.length !== 1) throw new Error(`Expected one agent-browser page at ${url}, found ${matches.length}`)
+  const target = matches[0]
   const { sessionId } = await request('Target.attachToTarget', { targetId: target.targetId, flatten: true })
   const paused = new Set<string>()
   const off = subscribe((event) => {
