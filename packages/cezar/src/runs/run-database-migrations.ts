@@ -234,4 +234,17 @@ export const MIGRATIONS: readonly string[] = [
   `,
   CONVERSATION_ARCHIVE_MIGRATION,
   ARTIFACTS_GROUPING_MIGRATION,
+  `
+  -- No cascade: a deleted run leaves a permanent reservation, including its sibling number.
+  CREATE TABLE IF NOT EXISTS squawk_codes (
+    code TEXT PRIMARY KEY,
+    run_id TEXT UNIQUE,
+    assigned_at TEXT NOT NULL,
+    supervisor_code TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    UNIQUE (supervisor_code, ordinal)
+  ) STRICT;
+  -- Sparse Fisher-Yates shuffle: only slots displaced from their initial value need storage.
+  CREATE TABLE IF NOT EXISTS squawk_slots (slot INTEGER PRIMARY KEY, value INTEGER NOT NULL) STRICT;
+  `,
 ];

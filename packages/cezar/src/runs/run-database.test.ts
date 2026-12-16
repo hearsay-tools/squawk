@@ -657,13 +657,14 @@ describe('RunDatabase', () => {
     // Schema 14: automation_runs indexes which automation launched or triggered each run.
     // Schema 16: conversation_archive holds the ledger entries a root's row no longer holds.
     // Schema 17: artifacts cache adds group_key and clears reports-backfill-complete for re-index.
-    it('creates a fresh database at schema 17, migrates a v3 one keeping its rows, and refuses version 18', () => {
-      expect(RUN_DATABASE_SCHEMA_VERSION).toBe(17);
+    // Schema 18: permanent Squawk code reservations and random root allocation.
+    it('creates a fresh database at schema 18, migrates a v3 one keeping its rows, and refuses version 19', () => {
+      expect(RUN_DATABASE_SCHEMA_VERSION).toBe(18);
       openDb().close();
       open.length = 0;
       const fresh = new DatabaseSync(path, { readOnly: true });
       try {
-        expect(fresh.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
+        expect(fresh.prepare('PRAGMA user_version').get()).toEqual({ user_version: 18 });
       } finally {
         fresh.close();
       }
@@ -678,8 +679,8 @@ describe('RunDatabase', () => {
       for (const db of open.splice(0)) db.close();
       const migrated = new DatabaseSync(path);
       try {
-        expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
-        migrated.exec('PRAGMA user_version = 18');
+        expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 18 });
+        migrated.exec('PRAGMA user_version = 19');
       } finally {
         migrated.close();
       }
@@ -702,7 +703,7 @@ describe('RunDatabase', () => {
       try {
         const cols = (check.prepare('PRAGMA table_info(artifacts)').all() as Array<{ name: string }>).map(c => c.name);
         expect(cols).toContain('group_key');
-        expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
+        expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 18 });
       } finally {
         check.close();
       }
@@ -1008,7 +1009,7 @@ it('keeps shipped SQLite migrations append-only and aligned with RUN_DATABASE_SC
     'b60cf8ca26ad4cb6', '8f0c0f9d7fa8ba86', '025d089280d60718', '7146529e924a9d5e',
     'a0793f57c7d357de', '05eef095b07b486a', '1ef5210b11afa5d7', '589d043c3be5ed8c',
     '4f03d4aa8db2e0e4', '40a3d7b968001c67', '520e3fbf6027d498', '48152535caec4874',
-    'b996e33a319b90c7',
+    'b996e33a319b90c7', 'ff2d9aea914d3201',
   ];
   expect(MIGRATIONS).toHaveLength(RUN_DATABASE_SCHEMA_VERSION);
   expect(MIGRATIONS).toHaveLength(SHIPPED_MIGRATION_DIGESTS.length);

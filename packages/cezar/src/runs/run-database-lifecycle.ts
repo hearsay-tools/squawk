@@ -1,4 +1,5 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { SquawkCodes } from './squawk-codes.ts';
 import { MIGRATIONS } from './run-database-migrations.ts';
 import { RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
 
@@ -60,7 +61,13 @@ export function migrateRunDatabase(
   try {
     let version = readSchemaVersion(db);
     if (version > supported) throw unsupportedError(version, supported);
-    for (; version < RUN_DATABASE_SCHEMA_VERSION; version++) db.exec(MIGRATIONS[version]!);
+    for (; version < RUN_DATABASE_SCHEMA_VERSION; version++) {
+      db.exec(MIGRATIONS[version]!);
+      if (version === 17) {
+        const codes = new SquawkCodes(db, lazyStatements);
+        for (const row of db.prepare('SELECT id FROM runs WHERE archived = 0 ORDER BY seq').all()) codes.ensure(row.id as string);
+      }
+    }
     db.exec(`PRAGMA user_version = ${RUN_DATABASE_SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (error) {

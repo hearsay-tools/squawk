@@ -29,6 +29,14 @@ import type { ScopeStop } from '../task-scope/task-scopes.ts';
 export type { RunLifecycleSource } from './lifecycle.ts';
 export type { ConversationLedger } from './conversation-ledger.ts';
 
+/** Stable project-local codes (`store.codes`). Only ensure allocates for a legacy archive. */
+export interface RunCodes {
+  squawkCode(id: string): string | undefined;
+  ensureSquawkCode(id: string): string;
+  resolveSquawkCode(code: string): string | undefined;
+  squawkCodeAssignedAt(code: string): string | undefined;
+}
+
 /** One run's record, by id. Nearly every caller needs only this. */
 export interface RunLookup {
   getRun: RunStore['getRun'];

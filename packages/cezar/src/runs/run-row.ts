@@ -91,6 +91,7 @@ export function encodeRunRow(run: RunRecord, data: string = JSON.stringify(encod
   const worker = run.delegation?.role === 'worker' ? run.delegation : undefined;
   return {
     id: run.id,
+    squawkCode: run.squawkCode,
     createdAt: run.createdAt,
     finishedAt: run.finishedAt ?? null,
     status: run.status,

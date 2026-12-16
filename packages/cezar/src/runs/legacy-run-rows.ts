@@ -209,6 +209,8 @@ export function legacyIndexRows(bytes: Buffer, parse: typeof parseRunRecords): {
   const rows = new Map<string, RunRowInput>();
   let skipped = 0;
   for (const entry of raw as unknown[]) {
+    // A code from a copied file has no authority in this database.
+    if (entry && typeof entry === 'object' && 'squawkCode' in entry) delete entry.squawkCode;
     // `parseRunRecords`' salvage rewrites top-level keys: the stored JSON is taken from a copy.
     const stored = entry !== null && typeof entry === 'object' && !Array.isArray(entry) ? { ...entry } : entry;
     const parsed = parse([entry]);

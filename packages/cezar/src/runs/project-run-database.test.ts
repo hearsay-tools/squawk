@@ -134,6 +134,8 @@ describe('project database projection', () => {
     const raw = RunDatabase.open(join(repo, 'cezar', 'runs.db'));
     handles.push(raw);
     expect(raw.archive?.find(fallbackId, kept)?.message.id).toBe(kept);
+    expect(raw.squawkCode(fallbackId)).toMatch(/^\d{4}$/);
+    expect(JSON.parse(raw.get(fallbackId)!.data).squawkCode).toBe(raw.squawkCode(fallbackId));
     expect(raw.listConversationRoots(member)).toContain(fallbackId);
   });
 });

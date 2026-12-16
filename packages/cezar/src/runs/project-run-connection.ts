@@ -1,3 +1,4 @@
+import { guardedJsonSql } from './guarded-json-sql.ts';
 import { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
 import { runIndexAdoption, runIndexView } from './run-index-rows.ts';
 import { CONVERSATION_ARCHIVE_COLUMNS } from './conversation-archive.ts';
@@ -145,8 +146,16 @@ export class ProjectRunConnection {
     const columns = db.prepare('PRAGMA main.table_info(runs)').all();
     const sourceNames = new Set(db.prepare(`PRAGMA ${attached ? 'project_fallback' : 'temp'}.table_info(${attached ? 'runs' : 'project_json'})`).all().map(row => row.name));
     // Negative source sequences preserve insertion order and never collide with main's rowids.
-    const sourceColumns = columns.map(({ name, dflt_value }) => name === 'seq' ? 'seq - 9007199254740991 AS seq' :
-      sourceNames.has(name) ? String(name) : `${dflt_value ?? 'NULL'} AS ${name}`).join(', ');
+    const sourceColumns = columns.map(({ name, dflt_value }) => {
+      if (name === 'seq') return 'seq - 9007199254740991 AS seq';
+      if (!sourceNames.has(name)) return `${dflt_value ?? 'NULL'} AS ${name}`;
+      // A fallback's code belongs to a different allocation table. Adoption assigns a local one.
+      if (name === 'data' || name === 'summary') {
+        return `CASE WHEN ${guardedJsonSql(`json_type(${name}, '$.squawkCode') IS NOT NULL`, 0, [name])}
+          THEN json_remove(${name}, '$.squawkCode') ELSE ${name} END AS ${name}`;
+      }
+      return String(name);
+    }).join(', ');
     db.exec(`CREATE TEMP VIEW project_runs AS SELECT * FROM main.runs UNION ALL
       SELECT ${sourceColumns} FROM ${table} source WHERE NOT EXISTS (SELECT 1 FROM main.runs legacy WHERE legacy.id = source.id)`);
     // A fallback row's index rows come from its record: an older fallback may not have the table.

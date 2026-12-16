@@ -125,10 +125,11 @@ export class RunPersistenceTopic implements RunPersistence {
       completionArchiveBlocker: run => this.archive.completionArchiveBlocker(run),
       stageArchive: (staged, run, archived) => this.archive.stageArchive(staged, run, archived, exits),
     });
-    const before = new Map([...staged].map(([id, next]) => [id, next ? write.before?.get(id) ?? snapshotRun(this.peek(id)) : undefined])), committed = new Map([...staged].map(([id, next]) => [id, snapshotRun(next ?? undefined)]));
+    const before = new Map([...staged].map(([id, next]) => [id, next ? write.before?.get(id) ?? snapshotRun(this.peek(id)) : undefined]));
     if (!this.db) throw this.openFailure ?? new Error('runs database unavailable: nothing can be saved');
     this.assertWritable(staged);
     this.persist(staged, write.archive);
+    const committed = new Map([...staged].map(([id, next]) => [id, snapshotRun(next ?? undefined)]));
     // Preserve existing record references, but expose the entire transaction before its first event, which
     // carries the record this commit wrote (`committed`). A finished run is held until the next sweep.
     for (const [id, next] of staged) {
@@ -300,6 +301,7 @@ export class RunPersistenceTopic implements RunPersistence {
       if (error instanceof RunConflictError) this.handleConflicts(error, staged);
       throw error;
     }
+    this.installCodes(staged, commit);
     for (const [family, generation] of commit.claims) {
       this.claimed.set(family, generation);
       this.pendingClaims.delete(family);
@@ -318,6 +320,15 @@ export class RunPersistenceTopic implements RunPersistence {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
+    }
+  }
+
+  /** Publish new codes only after the row and (for workers) its receipt committed. */
+  private installCodes(staged: ReadonlyMap<string, RunRecord | null>, commit: RunDatabaseCommit): void {
+    for (const [id, code] of commit.codes ?? []) {
+      this.coldReads.forget(id);
+      const run = staged.get(id) ?? this.held.get(id);
+      if (run && run.squawkCode !== code) run.squawkCode = code;
     }
   }
 
