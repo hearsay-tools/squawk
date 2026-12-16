@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process';
 import { projectPaths, isFallbackProjectPath } from './project-paths.ts';
 import { git } from './git-command.ts';
 import type { WorktreeReclaimBlocker } from '@open-mercato/cezar-contract';
-import { ownedWorkspaceSchema } from '@open-mercato/cezar-contract/delegation';
-import { existsSync, realpathSync, type Dirent, type Stats } from 'node:fs';
+import { cachedRecord, receiptCache } from './workspaces/receipt-cache.ts';
+import { existsSync, realpathSync, type Dirent } from 'node:fs';
 import { chmod, lstat, mkdir, readdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { diffFromMergeBase, resolveTaskDiffAnchor } from './git-diff-base.ts';
@@ -336,7 +336,7 @@ export function worktreeSizeBytes(path: string): Promise<number | null> {
 
 type OwnedCleanupSets = { paths: Set<string>; branches: Set<string> };
 type CachedOwnedReceipt = {
-  key: string; path: string; branch: string; resourceId: string; ownerRunId: string;
+  path: string; branch: string; resourceId: string; ownerRunId: string;
   isCleanup: boolean; complete: boolean; reclaimed: boolean;
 };
 type CollectedReceipts = {
@@ -345,39 +345,19 @@ type CollectedReceipts = {
   receipts: Array<{ resourceId: string; ownerRunId: string; reclaimed: boolean }>;
 };
 
-const ownedReceiptCache = new Map<string, CachedOwnedReceipt>();
-function ownedReceiptKey(info: Stats): string {
-  return [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(':');
-}
-
 async function readCachedOwnedReceipt(path: string, entry: string): Promise<CachedOwnedReceipt | undefined> {
-  const info = await lstat(path);
-  if (!info.isFile() || info.isSymbolicLink() || info.size > 16_384) return undefined;
-  const key = ownedReceiptKey(info);
-  const cached = ownedReceiptCache.get(path);
-  if (cached?.key === key) return cached;
-  ownedReceiptCache.delete(path);
-  const raw: unknown = JSON.parse(await readFile(path, 'utf8'));
-  if (!raw || typeof raw !== 'object' || !('workspace' in raw)) return undefined;
-  const parsed = ownedWorkspaceSchema.safeParse(raw.workspace);
-  if (!parsed.success) return undefined;
-  const workspace = parsed.data;
+  const record = await cachedRecord(path, true);
+  const { workspace } = record;
   if (workspace.branch !== branchFor(workspace.ownerRunId) ||
       !['cezar', 'squawk'].some(name => workspace.path.endsWith(join('.ai', name, 'worktrees', workspace.ownerRunId))) ||
       entry.replace(/(?:\.cleanup)?\.json$/, '') !== workspace.resourceId) return undefined;
   const isCleanup = entry.endsWith('.cleanup.json');
-  const record = raw as { phase?: unknown; reclaimedAt?: unknown };
-  const item: CachedOwnedReceipt = {
-    key, path: workspace.path, branch: workspace.branch, resourceId: workspace.resourceId,
+  return {
+    path: workspace.path, branch: workspace.branch, resourceId: workspace.resourceId,
     ownerRunId: workspace.ownerRunId, isCleanup,
     complete: isCleanup && record.phase === 'complete',
     reclaimed: !isCleanup && typeof record.reclaimedAt === 'string',
   };
-  if (key === ownedReceiptKey(await lstat(path))) {
-    if (ownedReceiptCache.size >= 20_000) ownedReceiptCache.delete(ownedReceiptCache.keys().next().value!);
-    ownedReceiptCache.set(path, item);
-  }
-  return item;
 }
 
 async function collectOwnedReceipts(receipts: string, sets: OwnedCleanupSets): Promise<CollectedReceipts> {
@@ -387,7 +367,7 @@ async function collectOwnedReceipts(receipts: string, sets: OwnedCleanupSets): P
     if (error.code === 'ENOENT') return []; throw error;
   });
   const present = new Set(entries.map(entry => join(receipts, entry)));
-  for (const path of ownedReceiptCache.keys()) if (dirname(path) === receipts && !present.has(path)) ownedReceiptCache.delete(path);
+  receiptCache.prune(receipts, present);
   for (const entry of entries) {
     if (!entry.endsWith('.json')) continue;
     const item = await readCachedOwnedReceipt(join(receipts, entry), entry);
