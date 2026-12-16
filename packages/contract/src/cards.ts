@@ -51,14 +51,18 @@ export const cardSelectOptionSchema = z.object({
 }).strict();
 export type CardSelectOption = z.infer<typeof cardSelectOptionSchema>;
 
-const cardSelectFieldBase = {
+const cardFieldBase = {
   id: z.string().min(1).max(64),
+  advanced: z.boolean().optional(),
+} as const;
+
+const cardSelectFieldBase = {
+  ...cardFieldBase,
   label: z.string().min(1).max(ASK_LIMITS.question),
   header: z.string().min(1).max(ASK_LIMITS.header).optional(),
   options: z.array(cardSelectOptionSchema).min(1),
   allowFreeText: z.boolean().optional(),
   required: z.boolean().optional(),
-  advanced: z.boolean().optional(),
 } as const;
 
 /**
@@ -68,7 +72,7 @@ const cardSelectFieldBase = {
  */
 export const cardFieldSchema = z.discriminatedUnion('type', [
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardFieldBase,
     type: z.literal('text'),
     label: z.string().min(1).max(ASK_LIMITS.question),
     header: z.string().min(1).max(ASK_LIMITS.header).optional(),
@@ -76,7 +80,6 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
     placeholder: z.string().max(160).optional(),
     multiline: z.boolean().optional(),
     required: z.boolean().optional(),
-    advanced: z.boolean().optional(),
   }).strict(),
   z.object({
     ...cardSelectFieldBase,
@@ -89,33 +92,30 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
     defaultValues: z.array(z.string()).optional(),
   }).strict(),
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardFieldBase,
     type: z.literal('toggle'),
     label: z.string().min(1).max(160),
     description: z.string().max(ASK_LIMITS.description).optional(),
     defaultValue: z.boolean().optional(),
-    advanced: z.boolean().optional(),
   }).strict(),
   /**
    * Runner, model and effort pickers. The three strings are the proposed defaults; the submitted
    * value is `{ runner?, model?, effort? }` and a missing key means "use the default".
    */
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardFieldBase,
     type: z.literal('engine'),
     label: z.string().min(1).max(160),
     runner: z.string().min(1).max(64).optional(),
     model: z.string().min(1).max(120).optional(),
     effort: z.string().min(1).max(32).optional(),
-    advanced: z.boolean().optional(),
   }).strict(),
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardFieldBase,
     type: z.literal('display'),
     label: z.string().min(1).max(160),
     value: z.string().max(2_048),
     href: z.string().max(2_048).optional(),
-    advanced: z.boolean().optional(),
   }).strict(),
 ]);
 export type CardField = z.infer<typeof cardFieldSchema>;
