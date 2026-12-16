@@ -3,6 +3,7 @@
   "compilerOptions": {
     "types": ["node", "../web/node_modules/vite/client"],
     "paths": {
+      "@testing-library/react": ["../web/node_modules/@testing-library/react/types/index.d.ts"],
       "@hearsay-tools/squawk/cockpit-kit": ["../web/src/plugin-kit/index.ts"],
       "@hearsay-tools/squawk/cockpit-kit/test": ["../web/src/plugin-kit/test.tsx"],
       "react": ["../web/node_modules/@types/react/index.d.ts"],
