@@ -19,6 +19,8 @@ import {
   workerWaitEntryToLegacy,
   openWaitSchema,
   peerWaitView,
+  waitDisplayRowSchema,
+  waitDisplaySchema,
   doneDeliveredInputSchema,
   type PrWaitEntry,
   type DeadlinedTaskWaitEntry,
@@ -1266,5 +1268,53 @@ describe('open plugin waits', () => {
     const result = squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], extra: 'plugin field' });
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.issues[0]?.path).toEqual(['kind']);
+  });
+});
+
+describe('waitDisplaySchema', () => {
+  const validTaskRow = {
+    id: `${WORKER_WAIT_ID}:${CI_ID}`,
+    waitId: WORKER_WAIT_ID,
+    icon: WAIT_KIND.task,
+    slot: 'worker-wait-status',
+    kind: WAIT_KIND.task,
+    label: 'Fix review for #5382',
+    link: { kind: 'run' as const, runId: CI_ID, inActivity: true },
+    at: TASK_DEADLINE,
+  };
+
+  const validExternalRow = {
+    id: CI_ID,
+    waitId: CI_ID,
+    icon: WAIT_KIND.pr,
+    slot: 'ci-wait-status',
+    kind: WAIT_KIND.pr,
+    label: 'PR merged',
+    link: { kind: 'external' as const, label: 'owner/repo#474', url: 'https://github.com/owner/repo/pull/474' },
+    at: TASK_REGISTERED_AT,
+    tone: 'success' as const,
+  };
+
+  it('accepts valid run-linked, external-linked, owed, and settled rows', () => {
+    const parsed = waitDisplaySchema.parse({
+      open: [validTaskRow, { ...validExternalRow, owed: true, tone: undefined, at: undefined }],
+      settled: [validExternalRow],
+      error: 'GitHub rate limited',
+    });
+    expect(parsed.open).toHaveLength(2);
+    expect(parsed.settled[0]?.tone).toBe('success');
+  });
+
+  it.each([
+    { label: '' },
+    { label: 'x'.repeat(241) },
+    { detail: 'x'.repeat(241) },
+    { icon: 'unknown' },
+    { at: 'not-a-date' },
+    { link: { kind: 'run', runId: 'not-a-uuid' } },
+    { link: { kind: 'external', url: '' } },
+    { extra: true },
+  ])('rejects malformed wait display row %j', (over) => {
+    expect(waitDisplayRowSchema.safeParse({ ...validTaskRow, ...over }).success).toBe(false);
   });
 });

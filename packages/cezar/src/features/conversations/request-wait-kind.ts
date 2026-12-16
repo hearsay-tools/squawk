@@ -4,6 +4,7 @@ import type {
   DeadlinedRequestWaitEntry,
   RequestOutcome,
   RequestWaitEntry,
+  WaitDisplayRow,
 } from '@hearsay-tools/squawk/plugin/contract';
 import { hasRequestDeadline } from '@hearsay-tools/squawk/plugin/contract/waits';
 import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
@@ -13,6 +14,7 @@ import { armFamilyWaitDeadline, assertCanRegisterTaskWait } from '../../workflow
 import { builtInWaitInputs } from '../../workflows/run/wait-input-descriptors.ts';
 import {
   registerWaitKind,
+  type WaitDisplayContext,
   type WaitKindRegistration,
   type WaitLifecycle,
   type WaitRegistryPort,
@@ -227,7 +229,36 @@ export const REQUEST_WAIT_ROW: BuiltInWaitKindRow<'request'> = {
     { trigger: 'the requests get replies or settle, as its mode says', firedBy: 'worker' },
     { trigger: "the deadline of an agent wait; Squawk's completion wait has none", firedBy: 'timer' },
   ],
+  describe: (wait, context) => describeRequestWait(wait as RequestWaitEntry, context),
 };
+
+function describeRequestWait(wait: RequestWaitEntry, context: WaitDisplayContext): WaitDisplayRow[] {
+  if (context.settled) return [];
+  const answered = new Set(wait.requestOutcomes.map(outcome => outcome.requestId));
+  const pendingIds = wait.requestIds.filter(id => !answered.has(id));
+  const root = context.store ? familyRecordOf(context.run, id => context.store?.getRun(id)) : undefined;
+  const messages = conversationOf(root)?.messages;
+  const detail = pendingIds.length > 1 && wait.mode === 'any' ? 'any' : undefined;
+  return pendingIds.map((requestId) => {
+    const recipientRunId = messages?.find(message => message.id === requestId)?.recipientRunId;
+    const target = recipientRunId ? context.store?.getRun(recipientRunId) : undefined;
+    const resolvedTitle = target ? context.titleOf(target).trim() : '';
+    const label = context.clip(resolvedTitle ? `Reply from ${resolvedTitle}` : 'Waiting for request reply');
+    const inActivity = target?.delegation?.role === 'worker'
+      && (target.delegation.supervisorRunId ?? target.delegation.parentRunId) === context.run.id;
+    return {
+      id: `${wait.id}:${requestId}`,
+      waitId: wait.id,
+      icon: 'request',
+      slot: 'worker-wait-status',
+      kind: 'request',
+      label,
+      ...(detail ? { detail } : {}),
+      ...(recipientRunId && target ? { link: { kind: 'run', runId: recipientRunId, ...(inActivity ? { inActivity: true } : {}) } } : {}),
+      ...(wait.deadline ? { at: wait.deadline } : {}),
+    };
+  });
+}
 
 let requestRegistration: WaitKindRegistration | undefined;
 

@@ -220,10 +220,10 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const project = c.get('project');
       if (isTaskActor(c.get('actor'))) {
         const compact = c.req.query('compact') === '1';
-        try { return c.json(listTaskActorRuns(project, c.get('caller')!, run => (compact ? compactTaskActorRun(run) : withUsage(run)))); }
+        try { return c.json(listTaskActorRuns(project, c.get('caller')!, run => (compact ? compactTaskActorRun(run) : withUsage(run, undefined, project.store)))); }
         catch (error) { return taskFailure(c, error); }
       }
-      return c.json(project.store.queries.listAllRunsForLegacyRoute().map(run => withUsage(run)));
+      return c.json(project.store.queries.listAllRunsForLegacyRoute().map(run => withUsage(run, undefined, project.store)));
     })
     .get('/run-summaries', queryZodValidator(runSummariesQuerySchema), (c) => {
       const project = c.get('project');
@@ -343,12 +343,12 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const project = c.get('project');
       const id = c.req.param('id');
       if (isTaskActor(c.get('actor'))) {
-        try { return c.json(getTaskActorRun(project, c.get('caller')!, id, withUsage)); }
+        try { return c.json(getTaskActorRun(project, c.get('caller')!, id, (run, blocked) => withUsage(run, blocked, project.store))); }
         catch (error) { return taskFailure(c, error); }
       }
       const { store, manager } = project;
       const run = store.getRun(id);
-      if (run) return c.json(withUsage(run, manager.finishBlockedReason(run.id) ?? null));
+      if (run) return c.json(withUsage(run, manager.finishBlockedReason(run.id) ?? null, store));
       return c.json({ error: store.isUnreadable(id) ? UNREADABLE_RUN_ERROR : 'not found' }, 404);
     })
 

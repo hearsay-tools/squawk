@@ -1,5 +1,5 @@
 import type { Context, Next } from 'hono';
-import type { ApiRun, RunSummary, TaskRemoveResult } from '@open-mercato/cezar-contract';
+import type { ApiRun, RunSummary, TaskRemoveResult, WaitDisplay } from '@open-mercato/cezar-contract';
 import { cardUiDescriptorSchema, isOpenCardPhase, type CardUiDescriptor } from '@open-mercato/cezar-contract/cards';
 import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
@@ -16,6 +16,7 @@ import type { CoreSessionController } from '../core/session-controller.ts';
 import { shellQuote, withEnvPrefix } from '../core/shell-env.ts';
 import { isTaskActor } from '../core/task-actor-policy.ts';
 import type { Home } from '../home/home.ts';
+import type { RunLookup } from '../runs/ports.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
@@ -24,6 +25,7 @@ import { isNativeQuestionCard, openQuestionCards, questionCardTarget, soleOpenQu
 import { questionCardAskSeq } from '../core/question-card.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
+import { projectWaitDisplay } from '../workflows/run/wait-display.ts';
 import type { TaskCleanupFactory, TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
 import { deletePlainWorkspaceReceipts } from '../workspaces/workspace.ts';
@@ -91,16 +93,26 @@ export function projectCardUis(run: RunRecord): Record<string, CardUiDescriptor>
   return Object.keys(cardUis).length > 0 ? cardUis : undefined;
 }
 
-export function withCardUis(run: RunRecord): RunRecord & { cardUis?: Record<string, CardUiDescriptor> } {
+export function withCardUis(
+  run: RunRecord,
+  store?: RunLookup,
+): RunRecord & { cardUis?: Record<string, CardUiDescriptor>; waitDisplay?: WaitDisplay } {
   const cardUis = projectCardUis(run);
-  return cardUis ? { ...run, cardUis } : run;
+  const waitDisplay = projectWaitDisplay(run, store);
+  if (!cardUis && !waitDisplay) return run;
+  return {
+    ...run,
+    ...(cardUis ? { cardUis } : {}),
+    ...(waitDisplay ? { waitDisplay } : {}),
+  };
 }
 
-export function withUsage(run: RunRecord, finishBlocked?: string | null): ApiRun {
+export function withUsage(run: RunRecord, finishBlocked?: string | null, store?: RunLookup): ApiRun {
   const usage = currentUsage(run.id);
   const { sessionId, backend } = latestSession(run);
   const command = sessionId ? resumeCommand(resolveRunnerId(backend), sessionId) : null;
   const cardUis = projectCardUis(run);
+  const waitDisplay = projectWaitDisplay(run, store);
   return {
     ...run,
     ...(usage ? { usage } : {}),
@@ -108,6 +120,7 @@ export function withUsage(run: RunRecord, finishBlocked?: string | null): ApiRun
     ...(runnerDefinition(resolveRunnerId(backend)).cli.interactive === false ? { cliHandoff: false as const } : {}),
     ...(finishBlocked !== undefined ? { finishBlocked } : {}),
     ...(cardUis ? { cardUis } : {}),
+    ...(waitDisplay ? { waitDisplay } : {}),
   };
 }
 

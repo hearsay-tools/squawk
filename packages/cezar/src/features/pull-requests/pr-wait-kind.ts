@@ -1,11 +1,12 @@
 import { guidance, prInputHelp } from './guidance.ts';
 import { findMergeInFlightStandingWatch, PENDING_FINISH_REQUIRED_TRIGGERS, upgradedPendingFinishWakeOn } from './pr-watch-obligation.ts';
 import { randomUUID } from 'node:crypto';
+import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';
 import { ciWaitResultSchema, type CiPrIdentity, type CiWaitResult } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 import { prWaitEndsAt } from '@hearsay-tools/squawk/plugin/contract/waiting-on';
-import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, CiWait, PrWaitEntry, Wait, WaitVia } from '@hearsay-tools/squawk/plugin/contract';
+import type { BuiltInSquawkWaitRequest as SquawkWaitRequest, CiWait, PrWaitEntry, Wait, WaitDisplayRow, WaitDisplayTone, WaitVia } from '@hearsay-tools/squawk/plugin/contract';
 import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
-import type { WaitKindRegistration, WaitLifecycle, WaitRequestContext, WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
+import type { WaitDisplayContext, WaitKindRegistration, WaitLifecycle, WaitRequestContext, WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
 import { builtInWaitInputs } from '../../workflows/run/wait-input-descriptors.ts';
 import { ENDS_WAITS, WAIT_KINDS, clipWaitSummary, identicalWait, waitSelectors, type BuiltInWaitKindRow } from '../../workflows/run/wait-kinds.ts';
 import { CiWatcherSupervisor } from './supervisor.ts';
@@ -188,7 +189,95 @@ export const PR_WAIT_ROW: BuiltInWaitKindRow<'pr'> = {
     { trigger: 'the checks in scope settle, stay queued for 15 observed minutes, or the head changes; a merge wait: merged, closed or a conflict; a standing watch: any armed wake_on trigger, merged, closed, wake_cap or 7-day expiry', firedBy: 'watcher' },
     { trigger: 'the deadline (1 to 7,200 s, default 1,800) or a fatal forge error', firedBy: 'watcher' },
   ],
+  displayOwesResult: true,
+  displayLastSettled: { order: 1, clearedByError: true },
+  describe: (wait, context) => describePrWait(wait as PrWaitEntry, context),
 };
+
+const PR_GOOD_OUTCOMES = new Set<CiWaitResult['outcome']>(['passed', 'merged']);
+const PR_NEUTRAL_OUTCOMES = new Set<CiWaitResult['outcome']>(['cancelled', 'head_changed']);
+const PR_RUNG_LABELS: Readonly<Record<string, string>> = {
+  'waiting-for-ci': 'Waiting for CI',
+  'waiting-for-merge': 'Waiting for merge',
+  'waiting-for-feedback': 'Waiting for feedback',
+};
+
+function shortCommitSha(sha: string | undefined): string {
+  return sha ? sha.slice(0, 7) : 'unknown';
+}
+
+function openPrDisplayLabel(wait: PrWaitEntry, context: WaitDisplayContext, merge: boolean, noun: string): string {
+  if (context.owed) return context.owedLabel(`${noun} result ready`);
+  if (wait.watchId) {
+    if (context.run.pendingFinish?.watchId === wait.watchId) return 'Waiting for merge · Will finish on merge';
+    if (wait.wakeOn?.length) {
+      const attention = deriveAttention({ status: 'waiting', waits: [wait] });
+      const mapped = PR_RUNG_LABELS[attention.rung];
+      if (mapped) return mapped;
+      if (attention.label) return attention.label.charAt(0).toUpperCase() + attention.label.slice(1);
+    }
+  }
+  return merge ? 'Waiting for merge' : 'Waiting for CI';
+}
+
+function settledPrDisplayLabel(wait: PrWaitEntry, merge: boolean, noun: string): string {
+  if (wait.phase === 'cancelled') return `${noun} wait cancelled`;
+  const result = wait.result;
+  if (!result) return `${noun} wait unavailable`;
+  const outcomes: Record<CiWaitResult['outcome'], string> = {
+    passed: 'CI checks passed — observed checks only; not merge approval',
+    stuck: 'CI checks stuck in queue — inspect the PR checks',
+    failed: 'CI checks failed — inspect the PR checks',
+    conflicting: merge ? 'PR has merge conflicts — inspect the PR; not merged' : 'PR has merge conflicts — inspect the PR; not merge approval',
+    cancelled: merge ? 'Merge wait cancelled' : 'CI wait cancelled',
+    skipped: 'CI checks skipped — inspect the PR checks',
+    no_checks: 'No CI checks found — inspect the PR workflows',
+    startup_failure: 'CI workflow never started — inspect the PR workflows',
+    deadline: merge ? 'Merge wait timed out — merge not confirmed' : 'CI wait timed out — inspect the PR checks',
+    error: merge ? 'Merge wait unavailable — inspect access and the PR' : 'CI wait unavailable — inspect access and the PR checks',
+    head_changed: `CI head changed — ${shortCommitSha(result.headSha)} → ${shortCommitSha(result.observedHeadSha)}`,
+    merged: 'PR merged',
+    closed: 'PR closed without merge — inspect the PR',
+    blocked: 'Merge blocked — inspect the PR; not merged',
+    feedback: 'New PR feedback received — inspect the PR',
+    wake_cap: 'Standing PR watch reached its 20-wake safety cap — inspect the PR',
+  };
+  return outcomes[result.outcome];
+}
+
+function prDisplayTone(wait: PrWaitEntry, settled: boolean): WaitDisplayTone | undefined {
+  if (!settled || wait.phase === 'cancelled' || !wait.result) return undefined;
+  if (PR_NEUTRAL_OUTCOMES.has(wait.result.outcome)) return undefined;
+  return PR_GOOD_OUTCOMES.has(wait.result.outcome) ? 'success' : 'danger';
+}
+
+function describePrWait(wait: PrWaitEntry, context: WaitDisplayContext): WaitDisplayRow[] {
+  const merge = wait.until !== 'checks';
+  const noun = merge ? 'Merge' : 'CI';
+  const label = context.settled
+    ? settledPrDisplayLabel(wait, merge, noun)
+    : openPrDisplayLabel(wait, context, merge, noun);
+  const at = context.owed
+    ? undefined
+    : !context.settled
+      ? prWaitEndsAt(wait)
+      : wait.phase === 'cancelled'
+        ? wait.cancelledAt
+        : wait.result?.observedAt;
+  const tone = prDisplayTone(wait, context.settled);
+  return [{
+    id: wait.id,
+    waitId: wait.id,
+    icon: 'pr',
+    slot: 'ci-wait-status',
+    kind: 'pr',
+    label: context.clip(label),
+    link: { kind: 'external', label: context.clip(`${wait.repository}#${wait.prNumber}`), url: wait.prUrl },
+    ...(at ? { at } : {}),
+    ...(context.owed ? { owed: true } : {}),
+    ...(tone ? { tone } : {}),
+  }];
+}
 
 function applyProgressUpdate(current: PrWaitEntry, update: StandingWatchProgressUpdate): PrWaitEntry {
   const { blockerFingerprint: _oldFp, blockerFirstSeenAt: _oldFirst, ...base } = current;

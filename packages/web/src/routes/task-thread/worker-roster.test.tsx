@@ -112,7 +112,18 @@ it('points a supervised task\'s row into Activity while the relationships answer
 
 it('leaves the worker wait to the Overview status card that lists it, instead of saying it twice (hearsay-tools/squawk#5130)', async () => {
   const waiting = worker(0, STATUS.running)
-  setup([waiting], undefined, [], { status: RUN_STATUS.waiting, waits: [makeWorkerWait({ ids: [waiting.workerId] })] })
+  const wait = makeWorkerWait({ ids: [waiting.workerId] })
+  setup([waiting], undefined, [], {
+    status: RUN_STATUS.waiting,
+    waits: [wait],
+    waitDisplay: {
+      open: [{
+        id: `${wait.id}:${waiting.workerId}`, waitId: wait.id, icon: wait.kind,
+        slot: 'worker-wait-status', kind: wait.kind, label: 'Worker 0',
+      }],
+      settled: [],
+    },
+  })
   await waitFor(() => expect(items()).toHaveLength(1))
   const group = screen.getByRole('group', { name: 'Task relationships' })
   expect(group.textContent).not.toContain('Deadline:')

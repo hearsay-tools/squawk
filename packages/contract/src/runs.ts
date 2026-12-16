@@ -14,7 +14,7 @@ import { continuationMessageSchema, queuedMessageSchema } from './queued-message
 // consumes them rather than redeclaring. One-way on purpose — see the header of `./workflows.ts`.
 import { workflowDefSchema, workflowStepDefSchema } from './workflows.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
-import { taskWaitExtraSchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
+import { taskWaitExtraSchema, waitDisplaySchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
 import { computeWaitingOn, hasResolvedWait, runningStandingPrWatchNumber, withRootLedger } from './waiting-on.ts';
 import { handoffRecordsSchema } from './handoff.ts';
 import {
@@ -488,6 +488,8 @@ export const apiRunSchema = runRecordSchema.extend({
   cliHandoff: z.literal(false).optional(),
   /** Server-described UI descriptors for open/submitting cards, keyed by card id. Never persisted. */
   cardUis: z.record(z.uuid(), cardUiDescriptorSchema).optional(),
+  /** Server-projected wait display rows for the Overview status card. Never persisted. */
+  waitDisplay: waitDisplaySchema.optional(),
   usage: processUsageSchema.optional(),
 });
 export type ApiRun = z.infer<typeof apiRunSchema>;
