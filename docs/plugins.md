@@ -71,7 +71,7 @@ The fields of each registration are in the types that `@hearsay-tools/squawk/plu
 (`packages/cezar/src/plugin/index.ts`). The API object has `registerRunner`,
 `registerAgentTool`, `registerWaitKind`, `registerStepKind`, `registerCliCommand`,
 `registerHttpRoute`, `registerLiveTopic`, `registerServerHook`, `registerCapability`,
-`registerCockpitNavigation`, `registerCockpitTaskLine`, `registerForge`, `registerRemovalSlots`, `registerLaunchPart`, `registerCompletionObligation`,
+`registerCockpitScreen`, `registerCockpitNavigation`, `registerCockpitTaskLine`, `registerForge`, `registerRemovalSlots`, `registerLaunchPart`, `registerCompletionObligation`,
 `registerTaskSpawnGate`, `registerActivityRequestReader`, `registerSessionRoute`,
 `registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
 

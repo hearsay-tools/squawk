@@ -1,5 +1,5 @@
 import type { KitRequestOptions } from './public'
-import { ApiError, errorFor } from '@/api/client-core'
+import { ApiError, errorFor, fetchOrThrow } from '@/api/client-core'
 import { getApiBaseUrl, queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 // ---- UI primitives (components/ui/*) -------------------------------------------------------
@@ -94,7 +94,7 @@ export async function pluginApiRequest<T>(path: string, opts: KitRequestOptions 
     headers['content-type'] = 'application/json'
     body = JSON.stringify(opts.body)
   }
-  const res = await fetch(url, {
+  const res = await fetchOrThrow(url, {
     method: opts.method ?? 'GET',
     headers,
     body: body ?? null,

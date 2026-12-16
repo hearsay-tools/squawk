@@ -332,7 +332,7 @@ export async function unwrapValidated<R extends ClientResponse<unknown, number, 
  * convert unreachable transport failures to status-0 ApiError, and rethrow caller aborts
  * unchanged.
  */
-async function fetchOrThrow(url: string, init?: RequestInit, hostId?: string | undefined): Promise<Response> {
+export async function fetchOrThrow(url: string, init?: RequestInit, hostId?: string | undefined): Promise<Response> {
   try {
     const response = await fetch(url, { ...init, credentials: 'include' })
     if (response.ok) {

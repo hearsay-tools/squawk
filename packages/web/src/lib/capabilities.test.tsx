@@ -13,6 +13,7 @@ import {
   reportsAvailable,
   useAutomationsAvailability,
   useAutomationsAvailable,
+  useCapabilityAvailability,
   useConversationsAvailability,
   useReportsAvailability,
   useWebhooksAvailability,
@@ -34,6 +35,19 @@ describe('automationsAvailable', () => {
     expect(automationsAvailable(undefined)).toBe(false)
     expect(automationsAvailable(null)).toBe(false)
   })
+})
+
+it('reads arbitrary plugin capabilities from the active health response', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+  const client = createQueryClient()
+  const hook = renderHook(() => useCapabilityAvailability('notes'), {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+  expect(hook.result.current).toBe('unknown')
+  for (const [capabilities, expected] of [[{ notes: true }, 'available'], [{ notes: false }, 'disabled'], [{}, 'absent']] as const) {
+    act(() => { client.setQueryData(queryKeys.health, { capabilities }) })
+    await waitFor(() => expect(hook.result.current).toBe(expected))
+  }
 })
 
 describe('useAutomationsAvailability', () => {

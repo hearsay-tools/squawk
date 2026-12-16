@@ -1,9 +1,9 @@
-import { expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import React from 'react'
 import { jsx } from 'react/jsx-runtime'
 import { Link } from 'react-router'
 import * as kit from './index'
-import shim, { useState } from './react-shim'
+import shim, { useEffectEvent, useState } from './react-shim'
 import * as jsxShim from './jsx-runtime-shim'
 import * as router from './react-router-shim'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ import { useActiveProjectId } from '@/lib/project-router'
 it('shares the source runtime, router, project context and cockpit components', () => {
   expect(shim).toBe(React)
   expect(useState).toBe(React.useState)
+  expect(useEffectEvent).toBe(React.useEffectEvent)
   expect(jsxShim.jsx).toBe(jsx)
   expect(router.Link).toBe(Link)
   expect(kit.Button).toBe(Button)
@@ -25,4 +26,17 @@ it('implements every declared public value without leaking extra runtime helpers
   const surface: typeof import('./public') = kit
   const allKeys: keyof typeof kit extends keyof typeof surface ? true : false = true
   expect(allKeys).toBe(true)
+})
+
+afterEach(() => { vi.unstubAllGlobals() })
+
+it('uses cockpit credentials and errors for plugin requests, including offline and empty responses', async () => {
+  const request = vi.fn().mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce(Response.json({ error: 'Missing note' }, { status: 404 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', request)
+  await expect(kit.pluginApiRequest('/notes')).rejects.toMatchObject({ name: 'ApiError', status: 0 })
+  await expect(kit.pluginApiRequest('/notes')).rejects.toMatchObject({ status: 404, message: 'Missing note' })
+  await expect(kit.pluginApiRequest('/notes', { method: 'DELETE', scope: 'workspace' })).resolves.toBeUndefined()
+  expect(request).toHaveBeenLastCalledWith('/api/v1/notes', expect.objectContaining({ method: 'DELETE', credentials: 'include' }))
 })
