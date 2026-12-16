@@ -3,10 +3,12 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../runners/claude/claude-runner.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { describe, expect, it } from 'vitest';
+import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import '../core/created-runners.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
-import { manager, restart, root, store, until, work } from './worker-wait-core.testkit.ts';
+import { acquireCiResources } from '../ci-wait/resources.ts';
+import { manager, restart, root, semaphore, store, until, work } from './worker-wait-core.testkit.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
 import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAITS_DISCARDED_NOTE, WAKE_DELIVERY_CAP_NOTE } from './run.ts';
@@ -214,5 +216,88 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     expect(manager.cancel(run.id)).toBe(false);
     expect(resume.pending).toBe(1);
     expect(notes(run.id, WAITS_DISCARDED_NOTE)).toEqual([]);
+  });
+
+  function standingPrGithub() {
+    const resources = acquireCiResources(semaphore);
+    onTestFinished(resources.release);
+    const identity = { prUrl: pr, repository: 'acme/repo', prNumber: 12, headSha: 'a'.repeat(40) };
+    vi.spyOn(resources.supervisor, 'resolveStanding').mockResolvedValue(identity);
+    vi.spyOn(resources.supervisor, 'canRegisterStandingWatch').mockReturnValue(true);
+    vi.spyOn(resources.supervisor, 'watchStanding').mockImplementation((wait, signal) => new Promise(resolve => {
+      signal.addEventListener('abort', () => resolve({
+        result: { outcome: 'cancelled', headSha: wait.headSha, observedAt: new Date().toISOString(), checks: [], totalChecks: 0, truncated: false },
+        nextState: { headSha: wait.headSha, lastObservedAt: new Date().toISOString(), terminal: true },
+      }), { once: true });
+    }));
+  }
+
+  it('claude a usage limit or provider error during a Continue with an open standing PR watch holds for auto-resume instead of parking on the PR', async () => {
+    standingPrGithub();
+    nativeWire('claude');
+    process.env.CEZ_MOCK_NUDGE_REPLY = 'plain';
+    process.env.CEZ_MOCK_LIMIT_RESET_SECONDS = '3600';
+
+    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    await until(() => store.getRun(run.id)?.status === 'waiting');
+    const watch = await openWait(run.id, { kind: WAIT_KIND.pr, pr, watch: { wake_on: ['checks_settled', 'check_failed', 'feedback', 'conflict'] } });
+    session().end();
+    await until(() => !manager.isActive(run.id));
+
+    expect(manager.continueRun(run.id, { text: 'mock:limit apply the fix' })).toEqual({ ok: true });
+    let limitRun!: NonNullable<ReturnType<typeof store.getRun>>;
+    await until(() => {
+      const current = store.getRun(run.id);
+      if (current?.status !== 'waiting' || manager.isActive(run.id) || !current.steps.some(step => step.id === 'continue-1' && step.status === 'failed')) return false;
+      limitRun = current;
+      return true;
+    });
+    expect(limitRun.parkReason).toBe('hold');
+    expect(limitRun.autoResumeReason).toBe('usage-limit');
+    expect(limitRun.autoResumeAt).toBeDefined();
+    expect(computeWaitingOn(limitRun)).toEqual({ kind: 'usage-limit', at: limitRun.autoResumeAt });
+    expect(limitRun.waits?.find(wait => wait.id === watch.id)?.phase).toBe('open');
+    expect(limitRun.waitDeliveryFailures).toBeUndefined();
+
+    // A retryable provider error (429 without reset instant) takes the provider-error hold too.
+    expect(manager.continueRun(run.id, { text: 'mock:rate-limit apply the fix' })).toEqual({ ok: true });
+    let rateLimited!: NonNullable<ReturnType<typeof store.getRun>>;
+    await until(() => {
+      const current = store.getRun(run.id);
+      if (current?.status !== 'waiting' || manager.isActive(run.id) || !current.steps.some(step => step.id === 'continue-2' && step.status === 'failed')) return false;
+      rateLimited = current;
+      return true;
+    });
+    expect(rateLimited.parkReason).toBe('hold');
+    expect(rateLimited.autoResumeReason).toBe('provider-error');
+    expect(rateLimited.autoResumeAt).toBeDefined();
+    expect(computeWaitingOn(rateLimited)).toEqual({ kind: 'usage-limit', at: rateLimited.autoResumeAt });
+    expect(rateLimited.waits?.find(wait => wait.id === watch.id)?.phase).toBe('open');
+    expect(rateLimited.waitDeliveryFailures).toBeUndefined();
+  });
+
+  it('claude a usage limit mid-turn on an initial run with an open standing PR watch holds for auto-resume instead of parking on the PR', async () => {
+    standingPrGithub();
+    nativeWire('claude');
+    process.env.CEZ_MOCK_NUDGE_REPLY = 'plain';
+    process.env.CEZ_MOCK_LIMIT_RESET_SECONDS = '3600';
+
+    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    await until(() => store.getRun(run.id)?.status === 'waiting');
+    const watch = await openWait(run.id, { kind: WAIT_KIND.pr, pr, watch: { wake_on: ['checks_settled', 'check_failed', 'feedback', 'conflict'] } });
+
+    expect(manager.sendMessage(run.id, [{ type: 'text', text: 'mock:limit apply the fix' }])).toBe(true);
+    let held!: NonNullable<ReturnType<typeof store.getRun>>;
+    await until(() => {
+      const current = store.getRun(run.id);
+      if (current?.status !== 'waiting' || manager.isActive(run.id) || !current.error) return false;
+      held = current;
+      return true;
+    });
+    expect(held.parkReason).toBe('hold');
+    expect(held.autoResumeReason).toBe('usage-limit');
+    expect(held.autoResumeAt).toBeDefined();
+    expect(computeWaitingOn(held)).toEqual({ kind: 'usage-limit', at: held.autoResumeAt });
+    expect(held.waits?.find(wait => wait.id === watch.id)?.phase).toBe('open');
   });
 });
