@@ -27,9 +27,12 @@ it('counts link text and its separator in the line limit', () => {
   expect(accepts('Origin')).toBe(false);
 });
 
-it('lets plugins own the Reports and Automations pages', () => {
+it('lets plugins own the Reports and Automations pages and reserves /needs-you', () => {
   expect(builtInPage.safeParse('/reports').success).toBe(false);
   expect(cockpitScreenSchema.shape.route.safeParse('/reports').success).toBe(true);
   expect(builtInPage.safeParse('/automations').success).toBe(false);
   expect(cockpitScreenSchema.shape.route.safeParse('/automations').success).toBe(true);
+  expect(cockpitScreenSchema.shape.route.safeParse('/needs-you').success).toBe(false);
+  expect(cockpitScreenSchema.shape.route.safeParse('/needs-you/sub').success).toBe(false);
+  expect(cockpitScreenSchema.shape.route.safeParse('/needs-you-extra').success).toBe(true);
 });

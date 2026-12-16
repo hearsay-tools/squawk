@@ -44,7 +44,7 @@ export {
   WorkflowIcon,
   ZapIcon,
 } from '@/components/design-icons'
-export { CheckIcon, CopyIcon, FileTextIcon } from 'lucide-react'
+export { CheckIcon, CopyIcon } from 'lucide-react'
 
 // ---- Cockpit lib helpers (router, host, labels, styling) -----------------------------------
 export { agentCardPath } from '@/lib/agents-settings-path'
@@ -71,6 +71,6 @@ export const useResolvedRunner: typeof import('./public').useResolvedRunner = us
 export { ApiError }
 
 // ---- Generic HTTP transport for plugin-owned endpoints -------------------------------------
-export { pluginApiRequest, pluginApiUrl, type KitRequestOptions } from './plugin-api'
+export { pluginApiRequest, type KitRequestOptions } from './plugin-api'
 export { ListDetailScreen } from './list-detail-screen'
 export type { ListDetailFrame, ListDetailItem, ListDetailPage, ListDetailScreenProps, ListDetailSlots } from './public'
