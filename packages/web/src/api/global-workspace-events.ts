@@ -34,12 +34,21 @@ function invalidateRowLabelLists(
   const scopes = projectId === undefined
     ? undefined
     : new Set([projectId, ...(bootProject === undefined || bootProject === projectId ? ['default'] : [])])
-  void queryClient.invalidateQueries({
-    predicate: ({ queryKey }) =>
-      queryKey[1] === 'runs'
-      && (queryKey[2] === 'list' || queryKey[2] === 'archived')
-      && (scopes === undefined || scopes.has(String(queryKey[0]))),
-  })
+  const predicate = ({ queryKey }: { queryKey: readonly unknown[] }) =>
+    queryKey[1] === 'runs'
+    && (queryKey[2] === 'list' || queryKey[2] === 'archived')
+    && (scopes === undefined || scopes.has(String(queryKey[0])))
+  const isColdInFlight = (query: { queryKey: readonly unknown[]; state: { data: unknown; fetchStatus: string } }) =>
+    predicate(query) && query.state.data === undefined && query.state.fetchStatus !== 'idle'
+  if (queryClient.getQueryCache().findAll({ predicate: isColdInFlight }).length > 0) {
+    // With no cached data, invalidation reuses an in-flight cold request; cancel it first so the
+    // list fetches post-event labels instead of settling with the pre-event response.
+    void queryClient.cancelQueries({ predicate: isColdInFlight }).then(() =>
+      queryClient.invalidateQueries({ predicate }),
+    )
+  } else {
+    void queryClient.invalidateQueries({ predicate })
+  }
   void indexSync.reconcile({ hold: true })
 }
 

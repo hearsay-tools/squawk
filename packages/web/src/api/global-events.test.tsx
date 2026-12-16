@@ -1189,6 +1189,34 @@ describe('useGlobalEvents — run events', () => {
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
   })
 
+  it('cancels cold in-flight run list requests before invalidating on cockpit-row-labels-changed', async () => {
+    let aborted = false
+    const pending = client.fetchQuery({
+      queryKey: [BOOT, 'runs', 'list'],
+      queryFn: ({ signal }) => new Promise<unknown[]>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          aborted = true
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      }),
+    }).catch(() => undefined)
+    const cancel = vi.spyOn(client, 'cancelQueries')
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const { source } = mount()
+
+    source.emit('cockpit-row-labels-changed', JSON.stringify({ projectId: BOOT }))
+
+    await waitFor(() => {
+      expect(aborted).toBe(true)
+      expect(cancel).toHaveBeenCalledTimes(1)
+      expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ predicate: expect.any(Function) }))
+    })
+    expect(cancel.mock.invocationCallOrder[0]).toBeLessThan(
+      invalidate.mock.invocationCallOrder[invalidate.mock.calls.findIndex(([arg]) => typeof arg?.predicate === 'function')]!,
+    )
+    await pending
+  })
+
 
   it('patches a burst of run events in one animation frame and never refetches the index', () => {
     vi.useFakeTimers()
