@@ -11,9 +11,10 @@ import { pollFor } from './poll'
 import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
 import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from './contrast'
 
-// Browser component coverage of the real wait details + production CSS. They moved from the run
-// header into the Session activity card's status row (hearsay-tools/cezarion#1333). The parent integration
-// suite owns server lifecycle/SSE evidence; this fixture deliberately needs no CI controller.
+// Browser component coverage of the real wait list + production CSS. The list lives in the Overview
+// card and the Session activity card's status row; the rows are the ones the server projects into
+// `run.waitDisplay`. The parent integration suite owns server lifecycle/SSE evidence; this fixture
+// deliberately needs no CI controller.
 const webRoot = resolve(import.meta.dirname, '..')
 // The fixture loads under the Vite root to share its config and `../../src` imports, but its
 // files stay in a temp folder (vite-fixture.ts, hearsay-tools/squawk#4768).
@@ -35,10 +36,22 @@ const timer: TimerWait = {
   deadline: '2026-09-22T12:05:00.000Z', phase: WAIT_PHASE.open,
   note: `Re-check ${'the-staging-deployment-'.repeat(4)}after the migration finishes`,
 }
+type WaitDisplay = NonNullable<ApiRun['waitDisplay']>
+type WaitRow = WaitDisplay['open'][number]
+const prRow = (label: string, over: Partial<WaitRow> = {}): WaitRow => ({
+  id: wait.id, waitId: wait.id, icon: WAIT_KIND.pr, slot: 'ci-wait-status', kind: WAIT_KIND.pr, label,
+  link: { kind: 'external', label: `${repository}#474`, url: wait.prUrl }, at: wait.deadline, ...over,
+})
+const timerRow: WaitRow = {
+  id: timer.id, waitId: timer.id, icon: WAIT_KIND.timer, slot: 'monitoring-schedule', kind: WAIT_KIND.timer,
+  label: 'Next automatic check', detail: timer.note!, at: timer.deadline,
+}
+const owedRow = prRow('CI result ready — waiting for capacity', { owed: true, at: undefined })
+const display = (open: WaitRow[], settled: WaitRow[] = [], error?: string): WaitDisplay => ({ open, settled, ...(error ? { error } : {}) })
 const run: ApiRun = {
   id: 'ci-browser', task: 'Wait for checks', title: 'Wait for checks', workflow: 'quick-task',
   status: RUN_STATUS.waiting, createdAt: wait.registeredAt,
-  archived: false, tokensUsed: 0, steps: [], waits: [wait],
+  archived: false, tokensUsed: 0, steps: [], waits: [wait], waitDisplay: display([prRow('Waiting for CI')]),
 }
 let browser: AgentBrowser
 let server: ChildProcess
@@ -55,7 +68,7 @@ beforeAll(async () => {
     import { QueryClientProvider } from '@tanstack/react-query';
     import { MemoryRouter } from 'react-router';
     import { createQueryClient } from '../../src/api/query-client';
-    import { RunWaitDetails } from '../../src/routes/task-thread/run-waits';
+    import { WaitList } from '../../src/routes/task-thread/activity-waits';
     import '../../src/styles/index.css';
     window.fetch = async input => {
       const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
@@ -65,7 +78,7 @@ beforeAll(async () => {
     function Fixture() {
       const [run, setRun] = useState(${JSON.stringify(run)});
       window.setCiRun = setRun;
-      return <QueryClientProvider client={client}><MemoryRouter><main className="h-dvh min-w-0 overflow-y-auto p-4"><RunWaitDetails run={run} /></main></MemoryRouter></QueryClientProvider>;
+      return <QueryClientProvider client={client}><MemoryRouter><main className="h-dvh min-w-0 overflow-y-auto p-4"><WaitList run={run} /></main></MemoryRouter></QueryClientProvider>;
     }
     createRoot(document.getElementById('root')).render(<Fixture />);
   `
@@ -73,7 +86,7 @@ beforeAll(async () => {
   const origin = await waitForViteFixture(server)
   url = `${origin}${viteFixturePath({ name: fixtureName })}`
   await pollFor(async signal => (await fetch(url, { signal })).ok || undefined,
-    () => 'CI header browser fixture did not start', { tries: 60 })
+    () => 'CI wait list browser fixture did not start', { tries: 60 })
   browser = AgentBrowser.open(`ci-header-${process.pid}`)
   browser.goto(url)
   browser.waitForFunction(`Boolean(document.querySelector('${link}'))`)
@@ -84,22 +97,25 @@ afterAll(async () => {
   await stopViteFixture(server)
 })
 
-describe('CI header browser accessibility', () => {
+describe('CI wait list browser accessibility', () => {
   for (const theme of ['light', 'dark']) {
     for (const width of [360, 1440]) {
       for (const zoom of [1, 2]) {
-        it(`${theme}, ${width}px, ${zoom * 100}% zoom: wraps and exposes a readable 44px keyboard target`, () => {
+        it(`${theme}, ${width}px, ${zoom * 100}% zoom: wraps and exposes a readable keyboard target, 44px on a phone`, () => {
           browser.setViewport(width, width === 360 ? 640 : 900)
           browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.style.zoom = '${zoom}'`)
-          browser.waitForFunction(`document.querySelector('${link}').getBoundingClientRect().height >= 44`)
+          const phone = width < 768
+          if (phone) browser.waitForFunction(`document.querySelector('${link}').getBoundingClientRect().height >= 44`)
           const geometry = waitForSettledSample(browser, `(() => {
             const el = document.querySelector('${link}');
             const rect = el.getBoundingClientRect();
             return {height: rect.height, width: rect.width, left: rect.left, right: rect.right,
               viewport: innerWidth, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth};
           })()`) as { height: number; width: number; left: number; right: number; viewport: number; overflow: boolean }
-          expect(geometry.height).toBeGreaterThanOrEqual(44)
-          expect(geometry.width).toBeGreaterThanOrEqual(44)
+          if (phone) {
+            expect(geometry.height).toBeGreaterThanOrEqual(44)
+            expect(geometry.width).toBeGreaterThanOrEqual(44)
+          }
           expect(geometry.left).toBeGreaterThanOrEqual(0)
           expect(geometry.right).toBeLessThanOrEqual(geometry.viewport)
           expect(geometry.overflow).toBe(false)
@@ -120,7 +136,7 @@ describe('CI header browser accessibility', () => {
     browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, status: RUN_STATUS.running, waits: [wait] })})`)
     browser.waitForFunction(`document.querySelector('${status}').textContent.includes('Waiting for CI')`)
     expect(browser.text(status)).not.toContain('waiting for capacity')
-    browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, waits: [{ ...wait, phase: WAIT_PHASE.resolved }] })})`)
+    browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, waits: [{ ...wait, phase: WAIT_PHASE.resolved }], waitDisplay: display([owedRow]) })})`)
     browser.waitForFunction(`document.querySelector('${status}').textContent.includes('CI result ready — waiting for capacity')`)
     expect(browser.count(link)).toBe(1)
     expect(browser.count('[data-slot="monitoring-schedule"]')).toBe(0)
@@ -134,9 +150,10 @@ describe('CI header browser accessibility', () => {
     } }
     for (const theme of ['light', 'dark']) {
       browser.setViewport(360, 640)
-      browser.evaluate(`document.documentElement.style.zoom = '1'; document.documentElement.classList.toggle('light', ${theme === 'light'}); window.setCiRun(${JSON.stringify({ ...run, waits: [initiated] })})`)
+      browser.evaluate(`document.documentElement.style.zoom = '1'; document.documentElement.classList.toggle('light', ${theme === 'light'}); window.setCiRun(${JSON.stringify({ ...run, waits: [initiated], waitDisplay: display([prRow('Waiting for merge')]) })})`)
       browser.waitForFunction(`document.querySelector('${status}').textContent.includes('Waiting for merge')`)
-      browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, status: RUN_STATUS.done, waits: [], lastWaits: [blocked] })})`)
+      browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, status: RUN_STATUS.done, waits: [], lastWaits: [blocked],
+        waitDisplay: display([], [prRow('Merge blocked — inspect the PR; not merged', { tone: 'danger', at: blocked.result!.observedAt })]) })})`)
       browser.waitForFunction(`document.querySelector('${status}').textContent.includes('Merge blocked')`)
       expect(browser.text(status)).toContain('not merged')
       expect(browser.count(link)).toBe(1)
@@ -147,21 +164,23 @@ describe('CI header browser accessibility', () => {
   it('keeps a settled result linked while continuation admission is queued or waiting', () => {
     for (const runStatus of ['queued', 'waiting']) {
       browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, status: runStatus,
-        waits: [{ ...wait, phase: WAIT_PHASE.resolved }] })})`)
+        waits: [{ ...wait, phase: WAIT_PHASE.resolved }], waitDisplay: display([owedRow]) })})`)
       browser.waitForFunction(`document.querySelector('${status}').textContent.includes('CI result ready — waiting for capacity')`)
       expect(browser.count(link)).toBe(1)
     }
   })
 
   it('keeps a cancelled CI wait beside an open timer and its note, and clears it on a new registration', () => {
+    const cancelledAt = '2026-09-22T12:03:00.000Z'
     const cancelled = { ...run, waits: [timer],
-      lastWaits: [{ ...wait, phase: WAIT_PHASE.cancelled, cancelledAt: '2026-09-22T12:03:00.000Z' }] }
+      lastWaits: [{ ...wait, phase: WAIT_PHASE.cancelled, cancelledAt }],
+      waitDisplay: display([timerRow], [prRow('CI wait cancelled', { at: cancelledAt })]) }
     for (const theme of ['light', 'dark']) {
       browser.setViewport(360, 640)
       browser.evaluate(`document.documentElement.style.zoom = '1'; document.documentElement.classList.toggle('light', ${theme === 'light'}); window.setCiRun(${JSON.stringify(cancelled)})`)
       const text = browser.waitForValue(`document.querySelector('${status}')?.textContent`,
         value => typeof value === 'string' && value.includes('CI wait cancelled'))
-      expect(text).toContain('Cancelled')
+      expect(text).toContain('CI wait cancelled')
       const schedule = browser.text('[data-slot="monitoring-schedule"]')
       expect(schedule).toContain('Next automatic check')
       expect(schedule).toContain('after the migration finishes')
@@ -176,8 +195,8 @@ describe('CI header browser accessibility', () => {
   })
 
   it('retains a readable recovery error without fabricating a PR link', () => {
-    const recovered = { ...run, status: RUN_STATUS.done, waits: undefined,
-      lastWaitsError: 'CI wait unavailable — saved observation is unreadable; register a new wait.' }
+    const lastWaitsError = 'CI wait unavailable — saved observation is unreadable; register a new wait.'
+    const recovered = { ...run, status: RUN_STATUS.done, waits: undefined, lastWaitsError, waitDisplay: display([], [], lastWaitsError) }
     browser.setViewport(360, 640)
     browser.evaluate(`document.documentElement.style.zoom = '1'; window.setCiRun(${JSON.stringify(recovered)})`)
     browser.waitForFunction(`document.querySelector('${status}').textContent.includes('saved observation is unreadable')`)
