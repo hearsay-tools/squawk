@@ -343,6 +343,7 @@ describe('task quick-list', () => {
     // references (`touch-targets.e2e.ts`). On a hover-capable pointer (`metaW = 199px`), `#396`
     // renders inline as a direct link to the PR.
     const touchRow = '[data-slot="task-row"][data-run-id="fix-review-pr"]'
+    settleVisual(browser, touchRow)
     const overflow = browser.waitForValue(`(() => {
       const btn = document.querySelector('${touchRow} [data-slot="reference-overflow"]')
       if (!btn) return null
@@ -353,6 +354,7 @@ describe('task quick-list', () => {
     withHoverBrowser(() => {
       browser.setViewport(1440, 900)
       browser.goto(`${baseUrl}${scoped('/')}`)
+      settleVisual(browser, touchRow)
       const chip = browser.waitForValue(`(() => {
         const el = document.querySelector('${touchRow} [data-slot="pr-chip"]')
         if (!el) return null
