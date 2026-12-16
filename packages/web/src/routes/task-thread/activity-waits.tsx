@@ -58,17 +58,18 @@ export function ActivityWaits({ run, lead, children }: { run: ApiRun; lead?: Rea
   )
 }
 
-/** The open waits ("Waiting on") and the last settled result ("Last result") of one run. */
+/** The open waits ("Waiting on") and the last settled result ("Last result") of one run. The list
+ *  sets its own text size and ink, so it reads the same in every card that draws it. */
 export function WaitList({ run }: { run: ApiRun }) {
   const display = run.waitDisplay
   if (!display || !hasWaitRows(run)) return null
   const settled = display.settled
   return (
-    <div data-slot="open-waits" role="status" aria-live="polite" className="flex min-w-0 flex-col gap-2">
+    <div data-slot="open-waits" role="status" aria-live="polite" className="flex min-w-0 flex-col gap-2 text-[13px] text-muted-foreground">
       {display.open.length > 0 ? <OpenWaitList runId={run.id} open={display.open} openTruncated={display.openTruncated ?? 0} /> : null}
       {settled.length > 0 || display.error ? (
         <WaitGroup label="Last result">
-          {display.error ? <li data-slot="ci-wait-status" className="min-w-0 [overflow-wrap:anywhere]">{display.error}</li> : null}
+          {display.error ? <li data-slot="ci-wait-status" className="col-span-full min-w-0 [overflow-wrap:anywhere]">{display.error}</li> : null}
           {settled.map(row => <WaitLine key={row.id} runId={run.id} row={row} settled />)}
         </WaitGroup>
       ) : null}
@@ -84,12 +85,12 @@ function OpenWaitList({ runId, open, openTruncated }: { runId: string; open: rea
     <WaitGroup label="Waiting on" count={openTotal}>
       {shown.map(row => <WaitLine key={row.id} runId={runId} row={row} />)}
       {all && openTruncated > 0 ? (
-        <li data-slot="activity-waits-truncated" className="text-xs text-soft-foreground">
+        <li data-slot="activity-waits-truncated" className="col-span-full text-xs text-soft-foreground">
           +{openTruncated} more not shown
         </li>
       ) : null}
       {open.length > WAIT_FOLD ? (
-        <li>
+        <li className="col-span-full">
           <button
             type="button"
             data-slot="activity-waits-toggle"
@@ -109,7 +110,7 @@ function WaitGroup({ label, count, children }: { label: string; count?: number; 
   return (
     <div data-slot="activity-wait-group" className="flex min-w-0 flex-col gap-1">
       <h4 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">{label}{count !== undefined && count > 1 ? <Count value={count} variant="badge" /> : null}</h4>
-      <ul className="flex min-w-0 flex-col gap-1">{children}</ul>
+      <ul className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-1">{children}</ul>
     </div>
   )
 }
@@ -118,13 +119,13 @@ function WaitLine({ runId, row, settled = false }: { runId: string; row: WaitDis
   const Icon = !settled || !row.tone ? ICON_BY_NAME[row.icon] : row.tone === 'success' ? CircleCheckIcon : CircleXIcon
   const ink = !settled || !row.tone ? 'text-soft-foreground' : row.tone === 'success' ? 'text-success' : 'text-danger'
   return (
-    <li data-slot={row.slot} data-wait-kind={row.kind} data-owed={row.owed ? 'true' : undefined} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-2">
+    <li data-slot={row.slot} data-wait-kind={row.kind} data-owed={row.owed ? 'true' : undefined} className="col-span-full grid min-w-0 grid-cols-subgrid items-baseline">
       <Icon aria-hidden className={cn('size-3.5 shrink-0 translate-y-0.5', ink)} />
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
         <span className={cn('min-w-0 [overflow-wrap:anywhere]', !row.detail && 'flex-[1_1_16rem]')}>
           <WaitLabel runId={runId} label={row.label} link={row.link} />
         </span>
-        {row.detail ? <span data-slot="activity-wait-detail" className="min-w-0 flex-[1_1_8rem] [overflow-wrap:anywhere]">{row.detail}</span> : null}
+        {row.detail ? <span data-slot="activity-wait-detail" className="min-w-0 flex-[1_1_auto] [overflow-wrap:anywhere]">{row.detail}</span> : null}
         <WaitTime row={row} settled={settled} />
       </span>
       <WaitRowActions runId={runId} row={row} />
@@ -187,7 +188,7 @@ function WaitRowMenu({ runId, row, actions }: { runId: string; row: WaitDisplayR
     <>
       <DropdownMenu>
         <DropdownMenuTrigger data-action="wait-actions" aria-label={`Actions for ${name}`} disabled={perform.isPending}
-          className="-my-1 inline-flex size-7 shrink-0 items-center justify-center self-start rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 touch:size-tap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+          className="-my-1 inline-flex size-7 shrink-0 items-center justify-center self-start rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 touch:my-0 touch:size-tap touch:self-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
           <EllipsisIcon aria-hidden className="size-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">

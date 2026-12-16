@@ -234,7 +234,9 @@ describe('hasWaitRows and WaitList', () => {
   it('wraps a detail in its own item beside the label, the time and the actions', () => {
     renderWithQuery(<WaitList run={run({ open: [prRow(474, { detail: 'In merge queue · 3/4 checks', actions: [STOP] })], settled: [] })} />)
     const line = lines(groups()[0]!)[0]!
-    expect(line.className).toContain('grid-cols-[auto_minmax(0,1fr)_auto]')
+    // The list owns the three columns and every line shares them, so times and menus align.
+    expect(line.parentElement!.className).toContain('grid-cols-[auto_minmax(0,1fr)_auto]')
+    expect(line.className).toContain('grid-cols-subgrid')
     expect(line.querySelector('[data-slot="activity-wait-detail"]')!.textContent).toBe('In merge queue · 3/4 checks')
     expect(line.querySelector('[data-action="wait-actions"]')).not.toBeNull()
   })
