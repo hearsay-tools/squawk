@@ -21,6 +21,7 @@ const SEAL_ALLOWLIST = new Set([
   'core/card-kind-registry.ts',
   'core/cli-registry.ts',
   'core/cockpit-items.ts',
+  'core/cockpit-screen-registry.ts',
   'core/completion-obligation-registry.ts',
   'core/family-reconcile-registry.ts',
   'core/forge-registry.ts',
