@@ -351,11 +351,12 @@ describe('RunActivityDock — the workers section', () => {
       delegation: { role: 'worker', permissions: [], parentRunId: parentId, workspace },
       waits: [{ kind: WAIT_KIND.request, id: 'request-wait', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: at,
         deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, requestIds: [parentId], requestOutcomes: [] }],
+      waitDisplay: { open: [{ id: `request-wait:${parentId}`, waitId: '00000000-0000-4000-8000-0000000000aa', icon: WAIT_KIND.request, slot: 'worker-wait-status',
+        kind: WAIT_KIND.request, label: 'Waiting for request reply', at }], settled: [] },
     }), [])
     expect(section('workers')).toBeNull()
     expect(document.querySelector('[data-slot="run-activity-status"]')?.textContent).toBe('Waiting for parent reply')
-    fireEvent.click(sectionHead('status-row'))
-    expect(await screen.findByText(/Waiting for 1 request reply/)).toBeTruthy()
+    expect(await screen.findByText('Waiting for request reply')).toBeTruthy()
   })
 
   it('omits empty worker sections after cleanup completes', () => {
@@ -574,8 +575,17 @@ describe('Session activity — status, usage and workspace (#1333)', () => {
   // Module-level disclosure memory is keyed by run id, so every case gets its own run.
   let seq = 0
   const fresh = (extra: Partial<ApiRun> = {}) => run({ id: `10000000-0000-4000-8000-1333${String(++seq).padStart(8, '0')}`, ...extra })
+  // The rows the server projects for `waits` below (`run.waitDisplay`): the list draws only these.
+  const waitDisplay: NonNullable<ApiRun['waitDisplay']> = {
+    open: [
+      { id: timerEntry.id, waitId: timerEntry.id, icon: WAIT_KIND.timer, slot: 'monitoring-schedule', kind: WAIT_KIND.timer, label: 'Next automatic check', at: timerEntry.deadline },
+      { id: ciEntry.id, waitId: ciEntry.id, icon: WAIT_KIND.pr, slot: 'ci-wait-status', kind: WAIT_KIND.pr, label: 'Waiting for CI',
+        link: { kind: 'external', label: 'owner/repo#474', url: ciEntry.prUrl }, at: ciEntry.deadline },
+    ],
+    settled: [],
+  }
   const waiting = (extra: Partial<ApiRun> = {}) =>
-    fresh({ status: RUN_STATUS.waiting, costUsd: 1.26, waits: [ciEntry, timerEntry], steps: [{ ...steps[0]!, status: STEP_STATUS.done }], ...extra })
+    fresh({ status: RUN_STATUS.waiting, costUsd: 1.26, waits: [ciEntry, timerEntry], waitDisplay, steps: [{ ...steps[0]!, status: STEP_STATUS.done }], ...extra })
   const summary = () => screen.getByRole('button', { name: /^Session activity/ })
   const ensureOpen = () => {
     if (summary().getAttribute('aria-expanded') !== 'true') fireEvent.click(summary())
@@ -590,20 +600,30 @@ describe('Session activity — status, usage and workspace (#1333)', () => {
     expect(summary().getAttribute('aria-label')).toContain('Session activity: Waiting for CI; cost $1.26')
   })
 
-  it('shows the status and next check first when expanded, with wait details behind it', () => {
+  it('shows the status and next check first when expanded, with the open wait list under it', () => {
     renderDock(waiting(), [])
     ensureOpen()
     const rows = [...document.querySelectorAll('[data-slot="run-activity-dock"] [data-slot^="run-activity-"][data-state]')]
     expect(rows[0]?.getAttribute('data-slot')).toBe('run-activity-status-row')
     expect(rows[0]?.textContent).toContain('Waiting for CI')
     expect(rows[0]?.textContent).toContain('Next check')
+    expect(document.querySelectorAll('[data-slot="ci-wait-status"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-slot="monitoring-schedule"]')).toHaveLength(1)
+    fireEvent.click(sectionHead('status-row'))
     expect(document.querySelector('[data-slot="ci-wait-status"]')).toBeNull()
     fireEvent.click(sectionHead('status-row'))
     expect(document.querySelectorAll('[data-slot="ci-wait-status"]')).toHaveLength(1)
-    expect(document.querySelectorAll('[data-slot="monitoring-schedule"]')).toHaveLength(1)
     // The folded summary's status moves into the first row once the card is open.
     expect(summary().textContent).not.toContain('Waiting for CI')
     expect(document.querySelectorAll('[data-slot="run-activity-status"]')).toHaveLength(1)
+  })
+
+  it('keeps the wait list folded when the run has only a settled result to show', () => {
+    renderDock(waiting({ waitDisplay: { open: [], settled: [{ ...waitDisplay.open[1]!, label: 'PR merged', tone: 'success' }] } }), [])
+    ensureOpen()
+    expect(document.querySelector('[data-slot="ci-wait-status"]')).toBeNull()
+    fireEvent.click(sectionHead('status-row'))
+    expect(document.querySelector('[data-slot="ci-wait-status"]')?.textContent).toContain('PR merged')
   })
 
   it('gives the next check its own line instead of a meter', () => {
@@ -688,6 +708,9 @@ describe('Session activity — status, usage and workspace (#1333)', () => {
   it('surfaces the waiting PR in the folded status and card', () => {
     renderDock(waiting({ waits: [ciEntry] }), [])
     ensureOpen()
+    // The status row opens with the wait list while the run has open waits; folded, it shows the chip.
+    expect(section('status-row')?.querySelector('[data-slot="pr-chip"]')).toBeNull()
+    fireEvent.click(sectionHead('status-row'))
     expect(section('status-row')?.querySelector('[data-slot="pr-chip"]')?.textContent).toContain('474')
     fireEvent.click(summary())
     expect(summary().querySelector('[data-slot="pr-chip"]')?.textContent).toContain('474')

@@ -136,10 +136,6 @@
     "tier": "component",
     "guards": []
   },
-  "packages/web/src/routes/task-thread/run-waits.tsx": {
-    "tier": "component",
-    "guards": []
-  },
   "packages/web/src/routes/task-git/task-changes.tsx": {
     "tier": "component",
     "guards": []

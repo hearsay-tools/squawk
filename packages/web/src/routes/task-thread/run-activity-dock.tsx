@@ -40,7 +40,8 @@ import { useAgentIdentity, type AgentIdentity } from './run-agent-identity'
 import { isSessionOpen } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { resumeHint, runActionFlags } from './run-actions'
 import { runStatusLine, type RunStatusLine } from './run-status'
-import { RunWaitDetails, ciWaitReferences, hasWaitDetails } from './run-waits'
+import { WaitList, hasWaitRows } from './activity-waits'
+import { ciWaitReferences } from './ci-wait-references'
 import { BranchCopy, LinkedReferences, WorkspaceTools, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
 import { latestPlanEntries, type ThreadState } from './thread-state'
 import type { ReaderScrollListener } from './thread-scroller'
@@ -161,8 +162,9 @@ function SessionActivityCard({
   const open = presentation === 'panel' ? true : scrollFold.open
   // Nested rows start closed on every viewport — the expanded card is a list of section heads,
   // and a reader opens the one they came for. Workers are the exception, open by default so
-  // their task links stay directly reachable: they are navigation, not detail.
-  const disclosure = useSectionDisclosure(run.id, (key) => key === 'workers')
+  // their task links stay directly reachable: they are navigation, not detail. So is the status
+  // section while the run has open waits: the list is what the run is waiting on, with its actions.
+  const disclosure = useSectionDisclosure(run.id, (key) => key === 'workers' || (key === 'status' && Boolean(run.waitDisplay?.open.length)))
   const activity = useSessionActivity(run, thread ?? currentThread, currentThread, currentComplete, prNumbers)
   const resume = useResumeInTerminal(run)
 
@@ -471,9 +473,9 @@ function StatusSection({ run, activity, open, onToggle }: { run: ApiRun; activit
         { id: 'chips', priority: 0, content: <ActivityReferences run={run} references={waitReferences} /> },
       ]} /> : undefined}
       open={open}
-      onToggle={hasWaitDetails(run) || workerWait ? onToggle : undefined}
+      onToggle={hasWaitRows(run) || workerWait ? onToggle : undefined}
     >
-      <RunWaitDetails run={run} />
+      <WaitList run={run} />
       {workerWait ? <WorkerWaitDetails run={run} /> : null}
     </ActivityRow>
   )
