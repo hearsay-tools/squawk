@@ -17,6 +17,7 @@ const isOnline = () => navigator.onLine
 
 interface DecisionOptions {
   projectId?: string | undefined
+  onSendingChange?: ((sending: boolean) => void) | undefined
   onResolved?: (() => void) | undefined
   onStale?: (() => void) | undefined
 }
@@ -37,7 +38,7 @@ export function PermissionCard({ permission, runId, sessionOpen = false, readOnl
   return <PendingPermission key={permission.requestId} permission={permission} runId={runId} {...options} />
 }
 
-function PendingPermission({ permission, runId, projectId, onResolved, onStale }: DecisionOptions & { permission: ThreadPermission; runId: string }) {
+function PendingPermission({ permission, runId, projectId, onSendingChange, onResolved, onStale }: DecisionOptions & { permission: ThreadPermission; runId: string }) {
   const decision = usePermissionDecision(runId, projectId)
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => false)
   const sending = useRef(false)
@@ -51,6 +52,7 @@ function PendingPermission({ permission, runId, projectId, onResolved, onStale }
   const select = async (id: string) => {
     if (sending.current || !online || state !== 'pending') return
     sending.current = true
+    onSendingChange?.(true)
     setState('sending')
     setErrorState(undefined)
     try {
@@ -71,6 +73,7 @@ function PendingPermission({ permission, runId, projectId, onResolved, onStale }
       return
     } finally {
       sending.current = false
+      onSendingChange?.(false)
     }
     onResolved?.()
   }

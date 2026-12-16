@@ -13,7 +13,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
 // real-clock: fixture timestamps do not affect these assertions.
 const ts = '2026-12-01T10:00:00Z'
-function mount(children: ReactNode, status = 200, multiple: boolean | (() => boolean) = false, answered = new Set<string>()) {
+function mount(children: ReactNode, status = 200, multiple: boolean | (() => boolean) = false, answered = new Set<string>(), post?: Promise<void>) {
   const request = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => {
     const path = String(url)
     const project = path.includes('/p/alpha/') ? 'alpha' : 'beta'
@@ -21,6 +21,7 @@ function mount(children: ReactNode, status = 200, multiple: boolean | (() => boo
       options: [{ id: 'allow', label: `Allow ${project}`, kind: 'allow_once' }] }]
     if (typeof multiple === 'function' ? multiple() : multiple) events.push({ ...events[0]!, seq: 2, requestId: 'other', title: 'Second request', options: [{ id: 'deny', label: 'Deny', kind: 'reject_once' }] })
     if (path.endsWith('/permissions')) {
+      await post
       if (status === 200 || status === 409) answered.add(JSON.parse(String(_init?.body)).requestId)
       return Response.json(status === 200 ? { delivered: true } : { error: 'Expired' }, { status })
     }
@@ -108,10 +109,44 @@ it('replaces an externally answered request from the live permission stream', as
   mount(<PermissionDecisionRow projectId="alpha" runId="same" onResolved={settled} onStale={settled} />, 200, true, answered)
   await screen.findByRole('button', { name: 'Allow alpha' })
   answered.add('native')
+  resolveLive()
+  expect(await screen.findByRole('button', { name: 'Deny' })).toBeTruthy()
+  expect(settled).not.toHaveBeenCalled()
+})
+
+function resolveLive() {
   vi.mocked(subscribeLive).mock.calls[0]![1].frame?.({
     type: 'event', projectId: 'alpha', runId: 'same', name: 'run-event',
     event: { type: 'permission.resolved', requestId: 'native', seq: 3, ts },
   })
-  expect(await screen.findByRole('button', { name: 'Deny' })).toBeTruthy()
-  expect(settled).not.toHaveBeenCalled()
+}
+
+it('expires the row when the last permission is answered elsewhere', async () => {
+  const answered = new Set<string>()
+  const onStale = vi.fn()
+  const onResolved = vi.fn()
+  mount(<PermissionDecisionRow projectId="alpha" runId="same" onResolved={onResolved} onStale={onStale} />, 200, false, answered)
+  await screen.findByRole('button', { name: 'Allow alpha' })
+  answered.add('native')
+  resolveLive()
+  await screen.findByText('No pending permission request.')
+  expect(onStale).toHaveBeenCalledTimes(1)
+  expect(onResolved).not.toHaveBeenCalled()
+})
+
+it('waits for the local decision when its live event arrives before the POST response', async () => {
+  const answered = new Set<string>()
+  const onStale = vi.fn()
+  const onResolved = vi.fn()
+  let release!: () => void
+  const post = new Promise<void>(resolve => { release = resolve })
+  mount(<PermissionDecisionRow projectId="alpha" runId="same" onResolved={onResolved} onStale={onStale} />, 200, false, answered, post)
+  fireEvent.click(await screen.findByRole('button', { name: 'Allow alpha' }))
+  answered.add('native')
+  resolveLive()
+  await screen.findByText('No pending permission request.')
+  expect(onStale).not.toHaveBeenCalled()
+  release()
+  await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(1))
+  expect(onStale).not.toHaveBeenCalled()
 })

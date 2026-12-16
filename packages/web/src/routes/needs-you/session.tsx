@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { subscribeLive, onLiveReconcile } from '@/api/live-coordinator'
 import { useQuery } from '@tanstack/react-query'
 import type { RunEvent } from '@open-mercato/cezar-api-client'
@@ -54,22 +54,46 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
 }) {
   const run = useProjectRun(projectId, runId, true, { refetchOnMount: 'always' })
   const context = usePermissionContext(projectId, runId)
+  const [sending, setSending] = useState<string>()
+  const decisionRef = useRef<{ requestId?: string; settled: boolean }>({ settled: false })
+  const ready = run.isSuccess && run.isFetchedAfterMount && context.isSuccess && context.isFetchedAfterMount
+  const permission = ready ? pendingPermissions(context.data.contextEvents as RunEvent[])[0] : undefined
+  const requestId = permission?.requestId
+  useEffect(() => {
+    if (!ready) return
+    if (requestId !== undefined) {
+      if (decisionRef.current.requestId !== requestId) decisionRef.current = { requestId, settled: false }
+      return
+    }
+    // Live delivery can beat the POST response. Only the local decision may
+    // settle the row until that response and its context refresh arrive.
+    if (context.isFetching || decisionRef.current.settled || (sending !== undefined && sending === decisionRef.current.requestId)) return
+    decisionRef.current.settled = true
+    onStale()
+  }, [ready, context.isFetching, requestId, sending, onStale])
   if (run.isError || context.isError) {
     return <p role="alert">Could not load permissions. <Button variant="outline" size="sm" onClick={() => {
       void run.refetch()
       void context.refetch()
     }}>Retry</Button></p>
   }
-  if (!run.data || !run.isFetchedAfterMount || !context.data) return <p role="status">Loading permissions…</p>
-  const [permission] = pendingPermissions(context.data.contextEvents as RunEvent[])
+  if (!ready) return <p role="status">Loading permissions…</p>
   if (!hasLiveSession(run.data) || !permission) return <p role="status">No pending permission request.</p>
   // The POST invalidates context. Join that read instead of deciding from the
   // pre-submit count: another request may have arrived while this one was open.
   const finish = async (settle: () => void) => {
+    const decision = decisionRef.current
+    if (decision.requestId !== permission.requestId) return
+    decision.settled = true
     const latest = await context.refetch({ cancelRefetch: false })
-    if (!latest.isSuccess) return
+    if (decision !== decisionRef.current) return
+    if (!latest.isSuccess) {
+      decision.settled = false
+      return
+    }
     const pending = pendingPermissions(latest.data.contextEvents as RunEvent[])
-    if (!pending.some(item => item.requestId !== permission.requestId)) settle()
+    decision.settled = !pending.some(item => item.requestId !== permission.requestId)
+    if (decision.settled) settle()
   }
   return (
     <PermissionCard
@@ -78,6 +102,10 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
       runId={runId}
       projectId={projectId}
       sessionOpen
+      onSendingChange={active => {
+        if (active) setSending(permission.requestId)
+        else setSending(current => current === permission.requestId ? undefined : current)
+      }}
       onResolved={() => void finish(onResolved)}
       onStale={() => void finish(onStale)}
     />
