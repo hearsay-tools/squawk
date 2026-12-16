@@ -1,6 +1,6 @@
+import { Input } from '@hearsay-tools/squawk/cockpit-kit'
 import { useEffect, useId, useRef, useState } from 'react'
 
-import { Input } from '@/components/ui/input'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 

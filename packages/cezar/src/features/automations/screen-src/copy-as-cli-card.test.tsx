@@ -1,14 +1,24 @@
-import { productCommand } from '@/lib/product-name'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { renderWithCockpitKit } from '@hearsay-tools/squawk/cockpit-kit/test'
+import { productCommand } from '@hearsay-tools/squawk/cockpit-kit'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
-import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { cliLines } from './cli-lines'
 import { CopyAsCliCard } from './copy-as-cli-card'
 import { fromDefinition } from './editor-draft'
 
+beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-07-15T10:00:00Z'), toFake: ['Date'] }) })
+afterEach(() => { vi.useRealTimers() })
+
+const host = vi.hoisted(() => ({ prefixed: false }))
+vi.mock('@hearsay-tools/squawk/cockpit-kit', async original => ({
+  ...(await original<typeof import('@hearsay-tools/squawk/cockpit-kit')>()),
+  isHostPrefixed: () => host.prefixed,
+}))
+
 afterEach(() => {
+  host.prefixed = false
   cleanup()
   vi.unstubAllGlobals()
 })
@@ -20,17 +30,25 @@ const draft = fromDefinition({
   task: { prompt: "Bump what's stale", workflow: 'quick-task', worktree: true, autonomous: false },
 })
 /** Mounted where the editor lives: under a project, so the line names this cockpit and project. */
-const renderInProject = (ui: ReactElement) => render(<MemoryRouter initialEntries={['/p/my-proj/automations/a1']}>{ui}</MemoryRouter>)
+const renderInProject = (ui: ReactElement) => renderWithCockpitKit(ui, { projectId: 'my-proj', initialEntries: ['/p/my-proj/automations/a1'] })
 /** The command box's text, exactly as shown. */
 const shownLine = () => screen.getByRole('region', { name: 'Copy as CLI' }).querySelector('pre')?.textContent
 const address = `HSQ_COCKPIT_URL='${window.location.origin}' HSQ_PROJECT_ID='my-proj' `
 const line = address + `${productCommand()} automation add --name 'Nightly' --cron '0 4 * * *' --workflow 'quick-task' --no-autonomous --prompt 'Bump what'\\''s stale'`
 
 describe('CopyAsCliCard', () => {
+  it('hides the local command under a host prefix', () => {
+    host.prefixed = true
+    renderInProject(<CopyAsCliCard draft={draft} saveLabel="Create automation" editing={false} />)
+    expect(screen.getByText('Run automation CLI commands on that machine.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
+  })
+
   it('prints the line and copies it, saying so', async () => {
     const writeText = vi.fn(async () => undefined)
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
     renderInProject(<CopyAsCliCard saveLabel="Save paused" editing={false} draft={draft} />)
+    expect(screen.getByText(`${productCommand()} automation schema`)).toBeTruthy()
     expect(screen.getByText(cliLines(line), { normalizer: (text) => text })).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(cliLines(line)))

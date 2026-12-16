@@ -1,4 +1,4 @@
-import type { AutomationEvent } from '@open-mercato/cezar-api-client/contract/automations'
+import type { AutomationEvent } from '@hearsay-tools/squawk/plugin/contract/automations'
 
 /** What happens on GitHub, as the clause after "When". */
 const EVENT_CLAUSE: Record<AutomationEvent, string> = {

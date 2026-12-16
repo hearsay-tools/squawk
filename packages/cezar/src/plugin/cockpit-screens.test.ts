@@ -20,7 +20,7 @@ it('checks files, names and static route boundaries before publishing any item',
     { id: 'Bad' }, { title: '' }, { title: ' x' }, { title: 'x\ny' }, { title: 'x'.repeat(81) },
     { entryPath: 'local.js' }, { entryPath: import.meta.filename }, { entryPath: `${entryPath}.js` },
     { entryPath: import.meta.dirname }, { stylePath: entryPath }, { stylePath: `${entryPath}.css` },
-    ...['/', '/tasks/foo', '/automations', '/api', '/activity', '/git', '/github', '/new',
+    ...['/', '/tasks/foo', '/api', '/activity', '/git', '/github', '/new',
       '/settings', '/skills', '/tools', '/workflows', '/notes/', '/a//b', '/a?b'].map(route => ({ route })),
     { scope: 'workspace' as const, route: '/p/project' },
   ]) {
@@ -77,4 +77,5 @@ it('requires local screen ownership at setup for navigation and at render for ta
   expect(lines('/notes/A_1/log')).toEqual(['own']);
   expect(lines('/notes')).toEqual(['own']);
   expect(lines('/notes-other')).toEqual([]);
+  expect(lines('/automations/A_1/log')).toEqual([]);
 });

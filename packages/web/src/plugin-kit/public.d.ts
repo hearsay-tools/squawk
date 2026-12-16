@@ -106,6 +106,7 @@ export const Link: View<LinkProps & { ref?: Ref<HTMLAnchorElement> }>
 export function useNavigate(): NavigateFunction
 export function useActiveProjectId(): string | null
 export function cn(...values: (string | boolean | null | undefined | Record<string, unknown>)[]): string
+export function relativeIn(fromMs: number, toMs: number): string
 export function productCommand(): string
 export function isHostPrefixed(): boolean
 export type CapabilityAvailability = Availability | 'disabled'

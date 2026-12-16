@@ -59,3 +59,14 @@ export const AUTOMATION_LOG_RESULTS = [
   'missed',
 ] as const;
 export type AutomationLogResult = (typeof AUTOMATION_LOG_RESULTS)[number];
+
+const WRITABLE_TASK_KEYS: ReadonlySet<string> = new Set([
+  'prompt', 'workflow', 'steps', 'runner', 'model', 'effort', 'worktree', 'autonomous',
+  'archiveWhenDone', 'autoMergePr', 'allowWorkers', 'allowMessaging', 'systemPrompt',
+]);
+
+/** Keep only the keys the write request (`automation-requests.ts`) accepts. A stored task may
+ *  carry retired keys such as `variants` or `generateFollowups`; never apply to caller input. */
+export function writableAutomationTask<T extends object>(task: T): Omit<T, 'variants'> {
+  return Object.fromEntries(Object.entries(task).filter(([key]) => WRITABLE_TASK_KEYS.has(key))) as Omit<T, 'variants'>;
+}

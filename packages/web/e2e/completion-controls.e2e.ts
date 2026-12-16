@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 
+import { compileScreen, compileScreenStyle } from '../../cezar/scripts/build-plugin-screens.mjs'
 import { AgentBrowser } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
 import { pollFor } from './poll'
@@ -20,7 +21,11 @@ let url: string
 
 beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
-  const html = '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>'
+  const html = '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root" data-slot="plugin-screen-host"></div><script type="module" src="./fixture.tsx"></script></body></html>'
+  // Compile the moved editor exactly like a plugin. Let the cockpit import map supply
+  // the shared runtime instead of asking Vite to resolve the types-only kit package.
+  const editor = resolve(webRoot, '../cezar/src/features/automations/screen-src/editor.tsx')
+  const editorUrl = `data:text/javascript;base64,${Buffer.from(await compileScreen(editor)).toString('base64')}`
   const tsx = `
     import React, { useState } from 'react';
     import { createRoot } from 'react-dom/client';
@@ -28,10 +33,14 @@ beforeAll(async () => {
     import { MemoryRouter, Routes, Route } from 'react-router';
     import { createQueryClient } from '../../src/api/query-client';
     import { NewTaskRoute } from '../../src/routes/new-task';
-    import { AutomationEditor } from '../../src/routes/automations/editor';
     import { RunHeader } from '../../src/routes/task-thread/run-header';
     import { Toaster } from '../../src/components/ui/toaster';
     import '../../src/styles/index.css';
+    const editorUrl = '${editorUrl}';
+    const { AutomationEditor } = await import(/* @vite-ignore */ editorUrl);
+    const style = document.createElement('style');
+    style.textContent = ${JSON.stringify(await compileScreenStyle(editor))};
+    document.head.append(style);
     const view = new URLSearchParams(location.search).get('view') || 'new';
     let record = { id: 'task', title: 'Ship the change', task: 'Ship the change', workflow: 'quick-task',
       status: 'done', archived: false, tokensUsed: 0, steps: [], createdAt: '2026-10-01T00:00:00Z',

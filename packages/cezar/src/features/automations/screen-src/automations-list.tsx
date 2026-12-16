@@ -1,28 +1,31 @@
-import './automations.css'
-import { Link as GlobalLink } from 'react-router'
-import { agentCardPath } from '@/lib/agents-settings-path'
-import { useEffect, useRef, useState } from 'react'
-import type { ReactNode, RefObject } from 'react'
-import { scheduleLabel } from '@open-mercato/cezar-api-client/contract/automation-schedule'
-import { automationFailureNotice } from '@open-mercato/cezar-api-client/contract/automations'
-import type { AutomationListEntry, AutomationsResponse } from '@open-mercato/cezar-api-client'
-
-import { cancelAutomation, checkAutomation, getAutomationCheck, runAutomationNow, setAutomationEnabled } from '@/api/client'
-import { CenteredState } from '@/components/centered-state'
-import { GithubIcon, PlusIcon, RefreshCwIcon, ZapIcon } from '@/components/design-icons'
 import {
+  relativeIn,
+  agentCardPath,
+  CenteredState,
+  GithubIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ZapIcon,
   PageShellActionButton,
   PageShellSparseFooter,
   TablePage,
   pageShellDensity,
-} from '@/components/page-shell'
-import { Pill } from '@/components/pill'
-import { Button } from '@/components/ui/button'
-import { DisclosureSummary } from '@/components/ui/disclosure'
-import { dayTime, relativeIn } from '@/lib/automation-format'
-import { Link } from '@/lib/project-router'
-import { automationStatusPresentation } from '@/lib/status-semantics'
-import { cn } from '@/lib/utils'
+  Pill,
+  Button,
+  DisclosureSummary,
+  Link,
+  cn,
+} from '@hearsay-tools/squawk/cockpit-kit'
+import { Link as GlobalLink } from 'react-router'
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
+import { scheduleLabel } from '@hearsay-tools/squawk/plugin/contract/automation-schedule-math'
+import { automationFailureNotice } from '@hearsay-tools/squawk/plugin/contract/automation-constants'
+import type { AutomationListEntry, AutomationsResponse } from '@hearsay-tools/squawk/plugin/contract/automations'
+
+import { cancelAutomation, checkAutomation, getAutomationCheck, runAutomationNow, setAutomationEnabled } from './automation-api'
+import { dayTime } from './automation-format'
+import { automationStatusPresentation } from './automation-status'
 import { eventsSentence } from './event-phrases'
 import { InlineLog } from './log'
 import { PageState } from './page-frame'
@@ -170,7 +173,7 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
                   <TabCount count={archivedEntries.length} />
                 </button>
               </div>
-            ) : <span className="hidden sm:block" />}
+            ) : <span className="max-sm:hidden" />}
             <div className="sm:pb-2.5">
               <SchedulerStatus data={data} />
             </div>

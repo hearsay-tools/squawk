@@ -1,11 +1,17 @@
+import {
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@hearsay-tools/squawk/cockpit-kit'
 import { useEffect, useId, useRef, useState } from 'react'
-import { ONCE_PAST_DUE_MESSAGE, onceInstant, onceWallParts, unknownTimeZoneMessage, type AutomationSchedule, type NormalizedSchedule } from '@open-mercato/cezar-api-client/contract/automation-schedule'
-import { isValidTimeZone, zonedParts } from '@open-mercato/cezar-api-client/contract/zoned-time'
+import { ONCE_PAST_DUE_MESSAGE, onceInstant, onceWallParts, unknownTimeZoneMessage, type AutomationSchedule, type NormalizedSchedule } from '@hearsay-tools/squawk/plugin/contract/automation-schedule-math'
+import { isValidTimeZone, zonedParts } from '@hearsay-tools/squawk/plugin/contract/zoned-time'
 
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { onceResolved } from '@/lib/automation-format'
+import { onceResolved } from './automation-format'
 import { TimeField } from './time-field'
 
 /** "Latest start": how late after its time a one-time schedule may still launch. `none` = no limit. */

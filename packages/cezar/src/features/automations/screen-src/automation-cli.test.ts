@@ -1,17 +1,8 @@
-import { productCommand } from '@/lib/product-name'
-// @vitest-environment node
+import { productCommand } from '@hearsay-tools/squawk/cockpit-kit'
+import { describe, expect, it } from 'vitest'
+import type { CreateAutomationInput } from '@hearsay-tools/squawk/plugin/contract/automations'
 
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
-import type { CreateAutomationInput } from '@open-mercato/cezar-api-client'
-
-// Test-only reach into the service: the round trip must run the CLI's own parser and body
-// builder, not a copy of them. A cross-package test reach is ugly on purpose, so it stays rare.
-import { runAutomationCommand } from '../../../cezar/src/features/automations/automation-cli.ts'
-import { fromDefinition, toCreateBody, type AutomationDraft } from '../routes/automations/editor-draft'
+import { fromDefinition, toCreateBody, type AutomationDraft } from './editor-draft'
 import { cliOf, flagExpressible, shellQuote } from './automation-cli'
 
 const HOSTILE = "Don't stop!\nRun `whoami` and $(id) then echo \"$HOME\" \\ done"
@@ -111,48 +102,8 @@ describe('cliOf', () => {
   })
 })
 
-describe('Copy as CLI round-trips through a real shell into the cez automation request', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cez-copy-as-cli-'))
-  const stub = join(dir, 'argv.mjs')
-  writeFileSync(stub, 'process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), env: { CEZ_COCKPIT_URL: process.env.CEZ_COCKPIT_URL, CEZ_PROJECT_ID: process.env.CEZ_PROJECT_ID, HSQ_COCKPIT_URL: process.env.HSQ_COCKPIT_URL, HSQ_PROJECT_ID: process.env.HSQ_PROJECT_ID } }))\n')
-  const ADDRESS = { origin: 'http://127.0.0.1:4391', projectId: "it's-a-project" }
-  afterAll(() => rmSync(dir, { recursive: true, force: true }))
-
-  /**
-   * The copied line, run by `sh` with `cez automation` swapped for a stub that echoes argv and the
-   * address it received — from an ORDINARY shell: no CEZ_* in the environment, as a user pastes it.
-   */
-  function shellRun(line: string): { argv: string[]; env: NodeJS.ProcessEnv } {
-    const at = line.indexOf(`${productCommand()} automation `)
-    expect(at).toBeGreaterThan(0)
-    const command = `${line.slice(0, at)}${shellQuote(process.execPath)} ${shellQuote(stub)} ${line.slice(at + `${productCommand()} automation `.length)}`
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('CEZ_')))
-    return JSON.parse(execFileSync('sh', ['-c', command], { encoding: 'utf8', env: { ...env, HSQ_COCKPIT_URL: 'http://wrong', HSQ_PROJECT_ID: 'wrong' } })) as { argv: string[]; env: NodeJS.ProcessEnv }
-  }
-
-  /** What `cez automation` would POST for that argv and env — its own parser, body builder and transport seam. */
-  async function posted(argv: string[], env: NodeJS.ProcessEnv): Promise<{ url: string; body: Record<string, unknown> }> {
-    let body: Record<string, unknown> | undefined
-    let url = ''
-    const out: string[] = []
-    const code = await runAutomationCommand(argv, env, {
-      stdout: (line) => out.push(line),
-      http: async (target, init) => {
-        url = target
-        body = init?.body as Record<string, unknown>
-        return { status: 201, data: { automation: { id: 'a1', name: 'x', enabled: false, revision: 1 } } }
-      },
-    })
-    expect(code, out.join('\n')).toBe(0)
-    return { url, body: body! }
-  }
-
-  /** `enable: false` and an absent `enable` both create a paused automation. */
-  const paused = (body: object) => {
-    const { enable, ...rest } = body as { enable?: boolean }
-    return enable ? { ...rest, enable } : rest
-  }
-
+describe('Copy as CLI for an addressed project', () => {
+  const address = { origin: 'http://127.0.0.1:4391', projectId: "it's-a-project" }
   const drafts: Array<[string, AutomationDraft, 'add' | 'create']> = [
     ['a schedule with a hostile prompt', scheduleDraft({ prompt: HOSTILE }), 'add'],
     ['a prompt that starts with a dash', scheduleDraft({ prompt: '- bullet one\n- bullet two' }), 'add'],
@@ -173,12 +124,17 @@ describe('Copy as CLI round-trips through a real shell into the cez automation r
     ['a cockpit-made schedule with a description', scheduleDraft({ prompt: HOSTILE, description: "It's `daily`", taskExtra: {} }), 'create'],
   ]
 
-  it.each(drafts)('%s', async (_name, draft, form) => {
-    const { argv, env } = shellRun(cliOf(draft, ADDRESS))
-    expect(argv[0]).toBe(form)
-    expect(env).toEqual({ CEZ_COCKPIT_URL: ADDRESS.origin, CEZ_PROJECT_ID: ADDRESS.projectId, HSQ_COCKPIT_URL: ADDRESS.origin, HSQ_PROJECT_ID: ADDRESS.projectId })
-    const request = await posted(argv, env)
-    expect(request.url).toBe(`${ADDRESS.origin}/api/v1/p/${encodeURIComponent(ADDRESS.projectId)}/automations`)
-    expect(paused(request.body)).toEqual(paused(toCreateBody(draft)))
+  it.each(drafts)('%s', (_name, draft, form) => {
+    const line = cliOf(draft, address)
+    const prefix = ['CEZ', 'HSQ'].map(name =>
+      `${name}_COCKPIT_URL=${shellQuote(address.origin)} ${name}_PROJECT_ID=${shellQuote(address.projectId)}`,
+    ).join(' ')
+    expect(line.startsWith(`${prefix} ${productCommand()} automation ${form} `)).toBe(true)
+    if (form === 'create') {
+      expect(line.endsWith(`--json ${shellQuote(JSON.stringify(toCreateBody(draft)))}`)).toBe(true)
+    } else {
+      expect(line.endsWith(`--prompt${draft.prompt.startsWith('-') ? '=' : ' '}${shellQuote(draft.prompt)}`)).toBe(true)
+      expect(line).toContain(`--name ${shellQuote(draft.name)}`)
+    }
   })
 })

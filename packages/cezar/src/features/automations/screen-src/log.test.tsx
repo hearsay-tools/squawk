@@ -1,9 +1,10 @@
-import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { renderWithCockpitKit, type CockpitTestOptions } from '@hearsay-tools/squawk/cockpit-kit/test'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createQueryClient } from '@/api/query-client'
 import { AutomationLogScreen, InlineLog } from './log'
+
+beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-07-15T10:00:00Z'), toFake: ['Date'] }) })
+afterEach(() => { vi.useRealTimers() })
 
 // Radix's Select measures and scrolls; jsdom has neither.
 beforeEach(() => {
@@ -25,17 +26,18 @@ const records = [
 ]
 
 type Call = { path: string; method: string }
+let onPluginApi: NonNullable<CockpitTestOptions['onPluginApi']>
 function stub(list: unknown[] = records, onOther?: (call: Call) => Response) {
   const calls: Call[] = []
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const call = { path: String(input), method: init?.method ?? 'GET' }
+  onPluginApi = ({ url: path, method }) => {
+    const call = { path, method }
     calls.push(call)
     if (call.path.includes('/automation-log?')) return json({ records: list })
     return onOther ? onOther(call) : json({}, 404)
-  }))
+  }
   return calls
 }
-const mountScreen = () => render(<QueryClientProvider client={createQueryClient()}><MemoryRouter><AutomationLogScreen automationId="a1" automationName="Morning digest" timeZone="Europe/Warsaw" /></MemoryRouter></QueryClientProvider>)
+const mountScreen = () => renderWithCockpitKit(<AutomationLogScreen automationId="a1" automationName="Morning digest" timeZone="Europe/Warsaw" />, { onPluginApi })
 const rowOf = (name: string | RegExp) => screen.getByText(name).closest('li') as HTMLElement
 
 it('renders manual and failed rows with their tones and the task link', async () => {
@@ -115,7 +117,7 @@ it('says so when nothing has run yet', async () => {
 
 it('shows a load error with a Retry that reloads', async () => {
   let failing = true
-  vi.stubGlobal('fetch', vi.fn(async () => (failing ? json({ error: 'Unavailable' }, 503) : json({ records }))))
+  onPluginApi = () => failing ? json({ error: 'Unavailable' }, 503) : json({ records })
   mountScreen()
   const retry = await screen.findByRole('button', { name: 'Retry' })
   failing = false
@@ -126,7 +128,7 @@ it('shows a load error with a Retry that reloads', async () => {
 
 it('InlineLog shows the five latest rows under Recent activity and enables nothing', async () => {
   const calls = stub()
-  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter><InlineLog automationId="a1" timeZone="Europe/Warsaw" /></MemoryRouter></QueryClientProvider>)
+  renderWithCockpitKit(<InlineLog automationId="a1" timeZone="Europe/Warsaw" />, { onPluginApi })
   expect(await screen.findByRole('heading', { name: 'Recent activity' })).not.toBeNull()
   expect(within(screen.getByRole('list', { name: 'Automation execution log' })).getAllByRole('listitem')).toHaveLength(5)
   expect(calls.some((call) => call.path.endsWith('/enable'))).toBe(false)

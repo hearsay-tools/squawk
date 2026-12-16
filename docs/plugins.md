@@ -84,6 +84,46 @@ plain JavaScript.
 
 ### Browser screens
 
+A screen is a page, not a navigation item. Register both in `setup` if the page
+should appear in the sidebar. For example, a host plugin can ship `index.mjs`,
+`screen.mjs` and `style.css` in the same folder:
+
+```js
+import { fileURLToPath } from 'node:url'
+
+export default function setup(api) {
+  const file = name => fileURLToPath(new URL(name, import.meta.url))
+  api.registerCockpitScreen({
+    id: 'notes', scope: 'project', route: '/notes', title: 'Notes',
+    entryPath: file('./screen.mjs'), stylePath: file('./style.css'),
+  })
+  api.registerCockpitNavigation({
+    id: 'notes', scope: 'project', label: 'Notes', icon: 'file-text', order: 70,
+    target: { kind: 'page', path: '/notes' },
+  })
+}
+```
+
+Project screens mount at `/p/:projectId/notes`; `scope: 'workspace'` mounts at
+`/notes`. The screen owns the subpaths too. Use a unique id, a nonblank title
+and a lowercase route that does not overlap a built-in page or another screen
+in the same scope. Navigation targets the exact route; task links may target
+its children. Both must belong to the same plugin. Use absolute paths to real
+files (`.js` or `.mjs`; omit `stylePath` if there is no CSS). Invalid registrations
+roll back the plugin setup. Only bundled features in a source checkout can
+register TypeScript entries, which Squawk compiles on demand.
+
+The cockpit reads `cockpitScreens` from health. A missing plugin gives Page not
+found. To keep bookmarks working while a feature is disabled, register the
+screen and gate only its navigation. The host shows a loading message while
+it imports the module and waits up to three seconds for CSS. A load or render
+error offers Retry. The host removes the stylesheet on exit or a host switch.
+**Install only trusted code.** A screen shares the cockpit origin, DOM and API
+session. It has no iframe or Shadow DOM boundary. Agent HTML still belongs in
+the sandboxed reader, never in the screen DOM.
+
+#### Build and compose a screen
+
 For `registerCockpitScreen`, bundle all screen-local code into one browser ESM file
 (`screen.mjs`) with a default React component export. Squawk serves only the entry
 and optional stylesheet, not sibling modules or split chunks. Leave only `react`,
@@ -98,6 +138,47 @@ through the browser's native `import()` loader.
 To type-check a screen against the kit, install `react@19`, `@types/react@19` and
 `react-router@7` as development dependencies in the screen project. The CLI does
 not require these packages from users who install it.
+
+The kit supplies types at build time and shares React, project context, routing
+and the query cache at runtime. Its API may change before package installation
+ships. Use the kit's `Link` and `useNavigate` for project links. Use
+`pluginApiRequest` for JSON or `pluginApiUrl` to build a URL. Pass a path such
+as `/notes` without the API prefix. The default scope is the current project;
+pass `workspace` for a workspace endpoint.
+
+- [Reports](../packages/cezar/src/features/reports/screen-src/reports-screen.tsx)
+  supplies pages and a metadata patch callback to `ListDetailScreen`. The kit
+  handles search, paging, live updates and Back navigation. Reports sets `openTo`
+  to open the task reader. Omit it to use the built-in full-screen reader.
+- [Automations](../packages/cezar/src/features/automations/screen-src/index.tsx)
+  uses nested `Routes`, `TablePage`, `FormPage`, `ReadingPage`, task controls,
+  `useCapabilityAvailability`, `onWorkspaceEvent` and `onLiveReconcile`.
+  Import contract types with `import type`. For values, bundle the Zod-free
+  `@hearsay-tools/squawk/plugin/contract/` entries `automation-constants`,
+  `automation-schedule-math`, `zoned-time` or `reports-constants`. These resolve
+  to `dist/contract/pure/`, not the schema bundle.
+
+For CSS, follow [the bundled builder](../packages/cezar/scripts/build-plugin-screens.mjs).
+Compile Tailwind v4 with the cockpit theme blocks as `@theme reference` and
+include the cockpit custom variants. Scan screen source for utility classes.
+Emit `@layer utilities { @tailwind utilities; }`, then wrap screen-specific
+rules in `@layer components`. Wrap both layers in
+`@scope ([data-slot="plugin-screen-host"]) { … }` so late utilities cannot
+hide the cockpit sidebar or change the breadcrumb. The screen host supplies
+the scope element with `display: contents`. Omit empty styles. Do not emit `:root`
+tokens. This keeps theme changes and unlayered 44 px touch rules in control.
+Host plugins supply the finished CSS; Squawk does not rewrite it.
+
+#### Test a bundled screen
+
+Keep tests next to `screen-src/index.tsx`. In the repository's browser unit
+project, import `renderWithCockpitKit` from `@hearsay-tools/squawk/cockpit-kit/test`.
+It provides a memory router and a fresh query client. Seed `capabilities`,
+`runners` and `workflows` as needed. Set `initialEntries` and `routes` to test
+a nested page. Handle `{ url, method, body, signal }` in `onPluginApi` and return
+JSON data or a `Response` for errors and 204s. Unmount before installing another
+handler. Import CSS with `?raw` and pass it to `cssRules`. The test helper is not
+a browser import-map entry. Product browser specs stay in `packages/web/e2e/`.
 
 ### Outside runners
 

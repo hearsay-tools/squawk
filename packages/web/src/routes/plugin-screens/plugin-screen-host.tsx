@@ -49,7 +49,7 @@ function ScreenAttempt({ screen, load = loadModule, base, retry }: Props & { bas
   if (!result) return <p role="status">Loading {title}…</p>
   if (result === 'failed') throw new Error(`Could not load ${title}`)
   const Page = result.page
-  return <Page />
+  return <div data-slot="plugin-screen-host" className="contents"><Page /></div>
 }
 
 export function PluginScreenHost(props: Props) {

@@ -1,12 +1,15 @@
-import { CheckIcon, CopyIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  CopyIcon,
+  Button,
+  DisclosureButton,
+  isHostPrefixed,
+  productCommand,
+  useActiveProjectId,
+} from '@hearsay-tools/squawk/cockpit-kit'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
-import { Button } from '@/components/ui/button'
-import { DisclosureButton } from '@/components/ui/disclosure'
-import { isHostPrefixed } from '@/lib/host-context'
-import { productCommand } from '@/lib/product-name'
-import { cliOf, shellQuote } from '@/lib/automation-cli'
-import { useActiveProjectId } from '@/lib/project-router'
+import { cliOf, shellQuote } from './automation-cli'
 
 import { cliLines } from './cli-lines'
 import type { AutomationDraft } from './editor-draft'

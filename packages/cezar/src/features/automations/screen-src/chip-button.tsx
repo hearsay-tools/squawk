@@ -1,6 +1,6 @@
+import { cn } from '@hearsay-tools/squawk/cockpit-kit'
 import type { ReactNode } from 'react'
 
-import { cn } from '@/lib/utils'
 
 /** A calm segmented-control button at touch-safe form size (44 px target): neutral surface when
  *  active inside a muted track, matching Skills and Agent Config. `aria-pressed` carries the state

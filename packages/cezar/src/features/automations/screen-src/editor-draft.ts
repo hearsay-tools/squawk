@@ -1,19 +1,18 @@
-import { automationEventSchema } from '@open-mercato/cezar-api-client/contract/automations'
-import { writableAutomationTask } from '@open-mercato/cezar-api-client/contract/automation-storage'
+import type { Runner } from '@hearsay-tools/squawk/plugin/contract/runner'
+import { AUTOMATION_EVENTS, writableAutomationTask } from '@hearsay-tools/squawk/plugin/contract/automation-constants'
 import {
   normalizeSchedule,
   type AutomationSchedule,
   type NormalizedSchedule,
-} from '@open-mercato/cezar-api-client/contract/automation-schedule'
+} from '@hearsay-tools/squawk/plugin/contract/automation-schedule-math'
 import type {
   AutomationTask,
   AutomationEvent,
   AutomationFilters,
   AutomationKind,
   CreateAutomationInput,
-  Runner,
   UpdateAutomationInput,
-} from '@open-mercato/cezar-api-client'
+} from '@hearsay-tools/squawk/plugin/contract/automations'
 
 /** A task as a request carries it (`z.input`): the editor writes it, so it takes the writable side. */
 type TaskInput = CreateAutomationInput['task']
@@ -70,7 +69,7 @@ export function fromDefinition(source: DraftSource = {}): AutomationDraft {
     description: source.description ?? '',
     kind: source.kind ?? 'schedule',
     schedule: normalizeSchedule(source.schedule ?? { type: 'daily' }),
-    events: source.events ?? [automationEventSchema.options[0]!],
+    events: source.events ?? [AUTOMATION_EVENTS[0]!],
     intervalSeconds: source.intervalSeconds ?? 300,
     filters: source.filters ?? { lookbackDays: 7, maxRecords: 25 },
     prompt,

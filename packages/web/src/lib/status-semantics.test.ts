@@ -9,7 +9,6 @@ import {
   DRY_RUN_MODE,
   SEMANTIC_TEXT_CLASS,
   STATUS_CATEGORIES,
-  automationStatusPresentation,
   canonicalRungLabel,
   isDryRunVersion,
   providerStatusPresentation,
@@ -133,24 +132,6 @@ describe('status-semantics', () => {
       shape: 'filled',
       pulse: false,
     })
-  })
-
-  it('gives automations canonical repeating and one-time presentations', () => {
-    expect(automationStatusPresentation({ enabled: true })).toMatchObject({ label: 'Enabled', tone: 'success' })
-    expect(automationStatusPresentation({ enabled: false })).toMatchObject({ label: 'Paused', tone: 'neutral' })
-    expect(automationStatusPresentation({ enabled: true, schedule: { type: 'once' }, onceStatus: 'waiting' })).toMatchObject({
-      label: 'Scheduled',
-      tone: 'running',
-      shape: 'ring',
-    })
-    expect(automationStatusPresentation({ enabled: false, schedule: { type: 'once' }, onceStatus: 'missed' })).toMatchObject({
-      category: 'attention',
-      label: 'Missed',
-      tone: 'pending',
-    })
-    expect(automationStatusPresentation({ enabled: false, schedule: { type: 'once' }, onceStatus: 'archived' })).toEqual(
-      ARCHIVED_STATUS,
-    )
   })
 
   it('separates dry-run capability mode from real CLI availability', () => {

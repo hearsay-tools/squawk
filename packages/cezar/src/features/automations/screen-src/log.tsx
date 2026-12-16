@@ -1,21 +1,25 @@
-import './automations.css'
-import { onLiveReconcile } from '@/api/live-coordinator'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { automationEventSchema, automationLogResultSchema, type AutomationLogRecord, type AutomationLogResult } from '@open-mercato/cezar-api-client/contract/automations'
-
-import { retryAutomationReceipt, getAutomationLog } from '@/api/client'
-import { onWorkspaceEvent } from '@/api/global-events'
 import {
+  onLiveReconcile,
+  onWorkspaceEvent,
   PageShellActionButton,
   ReadingPage,
   pageShellDensity,
-} from '@/components/page-shell'
-import { Pill } from '@/components/pill'
-import type { StatusDotTone } from '@/components/status-dot'
-import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { logTime } from '@/lib/automation-format'
-import { Link } from '@/lib/project-router'
+  Pill,
+  type StatusDotTone,
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Link,
+} from '@hearsay-tools/squawk/cockpit-kit'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AUTOMATION_EVENTS, AUTOMATION_LOG_RESULTS } from '@hearsay-tools/squawk/plugin/contract/automation-constants'
+import type { AutomationLogRecord, AutomationLogResult } from '@hearsay-tools/squawk/plugin/contract/automations'
+
+import { retryAutomationReceipt, getAutomationLog } from './automation-api'
+import { logTime } from './automation-format'
 import { PageState } from './page-frame'
 
 const TONE: Record<AutomationLogResult, StatusDotTone> = {
@@ -147,8 +151,8 @@ export function AutomationLogScreen({ automationId, automationName, timeZone, re
       ) : !records ? <PageState text="Loading execution log…" /> : records.length === 0 ? <PageState text="Nothing has run yet." /> : (
         <div className="grid gap-4">
           <div className="flex flex-wrap gap-2">
-            <FilterSelect label="Result" value={result} onChange={setResult} options={[{ value: ALL, label: 'All results' }, ...automationLogResultSchema.options.map((value) => ({ value, label: RESULT_LABEL[value] }))]} />
-            {hasEvents ? <FilterSelect label="Event" value={event} onChange={setEvent} options={[{ value: ALL, label: 'All events' }, ...automationEventSchema.options.map((value) => ({ value, label: value }))]} /> : null}
+            <FilterSelect label="Result" value={result} onChange={setResult} options={[{ value: ALL, label: 'All results' }, ...AUTOMATION_LOG_RESULTS.map((value) => ({ value, label: RESULT_LABEL[value] }))]} />
+            {hasEvents ? <FilterSelect label="Event" value={event} onChange={setEvent} options={[{ value: ALL, label: 'All events' }, ...AUTOMATION_EVENTS.map((value) => ({ value, label: value }))]} /> : null}
           </div>
           {visible.length === 0
             ? <PageState text="No rows match these filters." />

@@ -22,8 +22,6 @@ import {
 import { readStoredCollapsed, SIDEBAR_COLLAPSED_STORAGE_KEY, SIDEBAR_SECTIONS_STORAGE_KEY, writeStoredCollapsed } from '@/lib/sidebar-collapse'
 import { TASK_LIST_FOLDS_STORAGE_KEY } from '@/lib/use-task-list-folds'
 import { alreadyReloadedFor, reloadForVersion } from '@/lib/version-reload'
-import { CopyAsCliCard } from '@/routes/automations/copy-as-cli-card'
-import { fromDefinition } from '@/routes/automations/editor-draft'
 import { readFollowupPrompt, readFollowupSelection, writeFollowupPrompt, writeFollowupSelection } from '@/routes/github/hand-to-agent-draft'
 import { readDraft, resetDraft, writeDraft } from '@/routes/new-task-draft'
 import { FileEntryView } from '@/routes/task-git/file-preview'
@@ -138,7 +136,7 @@ describe('sockets, preview, CLI copy, and router basename links under a host pre
     preview.close()
   })
 
-  it('prefixes TaskLink/ReaderLink hrefs with router basename and hides CopyAsCliCard command under a host prefix', () => {
+  it('prefixes TaskLink/ReaderLink hrefs with router basename under a host prefix', () => {
     initHostContext({ pathname: '/h/remote-b/p/demo/tasks/run-1' })
     render(
       <MemoryRouter basename="/h/remote-b" initialEntries={['/h/remote-b/p/demo/tasks/run-1']}>
@@ -148,12 +146,9 @@ describe('sockets, preview, CLI copy, and router basename links under a host pre
           readerHref="/p/demo/tasks/run-1/report?path=report.html"
           entry={{ type: 'file', path: 'report.html', content: '<h1>hi</h1>', size: 11, binary: false, tooLarge: false }}
         />
-        <CopyAsCliCard draft={fromDefinition()} saveLabel="Create automation" editing={false} />
       </MemoryRouter>,
     )
     expect(screen.getByRole('link', { name: 'README.md' }).getAttribute('href')).toBe('/h/remote-b/p/demo/tasks/run-1/files?path=README.md')
     expect(screen.getByRole('link', { name: 'Open reader' }).getAttribute('href')).toBe('/h/remote-b/p/demo/tasks/run-1/report?path=report.html')
-    expect(screen.getByText('Run automation CLI commands on that machine.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
   })
 })

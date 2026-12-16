@@ -1,4 +1,4 @@
-import type { BackendCheck, OnceStatus, RunStatus } from '@open-mercato/cezar-api-client'
+import type { BackendCheck, RunStatus } from '@open-mercato/cezar-api-client'
 import type { StatusDotShape, StatusDotTone } from '@/components/status-dot'
 import { attentionOfRung, deriveAttention, type Attention, type AttentionInput, type AttentionRung } from '@/lib/attention'
 
@@ -172,30 +172,6 @@ export function rawRunStatusPresentation(status: RunStatus): StatusPresentation 
 
 export function rawRunStatusLabel(status: RunStatus): string {
   return rawRunStatusPresentation(status).label
-}
-
-// ---- Automations ---------------------------------------------------------------------------
-
-const ONCE_STATUS_PRESENTATION: Record<OnceStatus, StatusPresentation> = {
-  waiting: { category: 'execution', label: 'Scheduled', tone: 'running', shape: 'ring', pulse: false },
-  paused: { category: 'execution', label: 'Paused', tone: 'neutral', shape: 'filled', pulse: false },
-  failed: { category: 'execution', label: 'Failed', tone: 'danger', shape: 'filled', pulse: false },
-  missed: { category: 'attention', label: 'Missed', tone: 'pending', shape: 'filled', pulse: false },
-  archived: ARCHIVED_STATUS,
-}
-
-export function automationStatusPresentation(automation: {
-  enabled: boolean
-  schedule?: { type?: string } | undefined
-  onceStatus?: OnceStatus | undefined
-}): StatusPresentation {
-  if (automation.schedule?.type === 'once') {
-    const status = automation.onceStatus ?? (automation.enabled ? 'waiting' : 'paused')
-    return ONCE_STATUS_PRESENTATION[status]
-  }
-  return automation.enabled
-    ? { category: 'execution', label: 'Enabled', tone: 'success', shape: 'filled', pulse: false }
-    : { category: 'execution', label: 'Paused', tone: 'neutral', shape: 'filled', pulse: false }
 }
 
 // ---- Capability & Tool Availability --------------------------------------------------------

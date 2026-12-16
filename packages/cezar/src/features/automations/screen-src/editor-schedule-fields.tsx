@@ -1,7 +1,13 @@
-import { SCHEDULE_HOURS_OPTIONS, WEEKDAY_NAMES, cronOf, type AutomationSchedule, type NormalizedSchedule, type ScheduleEvery, type ScheduleType } from '@open-mercato/cezar-api-client/contract/automation-schedule'
+import {
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@hearsay-tools/squawk/cockpit-kit'
+import { SCHEDULE_HOURS_OPTIONS, WEEKDAY_NAMES, cronOf, type AutomationSchedule, type NormalizedSchedule, type ScheduleEvery, type ScheduleType } from '@hearsay-tools/squawk/plugin/contract/automation-schedule-math'
 
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ChipButton } from './chip-button'
 import { OnceFields, defaultOnceAt } from './once-fields'
 import { TimeField } from './time-field'

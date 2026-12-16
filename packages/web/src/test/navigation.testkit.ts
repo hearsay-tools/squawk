@@ -14,3 +14,7 @@ export function bundledNavigation({ activity = true, automations = true, reports
 export const reportsScreen = {
   id: 'reports', scope: 'project', route: '/reports', title: 'Reports', entryUrl: '/api/v1/cockpit/screens/reports/entry.mjs',
 } as const
+
+export const automationsScreen = {
+  id: 'automations', scope: 'project', route: '/automations', title: 'Automations', entryUrl: '/api/v1/cockpit/screens/automations/entry.mjs',
+} as const
