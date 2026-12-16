@@ -194,6 +194,14 @@ describe('projectWaitDisplay', () => {
       { kind: 'run', runId: peerId, squawkCode: '4812' },
       { kind: 'run', runId: workerId, inActivity: true, squawkCode: '3867.1' },
     ]);
+
+    const invalidPeer = makeRunRecord({ id: peerId, title: 'Peer task', squawkCode: 'bad' });
+    const tolerantDisplay = projectWaitDisplay(parent, makeStore([parent, worker, invalidPeer]));
+    expect(tolerantDisplay?.open.map(row => row.link)).toEqual([
+      { kind: 'run', runId: workerId, inActivity: true, squawkCode: '3867.1' },
+      { kind: 'run', runId: peerId },
+      { kind: 'run', runId: workerId, inActivity: true, squawkCode: '3867.1' },
+    ]);
   });
 
   it('projects deadline-less completion waits without an at timestamp', () => {

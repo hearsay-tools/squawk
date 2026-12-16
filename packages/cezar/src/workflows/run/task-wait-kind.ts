@@ -7,6 +7,7 @@ import type {
   WaitDisplayLink,
   WaitDisplayRow,
 } from '@open-mercato/cezar-contract';
+import { SQUAWK_CODE_PATTERN } from '@open-mercato/cezar-contract/run-limits';
 import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
 import { hasTaskDeadline } from '@open-mercato/cezar-contract/waits';
 import { DelegationPolicyError, MessagingOffError } from '../../core/delegation-error.ts';
@@ -373,11 +374,12 @@ export function runWaitDisplayLink(
   const inActivity = supervised
     && target.delegation?.role === 'worker'
     && (target.delegation.supervisorRunId ?? target.delegation.parentRunId) === supervisorId;
+  const squawkCode = target.squawkCode && SQUAWK_CODE_PATTERN.test(target.squawkCode) ? target.squawkCode : undefined;
   return {
     kind: 'run',
     runId: target.id,
     ...(inActivity ? { inActivity: true } : {}),
-    ...(target.squawkCode ? { squawkCode: target.squawkCode } : {}),
+    ...(squawkCode ? { squawkCode } : {}),
   };
 }
 

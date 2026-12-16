@@ -26,7 +26,7 @@ export function SquawkCode({ code, heading, mention, className }: {
         base,
         mention
           ? 'rounded-[4px] bg-accent-text/10 px-1 text-[13px]'
-          : 'inline-flex items-center rounded-[4px] bg-accent-text/10 px-1 text-xs leading-[15px] inset-ring inset-ring-accent-text/25',
+          : 'inline-flex items-center rounded-[4px] bg-task-brand-selected px-1 text-xs leading-[15px] inset-ring inset-ring-accent-text/25',
         className,
       )}
     >

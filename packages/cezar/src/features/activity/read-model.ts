@@ -2,6 +2,7 @@ import type { ActivityProject, ActivityRun, ActivitySnapshot, ActivityTool, Acti
 import { ACTIVITY_ERROR_MAX, ACTIVITY_RATE_SECONDS } from '@hearsay-tools/squawk/plugin/contract/activity';
 import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';
 import { hasOpenCard, openCardsOf } from '@hearsay-tools/squawk/plugin/contract/cards';
+import { SQUAWK_CODE_PATTERN } from '@hearsay-tools/squawk/plugin/contract/run-limits';
 import { isLiveStatus } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
 import { runningStandingPrWatchNumber } from '@hearsay-tools/squawk/plugin/contract/waiting-on';
 import { workerRevision } from '../../workflows/run/supervisor-readiness.ts';
@@ -163,6 +164,9 @@ function activityRoot(store: ActivityStore, root: RunRecord, context: RunContext
   return { ...activityRunBase(root, ledger, context), workers };
 }
 
+const validSquawkCode = (code: string | undefined): string | undefined =>
+  code && SQUAWK_CODE_PATTERN.test(code) ? code : undefined;
+
 function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMessage | undefined, context: RunContext): Omit<ActivityRun, 'workers'> {
   // Only a live run shows tool activity: a session can still report a tool after its run stopped,
   // and a stopped run never looks busy, whatever the tracker holds.
@@ -171,9 +175,10 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
   const error = firstLine(run.error, ACTIVITY_ERROR_MAX);
   const openCards = openCardsOf(run);
   const watchingPrNumber = runningStandingPrWatchNumber(run);
+  const squawkCode = validSquawkCode(run.squawkCode);
   return {
     runId: run.id,
-    ...(run.squawkCode === undefined ? {} : { squawkCode: run.squawkCode }),
+    ...(squawkCode === undefined ? {} : { squawkCode }),
     title: run.titleSummary ?? run.title,
     status: run.status,
     rung: deriveAttention(run).rung,

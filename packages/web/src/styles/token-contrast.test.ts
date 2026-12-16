@@ -269,4 +269,13 @@ describe('cockpit design token contrast (dark & light)', () => {
     expect(hue('message-peer-accent')).toBeLessThanOrEqual(140)
     expect(hue('message-agent-accent') - hue('message-peer-accent')).toBeGreaterThanOrEqual(40)
   })
+
+  it('keeps Squawk code chip text AA-readable on its tinted surface in both themes', () => {
+    for (const theme of THEMES) {
+      const fg = resolveToken('accent-text', theme.tokens, theme.fallback)
+      const bg = resolveToken('task-brand-selected', theme.tokens, theme.fallback)
+      const ratio = contrastRatio(fg, bg)
+      expect(ratio, `${theme.name} --accent-text on --task-brand-selected (${ratio.toFixed(2)}:1)`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
 })

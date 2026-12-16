@@ -466,6 +466,7 @@
   --color-accent-strong-foreground: var(--accent-strong-foreground);
   --color-accent-text: var(--accent-text);
   --color-accent-icon: var(--accent-icon);
+  --color-task-brand-selected: var(--task-brand-selected);
   --color-merged-strong: var(--merged-strong);
   --color-merged-text: var(--merged-text);
   --color-running: var(--running);
