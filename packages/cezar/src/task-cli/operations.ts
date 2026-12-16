@@ -523,14 +523,18 @@ export interface AcknowledgeTaskResultOptions {
   signal?: AbortSignal | undefined;
 }
 
+function requireResultId(id: string): void {
+  if (!taskResultIdSchema.safeParse(id).success) {
+    throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${id}'` });
+  }
+}
+
 export async function acknowledgeTaskResult(
   cockpit: Cockpit,
   id: string,
   options: AcknowledgeTaskResultOptions = {},
 ): Promise<TaskResultAcknowledgeResponse> {
-  if (!taskResultIdSchema.safeParse(id).success) {
-    throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${id}'` });
-  }
+  requireResultId(id);
   const query = taskResultQuery({ id, includeDiff: options.includeDiff, maxChars: options.maxChars });
   const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/result/acknowledge${query}`, {
     method: 'POST',
@@ -541,11 +545,14 @@ export async function acknowledgeTaskResult(
   return parsed.success ? parsed.data : invalidResponse('result acknowledge');
 }
 
+async function resolvedResultInput<T extends GetTaskResultInput | GetTaskSummaryInput>(cockpit: Cockpit, input: T): Promise<T> {
+  const id = await resolveTaskId(cockpit, input.id, 'inspect', input.signal);
+  requireResultId(id);
+  return { ...input, id };
+}
+
 export async function getTaskResult(cockpit: Cockpit, input: GetTaskResultInput): Promise<TaskResult> {
-  input = { ...input, id: await resolveTaskId(cockpit, input.id, 'inspect', input.signal) };
-  if (!taskResultIdSchema.safeParse(input.id).success) {
-    throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${input.id}'` });
-  }
+  input = await resolvedResultInput(cockpit, input);
   if (input.maxChars !== undefined && (!Number.isInteger(input.maxChars) || input.maxChars < 1 || input.maxChars > TASK_RESULT_DIFF_MAX_CHARS)) {
     throw new TaskCliError(64, { code: 'invalid_input', error: `maxChars must be an integer from 1 to ${TASK_RESULT_DIFF_MAX_CHARS}` });
   }
@@ -569,10 +576,7 @@ export interface GetTaskSummaryInput {
 }
 
 export async function getTaskSummary(cockpit: Cockpit, input: GetTaskSummaryInput): Promise<TaskSummaryPage> {
-  input = { ...input, id: await resolveTaskId(cockpit, input.id, 'inspect', input.signal) };
-  if (!taskResultIdSchema.safeParse(input.id).success) {
-    throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${input.id}'` });
-  }
+  input = await resolvedResultInput(cockpit, input);
   if (input.offset !== undefined && (!Number.isInteger(input.offset) || input.offset < 1)) {
     throw new TaskCliError(64, { code: 'invalid_input', error: 'offset must be a positive integer' });
   }

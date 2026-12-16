@@ -257,7 +257,7 @@ describe('the cold reader and the store read every repaired row alike', () => {
         const run = decodeRunRecord(JSON.stringify(raw))!;
         reconcileLoadedRun(run, { keepLive: true });
         rescopeRun(run, identity);
-        const expected = plain(toRunSummary(run));
+        const expected = plain(toRunSummary({ ...run, squawkCode: store.codes.squawkCode(raw.id) }));
         expect({ id: raw.id, cold: cold.get(raw.id) }).toEqual({ id: raw.id, cold: expected });
         expect({ id: raw.id, store: owned.get(raw.id) }).toEqual({ id: raw.id, store: expected });
       }
@@ -327,7 +327,7 @@ describe('cold search counts matches after projection', () => {
     // oldest matches through its own title. A cap counted before projection returns nothing.
     seedRuns(dir, [
       record({ id: 'own', title: 'Fix 43 flaky tests', createdAt: '2026-01-01T00:00:00Z', referencedIssueUrl: undefined, referencedIssueCandidates: [], issueNumber: undefined, referencedIssueNumberSeeded: false, referencedPullRequestUrl: undefined, referencedPrCandidates: [] }),
-      ...['f1', 'f2', 'f3'].map((id, i) => record({ id, createdAt: `2026-09-0${i + 1}T00:00:00Z` })),
+      ...['f1', 'f2', 'f3'].map((id, i) => record({ id, archived: true, createdAt: `2026-09-0${i + 1}T00:00:00Z` })),
     ]);
     expect(searchRunIndexFromDisk(dir, '43', { limit: 1 }).runs.map((run) => run.id)).toEqual(['f3']);
     expect(searchRunIndexFromDisk(dir, '43', { handle, limit: 1 })).toEqual({ runs: [expect.objectContaining({ id: 'own' })], truncated: false });
@@ -349,8 +349,9 @@ describe('cold reads of runs.db', () => {
     const db = RunDatabase.open(dbPath());
     // A record that would not even parse: only its summary can be what the reader returned.
     db.transaction({ upserts: [{ ...encodeRunRow(run), data: 'not a record' }], deletes: [], meta: { [RUNS_IMPORT_COMPLETE_KEY]: '{}' } });
+    const squawkCode = db.squawkCode(run.id);
     db.close();
-    expect(readRunIndexFromDisk(dir).runs).toEqual([JSON.parse(JSON.stringify(toRunSummary(run)))]);
+    expect(readRunIndexFromDisk(dir).runs).toEqual([JSON.parse(JSON.stringify(toRunSummary({ ...run, squawkCode })))]);
   });
 
   it('leaves out a row it had to decode and could not, and says so once per project', () => {
