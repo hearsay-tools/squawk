@@ -21,7 +21,7 @@ let url: string
 
 beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
-  const html = '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>'
+  const html = '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root" data-slot="plugin-screen-host"></div><script type="module" src="./fixture.tsx"></script></body></html>'
   // Compile the moved editor exactly like a plugin. Let the cockpit import map supply
   // the shared runtime instead of asking Vite to resolve the types-only kit package.
   const editor = resolve(webRoot, '../cezar/src/features/automations/screen-src/editor.tsx')

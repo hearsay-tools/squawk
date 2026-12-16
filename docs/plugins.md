@@ -162,7 +162,10 @@ For CSS, follow [the bundled builder](../packages/cezar/scripts/build-plugin-scr
 Compile Tailwind v4 with the cockpit theme blocks as `@theme reference` and
 include the cockpit custom variants. Scan screen source for utility classes.
 Emit `@layer utilities { @tailwind utilities; }`, then wrap screen-specific
-rules in `@layer components` and scope them to the screen. Do not emit `:root`
+rules in `@layer components`. Wrap both layers in
+`@scope ([data-slot="plugin-screen-host"]) { … }` so late utilities cannot
+hide the cockpit sidebar or change the breadcrumb. The screen host supplies
+the scope element with `display: contents`. Omit empty styles. Do not emit `:root`
 tokens. This keeps theme changes and unlayered 44 px touch rules in control.
 Host plugins supply the finished CSS; Squawk does not rewrite it.
 

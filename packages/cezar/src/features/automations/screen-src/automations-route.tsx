@@ -46,8 +46,8 @@ export function AutomationsRoute({ mode = 'list' }: { mode?: 'list' | 'new' | 'e
   }
 
   // Before every mode branch, so all four `/automations*` routes degrade the same way.
-  // Absent feature (plugin not loaded) renders the cockpit's Not Found view; `HSQ_AUTOMATIONS=0`
-  // keeps the explicit `"Automations are off"` page.
+  // An absent plugin never mounts: ScreenFallback renders the full NotFoundRoute.
+  // Only a mounted screen missing its capability needs this defensive fallback.
   if (availability === 'absent') {
     return <MissingPage />
   }

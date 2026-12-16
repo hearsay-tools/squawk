@@ -6,6 +6,10 @@ afterEach(() => { vi.useRealTimers() })
 
 describe('relativeIn', () => {
   const from = Date.parse('2026-07-14T12:00:00.000Z')
+  it.each([NaN, Infinity, -Infinity])('shows a placeholder for invalid time %s', value => {
+    expect(relativeIn(from, value)).toBe('—')
+    expect(relativeIn(value, from)).toBe('—')
+  })
   it.each([
     [-5_000, 'now'],
     [0, 'now'],

@@ -59,7 +59,9 @@ export async function compileScreenStyle(entry, stylePath) {
   const css = compiler.build(candidates) + (custom ? `\n@layer components {${custom}}` : '');
   const { code } = await transform(css, { loader: 'css', minify: true, legalComments: 'none' });
   if (code.includes(':root')) throw new Error(`${entry} cannot redefine cockpit root tokens`);
-  return code.trim() === '@layer utilities;' ? '' : code.trim();
+  if (!code.trim() || code.trim() === '@layer utilities;') return '';
+  // Late utilities such as .hidden must not override the cockpit sidebar's md:flex.
+  return `@scope ([data-slot="plugin-screen-host"]){${code.trim()}}`;
 }
 
 export async function screenAssets(id, entry) {

@@ -173,7 +173,7 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
                   <TabCount count={archivedEntries.length} />
                 </button>
               </div>
-            ) : <span className="hidden sm:block" />}
+            ) : <span className="max-sm:hidden" />}
             <div className="sm:pb-2.5">
               <SchedulerStatus data={data} />
             </div>
