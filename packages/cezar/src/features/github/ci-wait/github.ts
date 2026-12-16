@@ -2,6 +2,7 @@ import { productEnv } from '../../../core/product-env.ts';
 import { spawn } from 'node:child_process';
 import { z } from '@hearsay-tools/squawk/plugin';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merge-observations.ts';
+import { parseSupersededRuns, supersededChecksArgs, supersedingRun, type CheckRun } from '../github-superseded-checks.ts';
 import { mergeProgressArgs, mergeProgressResponseSchema, mergeRequestObservation, type GithubMergeRequest } from './merge-progress.ts';
 import {
   MAX_THREAD_PAGES,
@@ -271,6 +272,36 @@ export function parseChecksObservation(text: string): GithubChecksObservation {
   return { headSha: head.toLowerCase(), mergeable, mergeStateStatus, checks: [...newest.values()].map(entry => entry.row) };
 }
 
+/** The check names whose cancelled row a later run may have replaced: runs of a workflow, not status contexts. */
+export function cancelledCheckNames(checks: readonly GithubCheck[]): string[] {
+  return [...new Set(checks.filter(check => check.bucket === 'cancel' && check.workflow).map(check => check.name))];
+}
+function rowRun(check: GithubCheck): CheckRun {
+  return { name: check.name, workflow: check.workflow ?? '', startedAt: check.startedAt ?? '', cancelled: check.bucket === 'cancel',
+    status: check.state, conclusion: check.state, link: check.link };
+}
+/** The row a replacing run shows in place of the cancelled `check`, with its required flag. */
+function replacementRow(check: GithubCheck, run: CheckRun): GithubCheck {
+  const state = run.conclusion || run.status;
+  return { name: check.name, state, link: run.link, bucket: bucketOf(state), workflow: run.workflow, startedAt: run.startedAt,
+    ...(check.required !== undefined ? { required: check.required } : {}),
+    ...(run.conclusion && run.status !== 'COMPLETED' ? { stale: true } : {}) };
+}
+/**
+ * Each cancelled row that a later run replaced, judged over its own rows and `extra` runs: dropped when
+ * the replacement is a row already, else shown as the replacement, so a required check stays present.
+ */
+export function replaceSupersededChecks(checks: GithubCheck[], extra: readonly CheckRun[]): GithubCheck[] {
+  const rowRuns = new Map(checks.map((check): [GithubCheck, CheckRun] => [check, rowRun(check)]));
+  const fromRows = new Set(rowRuns.values());
+  const runs = [...fromRows, ...extra];
+  return checks.flatMap(check => {
+    const replacement = supersedingRun(rowRuns.get(check)!, runs);
+    if (!replacement) return [check];
+    return fromRows.has(replacement) ? [] : [replacementRow(check, replacement)];
+  });
+}
+
 /** The GitHub PR wait reads (hearsay-tools/squawk#4474). A test passes the client as the watcher's port. */
 export class GithubCiClient implements PrWaitPort {
   readonly forge = 'github';
@@ -375,7 +406,25 @@ export class GithubCiClient implements PrWaitPort {
   async observe(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubChecksObservation> {
     const result = await this.query(checksQueryArgs(pr), signal);
     if (result.code !== 0) throw commandError(result);
-    return parseChecksObservation(result.stdout);
+    const observed = parseChecksObservation(result.stdout);
+    return { ...observed, checks: await this.withoutSupersededCancels(pr, observed.checks, signal) };
+  }
+  /**
+   * The rollup leaves out `pull_request_review_comment` runs (hearsay-tools/squawk#5425), so a cancelled
+   * row is checked against every run of its name on the head. A failed or malformed read keeps the rows:
+   * a cancellation is never hidden on a guess.
+   */
+  private async withoutSupersededCancels(pr: CiPrIdentity, checks: GithubCheck[], signal: AbortSignal): Promise<GithubCheck[]> {
+    const args = productEnv('DRY_RUN', this.env) === '1' ? undefined : supersededChecksArgs(pr, cancelledCheckNames(checks));
+    if (!args) return checks;
+    try {
+      const result = await this.query(args, signal);
+      const extra = result.code === 0 ? parseSupersededRuns(result.stdout) : undefined;
+      return extra ? replaceSupersededChecks(checks, extra) : checks;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return checks;
+    }
   }
   private validateGithubPrUrl(prUrl: string, hostMessage: string): void {
     const parsedUrl = ciWaitRequestSchema.safeParse({ pr: prUrl });

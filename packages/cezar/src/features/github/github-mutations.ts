@@ -9,7 +9,8 @@ import { gh, githubContext } from '../../server/github-cli.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';
 import { fetchGithubMergeRequirements } from './github-merge-requirements.ts';
-import { mergePrSchema, normalizeMergeState } from './github-merge-state.ts';
+import { mergePrSchema, normalizeMergeState, rollupCancelledNames } from './github-merge-state.ts';
+import { parseSupersededRuns, supersededChecksArgs, type CheckRun } from './github-superseded-checks.ts';
 import { mergedPullRequestChunk } from './github-merged-pr-chunk.ts';
 import { canonicalRepoRef, forgetRepoHandle } from '../../server/github-repo-handle.ts';
 import { githubRequestGate, isGithubRateLimit } from '../../core/github-request-gate.ts';
@@ -43,6 +44,28 @@ const GRAPHQL_MERGE_METHOD: Record<ForgeMergeMethod, 'MERGE' | 'SQUASH' | 'REBAS
   squash: 'SQUASH',
   rebase: 'REBASE',
 };
+
+/**
+ * The head's runs of each cancelled rollup check, read only when the rollup holds a cancelled run
+ * (hearsay-tools/squawk#5425). The rollup omits `pull_request_review_comment` runs, which can replace
+ * a cancelled one. A failed or malformed read gives no runs: a cancellation is never hidden on a guess.
+ */
+async function fetchSupersedingRuns(
+  repoRoot: string,
+  repoRef: GithubRepoRef,
+  pr: z.infer<typeof mergePrSchema>,
+): Promise<CheckRun[]> {
+  const args = supersededChecksArgs(
+    { repository: `${repoRef.owner}/${repoRef.repo}`, headSha: pr.headRefOid },
+    rollupCancelledNames(pr.statusCheckRollup),
+  );
+  if (!args) return [];
+  try {
+    return parseSupersededRuns(await gh(repoRoot, args)) ?? [];
+  } catch {
+    return [];
+  }
+}
 
 export async function fetchPrMergeState(
   repoRoot: string,
@@ -86,16 +109,17 @@ export async function fetchPrMergeState(
     if (!matchesGithubPullRequest({ ...repoRef, number }, parsedPr)) { forgetRepoHandle(repoRoot); return { available: false, reason: 'GitHub returned a different pull request.' }; }
     if (parsedPr.id) prNodeIdCache.set(key, parsedPr.id);
     mergedPullRequestObservations.observe({ ...repoRef, number }, parsedPr);
-    const [policyOut, requirements] = await Promise.all([
+    const [policyOut, requirements, extraRuns] = await Promise.all([
       gh(repoRoot, ['api', `repos/${repoRef.owner}/${repoRef.repo}`]),
       fetchGithubMergeRequirements((args) => gh(repoRoot, args), repoRef.owner, repoRef.repo, parsedPr.baseRefName, number),
+      fetchSupersedingRuns(repoRoot, repoRef, parsedPr),
     ]);
     if (requirements.queueHeadSha && requirements.queueHeadSha.toLowerCase() !== parsedPr.headRefOid.toLowerCase()) {
       return { available: false, reason: 'Pull request head changed while reading merge-queue state; retry.' };
     }
     const value: ForgePrMergeStateResult = {
       available: true,
-      mergeState: normalizeMergeState(parsedPr, JSON.parse(policyOut), requirements),
+      mergeState: normalizeMergeState(parsedPr, JSON.parse(policyOut), requirements, extraRuns),
     };
     mergeStateCache.set(key, { at: Date.now(), value });
     return value;

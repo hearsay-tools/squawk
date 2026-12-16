@@ -49,6 +49,28 @@ describe('durable scratch cleanup evidence', () => {
     return { run, generation, dataDir, scratch };
   }
 
+  it('decodes only workers with scratch or pending cleanup during recovery', async () => {
+    const { run, dataDir, scratch } = await completed();
+    const evidence = '12345678-1234-4234-8234-123456789abc';
+    writeFileSync(join(dataDir, 'runs', `${evidence}.execution.json`), '{}');
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => []);
+    const getRun = vi.spyOn(store, 'getRun');
+    try {
+      rmSync(scratch, { recursive: true });
+      cleanup.recover();
+      expect(getRun).not.toHaveBeenCalledWith(run.id);
+      expect(getRun).not.toHaveBeenCalledWith(evidence);
+      for (const id of [run.id, evidence]) mkdirSync(agentTmpDir(dataDir, id), { recursive: true });
+      cleanup.recover();
+      expect(getRun).toHaveBeenCalledWith(run.id);
+      expect(getRun).toHaveBeenCalledWith(evidence);
+      getRun.mockClear();
+      rmSync(scratch, { recursive: true });
+      cleanup.schedule(run.id, { sweep: true });
+      expect(getRun).toHaveBeenCalledExactlyOnceWith(run.id);
+    } finally { cleanup.pause(); }
+  });
+
   it('keeps worker scratch while a job recorded in it runs and removes it at the first check after the job ends', async () => {
     const { run, dataDir, scratch } = await completed();
     // A record naming this live process stands for a running supervisor (hearsay-tools/squawk#3138).

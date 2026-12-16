@@ -3,16 +3,19 @@ import { chmodSync, copyFileSync, existsSync, statSync, mkdirSync, mkdtempSync, 
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, describe, expect, it } from 'vitest';
-import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { RUNS_DB_FILE, RunDatabase } from '../runs/run-database.ts';
-import { seedRuns } from '../runs/run-store.testkit.ts';
+import { overwriteRunColumns, seedRuns } from '../runs/run-store.testkit.ts';
+import { openClaimSession, closeClaimSession } from '../runs/run-claims.ts';
+import { moveProjectWhenIdle } from './auto.ts';
+import { projectForeignTasksOffline, projectKeptRunIds } from './live.ts';
 import { gitMvCommands, gitReportedPath, handoffWorktreeLine, pathMapper, planProjectMigration, redirectedComponent, rewriteHandoffWorktreeLine } from './plan.ts';
 
 /** The read-only planner and its path rules (hearsay-tools/cezarion#3088). */
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 function scratch(): string {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'cez-migration-plan-'));
@@ -100,6 +103,68 @@ describe('paths Git reports and paths a move passes through', () => {
     expect(redirectedComponent(base, join(base, 'a/link/x'))).toBe(join(base, 'a/link'));
     expect(redirectedComponent(base, join(base, 'a/file/x'))).toBe(join(base, 'a/file'));
     expect(redirectedComponent(join(base, 'a'), join(base, 'outside'))).toBe(join(base, 'outside'));
+  });
+});
+
+describe('offline run inspection', () => {
+  it('does not decode unrelated archives for claims, kept tasks or path rewrites', async () => {
+    const { root, source } = repository();
+    const history = makeRunRecord({ id: 'history', archived: true });
+    seedRuns(source, [history, makeRunRecord({ id: 'kept' }), makeRunRecord({ id: 'claimed', archived: true })]);
+    const owner = openClaimSession();
+    try {
+      const db = RunDatabase.open(join(source, RUNS_DB_FILE));
+      try { db.takeClaims(owner, [{ family: 'claimed', expect: null }]); } finally { db.close(); }
+      const parse = vi.spyOn(JSON, 'parse');
+      expect(projectForeignTasksOffline(root).map(task => task.id)).toEqual(['claimed']);
+      expect(projectKeptRunIds(root)).toEqual(new Set(['kept', 'claimed']));
+      expect((await planProjectMigration(root)).blockers).toEqual([]);
+      expect(parse.mock.calls.map(([text]) => text)).not.toContain(JSON.stringify(history));
+      expect(await moveProjectWhenIdle(root, { homes: [], log: vi.fn() })).toMatchObject({ status: 'blocked', reason: expect.stringContaining('task claimed') });
+    } finally { closeClaimSession(owner.session); }
+  });
+
+  it('resolves duplicate candidate ids in directory order and refuses unreadable live and unarchived rows', () => {
+    const { root, source } = repository();
+    seedRuns(source, [makeRunRecord({ id: 'both', archived: true })]);
+    const other = join(root, '.ai/squawk');
+    seedRuns(other, [makeRunRecord({ id: 'both' })]);
+    expect(projectKeptRunIds(root)).toEqual(new Set());
+    seedRuns(source, [makeRunRecord({ id: 'bad' })]);
+    overwriteRunColumns(source, 'bad', { data: '{}' });
+    expect(() => projectKeptRunIds(root)).toThrow('not archived but their records cannot be read: bad');
+    seedRuns(source, [makeRunRecord({ id: 'live', status: RUN_STATUS.running, archived: true })]);
+    overwriteRunColumns(source, 'live', { data: '{}' });
+    expect(() => projectForeignTasksOffline(root)).toThrow('marked live but their records cannot be read: live');
+    expect(() => projectKeptRunIds(root)).toThrow('marked live but their records cannot be read: live');
+  });
+
+  it('opens one private WAL snapshot on automatic conflict; a dry run still reports evidence and rewrites', async () => {
+    const { root, source } = repository();
+    const staging = scratch();
+    seedRuns(staging, [makeRunRecord({ id: 'old', archived: true })]);
+    const writer = new DatabaseSync(join(staging, RUNS_DB_FILE));
+    const from = join(source, 'gone');
+    try {
+      writer.prepare('UPDATE runs SET data = ?').run(JSON.stringify({ worktreePath: from }).replace('cezar', '\\u0063ezar'));
+      for (const suffix of ['', '-wal']) copyFileSync(join(staging, RUNS_DB_FILE + suffix), join(source, RUNS_DB_FILE + suffix));
+    } finally { writer.close(); }
+    mkdirSync(join(root, '.ai/squawk'));
+    for (const dir of [source, join(root, '.ai/squawk')]) writeFileSync(join(dir, 'config.json'), '{}');
+    mkdirSync(join(source, 'runs'));
+    writeFileSync(join(source, 'runs/bad.execution.json'), '{');
+    const open = vi.spyOn(RunDatabase, 'openReadOnly');
+    const scan = vi.spyOn(RunDatabase.prototype, 'listWhere');
+    const result = await moveProjectWhenIdle(root, { homes: [], log: vi.fn() });
+    expect(result).toEqual({ status: 'blocked', reason: `${join(root, '.ai/squawk/config.json')}: ${join(source, 'config.json')} would replace an existing path` });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]?.[0]).not.toBe(join(source, RUNS_DB_FILE));
+    expect(scan).not.toHaveBeenCalled();
+    const plan = await planProjectMigration(root);
+    expect(plan.conflicts).toHaveLength(1);
+    expect(plan.blockers).toEqual([expect.stringContaining('bad.execution.json')]);
+    expect(plan.rewrites).toContainEqual(expect.objectContaining({ kind: 'run-row', from }));
+    expect(existsSync(join(source, `${RUNS_DB_FILE}-shm`))).toBe(false);
   });
 });
 

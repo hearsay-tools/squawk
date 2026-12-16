@@ -61,7 +61,7 @@ it('opens, watches and resolves a plugin wait through squawk_wait and the engine
   const parked = { ...f.store.getRun(f.run.id)!, status: RUN_STATUS.waiting };
   const waitingOn = computeWaitingOn(parked);
   expect(waitingOn).toEqual({ kind: WAIT_KIND.plugin, pluginKind: 'deploy', waitId: opened.wait.id, summary: 'deploy to staging' });
-  expect(deriveAttention({ ...parked, waitingOn })).toMatchObject({ rung: 'monitoring', label: 'deploy to staging' });
+  expect(deriveAttention({ ...parked, waitingOn })).toMatchObject({ rung: 'monitoring', label: 'waiting on deploy to staging' });
   expect(deriveWebhookState({ ...parked, waitingOn })).toBe('waiting-other');
 
   watches[0]!.resolve({ rollout: 'finished' });

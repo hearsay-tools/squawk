@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import {
   chmodSync,
   existsSync,
@@ -28,6 +29,7 @@ import {
   agentShortTmpDir,
   agentTmpDir,
   agentTmpDirLocations,
+  agentTmpDirMayExist,
   agentTmpDirOwnershipProven,
   agentTmpEnv,
   firstSocketSafeDir,
@@ -75,6 +77,48 @@ describe('agentTmpEnv — per-run temp directory (#785)', () => {
 
   afterEach(() => {
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('checks each pointer, short claim and absent fallback once per cleanup probe', () => {
+    const id = 'missing-run';
+    const local = agentTmpDir(dataDir, id);
+    const fallback = agentTmpDirLocations(dataDir, id)[2]!;
+    using reads = vi.spyOn(fs, 'readFileSync');
+    using stats = vi.spyOn(fs, 'lstatSync');
+    expect(agentTmpDirMayExist(dataDir, id)).toBe(false);
+    for (const marker of [join(local, '.cez-fallback'), join(local, '.cez-fallback-previous'), join(agentShortTmpDir(dataDir, id), '.cez-run')]) {
+      expect(reads.mock.calls.filter(([path]) => path === marker)).toHaveLength(1);
+    }
+    expect(stats.mock.calls.filter(([path]) => path === fallback)).toHaveLength(1);
+  });
+
+  it('retains uncertain claims and unreadable pointers but skips a proven short-name collision', () => {
+    const id = '12345678-a';
+    const short = agentShortTmpDir(dataDir, id);
+    mkdirSync(short, { recursive: true });
+    writeFileSync(join(short, '.cez-run'), 'invalid');
+    expect(agentTmpDirMayExist(dataDir, id)).toBe(true);
+    writeFileSync(join(short, '.cez-run'), '12345678-b');
+    expect(agentTmpDirMayExist(dataDir, id)).toBe(false);
+    mkdirSync(join(agentTmpDir(dataDir, id), '.cez-fallback'), { recursive: true });
+    expect(agentTmpDirMayExist(dataDir, id)).toBe(true);
+    expect(agentTmpDirMayExist(dataDir, '../unsafe')).toBe(true);
+  });
+
+  it('retains a dangling fallback symlink and a foreign replacement without authorizing removal', () => {
+    const id = 'replaced';
+    const fallback = agentTmpDirLocations(dataDir, id)[2]!;
+    symlinkSync(join(dataDir, 'missing'), fallback, 'dir');
+    try {
+      expect(agentTmpDirMayExist(dataDir, id)).toBe(true);
+      expect(agentTmpDirOwnershipProven(dataDir, id)).toBe(false);
+      rmSync(fallback);
+      mkdirSync(fallback);
+      writeFileSync(join(fallback, '.cez-owner'), 'foreign');
+      expect(agentTmpDirMayExist(dataDir, id)).toBe(true);
+      expect(agentTmpDirOwnershipProven(dataDir, id)).toBe(false);
+    } finally { rmSync(fallback, { recursive: true, force: true }); }
+    expect(agentTmpDirMayExist(dataDir, id)).toBe(false);
   });
 
   it('gives the run its own directory and creates it before the backend spawns', () => {

@@ -1,13 +1,10 @@
-import { z } from '@hearsay-tools/squawk/plugin';
 import type { WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
 import { CI_OUTPUT_LIMIT, CI_WATCH_INTERVAL_SECONDS, CiGithubError } from './ci-wait/github.ts';
 import { failed, WorkflowRunClient, type ActionsRun } from './workflow-run-client.ts';
-import { commitSha, workflowRequest, workflowSummary } from './workflow-run-request.ts';
+import { workflowPayloadSchema, workflowSummary, type WorkflowPayload } from './workflow-run-request.ts';
 
-const payloadSchema = z.object({
-  target: workflowRequest, sha: commitSha.optional(), selected: z.number().int().positive().optional(), since: z.iso.datetime().optional(),
-});
-type Payload = z.infer<typeof payloadSchema>;
+type Payload = WorkflowPayload;
+const payloadSchema = workflowPayloadSchema;
 
 class PendingPin extends Error {
   constructor(readonly payload: Payload) { super('Workflow checkpoint not saved'); }

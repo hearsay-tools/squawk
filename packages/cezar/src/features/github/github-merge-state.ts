@@ -1,5 +1,6 @@
 import { z } from '@hearsay-tools/squawk/plugin';
 import type { GithubMergeRequirements } from './github-merge-requirements.ts';
+import { supersedingRun, type CheckRun } from './github-superseded-checks.ts';
 import type { ForgeMergeMethod, ForgePrCheck, ForgePrMergeState } from './types.ts';
 
 const mergeCheckSchema = z.object({
@@ -109,22 +110,34 @@ function isCancelled(check: MergeCheck): boolean {
   return (check.conclusion || check.state || check.status || '').toUpperCase() === 'CANCELLED';
 }
 
-/** A cancelled run that a later run of the same check in the same workflow replaced, such as a
- *  `cancel-in-progress` run; GitHub keeps both on the head (hearsay-tools/squawk#5289). */
-function isSupersededCancel(check: MergeCheck, rollup: readonly MergeCheck[]): boolean {
-  if (!isCancelled(check) || !check.name || !check.workflowName || !check.startedAt) return false;
-  return rollup.some((other) => other !== check
-    && other.name === check.name
-    && other.workflowName === check.workflowName
-    && !isCancelled(other)
-    && Boolean(other.startedAt && other.startedAt > check.startedAt!));
+function mergeCheckRun(check: MergeCheck): CheckRun {
+  return { name: check.name ?? '', workflow: check.workflowName ?? '', startedAt: check.startedAt ?? '', cancelled: isCancelled(check),
+    status: check.status ?? check.state ?? '', conclusion: check.conclusion ?? '', link: check.detailsUrl ?? check.targetUrl ?? '' };
 }
 
-function mergePrChecks(pr: MergePr, requirements: GithubMergeRequirements): ForgePrCheck[] {
+/** The rollup entry a replacing run shows in place of a cancelled one. */
+function replacementCheck(run: CheckRun): MergeCheck {
+  return { name: run.name, workflowName: run.workflow, startedAt: run.startedAt, status: run.status, conclusion: run.conclusion, ...(run.link ? { detailsUrl: run.link } : {}) };
+}
+
+/** The names of the rollup's cancelled runs; the head's other runs of these names can replace them. */
+export function rollupCancelledNames(rollup: readonly MergeCheck[] | null | undefined): string[] {
+  return [...new Set((rollup ?? []).filter((check) => isCancelled(check) && check.workflowName).flatMap((check) => check.name ? [check.name] : []))];
+}
+
+function mergePrChecks(pr: MergePr, requirements: GithubMergeRequirements, extraRuns: readonly CheckRun[]): ForgePrCheck[] {
   const rollup = pr.statusCheckRollup ?? [];
-  const checks: ForgePrCheck[] = rollup
-    .filter((check) => !isSupersededCancel(check, rollup))
-    .map((check) => mergePrCheckRow(check, requirements));
+  // A cancelled run that a later run of its check and workflow replaced, such as a `cancel-in-progress`
+  // run, stays on the head (hearsay-tools/squawk#5289). The rollup omits some runs, so `extraRuns` joins it.
+  // A replacement already in the rollup drops the cancelled entry; one only `extraRuns` shows takes its place.
+  const rollupRuns = new Map(rollup.map((check): [MergeCheck, CheckRun] => [check, mergeCheckRun(check)]));
+  const fromRollup = new Set(rollupRuns.values());
+  const runs = [...fromRollup, ...extraRuns];
+  const checks: ForgePrCheck[] = rollup.flatMap((check) => {
+    const replacement = supersedingRun(rollupRuns.get(check)!, runs);
+    if (!replacement) return [mergePrCheckRow(check, requirements)];
+    return fromRollup.has(replacement) ? [] : [mergePrCheckRow(replacementCheck(replacement), requirements)];
+  });
   for (const name of requirements.requiredChecks) {
     if (!checks.some((check) => check.name === name)) checks.push({ name, state: 'pending', required: true });
   }
@@ -179,12 +192,25 @@ function mergePrConflictsBlocker(input: MergeEligibilityInput): MergeEligibility
   };
 }
 
+const FAILING_NAMES_SHOWN = 5;
+
+function failingChecksMessage(names: readonly string[], requiredUnknown: boolean): string {
+  const shown = names.slice(0, FAILING_NAMES_SHOWN).join(', ');
+  const more = names.length - FAILING_NAMES_SHOWN;
+  const unknown = requiredUnknown ? ' GitHub could not confirm which checks are required.' : '';
+  return `Failing checks: ${shown}${more > 0 ? ` and ${more} more` : ''}.${unknown}`;
+}
+
 function mergePrChecksFailingBlocker(input: MergeEligibilityInput, requireOptionalChecks = true): MergeEligibility | null {
   const checks = requireOptionalChecks ? input.checks : input.checks.filter((check) => check.required !== false);
-  if (!checks.some((check) => check.state === 'failing')) return null;
+  const failingChecks = checks.filter((check) => check.state === 'failing');
+  if (failingChecks.length === 0) return null;
+  const names = [...new Set(failingChecks.map((check) => check.name))];
+  // Only the pass without optional checks keeps a check because its required flag is unknown.
+  const requiredUnknown = !requireOptionalChecks && failingChecks.some((check) => check.required === null);
   return {
     eligibility: 'blocked',
-    blockers: [{ code: 'checks-failing', message: 'One or more checks are failing.' }],
+    blockers: [{ code: 'checks-failing', message: failingChecksMessage(names, requiredUnknown) }],
   };
 }
 
@@ -317,17 +343,29 @@ function mergeQueueStateFlags(
   };
 }
 
+/** What blocks the merge once optional checks are ignored; undefined while that pass is ready. */
+function blockersWithoutOptionalChecks(
+  input: MergeEligibilityInput,
+  canMerge: boolean,
+): Pick<ForgePrMergeState, 'blockersWithoutOptionalChecks'> {
+  if (canMerge) return {};
+  const optional = mergePrEligibility(input, false, input.requirements.requiresMergeQueue === true);
+  return optional.eligibility === 'ready' ? {} : { blockersWithoutOptionalChecks: optional.blockers };
+}
+
+/** `extraRuns` are runs of the head the rollup omits; they can show that a cancelled rollup run was replaced. */
 export function normalizeMergeState(
   raw: unknown,
   policyRaw: unknown,
   requirements: GithubMergeRequirements,
+  extraRuns: readonly CheckRun[] = [],
 ): ForgePrMergeState {
   const pr = mergePrSchema.parse(raw);
   const policy = repoMergePolicySchema.parse(policyRaw);
   const state = mergePrLifecycleState(pr);
   const mergeable = mergePrMergeable(pr);
   const reviewDecision = mergePrReviewDecision(pr, requirements);
-  const checks = mergePrChecks(pr, requirements);
+  const checks = mergePrChecks(pr, requirements, extraRuns);
   const { methods, defaultMethod } = mergePrMethods(policy, requirements);
   const eligibilityInput: MergeEligibilityInput = {
     state,
@@ -364,6 +402,7 @@ export function normalizeMergeState(
     defaultMethod,
     eligibility,
     blockers,
+    ...blockersWithoutOptionalChecks(eligibilityInput, canMerge),
     canMerge,
     canOverride,
     ...(canMergeWithoutOptionalChecks ? { canMergeWithoutOptionalChecks: true } : {}),

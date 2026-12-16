@@ -9,11 +9,11 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join as joinPath, resolve as resolvePath } from 'node:path';
 import type { BranchClass, BranchPrState, RepoBranchCountsResponse, RepoBranchEntry, RepoBranchesResponse } from '@open-mercato/cezar-contract';
-import { git } from './repo-branch-git.ts';
+import { git, walkHistory } from './repo-branch-git.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import { withWorktreeMutation, type WorktreeGitResult } from '../git-worktree-lock.ts';
 import { branchesInUse, ownedCleanupProtection, parseShortstat } from '../git-worktree.ts';
-import { branchKeepers, retainingRef } from '../branch-keepers.ts';
+import { reflogWitnesses, retainingRef, type ReflogQuery } from '../branch-keepers.ts';
 import { loadConfig } from '../config.ts';
 import type { BranchOwner } from '../runs/branch-owners.ts';
 import type { RunStatus } from '../runs/store.ts';
@@ -184,13 +184,27 @@ async function releasedReceiptBranches(root: string, protection: { branches: Rea
   runsByBranch: ReadonlyMap<string, BranchOwner[]>, heads: readonly HeadRow[],
   isActive: (runId: string) => boolean): Promise<Map<string, ReleasedBranch>> {
   const released = new Map<string, ReleasedBranch>();
-  await Promise.all(heads.map(async (head) => {
-    if (head.symbolic || !protection.branches.has(head.name)) return;
-    const owners = runsByBranch.get(head.name) ?? [];
-    if (!owners.every((run) => receiptOwnerReleasable(run, isActive))) return;
-    const proof = await reflogWitnesses(root, head.name, head.sha);
-    if (proof) released.set(head.name, { orphan: owners.length === 0, ...proof });
+  const logs: Array<ReflogQuery & { name: string; orphan: boolean; reflog: string }> = [];
+  const run = (args: string[]) => git(root, args);
+  let next = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (next < heads.length) {
+      const head = heads[next++]!;
+      if (head.symbolic || !protection.branches.has(head.name)) continue;
+      const owners = runsByBranch.get(head.name) ?? [];
+      if (!owners.every((owner) => receiptOwnerReleasable(owner, isActive))) continue;
+      const log = await readReflog(run, head.name);
+      if (!log.ok) continue;
+      const entries = log.stdout.split('\n').filter(sha => sha && sha !== head.sha);
+      logs.push({ name: head.name, branchRef: `refs/heads/${head.name}`, tip: head.sha,
+        entries, orphan: owners.length === 0, reflog: log.stdout });
+    }
   }));
+  const proofs = await reflogWitnesses(run, (args, visit) => walkHistory(root, args, visit), logs);
+  for (const { name, branchRef, orphan, reflog } of logs) {
+    const witnesses = proofs.get(branchRef);
+    if (witnesses) released.set(name, { orphan, reflog, witnesses });
+  }
   return released;
 }
 
@@ -220,16 +234,6 @@ async function deleteVerifies(run: (args: string[]) => Promise<WorktreeGitResult
 /** An orphan receipt's landed branch stays in use: the owned-workspace removal deletes it. */
 function keepOrphanLandedBranches(drafts: Draft[], released: ReadonlyMap<string, ReleasedBranch>): void {
   for (const d of drafts) if (released.get(d.head.name)?.orphan && (d.cls === 'merged' || d.cls === 'empty')) d.cls = 'active';
-}
-
-/** The reflog of `branch` as read, and for each entry not under `tip` another branch or
- *  remote-tracking ref that contains it; null when one has none, or when one ref is seen at two tips. */
-async function reflogWitnesses(root: string, branch: string, tip: string): Promise<Pick<ReleasedBranch, 'witnesses' | 'reflog'> | null> {
-  const log = await readReflog((args) => git(root, args), branch);
-  if (!log.ok) return null;
-  const entries = log.stdout.split('\n').filter((sha) => sha && sha !== tip);
-  const proof = await branchKeepers((args) => git(root, args), entries, { branchRef: `refs/heads/${branch}`, tip, tipKept: true });
-  return proof.unkept.length ? null : { reflog: log.stdout, witnesses: proof.witnesses };
 }
 
 function readReflog(run: (args: string[]) => Promise<WorktreeGitResult>, branch: string): Promise<WorktreeGitResult> {

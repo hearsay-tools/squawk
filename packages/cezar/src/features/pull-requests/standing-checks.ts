@@ -12,6 +12,7 @@ import type { QueuedCheckClock } from './queued-checks.ts';
 import type { RequiredChecks } from './required-checks.ts';
 import { failedChecksFingerprint, summarizeChecks } from './standing-triggers.ts';
 import {
+  decidingCancellations as decidingCancels,
   decidingChecks as deciding,
   settledChecksOutcome as settledOutcome,
   workflowRunsOutcome as runsFailure,
@@ -68,6 +69,8 @@ interface CheckFlags {
   prevStuckFp?: string | undefined;
   prevStuckKeys?: readonly string[] | undefined;
   prevWorkflowFailureFp?: string | undefined;
+  /** The base branch's required check names, once read and not empty: they decide a cancellation. */
+  requiredNames?: readonly string[] | undefined;
 }
 
 function checkAttemptKey(check: ForgeCheck): string {
@@ -141,9 +144,9 @@ function evaluateFailOrCancel(
   hasUnfinished: boolean,
 ): FiredCheck | undefined {
   if (!flags.wantsFailed) return undefined;
-  const settled = hasUnfinished ? undefined : settledOutcome(scoped);
+  const settled = hasUnfinished ? undefined : settledOutcome(scoped, flags.requiredNames);
   const failRows = (checksMode === 'all' ? scoped : deciding(scoped)).filter(c => c.bucket === 'fail');
-  const cancelRows = deciding(scoped).filter(c => c.bucket === 'cancel');
+  const cancelRows = decidingCancels(scoped, flags.requiredNames).filter(c => c.bucket === 'cancel');
   const cancelFp = cancelRows.length > 0 ? failedChecksFingerprint(cancelRows.map(checkAttemptKey)) : undefined;
   if (failRows.length > 0) {
     const fp = failedChecksFingerprint(failRows.map(checkAttemptKey));
@@ -163,7 +166,7 @@ function evaluateFailOrCancel(
 
 function computePendingClears(checksMode: 'required' | 'all', scoped: ForgeCheck[], queued: QueuedCheckClock, flags: CheckFlags): CheckClears {
   const failRows = (checksMode === 'all' ? scoped : deciding(scoped)).filter(c => c.bucket === 'fail');
-  const cancelRows = deciding(scoped).filter(c => c.bucket === 'cancel');
+  const cancelRows = decidingCancels(scoped, flags.requiredNames).filter(c => c.bucket === 'cancel');
   const { hasRetainedStuck, ...stuckClears } = computeStuckClear(queued, flags);
   const keepSettledStuck = flags.prevSettledOutcome === 'stuck' && hasRetainedStuck;
   return {
@@ -176,7 +179,7 @@ function computePendingClears(checksMode: 'required' | 'all', scoped: ForgeCheck
 
 function computeSettledClears(checksMode: 'required' | 'all', scoped: ForgeCheck[], flags: CheckFlags): CheckClears {
   const failRows = (checksMode === 'all' ? scoped : deciding(scoped)).filter(c => c.bucket === 'fail');
-  const cancelRows = deciding(scoped).filter(c => c.bucket === 'cancel');
+  const cancelRows = decidingCancels(scoped, flags.requiredNames).filter(c => c.bucket === 'cancel');
   const hasPrevStuck = (flags.prevStuckKeys?.length ?? 0) > 0 || flags.prevStuckFp !== undefined;
   return {
     ...(failRows.length === 0 && flags.prevFailedFp !== undefined ? { clearFailed: true } : {}),
@@ -208,16 +211,23 @@ function evaluateSettledRows(
       ...computeSettledClears(checksMode, scoped, flags),
     };
   }
-  const outcome = settledOutcome(scoped);
+  const outcome = settledOutcome(scoped, flags.requiredNames);
   if (flags.wantsSettled && (!flags.alreadySettled || flags.prevSettledOutcome !== outcome)) {
     return { pending: false, fired: { trigger: 'checks_settled', outcome, settledOutcome: outcome }, ...computeSettledClears(checksMode, scoped, flags) };
   }
   return { pending: false, ...computeSettledClears(checksMode, scoped, flags) };
 }
 
-function buildCheckFlags(wakeOn: readonly PrWatchTrigger[], inMergeQueue: boolean, cursor: PrWatchCursor | undefined, headSha: string): CheckFlags {
+function buildCheckFlags(
+  wakeOn: readonly PrWatchTrigger[],
+  inMergeQueue: boolean,
+  cursor: PrWatchCursor | undefined,
+  headSha: string,
+  requiredNames: readonly string[] | undefined,
+): CheckFlags {
   const sameHead = cursor?.checksHeadSha === headSha;
   return {
+    requiredNames,
     wantsFailed: wakeOn.includes('check_failed') && !inMergeQueue,
     wantsSettled: wakeOn.includes('checks_settled'),
     alreadySettled: sameHead && cursor.checksSettledOutcome !== undefined,
@@ -318,8 +328,10 @@ async function evaluateWorkflowRunsStep(
 }
 
 /** Failed and cancelled deciding rows: the checks that can block the merge. */
-function failingInScope(scoped: ForgeCheck[]): Pick<ChecksEval, 'failing' | 'failingFp'> {
-  const failing = deciding(scoped).filter(c => c.bucket === 'fail' || c.bucket === 'cancel');
+function failingInScope(scoped: ForgeCheck[], requiredNames: readonly string[] | undefined): Pick<ChecksEval, 'failing' | 'failingFp'> {
+  const failers = new Set(deciding(scoped));
+  const cancellers = new Set(decidingCancels(scoped, requiredNames));
+  const failing = scoped.filter(c => (c.bucket === 'fail' && failers.has(c)) || (c.bucket === 'cancel' && cancellers.has(c)));
   return failing.length > 0 ? { failing, failingFp: failedChecksFingerprint(failing.map(checkAttemptKey)) } : {};
 }
 
@@ -356,7 +368,7 @@ export async function evaluateChecksTick(input: {
   const summary = summarizeChecks(watched);
   queued.observe(scoped);
 
-  const failing = failingInScope(scoped);
+  const failing = failingInScope(scoped, required.knownNames());
   const evaluated = await evaluateScopedChecks({ identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, discoveryDeadlineMs, nowMs, signal }, rows, scoped, summary, narrowed);
   // A fired check trigger is delivered as it is: no extra read may delay or fail it.
   if (evaluated.fired) return { ...evaluated, ...failing };
@@ -378,7 +390,7 @@ async function mergeBlockerChecks(
   if (!input.wakeOn.includes('merge_blocked')) return {};
   const decidingRows = deciding(scoped);
   // A deciding failure already explains the BLOCKED read: nothing more to read.
-  if (decidingRows.some(c => c.bucket === 'fail' || c.bucket === 'cancel')) return { running: false };
+  if (decidingRows.some(c => c.bucket === 'fail') || decidingCancels(scoped, required.knownNames()).some(c => c.bucket === 'cancel')) return { running: false };
   const decidingPending = decidingRows.some(c => c.bucket === 'pending' && !queued.isStuck(c));
   if (!required.holds()) return { running: decidingPending };
   const discovering = input.nowMs < input.discoveryDeadlineMs;
@@ -415,7 +427,7 @@ async function evaluateScopedChecks(
   narrowed: boolean,
 ): Promise<ChecksEval> {
   const { identity, checksMode, wakeOn, inMergeQueue, cursor, port, queued, required, discoveryDeadlineMs, nowMs, signal } = input;
-  const flags = buildCheckFlags(wakeOn, inMergeQueue, cursor, identity.headSha);
+  const flags = buildCheckFlags(wakeOn, inMergeQueue, cursor, identity.headSha, required.knownNames());
   const hasPending = scoped.some(c => c.bucket === 'pending');
   const hasUnfinished = hasPending || required.holds();
   const stuckFired = evaluateStuckCheck(queued, flags);

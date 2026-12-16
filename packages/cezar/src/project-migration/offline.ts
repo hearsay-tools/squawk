@@ -3,7 +3,8 @@ import { pathPresent, projectPaths } from '../project-paths.ts';
 import { assertProjectAdmitted, CockpitOwnership } from '../server/cockpit-ownership.ts';
 import { dryRunAnswer, migrationAnswer, type ProjectMigrationAnswer } from './answer.ts';
 import { migrateProject } from './engine.ts';
-import { assertNoProjectCockpit, projectForeignTasksOffline } from './live.ts';
+import { QuiescentStores } from './plan.ts';
+import { assertNoProjectCockpit, projectForeignTasksOffline, projectKeptRunIds, readLiveTaskView } from './live.ts';
 import { recoverProjectMigration } from './recovery.ts';
 import type { MigrationFault } from './steps.ts';
 
@@ -40,6 +41,26 @@ export async function migrateProjectOffline(root: string, options: {
   }
 }
 
+/** One inspection for the fence and its plan. A refused check can explain the refusal
+ * with the same view, but a view taken before the fence must never authorize a move. */
+export class OfflineInspection {
+  readonly stores = new QuiescentStores();
+  private view?: ReturnType<typeof readLiveTaskView>;
+  private failure?: { error: unknown };
+
+  constructor(readonly repoRoot: string) {}
+
+  private tasks() {
+    if (this.failure) throw this.failure.error;
+    try { return this.view ??= readLiveTaskView(this.repoRoot, this.stores); }
+    catch (error) { this.failure = { error }; throw error; }
+  }
+
+  foreign = () => projectForeignTasksOffline(this.repoRoot, this.tasks());
+  keptRunIds = () => projectKeptRunIds(this.repoRoot, this.tasks());
+  get failed(): boolean { return !!this.failure; }
+}
+
 /**
  * The move itself, shared by the command and the cockpit's automatic move: take the fence with
  * `ownership` (which owns, or then owns, `cockpit.lock`), refuse while another live process claims
@@ -47,9 +68,13 @@ export async function migrateProjectOffline(root: string, options: {
  * engine, which leaves the own items of the kept tasks (live or not archived) in place, release the fence. The caller
  * keeps or releases `cockpit.lock`.
  */
-export async function moveUnderFence(root: string, ownership: CockpitOwnership, fault?: MigrationFault): Promise<ProjectMigrationAnswer> {
-  const fence = await ownership.fenceProject(projectPaths(root).write, { liveTasks: () => projectForeignTasksOffline(root) });
+export async function moveUnderFence(root: string, ownership: CockpitOwnership, fault?: MigrationFault, automatic?: OfflineInspection): Promise<ProjectMigrationAnswer> {
+  const check = automatic ?? new OfflineInspection(root);
   try {
-    return migrationAnswer(await migrateProject({ repoRoot: root, fence, ...(fault ? { fault } : {}) }));
-  } finally { fence.release(); }
+    const fence = await ownership.fenceProject(projectPaths(root).write, { liveTasks: check.foreign });
+    try {
+      const inspection = { automatic: !!automatic, stores: check.stores };
+      return migrationAnswer(await migrateProject({ repoRoot: root, fence, keptRunIds: check.keptRunIds, inspection, ...(fault ? { fault } : {}) }));
+    } finally { fence.release(); }
+  } finally { if (!automatic) check.stores.close(); }
 }
