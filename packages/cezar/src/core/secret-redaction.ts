@@ -43,10 +43,11 @@ export const MCP_TOKEN_PATTERN = /hsq_mcp_[A-Za-z0-9_-]{20,}/g;
 
 /**
  * `sk-` also ends ordinary words (`ask-`, `task-`, `disk-`), so these shapes skip a match that
- * follows a letter or digit (hearsay-tools/squawk#5426). A letter or digit that ends an escape
- * (`\n`, `%3D`) still counts as a boundary, so a key in escaped JSON or a URL is still redacted.
+ * follows a letter or digit (hearsay-tools/squawk#5426). A complete escape that ends in a letter
+ * or digit (`\n`, `\u0020`, `\x3D`, `%3D`) still counts as a boundary, so a key in escaped
+ * JSON or a URL is still redacted.
  */
-const SK_BOUNDARY = String.raw`(?<!(?<!\\|%[0-9A-Fa-f])[A-Za-z0-9])`;
+const SK_BOUNDARY = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[bfnrtv]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}))`;
 
 /** Well-known credential shapes, independent of the host env. */
 const TOKEN_PATTERNS: readonly RegExp[] = [

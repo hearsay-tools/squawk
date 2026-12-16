@@ -101,6 +101,7 @@ describe('redactSecrets', () => {
       '35-task-detail-light-desktop.png',
       'disk-abcdefghijklmnopqrstuvwx',
       'mask-ant-abcdefghijklmnopqrstuvwx',
+      String.raw`C:\runs\ask-0b8f1c9e-3a1d-4f5e-9c2b-7d6e5f4a3b21`,
     ]) expect(redactSecrets(id, [])).toBe(id);
   });
 
@@ -110,6 +111,7 @@ describe('redactSecrets', () => {
       for (const [before, after] of [
         ['', ''], ['Authorization: Bearer ', ''], ['OPENAI_API_KEY=', ''], ['{"key":"', '"}'],
         ['x-', ''], ['key_', ''], ['line\\n', ''], ['q%3D', ''], ['q%22', ''],
+        ['line\\t', ''], ['q\\u0020', ''], ['q\\u003D', ''], ['q\\x3D', ''],
       ] as const) {
         expect(redactSecrets(`${before}${key}${after}`, [])).toBe(`${before}${REDACTED}${after}`);
       }
