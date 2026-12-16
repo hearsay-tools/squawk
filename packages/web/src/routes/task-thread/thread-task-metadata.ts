@@ -18,15 +18,15 @@ const selectThreadRuns = (runs: RunSummary[]) => ({
 
 /** The titles and backends a transcript names other tasks with: Session's and an agent view's in
  *  the Activity tab read the same maps. */
-export function useThreadTaskMetadata(run: ApiRun): { taskTitles: TaskTitleMap; recipientBackends: RecipientBackendMap } {
+export function useThreadTaskMetadata(run: ApiRun, projectId?: string): { taskTitles: TaskTitleMap; recipientBackends: RecipientBackendMap } {
   useActiveProjectId()
   const runs = useQuery({
-    queryKey: queryKeys.runs.list(),
-    queryFn: ({ signal }) => getRuns(projectAddress(), { signal }),
+    queryKey: queryKeys.runs.list(projectId),
+    queryFn: ({ signal }) => getRuns(projectAddress({ projectId }), { signal }),
     select: selectThreadRuns,
   })
   const delegated = run.delegation?.role === 'root' || run.delegation?.role === 'worker'
-  const relationships = useRunRelationships(run.id, { enabled: delegated })
+  const relationships = useRunRelationships(run.id, { enabled: delegated, projectId })
   const taskTitles = useMemo(
     () => ({ ...titlesFromRuns(run, undefined, relationships.data?.titles), ...runs.data?.titles, [run.id]: runTitle(run) }),
     [run, runs.data, relationships.data],

@@ -122,8 +122,8 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
   // the main server's local provider availability never blocks a remote host's run.
   const sendMessage = useSendMessage(run.id, projectId, hostId)
   const resume = useContinueRun(run.id, projectId, hostId)
-  const activeProvider = useActiveProviderAvailability(run)
-  const existingProvider = useExistingProviderAvailability(run)
+  const activeProvider = useActiveProviderAvailability(run, projectId)
+  const existingProvider = useExistingProviderAvailability(run, projectId)
   const [errorState, setErrorState] = useState<{ message: string; clearOnHostRecovery: boolean } | undefined>(undefined)
   const error = errorState?.message
   useOnHostRecover(() => {

@@ -1,3 +1,4 @@
+import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -28,4 +29,15 @@ describe('ZoomableImage', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(document.querySelector('[data-slot="image-lightbox"]')).toBeNull()
   })
+})
+
+it('keeps boot images unscoped while the client still points at another project', () => {
+  setApiScope('previous')
+  try {
+    const src = '/api/v1/runs/r1/images/shot.png'
+    render(<ZoomableImage src={src} alt="shot" />)
+    expect(screen.getByRole('img').getAttribute('src')).toBe(src)
+  } finally {
+    setApiScope(null)
+  }
 })

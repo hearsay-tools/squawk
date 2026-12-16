@@ -256,12 +256,12 @@ describe('phone shell counts per surface, host prefix and route (hearsay-tools/s
 
   const cases = [
     { label: 'root project route', prefix: '', path: '/p/api/', tasksHref: '/p/api/', tasks: '2', menu: String(1 + 5 + 2) },
-    { label: 'root global route', prefix: '', path: '/tools', tasksHref: '/tasks', tasks: String(3 + 5 + 2), menu: String(3 + 5 + 2) },
+    { label: 'root global route', prefix: '', path: '/tools', tasksHref: '/tasks', tasks: '3', menu: String(3 + 5 + 2) },
     { label: 'host project route', prefix: '/h/alpha', path: '/p/api/', tasksHref: '/h/alpha/p/api/', tasks: '2', menu: String(1 + 3 + 2) },
     { label: 'host global route', prefix: '/h/alpha', path: '/tools', tasksHref: '/h/alpha/tasks', tasks: '3', menu: String(3 + 3 + 2) },
   ]
 
-  it.each(cases)('$label: Tasks opens $tasksHref and counts $tasks; the menu button counts $menu', ({ prefix, path, tasksHref, tasks, menu }) => {
+  it.each(cases)('$label: Tasks opens $tasksHref and Needs you counts $tasks; the menu button counts $menu', ({ prefix, path, tasksHref, tasks, menu }) => {
     if (prefix) initHostContext({ pathname: `${prefix}${path}` })
     render(
       <ThemeProvider><MemoryRouter {...(prefix ? { basename: prefix } : {})} initialEntries={[`${prefix}${path}`]}>
@@ -270,7 +270,7 @@ describe('phone shell counts per surface, host prefix and route (hearsay-tools/s
     )
     const tab = document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/"]')!
     expect(tab.getAttribute('href')).toBe(tasksHref)
-    expect(tab.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe(tasks)
+    expect(document.querySelector('[data-tab="/needs-you"] [data-slot="attention-count"]')?.getAttribute('data-count')).toBe(tasks)
     const menuButton = screen.getByRole('button', { name: /^Open projects/ })
     expect(menuButton.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe(menu)
   })

@@ -47,7 +47,7 @@ function renderView(tasks: readonly ActivityRun[] = TASKS, global = false) {
   const projects = [project({ projectId: 'acme', name: 'acme', tasks: [...tasks] })]
   return render(
     <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={['/activity']}>
+      <MemoryRouter initialEntries={[global ? '/activity' : '/p/acme/activity']}>
         <ActivityPulse flow={buildFlow(projects)} openRequests={0} inReview={0} tasksTo="/" />
         <ActivitySupervisionView projects={projects} now={NOW} global={global} grouped={false} projectOrder={['acme']} />
       </MemoryRouter>
@@ -63,9 +63,9 @@ describe('Activity sections', () => {
   it('orders the sections by who holds the work and counts each in the band', () => {
     renderView()
     expect(Array.from(document.querySelectorAll('[data-slot="activity-stage"] > section')).map((section) => section.getAttribute('aria-label')))
-      .toEqual(['Needs your decision', 'Waiting outside', 'Agents at work'])
+      .toEqual(['Waiting outside', 'Agents at work'])
     expect(chip('Needs you')).toBe('1Needs you1 task waits behind')
-    expect(chip('Waiting outside')).toBe('1Waiting outside')
+    expect(chip('Waiting outside')).toBe('2Waiting outside')
     // The solo task, the coordinator's one live worker and the wave's eight.
     expect(chip('Agents working')).toBe('10Agents workingon 3 lines of work')
     // The section counts the lines of work it draws; the band counts the agents.
@@ -100,9 +100,8 @@ describe('Activity sections', () => {
 
   it('lists the tasks that wait behind a question and behind an outside wait, each with what it waits for', () => {
     renderView()
-    const behindAsk = document.querySelector('[data-slot="activity-decision"] [data-behind="ask"]') as HTMLElement
-    expect(within(behindAsk).getByText('1 task waits').tagName).toBe('B')
-    const waiter = behindAsk.querySelector('[data-activity-card="docs-ask"]') as HTMLElement
+    expect(document.querySelector('[data-activity-card="ask"]')).toBeNull()
+    const waiter = document.querySelector('[data-slot="activity-outside-row"][data-activity-card="docs-ask"]') as HTMLElement
     expect(within(waiter).getByRole('link', { name: 'Plugin loader docs' }).getAttribute('href')).toMatch(/\/tasks\/docs-ask$/)
     expect(waiter.querySelector('[data-slot="activity-verb"]')?.textContent).toBe('Waiting for a peer')
     expect(waiter.querySelector('[data-slot="activity-age"]')?.textContent).toBe('11m')
@@ -110,7 +109,6 @@ describe('Activity sections', () => {
     const outside = document.querySelector('[data-slot="activity-outside-row"][data-activity-card="pr"]') as HTMLElement
     expect(outside.querySelector('[data-slot="activity-verb"]')?.textContent).toBe('Waiting for CI')
     expect(outside.querySelector('[data-behind="pr"] [data-activity-card="changelog"]')).not.toBeNull()
-    // A task that only waits has no row of its own.
     expect(document.querySelectorAll('[data-activity-card="docs-ask"], [data-activity-card="changelog"]')).toHaveLength(2)
   })
 
@@ -169,9 +167,9 @@ describe('Activity sections', () => {
   })
 
   it('folds the tasks behind a row past three', () => {
-    const many = [TASKS[0]!, ...['a', 'b', 'c', 'd'].map((id) => waiting(`behind-${id}`, `Waiter ${id}`, { wait: peers('ask') }))]
+    const many = [TASKS[2]!, ...['a', 'b', 'c', 'd'].map((id) => waiting(`behind-${id}`, `Waiter ${id}`, { wait: peers('pr') }))]
     renderView(many)
-    const behind = document.querySelector('[data-behind="ask"]') as HTMLElement
+    const behind = document.querySelector('[data-behind="pr"]') as HTMLElement
     expect(behind.querySelector('[data-slot="activity-behind-count"]')?.textContent).toBe('4 tasks wait')
     expect(behind.querySelectorAll('li[data-activity-card]')).toHaveLength(3)
     fireEvent.click(within(behind).getByRole('button', { name: 'Show all 4' }))
@@ -208,15 +206,27 @@ describe('Activity sections', () => {
     expect(slot('activity-pulse-bars').classList.contains('max-md:hidden')).toBe(false)
   })
 
-  // Rule: hearsay-tools/squawk#5164 — on a phone a decision card puts its title under one state line,
-  // drops the runner line and tightens its padding; md and up keep the wide card.
-  it('compacts a decision card on a phone and keeps the wide card from md up', () => {
-    renderView()
-    const card = slot('activity-decision')
-    expect(card.className).toMatch(/(^| )py-2( |$)/)
-    expect(card.className).toContain('md:py-3')
-    expect(card.querySelector('h3')?.className).toContain('max-md:order-last')
-    expect(card.querySelector('[data-slot="activity-decision-meta"]')?.className).toContain('max-md:hidden')
+  it.each([true, false])('keeps non-blocking actions on working, outside and done rows (global: %s)', (global) => {
+    const phase = 'open' as const
+    const card = { id: '00000000-0000-4000-8000-000000000091', kind: 'manual', authority: 'supervisor', blocking: false, notify: 'always', phase, title: 'Verify' } as const
+    const openCards = [card]
+    renderView([
+      run({ runId: 'running', openCards: [card, { ...card, id: '00000000-0000-4000-8000-000000000092' }] }),
+      waiting('outside', 'Outside', { openCards }),
+      run({ runId: 'done', status: RUN_STATUS.done, rung: 'done', openCards }),
+      run({ runId: 'blocked', openCards: [card, { ...card, blocking: true }] }),
+      run({ runId: 'failed', status: RUN_STATUS.failed, rung: 'failed' }),
+      run({ runId: 'failed-card', status: RUN_STATUS.failed, rung: 'failed', openCards }),
+      run({ runId: 'review', status: RUN_STATUS.review, rung: 'needs-review', openCards }),
+      run({ runId: 'permission', rung: 'needs-permission', openCards }),
+    ], global)
+    expect(chip('Needs you')).toBe('7Need you')
+    expect(document.querySelectorAll('[data-activity-row]')).toHaveLength(3)
+    for (const id of ['running', 'outside', 'done']) {
+      const row = document.querySelector(`[data-activity-row="${id}"]`) as HTMLElement
+      const badge = within(row).getByRole('link', { name: id === 'running' ? '2 actions' : '1 action' })
+      expect(badge.getAttribute('href')).toBe(global ? '/needs-you' : '/p/acme/needs-you')
+    }
   })
 
   it('separates the bar row from the counts with a top border, not a column divider, below md', () => {

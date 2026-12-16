@@ -1,5 +1,5 @@
 # Needs you: one tab in a task, one page in a project
-Status: draft
+Status: done
 
 ## Goal
 
@@ -89,9 +89,9 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 - **Order:** groups by today's five tiers (`task-groups.ts:67`), then oldest first. Rows in a group in dock order.
 - **One open row.** A click opens the row in place: the action view for a card, `ReviewPanel` for review, the failure body for a failed task, the reply body for a stopped agent, and `PermissionCard` for a permission. The first row is open on arrival at 768 px and wider; none is open on a phone.
 - **Buttons on the row:** a manual item has **Done** and a `merge_pr` card has its submit button on the closed row. A row whose card has required fields has **Open** instead.
-- **After a settle** the next row in page order opens. A row that closes another way does not move the open row.
+- **After a settle** the next row in page order opens, wrapping to the first remaining row. A row that closes another way does not move the open row.
 - **Staying on the page:** no control in the settle path changes the route. The page keeps its scroll position while rows close.
-- **Filters:** `PillTab`s with a `Count`: All, Required, then one for each kind present. The filter is in the URL (`?kind=`).
+- **Filters:** `PillTab`s with a `Count`: All, Required, then one for each kind present. Required includes blocking cards, questions, permissions, reviews and replies, not optional cards or failures. The filter is in the URL (`?kind=`).
 - **Workspace page:** the same view, grouped by project first, as the workspace Activity page groups today. Every read and write passes `projectId`.
 - **A read that failed:** the empty state shows only after a complete read. On the project page a failed run list shows an error line with **Retry**. For the workspace page the runs index gains `unread`, the ids of the projects whose runs it could not read; today it leaves such a project out and only logs a warning (`packages/cezar/src/server/workspace-routes.ts:269-270`). While `unread` is not empty the page shows "Could not read N projects" with their names above the list, and never the empty state.
 - **Empty state:** the heading "Clear skies", the line "N agents are working. You get a notification when one needs you." and a button **See what's in flight** that goes to Activity.
@@ -187,7 +187,7 @@ Approved by the owner on 2026-12-15, in the design rounds of this spec's task:
 | D3 | The page as a mode | Every decision is settled on the page, in place, without opening a task. The next one opens after a settle. A sheet for the decision and a list with a detail column were not chosen. |
 | D4 | Peek | A read-only session sheet is part of the first build. |
 | D5 | The card is not pinned | One scroller: the context, then the card. The owner asked for it on 2026-12-15. The "Go to the answer" row of §2 is the author's proposal and is open for review. |
-| D6 | Failed tasks | A failed task with no open card is listed on the page in a last section and not counted; with an open card it is in the main list and counted, as in the sidebar. Author's proposal, open for review: the owner agreed that Activity loses its decision items, and a failed task without an open card is not in the sidebar's Needs you group. |
+| D6 | Failed tasks | A failed task with no open card is listed on the page in a last section and not counted; with an open card it is in the main list and counted, as in the sidebar. Approved on 2026-12-16. |
 | D7 | Order of work | Staged: the tab and the page first. Working and Finished pages are decided after use. |
 | D8 | Sidebar | Preferred rule for a later change: every task that needs the user, and from Working and Finished only pinned tasks; no separate Pinned section. Pages are reached by navigation items, not by the group headings. |
 | D9 | Aviation theme | In copy that cannot be misread: "Clear skies", "See what's in flight". |

@@ -59,7 +59,7 @@ describe('AppShell', () => {
   it('lists every available view as a labeled row and marks the current one, with no More menu (hearsay-tools/squawk#5162)', () => {
     renderShell('/automations', { navigation: bundledNavigation() })
     expect(allNavLinks(nav()).map(a => a.textContent)).toEqual([
-      'Tasks', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
+      'Tasks', 'Needs you', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
     expect(within(nav()).getByRole('link', { name: 'Automations' }).getAttribute('aria-current')).toBe('page')
     expect(within(nav()).queryByRole('button')).toBeNull()
@@ -85,7 +85,7 @@ describe('AppShell', () => {
   it.each(['/tasks', '/activity', '/tools', '/settings/global/appearance'])(
     'shows no single-project shortcuts strip on the global route %s (hearsay-tools/squawk#4947)',
     (entry) => {
-      renderShell(entry, { repo: { name: 'acme', branch: 'main' }, needsYou: true })
+      renderShell(entry, { repo: { name: 'acme', branch: 'main' }, needsYou: 2 })
       expect(sidebar().textContent).not.toContain('Project shortcuts')
       expect(sidebar().querySelector('[data-slot="view-tabs"]')).toBeNull()
       expect(sidebar().querySelector('[data-slot="nav-needs-you-dot"]')).toBeNull()
@@ -102,7 +102,7 @@ describe('AppShell', () => {
   it.each([false, true])('lists Reports after Workflows with automations=%s', automationsAvailable => {
     renderShell('/reports', { navigation: bundledNavigation({ automations: automationsAvailable }) })
     expect(allNavLinks(nav()).map(a => a.getAttribute('aria-label'))).toEqual([
-      'Tasks', 'Activity', 'Git', 'GitHub', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings',
+      'Tasks', 'Needs you', 'Activity', 'Git', 'GitHub', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
     expect(within(nav()).getByRole('link', { name: 'Reports' }).getAttribute('aria-current')).toBe('page')
   })
@@ -308,8 +308,8 @@ describe('AppShell', () => {
   it('renders every view as a named router link', () => {
     renderShell('/', { navigation: bundledNavigation({ automations: false }) })
     const links = allNavLinks(nav())
-    expect(links.map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Activity', 'Git', 'GitHub', 'Skills', 'Workflows', 'Reports', 'Settings'])
-    expect(links.map(a => a.getAttribute('href'))).toEqual(['/', '/activity', '/git', '/github', '/skills', '/workflows', '/reports', '/settings'])
+    expect(links.map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Needs you', 'Activity', 'Git', 'GitHub', 'Skills', 'Workflows', 'Reports', 'Settings'])
+    expect(links.map(a => a.getAttribute('href'))).toEqual(['/', '/needs-you', '/activity', '/git', '/github', '/skills', '/workflows', '/reports', '/settings'])
   })
 
   // R6 Step 1.1: no forge, no GitHub tab — the nav item disappears entirely (spec's
@@ -318,7 +318,7 @@ describe('AppShell', () => {
     renderShell('/', { forgeAvailable: false, navigation: bundledNavigation({ automations: false }) })
     const hrefs = allNavLinks(nav()).map((a) => a.getAttribute('href'))
     expect(hrefs).not.toContain('/github')
-    expect(hrefs).toEqual(['/', '/activity', '/git', '/skills', '/workflows', '/reports', '/settings'])
+    expect(hrefs).toEqual(['/', '/needs-you', '/activity', '/git', '/skills', '/workflows', '/reports', '/settings'])
   })
 
   it('shows the Automations row once the capability is on', () => {

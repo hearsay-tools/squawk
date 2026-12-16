@@ -59,7 +59,7 @@ describe('workspace summary events (hearsay-tools/cezarion#2730)', () => {
   })
 
   it('requires the index to say which generation and frame it includes', () => {
-    const body = { runs: [], referenceStatuses: {}, perProjectLimit: 200, truncated: [] }
+    const body = { runs: [], referenceStatuses: {}, perProjectLimit: 200, truncated: [], unread: ['a'] }
     expect(runsIndexResponseSchema.safeParse(body).success).toBe(false)
     expect(runsIndexResponseSchema.parse({ ...body, generation: 'g', eventSeq: 0 })).toEqual({ ...body, generation: 'g', eventSeq: 0 })
   })

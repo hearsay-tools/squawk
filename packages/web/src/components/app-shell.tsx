@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
 
 import { openCommandPalette } from '@/lib/command-palette-events'
-import { SessionLayoutOwnerContext, ShellSidebarWidthContext, SidebarNavigateContext } from '@/components/shell-contexts'
+import { SessionLayoutOwnerContext, ShellSidebarWidthContext, SidebarNavigateContext, WorkspaceNeedsYouContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
 import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonBadge, menuButtonLabel, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
 import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
@@ -40,7 +40,7 @@ import {
 } from '@/lib/sidebar-width'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { mainRegionProps } from '@/components/app-shell-main-region'
-import { scopedSignal, tasksTabScope } from '@/lib/signal-scope'
+import { scopedSignal, needsYouTabScope } from '@/lib/signal-scope'
 import { cn } from '@/lib/utils'
 /** Tailwind's `md`. The drawer is the `<md` affordance, so this must stay in step with the
  *  `md:hidden` / `md:flex` classes below — they are the same breakpoint expressed twice, once
@@ -93,7 +93,7 @@ export type AppShellProps = {
   /** False when the server started with `--no-project` and has zero registered projects yet.
    *  Defaults to true so presentational mounts keep the project chrome. */
   hasProjects?: boolean | undefined
-  needsYou?: boolean | undefined
+  needsYou?: number | undefined
   /** The desktop project rail (#618): a 60px workspace-level column left of the sidebar. A slot
    *  because the rail reads the registry and the runs index, and this shell must keep rendering
    *  where no QueryClient is provided. Absent renders nothing; hidden below `md` by its own frame. */
@@ -171,8 +171,13 @@ export function AppShell({
   // source `--kb` is published from. A pinch-zoom also leaves the visual viewport shorter than
   // the layout one, so a real keyboard is the bottom inset that is both large and seen at scale ~1.
   const keyboardOpen = useKeyboardOpen()
-  const items = visibleNavItems({ forge: forgeAvailable, navigation })
-  const { activeTo, current: activeItem, currentProjectId, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, items)
+  const currentProjectId = pathnameProjectId(pathname)
+  const sidebarWorkspace = isDesktopWorkspaceRoute(pathname, currentProjectId)
+  const scope = needsYouTabScope(currentProjectId, sidebarWorkspace)
+  const signal = scope === null ? undefined : scopedSignal(mobileProjects, scope)
+  const count = sidebarWorkspace ? signal?.needsYou : needsYou ?? signal?.needsYou
+  const items = visibleNavItems({ forge: forgeAvailable, navigation, needsYou: count })
+  const { activeTo, current: activeItem, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, items)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [sessionLayoutOwned, setSessionLayoutOwned] = React.useState(false)
   // On the pushed task screen the routed `RunHeader` fills the top bar's slot through
@@ -232,7 +237,6 @@ export function AppShell({
   const release: ReleaseInfo = { version, latestVersion }
   const scopedRepo = currentProjectId === null ? null : repo
   const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb, navigation)
-  const sidebarWorkspace = isDesktopWorkspaceRoute(pathname, currentProjectId)
 
   return (
     // The Sheet root renders no DOM of its own — it is the context that lets the top bar's menu
@@ -244,24 +248,25 @@ export function AppShell({
         data-host-live={hostLive}
         className="flex h-dvh overflow-hidden bg-background text-foreground pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
       >
-        <DesktopSidebar
-          projectRail={projectRail}
-          activeTo={activeTo}
-          items={items}
-          navigation={navigation}
-          repo={repo}
-          release={release}
-          sidebarList={sidebarList}
-          taskQuickList={taskQuickList}
-          sessionScope={sessionScope}
-          toolsMenu={toolsMenu}
-          projectHeader={projectHeader}
-          sidebarProjectId={sidebarProjectId}
-          hasProjects={hasProjects}
-          needsYou={needsYou}
-          workspace={sidebarWorkspace}
-          navPending={navPending}
-        />
+        <WorkspaceNeedsYouContext.Provider value={sidebarWorkspace ? count : undefined}>
+          <DesktopSidebar
+            projectRail={projectRail}
+            activeTo={activeTo}
+            items={items}
+            navigation={navigation}
+            repo={repo}
+            release={release}
+            sidebarList={sidebarList}
+            taskQuickList={taskQuickList}
+            sessionScope={sessionScope}
+            toolsMenu={toolsMenu}
+            projectHeader={projectHeader}
+            sidebarProjectId={sidebarProjectId}
+            hasProjects={hasProjects}
+            workspace={sidebarWorkspace}
+            navPending={navPending}
+          />
+        </WorkspaceNeedsYouContext.Provider>
         {/* The drawer leaves a visible dismissal strip beside the shared navigation. */}
         <MobileNavDrawer release={release} taskQuickList={taskQuickList} sidebarProjectId={sidebarProjectId} mobileProjects={mobileProjects} currentProjectId={currentProjectId} toolsStatus={toolsStatus} onNavigate={() => setMenuOpen(false)} onCloseAutoFocus={(event) => {
           // Both mobile controls open the same drawer. Restore the actual opener, rather
@@ -297,7 +302,7 @@ export function AppShell({
             </SessionLayoutOwnerContext.Provider>
           </main>
 
-          <ShellComposerRow showTabBar={showTabBar && hasProjects && navPending !== 'registry'} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
+          <ShellComposerRow showTabBar={showTabBar && hasProjects && navPending !== 'registry'} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} signal={signal} workspace={sidebarWorkspace} repo={repo} />
         </div>
       </div>
     </Sheet>
@@ -331,19 +336,16 @@ function DesktopBreadcrumb({ breadcrumb, repo, label }: {
  * inside main; shrinking that viewport keeps it reachable without an overlay. On a list screen
  * below `md` it also carries the tab bar.
  */
-function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, currentProjectId, workspace, repo }: {
+function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, currentProjectId, signal, workspace, repo }: {
   showTabBar: boolean
   items: NavItem[]
   activeTo: string | null
   mobileProjects?: MobileProjectNav | null | undefined
   currentProjectId: string | null
-  /** A global route: Tasks counts and opens the whole workspace. */
+  signal: ProjectSignal | null | undefined
   workspace: boolean
   repo: RepoChip | null
 }) {
-  // The badge counts exactly the list the tab opens: its project, or All tasks on a global route.
-  const scope = tasksTabScope(currentProjectId, workspace)
-  const signal = scope === null ? undefined : (scopedSignal(mobileProjects, scope) ?? undefined)
   return (
     <div
       data-slot="composer-row"
@@ -360,7 +362,7 @@ function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, current
           <MobileTabBar
             items={items}
             activeTo={activeTo}
-            signal={signal}
+            signal={signal ?? undefined}
             workspace={workspace}
             projectName={mobileProjects?.projects.find((project) => project.id === currentProjectId)?.name ?? repo?.name ?? null}
           />
@@ -389,7 +391,6 @@ type NavProps = {
   /** False when the server started with `--no-project` and has zero registered projects yet.
    *  Defaults to true so presentational mounts keep the project chrome. */
   hasProjects?: boolean | undefined
-  needsYou?: boolean | undefined
   /** A global route: the sidebar names the workspace and lists workspace pages, not a project's views. */
   workspace?: boolean | undefined
   navPending?: AppShellProps['navPending']
@@ -642,7 +643,6 @@ function SidebarContent({
   projectHeader,
   sidebarProjectId,
   hasProjects = true,
-  needsYou,
   workspace,
   navPending,
   onNavigate,
@@ -699,7 +699,7 @@ function SidebarContent({
 
       {sessionScope ? <div className="shrink-0 px-3 pt-2">{sessionScope}</div> : null}
       {/* A global route has no project views: the rail switches projects (hearsay-tools/squawk#4947). */}
-      {views === 'shown' ? <SidebarViewTabs items={items} activeTo={activeTo} needsYou={needsYou} onNavigate={onNavigate} /> : null}
+      {views === 'shown' ? <SidebarViewTabs items={items} activeTo={activeTo} onNavigate={onNavigate} /> : null}
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
           {/* A global route lists the workspace pages, never one project's tasks (hearsay-tools/squawk#4913). */}

@@ -130,14 +130,15 @@ describe('GlobalActivityRoute', () => {
     },
   )
 
-  it('keeps summary counters read-only and visually distinct from review navigation', async () => {
+  it('links only Needs you and review in the summary', async () => {
     serve()
     renderRoute()
     await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })
     const summary = screen.getByRole('group', { name: 'Summary' })
     expect(summary.getAttribute('aria-live')).toBe('polite')
-    expect(within(summary).getAllByRole('link')).toHaveLength(1)
-    for (const label of ['Needs you', 'Waiting outside', 'Agents working', 'Open requests']) {
+    expect(within(summary).getAllByRole('link')).toHaveLength(2)
+    expect(within(summary).getByRole('link', { name: /Needs you/ }).getAttribute('href')).toBe('/needs-you')
+    for (const label of ['Waiting outside', 'Agents working', 'Open requests']) {
       const counter = summary.querySelector(`[data-chip="${label}"]`)!
       expect(counter.tagName).toBe('LI')
       expect(counter.getAttribute('tabindex')).toBeNull()
@@ -159,6 +160,7 @@ describe('GlobalActivityRoute', () => {
     const workingGroups = Array.from(document.querySelectorAll('[data-slot="activity-working"] [data-slot="activity-project-group"]'))
       .map((el) => el.getAttribute('data-project'))
     expect(workingGroups).toEqual(['gamma', 'alpha'])
+    expect(screen.getAllByText('1 line of work')).toHaveLength(2)
   })
 
   it('puts the projects the counts leave out directly under the summary, and says so in it', async () => {
@@ -208,26 +210,22 @@ describe('GlobalActivityRoute', () => {
     expect(selectedValue(SCOPE)).toBe('')
   })
 
-  it('leads with Attention decisions carrying project identity, then the agents at work with their worker tiles', async () => {
+  it('links to workspace decisions and keeps the agents and worker tiles', async () => {
     serve()
     renderRoute()
     await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
-    expect(row('a2').getAttribute('data-slot')).toBe('activity-decision')
-    expect(row('a2').querySelector('[data-slot="activity-project-badge"]')?.textContent).toBe('alpha')
-    // The decision card names its wait, apart from task age (hearsay-tools/squawk#5143).
-    expect(row('a2').querySelector('[data-slot="activity-age"]')?.textContent).toMatch(/^waiting \d/)
-    expect(row('a2').querySelector('[data-slot="activity-main"]')?.textContent).toBe('Retry the shard?')
-    expect(within(row('a2')).getByRole('button', { name: 'Answer' })).toBeTruthy()
+    expect(document.querySelector('[data-activity-row="a2"], [data-slot="activity-attention"]')).toBeNull()
+    expect(document.querySelector('[data-chip="Needs you"] a')?.getAttribute('href')).toBe('/needs-you')
     expect(row('a1').querySelector('[data-slot="activity-heartbeat"]')).not.toBeNull()
     expect(row('g1').querySelectorAll('[data-slot="activity-worker"]')).toHaveLength(2)
   })
 
   // Rule: hearsay-tools/squawk#4585 — on a phone a long title shows two lines and an ellipsis, inside a 44 px link.
-  it('clamps decision and working row titles to two lines on a phone', async () => {
+  it('clamps working row titles to two lines on a phone', async () => {
     serve()
     renderRoute()
     await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
-    for (const runId of ['a2', 'g1']) {
+    for (const runId of ['a1', 'g1']) {
       const link = within(row(runId)).getByRole('heading', { level: 3 }).querySelector('a')!
       expect(link.className).toContain('max-md:min-h-tap')
       expect(link.className).toContain('max-md:min-w-tap')
@@ -242,7 +240,6 @@ describe('GlobalActivityRoute', () => {
     expect(within(row('a1')).getByRole('link', { name: 'Porting upstream SSE' }).getAttribute('href')).toBe('/p/alpha/tasks/a1')
     expect(within(row('g1')).getByRole('link', { name: 'Adding verdict schema' }).getAttribute('href')).toBe('/p/gamma/tasks/g1')
     expect(lineText(row('a1'))).toEqual(['Waiting for a reply from Fixing flaky shard'])
-    expect(lineText(row('a2'))).toEqual(['Porting upstream SSE waits for your reply'])
     expect(lineText(row('g1'))).toEqual(['Waiting for a reply from Porting upstream SSE'])
     // The sender names the task that owes it a reply.
     expect(within(row('a1')).getByRole('link', { name: '→ Fixing flaky shard' }).getAttribute('href')).toBe('/p/alpha/tasks/a2')

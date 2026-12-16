@@ -1,3 +1,4 @@
+import { NavCount } from './nav-count'
 import type { KeyboardEvent } from 'react'
 import type { NavItem } from './nav-items'
 import { CockpitLink } from './cockpit-link'
@@ -43,22 +44,20 @@ export function sidebarViews(projectRoute: boolean, navPending: boolean | undefi
  * The registry determines the core rows. Health can add rows to that list, so the shell waits
  * for both answers before showing the task list underneath (hearsay-tools/squawk#5177).
  */
-export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate }: {
+export function SidebarViewTabs({ items, activeTo, onNavigate }: {
   items: NavItem[]
   activeTo: string | null
-  needsYou?: boolean | undefined
   onNavigate?: (() => void) | undefined
 }) {
   return <nav aria-label="Main" data-slot="view-tabs" onKeyDown={moveViewFocus} className="flex max-h-[40%] min-h-0 flex-col gap-px overflow-y-auto overscroll-contain border-b border-border px-3 py-2">
     {items.map(item => {
       const active = item.to === activeTo
       const Icon = item.icon
-      const dot = item.to === '/' && needsYou && !active
-      return <CockpitLink external={item.external} key={item.to} to={item.to} onClick={onNavigate} data-view-tab aria-label={item.label} aria-current={active ? 'page' : undefined}
+      return <CockpitLink external={item.external} key={item.to} to={item.to} onClick={onNavigate} data-view-tab aria-label={item.label} aria-description={item.badge?.toString()} aria-current={active ? 'page' : undefined}
         className={cn(VIEW_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, active && SIDEBAR_SELECTED_CLASS)}>
         <Icon className={SIDEBAR_LIST_ICON_CLASS} aria-hidden="true" />
         <span className="truncate">{item.label}</span>
-        {dot ? <span aria-label="Tasks need you" data-slot="nav-needs-you-dot" className="ml-auto size-[7px] shrink-0 rounded-full bg-pending-strong" /> : null}
+        <NavCount badge={item.badge} />
       </CockpitLink>
     })}
   </nav>

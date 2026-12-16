@@ -41,6 +41,8 @@ import { GlobalTasksRoute } from './routes/global-tasks'
 
 // Keep section metadata eager for navigation; load secondary route bodies on entry.
 const AutomationsRoute = lazy(() => import('./routes/automations/automations-route').then((m) => ({ default: m.AutomationsRoute })))
+const ProjectNeedsYouRoute = lazy(() => import('./routes/needs-you/page').then((m) => ({ default: m.ProjectNeedsYouRoute })))
+const WorkspaceNeedsYouRoute = lazy(() => import('./routes/needs-you/page').then((m) => ({ default: m.WorkspaceNeedsYouRoute })))
 const WorkspaceToolsRoute = lazy(() => import('./routes/workspace-tools').then((m) => ({ default: m.WorkspaceToolsRoute })))
 const SettingsIndexRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsIndexRoute })))
 const SettingsSectionRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsSectionRoute })))
@@ -445,6 +447,7 @@ function projectScopeRoute() {
     <Route path="/p/:projectId" element={<ProjectScopeRoute />}>
       <Route index element={<TasksOverviewRoute />} />
       <Route path="new" element={<NewTaskProjectRoute />} />
+      <Route path="needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><ProjectNeedsYouRoute /></Suspense>} />
       <Route
         path="activity" handle={{ navigationPage: '/activity' }}
         element={
@@ -770,6 +773,7 @@ export function AppRoutes() {
           keep redirecting to the boot project's thread (`LegacyPathRedirect` below owns it).
           React Router ranks this static segment above that `*`, so the two never compete. */}
       <Route path="/tasks" element={<GlobalTasksRoute />} />
+      <Route path="/needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><WorkspaceNeedsYouRoute /></Suspense>} />
       <Route path="/tools" element={<Suspense fallback={<p role="status">Loading workspace tools…</p>}><WorkspaceToolsRoute /></Suspense>} />
       {/* The global activity view, beside `/tasks` for the same reason: every project's activity
           scoped to one project is a contradiction, and without this route `LegacyPathRedirect`

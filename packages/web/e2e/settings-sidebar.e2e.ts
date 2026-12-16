@@ -42,7 +42,7 @@ describe('Settings view sidebar (#622)', () => {
       // The core rows mount before health supplies the workspace plugin links.
       expect(browser.waitForValue(`document.querySelector('${sidebar} [data-slot="settings-workspace-nav"] a[href="/activity"]') && JSON.stringify({ groups: [...document.querySelectorAll('${sidebar} [data-slot="settings-nav"]')].map(n => n.dataset.scope),
         workspace: [...document.querySelectorAll('${sidebar} [data-slot="settings-workspace-nav"] a')].map(a => a.getAttribute('href')) })`))
-        .toBe(JSON.stringify({ groups: ['global'], workspace: ['/tasks', '/activity', '/tools'] }))
+        .toBe(JSON.stringify({ groups: ['global'], workspace: ['/tasks', '/needs-you', '/activity', '/tools'] }))
       browser.goto(`${base}/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="agent-defaults"][aria-current="page"]') !== null`)
       // The project index has its own sidebar row, General, and the Settings view tab lands there too.

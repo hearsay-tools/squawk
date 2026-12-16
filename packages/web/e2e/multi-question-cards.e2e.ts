@@ -21,7 +21,6 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
  * - Two open question cards show two distinct dock links and keep independent drafts.
  * - `Write a reply` on a card submits only that card.
  * - With several open, a plain composer message closes no card (spec R4).
- * - Activity drawer lists every open question card.
  * - Desktop (1280×800) and mobile (360×640) screenshots in light and dark themes.
  */
 
@@ -197,7 +196,7 @@ afterAll(async () => {
 })
 
 describe('Multi-question cards (hearsay-tools/squawk#5232)', () => {
-  it('shows two open question cards in thread dock and Activity drawer across desktop and 360×640 light/dark', () => {
+  it('shows two open question cards in thread dock across desktop and 360×640 light/dark', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.runId}`)
     const desktop = waitForSettledSample(browser, `(() => {
@@ -280,41 +279,6 @@ describe('Multi-question cards (hearsay-tools/squawk#5232)', () => {
     expect(mobileOpen).toEqual({ overflow: false, composerVisible: true, noOverlap: true })
     snap('two-questions-mobile-open-dark', '[data-slot="thread-dock"]', 'dark')
     snap('two-questions-mobile-open-light', '[data-slot="thread-dock"]', 'light')
-
-    // Activity drawer lists both open question cards and switches cleanly between them.
-    browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/activity`)
-    const rowSel = `[data-activity-row="${shown.runId}"]`
-    browser.waitForFunction(`document.querySelector('${rowSel} [data-slot="activity-triage-trigger"]') !== null`)
-    browser.click(`${rowSel} [data-slot="activity-triage-trigger"]`)
-    const drawer = waitForSettledSample(browser, `(() => {
-      const el = document.querySelector('[data-slot="activity-triage-drawer"]');
-      if (!el) return null;
-      const tabs = [...el.querySelectorAll('[data-slot="card-dock-tab"]')].map((n) => ({
-        id: n.getAttribute('data-tab-id'),
-        label: n.textContent?.replace(/\\s+/g, ' ').trim() ?? '',
-      }));
-      if (tabs.length < 2) return null;
-      return {
-        tabs,
-        hasContext: el.querySelector('[data-slot="ask-context"]')?.textContent?.includes('Staging soak passed') ?? false,
-      };
-    })()`) as { tabs: { id: string | null; label: string }[]; hasContext: boolean }
-    expect(drawer.tabs).toEqual([
-      { id: shown.q1Id, label: 'Question · Target (required)' },
-      { id: shown.q2Id, label: 'Question · Suites (required)' },
-    ])
-    expect(drawer.hasContext).toBe(true)
-
-    snap('two-questions-drawer-desktop-dark', '[data-slot="activity-triage-drawer"]', 'dark')
-    snap('two-questions-drawer-desktop-light', '[data-slot="activity-triage-drawer"]', 'light')
-    browser.setViewport(360, 640)
-    snap('two-questions-drawer-mobile-dark', '[data-slot="activity-triage-drawer"]', 'dark')
-    snap('two-questions-drawer-mobile-light', '[data-slot="activity-triage-drawer"]', 'light')
-
-    browser.setViewport(1280, 800)
-    browser.click(`[data-slot="activity-triage-drawer"] [data-slot="card-dock-tab"][data-tab-id="${shown.q2Id}"]`)
-    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-slot="ask-context"]')?.textContent?.includes('verification suites run before cutover') === true`)
   })
 
   it('keeps per-card drafts, sends plain composer messages with no askSeq (R4), and submits Write a reply for only that card', () => {

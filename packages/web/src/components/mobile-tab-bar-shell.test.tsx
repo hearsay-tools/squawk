@@ -57,19 +57,21 @@ describe('AppShell mobile tab bar (#621)', () => {
     expect(row.contains(tabBar())).toBe(true)
   })
 
-  it('badges Tasks with the CURRENT project, not the elsewhere total', () => {
+  it('badges Needs you with the CURRENT project, not the elsewhere total', () => {
     renderShell('/p/cezarion/')
+    expect(tabBar()!.querySelector('[data-tab="/needs-you"]')?.getAttribute('href')).toBe('/p/cezarion/needs-you')
     expect(tabBar()!.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')!.getAttribute('data-count')).toBe('2')
   })
 
-  it.each(['/tasks', '/activity', '/tools', '/settings/global/projects'])(
-    'badges Tasks with the workspace needs-you total on the global route %s (hearsay-tools/squawk#4882)',
+  it.each(['/tasks', '/needs-you', '/activity', '/tools', '/settings/global/projects'])(
+    'badges Needs you with the workspace needs-you total on the global route %s (hearsay-tools/squawk#4882)',
     (entry) => {
-      renderShell(entry)
+      renderShell(entry, { needsYou: 2 })
       const tasks = tabBar()!.querySelector('[data-tab="/"]')!
-      expect(tasks.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')!.getAttribute('data-count')).toBe('9')
-      // The tab opens All tasks, which lists every task the workspace badge counts, never one
-      // project's list (pre-PR review B1).
+      const needs = tabBar()!.querySelector('[data-tab="/needs-you"]')!
+      expect(needs.getAttribute('href')).toBe('/needs-you')
+      expect(needs.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe('9')
+      expect(document.querySelector('[data-slot="sidebar-workspace-nav"] [data-slot="count"]')?.textContent).toBe('9')
       expect(tasks.getAttribute('href')).toBe('/tasks')
     },
   )
@@ -85,7 +87,7 @@ describe('AppShell mobile tab bar (#621)', () => {
       },
     })
     const tasks = tabBar()!.querySelector('[data-tab="/"]')!
-    expect(tasks.querySelector('[data-slot="attention-count"]')!.getAttribute('data-count')).toBe('1')
+    expect(tabBar()!.querySelector('[data-tab="/needs-you"]')!.querySelector('[data-slot="attention-count"]')!.getAttribute('data-count')).toBe('1')
     expect(tasks.getAttribute('href')).toBe('/tasks')
   })
 
@@ -105,7 +107,7 @@ describe('AppShell mobile tab bar (#621)', () => {
   it('gates the GitHub tab on the forge', () => {
     renderShell('/p/cezarion/', { forgeAvailable: false })
     expect(tabBar()!.querySelector('[data-tab="/github"]')).toBeNull()
-    expect(tabBar()!.querySelectorAll('[data-tab]')).toHaveLength(3)
+    expect(tabBar()!.querySelectorAll('[data-tab]')).toHaveLength(4)
   })
 
   it.each(['/p/cezarion/tasks/abc', '/p/cezarion/tasks/abc/changes', '/tasks/abc/files'])(

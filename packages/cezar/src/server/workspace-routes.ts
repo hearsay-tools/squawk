@@ -14,7 +14,7 @@ import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import { projectPaths } from '../project-paths.ts';
 import { REMOVED_RUNNER_IDS } from '../runs/legacy-run-rows.ts';
-import { ARCHIVED_WINDOW, readRunIndexFromDisk, searchRunIndexFromDisk } from '../runs/run-index.ts';
+import { ARCHIVED_WINDOW, type ColdRunIndex, readRunIndexFromDisk, searchRunIndexFromDisk } from '../runs/run-index.ts';
 import type { RepoHandle, RunStore } from '../runs/store.ts';
 import {
   effectiveComposerDefault,
@@ -244,9 +244,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
   const { resolveBootProject } = workspaceProjects;
   const coldRepoHandles = new ColdRepoHandles(projectForge);
 
-  const projectRunSources = async (): Promise<Array<{
-    project: ProjectListEntry; store: RunStore | undefined; dataDir: string; handle: RepoHandle | null | undefined;
-  }>> => {
+  const projectRunSources = async () => {
     let projects: ProjectListEntry[] = [];
     try {
       projects = await workspaceProjects.listProjects();
@@ -257,18 +255,27 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
     coldRepoHandles.retainRoots(new Set(projects
       .filter((project) => project.status !== 'missing' && (bootId === null || project.id !== bootId) && !contexts.peek(project.id))
       .map((project) => project.root)));
-    return (await loadPreparedProjects(projects)).filter((project) => project.status !== 'missing' && !projectAdmissionRefusal(projectPaths(project.root).write)).map((project) => {
+    const unread: string[] = [];
+    const sources: Array<{
+      project: ProjectListEntry; store: RunStore | undefined; dataDir: string; handle: RepoHandle | null | undefined;
+    }> = [];
+    for (const project of await loadPreparedProjects(projects)) {
+      if (project.status === 'missing' || projectAdmissionRefusal(projectPaths(project.root).write)) {
+        unread.push(project.id);
+        continue;
+      }
       const owned = bootContext && bootId !== null && project.id === bootId ? bootContext : contexts.peek(project.id);
-      return { project, store: owned?.store, dataDir: projectPaths(project.root).write, handle: owned ? undefined : coldRepoHandles.get(project.root) };
-    });
+      sources.push({ project, store: owned?.store, dataDir: projectPaths(project.root).write, handle: owned ? undefined : coldRepoHandles.get(project.root) });
+    }
+    return { sources, unread };
   };
 
-  const readProjectRuns = (projectId: string, read: () => { runs: RunSummary[]; truncated: boolean }) => {
+  const readProjectRuns = (projectId: string, read: () => ColdRunIndex) => {
     try {
       return read();
     } catch (error) {
       console.warn(`[hsq] runs of project ${projectId} could not be read for the workspace run index: ${error instanceof Error ? error.message : String(error)}`);
-      return { runs: [], truncated: false };
+      return { runs: [], truncated: false, unreadable: true };
     }
   };
 
@@ -277,12 +284,13 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
       const runs: RunIndexEntry[] = [];
       const truncated: string[] = [];
       const referenceStatuses: RunsIndexResponse['referenceStatuses'] = {};
-      const sources = await projectRunSources();
+      const { sources, unread } = await projectRunSources();
       const eventSeq = workspaceRunFeed.seq();
       for (const { project, store: owned, dataDir, handle } of sources) {
         const window = readProjectRuns(project.id, () => owned
           ? owned.queries.listRunSummaries({ archivedWindow: RUNS_INDEX_PER_PROJECT, roots: true })
           : readRunIndexFromDisk(dataDir, { handle, archivedWindow: RUNS_INDEX_PER_PROJECT, roots: true }));
+        if (window.unreadable) unread.push(project.id);
         if (window.truncated) truncated.push(project.id);
         const recent = window.runs.map(withLiveUsage);
         const mentioned: number[] = [];
@@ -304,6 +312,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
         runs,
         perProjectLimit: RUNS_INDEX_PER_PROJECT,
         truncated,
+        unread,
         referenceStatuses,
         generation: serverGeneration,
         eventSeq,
@@ -315,7 +324,8 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
       const runs: RunIndexEntry[] = [];
       const truncated: string[] = [];
       const tokens = searchTokens(q);
-      for (const { project, store: owned, dataDir, handle } of await projectRunSources()) {
+      const { sources } = await projectRunSources();
+      for (const { project, store: owned, dataDir, handle } of sources) {
         const name = project.name.toLowerCase();
         const rest = tokens.filter((token) => !name.includes(token));
         if (rest.length === 0) continue;

@@ -6,6 +6,8 @@ import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ProjectScopeContext } from '@/api/project-scope-context'
+import { addLineNote } from './line-notes'
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
@@ -47,9 +49,9 @@ function stubFetch() {
   }))
 }
 
-function renderStrip(ui: ReactElement) {
+function renderStrip(ui: ReactElement, path = '/') {
   const client = createQueryClient()
-  const wrap = (node: ReactElement) => <QueryClientProvider client={client}><MemoryRouter>{node}<Toaster /></MemoryRouter></QueryClientProvider>
+  const wrap = (node: ReactElement) => <QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}>{node}<Toaster /></MemoryRouter></QueryClientProvider>
   const view = render(wrap(ui))
   return { ...view, rerenderStrip: (next: ReactElement) => view.rerender(wrap(next)) }
 }
@@ -119,6 +121,26 @@ describe('ReviewStrip', () => {
     expect(screen.getByRole('button', { name: 'Send back' })).toBeTruthy()
   })
 
+  it.each(['one', null])('shares and clears the review draft across Changes, task and workspace with API scope %s', async projectId => {
+    stubFetch()
+    const task = <ProjectScopeContext.Provider value={{ projectId, apiBase: projectId ? '/api/v1/p/one' : '/api/v1' }}>
+      <ReviewStrip run={reviewRun()} />
+    </ProjectScopeContext.Provider>
+    const page = <ReviewStrip projectId="one" run={reviewRun()} />
+    const { rerenderStrip } = renderStrip(task, '/p/one/tasks/r1')
+    const sendBack = screen.getByRole('button', { name: 'Send back' }) as HTMLButtonElement
+    await waitFor(() => expect(sendBack.disabled).toBe(false))
+    fireEvent.click(sendBack)
+    fireEvent.change(screen.getByLabelText('Notes for the agent'), { target: { value: 'Notes' } })
+    rerenderStrip(page)
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent').value).toBe('Notes')
+    act(() => addLineNote('r1', { path: 'a.ts', side: 'new', line: 2, hunk: false }, 'Fix', 'one'))
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent').value).toContain('`a.ts:2` — Fix')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    rerenderStrip(task)
+    expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
+  })
+
   it("switching task shows that task's own notes draft", async () => {
     stubFetch()
     const { rerenderStrip } = renderStrip(<ReviewStrip key="r1" run={reviewRun()} />)
@@ -126,6 +148,9 @@ describe('ReviewStrip', () => {
     await waitFor(() => expect(sendBack.disabled).toBe(false))
     fireEvent.click(sendBack)
     fireEvent.change(screen.getByLabelText('Notes for the agent'), { target: { value: 'notes for r1' } })
+
+    rerenderStrip(<ReviewStrip key="other" projectId="other" run={reviewRun()} />)
+    expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
 
     rerenderStrip(<ReviewStrip key="r2" run={reviewRun({ id: 'r2' })} />)
     expect(screen.queryByLabelText('Notes for the agent')).toBeNull()

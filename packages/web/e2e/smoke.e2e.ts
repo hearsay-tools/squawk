@@ -52,6 +52,7 @@ beforeAll(async () => {
 function orderedNavLabels(): string[] {
   return [
     'Tasks',
+    'Needs you',
     'Activity',
     'Git',
     ...(forgeAvailable ? ['GitHub'] : []),
@@ -188,7 +189,7 @@ describe('cockpit app shell', () => {
       if (!nav || !window.__cezIdle) return null
       const links = [...nav.querySelectorAll('a')]
       return { labels: links.map(a => a.getAttribute('aria-label')),
-        visible: links.map(a => a.textContent.trim()),
+        visible: links.map(a => a.querySelector(':scope > span')?.textContent.trim()),
         columns: new Set(links.map(a => Math.round(a.getBoundingClientRect().left))).size,
         heights: [...new Set(links.map(a => Math.round(a.getBoundingClientRect().height)))],
         clipped: links.filter(a => a.scrollWidth > a.clientWidth).length,

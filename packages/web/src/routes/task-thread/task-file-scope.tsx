@@ -2,10 +2,10 @@ import { useMemo, type ReactNode } from 'react'
 import { useInRouterContext, useParams } from 'react-router'
 import { TaskFileContext } from './file-links'
 
-export function TaskFileScope({ runId, children }: { runId: string; children: ReactNode }) {
+export function TaskFileScope({ runId, projectId, children }: { runId: string; projectId?: string | undefined; children: ReactNode }) {
   const routed = useInRouterContext()
-  const value = useMemo(() => ({ runId }), [runId])
-  return routed ? <ScopedTaskFiles runId={runId}>{children}</ScopedTaskFiles> : <TaskFileContext.Provider value={value}>{children}</TaskFileContext.Provider>
+  const value = useMemo(() => ({ runId, projectId }), [runId, projectId])
+  return routed && !projectId ? <ScopedTaskFiles runId={runId}>{children}</ScopedTaskFiles> : <TaskFileContext.Provider value={value}>{children}</TaskFileContext.Provider>
 }
 function ScopedTaskFiles({ runId, children }: { runId: string; children: ReactNode }) {
   // File links use the run’s route owner, never ambient viewer scope.

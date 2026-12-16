@@ -1,6 +1,6 @@
 import type { DiffNoteAnchor } from '@/components/diff'
 
-import { reviewNotesDraft, updateReviewNotesDraft } from './review-notes-drafts'
+import { reviewDraftKey, reviewNotesDraft, updateReviewNotesDraft } from './review-notes-drafts'
 
 /**
  * Diff line notes as Send back text (hearsay-tools/squawk#4375). A note is one Markdown list
@@ -22,8 +22,9 @@ function anchorLabel({ path, side, line }: DiffNoteAnchor): string {
 }
 
 /** Adds the note to the task's Send back draft, on a line of its own, and opens the box. */
-export function addLineNote(runId: string, anchor: DiffNoteAnchor, note: string): void {
-  const existing = reviewNotesDraft(runId).notes
+export function addLineNote(runId: string, anchor: DiffNoteAnchor, note: string, projectId?: string | null): void {
+  const key = reviewDraftKey(runId, projectId)
+  const existing = reviewNotesDraft(key).notes
   const separator = existing === '' || existing.endsWith('\n') ? '' : '\n'
-  updateReviewNotesDraft(runId, { open: true, notes: `${existing}${separator}${formatLineNote(anchor, note)}` })
+  updateReviewNotesDraft(key, { open: true, notes: `${existing}${separator}${formatLineNote(anchor, note)}` })
 }

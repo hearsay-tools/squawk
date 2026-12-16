@@ -102,12 +102,14 @@ function SheetContent({
   className,
   children,
   side = "right",
+  size,
   showCloseButton = true,
   overlayClassName,
   ref,
   style,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
+  size?: "task" | undefined
   side?: "top" | "right" | "bottom" | "left" | undefined
   showCloseButton?: boolean
   overlayClassName?: string | undefined
@@ -144,6 +146,7 @@ function SheetContent({
             "inset-x-0 inset-bs-0 h-auto border-be motion-safe:data-[state=closed]:slide-out-to-top motion-safe:data-[state=open]:slide-in-from-top",
           side === "bottom" &&
             "inset-x-0 inset-be-0 h-auto border-bs motion-safe:data-[state=closed]:slide-out-to-bottom motion-safe:data-[state=open]:slide-in-from-bottom",
+          size === "task" && "w-full sm:max-w-xl",
           className
         )}
         {...props}

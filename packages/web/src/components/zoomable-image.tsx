@@ -2,6 +2,7 @@ import { useEffect, useState, type ImgHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 
 import { resolveApiUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { useProjectScope } from '@/api/project-scope-context'
 import { cn } from '@/lib/utils'
 
 /**
@@ -27,7 +28,7 @@ export function ZoomableImage({
   className?: string | undefined
 } & Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'className' | 'onClick'>) {
   const [open, setOpen] = useState(false)
-  const src = resolveApiUrl(rawSrc)
+  const src = resolveApiUrl(rawSrc, useProjectScope().projectId)
 
   useEffect(() => {
     if (!open) return

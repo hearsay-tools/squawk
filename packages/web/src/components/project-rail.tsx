@@ -5,6 +5,8 @@ import { Link as RouterLink, useLocation } from 'react-router'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { AddProjectMenu } from '@/components/add-project-menu'
 import { ShellSidebarWidthContext } from '@/components/shell-contexts'
+import { Count } from './data-primitives'
+import { NavCount } from './nav-count'
 import { CockpitLink } from './cockpit-link'
 import { activeNavPath, workspaceNavItems, type Navigation, type NavItem } from './nav-items'
 import { PlusIcon } from '@/components/design-icons'
@@ -276,6 +278,7 @@ const BOTTOM_LABEL = cn('truncate text-muted-foreground group-hover:text-foregro
 
 /** A link in the bottom group. Active is the footer icons' selected fill (#617 01c). */
 function RailLink({
+  badge,
   external,
   to,
   label,
@@ -288,6 +291,7 @@ function RailLink({
   to: string
   label: string
   slot: string
+  badge?: number | undefined
   external?: boolean | undefined
   active: boolean
   expanded: boolean
@@ -300,11 +304,15 @@ function RailLink({
       to={to}
       data-slot={slot}
       aria-label={label}
+      aria-description={badge?.toString()}
       aria-current={active ? 'page' : undefined}
       className={cn('group', bottomItemClass(expanded), 'focus-visible:-outline-offset-2!', active && FOOTER_ICON_ACTIVE_CLASS)}
     >
-      {children}
-      {expanded ? <span className={BOTTOM_LABEL}>{label}</span> : null}
+      {expanded || !badge ? children : <span className="relative flex">
+        {children}
+        <Count className="absolute -inset-bs-2 -end-3 rounded-full bg-pending px-1 text-xs font-semibold text-signal-ink-amber" value={badge > 9 ? '9+' : badge} />
+      </span>}
+      {expanded ? <><span className={BOTTOM_LABEL}>{label}</span><NavCount badge={badge} /></> : null}
     </CockpitLink>
   )
 }
@@ -473,11 +481,11 @@ function RailBottom({ roomToExpand, expanded, toggle, railId, page, links }: {
         'flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain [scrollbar-width:none]',
         expanded ? 'items-stretch' : 'items-center',
       )}>
-        {links.map(({ to, label, icon: Icon, external }) => {
+        {links.map(({ to, label, icon: Icon, external, badge }) => {
           const name = to === '/tasks' ? 'All projects' : label
           const slot = to === '/tasks' ? 'rail-all-projects' : to === '/settings/global/appearance' ? 'rail-global-settings' : `rail-all-${to.slice(1)}`
           return <RailTip key={to} label={name} expanded={expanded}>
-            <RailLink to={to} external={external} label={name} slot={slot} active={page === to} expanded={expanded}>
+            <RailLink badge={badge} to={to} external={external} label={name} slot={slot} active={page === to} expanded={expanded}>
               <Icon className="size-4 shrink-0" aria-hidden="true" />
             </RailLink>
           </RailTip>
@@ -521,7 +529,8 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
   // The URL's own scope. Global routes (`/tasks`, `/activity`, `/tools`, `/settings/global`) carry
   // none, so no mark is current there: the bottom group's link is, or the sidebar footer's Tools.
   const currentProjectId = pathnameProjectId(pathname)
-  const links = workspaceNavItems(navigation).filter(item => item.to !== '/tools')
+  const total = scopedSignal({ projects, signals }, { kind: 'workspaceNeedsYou' })
+  const links = workspaceNavItems(navigation, total?.needsYou).filter(item => item.to !== '/tools')
   const workspacePage = activeNavPath(pathname, links)
   const railId = React.useId()
   const projectsRef = React.useRef<HTMLDivElement>(null)

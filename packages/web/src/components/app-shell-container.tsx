@@ -37,7 +37,7 @@ import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
 import { projectForgeInfo } from '@/lib/git-actions'
 
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin' | 'worktreePath'>
-const selectNeedsYou = (runs: RunSummary[]) => listCounts(runs).waiting > 0
+const selectNeedsYou = (runs: RunSummary[]) => listCounts(runs).waiting
 
 // Moved to `lib/repo-chip`; kept importable from here.
 export { repoChipOf } from '@/lib/repo-chip'
@@ -289,8 +289,6 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const runners = useRunners()
   const shellHealth = useHostHealth(health.data)
   const { navigation, cockpitScreens } = shellHealth ?? {}
-  // Unread done items (#unread-done-items) for the Tasks badge. Reads the same active-scope run
-  // list the sidebar quick-list and Tasks table already hold — one cache entry, no extra fetch.
   const projectsQuery = useProjects()
   const registry = projectsQuery.data
   // The registry and every project's counts, read once: the rail (md+) and the phone's menu button
@@ -317,7 +315,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)
-  const needsYou = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, sidebarBoot, selectNeedsYou).data ?? false
+  const needsYou = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, sidebarBoot, selectNeedsYou).data
   const selectTitle = useCallback((runs: RunSummary[]): ShellTitleRun | undefined => {
     const run = runs.find((row) => row.id === titleContext.taskId)
     return run ? { title: run.title, titleSummary: run.titleSummary, titleOrigin: run.titleOrigin, worktreePath: run.worktreePath } : undefined

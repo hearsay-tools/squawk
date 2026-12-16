@@ -8,10 +8,10 @@ import { cn } from '@/lib/utils'
 
 import { LineText } from './activity-card'
 import { agentsOf, workerRows, type FlowBranch, type FlowCard, type FlowWaiter } from './activity-flow-model'
-import { FinishedCount, OpenPeerLinks, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
+import { ActionBadge, FinishedCount, OpenPeerLinks, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
 import { askOf, lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, type MotionState } from './activity-motion'
-import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps } from './activity-queue'
+import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps } from './activity-project-groups'
 import { RunShape, TONE_FILL, TONE_INK, ToneWord } from './activity-tone'
 import { rootNow, workerLine, type NowContext } from './now-box'
 import { Heartbeat } from './now-box-view'
@@ -298,6 +298,7 @@ function StopRow({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
         <h3 className="flex min-w-0 text-[13px] font-semibold text-foreground">
           <TaskTitleLink projectId={flow.projectId} runId={task.runId} title={task.title} global={flow.global} className="min-w-0 md:truncate" />
         </h3>
+        <ActionBadge task={task} />
         {badge ? <ProjectBadge name={badge} /> : null}
         {watchingPr !== undefined ? <WatchingPrActivityPill prNumber={watchingPr} /> : null}
       </span>
@@ -353,6 +354,7 @@ function Branch({ branch, flow }: { branch: FlowBranch; flow: FlowContext }) {
         extra={
           <>
             {watchingPr !== undefined ? <WatchingPrActivityPill prNumber={watchingPr} /> : null}
+            <ActionBadge task={task} />
             {badge ? <ProjectBadge name={badge} /> : null}
             <FinishedCount task={task} />
           </>
@@ -448,7 +450,7 @@ export function ActivityFlow({ cards, home, requestsByProject, waitsByProject, i
         items={cards}
         grouped={grouped}
         projectOrder={projectOrder}
-        countSuffix={cards.length === 1 ? 'line of work' : 'lines of work'}
+        countSuffix={count => count === 1 ? 'line of work' : 'lines of work'}
         renderItems={renderCards}
       />
     </section>

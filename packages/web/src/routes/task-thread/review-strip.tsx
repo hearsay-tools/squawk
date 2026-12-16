@@ -15,14 +15,14 @@ import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
 import { draftPrForgeReason } from '@/lib/git-actions'
 import { prNumber } from '@/lib/tasks-table'
-import { Link } from '@/lib/project-router'
+import { Link, useActiveProjectId } from '@/lib/project-router'
 import { isChordSubmit } from '@/lib/use-submit-shortcut'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 import { finishTitle } from './run-actions'
 import { useContinuationProvider } from './continuation-provider'
 import { reviewEvidence } from './review-gate'
-import { reviewNotesDraft, useReviewNotesDraft } from './review-notes-drafts'
+import { reviewDraftKey, reviewNotesDraft, useReviewNotesDraft } from './review-notes-drafts'
 import { useFinishRun } from './use-finish-run'
 
 /**
@@ -92,7 +92,8 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   // on screen, not two competing ones. The open box and its notes outlive this panel, which
   // unmounts on every tab switch, until Send back, Accept, Draft PR or Cancel clears them
   // (hearsay-tools/squawk#4381).
-  const draft = useReviewNotesDraft(run.id)
+  const draftKey = useReviewDraftKey(run.id, projectId)
+  const draft = useReviewNotesDraft(draftKey)
   const { notes, open: notesOpen, clear: clearDraft } = draft
   const setNotes = (next: string) => draft.update({ notes: next })
   const [notesError, setNotesError] = useState<string | null>(null)
@@ -126,7 +127,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
       if (result === null) return
       // Notes typed while the request ran are a new draft: only the notes that were sent clear.
       // Read the store, not this render's notes: the panel may have unmounted meanwhile.
-      if (reviewNotesDraft(run.id).notes.trim() === text) clearDraft()
+      if (reviewNotesDraft(draftKey).notes.trim() === text) clearDraft()
       void writer.invalidateAfter('continue', address)
       onResolved?.()
     },
@@ -357,4 +358,9 @@ function ManualMergeLine({ command }: { command: string }) {
       <span className="truncate">manual path: {command}</span>
     </button>
   )
+}
+
+function useReviewDraftKey(runId: string, projectId: string | undefined) {
+  const activeProjectId = useActiveProjectId()
+  return reviewDraftKey(runId, projectId ?? activeProjectId)
 }

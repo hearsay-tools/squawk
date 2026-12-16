@@ -1,6 +1,7 @@
 import type { AgentBrowser } from './agent-browser'
 
 /**
+ * Optional `setup` installs a stateful HTTP fixture before the app starts.
  * Run `work` while the current tab's new documents have no SharedWorker, so the cockpit sends its
  * live demand as finite HTTP that `routeJson` fixtures answer. The live SharedWorker outlives
  * documents in this browser profile and pushes real server state over its socket: its health
@@ -8,7 +9,7 @@ import type { AgentBrowser } from './agent-browser'
  * a server upgrade, which reloads the page (hearsay-tools/squawk#4094). The block mirrors
  * `tab-coordination.e2e.ts`.
  */
-export async function withFiniteLive(browser: AgentBrowser, work: () => void): Promise<void> {
+export async function withFiniteLive(browser: AgentBrowser, work: () => void, setup = ''): Promise<void> {
   const currentUrl = browser.url()
   await browser.withCdp(async (request) => {
     const { targetInfos } = await request('Target.getTargets')
@@ -18,7 +19,7 @@ export async function withFiniteLive(browser: AgentBrowser, work: () => void): P
     try {
       await request('Page.enable', {}, sessionId)
       const { identifier } = await request('Page.addScriptToEvaluateOnNewDocument', {
-        source: 'globalThis.SharedWorker=class{constructor(){throw new Error("blocked: this test serves routed fixtures")}}',
+        source: 'globalThis.SharedWorker=class{constructor(){throw new Error("blocked: this test serves routed fixtures")}};' + setup,
       }, sessionId)
       try {
         work()

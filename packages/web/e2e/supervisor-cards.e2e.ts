@@ -21,7 +21,7 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
  * Supervisor Cards S1b browser E2E: grouped card stack (blocking barrier, operator card, compact
  * manual checklist with safe link pill and Markdown context), D1 "& continue" button copy, live
  * submit/dismiss + resumeRefusal notice, Needs you 5-tier ordering with badges & honest execution
- * dots, Activity triage drawer, and desktop + mobile (360×640) light/dark layout & screenshots.
+ * dots, Activity action links, and desktop + mobile (360×640) light/dark layout & screenshots.
  */
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/supervisor-cards')
@@ -593,24 +593,16 @@ describe('Supervisor Cards S1b', () => {
     expect(notice).toContain('no resumable agent session')
   })
 
-  it('triages and submits an open card inline from the Activity drawer on desktop and mobile', () => {
-    browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/activity`)
-    const rowSel = `[data-activity-row="${live.run.activityCard}"]`
-    browser.waitForFunction(`document.querySelector('${rowSel} [data-slot="activity-triage-trigger"]') !== null`)
-    browser.click(`${rowSel} [data-slot="activity-triage-trigger"]`)
-    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.actCard}"]') !== null`)
-
-    snap('activity-drawer-desktop-dark', '[data-slot="activity-triage-drawer"]', 'dark')
-    snap('activity-drawer-desktop-light', '[data-slot="activity-triage-drawer"]', 'light')
-
-    browser.setViewport(360, 640)
-    snap('activity-drawer-mobile-dark', '[data-slot="activity-triage-drawer"]', 'dark')
-    snap('activity-drawer-mobile-light', '[data-slot="activity-triage-drawer"]', 'light')
-
-    browser.click(`[data-slot="activity-triage-drawer"] [data-card-id="${live.card.actCard}"] [data-action="card-submit"]`)
-    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"]') === null`)
-    browser.waitForFunction(`document.querySelector('${rowSel}') === null`)
+  it('links non-blocking actions to Needs you in the current Activity scope', () => {
+    const badge = `[data-activity-row="${live.run.activityCard}"] [data-slot="activity-actions"]`
+    for (const scope of [`/p/${encodeURIComponent(project)}`, '']) {
+      browser.goto(`${base}${scope}/activity`)
+      const action = browser.waitForValue(`(() => {
+        const link = document.querySelector('${badge}');
+        return link ? { href: link.getAttribute('href'), text: link.textContent } : null;
+      })()`)
+      expect(action).toEqual({ href: `${scope}/needs-you`, text: '1 action' })
+    }
   })
 
   it('submits multi-card blocking barrier in order and launches an edited start_task with provenance header', () => {
@@ -727,7 +719,7 @@ describe('Supervisor Cards S1b', () => {
     expect(browser.evaluate(`document.querySelector('[data-card-id="${live.card.qStart}"] [data-action="card-submit"]') !== null`)).toBe(true)
   })
 
-  it('draws the 5-card dock (question, start_task, 3 manual items) in thread and Activity drawer across desktop and 360×640 light/dark', () => {
+  it('draws the 5-card dock (question, start_task, 3 manual items) in thread across desktop and 360×640 light/dark', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.askQuestion}`)
     const threadView = waitForSettledSample(browser, `(() => {
@@ -841,48 +833,5 @@ describe('Supervisor Cards S1b', () => {
     browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.askStart}"]') !== null`)
     browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.askStart}"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"]') === null`)
-
-    // Activity drawer: arrives with Question open (even at 360px), shows context above AskCard with no Write a reply,
-    // and submits via card route automatically advancing to To do (holding the second blocking card).
-    browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/activity`)
-    const rowSel = `[data-activity-row="${live.run.askQuestion}"]`
-    browser.waitForFunction(`document.querySelector('${rowSel} [data-slot="activity-triage-trigger"]') !== null`)
-    browser.click(`${rowSel} [data-slot="activity-triage-trigger"]`)
-    const drawerState = waitForSettledSample(browser, `(() => {
-      const drawer = document.querySelector('[data-slot="activity-triage-drawer"]');
-      const ask = drawer?.querySelector('[data-card-id="${live.card.askQ}"][data-card-view="question"] [data-slot="ask-card"]');
-      if (!drawer || !ask) return null;
-      return {
-        hasContext: drawer.querySelector('[data-slot="ask-context"]') !== null,
-        hasStepPills: ask.querySelector('[data-slot="ask-step-pills"]') !== null,
-        hasWriteReply: ask.querySelector('[data-slot="ask-mode-reply"]') !== null,
-        hasTodoTab: drawer.querySelector('[data-slot="card-dock-tab"][data-tab-id="__todo__"]') !== null,
-        onlyOnePanelCard: drawer.querySelectorAll('[data-slot="supervisor-card"]').length === 1,
-      };
-    })()`) as { hasContext: boolean; hasStepPills: boolean; hasWriteReply: boolean; hasTodoTab: boolean; onlyOnePanelCard: boolean }
-
-    expect(drawerState.hasContext).toBe(true)
-    expect(drawerState.hasStepPills).toBe(true)
-    expect(drawerState.hasWriteReply).toBe(false)
-    expect(drawerState.hasTodoTab).toBe(true)
-    expect(drawerState.onlyOnePanelCard).toBe(true)
-
-    snap('question-view-drawer-desktop-dark', '[data-slot="activity-triage-drawer"]', 'dark')
-    snap('question-view-drawer-desktop-light', '[data-slot="activity-triage-drawer"]', 'light')
-
-    browser.setViewport(360, 640)
-    snap('question-view-drawer-mobile-dark', '[data-slot="activity-triage-drawer"]', 'dark')
-    snap('question-view-drawer-mobile-light', '[data-slot="activity-triage-drawer"]', 'light')
-
-    browser.setViewport(1280, 800)
-    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.includes('Staging'))).click()`)
-    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.trim() === 'Next')).click()`)
-    browser.waitForFunction(`[...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].some(b => b.textContent?.trim() === 'Unit')`)
-    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.trim() === 'Unit')).click()`)
-    browser.evaluate(`([...document.querySelectorAll('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"] button')].find(b => b.textContent?.trim() === 'Answer')).click()`)
-    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askQ}"]') === null`)
-    // Second blocking card opens inside To do automatically and keeps the drawer open.
-    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.askManual}"]') !== null`)
   })
 })

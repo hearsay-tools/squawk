@@ -5,8 +5,8 @@ import { holdUnsentDraft } from '@/lib/version-reload'
 /**
  * The review gate's Send back notes, kept per task while this tab lives (hearsay-tools/squawk#4381).
  * The panel unmounts when the user moves between a task's Session, Changes, Commits and Files
- * tabs, so the open box and its text live here, not in component state. Every surface that shows
- * the same task's review (the thread, the activity drawer) shares one draft. While any task's
+ * tabs, so the open box and its text live here, not in component state. Workspace decisions scope the draft key by
+ * project so matching run IDs cannot share notes. While any task's
  * notes hold text, the reload guard holds a reload, mounted panel or not.
  */
 export interface ReviewNotesDraft {
@@ -36,6 +36,10 @@ function subscribe(listener: () => void): () => void {
   return () => {
     listeners.delete(listener)
   }
+}
+
+export function reviewDraftKey(runId: string, projectId: string | null | undefined) {
+  return projectId ? JSON.stringify([projectId, runId]) : runId
 }
 
 export function reviewNotesDraft(runId: string): ReviewNotesDraft {

@@ -15,8 +15,15 @@ const subscribeOnline = (notify: () => void) => {
 }
 const isOnline = () => navigator.onLine
 
+interface DecisionOptions {
+  projectId?: string | undefined
+  onSendingChange?: ((sending: boolean) => void) | undefined
+  onResolved?: (() => void) | undefined
+  onStale?: (() => void) | undefined
+}
+
 /** Native permission choices stay bound to the session that offered them. */
-export function PermissionCard({ permission, runId, sessionOpen = false, readOnly = false }: {
+export function PermissionCard({ permission, runId, sessionOpen = false, readOnly = false, ...options }: DecisionOptions & {
   permission: ThreadPermission
   runId: string
   sessionOpen?: boolean
@@ -28,11 +35,11 @@ export function PermissionCard({ permission, runId, sessionOpen = false, readOnl
   if (permission.status !== 'pending' || !sessionOpen) {
     return <PermissionChoices permission={permission} state={permission.status === 'resolved' ? 'resolved' : 'expired'} />
   }
-  return <PendingPermission key={permission.requestId} permission={permission} runId={runId} />
+  return <PendingPermission key={permission.requestId} permission={permission} runId={runId} {...options} />
 }
 
-function PendingPermission({ permission, runId }: { permission: ThreadPermission; runId: string }) {
-  const decision = usePermissionDecision(runId)
+function PendingPermission({ permission, runId, projectId, onSendingChange, onResolved, onStale }: DecisionOptions & { permission: ThreadPermission; runId: string }) {
+  const decision = usePermissionDecision(runId, projectId)
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => false)
   const sending = useRef(false)
   const [state, setState] = useState<'pending' | 'sending' | 'resolved' | 'expired'>('pending')
@@ -45,6 +52,7 @@ function PendingPermission({ permission, runId }: { permission: ThreadPermission
   const select = async (id: string) => {
     if (sending.current || !online || state !== 'pending') return
     sending.current = true
+    onSendingChange?.(true)
     setState('sending')
     setErrorState(undefined)
     try {
@@ -54,6 +62,7 @@ function PendingPermission({ permission, runId }: { permission: ThreadPermission
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409 && !isHostGatewayOfflineError(cause)) {
         setState('expired')
+        onStale?.()
       } else {
         setErrorState({
           message: cause instanceof Error ? cause.message : String(cause),
@@ -61,9 +70,12 @@ function PendingPermission({ permission, runId }: { permission: ThreadPermission
         })
         setState('pending')
       }
+      return
     } finally {
       sending.current = false
+      onSendingChange?.(false)
     }
+    onResolved?.()
   }
   return <PermissionChoices permission={{ ...permission, ...(optionId === undefined ? {} : { optionId }) }} state={state} offline={!online} error={error} onSelect={id => { void select(id) }} />
 }

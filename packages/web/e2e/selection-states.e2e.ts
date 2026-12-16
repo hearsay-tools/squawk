@@ -34,8 +34,7 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-states-'))
   mkdirSync(join(root, '.ai/cezar'), { recursive: true })
   writeMockSkills(root, ['review', 'ship'].map(name => ({ name, description: `${name} the changes`, scope: 'repo' })))
-  // An unread finished run (#617 01c): the flat nav's Tasks `tasks-unread` count. Never opened
-  // by this spec, so it stays unread.
+  // An unread finished run never contributes to the Needs you count.
   const fin = { id: 'fin', title: 'Finished task', task: 'Check the work', workflow: 'default', status: RUN_STATUS.done, tokensUsed: 0,
     createdAt: new Date(Date.now() - 7_200_000).toISOString(), finishedAt: new Date(Date.now() - 7_200_000).toISOString(), archived: false, steps: [] } satisfies Partial<RunRecord>
   seedRuns(root, [...['one', 'two'].map((id) => ({
@@ -135,7 +134,12 @@ function checkNavSelection(variant: ContrastQaVariant, { base, projectId, nav: n
     expect(sample.ratio, `${state}: ${JSON.stringify(sample)}`).toBeGreaterThanOrEqual(min)
   }
   checkNavBody(variant, { base, projectId, container, navSelector, open, record })
-  checkNeedsYouDot(variant, { base, projectId, container, open, record })
+  const count = '[data-slot="view-tabs"] a[href$="/needs-you"] [data-slot="count"]'
+  open('/git', count)
+  expect(browser.text(container + count)).toBe('2')
+  record(container + count, 'Needs you task count', 4.5)
+  open('/tasks/one', count)
+  expect(browser.text(container + count)).toBe('2')
 }
 
 type Open = (path: string, ready: string) => void
@@ -210,24 +214,6 @@ function checkNavBody(variant: ContrastQaVariant, { base, container, navSelector
     expect(footer.bg).toBe(selectedFill)
     record(`${gear} svg`, 'active footer icon', 3)
   }
-}
-
-/** Attention belongs to the Tasks icon only while a different project view is active. */
-function checkNeedsYouDot(_variant: ContrastQaVariant, { container, open, record }: {
-  base: string; projectId: string; container: string; open: Open; record: Record_
-}): void {
-  const dot = `${container}[data-slot="view-tabs"] [data-slot="nav-needs-you-dot"]`
-  open('/git', '[data-slot="nav-needs-you-dot"]')
-  const facts = waitForSettledSample(browser, `(() => {
-    const el = document.querySelector(${JSON.stringify(dot)}); if (!el) return null
-    const r = el.getBoundingClientRect()
-    return { width: r.width, height: r.height }
-  })()`) as { width: number; height: number }
-  expect(facts.width).toBeGreaterThan(0)
-  expect(facts.height).toBeGreaterThan(0)
-  record(dot, 'needs-you marker on inactive Tasks', 3, 'background-color', 'parent')
-  open('/tasks/one', '[data-slot="task-row"][data-run-id="one"][data-active="true"]')
-  expect(browser.waitForValue(`document.querySelector(${JSON.stringify(dot)}) === null`)).toBe(true)
 }
 
 describe('selection and control states (#171)', () => {

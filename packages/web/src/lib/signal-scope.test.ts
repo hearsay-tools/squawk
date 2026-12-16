@@ -6,7 +6,7 @@ import { toGlobalTasks } from '@/lib/global-tasks'
 import { deriveHostSignals } from '@/lib/host-signals'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import type { ProjectSignal } from '@/lib/project-signal'
-import { scopedSignal, tasksTabScope, type SignalScope } from '@/lib/signal-scope'
+import { scopedSignal, needsYouTabScope, type SignalScope } from '@/lib/signal-scope'
 import { makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostsRunsIndexResponse, makeProject } from '@/test/multi-host.testkit'
 
 afterEach(() => { resetHostContextForTests() })
@@ -42,9 +42,9 @@ describe('scopedSignal: one scope per count (hearsay-tools/squawk#4882)', () => 
   // Root: the open server is This server, alpha and beta are other hosts. Under /h/alpha/ the
   // open server is alpha, so This server and beta are the other hosts.
   const cases: { scope: SignalScope; root: number | null; host: number | null; why: string }[] = [
-    { scope: { kind: 'project', projectId: 'api' }, root: 2, host: 2, why: 'a rail mark, a drawer row, Tasks on a project route' },
+    { scope: { kind: 'project', projectId: 'api' }, root: 2, host: 2, why: 'a rail mark, a drawer row, Needs you on a project route' },
     { scope: { kind: 'project', projectId: 'idle' }, root: null, host: null, why: 'a project with no signal shows nothing' },
-    { scope: { kind: 'allTasks' }, root: 3 + 5 + 2, host: 3, why: 'Tasks on a global route: /tasks merges known hosts at the root, one host under a prefix' },
+    { scope: { kind: 'workspaceNeedsYou' }, root: 3, host: 3, why: 'Needs you counts only the open server at root and under a host prefix' },
     { scope: { kind: 'drawer', except: null }, root: 3 + 5 + 2, host: 3 + 3 + 2, why: 'the menu button on a global route' },
     { scope: { kind: 'drawer', except: 'api' }, root: 1 + 5 + 2, host: 1 + 3 + 2, why: 'the menu button on api' },
   ]
@@ -62,16 +62,16 @@ describe('scopedSignal: one scope per count (hearsay-tools/squawk#4882)', () => 
     }
   })
 
-  it('gives the Tasks tab its project on a project route and All tasks on a global route', () => {
-    expect(tasksTabScope('api', false)).toEqual({ kind: 'project', projectId: 'api' })
-    expect(tasksTabScope(null, true)).toEqual({ kind: 'allTasks' })
-    expect(tasksTabScope(null, false)).toBeNull()
+  it('gives Needs you its project on a project route and the workspace on a global route', () => {
+    expect(needsYouTabScope('api', false)).toEqual({ kind: 'project', projectId: 'api' })
+    expect(needsYouTabScope(null, true)).toEqual({ kind: 'workspaceNeedsYou' })
+    expect(needsYouTabScope(null, false)).toBeNull()
   })
 
-  it('leaves a stale host out of the Tasks count, though All tasks still lists its rows', () => {
+  it('leaves a stale host out of the drawer count, though All tasks still lists its rows', () => {
     // alpha is connected and known; delta disconnected after it loaded, so the index keeps its
     // last rows and marks it stale. All tasks shows delta's waiting task with a stale marker; no
-    // attention count can confirm it, so the Tasks badge and the menu button both skip it.
+    // attention count can confirm it, so the menu button skips it.
     const index = makeHostsRunsIndexResponse({
       hosts: [makeHostRunsIndexState('alpha'), makeHostRunsIndexState('delta', { state: 'unreachable', stale: true })],
       runs: [
@@ -93,7 +93,7 @@ describe('scopedSignal: one scope per count (hearsay-tools/squawk#4882)', () => 
         hostSignals: deriveHostSignals(index),
       },
     }
-    expect(scopedSignal(withStale, { kind: 'allTasks' })?.needsYou).toBe(2 + 1)
+    expect(scopedSignal(withStale, { kind: 'workspaceNeedsYou' })?.needsYou).toBe(2)
     expect(scopedSignal(withStale, { kind: 'drawer', except: null })?.needsYou).toBe(2 + 1)
   })
 })

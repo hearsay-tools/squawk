@@ -2194,6 +2194,29 @@ describe('relationships refresh (#659)', () => {
     expect(invalidated(otherKey)).toBe(false)
   })
 
+  it('tracks identical worker digests and deletions separately for each explicit project', async () => {
+    vi.useFakeTimers()
+    const { source } = mount()
+    source.open()
+    seed()
+    const bootKey = [BOOT, 'runs', 'relationships', PARENT]
+    const workerKey = ['other', 'runs', 'relationships', 'w1']
+    const sibling = ['other', 'runs', 'relationships', 'sibling']
+    for (const k of [bootKey, workerKey, sibling]) client.setQueryData(k, { workers: [] })
+    const worker = workerOf(PARENT, 'w1')
+    source.emit('run-summary', stampedRun(worker))
+    source.emit('run-summary', stampedRun(worker, 'other'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    for (const k of [key, bootKey, otherKey, workerKey]) expect(invalidated(k)).toBe(true)
+    seed()
+    source.emit('run-deleted', stampedDeleted('w1', 'other'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    expect(client.getQueryState(workerKey)).toBeUndefined()
+    expect(invalidated(otherKey)).toBe(true)
+    expect(invalidated(sibling)).toBe(false)
+    expect(invalidated(key)).toBe(false)
+  })
+
   it('refreshes only the touched parent, and nothing for an ordinary run', async () => {
     vi.useFakeTimers()
     seed()

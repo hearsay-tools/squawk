@@ -70,7 +70,7 @@ describe('NAV_ITEMS', () => {
 describe('visibleNavItems', () => {
   it('starts with core only and clears contributions on an empty answer', () => {
     for (const navigation of [undefined, []]) {
-      expect(visibleNavItems({ navigation }).map(item => item.label)).toEqual(['Tasks', 'Git', 'Skills', 'Workflows', 'Settings'])
+      expect(visibleNavItems({ navigation }).map(item => item.label)).toEqual(['Tasks', 'Needs you', 'Git', 'Skills', 'Workflows', 'Settings'])
     }
   })
 
@@ -78,7 +78,7 @@ describe('visibleNavItems', () => {
     const navigation = bundledNavigation()
     for (const id of ['z', 'a']) navigation.push({ id, label: id, order: 15, scope: 'project', icon: 'unknown', target: { kind: 'route', path: `/api/v1/${id}` } })
     const items = visibleNavItems({ navigation, forge: true })
-    expect(items.map(item => item.label)).toEqual(['Tasks', 'a', 'z', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings'])
+    expect(items.map(item => item.label)).toEqual(['Tasks', 'a', 'Needs you', 'z', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings'])
     expect(activeNavItem('/automations/a/log', items)?.label).toBe('Automations')
     expect(activeNavItem('/automations-extra', items)).toBeNull()
     expect(activeNavItem('/api/v1/z', items)).toBeNull()

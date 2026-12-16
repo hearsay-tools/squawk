@@ -87,6 +87,7 @@ export interface TranscriptRowModel {
 }
 
 export interface SessionTranscriptProps {
+  projectId?: string | undefined
   runId: string
   viewId: string
   sections: readonly TranscriptSection[]
@@ -491,6 +492,7 @@ function useScrolledTopProbe() {
 }
 
 export function SessionTranscript({
+  projectId,
   runId,
   viewId,
   sections,
@@ -546,8 +548,8 @@ export function SessionTranscript({
     )
 
   return (
-    <TaskFileScope runId={runId}>
-    <ThreadCardCache runId={runId}>
+    <TaskFileScope runId={runId} projectId={projectId}>
+    <ThreadCardCache runId={projectId ? `${projectId}/${runId}` : runId}>
       <ConversationNavigation.Provider value={navigation}>
       <ConversationViewerParent.Provider value={parentRunId}>
       {mode === 'panel' ? (

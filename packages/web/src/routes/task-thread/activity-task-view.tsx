@@ -92,7 +92,8 @@ export function ActivityTaskView({ supervisorId, task, relationships }: {
  *  pins at the live edge, as on the task's own page; its place in the transcript keeps the context.
  *  The supervisor's page hosts the supervisor's preview pane, never this task's: the transcript
  *  sees no pane, so a preview card offers no action here. */
-function TaskTranscript({ run, history, thread, currentThread }: {
+export function TaskTranscript({ run, history, thread, currentThread, projectId }: {
+  projectId?: string | undefined
   run: ApiRun
   history: RunHistoryState
   thread: ThreadState
@@ -101,8 +102,10 @@ function TaskTranscript({ run, history, thread, currentThread }: {
   const { pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread, run)
   const askId = historyLoading ? undefined : (pendingAskId ?? null)
   const sections = useMemo(() => mainTranscriptSections(run, thread, currentThread, askId), [run, thread, currentThread, askId])
-  const { taskTitles, recipientBackends } = useThreadTaskMetadata(run)
-  const scroll = useThreadScroll(`${run.id}:supervised`, {
+  const { taskTitles, recipientBackends } = useThreadTaskMetadata(run, projectId)
+  const viewId = projectId ? `peek:${projectId}` : 'supervised'
+  const scroll = useThreadScroll(`${run.id}:${viewId}`, {
+    startAtEnd: projectId !== undefined,
     surface: 'panel',
     onLoadOlder: history.hasOlder ? history.loadOlder : undefined,
     onJumpToLatest: history.jumpToLatest,
@@ -120,7 +123,8 @@ function TaskTranscript({ run, history, thread, currentThread }: {
     <SessionTranscript
       runId={run.id}
       parentRunId={viewerParentRunId(run)}
-      viewId="supervised"
+      viewId={viewId}
+      projectId={projectId}
       sections={sections}
       mode="panel"
       scrollControls={scroll}

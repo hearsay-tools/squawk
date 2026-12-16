@@ -1,16 +1,17 @@
 import type { ActivityProject, ActivityRun, ActivityWorker } from '@open-mercato/cezar-api-client/contract/activity'
 
-import { isAttentionTask, partitionActivity, type DecisionRecord } from './activity-queue-model'
+import { rungNeedsYou } from '@/lib/attention'
+
 import { isLiveStatus } from './now-box'
 
 /**
- * The Activity page ordered by who holds the work: the user (the Attention queue), something
+ * The Activity page ordered by who holds the work: something
  * outside (CI, a merge, a timer, a command, a limit), or an agent. A task that waits for another
  * task is a stop on the line above the agent it waits for. Pure: one snapshot gives one flow.
  *
  * Activity view rules. The files in `routes/activity/` cite them as "Activity view rules":
- * - Three sections, in this order: `Needs your decision`, `Waiting outside`, `Agents at work`.
- *   `buildFlow` places each root task once.
+ * - Two sections, in this order: `Waiting outside`, `Agents at work`.
+ *   `buildFlow` places each working root task once.
  * - A task that only waits for another task, with no agent down that line, is no section row:
  *   it lists under the row that holds it ("N tasks wait behind this").
  * - Connector lines are `aria-hidden`. Each row and tile states the same facts as text
@@ -23,9 +24,7 @@ import { isLiveStatus } from './now-box'
  *   from a fresh snapshot.
  * - Animate only `transform` and `opacity`. The one exception is the connectors' marching dashes
  *   (`stroke-dashoffset` in CSS, no JavaScript loop). Nothing measures geometry.
- * - The summary band and new Attention items use polite live regions. A new item never takes
- *   focus, moves the drawer selection or jumps the scroll. Cards and the Just now feed are not
- *   live regions.
+ * - Only the summary band uses a polite live region.
  */
 
 /** A root task under Agents at work, drawn in full: its row, its worker tiles, the tasks it waits
@@ -66,10 +65,11 @@ export interface OutsideRecord {
 }
 
 export interface ActivityFlow {
-  attention: DecisionRecord[]
+  needsYou: number
+  waitingBehind: number
   outside: OutsideRecord[]
   cards: FlowCard[]
-  /** By the run id of an Attention or outside row: every task that waits for it, directly or
+  /** By the run id of an outside row: every task that waits for it, directly or
    *  through other tasks. */
   behind: Map<string, BehindRecord[]>
   /** The index of the card that draws each root in full. */
@@ -114,7 +114,18 @@ export function awaitedRoots(task: ActivityRun, roots: ReadonlyMap<string, Activ
   return awaited
 }
 
+/** Non-blocking cards count toward Needs you without taking the task out of Activity. */
+function needsYou(task: ActivityRun): boolean {
+  return rungNeedsYou(task.rung) || task.status === 'review' || Boolean(task.openCards?.length)
+}
+
+function hiddenFromActivity(task: ActivityRun): boolean {
+  return task.status === 'failed' || task.rung === 'failed' || task.status === 'review'
+    || rungNeedsYou(task.rung) || Boolean(task.openCards?.some((card) => card.blocking))
+}
+
 interface ProjectGraph {
+  waitersOf: Map<string, ActivityRun[]>
   roots: Map<string, ActivityRun>
   awaited: Map<string, ActivityRun[]>
   forest: Set<string>
@@ -125,19 +136,19 @@ function projectGraph(project: ActivityProject): ProjectGraph {
   const awaited = new Map(project.tasks.map((task) => [task.runId, awaitedRoots(task, roots)] as const))
   // A task is under Agents at work when it holds work, or waits (through any number of tasks) for
   // one that does. Fixed point, so a cycle of waiting tasks stays out.
-  const forest = new Set(project.tasks.filter((task) => !isAttentionTask(task) && holdsWork(task)).map((task) => task.runId))
+  const forest = new Set(project.tasks.filter((task) => !hiddenFromActivity(task) && holdsWork(task)).map((task) => task.runId))
   let grew = true
   while (grew) {
     grew = false
     for (const task of project.tasks) {
-      if (forest.has(task.runId) || isAttentionTask(task)) continue
+      if (forest.has(task.runId) || hiddenFromActivity(task)) continue
       if (awaited.get(task.runId)!.some((peer) => forest.has(peer.runId))) {
         forest.add(task.runId)
         grew = true
       }
     }
   }
-  return { roots, awaited, forest }
+  return { roots, awaited, forest, waitersOf: reverseEdges(project.tasks, awaited) }
 }
 
 /** Every task that waits for `holderId`, directly or through other tasks, nearest first. */
@@ -147,7 +158,7 @@ function waitersBehind(holderId: string, waitersOf: ReadonlyMap<string, Activity
   const queue = [holderId]
   for (let at = 0; at < queue.length; at += 1) {
     for (const waiter of waitersOf.get(queue[at]!) ?? []) {
-      if (seen.has(waiter.runId) || isAttentionTask(waiter)) continue
+      if (seen.has(waiter.runId) || hiddenFromActivity(waiter)) continue
       seen.add(waiter.runId)
       behind.push({ task: waiter, placed: forest.has(waiter.runId) ? 'work' : false })
       queue.push(waiter.runId)
@@ -173,7 +184,7 @@ function requestSenders(holderId: string, project: ActivityProject, roots: Reado
   const senders = new Map<string, ActivityRun>()
   for (const request of project.requests) {
     const sender = roots.get(request.senderRunId)
-    if (request.recipientRunId === holderId && sender && sender.runId !== holderId && !isAttentionTask(sender)) senders.set(sender.runId, sender)
+    if (request.recipientRunId === holderId && sender && sender.runId !== holderId && !hiddenFromActivity(sender)) senders.set(sender.runId, sender)
   }
   return [...senders.values()]
 }
@@ -181,12 +192,11 @@ function requestSenders(holderId: string, project: ActivityProject, roots: Reado
 /** The held rows of one project and who waits behind each. A waiting task with no agent is a row
  *  of its own only when no row on the view holds what it waits for. */
 function heldRows(project: ActivityProject, graph: ProjectGraph, behind: Map<string, BehindRecord[]>): ActivityRun[] {
-  const waitersOf = reverseEdges(project.tasks, graph.awaited)
-  const idle = project.tasks.filter((task) => !isAttentionTask(task) && !graph.forest.has(task.runId))
-  const holders = idle.filter((task) => graph.awaited.get(task.runId)!.length === 0)
+  const idle = project.tasks.filter((task) => !hiddenFromActivity(task) && !graph.forest.has(task.runId))
+  const holders = idle.filter((task) => graph.awaited.get(task.runId)!.every(hiddenFromActivity))
   const listed = new Set<string>()
   const record = (holder: ActivityRun) => {
-    const waiters = waitersBehind(holder.runId, waitersOf, graph.forest)
+    const waiters = waitersBehind(holder.runId, graph.waitersOf, graph.forest)
     const direct = waiters.length
     // A task with an open request to the holder waits for its reply, but does other things too:
     // it keeps its own place, and the holder's list points to it.
@@ -197,7 +207,6 @@ function heldRows(project: ActivityProject, graph: ProjectGraph, behind: Map<str
     if (waiters.length > 0) behind.set(holder.runId, waiters)
     for (const waiter of waiters.slice(0, direct)) listed.add(waiter.task.runId)
   }
-  for (const task of project.tasks) if (isAttentionTask(task)) record(task)
   for (const holder of holders) record(holder)
   // A cycle of waiting tasks has no holder: its first task becomes the row, the rest wait behind it.
   const cycleRows: ActivityRun[] = []
@@ -282,16 +291,28 @@ function addRate(total: number[], rate: readonly number[]): void {
   rate.forEach((calls, second) => { total[second] = (total[second] ?? 0) + calls })
 }
 
-/** Every readable project's tasks as the three sections. */
+/** Count peers once even when they wait on several decisions. Their own rows stay in Activity. */
+function countWaitingBehind(project: ActivityProject, graph: ProjectGraph): number {
+  const waiting = new Set<string>()
+  for (const task of project.tasks) {
+    if (!needsYou(task) || !hiddenFromActivity(task)) continue
+    for (const waiter of waitersBehind(task.runId, graph.waitersOf, graph.forest)) waiting.add(waiter.task.runId)
+    for (const sender of requestSenders(task.runId, project, graph.roots)) waiting.add(sender.runId)
+  }
+  return waiting.size
+}
+
+/** Every readable project's tasks as the summary and two working sections. */
 export function buildFlow(projects: readonly ActivityProject[]): ActivityFlow {
-  const { attention } = partitionActivity(projects)
-  const flow: ActivityFlow = { attention, outside: [], cards: [], behind: new Map(), home: new Map(), agents: 0, rate: [] }
+  const flow: ActivityFlow = { needsYou: 0, waitingBehind: 0, outside: [], cards: [], behind: new Map(), home: new Map(), agents: 0, rate: [] }
   for (const project of projects) {
     const graph = projectGraph(project)
     for (const task of heldRows(project, graph, flow.behind)) {
       flow.outside.push({ runId: task.runId, projectId: project.projectId, projectName: project.name, task })
     }
     flow.cards.push(...projectCards(project, graph))
+    flow.needsYou += project.tasks.filter(needsYou).length
+    flow.waitingBehind += countWaitingBehind(project, graph)
     for (const task of project.tasks) {
       flow.agents += agentsOf(task)
       for (const run of [task, ...task.workers]) addRate(flow.rate, run.rate)

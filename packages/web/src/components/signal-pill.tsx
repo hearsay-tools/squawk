@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * The attention badge, shared by every surface that shows a project's signal: the desktop rail
- * (#618) and the mobile menu button and drawer rows (#620), and the phone's Tasks tab. One form
+ * (#618) and the mobile menu button and drawer rows (#620), and the phone's Needs you tab. One form
  * and one colour set, so a mark reads the same wherever it appears; only placement and the ring
  * colour change, through the class props.
  *
@@ -49,7 +49,7 @@ export function attentionBadgeParts(
   return { primary: shown[0] ?? null, secondary: shown[1]?.tone ?? null }
 }
 
-/** The categories the phone's Tasks tab shows: a reason to tap, not status. */
+/** The categories the phone's Needs you tab shows: a reason to tap, not status. */
 export const FOR_YOU_CATEGORIES: readonly SignalCategory[] = ['needsYou', 'failedUnread']
 
 /**

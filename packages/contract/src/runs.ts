@@ -15,7 +15,7 @@ import { continuationMessageSchema, queuedMessageSchema } from './queued-message
 import { workflowDefSchema, workflowStepDefSchema } from './workflows.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 import { taskWaitExtraSchema, waitDisplaySchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
-import { computeWaitingOn, hasResolvedWait, runningStandingPrWatchNumber, withRootLedger } from './waiting-on.ts';
+import { computeWaitingOn, hasResolvedWait, questionWaits, runningStandingPrWatchNumber, withRootLedger } from './waiting-on.ts';
 import { handoffRecordsSchema } from './handoff.ts';
 import {
   cardPullRequestIdentitySchema,
@@ -530,6 +530,10 @@ export const runSummarySchema = z.object({
   /** The run's top open wait (`computeWaitingOn`), which `deriveAttention` reads. The wait list
    *  itself stays on the record. */
   waitingOn: waitingOnSchema.optional(),
+  /** Distinguish successive decisions and order human waits without sending the wait list. */
+  humanWaitSince: z.string().optional(),
+  /** A shown human wait has parsed questions. Question cards are listed separately. */
+  hasHumanQuestion: z.literal(true).optional(),
   /** Present when a wait has resolved and its wake turn has not started (`hasResolvedWait`):
    *  attention's "waiting for capacity" rung. */
   waitWakePending: z.literal(true).optional(),
@@ -730,9 +734,7 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
   }
   // The parsed slim delegation, not the raw one: a malformed record must not throw here either.
   const waitingOn = computeWaitingOn({ ...run, delegation: withRootLedger(summary.delegation as RunSummary['delegation'], run.delegation) });
-  if (waitingOn) summary.waitingOn = waitingOn;
-  const statePreview = deriveRunStatePreview(run, waitingOn);
-  if (statePreview) summary.statePreview = statePreview;
+  addDecisionPreview(summary, run, waitingOn);
   if (hasResolvedWait(run)) summary.waitWakePending = true;
   if (run.pendingFinish) summary.pendingFinish = true;
   const watchingPrNumber = runningStandingPrWatchNumber(run);
@@ -748,6 +750,18 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
   const automationId = automationIdOf(run);
   if (automationId !== undefined) summary.automationId = automationId;
   return summary as RunSummary;
+}
+
+function addDecisionPreview(summary: Record<string, unknown>, run: RunRecord, waitingOn: WaitingOn | undefined): void {
+  if (waitingOn) summary.waitingOn = waitingOn;
+  if (waitingOn?.kind === 'human' && Array.isArray(run.waits)) {
+    if (questionWaits({ waits: run.waits })) summary.hasHumanQuestion = true;
+    const human = run.waits.find(wait => wait?.phase === 'open' && wait.kind === 'human'
+      && (!waitingOn.shown || wait.askSeq !== undefined));
+    if (typeof human?.registeredAt === 'string' && human.registeredAt) summary.humanWaitSince = human.registeredAt;
+  }
+  const statePreview = deriveRunStatePreview(run, waitingOn);
+  if (statePreview) summary.statePreview = statePreview;
 }
 
 /** The automation that launched a run, from either origin field (hearsay-tools/cezarion#1332).

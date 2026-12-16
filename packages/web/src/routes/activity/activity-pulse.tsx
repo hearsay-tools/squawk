@@ -32,15 +32,25 @@ function Count({ value, bump, className }: { value: number; bump: number | undef
   )
 }
 
-function Cell({ chip, icon, count, label, sub, bump, quiet, className }: { chip: string; icon: ReactNode; count: number; label: string; sub: string | undefined; bump: number | undefined; quiet: boolean; className?: string }) {
-  return (
-    <li data-slot="activity-chip" data-chip={chip} className={cn('flex min-w-0 flex-col justify-start px-3 py-1 md:min-w-[9.5rem] md:px-5 md:py-3', className)}>
+function Cell({ to, chip, icon, count, label, sub, bump, quiet, className }: { to?: string; chip: string; icon: ReactNode; count: number; label: string; sub: string | undefined; bump: number | undefined; quiet: boolean; className?: string }) {
+  const contents = (
+    <>
       <span className="flex items-center gap-2 text-[20px] leading-tight md:text-[26px]">
         <span className="inline-flex size-[12px] items-center justify-center">{icon}</span>
         <Count value={count} bump={bump} className={cn(quiet && 'text-muted-foreground')} />
       </span>
       <span className="text-xs font-medium text-foreground md:text-[12.5px]">{label}</span>
       {sub ? <span className="text-xs text-muted-foreground">{sub}</span> : null}
+    </>
+  )
+  const layout = cn('flex min-w-0 flex-col justify-start px-3 py-1 md:min-w-[9.5rem] md:px-5 md:py-3', className)
+  return (
+    <li data-slot="activity-chip" data-chip={chip} className={to ? 'flex min-w-0' : layout}>
+      {to ? (
+        <Link to={to} className={cn(layout, 'flex-1 hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring')}>
+          {contents}
+        </Link>
+      ) : contents}
     </li>
   )
 }
@@ -148,9 +158,7 @@ function workingCell(agents: number, lines: number): { count: number; label: str
 }
 
 export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {}, readable = 'all', unread = NO_UNREAD }: ActivityPulseProps) {
-  const needs = flow.attention.length
-  // A task that waits for two decisions is behind both rows and counts once.
-  const behind = new Set(flow.attention.flatMap((item) => (flow.behind.get(item.runId) ?? []).map((entry) => entry.task.runId))).size
+  const { needsYou: needs, waitingBehind: behind } = flow
   const idle = needs + flow.outside.length + flow.cards.length + openRequests + inReview === 0
   if (idle) {
     return (
@@ -165,6 +173,7 @@ export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {
       <ul className="grid grid-cols-3 divide-x divide-border md:grid-cols-[auto_auto_auto_minmax(12rem,1fr)]">
         <Cell
           chip="Needs you"
+          to="/needs-you"
           icon={<StatusDot tone={needs > 0 ? 'pending' : 'neutral'} shape={needs > 0 ? 'filled' : 'ring'} aria-hidden="true" />}
           count={needs}
           label={plural(needs, 'Needs you', 'Need you')}

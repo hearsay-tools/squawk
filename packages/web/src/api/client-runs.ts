@@ -130,7 +130,7 @@ export async function searchRuns(q: string, opts?: ReadOptions): Promise<RunsSea
 export async function getRunRelationships(id: string, opts?: ReadOptions): Promise<RunRelationships> {
   return unwrapValidated(
     await cez.api.v1.p[':projectId'].runs[':id'].relationships.$get(
-      { param: { projectId: queryScope(), id: encodeURIComponent(id) }, query: {} }, init(opts),
+      { param: { projectId: opts?.projectId ?? queryScope(), id: encodeURIComponent(id) }, query: {} }, init(opts),
     ),
     `${runPath(id)}/relationships`, runRelationshipsSchema,
   )
@@ -166,7 +166,7 @@ export async function getRunHistory(
   return unwrapValidated(
     await cez.api.v1.p[':projectId'].runs[':id'].history.$get(
       {
-        param: { projectId: queryScope(), id: encodeURIComponent(id) },
+        param: { projectId: opts?.projectId ?? queryScope(), id: encodeURIComponent(id) },
         query: { ...(cursor !== undefined ? { cursor } : {}) },
       },
       init(opts),
@@ -312,7 +312,7 @@ export async function getArtifact(id: string, artifactId: string, opts?: ReadOpt
 
 export async function getArtifactMetadata(id: string, artifactId: string, opts?: ReadOptions): Promise<ArtifactMetadataResponse> {
   return unwrap(await cez.api.v1.p[':projectId'].runs[':id'].artifacts[':artifactId'].metadata.$get(
-    { param: { projectId: queryScope(), id, artifactId } }, init(opts)), '/runs/:id/artifacts/:artifactId/metadata')
+    { param: { projectId: opts?.projectId ?? queryScope(), id, artifactId } }, init(opts)), '/runs/:id/artifacts/:artifactId/metadata')
 }
 
 export function artifactUrl(id: string, artifactId: string, representation: 'download' | 'image'): string {
@@ -620,10 +620,10 @@ export async function pushRun(id: string): Promise<GitPushResponse> {
 }
 
 /** Deliver one native approval choice. An expired request must never become a new turn. */
-export async function decidePermission(id: string, decision: PermissionDecision): Promise<PermissionDecisionResponse> {
+export async function decidePermission(id: string, decision: PermissionDecision, projectId = queryScope()): Promise<PermissionDecisionResponse> {
   return unwrap(
     await cez.api.v1.p[':projectId'].runs[':id'].permissions.$post({
-      param: { projectId: queryScope(), id: encodeURIComponent(id) },
+      param: { projectId, id: encodeURIComponent(id) },
       json: decision,
     }),
     runPath(id, '/permissions'),

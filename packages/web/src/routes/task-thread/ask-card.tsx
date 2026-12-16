@@ -166,7 +166,7 @@ export function AskCard({
   readOnly?: boolean | undefined
 }) {
   const resolvedDraftKey = draftKey ?? ask.id
-  useDropAnswerDraft(run.id, resolvedDraftKey, ask.resolved)
+  useDropAnswerDraft(run.id, resolvedDraftKey, ask.resolved && !readOnly)
   const inlineContext = surface === 'transcript' && ask.context ? <AskContext text={ask.context} ts={ask.ts} /> : null
   if (ask.resolved) {
     return (

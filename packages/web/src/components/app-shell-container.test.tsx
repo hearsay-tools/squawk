@@ -488,13 +488,13 @@ describe('sidebar wiring', () => {
     const other = held === '/api/v1/health' ? 'projects' : 'health'
     await waitFor(() => expect(client.getQueryCache().findAll().some(query =>
       query.queryKey.includes(other) && query.state.data !== undefined)).toBe(true))
-    const core = 'Tasks,Git,GitHub,Skills,Workflows,Settings'
+    const core = 'Tasks,Needs you,Git,GitHub,Skills,Workflows,Settings'
     const tabs = () => [...document.querySelectorAll('[data-slot="mobile-tab-bar"] [data-tab]')].map(tab => tab.getAttribute('data-tab'))
     if (held === '/api/v1/health') {
       await screen.findByRole('navigation', { name: 'Main' })
       record()
       expect([...seen]).toEqual([core])
-      expect(tabs()).toEqual(['/', '/github', 'more'])
+      expect(tabs()).toEqual(['/', '/needs-you', '/github', 'more'])
     } else {
       expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
       expect(tabs()).toEqual([])
@@ -505,9 +505,9 @@ describe('sidebar wiring', () => {
     await waitFor(() => expect(document.querySelector(below)).not.toBeNull())
     record()
     observer.disconnect()
-    const full = 'Tasks,Activity,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'
+    const full = 'Tasks,Needs you,Activity,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'
     expect([...seen]).toEqual(held === '/api/v1/health' ? [core, full] : [full])
-    expect(tabs()).toEqual(['/', '/activity', '/github', 'more'])
+    expect(tabs()).toEqual(['/', '/needs-you', '/activity', '/github', 'more'])
   })
 
   it('counts only current-project sessions in the task list header', async () => {
@@ -1081,7 +1081,7 @@ it('keeps sidebar data on the URL project when rendered above the route scope pr
   renderShell('/p/shop/new', client)
   expect(await screen.findByText('Selected project task')).toBeTruthy()
   expect(screen.queryByText('Previous project task')).toBeNull()
-  expect(document.querySelector('[data-slot="nav-needs-you-dot"]')).not.toBeNull()
+  expect(document.querySelector('[data-view-tab][href="/p/shop/needs-you"] [data-slot="count"]')?.textContent).toBe('1')
   expect(document.querySelector('[data-slot="task-row"] a')?.getAttribute('href')).toBe('/p/shop/tasks/right')
 })
 
@@ -1182,7 +1182,7 @@ it('shows the global Settings group and the workspace pages, and no project grou
   expect(screen.queryByRole('navigation', { name: /^This project/ })).toBeNull()
   const workspace = screen.getByRole('navigation', { name: 'Workspace' })
   await within(workspace).findByRole('link', { name: 'All activity' })
-  expect([...workspace.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['All tasks', '/tasks'], ['All activity', '/activity'], ['Tools', '/tools']])
+  expect([...workspace.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['All tasks', '/tasks'], ['Needs you', '/needs-you'], ['All activity', '/activity'], ['Tools', '/tools']])
 })
 
 describe('GitHub view sidebar list (#622)', () => {

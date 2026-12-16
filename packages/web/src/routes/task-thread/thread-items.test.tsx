@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { paletteHex } from '@/test/palette'
 
-import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { ProjectScopeContext } from '@/api/project-scope-context'
 import type { RunEvent } from '@open-mercato/cezar-api-client'
 import type { UiHookItem, UiToolItem } from '@open-mercato/cezar-api-client'
 
@@ -967,14 +967,13 @@ describe('transcript card chrome', () => {
 
 describe('UserBubble attachments', () => {
   it.each(['pdf', 'txt', 'md'])('scopes a %s download to the active non-boot project', (extension) => {
-    setApiScope('second-project')
-    try {
-      render(<MemoryRouter><UserBubble text="brief" images={[`/api/v1/runs/r1/images/pasted-1.${extension}`]} /></MemoryRouter>)
-      expect(screen.getByText(`pasted-1.${extension}`).closest('a')?.getAttribute('href'))
-        .toBe(`/api/v1/p/second-project/runs/r1/images/pasted-1.${extension}`)
-    } finally {
-      setApiScope(null)
-    }
+    render(<MemoryRouter>
+      <ProjectScopeContext.Provider value={{ projectId: 'second-project', apiBase: '/api/v1/p/second-project' }}>
+        <UserBubble text="brief" images={[`/api/v1/runs/r1/images/pasted-1.${extension}`]} />
+      </ProjectScopeContext.Provider>
+    </MemoryRouter>)
+    expect(screen.getByText(`pasted-1.${extension}`).closest('a')?.getAttribute('href'))
+      .toBe(`/api/v1/p/second-project/runs/r1/images/pasted-1.${extension}`)
   })
 
   it('shows an image inline and a file as a download chip', () => {
