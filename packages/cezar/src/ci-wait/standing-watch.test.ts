@@ -547,6 +547,33 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(missing?.result).toMatchObject({ outcome: 'blocked', mergeBlock: { reason: 'merge_state_blocked' } });
   });
 
+  it('lets only a required name decide a cancellation, also before its check appears (hearsay-tools/squawk#5425)', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const optionalCancel: ForgeCheck = { name: 'signal', state: 'CANCELLED', bucket: 'cancel', link: 'https://github.com/org/repo/runs/8', required: false };
+    const watchWith = (checks: ForgeCheck[], read: () => Promise<string[]>) => {
+      const fake = makeFakePort();
+      fake.setLifecycle(() => makeLifecycle());
+      fake.setChecks(() => checks);
+      fake.port.requiredContexts = read;
+      return track(new CiWatcherSupervisor({ port: fake.port })).watchStanding(makeStandingWait(['check_failed'], { checks: 'all' }), signal());
+    };
+    // The base requires ci, which has not appeared: an optional cancellation decides nothing.
+    expect(await settleWithin(watchWith([optionalCancel], async () => ['ci']), 3 * STANDING_POLL_FAST_MS)).toBeUndefined();
+    // No required name is known yet, or none exists: today's rule counts every check.
+    const unread = await settleWithin(watchWith([optionalCancel], async () => { throw new PrWaitRefusal('command_failed', 'unreachable'); }), 1);
+    expect(unread?.result).toMatchObject({ outcome: 'cancelled', watchTrigger: 'check_failed' });
+    const none = await settleWithin(watchWith([optionalCancel], async () => []), 1);
+    expect(none?.result).toMatchObject({ outcome: 'cancelled', watchTrigger: 'check_failed' });
+    // A required cancellation still fires, by the row flag or by a required name.
+    const required = await settleWithin(watchWith([{ ...optionalCancel, name: 'ci', required: true }], async () => ['ci']), 1);
+    expect(required?.result).toMatchObject({ outcome: 'cancelled', watchTrigger: 'check_failed' });
+    const named = await settleWithin(watchWith([{ ...optionalCancel, name: 'ci' }], async () => ['ci']), 1);
+    expect(named?.result).toMatchObject({ outcome: 'cancelled', watchTrigger: 'check_failed' });
+    // A failure keeps today's rule, with or without a known required name.
+    const failed = await settleWithin(watchWith([{ ...optionalCancel, state: 'FAILURE', bucket: 'fail' }], async () => ['ci']), 1);
+    expect(failed?.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+  });
+
   it('delivers a fired check_failed without reading workflow runs for merge_blocked', async () => {
     vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
     const fake = makeFakePort();

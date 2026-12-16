@@ -88,7 +88,7 @@ describe('normalizeMergeState', () => {
       ...blocked('conflicts', 'Conflicts must be resolved before merging.', false), mergeable: 'conflicting',
     }],
     ['a failing check blocks', { ...readyPr, mergeStateStatus: 'BLOCKED', statusCheckRollup: [failingCheck] }, readableRules,
-      blocked('checks-failing', 'One or more checks are failing.')],
+      blocked('checks-failing', 'Failing checks: test.')],
     ['requested changes block', { ...readyPr, mergeStateStatus: 'BLOCKED', reviewDecision: 'CHANGES_REQUESTED' }, readableRules,
       blocked('reviews', 'Changes were requested.')],
     ['a missing required review blocks', { ...readyPr, mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' }, readableRules,
@@ -171,6 +171,64 @@ describe('normalizeMergeState', () => {
     // Without a workflow name on both runs nothing says they are the same check.
     const unnamed = (conclusion: string, startedAt: string) => ({ ...run(conclusion, startedAt), workflowName: undefined });
     expect(checksOf([unnamed('CANCELLED', '2026-12-12T09:00:00Z'), unnamed('SUCCESS', '2026-12-12T09:01:00Z')])).toEqual(['failing', 'passing']);
+  });
+
+  it('drops a cancelled rollup run that a run the rollup omits replaced, so the pull request can merge', () => {
+    const cancelled = { __typename: 'CheckRun', name: 'signal', workflowName: 'Review signal', status: 'COMPLETED', conclusion: 'CANCELLED', startedAt: '2026-12-12T09:00:00Z' };
+    const pr = { ...readyPr, statusCheckRollup: [...readyPr.statusCheckRollup, cancelled] };
+    const replacement = { name: 'signal', workflow: 'Review signal', startedAt: '2026-12-12T09:01:00Z', cancelled: false, status: 'COMPLETED', conclusion: 'SUCCESS', link: 'https://ci.example/2' };
+    const alone = normalizeMergeState(pr, allMethodsPolicy, readableRules);
+    expect(alone.canMerge).toBe(false);
+    expect(alone.blockers).toEqual([{ code: 'checks-failing', message: 'Failing checks: signal.' }]);
+    const joined = normalizeMergeState(pr, allMethodsPolicy, readableRules, [replacement]);
+    expect(joined.checks).toEqual([
+      { name: 'test', state: 'passing', required: true },
+      { name: 'signal', state: 'passing', required: false, url: 'https://ci.example/2' },
+    ]);
+    expect(joined).toMatchObject({ eligibility: 'ready', canMerge: true, blockers: [] });
+    // A replacement that was cancelled too, or began earlier, replaces nothing.
+    expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [{ ...replacement, cancelled: true }]).canMerge).toBe(false);
+    expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [{ ...replacement, startedAt: '2026-12-12T08:59:00Z' }]).canMerge).toBe(false);
+  });
+
+  it('keeps a required check whose only rollup run was cancelled: the replacing run decides its state', () => {
+    const cancelled = { __typename: 'CheckRun', name: 'test', workflowName: 'CI', status: 'COMPLETED', conclusion: 'CANCELLED', startedAt: '2026-12-12T09:00:00Z' };
+    const pr = { ...readyPr, statusCheckRollup: [cancelled] };
+    const run = (status: string, conclusion: string) =>
+      ({ name: 'test', workflow: 'CI', startedAt: '2026-12-12T09:01:00Z', cancelled: false, status, conclusion, link: '' });
+    expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [run('COMPLETED', 'SUCCESS')]))
+      .toMatchObject({ checks: [{ name: 'test', state: 'passing', required: true }], canMerge: true });
+    expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [run('IN_PROGRESS', '')]))
+      .toMatchObject({ checks: [{ name: 'test', state: 'pending', required: true }], canMerge: false });
+    expect(normalizeMergeState(pr, allMethodsPolicy, readableRules, [run('COMPLETED', 'FAILURE')]).blockers)
+      .toEqual([{ code: 'checks-failing', message: 'Failing checks: test.' }]);
+  });
+
+  it('names at most five failing checks, then how many more', () => {
+    const failing = (name: string) => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion: 'FAILURE' });
+    const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+    const pr = { ...readyPr, mergeStateStatus: 'BLOCKED', statusCheckRollup: names.map(failing) };
+    expect(normalizeMergeState(pr, allMethodsPolicy, readableRules).blockers)
+      .toEqual([{ code: 'checks-failing', message: 'Failing checks: a, b, c, d, e and 2 more.' }]);
+    expect(normalizeMergeState({ ...pr, statusCheckRollup: names.slice(0, 5).map(failing) }, allMethodsPolicy, readableRules).blockers)
+      .toEqual([{ code: 'checks-failing', message: 'Failing checks: a, b, c, d, e.' }]);
+  });
+
+  it('names only the checks of the pass in scope, and says what blocks once optional checks are ignored', () => {
+    const optional = { __typename: 'CheckRun', name: 'signal', status: 'COMPLETED', conclusion: 'FAILURE' };
+    const pr = { ...readyPr, mergeStateStatus: 'UNSTABLE', statusCheckRollup: [...readyPr.statusCheckRollup, optional] };
+    const state = normalizeMergeState(pr, allMethodsPolicy, readableRules);
+    expect(state.blockers).toEqual([{ code: 'checks-failing', message: 'Failing checks: signal.' }]);
+    expect(state).toMatchObject({ canMerge: false, canMergeWithoutOptionalChecks: true });
+    expect(state.blockersWithoutOptionalChecks).toBeUndefined();
+    // With unreadable requirements nothing is known optional: the pass without optional checks still refuses, naming the real cause.
+    const unreadable = normalizeMergeState({ ...pr, statusCheckRollup: readyPr.statusCheckRollup }, allMethodsPolicy, unreadableRules);
+    expect(unreadable.blockers).toEqual([{ code: 'rules-unknown', message: 'GitHub could not confirm review and branch-protection requirements.' }]);
+    expect(unreadable.canMergeWithoutOptionalChecks).toBeUndefined();
+    expect(unreadable.blockersWithoutOptionalChecks).toEqual(unreadable.blockers);
+    const failingUnreadable = normalizeMergeState(pr, allMethodsPolicy, unreadableRules);
+    expect(failingUnreadable.canMergeWithoutOptionalChecks).toBeUndefined();
+    expect(failingUnreadable.blockersWithoutOptionalChecks).toEqual([{ code: 'checks-failing', message: 'Failing checks: signal. GitHub could not confirm which checks are required.' }]);
   });
 
   it('gives a malformed rollup entry without a name or context a placeholder name', () => {

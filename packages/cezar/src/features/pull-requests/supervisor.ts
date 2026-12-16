@@ -451,7 +451,7 @@ export class CiWatcherSupervisor {
       if (!rows.length) return undefined;
       // A required check the head has not shown yet holds success open; a failure or a cancellation
       // still ends the wait (hearsay-tools/squawk#4736).
-      const outcome = settledOutcome(scoped);
+      const outcome = settledOutcome(scoped, required.knownNames());
       return required.holds() && (outcome === 'passed' || outcome === 'skipped') ? undefined : observe(outcome, noted());
     };
     try {

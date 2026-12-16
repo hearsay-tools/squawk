@@ -377,11 +377,19 @@ describe('merge_pr operator card kind', () => {
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: optionalFailState })) });
     await expect(controller.submitCard(run.id, created.card.id, { requirePassingChecks: true }, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 409, code: 'merge_blocked' });
+    // The refusal names the failing check, not a generic checks text (hearsay-tools/squawk#5425).
+    const unreadableFail = normalizeMergeState(ghBasePr, ghPolicy, { readable: false as const, requiredChecks: [] });
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: unreadableFail })) });
+    await expect(controller.submitCard(run.id, created.card.id, { requirePassingChecks: false }, OPERATOR_ACTOR))
+      .rejects.toMatchObject({ status: 409, code: 'merge_blocked', message: 'Failing checks: optional-lint. GitHub could not confirm which checks are required.' });
     const requiredReviewBlocked = normalizeMergeState({ ...ghBasePr, reviewDecision: 'REVIEW_REQUIRED' }, ghPolicy, ghRules);
     expect(requiredReviewBlocked.canMergeWithoutOptionalChecks).toBeUndefined();
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: requiredReviewBlocked })) });
+    // Ignoring optional checks, the review blocks: the text must not blame the optional check.
+    expect(requiredReviewBlocked.blockers).toEqual([{ code: 'checks-failing', message: 'Failing checks: optional-lint.' }]);
+    expect(requiredReviewBlocked.blockersWithoutOptionalChecks).toEqual([{ code: 'reviews', message: 'A required review is missing.' }]);
     await expect(controller.submitCard(run.id, created.card.id, { requirePassingChecks: false }, OPERATOR_ACTOR))
-      .rejects.toMatchObject({ status: 409, code: 'merge_blocked' });
+      .rejects.toMatchObject({ status: 409, code: 'merge_blocked', message: 'A required review is missing.' });
     currentForge = makeForge();
     const optCard = await controller.handleAction(run.id, {
       action: 'set', kind: 'merge_pr', title: 'Allow optional fail', payload: { prUrl: PR_URL(42), expectedHeadSha: SHA_A.toUpperCase() },
