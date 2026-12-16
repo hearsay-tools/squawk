@@ -156,11 +156,11 @@ export function existingProviderAvailability(
 }
 
 /** Availability for the same provider the server will use for a live/queued message. */
-export function useActiveProviderAvailability(run: ApiRun) {
+export function useActiveProviderAvailability(run: ApiRun, projectId?: string) {
   const status = useProviderStatus()
   const runners = useRunners().data
   const provider = providerForActiveRun(run)
-  const { accounts, repoAccount } = useAgentAccounts()
+  const { accounts, repoAccount } = useAgentAccounts(projectId)
   const account = namedAccount(accounts, provider, liveAccountId(run, provider, repoAccount))
   // Do not strand an existing task while the availability query or the runners list is loading
   // or retrying; the server remains the boundary for a stale client. Once a complete response
@@ -171,11 +171,11 @@ export function useActiveProviderAvailability(run: ApiRun) {
 }
 
 /** Availability for the run's recorded provider, which an override-free continuation keeps. */
-export function useExistingProviderAvailability(run: ApiRun) {
+export function useExistingProviderAvailability(run: ApiRun, projectId?: string) {
   const status = useProviderStatus()
   const runners = useRunners()
   const provider = providerForExistingRun(run)
-  const { accounts, repoAccount } = useAgentAccounts()
+  const { accounts, repoAccount } = useAgentAccounts(projectId)
   const account = runAccountChoice(run, provider, accounts, repoAccount)
   if (status.isSuccess && status.data && runners.data) return existingProviderAvailability(run, status.data, runners.data, account)
   if (status.isError || runners.isError) {

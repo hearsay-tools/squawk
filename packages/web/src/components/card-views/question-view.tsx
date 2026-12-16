@@ -247,15 +247,16 @@ function renderAskSurface({
     )
   }
 
+  const actionView = host?.needsYou || host?.inlineDecision
   const onShowOrigin = host?.onShowOrigin
   const askCard = (
     <AskCard
       key={draftKey}
-      ask={host?.needsYou ? ask : { ...ask, placement: 'pinned' }}
+      ask={actionView ? ask : { ...ask, placement: 'pinned' }}
       draftKey={draftKey}
       run={run}
       projectId={projectId}
-      surface={host?.needsYou ? 'question' : 'decision-zone'}
+      surface={actionView ? 'question' : 'decision-zone'}
       replyMode={host?.replyDelivery !== undefined && (card === undefined || ask.askSeq !== undefined)}
       delivery={delivery}
       optionsDelivery={optionsDelivery}
@@ -268,7 +269,7 @@ function renderAskSurface({
     />
   )
 
-  if (host?.needsYou) return <>{askCard}{dismissRow}</>
+  if (actionView) return <>{askCard}{dismissRow}</>
 
   return (
     <div

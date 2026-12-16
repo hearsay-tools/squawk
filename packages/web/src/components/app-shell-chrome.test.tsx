@@ -164,12 +164,12 @@ describe('desktop sidebar slots', () => {
     expect(drawer()?.querySelector('[data-testid="scope"]')?.textContent).toBe('other /api/v1/p/other')
   })
 
-  it('marks Tasks while tasks need you', () => {
-    renderShell('/skills', { needsYou: true })
-    expect(slot('nav-needs-you-dot', sidebar())).not.toBeNull()
+  it('hides the Needs you count when zero', () => {
+    renderShell('/skills', { needsYou: 2 })
+    expect(slot('count', sidebar())).not.toBeNull()
     cleanup()
-    renderShell('/skills', { needsYou: false })
-    expect(slot('nav-needs-you-dot', sidebar())).toBeNull()
+    renderShell('/skills', { needsYou: 0 })
+    expect(slot('count', sidebar())).toBeNull()
   })
 })
 

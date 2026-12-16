@@ -87,41 +87,15 @@ export function SupervisorCardStack({
   onAllResolved,
 }: SupervisorCardStackProps) {
   const dockId = useId()
-  const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
-  const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
   const compact = !useIsDesktop()
-  const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({})
-  const [enginePicks, setEnginePicks] = useState<Record<string, EnginePick>>({})
-  const [notices, setNotices] = useState<RefusalNotice[]>([])
-  const activeRunIdRef = useRef(run.id)
-  activeRunIdRef.current = run.id
-
-  useEffect(() => {
-    setInFlight({})
-    setErrors({})
-    setFormValues({})
-    setEnginePicks({})
-    setNotices([])
-  }, [run.id])
-
-  const setEnginePick = useCallback((key: string, next: EnginePick) => {
-    setEnginePicks((prev) => ({ ...prev, [key]: next }))
-  }, [])
-  const engineDraftStore = useMemo(
-    () => ({ picks: enginePicks, setPick: setEnginePick }),
-    [enginePicks, setEnginePick],
-  )
-
   const dock = useCardDockState(run, surface, compact, host)
   const { totalItemCount, blockingCount } = dock.model
+  const { engineDraftStore, notices, setNotices, getValues, renderCard } = useCardControls({
+    run, projectId, hostId, surface, compact, host, settleCard: dock.settleCard,
+    onAllResolved: totalItemCount <= 1 ? onAllResolved : undefined,
+  })
   if (totalItemCount === 0 && notices.length === 0) return null
 
-  const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> => ({
-    ...initialCardValues(fields),
-    ...formValues[card.id],
-  })
   // A view that names its card follows an edited name, so the tab and the heading agree. An
   // unedited name keeps the dock's label, which tells two cards with one name apart.
   const tabs = dock.model.tabs.map((tab): DockTab => {
@@ -131,116 +105,6 @@ export function SupervisorCardStack({
     if (!named || named === tab.view.cardName(tab.card, initialCardValues(fields))) return tab
     return { ...tab, label: truncateDockLabel(named, TAB_LABEL_MAX_CHARS) }
   })
-
-  const setFieldValue = (card: SupervisorCard, fieldId: string, next: unknown) => {
-    setFormValues((prev) => ({
-      ...prev,
-      [card.id]: { ...prev[card.id], [fieldId]: next },
-    }))
-  }
-
-  const clearInFlight = (cardId: string) => {
-    setInFlight((prev) => {
-      const next = { ...prev }
-      delete next[cardId]
-      return next
-    })
-  }
-
-  const clearError = (cardId: string) => {
-    setErrors((prev) => {
-      if (!(cardId in prev)) return prev
-      const next = { ...prev }
-      delete next[cardId]
-      return next
-    })
-  }
-
-  const handleSubmit = async (
-    card: SupervisorCard,
-    fields: readonly CardField[],
-    explicitValues?: Record<string, unknown>,
-  ): Promise<string | undefined> => {
-    if (inFlight[card.id] !== undefined || card.phase === 'submitting') {
-      return 'This item is already being submitted.'
-    }
-    clearError(card.id)
-    setInFlight((prev) => ({ ...prev, [card.id]: 'submit' }))
-    const hasInteractive = fields.some((field) => field.type !== 'display')
-    const values = explicitValues !== undefined
-      ? explicitValues
-      : hasInteractive
-        ? getValues(card, fields)
-        : undefined
-    const originRunId = run.id
-    try {
-      const response = await submitMutation.mutateAsync({ cardId: card.id, values })
-      if (activeRunIdRef.current !== originRunId) return undefined
-      dock.settleCard(card.id)
-      if (!response.resumed && response.resumeRefusal) {
-        const message = describeResumeRefusal(response.resumeRefusal, card.title)
-        if (!host?.needsYou) setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
-        if (surface === 'drawer' || host?.needsYou) toast(message)
-      } else if (totalItemCount <= 1) {
-        onAllResolved?.()
-      }
-      return undefined
-    } catch (error) {
-      if (activeRunIdRef.current !== originRunId) return undefined
-      const message = describeCardActionError(error, 'submit')
-      setErrors((prev) => ({ ...prev, [card.id]: message }))
-      return message
-    } finally {
-      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
-    }
-  }
-
-  const handleDismiss = async (card: SupervisorCard) => {
-    if (card.blocking || inFlight[card.id] !== undefined || card.phase === 'submitting') return
-    clearError(card.id)
-    setInFlight((prev) => ({ ...prev, [card.id]: 'dismiss' }))
-    const originRunId = run.id
-    try {
-      await dismissMutation.mutateAsync(card.id)
-      if (activeRunIdRef.current !== originRunId) return
-      dock.settleCard(card.id)
-      if (totalItemCount <= 1) onAllResolved?.()
-    } catch (error) {
-      if (activeRunIdRef.current !== originRunId) return
-      setErrors((prev) => ({ ...prev, [card.id]: describeCardActionError(error, 'dismiss') }))
-    } finally {
-      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
-    }
-  }
-
-  const renderCard = (card: SupervisorCard, variant: CardShellVariant) => {
-    const ui = run.cardUis?.[card.id]
-    const fields = resolveCardFields(card, ui)
-    return (
-      <SupervisorCardItem
-        key={card.id}
-        run={run}
-        card={card}
-        ui={ui}
-        fields={fields}
-        projectId={projectId}
-        surface={surface}
-        compact={compact}
-        host={host}
-        variant={variant}
-        inFlight={inFlight[card.id]}
-        error={errors[card.id]}
-        values={getValues(card, fields)}
-        onFieldChange={(fieldId, value) => setFieldValue(card, fieldId, value)}
-        onSubmit={(nextFields, explicitValues) => handleSubmit(card, nextFields, explicitValues)}
-        onDismiss={() => void handleDismiss(card)}
-        onSettled={() => {
-          dock.settleCard(card.id)
-          if (totalItemCount <= 1) onAllResolved?.()
-        }}
-      />
-    )
-  }
 
   const panelTab = host?.needsYou ? dock.activeTab : dock.panelTab
   const panelDomId = `${dockId}-panel`
@@ -293,6 +157,163 @@ export function SupervisorCardStack({
       </section>
     </CardEngineDraftContext.Provider>
   )
+}
+
+function inActionView(host: CardViewHost | undefined) {
+  return Boolean(host?.needsYou || host?.inlineDecision)
+}
+
+/** Shared card forms and mutation policy. The caller owns selection and what follows a settle. */
+export function useCardControls({
+  run, projectId, hostId, surface = 'thread', compact, host, settleCard, onAllResolved, onActionError,
+}: SupervisorCardStackProps & {
+  compact: boolean
+  settleCard: (cardId: string) => void
+  onActionError?: (error: unknown) => void
+}) {
+  const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
+  const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
+  const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({})
+  const [enginePicks, setEnginePicks] = useState<Record<string, EnginePick>>({})
+  const [notices, setNotices] = useState<RefusalNotice[]>([])
+  const activeRunIdRef = useRef(run.id)
+  activeRunIdRef.current = run.id
+
+  useEffect(() => {
+    setInFlight({})
+    setErrors({})
+    setFormValues({})
+    setEnginePicks({})
+    setNotices([])
+  }, [run.id])
+
+  const setEnginePick = useCallback((key: string, next: EnginePick) => {
+    setEnginePicks((prev) => ({ ...prev, [key]: next }))
+  }, [])
+  const engineDraftStore = useMemo(
+    () => ({ picks: enginePicks, setPick: setEnginePick }),
+    [enginePicks, setEnginePick],
+  )
+
+  const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> => ({
+    ...initialCardValues(fields),
+    ...formValues[card.id],
+  })
+  const setFieldValue = (card: SupervisorCard, fieldId: string, next: unknown) => {
+    setFormValues((prev) => ({
+      ...prev,
+      [card.id]: { ...prev[card.id], [fieldId]: next },
+    }))
+  }
+
+  const clearInFlight = (cardId: string) => {
+    setInFlight((prev) => {
+      const next = { ...prev }
+      delete next[cardId]
+      return next
+    })
+  }
+
+  const clearError = (cardId: string) => {
+    setErrors((prev) => {
+      if (!(cardId in prev)) return prev
+      const next = { ...prev }
+      delete next[cardId]
+      return next
+    })
+  }
+
+  const handleSubmit = async (
+    card: SupervisorCard,
+    fields: readonly CardField[],
+    explicitValues?: Record<string, unknown>,
+  ): Promise<string | undefined> => {
+    if (inFlight[card.id] !== undefined || card.phase === 'submitting') {
+      return 'This item is already being submitted.'
+    }
+    clearError(card.id)
+    setInFlight((prev) => ({ ...prev, [card.id]: 'submit' }))
+    const hasInteractive = fields.some((field) => field.type !== 'display')
+    const values = explicitValues !== undefined
+      ? explicitValues
+      : hasInteractive
+        ? getValues(card, fields)
+        : undefined
+    const originRunId = run.id
+    try {
+      const response = await submitMutation.mutateAsync({ cardId: card.id, values })
+      if (activeRunIdRef.current !== originRunId) return undefined
+      settleCard(card.id)
+      if (!response.resumed && response.resumeRefusal) {
+        const message = describeResumeRefusal(response.resumeRefusal, card.title)
+        if (!inActionView(host)) setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
+        if (surface === 'drawer' || inActionView(host)) toast(message)
+      } else {
+        onAllResolved?.()
+      }
+      return undefined
+    } catch (error) {
+      if (activeRunIdRef.current !== originRunId) return undefined
+      onActionError?.(error)
+      const message = describeCardActionError(error, 'submit')
+      setErrors((prev) => ({ ...prev, [card.id]: message }))
+      return message
+    } finally {
+      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
+    }
+  }
+
+  const handleDismiss = async (card: SupervisorCard) => {
+    if (card.blocking || inFlight[card.id] !== undefined || card.phase === 'submitting') return
+    clearError(card.id)
+    setInFlight((prev) => ({ ...prev, [card.id]: 'dismiss' }))
+    const originRunId = run.id
+    try {
+      await dismissMutation.mutateAsync(card.id)
+      if (activeRunIdRef.current !== originRunId) return
+      settleCard(card.id)
+      onAllResolved?.()
+    } catch (error) {
+      if (activeRunIdRef.current !== originRunId) return
+      onActionError?.(error)
+      setErrors((prev) => ({ ...prev, [card.id]: describeCardActionError(error, 'dismiss') }))
+    } finally {
+      if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
+    }
+  }
+
+  const renderCard = (card: SupervisorCard, variant: CardShellVariant) => {
+    const ui = run.cardUis?.[card.id]
+    const fields = resolveCardFields(card, ui)
+    return (
+      <SupervisorCardItem
+        key={card.id}
+        run={run}
+        card={card}
+        ui={ui}
+        fields={fields}
+        projectId={projectId}
+        surface={surface}
+        compact={compact}
+        host={host}
+        variant={variant}
+        inFlight={inFlight[card.id]}
+        error={errors[card.id]}
+        values={getValues(card, fields)}
+        onFieldChange={(fieldId, value) => setFieldValue(card, fieldId, value)}
+        onSubmit={(nextFields, explicitValues) => handleSubmit(card, nextFields, explicitValues)}
+        onDismiss={() => void handleDismiss(card)}
+        onSettled={() => {
+          settleCard(card.id)
+          onAllResolved?.()
+        }}
+      />
+    )
+  }
+
+  return { engineDraftStore, notices, setNotices, getValues, renderCard, handleSubmit, errors, inFlight }
 }
 
 function CardDockStrip({
@@ -486,7 +507,7 @@ function panelScrollsItself(tab: DockTab): boolean {
   return tab.kind === 'standalone-ask' || (tab.kind === 'card' && tab.view.frame === 'own')
 }
 
-function SingleCardPanel({
+export function SingleCardPanel({
   tab,
   renderCard,
 }: {
@@ -620,7 +641,7 @@ function DockCardShell({
     () => !cardViewProps.fields.some((field) => field.type === 'engine'),
   )
   const { run, card, fields, values, busy, error, submit, submitLabel, dismiss } = cardViewProps
-  const actionView = cardViewProps.host?.needsYou
+  const actionView = inActionView(cardViewProps.host)
   const serverSubmitting = card.phase === 'submitting'
   const submitting = inFlight === 'submit' || serverSubmitting
   const dismissing = inFlight === 'dismiss'

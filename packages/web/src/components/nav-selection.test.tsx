@@ -58,7 +58,7 @@ describe('sidebar nav selection (#619)', () => {
   ])('lists every view as a compact labeled row on %s, with no More menu or pill (hearsay-tools/squawk#5162)', (entry, label) => {
     renderShell(entry, { navigation: bundledNavigation() })
     const rows = within(nav()).getAllByRole('link')
-    expect(rows.map((row) => row.textContent)).toEqual(['Tasks', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings'])
+    expect(rows.map((row) => row.textContent)).toEqual(['Tasks', 'Needs you', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings'])
     for (const row of rows) {
       expect(row.className.split(' ')).toEqual(expect.arrayContaining(['h-7', 'max-md:min-h-tap', 'text-[13px]']))
     }
@@ -83,12 +83,11 @@ describe('sidebar nav selection (#619)', () => {
     expect(item.className).not.toContain('inset-ring-soft-foreground')
   })
 
-  it('shows attention only on the inactive Tasks tab', () => {
-    renderShell('/', { needsYou: true })
-    expect(sidebar().querySelector('[data-slot="nav-needs-you-dot"]')).toBeNull()
-    cleanup()
-    renderShell('/p/acme/activity', { needsYou: true })
-    expect(sidebar().querySelector('[data-slot="nav-needs-you-dot"]')).not.toBeNull()
+  it('links to the project Needs you page and keeps its count when selected', () => {
+    renderShell('/p/acme/needs-you', { needsYou: 2 })
+    const active = within(nav()).getByRole('link', { current: 'page' })
+    expect(active.getAttribute('href')).toBe('/p/acme/needs-you')
+    expect(active.textContent).toBe('Needs you2')
   })
 
   it('moves keyboard focus across the view row without changing routes', () => {
@@ -97,6 +96,8 @@ describe('sidebar nav selection (#619)', () => {
     const activity = within(nav()).getByRole('link', { name: 'Activity' })
     tasks.focus()
     fireEvent.keyDown(tasks, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'Needs you' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(activity)
     fireEvent.keyDown(activity, { key: 'ArrowRight' })
     expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'Git' }))

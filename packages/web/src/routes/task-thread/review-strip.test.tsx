@@ -127,6 +127,9 @@ describe('ReviewStrip', () => {
     fireEvent.click(sendBack)
     fireEvent.change(screen.getByLabelText('Notes for the agent'), { target: { value: 'notes for r1' } })
 
+    rerenderStrip(<ReviewStrip key="other" projectId="other" run={reviewRun()} />)
+    expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
+
     rerenderStrip(<ReviewStrip key="r2" run={reviewRun({ id: 'r2' })} />)
     expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
 

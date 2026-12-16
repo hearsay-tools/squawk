@@ -18,7 +18,7 @@ function renderBar(
   props: Partial<React.ComponentProps<typeof MobileTabBar>> = {},
 ) {
   const path = entry.replace(/^\/p\/[^/]+/, '') || '/'
-  const items = visibleNavItems({ navigation: bundledNavigation({ automations: false }), ...availability })
+  const items = visibleNavItems({ navigation: bundledNavigation({ automations: false }), needsYou: props.signal?.needsYou, ...availability })
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <MobileTabBar items={items} activeTo={activeNavPath(path, items)} projectName="cezarion" {...props} />
@@ -31,9 +31,9 @@ const bar = () => screen.getByRole('navigation', { name: 'Views' })
 const tabLabels = () => Array.from(bar().children).map((el) => el.textContent?.replace(/\d+\+?$/, '').trim())
 
 describe('MobileTabBar', () => {
-  it('shows Tasks, Activity, GitHub and More when the forge is available', () => {
+  it('shows Tasks, Needs you, Activity, GitHub and More when the forge is available', () => {
     renderBar('/')
-    expect(tabLabels()).toEqual(['Tasks', 'Activity', 'GitHub', 'More'])
+    expect(tabLabels()).toEqual(['Tasks', 'Needs you', 'Activity', 'GitHub', 'More'])
   })
 
   it('keeps the fixed tabs and More on screen and moves excess tabs into the sheet', () => {
@@ -42,19 +42,19 @@ describe('MobileTabBar', () => {
       target: { kind: 'route', path: `/api/v1/notes-${i}` },
     } as const))
     renderBar('/', { forge: true, navigation: [...extras, ...bundledNavigation()] })
-    expect(tabLabels()).toEqual(['Notes 0 link', 'Notes 1 link', 'Tasks', 'Activity', 'GitHub', 'More'])
+    expect(tabLabels()).toEqual(['Notes 0 link', 'Tasks', 'Needs you', 'Activity', 'GitHub', 'More'])
     fireEvent.click(within(bar()).getByRole('button', { name: 'More' }))
-    expect(screen.getByRole('link', { name: 'Notes 7 link' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Notes 1 link' })).toBeTruthy()
   })
 
-  it('drops the GitHub tab without a forge, leaving three slots', () => {
+  it('drops the GitHub tab without a forge, leaving four slots', () => {
     renderBar('/', { forge: false })
-    expect(tabLabels()).toEqual(['Tasks', 'Activity', 'More'])
+    expect(tabLabels()).toEqual(['Tasks', 'Needs you', 'Activity', 'More'])
   })
 
   it('never puts flag-gated or More views in the bar, even with every flag on', () => {
     renderBar('/', { forge: true, navigation: bundledNavigation() })
-    expect(tabLabels()).toEqual(['Tasks', 'Activity', 'GitHub', 'More'])
+    expect(tabLabels()).toEqual(['Tasks', 'Needs you', 'Activity', 'GitHub', 'More'])
   })
 
   it('marks the tab that owns the route, including project-scoped and nested routes', () => {
@@ -130,19 +130,20 @@ describe('MobileTabBar', () => {
     expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
   })
 
-  it('badges Tasks with the needs-you count and a failed dot, never working or finished (hearsay-tools/squawk#4882)', () => {
+  it('badges Needs you with the needs-you count and a failed dot, never working or finished (hearsay-tools/squawk#4882)', () => {
     renderBar('/', { forge: true }, { signal: { needsYou: 2, failedUnread: 1, inMotion: 3, finishedUnread: 4 } })
     const tasks = within(bar()).getByRole('link', { name: 'Tasks' })
-    const count = tasks.querySelector('[data-slot="attention-count"]')!
+    expect(tasks.querySelector('[data-slot="attention-count"]')).toBeNull()
+    const needs = bar().querySelector('[data-tab="/needs-you"]')!
+    const count = needs.querySelector('[data-slot="attention-count"]')!
     expect([count.getAttribute('data-signal-tone'), count.getAttribute('data-count')]).toEqual(['amber', '2'])
-    expect(tasks.querySelector('[data-slot="attention-dot"]')?.getAttribute('data-signal-tone')).toBe('red')
+    expect(needs.querySelector('[data-slot="attention-dot"]')?.getAttribute('data-signal-tone')).toBe('red')
     expect(bar().querySelectorAll('[data-slot="attention-count"]')).toHaveLength(1)
   })
 
-  it('counts unread failures when nothing needs you', () => {
+  it('does not count unread failures when nothing needs you', () => {
     renderBar('/', { forge: true }, { signal: { needsYou: 0, failedUnread: 3, inMotion: 1, finishedUnread: 0 } })
-    const count = bar().querySelector('[data-slot="attention-count"]')!
-    expect([count.getAttribute('data-signal-tone'), count.getAttribute('data-count')]).toEqual(['red', '3'])
+    expect(bar().querySelector('[data-slot="attention-count"]')).toBeNull()
     expect(bar().querySelector('[data-slot="attention-dot"]')).toBeNull()
   })
 

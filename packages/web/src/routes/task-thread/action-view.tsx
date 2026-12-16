@@ -113,9 +113,10 @@ function scrollToItem(view: HTMLElement, item: HTMLElement) {
   view.scrollTop += item.getBoundingClientRect().top - view.getBoundingClientRect().top - 12
 }
 
-export function ActionView({ tab, runId, linkedCardId, ask, children }: {
+export function ActionView({ tab, runId, projectId, linkedCardId, ask, children }: {
   tab: DockTab
   runId: string
+  projectId?: string | undefined
   linkedCardId: string | null
   ask?: ThreadAsk | undefined
   children: ReactNode
@@ -173,7 +174,7 @@ export function ActionView({ tab, runId, linkedCardId, ask, children }: {
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div ref={viewRef} data-slot="action-view" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
         <div className="mx-auto flex w-full max-w-[var(--measure)] flex-col gap-4 px-3.5 py-4 wrap-break-word md:px-6">
-          <TaskFileScope runId={runId}>
+          <TaskFileScope runId={runId} projectId={projectId}>
             <ActionIntro tab={tab} ask={ask} />
             <div
               ref={panelRef}

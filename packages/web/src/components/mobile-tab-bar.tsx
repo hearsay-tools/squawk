@@ -3,7 +3,7 @@ import * as React from 'react'
 import { EllipsisIcon } from '@/components/design-icons'
 import { MoreSheet } from '@/components/more-sheet'
 import { type NavItem } from '@/components/nav-items'
-import { AttentionBadge, FOR_YOU_CATEGORIES, attentionBadgeParts } from '@/components/signal-pill'
+import { AttentionBadge, FOR_YOU_CATEGORIES } from '@/components/signal-pill'
 import type { ProjectSignal } from '@/lib/project-signal'
 import { CockpitLink } from './cockpit-link'
 import { useLocation } from 'react-router'
@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 /** Tailwind's `md`, the same breakpoint the wrapper's `md:hidden` expresses in CSS. */
 const DESKTOP_MEDIA_QUERY = '(min-width: 768px)'
 
-/** The Tasks badge's placement, from the icon's box. */
+/** The Needs you badge's placement, from the icon's box. */
 const TAB_COUNT = '-top-[4px] right-auto left-[22px]'
 const TAB_DOT = 'top-[15px] right-auto bottom-auto left-[26px]'
 
@@ -26,7 +26,7 @@ function phoneItems(items: readonly NavItem[]) {
 }
 
 /**
- * The phone's view switcher (#621), mirroring the desktop view tabs: Tasks, Activity, GitHub (only
+ * The phone's view switcher (#621), mirroring the desktop view tabs: Tasks, Needs you, Activity, GitHub (only
  * while the forge is available) and More, in the slot the shell reserves as grid row 4. It is
  * for LIST screens; the shell does not render it on a pushed screen (an opened task, a GitHub issue or pull request) or while
  * the keyboard is up. Nothing floats over the page: New task is in each task list's header.
@@ -34,7 +34,7 @@ function phoneItems(items: readonly NavItem[]) {
  * `items` is `visibleNavItems(...)`, so the forge gate is decided once, for every surface. The
  * bar restricts it to items marked for the tab bar; the rest are the More sheet's.
  *
- * The Tasks badge shows only the states that are a reason to tap (amber needs you, red unread
+ * The Needs you badge shows only the states that are a reason to tap (amber needs you, red unread
  * failure): the current project's on a project route, the whole workspace's on a global route
  * (hearsay-tools/squawk#4882). Working and finished are status and stay off the bar.
  */
@@ -50,8 +50,7 @@ export function MobileTabBar({
   /** The current project's signal, or the workspace total on a global route; undefined while
    *  unknown. */
   signal?: ProjectSignal | undefined
-  /** A global route: Tasks opens All tasks (`/tasks`), where every task its badge counts is
-   *  listed, rather than a project's list. */
+  /** A global route: Tasks opens All tasks rather than a project list. */
   workspace?: boolean | undefined
   projectName?: string | null | undefined
 }) {
@@ -79,7 +78,6 @@ export function MobileTabBar({
   // Workspace Tools has no tab of its own; More is the bar's home for every view off the bar.
   const moreActive = isToolsPathname(pathname)
     || (activeTo !== null && placed.some((item) => item.to === activeTo && item.mobile !== 'tab'))
-  const tasksBadge = attentionBadgeParts(signal, FOR_YOU_CATEGORIES).primary !== null
 
   // The active tab: an accent pill inset 2px below the bar's top border, as wide as and centered
   // over the selected fill behind its icon (hearsay-tools/squawk#4945), not only brighter ink.
@@ -100,14 +98,15 @@ export function MobileTabBar({
         {tabs.map((item) => {
           const active = item.to === activeTo
           const Icon = item.icon
-          const badge = item.to === '/' && tasksBadge
+          const badge = item.badge ? { needsYou: item.badge, failedUnread: signal?.failedUnread ?? 0, inMotion: 0, finishedUnread: 0 } : null
           return (
             <CockpitLink external={item.external}
               key={item.to}
               to={workspace && item.to === '/' ? '/tasks' : item.to}
               data-tab={item.to}
+              aria-description={item.badge?.toString()}
               aria-current={active ? 'page' : undefined}
-              className={tabClass(active)}
+              className={cn(tabClass(active), item.to === '/needs-you' && 'min-w-max')}
             >
               {indicator(active)}
               <span data-slot="mobile-tab-icon" className={iconClass(active)}>
@@ -116,7 +115,7 @@ export function MobileTabBar({
                   {/* The counter starts 1px right of the 21px icon and grows rightward, so it never
                       covers the glyph; the dot sits centred under it, ring to ring, so the pair reads
                       as one badge (hearsay-tools/squawk#5125). */}
-                  {badge ? <AttentionBadge signal={signal} categories={FOR_YOU_CATEGORIES} ring={active ? 'border-sidebar-row-selected' : 'border-sidebar'} countClassName={TAB_COUNT} dotClassName={TAB_DOT} /> : null}
+                  {badge ? <AttentionBadge signal={badge} categories={FOR_YOU_CATEGORIES} ring={active ? 'border-sidebar-row-selected' : 'border-sidebar'} countClassName={TAB_COUNT} dotClassName={TAB_DOT} /> : null}
                 </span>
               </span>
               <span className="max-w-full truncate">{item.label}</span>

@@ -211,6 +211,7 @@ describe('toRunSummary', () => {
     const waits = [makeHumanWait({ id: '66666666-6666-4666-8666-666666666666', registeredAt: '2026-10-04T10:00:00.000Z' })];
     const summary = toRunSummary(record({ status: RUN_STATUS.waiting, waits }));
     expect(summary.waitingOn).toEqual({ kind: WAIT_KIND.human });
+    expect(runSummarySchema.parse(summary).humanWaitSince).toBe(waits[0]!.registeredAt);
     expect(runSummarySchema.parse(summary)).toEqual(summary);
   });
 

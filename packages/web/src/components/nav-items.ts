@@ -2,7 +2,7 @@ import type { CockpitNavigationItem } from '@open-mercato/cezar-api-client'
 import { ActivityIcon, FileTextIcon, PuzzleIcon } from 'lucide-react'
 import { stripProjectPrefix } from '@/lib/project-router'
 import { GitBranchIcon, SettingsIcon, SparklesIcon, WorkflowIcon, ZapIcon } from '@/components/design-icons'
-import { LayersIcon, ListTodoIcon, Settings2Icon, WrenchIcon } from '@/components/design-icons'
+import { BellIcon, LayersIcon, ListTodoIcon, Settings2Icon, WrenchIcon } from '@/components/design-icons'
 import type { ComponentType, SVGProps } from 'react'
 
 import { GithubIcon } from '@/components/icons'
@@ -15,7 +15,7 @@ export type NavItem = {
   /** Path prefixes that light this item up. See `activeNavPath` for the longest-prefix rule. */
   match: string[]
   /** Optional trailing status affordance. Rendering/data stay with the shell. */
-  badge?: 'tasks-unread'
+  badge?: number
   /** Forge-gated (R6 Step 1.1): the item exists only while `/api/health` reports the forge
    *  driver available — see `visibleNavItems`. */
   forge?: boolean
@@ -27,8 +27,11 @@ export type NavItem = {
 
 export type Navigation = readonly CockpitNavigationItem[] | undefined
 
+const NEEDS_YOU: NavItem = { id: 'needs-you', order: 15, mobile: 'tab', to: '/needs-you', label: 'Needs you', icon: BellIcon, match: ['/needs-you'] }
+
 export const NAV_ITEMS: NavItem[] = [
-  { id: 'tasks', order: 10, mobile: 'tab', to: '/', label: 'Tasks', icon: ListTodoIcon, match: ['/', '/tasks'], badge: 'tasks-unread' },
+  { id: 'tasks', order: 10, mobile: 'tab', to: '/', label: 'Tasks', icon: ListTodoIcon, match: ['/', '/tasks'] },
+  NEEDS_YOU,
   { id: 'git', order: 30, to: '/git', label: 'Git', icon: GitBranchIcon, match: ['/git'] },
   { id: 'github', order: 40, mobile: 'tab', to: '/github', label: 'GitHub', icon: GithubIcon, match: ['/github'], forge: true },
   { id: 'skills', order: 60, to: '/skills', label: 'Skills', icon: SparklesIcon, match: ['/skills'] },
@@ -46,8 +49,8 @@ const icons = new Map<string, NavItem['icon']>([
   ['activity', ActivityIcon], ['file-text', FileTextIcon], ['zap', ZapIcon],
 ])
 
-function mergeItems(core: NavItem[], navigation: Navigation, scope: CockpitNavigationItem['scope']): NavItem[] {
-  const items = [...core]
+function mergeItems(core: NavItem[], navigation: Navigation, scope: CockpitNavigationItem['scope'], needsYou?: number): NavItem[] {
+  const items = core.map(item => item === NEEDS_YOU && needsYou ? { ...item, badge: needsYou } : item)
   for (const { id, scope: owner, order, target, label, icon, mobile } of navigation ?? []) {
     if (owner !== scope) continue
     const external = target.kind === 'route'
@@ -57,8 +60,8 @@ function mergeItems(core: NavItem[], navigation: Navigation, scope: CockpitNavig
   return items.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
-export function visibleNavItems({ forge = false, navigation }: { forge?: boolean; navigation?: Navigation } = {}): NavItem[] {
-  return mergeItems(NAV_ITEMS.filter(item => !item.forge || forge), navigation, 'project')
+export function visibleNavItems({ forge = false, navigation, needsYou }: { forge?: boolean; navigation?: Navigation; needsYou?: number | undefined } = {}): NavItem[] {
+  return mergeItems(NAV_ITEMS.filter(item => !item.forge || forge), navigation, 'project', needsYou)
 }
 
 export function workspaceNavItems(navigation: Navigation): NavItem[] {

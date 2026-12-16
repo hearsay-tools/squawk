@@ -129,7 +129,8 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     ]
     // The tab bar carries exactly the views it promises (GitHub only with a forge) plus More.
     expect(browser.waitForValue(`[...document.querySelectorAll('${TAB_BAR} [data-tab]')].map((tab) => tab.getAttribute('data-tab'))`))
-      .toEqual([...tabs.map((tab) => tab.to), 'more'])
+      .toEqual(['/', '/needs-you', ...tabs.slice(1).map((tab) => tab.to), 'more'])
+    expect(browser.waitForValue(`document.querySelector('${TAB_BAR} a[data-tab="/needs-you"]')?.getAttribute('href')`)).toBe(scoped('/needs-you'))
     for (const { to, route } of tabs) {
       browser.click(`${TAB_BAR} a[data-tab="${to}"]`)
       browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(to === '/' ? '/' : to))} && document.querySelector('[data-route="${route}"]') !== null`)
@@ -163,19 +164,19 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     }
   }, 120_000)
 
-  it('shows the Tasks badge and a header New task button that opens /new', () => {
+  it('shows the Needs you badge and a header New task button that opens /new', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
-    // One run waits on the user, so the Tasks tab carries the current project's needs-you counter.
-    const tasksBadge = `[...document.querySelectorAll('${TAB_BAR} [data-slot="attention-count"], ${TAB_BAR} [data-slot="attention-dot"]')].map((el) => (el.closest('[data-tab]')?.getAttribute('data-tab') ?? '') + ' ' + el.getAttribute('data-slot') + ':' + el.getAttribute('data-signal-tone') + ':' + el.textContent)`
+    // One run waits on the user, so the Needs you tab carries the current project's needs-you counter.
+    const needsYouBadge = `[...document.querySelectorAll('${TAB_BAR} [data-slot="attention-count"], ${TAB_BAR} [data-slot="attention-dot"]')].map((el) => (el.closest('[data-tab]')?.getAttribute('data-tab') ?? '') + ' ' + el.getAttribute('data-slot') + ':' + el.getAttribute('data-signal-tone') + ':' + el.textContent)`
     // Only needs you and failed are a reason to tap: the finished run never adds a dot, and no
     // other tab carries a badge.
-    expect(browser.waitForValue(tasksBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/ attention-count:amber:1'])
+    expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1'])
     // A global route has no project of its own, so the badge counts the whole workspace
     // (hearsay-tools/squawk#4882): this fixture's one project, so the same needs-you count.
     browser.goto(`${base}/tasks`)
     browser.waitForFunction(`location.pathname === '/tasks' && document.querySelector('${TAB_BAR}') !== null`)
-    expect(browser.waitForValue(tasksBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/ attention-count:amber:1'])
+    expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1'])
     openList()
     // No button floats over the list: New task is the page header's own action.
     expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null`)).toBe(true)
@@ -183,6 +184,17 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/new'))} && document.querySelector('[data-route="new"]') !== null`)
     // /new has no New task button pointing at itself, and the bar stays.
     expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') === null && document.querySelector('${FLOATING_NEW_TASK}') === null && document.querySelector('${TAB_BAR}') !== null`)).toBe(true)
+  })
+
+  it('fits the Needs you label and the whole tab bar at 320px', () => {
+    browser.setViewport(320, PHONE.height)
+    openList()
+    const overflow = waitForSettledSample(browser, `(() => {
+      const bar = document.querySelector('${TAB_BAR}')
+      const label = bar?.querySelector('[data-tab="/needs-you"] > span:last-child')
+      return label ? [bar.scrollWidth - bar.clientWidth, label.scrollWidth - label.clientWidth] : null
+    })()`)
+    expect(overflow).toEqual([0, 0])
   })
 
   it('keeps every bar, sheet and button target at 44px', () => {

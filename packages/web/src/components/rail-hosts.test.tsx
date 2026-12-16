@@ -261,7 +261,7 @@ describe('phone shell counts per surface, host prefix and route (hearsay-tools/s
     { label: 'host global route', prefix: '/h/alpha', path: '/tools', tasksHref: '/h/alpha/tasks', tasks: '3', menu: String(3 + 3 + 2) },
   ]
 
-  it.each(cases)('$label: Tasks opens $tasksHref and counts $tasks; the menu button counts $menu', ({ prefix, path, tasksHref, tasks, menu }) => {
+  it.each(cases)('$label: Tasks opens $tasksHref and Needs you counts $tasks; the menu button counts $menu', ({ prefix, path, tasksHref, tasks, menu }) => {
     if (prefix) initHostContext({ pathname: `${prefix}${path}` })
     render(
       <ThemeProvider><MemoryRouter {...(prefix ? { basename: prefix } : {})} initialEntries={[`${prefix}${path}`]}>
@@ -270,7 +270,7 @@ describe('phone shell counts per surface, host prefix and route (hearsay-tools/s
     )
     const tab = document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/"]')!
     expect(tab.getAttribute('href')).toBe(tasksHref)
-    expect(tab.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe(tasks)
+    expect(document.querySelector('[data-tab="/needs-you"] [data-slot="attention-count"]')?.getAttribute('data-count')).toBe(tasks)
     const menuButton = screen.getByRole('button', { name: /^Open projects/ })
     expect(menuButton.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe(menu)
   })
