@@ -163,8 +163,10 @@ describe('RunStore.taskExecutions core topic', () => {
     vi.spyOn(store.claims, 'sourceDataDir').mockImplementation(id => id === legacy ? other : dataDir);
     writeFileSync(topic.executionPath(legacy), 'not JSON', { mode: 0o600 });
     const pending = [starting, linked, malformed, oversized, exposed, legacy];
+    const reads = vi.spyOn(topic, 'readTaskExecutionState');
     vi.mocked(realpathSync).mockClear();
     expect(topic.undecidedExecutionIds(new Set([complete, randomUUID(), '../bad', ...pending]))).toEqual(pending);
+    expect(reads).toHaveBeenCalledTimes(pending.length + 2);
     expect(vi.mocked(realpathSync).mock.calls).toEqual([[join(dataDir, 'runs')], [join(other, 'runs')]]);
     expect(() => topic.executionPath('../bad')).toThrow();
   });
