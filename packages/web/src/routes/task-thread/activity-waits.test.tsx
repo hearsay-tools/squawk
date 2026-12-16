@@ -185,6 +185,16 @@ describe('ActivityWaits', () => {
     expect(unsafeLine!.textContent).toContain('Unsafe link')
   })
 
+  it('shows total open count and overflow note when openTruncated is set', () => {
+    const open = Array.from({ length: WAIT_FOLD + 1 }, (_, index) => timerRow(20 + index, { at: minute(10 + index) }))
+    renderWaits(run({ open, openTruncated: 7, settled: [] }))
+    expect(groups()[0]!.querySelector('h4')!.textContent).toBe(`Waiting on${open.length + 7}`)
+    expect(toggle()!.textContent).toBe(`Show all ${open.length + 7}`)
+    expect(document.querySelector('[data-slot="activity-waits-truncated"]')).toBeNull()
+    fireEvent.click(toggle()!)
+    expect(document.querySelector('[data-slot="activity-waits-truncated"]')!.textContent).toBe('+7 more not shown')
+  })
+
   it('renders retained error and shows lead and children with or without waits', () => {
     renderWaits(run({ open: [], settled: [], error: 'GitHub rate limited' }), { lead: <p>failed step</p>, children: <p>worker note</p> })
     const box = document.querySelector('[data-slot="activity-hero-note"]')!

@@ -12,7 +12,8 @@ import { waitKindForWait, waitKindsSealed, type WaitDisplayContext, type WaitKin
 const IN_FLIGHT_STATUSES = new Set<RunRecord['status']>(['running', 'queued', 'waiting']);
 const DISPLAY_LABEL_MAX = 240;
 const DISPLAY_ERROR_MAX = 1024;
-const DISPLAY_OPEN_MAX = 128;
+/** Covers `WAIT_LIMIT` (16) open waits × 32 targets each without dropping built-in targets. */
+const DISPLAY_OPEN_MAX = 512;
 const DISPLAY_SETTLED_MAX = 8;
 
 /** Clip display text to schema bounds, trimming whitespace and appending an ellipsis when truncated. */
@@ -44,7 +45,8 @@ export function displayRunTitle(run: Pick<RunRecord, 'title' | 'titleSummary' | 
  *  unregistered stored plugin waits whose plugin is no longer loaded). */
 export function describePluginWait(wait: PluginWaitEntry, context: WaitDisplayContext): WaitDisplayRow[] {
   if (context.settled) return [];
-  const summary = clipDisplayText(wait.summary || `${wait.pluginKind} wait`);
+  const rawSummary = wait.summary.trim() || `${wait.pluginKind} wait`;
+  const summary = clipDisplayText(rawSummary);
   return [{
     id: wait.id,
     waitId: wait.id,
@@ -62,8 +64,8 @@ function isStoredPluginWait(wait: Wait): wait is PluginWaitEntry {
 
 function owesResult(wait: Wait): boolean {
   const row = waitKindForWait(wait);
-  if (row) return row.displayOwesResult === true;
-  return isStoredPluginWait(wait);
+  if (!row) return isStoredPluginWait(wait);
+  return row.displayOwesResult ?? row.isPlugin === true;
 }
 
 function describeOne(wait: Wait, context: WaitDisplayContext): WaitDisplayRow[] {
@@ -138,10 +140,11 @@ export function projectWaitDisplay(run: RunRecord, store?: RunLookup): WaitDispl
     owedLabel: (prefix: string) => owedDisplayLabel(prefix, run),
     titleOf: displayRunTitle,
   };
-  const openRows = open
+  const allOpenRows = open
     .flatMap(wait => describeOne(wait, { ...shared, settled: false, owed: wait.phase === 'resolved' }))
-    .sort((a, b) => rowSortKey(a) - rowSortKey(b))
-    .slice(0, DISPLAY_OPEN_MAX);
+    .sort((a, b) => rowSortKey(a) - rowSortKey(b));
+  const openRows = allOpenRows.slice(0, DISPLAY_OPEN_MAX);
+  const openTruncated = allOpenRows.length > DISPLAY_OPEN_MAX ? allOpenRows.length - DISPLAY_OPEN_MAX : undefined;
   const settledRows = settled
     .flatMap(wait => describeOne(wait, { ...shared, settled: true, owed: false }))
     .slice(0, DISPLAY_SETTLED_MAX);
@@ -149,6 +152,7 @@ export function projectWaitDisplay(run: RunRecord, store?: RunLookup): WaitDispl
   if (openRows.length === 0 && settledRows.length === 0 && !clippedError) return undefined;
   return {
     open: openRows,
+    ...(openTruncated !== undefined ? { openTruncated } : {}),
     settled: settledRows,
     ...(clippedError ? { error: clippedError } : {}),
   };

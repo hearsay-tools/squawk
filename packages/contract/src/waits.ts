@@ -725,7 +725,9 @@ export const waitDisplayRowSchema = z.object({
 export type WaitDisplayRow = z.infer<typeof waitDisplayRowSchema>;
 
 export const waitDisplaySchema = z.object({
-  open: z.array(waitDisplayRowSchema).max(128),
+  open: z.array(waitDisplayRowSchema).max(512),
+  /** Number of additional open rows omitted when open exceeds the 512-row wire cap. */
+  openTruncated: z.number().int().positive().optional(),
   settled: z.array(waitDisplayRowSchema).max(8),
   error: z.string().max(1024).optional(),
 }).strict();

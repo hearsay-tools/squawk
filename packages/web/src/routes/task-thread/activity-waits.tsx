@@ -34,36 +34,18 @@ const LINK_STYLE = 'rounded-sm underline decoration-foreground/35 underline-offs
  */
 export function ActivityWaits({ run, lead, children }: { run: ApiRun; lead?: ReactNode; children?: ReactNode }) {
   const display = run.waitDisplay
-  const [all, setAll] = useState(false)
   const open = display?.open ?? []
+  const openTruncated = display?.openTruncated ?? 0
   const settled = display?.settled ?? []
   const error = display?.error
   const hasWaits = open.length > 0 || settled.length > 0 || Boolean(error)
   if (!lead && !children && !hasWaits) return null
-  const shown = all ? open : open.slice(0, WAIT_FOLD)
   return (
     <div data-slot="activity-hero-note" className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/60 px-3 py-2.5 text-[13px] text-muted-foreground">
       {lead}
       {hasWaits ? (
         <div data-slot="open-waits" role="status" aria-live="polite" className="flex min-w-0 flex-col gap-2">
-          {open.length > 0 ? (
-            <WaitGroup label="Waiting on" count={open.length}>
-              {shown.map(row => <WaitLine key={row.id} runId={run.id} row={row} />)}
-              {open.length > WAIT_FOLD ? (
-                <li>
-                  <button
-                    type="button"
-                    data-slot="activity-waits-toggle"
-                    aria-expanded={all}
-                    onClick={() => setAll(value => !value)}
-                    className="rounded-sm text-xs font-medium text-foreground underline-offset-2 hover:underline touch:min-h-tap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  >
-                    {all ? 'Show fewer' : `Show all ${open.length}`}
-                  </button>
-                </li>
-              ) : null}
-            </WaitGroup>
-          ) : null}
+          {open.length > 0 ? <OpenWaitList runId={run.id} open={open} openTruncated={openTruncated} /> : null}
           {settled.length > 0 || error ? (
             <WaitGroup label="Last result">
               {error ? <li data-slot="ci-wait-status" className="min-w-0 [overflow-wrap:anywhere]">{error}</li> : null}
@@ -74,6 +56,35 @@ export function ActivityWaits({ run, lead, children }: { run: ApiRun; lead?: Rea
       ) : null}
       {children}
     </div>
+  )
+}
+
+function OpenWaitList({ runId, open, openTruncated }: { runId: string; open: readonly WaitDisplayRow[]; openTruncated: number }) {
+  const [all, setAll] = useState(false)
+  const openTotal = open.length + openTruncated
+  const shown = all ? open : open.slice(0, WAIT_FOLD)
+  return (
+    <WaitGroup label="Waiting on" count={openTotal}>
+      {shown.map(row => <WaitLine key={row.id} runId={runId} row={row} />)}
+      {all && openTruncated > 0 ? (
+        <li data-slot="activity-waits-truncated" className="text-xs text-soft-foreground">
+          +{openTruncated} more not shown
+        </li>
+      ) : null}
+      {open.length > WAIT_FOLD ? (
+        <li>
+          <button
+            type="button"
+            data-slot="activity-waits-toggle"
+            aria-expanded={all}
+            onClick={() => setAll(value => !value)}
+            className="rounded-sm text-xs font-medium text-foreground underline-offset-2 hover:underline touch:min-h-tap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {all ? 'Show fewer' : `Show all ${openTotal}`}
+          </button>
+        </li>
+      ) : null}
+    </WaitGroup>
   )
 }
 

@@ -371,6 +371,77 @@ describe('projectWaitDisplay', () => {
     }]);
   });
 
+  it('falls back to pluginKind when a plugin wait summary is whitespace-only', () => {
+    const wait = makePluginWait({ id: uuid(84), pluginKind: 'deploy.check', summary: '   ', deadline: minute(25) });
+    const display = projectWaitDisplay(makeRunRecord({ id: uuid(1), status: RUN_STATUS.waiting, waits: [wait] }));
+    expect(display?.open[0]?.label).toBe('deploy.check wait');
+  });
+
+  it('retains all 160 targets across 5 open task waits and records openTruncated above 512 rows', async () => {
+    const fiveWaits = Array.from({ length: 5 }, (_, w) => {
+      const ids = Array.from({ length: 32 }, (_, i) => uuid(1000 + w * 32 + i));
+      return makeWorkerWait({
+        id: uuid(200 + w),
+        ids,
+        revisions: ids.map(taskId => ({ taskId, revision: 0 })),
+        deadline: minute(10 + w),
+      });
+    });
+    const full = projectWaitDisplay(makeRunRecord({ id: uuid(1), status: RUN_STATUS.waiting, waits: fiveWaits }));
+    expect(full?.open).toHaveLength(160);
+    expect(full?.openTruncated).toBeUndefined();
+
+    vi.resetModules();
+    const { registerBuiltInWaitKinds: registerBuiltIn, sealBuiltInWaitKinds: sealBuiltIn } = await import('../../built-in-wait-kinds.ts');
+    const { BUILT_IN_WAIT_ROWS } = await import('./wait-kinds.ts');
+    const { registerWaitKind: registerKind } = await import('./wait-kind-registry.ts');
+    const { projectWaitDisplay: project } = await import('./wait-display.ts');
+    const { humanOnly: _humanOnly, displayOwesResult: _defaultOwes, ...pluginBase } = BUILT_IN_WAIT_ROWS.plugin;
+    registerBuiltIn();
+    registerKind({
+      ...pluginBase,
+      kind: 'many.plugin',
+      isPlugin: true,
+      requestKinds: ['many.plugin'],
+      answerKind: () => 'many.plugin',
+      describe: (entry) => Array.from({ length: 520 }, (_, i) => ({
+        id: `${entry.id}:${i}`, waitId: entry.id, icon: WAIT_KIND.plugin, slot: 'plugin-wait-status',
+        kind: WAIT_KIND.plugin, label: `Item ${i}`,
+      })),
+    });
+    registerKind({
+      ...pluginBase,
+      kind: 'silent.plugin',
+      isPlugin: true,
+      displayOwesResult: false,
+      requestKinds: ['silent.plugin'],
+      answerKind: () => 'silent.plugin',
+    });
+    sealBuiltIn();
+
+    const many = project(makeRunRecord({
+      id: uuid(1),
+      status: RUN_STATUS.waiting,
+      waits: [makePluginWait({ id: uuid(95), pluginKind: 'many.plugin', summary: 'Many' })],
+    }));
+    expect(many?.open).toHaveLength(512);
+    expect(many?.openTruncated).toBe(8);
+
+    const owedDefault = project(makeRunRecord({
+      id: uuid(1),
+      status: RUN_STATUS.waiting,
+      waits: [makePluginWait({ id: uuid(96), pluginKind: 'many.plugin', phase: WAIT_PHASE.resolved, summary: 'Resolved plugin' })],
+    }));
+    expect(owedDefault?.open).toHaveLength(512);
+
+    const owedDisabled = project(makeRunRecord({
+      id: uuid(1),
+      status: RUN_STATUS.waiting,
+      waits: [makePluginWait({ id: uuid(97), pluginKind: 'silent.plugin', phase: WAIT_PHASE.resolved, summary: 'Silent plugin' })],
+    }));
+    expect(owedDisabled).toBeUndefined();
+  });
+
   it('isolates a throwing or malformed plugin describe so sibling waits still project', async () => {
     vi.resetModules();
     const { registerBuiltInWaitKinds: registerBuiltIn, sealBuiltInWaitKinds: sealBuiltIn } = await import('../../built-in-wait-kinds.ts');
