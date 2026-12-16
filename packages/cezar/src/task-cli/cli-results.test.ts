@@ -143,7 +143,7 @@ describe('cez task', () => {
         const body = JSON.parse(spy.mock.calls[0]![1]!.body as string) as Record<string, unknown>;
         expect(body).toEqual({ task: 'plain task', workflow: 'quick-task', clientRequestId: expect.any(String) });
         expect(last()).toEqual({
-          id: expect.any(String), url: expect.any(String), status: RUN_STATUS.queued,
+          id: expect.any(String), squawkCode: expect.stringMatching(/^\d{4}$/), url: expect.any(String), status: RUN_STATUS.queued,
           created: true, requestId: body.clientRequestId, notify: false,
         });
       } finally { spy.mockRestore(); }
