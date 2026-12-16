@@ -52,7 +52,7 @@ function workflowDisplayUrl(target: WorkflowPayload['target'], runId: number | u
 
 function workflowDisplayLink(payload: WorkflowPayload, observedRunId: number | undefined, clip: WaitDisplayContext['clip']): WaitDisplayLink {
   const { target, sha, selected } = payload;
-  const runId = selected ?? target.run_id ?? observedRunId;
+  const runId = target.run_id ?? selected ?? observedRunId;
   const commit = sha ?? target.head_sha;
   return { kind: 'external', label: clip(workflowTargetLabel(target, sha, runId)), url: workflowDisplayUrl(target, runId, commit) };
 }
@@ -84,7 +84,7 @@ function describeSettledWorkflowRun(
   const label = wait.phase === 'cancelled'
     ? 'GitHub Actions wait cancelled'
     : (outcome ? SETTLED_LABELS[outcome] : undefined) ?? 'GitHub Actions wait ended';
-  const jobs = outcome === 'failed' ? failedJobNames(observed) : [];
+  const jobs = failedJobNames(observed);
   const detail = jobs.length > 0 ? context.clip(`failed: ${jobs.join(', ')}`) : undefined;
   const at = wait.phase === 'cancelled' ? wait.cancelledAt : wait.resolvedAt;
   const tone = settledTone(wait, outcome);

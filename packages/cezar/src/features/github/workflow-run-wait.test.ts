@@ -247,28 +247,23 @@ it('projects open, owed, and settled GitHub Actions wait display rows with exter
   });
   expect(owedDisplay?.open[0]?.at).toBeUndefined();
 
-  const failedWait = {
-    ...openWait,
-    phase: WAIT_PHASE.delivered,
-    resolvedAt: '2026-12-16T09:05:00Z',
-    result: { outcome: 'failed', runs: [{ run_id: 49751582274, failed_jobs: ['shard 2', 'lint'] }] },
-  };
+  const failedWait = { ...openWait, phase: WAIT_PHASE.delivered, resolvedAt: '2026-12-16T09:05:00Z',
+    result: { outcome: 'failed', runs: [{ run_id: 49751582274, failed_jobs: ['shard 2', 'lint'] }] } };
   const settledFailed = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.running, waits: [failedWait] }));
   expect(settledFailed?.settled).toEqual([expect.objectContaining({
-    label: 'GitHub Actions failed',
-    detail: 'failed: shard 2, lint',
-    tone: 'danger',
-    at: '2026-12-16T09:05:00Z',
-    link: {
-      kind: 'external',
-      label: 'hearsay-tools/squeal · run 49751582274 attempt ≥2',
-      url: 'https://github.com/hearsay-tools/squeal/actions/runs/49751582274',
-    },
+    label: 'GitHub Actions failed', detail: 'failed: shard 2, lint', tone: 'danger', at: '2026-12-16T09:05:00Z',
+    link: { kind: 'external', label: 'hearsay-tools/squeal · run 49751582274 attempt ≥2', url: 'https://github.com/hearsay-tools/squeal/actions/runs/49751582274' },
   })]);
 
   const passedWait = { ...openWait, phase: WAIT_PHASE.delivered, resolvedAt: '2026-12-16T09:06:00Z', result: { outcome: 'passed' } };
   const settledPassed = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.running, waits: [passedWait] }));
   expect(settledPassed?.settled[0]).toMatchObject({ label: 'GitHub Actions passed', tone: 'success', at: '2026-12-16T09:06:00Z' });
+
+  const cancelledOutcomeWait = { ...openWait, phase: WAIT_PHASE.delivered, resolvedAt: '2026-12-16T09:06:30Z',
+    result: { outcome: 'cancelled', runs: [{ run_id: 49751582274, failed_jobs: ['shard 2'] }] } };
+  const settledCancelledOutcome = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.running, waits: [cancelledOutcomeWait] }));
+  expect(settledCancelledOutcome?.settled[0]).toMatchObject({ label: 'GitHub Actions cancelled', detail: 'failed: shard 2', at: '2026-12-16T09:06:30Z' });
+  expect(settledCancelledOutcome?.settled[0]?.tone).toBeUndefined();
 
   const cancelledWait = { ...openWait, phase: WAIT_PHASE.cancelled, cancelledAt: '2026-12-16T09:07:00Z' };
   const settledCancelled = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.running, waits: [cancelledWait] }));
@@ -285,73 +280,38 @@ it('builds workflow, commit, and repo Actions URLs when no run_id is known yet',
   const { projectWaitDisplay } = await import('../../workflows/run/wait-display.ts');
   const { makeRunRecord } = await import('@open-mercato/cezar-contract/test-factories.testkit');
   const { makePluginWait } = await import('@open-mercato/cezar-contract/wait-factories.testkit');
+  const baseTarget = { kind: 'workflow_run', repository: 'acme/demo', until: 'completed', timeout_seconds: 1800 };
+  const mkWait = (summary: string, target: Record<string, unknown>, extra: Record<string, unknown> = {}, waitOver: Record<string, unknown> = {}) =>
+    makePluginWait({ pluginKind: 'workflow_run', summary, payload: { target: { ...baseTarget, ...target }, ...extra }, ...waitOver });
 
-  const workflowTarget = makePluginWait({
-    pluginKind: 'workflow_run',
-    summary: 'GitHub Actions · acme/demo · ci.yml · main',
-    payload: { target: { kind: 'workflow_run', repository: 'acme/demo', branch: 'main', workflow: 'ci.yml', until: 'completed', timeout_seconds: 1800 } },
-  });
-  const commitTarget = makePluginWait({
-    pluginKind: 'workflow_run',
-    summary: `GitHub Actions · acme/demo · ${sha.slice(0, 12)}`,
-    payload: { target: { kind: 'workflow_run', repository: 'acme/demo', head_sha: sha, until: 'completed', timeout_seconds: 1800 } },
-  });
-  const branchTarget = makePluginWait({
-    pluginKind: 'workflow_run',
-    summary: 'GitHub Actions · acme/demo · main',
-    payload: { target: { kind: 'workflow_run', repository: 'acme/demo', branch: 'main', until: 'completed', timeout_seconds: 1800 } },
-  });
-
-  const display = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [workflowTarget, commitTarget, branchTarget] }));
+  const display = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [
+    mkWait('GitHub Actions · acme/demo · ci.yml · main', { branch: 'main', workflow: 'ci.yml' }),
+    mkWait(`GitHub Actions · acme/demo · ${sha.slice(0, 12)}`, { head_sha: sha }),
+    mkWait('GitHub Actions · acme/demo · main', { branch: 'main' }),
+  ] }));
   expect(display?.open.map(row => row.link?.kind === 'external' ? row.link.url : undefined)).toEqual([
     'https://github.com/acme/demo/actions/workflows/ci.yml',
     `https://github.com/acme/demo/commit/${sha}`,
     'https://github.com/acme/demo/actions',
   ]);
 
-  const pinnedNext = makePluginWait({
-    pluginKind: 'workflow_run',
-    summary: `GitHub Actions · acme/demo · next ci.yml · main @ ${sha.slice(0, 12)}`,
-    payload: {
-      target: { kind: 'workflow_run', repository: 'acme/demo', branch: 'main', workflow: 'ci.yml', after_run_id: 100, until: 'completed', timeout_seconds: 1800 },
-      sha,
-    },
-  });
-  const selectedRun = makePluginWait({
-    pluginKind: 'workflow_run',
-    summary: `GitHub Actions · acme/demo · ci.yml · run 205 @ ${sha.slice(0, 12)}`,
-    payload: {
-      target: { kind: 'workflow_run', repository: 'acme/demo', branch: 'main', workflow: 'ci.yml', after_run_id: 100, until: 'completed', timeout_seconds: 1800 },
-      sha,
-      selected: 205,
-    },
-  });
-  const settledObserved = makePluginWait({
-    pluginKind: 'workflow_run',
-    phase: WAIT_PHASE.delivered,
-    resolvedAt: '2026-12-16T09:10:00Z',
-    summary: `GitHub Actions · acme/demo · ${sha.slice(0, 12)}`,
-    payload: { target: { kind: 'workflow_run', repository: 'acme/demo', head_sha: sha, until: 'completed', timeout_seconds: 1800 } },
-    result: { outcome: 'passed', runs: [{ run_id: 9001 }] },
-  });
-
-  const discovered = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [pinnedNext, selectedRun] }));
+  const discovered = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.waiting, waits: [
+    mkWait(`GitHub Actions · acme/demo · ci.yml · main @ ${sha.slice(0, 12)}`, { branch: 'main', workflow: 'ci.yml' }, { sha }),
+    mkWait('GitHub Actions · acme/demo · next ci.yml · main', { branch: 'main', workflow: 'ci.yml', after_run_id: 100 }),
+    mkWait('GitHub Actions · acme/demo · ci.yml · run 205', { branch: 'main', workflow: 'ci.yml', after_run_id: 100 }, { selected: 205 }),
+  ] }));
   expect(discovered?.open.map(row => row.link)).toEqual([
-    {
-      kind: 'external',
-      label: `acme/demo · next ci.yml · main @ ${sha.slice(0, 12)}`,
-      url: 'https://github.com/acme/demo/actions/workflows/ci.yml',
-    },
-    {
-      kind: 'external',
-      label: `acme/demo · ci.yml · run 205 @ ${sha.slice(0, 12)}`,
-      url: 'https://github.com/acme/demo/actions/runs/205',
-    },
+    { kind: 'external', label: `acme/demo · ci.yml · main @ ${sha.slice(0, 12)}`, url: 'https://github.com/acme/demo/actions/workflows/ci.yml' },
+    { kind: 'external', label: 'acme/demo · next ci.yml · main', url: 'https://github.com/acme/demo/actions/workflows/ci.yml' },
+    { kind: 'external', label: 'acme/demo · ci.yml · run 205', url: 'https://github.com/acme/demo/actions/runs/205' },
   ]);
+
+  const settledObserved = mkWait(
+    `GitHub Actions · acme/demo · ${sha.slice(0, 12)}`,
+    { head_sha: sha },
+    {},
+    { phase: WAIT_PHASE.delivered, resolvedAt: '2026-12-16T09:10:00Z', result: { outcome: 'passed', runs: [{ run_id: 9001 }] } },
+  );
   const settled = projectWaitDisplay(makeRunRecord({ status: RUN_STATUS.running, waits: [settledObserved] }));
-  expect(settled?.settled[0]?.link).toEqual({
-    kind: 'external',
-    label: 'acme/demo · run 9001',
-    url: 'https://github.com/acme/demo/actions/runs/9001',
-  });
+  expect(settled?.settled[0]?.link).toEqual({ kind: 'external', label: 'acme/demo · run 9001', url: 'https://github.com/acme/demo/actions/runs/9001' });
 });
