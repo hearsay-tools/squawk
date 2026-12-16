@@ -409,9 +409,15 @@ describe('sidebar wiring', () => {
 
   it('keeps the origin filter beside the current project tasks', async () => {
     const active = run({ id: 'active-session', titleSummary: 'Current session' })
-    const archived = { ...run({ id: 'archived-session', titleSummary: 'Nightly sweep', status: RUN_STATUS.done }), automationId: 'auto-1' }
+    const archived = { ...run({ id: 'archived-session', titleSummary: 'Nightly sweep', status: RUN_STATUS.done }), automationId: 'auto-1', cockpitFilters: ['automations'] }
     serve({
-      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } },
+      '/api/v1/health': {
+        ...HEALTH,
+        bootProject: 'cezar',
+        navigation: bundledNavigation(),
+        cockpitTaskFilters: [{ id: 'automations', label: 'Automations', emptyText: 'No automation started a task here.', order: 10 }],
+        capabilities: { ...HEALTH.capabilities, automations: true },
+      },
       '/api/v1/projects': {
         projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'shop' }],
         bootProject: 'cezar', projectsDir: '/projects',

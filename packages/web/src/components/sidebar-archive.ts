@@ -157,7 +157,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined, onArchive
     return request
   }
 
-  /** `filter` narrows the sweep to the sidebar task filter it was pressed on (#1332, #5459). */
+  /** `filter` narrows the sweep to the sidebar task filter it was pressed on (hearsay-tools/squawk#5459). */
   const sweep = (scopeOfSweep: ArchiveFinishedScope, filter?: string) => {
     const scope = cacheScope ?? queryScope()
     setSweeping(scopeOfSweep)

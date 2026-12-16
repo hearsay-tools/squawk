@@ -44,7 +44,7 @@ const ago = (ms: number) => new Date(NOW - ms).toISOString()
 
 let seq = 0
 
-/** A task matched by the Automations plugin filter (#1332, #5459). */
+/** A task matched by the Automations plugin filter (hearsay-tools/squawk#5459). */
 function auto(over: Partial<RunRecord> = {}): RunSummary {
   return { ...run(over), automationId: 'auto-1', cockpitFilters: ['automations'] }
 }
