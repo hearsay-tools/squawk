@@ -1,6 +1,6 @@
 // hearsay-tools/squawk#4659: the content proof reads a bounded set of candidate refs and Git calls.
 import { describe, expect, it } from 'vitest';
-import { branchKeepers, reflogWitnesses, CONTENT_CALLS, CONTENT_CANDIDATES, CONTENT_HISTORY, CONTENT_HISTORY_PATHS, contentCandidates, contentWitness, supersedingWitness, type RefGit } from './branch-keepers.ts';
+import { branchKeepers, reflogWitnesses, CONTENT_CALLS, CONTENT_CANDIDATES, CONTENT_HISTORY, CONTENT_HISTORY_PATHS, contentCandidates, contentWitness, supersedingWitness, type RefGit, type WalkHistory } from './branch-keepers.ts';
 
 const ok = (stdout = '') => ({ ok: true, stdout });
 const fail = { ok: false, stdout: '' };
@@ -140,6 +140,30 @@ describe('exact reflog witnesses', () => {
   const query = { branchRef, tip: 'tip', entries: ['ancestor', 'side', 'base'] };
   const history = 'tip ancestor\nmain side\nancestor base\nside base\nbase\nlost\n';
 
+  const stream = (run: RefGit): WalkHistory => async (args, visit) => {
+    const result = await run(args);
+    for (const line of result.stdout.split('\n')) visit(line);
+    return result.ok;
+  };
+
+  it('walks a long history once even when another branch lost an entry', async () => {
+    let walks = 0;
+    const walk: WalkHistory = async (args, visit) => {
+      walks++;
+      expect(args).not.toContainEqual(expect.stringMatching(/^--skip/));
+      visit('tip c0');
+      for (let i = 0; i < 140_000; i++) visit(`c${i} c${i + 1}`);
+      visit('c140000');
+      visit('main');
+      return true;
+    };
+    const proofs = await reflogWitnesses(async () => ok(refs.join('\n')), walk, [
+      { ...query, entries: ['c140000'] }, { branchRef: ref, tip: 'main', entries: ['lost'] },
+    ]);
+    expect(proofs).toEqual(new Map([[branchRef, []]]));
+    expect(walks).toBe(1);
+  });
+
   it('shares two git calls across many logs, omits tip ancestors and refuses alias-only entries', async () => {
     const calls: string[][] = [];
     const logs = Array.from({ length: 120 }, (_, i) => ({ ...query, branchRef: `refs/heads/work-${i}` }));
@@ -147,7 +171,7 @@ describe('exact reflog witnesses', () => {
       calls.push(args);
       return args.includes('rev-list') ? ok(history) : ok([...refs, ...logs.map(q => line(q.branchRef, q.tip))].join('\n'));
     };
-    const proofs = await reflogWitnesses(run, [...logs, { ...query, entries: ['side', 'lost'] }]);
+    const proofs = await reflogWitnesses(run, stream(run), [...logs, { ...query, entries: ['side', 'lost'] }]);
     expect(proofs.size).toBe(120);
     expect(proofs.has(branchRef)).toBe(false);
     for (const witnesses of proofs.values()) expect(witnesses).toEqual([{ ref, sha: 'main' }]);
@@ -156,10 +180,10 @@ describe('exact reflog witnesses', () => {
 
   it('rejects conflicting witness tips, a moved branch and a failed walk with partial output', async () => {
     const conflict: RefGit = async args => ok(args.includes('rev-list') ? history : [...refs, line(ref, 'other')].join('\n'));
-    expect(await reflogWitnesses(conflict, [query])).toEqual(new Map());
+    expect(await reflogWitnesses(conflict, stream(conflict), [query])).toEqual(new Map());
     const moved: RefGit = async args => ok(args.includes('rev-list') ? history : refs.join('\n'));
-    expect(await reflogWitnesses(moved, [{ ...query, tip: 'other' }])).toEqual(new Map());
+    expect(await reflogWitnesses(moved, stream(moved), [{ ...query, tip: 'other' }])).toEqual(new Map());
     const partial: RefGit = async args => args.includes('rev-list') ? { ok: false, stdout: history } : ok(refs.join('\n'));
-    expect(await reflogWitnesses(partial, [query])).toEqual(new Map());
+    expect(await reflogWitnesses(partial, stream(partial), [query])).toEqual(new Map());
   });
 });

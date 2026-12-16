@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join as joinPath, resolve as resolvePath } from 'node:path';
 import type { BranchClass, BranchPrState, RepoBranchCountsResponse, RepoBranchEntry, RepoBranchesResponse } from '@open-mercato/cezar-contract';
-import { git } from './repo-branch-git.ts';
+import { git, walkHistory } from './repo-branch-git.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import { withWorktreeMutation, type WorktreeGitResult } from '../git-worktree-lock.ts';
 import { branchesInUse, ownedCleanupProtection, parseShortstat } from '../git-worktree.ts';
@@ -200,7 +200,7 @@ async function releasedReceiptBranches(root: string, protection: { branches: Rea
         entries, orphan: owners.length === 0, reflog: log.stdout });
     }
   }));
-  const proofs = await reflogWitnesses(run, logs);
+  const proofs = await reflogWitnesses(run, (args, visit) => walkHistory(root, args, visit), logs);
   for (const { name, branchRef, orphan, reflog } of logs) {
     const witnesses = proofs.get(branchRef);
     if (witnesses) released.set(name, { orphan, reflog, witnesses });

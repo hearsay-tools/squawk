@@ -46,7 +46,10 @@ function propagate(frontier: Map<string, Reach>, sha: string, from: Reach): void
   frontier.set(sha, { witness, tips: prior.tips | from.tips });
 }
 
-async function indexReachability(run: RefGit, refs: string, bits: ReadonlyMap<string, bigint>, wanted: ReadonlySet<string>) {
+/** Deliver complete commit lines and report whether Git exited successfully. */
+export type WalkHistory = (args: string[], visit: (line: string) => void) => Promise<boolean>;
+
+async function indexReachability(walk: WalkHistory, refs: string, bits: ReadonlyMap<string, bigint>, wanted: ReadonlySet<string>) {
   const frontier = new Map<string, Reach>();
   const tips = new Map<string, string>();
   for (const line of refs.split('\n')) {
@@ -57,34 +60,24 @@ async function indexReachability(run: RefGit, refs: string, bits: ReadonlyMap<st
     propagate(frontier, sha, { witness: { ref, sha }, tips: bits.get(sha) ?? 0n });
   }
   const found = new Map<string, Reach>();
-  // Keep each result below the Git runner's buffer even in long histories. Most
-  // sweeps only need the newest page. A changed page order can miss edges but
-  // never adds an edge: every parent still comes from its exact child object.
-  const pageSize = 65_536;
-  for (let skip = 0; found.size < wanted.size; skip += pageSize) {
-    const history = await run(['rev-list', '--parents', '--topo-order', '--branches', '--remotes',
-      `--max-count=${pageSize}`, `--skip=${skip}`]);
-    if (!history.ok) return null;
-    const lines = history.stdout.trimEnd().split('\n');
-    for (const line of lines) {
-      const [sha, ...parents] = line.split(' ');
-      if (!sha) continue;
-      const reach = frontier.get(sha);
-      if (!reach) continue;
-      frontier.delete(sha);
-      if (wanted.has(sha)) found.set(sha, reach);
-      for (const parent of parents) propagate(frontier, parent, reach);
-      if (found.size === wanted.size) break;
-    }
-    if (lines.length < pageSize || !frontier.size) break;
-  }
+  const ok = await walk(['--no-replace-objects', 'rev-list', '--parents', '--topo-order', '--branches', '--remotes'], line => {
+    if (found.size === wanted.size) return;
+    const [sha, ...parents] = line.split(' ');
+    if (!sha) return;
+    const reach = frontier.get(sha);
+    if (!reach) return;
+    frontier.delete(sha);
+    if (wanted.has(sha)) found.set(sha, reach);
+    for (const parent of parents) propagate(frontier, parent, reach);
+  });
+  if (!ok) return null;
   return { tips, found };
 }
 
-/** One snapshot and a paged walk for all nontrivial reflogs. Never consume partial
+/** One snapshot and one streamed walk for all nontrivial reflogs. Never consume partial
  * output on failure. Only the exact snapshotted tips can start a proof, even
  * when a ref moves before rev-list. The delete transaction verifies them again. */
-export async function reflogWitnesses(raw: RefGit, queries: readonly ReflogQuery[]): Promise<Map<string, RefWitness[]>> {
+export async function reflogWitnesses(raw: RefGit, walk: WalkHistory, queries: readonly ReflogQuery[]): Promise<Map<string, RefWitness[]>> {
   const proofs = new Map<string, RefWitness[]>();
   const bits = new Map<string, bigint>();
   const wanted = new Set<string>();
@@ -97,7 +90,7 @@ export async function reflogWitnesses(raw: RefGit, queries: readonly ReflogQuery
   const run = stored(raw);
   const refs = await run(['for-each-ref', '--format=%(refname)%00%(objectname)%00%(symref)', 'refs/heads', 'refs/remotes']);
   if (!refs.ok) return proofs;
-  const index = await indexReachability(run, refs.stdout, bits, wanted);
+  const index = await indexReachability(walk, refs.stdout, bits, wanted);
   if (!index) return proofs;
   for (const { branchRef, tip, entries } of queries) {
     if (!entries.length || index.tips.get(branchRef) !== tip) continue;

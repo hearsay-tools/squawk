@@ -2,7 +2,8 @@
  * The `git` runner of branch classification: at most `GIT_CONCURRENCY` processes at once, across
  * every repository and request.
  */
-import { git as runGit, type GitResult } from '../git-command.ts';
+import { createInterface } from 'node:readline';
+import { git as runGit, spawnGit, type GitResult } from '../git-command.ts';
 
 /** How many `git` processes this module runs at once, across every repository and request. A
  *  repository with thousands of branches otherwise gets one process per branch at the same
@@ -29,4 +30,21 @@ export async function git(cwd: string, args: string[]): Promise<GitResult> {
   } finally {
     release();
   }
+}
+
+/** The reachable history may exceed the buffered runner's output cap. Drain it
+ * once, under the same process limit, even if a reflog commit is unreachable. */
+export async function walkHistory(cwd: string, args: string[], visit: (line: string) => void): Promise<boolean> {
+  const release = await gitSlot();
+  try {
+    return await new Promise<boolean>(resolve => {
+      const child = spawnGit(args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
+      let failed = false;
+      child.on('error', () => { failed = true; });
+      child.on('close', code => resolve(!failed && code === 0));
+      const lines = createInterface({ input: child.stdout!, crlfDelay: Infinity });
+      lines.on('error', () => { failed = true; });
+      lines.on('line', visit);
+    });
+  } catch { return false; } finally { release(); }
 }
