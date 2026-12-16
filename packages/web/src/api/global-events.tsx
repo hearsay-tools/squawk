@@ -1,4 +1,4 @@
-import { bootProjectOf } from './project-cache'
+import { bootProjectOf, projectCacheScopes } from './project-cache'
 import { projectAddress } from './run-address'
 import { LiveWorkspaceSource } from './live-workspace-source'
 import { onLiveReconcile, onLiveResync } from './live-coordinator'
@@ -427,11 +427,10 @@ function createRunListBatcher(queryClient: QueryClient) {
 const RELATIONSHIPS_REFRESH_DEBOUNCE_MS = 400
 
 function createRelationshipsRefresher(queryClient: QueryClient): {
-  onSummary: (summary: RunSummary, digest: string) => void
-  onDeleted: (id: string) => void
+  onEvent: (project: string, event: WorkspaceRunEvent) => void
   cancel: () => void
 } {
-  const seen = new Map<string, { shape: string; parentRunId?: string; supervisorRunId?: string }>()
+  const seen = new Map<string, { shape: string; parentRunId: string | undefined; supervisorRunId: string | undefined }>()
   const pending = new Map<string, ReturnType<typeof setTimeout>>()
   /** `exact` keys refresh only when a reader has ever asked — an entry nobody holds has
    *  nothing to refetch. The prefix key of the family fallback matches nothing exactly. */
@@ -445,24 +444,31 @@ function createRelationshipsRefresher(queryClient: QueryClient): {
     }, RELATIONSHIPS_REFRESH_DEBOUNCE_MS))
   }
   return {
-    onSummary(run, shape) {
-      const parentRunId = run.delegation?.role === 'worker' ? run.delegation.parentRunId : undefined
-      // The worker that started this one lists it too: its Workers section refreshes with the root's.
-      const supervisorRunId = run.delegation?.role === 'worker' ? run.delegation.supervisorRunId : undefined
-      const previous = seen.get(run.id)
-      seen.set(run.id, { shape, ...(parentRunId === undefined ? {} : { parentRunId }), ...(supervisorRunId === undefined ? {} : { supervisorRunId }) })
-      if (previous?.shape === shape) return
-      schedule(queryKeys.runs.relationships(run.id), true)
-      for (const id of [parentRunId, supervisorRunId]) if (id !== undefined) schedule(queryKeys.runs.relationships(id), true)
-    },
-    onDeleted(id) {
-      const previous = seen.get(id)
-      seen.delete(id)
-      // Gone server-side, like its detail and diff below: a reader left on it gets the 404.
-      queryClient.removeQueries({ queryKey: queryKeys.runs.relationships(id) })
-      if (previous?.supervisorRunId !== undefined) schedule(queryKeys.runs.relationships(previous.supervisorRunId), true)
-      if (previous?.parentRunId !== undefined) schedule(queryKeys.runs.relationships(previous.parentRunId), true)
-      else schedule([...queryKeys.runs.all, 'relationships'], false)
+    onEvent(project, event) {
+      const id = event.type === 'run-summary' ? event.summary.id : event.id
+      const identity = JSON.stringify([project, id])
+      let owner = seen.get(identity)
+      if (event.type === 'run-summary') {
+        const shape = event.relationships
+        if (owner?.shape === shape) return
+        const delegation = event.summary.delegation
+        const worker = delegation?.role === 'worker' ? delegation : undefined
+        owner = { shape, parentRunId: worker?.parentRunId, supervisorRunId: worker?.supervisorRunId }
+        seen.set(identity, owner)
+      } else {
+        seen.delete(identity)
+      }
+      for (const scope of projectCacheScopes(queryClient, project)) {
+        const key = queryKeys.runs.relationships(id, scope)
+        if (event.type === 'run-summary') schedule(key, true)
+        else {
+          queryClient.removeQueries({ queryKey: key })
+          if (!owner?.parentRunId) schedule([scope, 'runs', 'relationships'], false)
+        }
+        for (const related of [owner?.parentRunId, owner?.supervisorRunId]) {
+          if (related !== undefined) schedule(queryKeys.runs.relationships(related, scope), true)
+        }
+      }
     },
     cancel() {
       for (const timer of pending.values()) clearTimeout(timer)
@@ -471,8 +477,6 @@ function createRelationshipsRefresher(queryClient: QueryClient): {
     },
   }
 }
-
-type RelationshipsRefresher = ReturnType<typeof createRelationshipsRefresher>
 
 /** Every cached archived-pages query (#864): the Archived tab's and each issue's linked tasks,
  *  in any project scope. Run ids are unique across projects, so a patch by id lands only where
@@ -513,16 +517,11 @@ function applyGlobalEvent(
   usage: UsageStore,
   event: WorkspaceEvent,
   details: { fetcher: Pick<RunDetailFetcher, 'onEvent' | 'forget'>; refreshParent: (id: string) => void },
-  relationships: Pick<RelationshipsRefresher, 'onSummary' | 'onDeleted'>,
 ): void {
   switch (event.type) {
     case 'run-summary': {
       const run = event.summary
       syncArchivedPages(queryClient, run)
-      // A changed worker may be absent from the visible list. Refresh this project's mounted
-      // relationship readers without discarding their last successful data (#659: only the
-      // entries this run can change, only on a change they carry, and debounced).
-      relationships.onSummary(run, event.relationships)
       // The stamped list handler patches both the owner key and any active-scope alias. The
       // detail holds the full record, which a summary never stands in for: the detail drops its
       // Finish verdict and refetches when observed, or is marked stale when not.
@@ -549,7 +548,6 @@ function applyGlobalEvent(
       return
     }
     case 'run-deleted': {
-      relationships.onDeleted(event.id)
       // The stamped list handler removes the row from both list aliases first.
       // Removed, not set to undefined: the run is gone server-side, so its detail and diff caches
       // are garbage. Anything still mounted on them refetches and gets the server's 404 — the
@@ -758,10 +756,11 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
           // `ping` (project null) always passes — liveness is not project-owned.
           if (parsed.project !== null && (parsed.event.type === 'run-summary' || parsed.event.type === 'run-deleted')) {
             runListBatcher.onEvent(parsed.project, parsed.event)
+            relationshipsRefresher.onEvent(parsed.project, parsed.event)
             syncExplicitProjectDetail(queryClient, details, parsed.project, parsed.event)
           }
           if (parsed.project === null || parsed.project === activeProject(queryClient)) {
-            applyGlobalEvent(queryClient, usage, parsed.event, details, relationshipsRefresher)
+            applyGlobalEvent(queryClient, usage, parsed.event, details)
           }
           if (lostFrames) {
             runListBatcher.flush()
