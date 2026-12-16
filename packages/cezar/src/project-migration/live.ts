@@ -11,7 +11,7 @@ import type { LiveRunReads } from '../runs/ports.ts';
 import { isLiveRecord } from '../runs/run-row.ts';
 import { anotherCockpitOwner, type LiveProjectTask } from '../server/cockpit-ownership.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
-import { readQuiescentRunDatabase } from './plan.ts';
+import { QuiescentStores } from './plan.ts';
 
 /**
  * Whether anything is live for a project (hearsay-tools/cezarion#3089). A project migration runs
@@ -82,11 +82,32 @@ function record(value: unknown): RunRecord | undefined {
 
 /**
  * The project's runs as `projectLiveTasks` reads them, read without writing anything: each run
- * store read-only (`readQuiescentRunDatabase`), and a `runs.json` no store imported yet read as
- * JSON. The legacy directory wins an id both hold. Live: rows not terminal, and the runs of
+ * store read-only (`QuiescentStores`), and a `runs.json` no store imported yet read as
+ * JSON. The first readable record in project order wins. Live: rows not terminal, and the runs of
  * families a live process claims. Throws when a live id's record cannot be read.
  */
-export function readLiveTaskView(root: string): LiveRunReads & {
+export function readLiveTaskView(root: string, shared?: QuiescentStores) {
+  const stores = shared ?? new QuiescentStores();
+  try { return collectTasks(root, stores); } finally { if (!shared) stores.close(); }
+}
+
+function indexRecords(index: string, candidates: Set<string>, live: Set<string>, unparsed: Set<string>): RunRecord[] {
+  const entries: unknown = JSON.parse(readFileSync(index, 'utf8'));
+  const records: RunRecord[] = [];
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const run = record(entry);
+    if (run) records.push(run);
+    if (run && isLiveRecord(run)) live.add(run.id);
+    const raw = entry as { id?: unknown; archived?: unknown } | null;
+    if (typeof raw?.id === 'string' && raw.archived !== true) {
+      candidates.add(raw.id);
+      if (!run) unparsed.add(raw.id);
+    }
+  }
+  return records;
+}
+
+function collectTasks(root: string, stores: QuiescentStores): LiveRunReads & {
   allRuns: () => RunRecord[];
   /** Ids of rows not archived whose record does not parse: whether they can resume is unknown. */
   unreadableUnarchived: () => string[];
@@ -94,32 +115,34 @@ export function readLiveTaskView(root: string): LiveRunReads & {
   const runs = new Map<string, RunRecord>();
   const live = new Set<string>(), foreign = new Set<string>(), unparsed = new Set<string>();
   const add = (run: RunRecord | undefined) => { if (run && !runs.has(run.id)) runs.set(run.id, run); };
+  const candidates = new Set<string>();
+  const sources: (RunDatabase | RunRecord[])[] = [];
   for (const directory of projectPaths(root).reads) {
     const database = join(directory, RUNS_DB_FILE);
     if (pathPresent(database)) {
-      readQuiescentRunDatabase(database, (db) => {
-        for (const row of db.listAll()) {
-          const run = record(parseJson(row.data));
-          add(run);
-          if (!run && !row.archived) unparsed.add(row.id);
-        }
-        for (const row of db.listLive()) live.add(row.id);
-        for (const claim of db.listClaims(true)) {
-          if (!claimOwnerLive(claim)) continue;
-          for (const id of [claim.family, ...db.listIdsByParent(claim.family)]) foreign.add(id);
-        }
-      });
+      const db = stores.open(database);
+      sources.push(db);
+      for (const row of db.listLive()) live.add(row.id);
+      for (const row of db.listKeysWhere('archived = 0')) candidates.add(row.id);
+      for (const claim of db.listClaims(true)) {
+        if (!claimOwnerLive(claim)) continue;
+        for (const id of [claim.family, ...db.listIdsByParent(claim.family)]) foreign.add(id);
+      }
       continue;
     }
     const index = join(directory, 'runs.json');
     if (!pathPresent(index)) continue;
-    const entries: unknown = JSON.parse(readFileSync(index, 'utf8'));
-    for (const entry of Array.isArray(entries) ? entries : []) {
-      const run = record(entry);
+    sources.push(indexRecords(index, candidates, live, unparsed));
+  }
+  // An archived row can still win a duplicate id or belong to a claimed family.
+  // Collect ids across both directories before resolving them in project read order.
+  const ids = [...new Set([...candidates, ...live, ...foreign])];
+  for (const source of sources) {
+    if (Array.isArray(source)) { source.forEach(add); continue; }
+    for (const row of source.getMany(ids)) {
+      const run = record(parseJson(row.data));
       add(run);
-      if (run && isLiveRecord(run)) live.add(run.id);
-      const raw = entry as { id?: unknown; archived?: unknown } | null;
-      if (!run && typeof raw?.id === 'string' && raw.archived !== true) unparsed.add(raw.id);
+      if (!run && !row.archived) unparsed.add(row.id);
     }
   }
   // A live task whose record cannot be read is still live: the check refuses what it cannot prove safe.
@@ -154,8 +177,7 @@ export function projectLiveTasksOffline(root: string): LiveProjectTask[] {
 }
 
 /** The tasks of families another live process claims, read without writing anything: the fence's check. */
-export function projectForeignTasksOffline(root: string): LiveProjectTask[] {
-  const view = readLiveTaskView(root);
+export function projectForeignTasksOffline(root: string, view = readLiveTaskView(root)): LiveProjectTask[] {
   const { foreign } = view.claims.persistedLiveRunIds();
   return projectLiveTasks({ ...view, claims: { persistedLiveRunIds: () => ({ live: [], foreign }) } });
 }
@@ -166,8 +188,7 @@ export function projectForeignTasksOffline(root: string): LiveProjectTask[] {
  * worktree. A migration leaves their own items in place. A deleted task has no record, so its
  * items move.
  */
-export function projectKeptRunIds(root: string): ReadonlySet<string> {
-  const view = readLiveTaskView(root);
+export function projectKeptRunIds(root: string, view = readLiveTaskView(root)): ReadonlySet<string> {
   // A task not archived may still be continued; with its record unreadable, its files cannot be proven safe to move.
   const unreadable = view.unreadableUnarchived();
   if (unreadable.length > 0) {
