@@ -19,15 +19,20 @@ function overlaps(route: string, other: string): boolean {
   return route === other || route.startsWith(`${other}/`) || other.startsWith(`${route}/`);
 }
 
-export function prepareCockpitScreens(definitions: CockpitScreenDefinition[], bundledFeature?: string) {
+export function prepareCockpitScreens(
+  definitions: CockpitScreenDefinition[],
+  bundledFeature?: string,
+  options: { sourceCheckout?: boolean } = {},
+) {
   const pending = new Map<string, RegisteredScreen>();
   const claimed = new Set(routes);
+  const sourceCheckout = options.sourceCheckout ?? import.meta.url.endsWith('.ts');
   for (const raw of definitions) {
     const screen = Object.freeze(definition.parse(raw));
     const { id, scope, route, entryPath } = screen;
     screens.check(id, screen);
     if (pending.has(id)) throw new Error(`Cockpit screens: duplicate id '${id}'.`);
-    const source = bundledFeature && import.meta.url.endsWith('.ts') && /\.tsx?$/.test(entryPath);
+    const source = bundledFeature && sourceCheckout && /\.tsx?$/.test(entryPath);
     if (!source && !/\.m?js$/.test(entryPath)) throw new Error(`Cockpit screens: '${id}' requires a .js or .mjs entry.`);
     const key = `${scope}:${route}`;
     if ((scope === 'workspace' && overlaps(route, '/p')) || [...claimed].some(other => overlaps(key, other))) {

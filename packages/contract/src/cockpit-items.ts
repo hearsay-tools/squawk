@@ -10,7 +10,10 @@ const route = z.strictObject({
   path: z.string().regex(/^\/api\/v1(?:\/[a-zA-Z0-9_-]+)+$/),
 });
 export const builtInPage = z.enum(['/activity']);
-const reserved = /^\/(?:activity|api|git|github|new|settings|skills|tasks|tools|workflows)(?:\/|$)/;
+export const RESERVED_SCREEN_SEGMENTS = [
+  'activity', 'api', 'git', 'github', 'needs-you', 'new', 'settings', 'skills', 'tasks', 'tools', 'workflows',
+] as const;
+const reserved = new RegExp(`^\\/(?:${RESERVED_SCREEN_SEGMENTS.join('|')})(?:\\/|$)`);
 export const cockpitScreenSchema = z.strictObject({
   id: cockpitItemIdSchema,
   scope: z.enum(['project', 'workspace']),

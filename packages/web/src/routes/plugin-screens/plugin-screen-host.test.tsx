@@ -57,6 +57,19 @@ it('contains import and render failures and retries with a fresh module URL', as
   expect(new Set(load.mock.calls.map(([url]) => url)).size).toBe(3)
 })
 
+it('treats a module without a default export as failed and recovers on retry', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const load = vi.fn(async (_url: string) => ({ default: Ready }))
+    .mockResolvedValueOnce({} as unknown as { default: typeof Ready })
+  const { styleUrl: _style, ...plain } = notes
+  render(<PluginScreenHost screen={plain} load={load} />)
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Could not open Notes')
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await screen.findByText('Ready')
+  expect(load).toHaveBeenCalledTimes(2)
+})
+
 it('mounts after three seconds when the stylesheet never answers', async () => {
   vi.useFakeTimers()
   render(<PluginScreenHost screen={notes} load={async () => ({ default: Ready })} />)
