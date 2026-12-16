@@ -128,3 +128,62 @@ export interface KitRequestOptions {
 }
 export function pluginApiUrl(path: string, scope?: KitRequestOptions['scope'], query?: KitRequestOptions['query']): string
 export function pluginApiRequest<T>(path: string, opts?: KitRequestOptions): Promise<T>
+
+export interface ListDetailItem {
+  id: string
+  title: string
+  subtitle?: string
+  subtitleTo?: string
+  createdAt?: string
+  versionCount?: number
+  /** Stable across replacement versions. Defaults to id. */
+  previewKey?: string
+  artifactRef?: { runId: string; artifactId: string }
+}
+export interface ListDetailPage<T extends ListDetailItem = ListDetailItem> {
+  items: T[]
+  nextCursor?: string | null
+}
+export interface ListDetailFrame {
+  type: 'snapshot' | 'content' | 'metadata'
+  epoch: string
+  generation: number
+  metadataGeneration: number
+  [key: string]: unknown
+}
+export type ListDetailSlots = Partial<Record<
+  'content' | 'list' | 'row' | 'title' | 'versionCount' | 'clearSearch' | 'previewPane' | 'previewSelect' |
+  'previewOpen' | 'previewMeta' | 'previewVersionCount' | 'openCue', string>>
+export interface ListDetailScreenProps<T extends ListDetailItem = ListDetailItem> {
+  route: string
+  title: string
+  subtitle?: ReactNode
+  capability?: string
+  fetchPage: (q: string, before: string | undefined, signal: AbortSignal) => Promise<ListDetailPage<T>>
+  fetchDetail?: (item: T, signal: AbortSignal) => Promise<string | null>
+  openTo?: (item: T) => string
+  openState?: (item: T) => unknown
+  /** The current project id is appended to the prefix. */
+  liveTopicPrefix?: string
+  /** Project-relative API path, e.g. /notes/state. */
+  liveStatePath?: string
+  /** Apply absolute field values rather than deltas; frames may be replayed over a pending page. */
+  patchItemMetadata?: (item: T, frame: ListDetailFrame) => T
+  slots?: ListDetailSlots
+  itemIdAttribute?: `data-${string}`
+  subtitleLinkClassName?: string
+  listAriaLabel?: string
+  loadMoreLabel?: string
+  sparseSummary?: (count: number, canPreview: boolean) => ReactNode
+  emptyState?: { title: string; description?: ReactNode; actions?: ReactNode }
+  noMatchesTitle?: string
+  errorTitle?: string
+  loadingText?: string
+  searchAriaLabel?: string
+  searchPlaceholder?: string
+  searchMaxLength?: number
+  previewTitle?: (item: T) => string
+  previewErrorTitle?: string
+  timePrefix?: string
+}
+export function ListDetailScreen<T extends ListDetailItem>(props: ListDetailScreenProps<T>): ReactElement

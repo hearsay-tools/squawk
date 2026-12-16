@@ -71,3 +71,5 @@ export { ApiError }
 
 // ---- Generic HTTP transport for plugin-owned endpoints -------------------------------------
 export { pluginApiRequest, pluginApiUrl, type KitRequestOptions } from './plugin-api'
+export { ListDetailScreen } from './list-detail-screen'
+export type { ListDetailFrame, ListDetailItem, ListDetailPage, ListDetailScreenProps, ListDetailSlots } from './public'

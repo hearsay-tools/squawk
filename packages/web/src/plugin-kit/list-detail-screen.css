@@ -1,0 +1,22 @@
+.list-detail-row { position: relative; min-block-size: 44px; }
+.list-detail-open { display: flex; min-inline-size: 0; align-items: center; }
+.list-detail-open::after { content: ''; position: absolute; inset: 0; }
+.list-detail-sublink { position: relative; z-index: 1; display: inline-flex; min-inline-size: 0; max-inline-size: 100%; align-items: center; }
+.list-detail-preview-btn { position: relative; z-index: 1; }
+/* Only the sublink needs its own touch box. The rest of the row belongs to the title. */
+@media (hover: none), (pointer: coarse), (any-pointer: coarse), (max-width: 767px) {
+  .list-detail-row:has(.list-detail-time) { padding-block: 14px 0; }
+  .list-detail-lines { gap: 0; }
+  .list-detail-sublink, .list-detail-preview-open { min-block-size: 44px; min-inline-size: 44px; }
+  .list-detail-time { padding-block-end: 14px; }
+}
+.list-detail-open:focus-visible { outline: 2px solid transparent; }
+.list-detail-row:has(.list-detail-open:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px; }
+.list-detail-sublink:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+.list-detail-row:active { background: var(--sidebar-row-selected); }
+.list-detail-sublink:active { color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) {
+  .list-detail-row:hover { background: var(--sidebar-row-hover); }
+  .list-detail-row:hover .list-detail-cue { color: var(--foreground); }
+  .list-detail-sublink:hover { color: var(--foreground); text-decoration: underline; }
+}

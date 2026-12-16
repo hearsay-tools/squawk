@@ -28,6 +28,8 @@ export default mergeConfig(
         })),
       ],
       environment: 'jsdom',
+      // Keep ?raw text for stylesheet assertions without installing styles in jsdom.
+      css: { include: [/\.css\?raw(?:&|$)/] },
       // Node 26 exposes undefined localStorage without --localstorage-file. Disable
       // the Node globals so Vitest installs jsdom's per-window storage instead
       // (hearsay-tools/cezarion#2454). Node 24 accepts this flag too.
