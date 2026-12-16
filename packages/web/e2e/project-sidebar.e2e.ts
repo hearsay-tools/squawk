@@ -41,6 +41,7 @@ const hasForge = (projectId: string) => projectId === bootProject && forgeAvaila
 function expectedNavHrefs(projectId: string): string[] {
   return [
     scoped(projectId, '/'),
+    scoped(projectId, '/needs-you'),
     scoped(projectId, '/activity'),
     scoped(projectId, '/git'),
     ...(hasForge(projectId) ? [scoped(projectId, '/github')] : []),

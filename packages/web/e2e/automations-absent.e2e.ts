@@ -61,8 +61,8 @@ it('hides Automations nav link, renders cockpit Not Found on direct /automations
     + ` && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"]') !== null`,
   )
   expect(browser.count('[data-slot="sidebar"] a[href$="/automations"]')).toBe(0)
-  // Without forge, automations, reports or activity, the five remaining views are each a labeled row.
-  expect(browser.count('[data-slot="view-tabs"] a[data-view-tab]')).toBe(5)
+  // Without forge, automations, reports or activity, the six remaining views are each a labeled row.
+  expect(browser.count('[data-slot="view-tabs"] a[data-view-tab]')).toBe(6)
 
   for (const path of ['/automations', '/automations/new']) {
     browser.goto(`${base}/p/${project}${path}`)

@@ -52,6 +52,7 @@ beforeAll(async () => {
 function orderedNavLabels(): string[] {
   return [
     'Tasks',
+    'Needs you',
     'Activity',
     'Git',
     ...(forgeAvailable ? ['GitHub'] : []),
