@@ -1,9 +1,10 @@
-// @vitest-environment node
-
-import { describe, expect, it } from 'vitest'
-import type { AutomationDefinition } from '@open-mercato/cezar-api-client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AutomationDefinition } from '@hearsay-tools/squawk/plugin/contract/automations'
 
 import { fromDefinition, toCreateBody, toUpdateBody, type AutomationDraft } from './editor-draft'
+
+beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-07-15T10:00:00Z'), toFake: ['Date'] }) })
+afterEach(() => { vi.useRealTimers() })
 
 describe('fromDefinition', () => {
   it('starts completion choices off and restores saved opt-ins outside taskExtra', () => {

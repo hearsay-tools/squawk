@@ -27,9 +27,9 @@ it('counts link text and its separator in the line limit', () => {
   expect(accepts('Origin')).toBe(false);
 });
 
-it('lets the Reports plugin own its page while Automations stays a reserved built-in', () => {
+it('lets plugins own the Reports and Automations pages', () => {
   expect(builtInPage.safeParse('/reports').success).toBe(false);
   expect(cockpitScreenSchema.shape.route.safeParse('/reports').success).toBe(true);
-  expect(builtInPage.safeParse('/automations').success).toBe(true);
-  expect(cockpitScreenSchema.shape.route.safeParse('/automations').success).toBe(false);
+  expect(builtInPage.safeParse('/automations').success).toBe(false);
+  expect(cockpitScreenSchema.shape.route.safeParse('/automations').success).toBe(true);
 });

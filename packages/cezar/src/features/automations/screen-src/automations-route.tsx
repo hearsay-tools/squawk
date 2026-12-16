@@ -1,14 +1,16 @@
-import './automations.css'
+import {
+  ZapIcon,
+  useCapabilityAvailability,
+  CenteredState,
+  TablePage,
+  Button,
+  Link,
+  useNavigate,
+} from '@hearsay-tools/squawk/cockpit-kit'
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { ZapIcon } from '@/components/design-icons'
 
-import { useAutomationsAvailability } from '@/lib/capabilities'
-import { CenteredState } from '@/components/centered-state'
-import { TablePage } from '@/components/page-shell'
-import { Button } from '@/components/ui/button'
-import { Link, useNavigate } from '@/lib/project-router'
-import { NotFoundRoute } from '@/routes/not-found'
+import { MissingPage } from './missing-page'
 import { ArchivedAutomation } from './archived-view'
 import { AutomationEditor } from './editor'
 import { AutomationsList } from './automations-list'
@@ -30,7 +32,7 @@ export function AutomationsRoute({ mode = 'list' }: { mode?: 'list' | 'new' | 'e
   // Automations are disabled by CEZ_AUTOMATIONS=0. A bookmarked `/automations…` URL still routes here with the
   // capability off, so the view says so rather than rendering an editor whose every request
   // would 409.
-  const availability = useAutomationsAvailability()
+  const availability = useCapabilityAvailability('automations')
 
   // Every mode below needs the capability answer, so none of them renders before health has given
   // it. Without this a cold deep link into `/automations/new` painted a full creation form on a
@@ -47,7 +49,7 @@ export function AutomationsRoute({ mode = 'list' }: { mode?: 'list' | 'new' | 'e
   // Absent feature (plugin not loaded) renders the cockpit's Not Found view; `HSQ_AUTOMATIONS=0`
   // keeps the explicit `"Automations are off"` page.
   if (availability === 'absent') {
-    return <NotFoundRoute />
+    return <MissingPage />
   }
 
   if (availability === 'disabled') {

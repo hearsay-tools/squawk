@@ -1,4 +1,4 @@
-import { bundledNavigation, reportsScreen } from '@/test/navigation.testkit'
+import { automationsScreen, bundledNavigation, reportsScreen } from '@/test/navigation.testkit'
 import { runAddress } from '@/api/run-address'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -31,7 +31,7 @@ const registry = {
     status: 'ok',
   })),
 } as ProjectsResponse
-const ctx = { registry, matchRoute: matchProjectRoute, navigation: bundledNavigation() }
+const ctx = { screens: [automationsScreen], registry, matchRoute: matchProjectRoute, navigation: bundledNavigation() }
 const saved = (pathname: string, extra: object = {}) => ({ projectId: 'other', pathname, ...extra })
 const apiError = (status: number, message = `HTTP ${status}`) => new client.ApiError(status, message)
 
@@ -122,7 +122,7 @@ describe('projectSwitchTarget', () => {
 
   it.each(['/p/other/reports', '/p/other/automations/a/log'])('restores %s only with its project contribution', pathname => {
     const memory = saved(pathname, { search: '?x=1' })
-    expect(projectSwitchTarget('other', memory, { ...ctx, screens: [reportsScreen] }).href).toBe(`${pathname}?x=1`)
+    expect(projectSwitchTarget('other', memory, { ...ctx, screens: [reportsScreen, automationsScreen] }).href).toBe(`${pathname}?x=1`)
     expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [], screens: [] }).href).toBe('/p/other/')
   })
 

@@ -14,7 +14,7 @@ import { useDestroyWorker, useRunRelationships, useRuns } from '@/api/queries'
 import { Button } from '@/components/ui/button'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
-import { relativeIn } from '@/lib/automation-format'
+import { relativeIn } from '@/lib/format-relative'
 import { useNow } from '@/lib/use-now'
 import { clockOf, fullTimeOf } from '@/routes/activity/activity-format'
 

@@ -43,7 +43,6 @@ import { TasksOverviewRoute } from './routes/tasks-overview'
 import { GlobalTasksRoute } from './routes/global-tasks'
 
 // Keep section metadata eager for navigation; load secondary route bodies on entry.
-const AutomationsRoute = lazy(() => import('./routes/automations/automations-route').then((m) => ({ default: m.AutomationsRoute })))
 const ProjectNeedsYouRoute = lazy(() => import('./routes/needs-you/page').then((m) => ({ default: m.ProjectNeedsYouRoute })))
 const WorkspaceNeedsYouRoute = lazy(() => import('./routes/needs-you/page').then((m) => ({ default: m.WorkspaceNeedsYouRoute })))
 const WorkspaceToolsRoute = lazy(() => import('./routes/workspace-tools').then((m) => ({ default: m.WorkspaceToolsRoute })))
@@ -676,10 +675,6 @@ function projectScopeRoute() {
           </Suspense>
         }
       />
-      <Route path="automations" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute /></Suspense>} />
-      <Route path="automations/new" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="new" /></Suspense>} />
-      <Route path="automations/:automationId" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="edit" /></Suspense>} />
-      <Route path="automations/:automationId/log" handle={{ navigationPage: '/automations' }} element={<Suspense fallback={<p role="status">Loading automations…</p>}><AutomationsRoute mode="log" /></Suspense>} />
       {/* The skills catalog (R6 Step 1.4) — its own top-level surface, no settings sub-nav.
           `/settings/skills` redirects here (below) so pasted links keep working. */}
       <Route
@@ -748,7 +743,20 @@ export function matchProjectRoute(
   const leaf = matches?.at(-1)
   if (!matches || !leaf) return null
   if (leaf.route.path === '*') {
-    const screen = matchScreen(stripProjectPrefix(pathname), 'project', screens)
+    const path = stripProjectPrefix(pathname)
+    const screen = matchScreen(path, 'project', screens)
+    // Project switching still checks saved automation ids against the destination project.
+    if (screen?.route === '/automations' && screen.id === 'automations') {
+      const entity = matchRoutes([
+        { path: '/automations/new' },
+        { path: '/automations/:automationId' },
+        { path: '/automations/:automationId/log' },
+      ], path)?.[0]
+      if (entity?.params.automationId) return {
+        pattern: entity.route.path, navigationPage: screen.route,
+        params: { projectId: leaf.params.projectId, automationId: entity.params.automationId },
+      }
+    }
     return screen ? { pattern: screen.route, params: { projectId: leaf.params.projectId } } : null
   }
   const pattern = matches

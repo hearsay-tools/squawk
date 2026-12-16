@@ -1,12 +1,9 @@
-import './automations.css'
+import { ReadingPage, Button, Link } from '@hearsay-tools/squawk/cockpit-kit'
 import { useEffect, useRef, useState } from 'react'
-import type { AutomationListEntry } from '@open-mercato/cezar-api-client'
+import type { AutomationListEntry } from '@hearsay-tools/squawk/plugin/contract/automations'
 
-import { deleteAutomation } from '@/api/client'
-import { ReadingPage } from '@/components/page-shell'
-import { Button } from '@/components/ui/button'
-import { dayTime, onceResolved } from '@/lib/automation-format'
-import { Link } from '@/lib/project-router'
+import { deleteAutomation } from './automation-api'
+import { dayTime, onceResolved } from './automation-format'
 import { InlineLog } from './log'
 
 /**

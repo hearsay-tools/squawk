@@ -1,4 +1,4 @@
-import { bundledNavigation } from '@/test/navigation.testkit'
+import { automationsScreen, bundledNavigation } from '@/test/navigation.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -14,6 +14,18 @@ import { ThemeProvider } from './components/theme-provider'
 import { LAST_LOCATION_STORAGE_KEY } from './lib/last-location'
 import { AppRoutes, matchProjectRoute, pageTitleContext } from './routes'
 import { resetDraft } from './routes/new-task-draft'
+
+vi.mock('./routes/plugin-screens/plugin-screen-host', async original => {
+  const { PluginScreenHost } = await original<typeof import('./routes/plugin-screens/plugin-screen-host')>()
+  return {
+    PluginScreenHost: (props: React.ComponentProps<typeof PluginScreenHost>) => (
+      <PluginScreenHost {...props} load={async url => {
+        if (url !== automationsScreen.entryUrl) throw new Error(url)
+        return { default: () => <div>Fixture screen</div> }
+      }} />
+    ),
+  }
+})
 
 // The `/` overview fetches `/api/v1/run-summaries` on mount. A never-answering fetch keeps every route
 // honestly in its loading state — this file is about the URL map, not about data.
@@ -46,6 +58,7 @@ const BOOT = 'boot'
  *  payload never crashes. */
 const HEALTH = {
   navigation: bundledNavigation(),
+  cockpitScreens: [automationsScreen],
   version: '0.0.0-test',
   repoRoot: '/home/u/cezar',
   repo: null,
@@ -411,28 +424,27 @@ describe('the global settings area (/settings/global)', () => {
     expect(currentPathname()).toBe('/settings/global/appearance')
   })
 
-  // #801: a bookmarked deep link into any of the four `/automations*` routes still resolves — the
-  // route map is unchanged — but the view says the feature is off instead of rendering an editor
-  // whose every request would 409.
-  for (const path of ['automations', 'automations/new', 'automations/a-1', 'automations/a-1/log']) {
-    it(`/${path} renders the disabled state while the capability is off`, async () => {
-      renderAt(`/p/${BOOT}/${path}`)
+  // The host resolves the whole subtree. The screen's own tests exercise each disabled mode.
+  it.each(['automations', 'automations/new', 'automations/a-1', 'automations/a-1/log'])(
+    'loads the registered screen for /%s even when its navigation is hidden', async path => {
+      renderAt(`/p/${BOOT}/${path}`, { health: { ...HEALTH, navigation: bundledNavigation({ automations: false }) } })
+      expect(screen.getByText('Loading Automations…')).toBeTruthy()
+      expect(await screen.findByText('Fixture screen')).toBeTruthy()
       expect(currentPathname()).toBe(`/p/${BOOT}/${path}`)
-      await waitFor(() => expect(routeName()).toBe('automations'))
-      expect(await screen.findByText('Automations are off')).not.toBeNull()
-      expect(screen.getByText(/Unset CEZ_AUTOMATIONS/)).not.toBeNull()
-    })
-  }
+    },
+  )
 
-  // The window before health answers is the one that bites: `/automations/new` used to paint a
-  // full creation form optimistically, so a cold deep link on a gated server offered a submit
-  // that POSTs into a 409. No mode renders until the capability is known.
-  it('holds every /automations mode on a loading state until health answers', async () => {
+  it('holds a new automation on a loading state until health answers', () => {
     renderAt(`/p/${BOOT}/automations/new`, { health: null })
-    await waitFor(() => expect(routeName()).toBe('automations'))
-    expect(screen.getByText('Loading automations…')).not.toBeNull()
+    expect(screen.getByText('Loading…')).toBeTruthy()
+    expect(screen.queryByText('Fixture screen')).toBeNull()
     expect(document.querySelector('#automation-name')).toBeNull()
-    expect(screen.queryByText('Automations are off')).toBeNull()
+  })
+
+  it('shows Not Found for a missing screen without requesting automations', async () => {
+    renderAt(`/p/${BOOT}/automations/a-1/log`, { health: { ...HEALTH, cockpitScreens: [] } })
+    expect(await screen.findByText('Page not found')).toBeTruthy()
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/automations'))).toBe(false)
   })
 
   // A moved section's old URL, in both spellings a bookmark can have it.

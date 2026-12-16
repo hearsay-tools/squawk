@@ -1,6 +1,7 @@
-import { occurrencesBetween, onceInstant, type NormalizedSchedule } from '@open-mercato/cezar-api-client/contract/automation-schedule'
+import { relativeIn } from '@hearsay-tools/squawk/cockpit-kit'
+import { occurrencesBetween, onceInstant, type NormalizedSchedule } from '@hearsay-tools/squawk/plugin/contract/automation-schedule-math'
 
-import { dayTime, onceResolved, relativeIn } from '@/lib/automation-format'
+import { dayTime, onceResolved } from './automation-format'
 
 /** Five runs need room: a weekly schedule is five weeks deep, an hourly one a few hours. The
  *  search is capped by `limit`, so the wide window costs nothing for the dense shapes. */

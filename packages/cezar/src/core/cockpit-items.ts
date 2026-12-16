@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  automationLogPage, builtInPage, cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitTaskLineSchema,
+  builtInPage, cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitTaskLineSchema,
   type CockpitNavigationItem, type CockpitTaskLine,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import type { RegisteredScreen } from './cockpit-screen-registry.ts';
@@ -122,7 +122,7 @@ export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv
       if (!line.success) return;
       const target = line.data.link?.target;
       if (target?.kind === 'route' && !entry.paths.has(target.path)) return;
-      if (target?.kind === 'page' && !builtInPage.safeParse(target.path).success && !automationLogPage.safeParse(target.path).success
+      if (target?.kind === 'page' && !builtInPage.safeParse(target.path).success
         && !entry.pages.some(page => target.path === page || target.path.startsWith(`${page}/`))) return;
       lines.push(line.data);
     }, undefined);

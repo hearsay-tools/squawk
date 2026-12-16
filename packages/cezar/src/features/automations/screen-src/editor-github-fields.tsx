@@ -1,15 +1,24 @@
-import { automationEventSchema, type AutomationEvent, type AutomationFilters } from '@open-mercato/cezar-api-client/contract/automations'
+import {
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Switch,
+} from '@hearsay-tools/squawk/cockpit-kit'
+import { AUTOMATION_EVENTS } from '@hearsay-tools/squawk/plugin/contract/automation-constants'
+import type { AutomationEvent, AutomationFilters } from '@hearsay-tools/squawk/plugin/contract/automations'
 
-import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
 import { ChipButton } from './chip-button'
 import { EVENT_CHIP_LABEL } from './event-phrases'
 import type { AutomationDraft } from './editor-draft'
 
-const EVENTS = automationEventSchema.options
+const EVENTS = AUTOMATION_EVENTS
 const INTERVALS: readonly { seconds: number; label: string }[] = [
   { seconds: 60, label: '1 minute' },
   { seconds: 300, label: '5 minutes' },

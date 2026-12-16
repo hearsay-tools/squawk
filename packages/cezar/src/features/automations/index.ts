@@ -4,6 +4,8 @@
  * route bundles, server lifecycle hook, `automations` capability, 3 agent tools, and launch part
  * solely through `SquawkPluginApi`. Nothing outside this folder imports it.
  */
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { cockpitTaskTargetSchema } from '@hearsay-tools/squawk/plugin/contract/cockpit-items';
 import { automationsEnabled } from './enabled.ts';
@@ -35,6 +37,13 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerCapability(automationsCapability);
   for (const tool of automationAgentTools) api.registerAgentTool(tool);
   api.registerLaunchPart(automationsLaunchPart);
+  const source = import.meta.url.endsWith('.ts');
+  const entryPath = fileURLToPath(new URL(source ? './screen-src/index.tsx' : './screen.mjs', import.meta.url));
+  const stylePath = fileURLToPath(new URL('./style.css', import.meta.url));
+  api.registerCockpitScreen({
+    id: 'automations', scope: 'project', route: '/automations', title: 'Automations', entryPath,
+    ...(!source && existsSync(stylePath) ? { stylePath } : {}),
+  });
   api.registerCockpitNavigation({
     id: 'automations', label: 'Automations', icon: 'zap', scope: 'project', order: 50, mobile: 'secondary',
     target: { kind: 'page', path: '/automations' }, enabled: automationsEnabled,

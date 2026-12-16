@@ -1,5 +1,5 @@
 # Let plugins ship cockpit screens as components on a cockpit UI kit
-Status: active
+Status: done
 
 Spec and plan for epic hearsay-tools/squawk#5397 ([roadmap step 6](2026-11-18-plugin-core-roadmap.md#step-6-cockpit-slots)), written under hearsay-tools/squawk#5398 and recorded in [ADR 0083](../../docs/adr/0083-plugin-screen-components.md).
 

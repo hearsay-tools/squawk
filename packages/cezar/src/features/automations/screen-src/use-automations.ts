@@ -1,11 +1,8 @@
-import { onLiveReconcile } from '@/api/live-coordinator'
+import { onLiveReconcile, onWorkspaceEvent, useCapabilityAvailable, useActiveProjectId } from '@hearsay-tools/squawk/cockpit-kit'
 import { useCallback, useEffect, useState } from 'react'
-import type { AutomationsResponse } from '@open-mercato/cezar-api-client'
+import type { AutomationsResponse } from '@hearsay-tools/squawk/plugin/contract/automations'
 
-import { onWorkspaceEvent } from '@/api/global-events'
-import { getAutomations } from '@/api/client'
-import { useAutomationsAvailable } from '@/lib/capabilities'
-import { useActiveProjectId } from '@/lib/project-router'
+import { getAutomations } from './automation-api'
 
 /**
  * The automations list for the project on screen: one fetch once health says the capability is
@@ -22,7 +19,7 @@ export function useAutomations(archived?: 'include' | 'only'): {
   refresh: () => Promise<void>
 } {
   const projectId = useActiveProjectId()
-  const available = useAutomationsAvailable()
+  const available = useCapabilityAvailable('automations')
   const [data, setData] = useState<AutomationsResponse>()
   const [error, setError] = useState('')
   const refresh = useCallback(
@@ -32,9 +29,9 @@ export function useAutomations(archived?: 'include' | 'only'): {
   useEffect(() => { if (available) void refresh() }, [available, refresh])
   useEffect(() => onLiveReconcile(async signal => { if (available) await refresh(signal) }), [available, refresh])
   useEffect(() => onWorkspaceEvent((name, payload) => {
-    if (name !== 'automation-change') return
+    if (!available || name !== 'automation-change') return
     const changed = payload as { project?: unknown }
     if (typeof changed.project === 'string' && (projectId === null || changed.project === projectId)) void refresh()
-  }), [projectId, refresh])
+  }), [available, projectId, refresh])
   return { data, error, refresh }
 }

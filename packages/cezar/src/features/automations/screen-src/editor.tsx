@@ -1,31 +1,44 @@
-import './automations.css'
+import {
+  ApiError,
+  useConfig,
+  useRunnerModels,
+  useWorkflows,
+  runnerPickerLabel,
+  useResolvedRunner,
+  useRunners,
+  CpuIcon,
+  SlidersHorizontalIcon,
+  TerminalIcon,
+  WorkflowIcon,
+  CompletionControls,
+  FormPage,
+  PageShellActionButton,
+  TaskAccessControls,
+  SegmentedControl,
+  PickerPill,
+  PickerPillGroup,
+  UnavailableRunnerLinks,
+  Button,
+  Input,
+  Label,
+  Switch,
+  Textarea,
+  useCapabilityAvailability,
+  Link,
+  useRunnerAvailability,
+  modelsForRunner,
+  RUNNER_DEFAULT_LABEL,
+} from '@hearsay-tools/squawk/cockpit-kit'
+import type { Runner } from '@hearsay-tools/squawk/plugin/contract/runner'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import type { AutomationDefinition, AutomationKind, Runner } from '@open-mercato/cezar-api-client'
+import type { AutomationDefinition, AutomationKind } from '@hearsay-tools/squawk/plugin/contract/automations'
 
-import { ApiError, createAutomation, deleteAutomation, setAutomationEnabled, updateAutomation } from '@/api/client'
-import { useConfig, useRunnerModels, useWorkflows } from '@/api/queries'
-import { runnerPickerLabel, useResolvedRunner, useRunners } from '@/api/runners'
-import { CpuIcon, SlidersHorizontalIcon, TerminalIcon, WorkflowIcon } from '@/components/design-icons'
-import { CompletionControls } from '@/components/completion-controls'
-import { FormPage, PageShellActionButton } from '@/components/page-shell'
-import { TaskAccessControls } from '@/components/task-access-controls'
-import { SegmentedControl } from '@/components/facet-filter'
-import { PickerPill, PickerPillGroup, UnavailableRunnerLinks } from '@/components/picker-pill'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
-import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
-import { Link } from '@/lib/project-router'
-import { useRunnerAvailability } from '@/api/agent-accounts'
-import { modelsForRunner } from '../new-task-form'
+import { createAutomation, deleteAutomation, setAutomationEnabled, updateAutomation } from './automation-api'
 import { CopyAsCliCard } from './copy-as-cli-card'
 import { fromDefinition, toCreateBody, toUpdateBody, type AutomationDraft } from './editor-draft'
 import { GithubFields, historySentence, pollSentence } from './editor-github-fields'
 import { ScheduleFields } from './editor-schedule-fields'
 import { NextRunsPreview } from './next-runs-preview'
-import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 
 type Section = 'name' | 'when' | 'run' | 'execution' | 'form'
 type Failure = { section: Section; message: string; conflict?: boolean }
@@ -182,8 +195,8 @@ function ExecutionFields({ draft, patch, saving, automation }: {
   saving: boolean
   automation?: AutomationDefinition | undefined
 }) {
-  const workers = useWorkersAvailability()
-  const conversations = useConversationsAvailability()
+  const workers = useCapabilityAvailability('workers')
+  const conversations = useCapabilityAvailability('conversations')
   const isSchedule = draft.kind === 'schedule'
   const enableLabel = automation ? 'Enabled' : 'Enable after saving'
   const enableHelp = isSchedule && draft.schedule.type === 'once'
@@ -423,7 +436,7 @@ function EnginePills({ draft, patch }: { draft: AutomationDraft; patch: (next: P
   const registered = useRunners()
   // A stored default whose plugin did not load resolves to the runner the server runs instead. The
   // catalog waits for the runners list, so an unknown id is not sent to /models.
-  const { runner: effectiveRunner, ready } = useResolvedRunner<Runner>(draft.runner ?? config.data?.defaultRunner ?? 'claude')
+  const { runner: effectiveRunner, ready } = useResolvedRunner(draft.runner ?? config.data?.defaultRunner ?? 'claude')
   // The model list comes from the account the scheduled run uses: the project's selection.
   const catalog = useRunnerModels(effectiveRunner, ready, availability.repoAccount?.[effectiveRunner])
   const names = [...new Set([...(workflows.data?.workflows ?? []).map((workflow) => workflow.name), ...(draft.workflow ? [draft.workflow] : [])])]

@@ -1,13 +1,14 @@
-import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { renderWithCockpitKit, type CockpitTestOptions } from '@hearsay-tools/squawk/cockpit-kit/test'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { MemoryRouter } from 'react-router'
-import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import type { AutomationsResponse } from '@open-mercato/cezar-api-client'
-import { createQueryClient } from '@/api/query-client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { AutomationsResponse } from '@hearsay-tools/squawk/plugin/contract/automations'
 import { AutomationsList } from './automations-list'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-07-15T10:00:00Z'), toFake: ['Date'] }) })
+afterEach(() => { vi.useRealTimers() })
+
+afterEach(() => { cleanup(); routed(() => undefined) })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 const task = { prompt: 'Summarise yesterday', workflow: 'quick-task' }
@@ -16,18 +17,17 @@ const schedule = { ...base, id: 'a1', name: 'Morning digest', kind: 'schedule', 
 const github = { ...base, id: 'g1', name: 'Triage issues', kind: 'github', enabled: true, events: ['issue.opened'], intervalSeconds: 300, filters: { lookbackDays: 7, maxRecords: 25 }, task, nextRunAt: '2026-07-16T02:05:00.000Z' }
 /** The list's own request, plus the per-card activity reads that ride along with it. */
 const logRecords = [{ seq: 1, ts: '2026-07-15T02:00:00Z', automationId: 'a1', revision: 1, result: 'no-match', reason: 'No new matching pull requests.' }]
+let onPluginApi: NonNullable<CockpitTestOptions['onPluginApi']>
 function routed(handler: (path: string, init?: RequestInit) => Response | undefined) {
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = String(input)
-    return handler(path, init) ?? (path.includes('/automation-log?') ? json({ records: [] }) : json({ error: 'not found' }, 404))
-  }))
+  onPluginApi = ({ url: path, method }) => {
+    return handler(path, { method }) ?? (path.includes('/automation-log?') ? json({ records: [] }) : json({ error: 'not found' }, 404))
+  }
 }
 const response = (automations: unknown[], extra: Partial<AutomationsResponse> = {}) =>
   ({ available: true, timeZone: 'Europe/Warsaw', scheduler: { state: 'scheduled' }, automations, ...extra }) as AutomationsResponse
 
 function mount(data: AutomationsResponse | undefined, error = '', refresh = vi.fn(async () => undefined), archived?: { value: boolean; onChange: (next: boolean) => void }) {
-  const client = createQueryClient()
-  render(<QueryClientProvider client={client}><MemoryRouter><AutomationsList data={data} error={error} refresh={refresh} {...(archived ? { archived: archived.value, onArchivedChange: archived.onChange } : {})} /></MemoryRouter></QueryClientProvider>)
+  renderWithCockpitKit(<AutomationsList data={data} error={error} refresh={refresh} {...(archived ? { archived: archived.value, onArchivedChange: archived.onChange } : {})} />, { onPluginApi })
   return refresh
 }
 
@@ -204,8 +204,7 @@ it('Archived filter shows only archived entries, counts them and links the run',
 
 // PR hearsay-tools/squawk#4358 review: the Archived tab selects Archived; a second press keeps it selected.
 it('activating the Archived tab twice keeps the Archived view', () => {
-  vi.useFakeTimers({ now: new Date('2030-01-16T10:00:00Z'), toFake: ['Date'] })
-  onTestFinished(() => { vi.useRealTimers() })
+  vi.setSystemTime(new Date('2030-01-16T10:00:00Z'))
   routed(() => undefined)
   const archivedOnce = { ...once, enabled: false, nextRunAt: undefined, onceStatus: 'archived', archived: { at: '2030-01-15T08:00:05Z', outcome: 'launched', runId: 'run-9' } }
   const onChange = vi.fn()
@@ -213,7 +212,7 @@ it('activating the Archived tab twice keeps the Archived view', () => {
     const [archived, setArchived] = useState(false)
     return <AutomationsList data={response([schedule, archivedOnce])} error="" refresh={vi.fn(async () => undefined)} archived={archived} onArchivedChange={(next) => { onChange(next); setArchived(next) }} />
   }
-  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter><Harness /></MemoryRouter></QueryClientProvider>)
+  renderWithCockpitKit(<Harness />, { onPluginApi })
   const archivedTab = () => screen.getByRole('button', { name: /^Archived/ })
   fireEvent.click(archivedTab())
   fireEvent.click(archivedTab())

@@ -1,8 +1,8 @@
-import { cronOf } from '@open-mercato/cezar-api-client/contract/automation-schedule'
-import type { CreateAutomationInput } from '@open-mercato/cezar-api-client'
+import { productCommand } from '@hearsay-tools/squawk/cockpit-kit'
+import { cronOf } from '@hearsay-tools/squawk/plugin/contract/automation-schedule-math'
+import type { CreateAutomationInput } from '@hearsay-tools/squawk/plugin/contract/automations'
 
-import { productCommand } from './product-name'
-import { toCreateBody, type AutomationDraft } from '@/routes/automations/editor-draft'
+import { toCreateBody, type AutomationDraft } from './editor-draft'
 
 /**
  * The editor's "Copy as CLI" line (#774, port of upstream #985): `cez automation add …` when every

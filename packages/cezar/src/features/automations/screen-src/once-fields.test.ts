@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { defaultOnceAt } from './once-fields'
+
+beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-07-15T10:00:00Z'), toFake: ['Date'] }) })
+afterEach(() => { vi.useRealTimers() })
 
 describe('defaultOnceAt', () => {
   it('is the next local calendar date at 09:00', () => {

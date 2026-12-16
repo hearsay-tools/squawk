@@ -1,6 +1,7 @@
 import { expect, expectTypeOf, it, vi, afterEach } from 'vitest';
-import { AUTOMATION_EVENTS, AUTOMATION_LOG_RESULTS } from './automation-constants.ts';
+import { AUTOMATION_EVENTS, AUTOMATION_LOG_RESULTS, writableAutomationTask } from './automation-constants.ts';
 import { type AutomationSchedule, nextOccurrence, onceInstant } from './automation-schedule-math.ts';
+import { storedAutomationTaskSchema } from './automation-storage.ts';
 import { automationScheduleSchema } from './automation-schedule.ts';
 import { automationEventSchema, automationLogResultSchema } from './automations.ts';
 import { findReportById, REPORTS_QUERY_MAX } from './reports-constants.ts';
@@ -21,4 +22,9 @@ it('keeps browser choices, schedule shape and search bounds in sync with server 
   expect(reportsQuerySchema.safeParse({ q: `${q}x` }).success).toBe(false);
   const row = { id: 'latest', versionIds: ['older'] };
   expect(findReportById([row], 'older')).toBe(row);
+});
+
+it('keeps only writable task fields in browser edits of stored automations', () => {
+  const { variants, ...writable } = storedAutomationTaskSchema.shape;
+  expect(writableAutomationTask({ ...writable, variants, generateFollowups: true, unknown: true })).toEqual(writable);
 });

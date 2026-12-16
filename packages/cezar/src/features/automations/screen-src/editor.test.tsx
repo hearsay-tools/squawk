@@ -1,16 +1,12 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { productCommand } from '@/lib/product-name'
-import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { renderWithCockpitKit, cssRules, type CockpitTestOptions } from '@hearsay-tools/squawk/cockpit-kit/test'
+import css from './automations.css?raw'
+import { productCommand } from '@hearsay-tools/squawk/cockpit-kit'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AutomationDefinition, Capabilities } from '@open-mercato/cezar-api-client'
-import { createQueryClient } from '@/api/query-client'
-import { cssRules } from '@/test/css-rules'
-import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
+import type { AutomationDefinition } from '@hearsay-tools/squawk/plugin/contract/automations'
 import { AutomationEditor } from './editor'
-import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
+
+beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-07-15T10:00:00Z'), toFake: ['Date'] }) })
 
 // Radix's Switch and the composer pills measure themselves; jsdom has no ResizeObserver.
 beforeEach(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }) })
@@ -18,21 +14,15 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 type Call = { path: string; method: string; body: unknown }
-/** A fetch double: the editor's pickers read workflows (everything else 404s and degrades), and
- *  the write routes answer with whatever `write` returns. */
-function readAnswer(path: string): Response {
-  if (path.endsWith('/workflows')) return json({ workflows: [{ name: 'quick-task', description: '', steps: [] }] })
-  return path === RUNNERS_PATH ? json(RUNNERS_RESPONSE) : json({ error: 'not found' }, 404)
-}
-
-function stubFetch(write: (call: Call) => Response) {
+let onPluginApi: NonNullable<CockpitTestOptions['onPluginApi']>
+function stubWrites(write: (call: Call) => Response) {
   const calls: Call[] = []
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const call = { path: String(input), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined }
-    if (call.method === 'GET') return readAnswer(call.path)
+  onPluginApi = ({ url: path, method, body }) => {
+    if (method === 'GET') return { records: [] }
+    const call = { path, method, body }
     calls.push(call)
     return write(call)
-  }))
+  }
   return calls
 }
 
@@ -40,16 +30,15 @@ const forgeOk = { available: true }
 const saved = { automation: { id: 'new1' } }
 function mount(
   props: Partial<React.ComponentProps<typeof AutomationEditor>> = {},
-  capabilities: Partial<Capabilities> | 'unseeded' = BUNDLED_FEATURE_CAPABILITIES,
+  capabilities: Record<string, boolean> | 'unseeded' = { workers: true, conversations: true },
 ) {
   const onSaved = vi.fn()
-  const client = createQueryClient()
-  if (capabilities !== 'unseeded') seedHealthCapabilities(client, capabilities)
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter><AutomationEditor forge={forgeOk} timeZone="Europe/Warsaw" onSaved={onSaved} {...props} /></MemoryRouter>
-    </QueryClientProvider>,
-  )
+  renderWithCockpitKit(<AutomationEditor forge={forgeOk} timeZone="Europe/Warsaw" onSaved={onSaved} {...props} />, {
+    ...(capabilities === 'unseeded' ? {} : { capabilities }),
+    workflows: { workflows: [{ name: 'quick-task', description: '', steps: [] }] },
+    runners: { runners: [{ id: 'claude', pickerLabel: 'claude', models: { suggested: [], retired: [] } }] },
+    onPluginApi,
+  })
   return onSaved
 }
 const fill = () => {
@@ -58,7 +47,7 @@ const fill = () => {
 }
 
 it('starts completion switches off and sends both opt-ins on create', async () => {
-  const calls = stubFetch(() => json(saved, 201))
+  const calls = stubWrites(() => json(saved, 201))
   const onSaved = mount()
   fill()
   for (const name of ['Archive when Done', 'Auto-merge PR']) {
@@ -77,7 +66,7 @@ it('allows turning completion switches off for future automation tasks', async (
     id: 'flags', revision: 1, name: 'Ship', kind: 'schedule', enabled: false, schedule: { type: 'daily' },
     task: { prompt: 'Ship', archiveWhenDone: true, autoMergePr: true }, createdAt: '', updatedAt: '',
   }
-  const calls = stubFetch(() => json({ automation }))
+  const calls = stubWrites(() => json({ automation }))
   const onSaved = mount({ automation })
   expect(screen.getByText(/Existing tasks keep their settings/)).toBeTruthy()
   for (const name of ['Archive when Done', 'Auto-merge PR']) {
@@ -91,7 +80,7 @@ it('allows turning completion switches off for future automation tasks', async (
 })
 
 it('starts task access on and sends an explicit off on create (hearsay-tools/cezarion#2784)', async () => {
-  const calls = stubFetch(() => json(saved, 201))
+  const calls = stubWrites(() => json(saved, 201))
   const onSaved = mount()
   fill()
   expect(screen.getByRole('group', { name: 'Task access' })).toBeTruthy()
@@ -114,7 +103,7 @@ it('turns task access back on for an automation saved with it off', async () => 
     id: 'access', revision: 1, name: 'Ship', kind: 'schedule', enabled: false, schedule: { type: 'daily' },
     task: { prompt: 'Ship', allowWorkers: false, allowMessaging: false }, createdAt: '', updatedAt: '',
   }
-  const calls = stubFetch(() => json({ automation }))
+  const calls = stubWrites(() => json({ automation }))
   const onSaved = mount({ automation })
   for (const name of [`Allow Squawk workers`, 'Allow task messaging']) {
     const control = screen.getByRole('switch', { name })
@@ -128,7 +117,7 @@ it('turns task access back on for an automation saved with it off', async () => 
 
 it.each<{
   label: string
-  capabilities: Partial<Capabilities> | 'unseeded'
+  capabilities: Record<string, boolean> | 'unseeded'
   showWorkers: boolean
   showMessaging: boolean
   showGroup: boolean
@@ -142,7 +131,7 @@ it.each<{
     id: 'access-hidden', revision: 2, name: 'Ship', kind: 'schedule', enabled: false, schedule: { type: 'daily' },
     task: { prompt: 'Ship', allowWorkers: false, allowMessaging: false }, createdAt: '', updatedAt: '',
   }
-  const calls = stubFetch(() => json({ automation }))
+  const calls = stubWrites(() => json({ automation }))
   const onSaved = mount({ automation }, capabilities)
   expect(screen.queryByRole('group', { name: 'Task access' }) !== null).toBe(showGroup)
   expect(screen.queryByRole('switch', { name: 'Allow Squawk workers' }) !== null).toBe(showWorkers)
@@ -153,7 +142,7 @@ it.each<{
 })
 
 it('saves the explicit existing-items choice for a GitHub automation', async () => {
-  const calls = stubFetch(() => json(saved, 201))
+  const calls = stubWrites(() => json(saved, 201))
   const onSaved = mount()
   fill()
   fireEvent.click(screen.getByRole('button', { name: 'When GitHub changes' }))
@@ -167,7 +156,7 @@ it('saves the explicit existing-items choice for a GitHub automation', async () 
 })
 
 it('restores a saved history choice and allows turning it off while editing', async () => {
-  const calls = stubFetch(() => json(saved))
+  const calls = stubWrites(() => json(saved))
   const automation: AutomationDefinition = {
     id: 'history', name: 'Review', revision: 3, kind: 'github', enabled: true,
     events: ['issue.opened'], intervalSeconds: 300,
@@ -184,7 +173,7 @@ it('restores a saved history choice and allows turning it off while editing', as
 })
 
 it('saves a weekly schedule paused and shows five previewed runs', async () => {
-  const calls = stubFetch(() => json(saved, 201))
+  const calls = stubWrites(() => json(saved, 201))
   const onSaved = mount()
   fill()
   fireEvent.click(screen.getByRole('button', { name: 'Weekly' }))
@@ -207,12 +196,12 @@ it('saves a weekly schedule paused and shows five previewed runs', async () => {
 })
 
 it('lays the five Repeat shapes out as two full phone rows, 3 + 2 (hearsay-tools/squawk#5123)', () => {
-  stubFetch(() => json(saved, 201))
+  stubWrites(() => json(saved, 201))
   mount()
   const repeat = screen.getByRole('group', { name: 'Repeat' })
   expect(repeat.getAttribute('data-slot')).toBe('schedule-repeat')
   expect(within(repeat).getAllByRole('button').map((button) => button.textContent)).toEqual(['Every day', 'Weekdays', 'Weekly', 'Every N hours', 'Once'])
-  const phone = cssRules(readFileSync(resolve(import.meta.dirname, 'automations.css'), 'utf8'))
+  const phone = cssRules(css)
     .filter((rule) => rule.at.includes('@media (width < 40rem)') && rule.selector.includes("[data-slot='schedule-repeat']"))
   const declarations = (suffix: string) => phone.find((rule) => rule.selector.replace(/\s+/g, '').endsWith(suffix))?.declarations
   expect(declarations("[data-slot='schedule-repeat']")).toMatchObject({ display: 'grid', 'grid-template-columns': 'repeat(6, minmax(0, 1fr))', width: '100%' })
@@ -223,7 +212,7 @@ it('lays the five Repeat shapes out as two full phone rows, 3 + 2 (hearsay-tools
 it('an out-of-range hour is marked invalid and blocks Save until it is fixed', async () => {
   // Typing "24" over "02" must not leave the field reading 24 while the draft keeps 2: pressing
   // Save (or Enter) before blur would then save 02:00, a time nobody typed.
-  const calls = stubFetch(() => json(saved, 201))
+  const calls = stubWrites(() => json(saved, 201))
   const onSaved = mount()
   fill()
   const hour = screen.getByLabelText('Hour') as HTMLInputElement
@@ -248,7 +237,7 @@ it('an out-of-range hour is marked invalid and blocks Save until it is fixed', a
 })
 
 it('offers Save and enable once the enable switch is on', async () => {
-  const calls = stubFetch(() => json(saved, 201))
+  const calls = stubWrites(() => json(saved, 201))
   const onSaved = mount()
   fill()
   fireEvent.click(screen.getByRole('switch', { name: 'Enable after saving' }))
@@ -258,7 +247,7 @@ it('offers Save and enable once the enable switch is on', async () => {
 })
 
 it('switching to GitHub is disabled with the forge reason when unavailable, and the schedule form still saves', async () => {
-  const calls = stubFetch(() => json(saved, 201))
+  const calls = stubWrites(() => json(saved, 201))
   const onSaved = mount({ forge: { available: false, reason: 'No GitHub remote configured.' } })
   const github = screen.getByRole('button', { name: 'When GitHub changes' }) as HTMLButtonElement
   expect(github.disabled).toBe(true)
@@ -273,7 +262,7 @@ it('switching to GitHub is disabled with the forge reason when unavailable, and 
 
 it('a 400 renders under the section and keeps the draft', async () => {
   let attempt = 0
-  stubFetch(() => (attempt++ === 0 ? json({ error: 'Prompt uses an unknown placeholder {{nope}}.' }, 400) : json(saved, 201)))
+  stubWrites(() => (attempt++ === 0 ? json({ error: 'Prompt uses an unknown placeholder {{nope}}.' }, 400) : json(saved, 201)))
   const onSaved = mount({ forge: { available: false, reason: 'No GitHub remote configured.' } })
   fill()
   fireEvent.click(screen.getByRole('button', { name: 'Save paused' }))
@@ -288,7 +277,7 @@ it('a 400 renders under the section and keeps the draft', async () => {
 })
 
 it('puts the run, completion, access and enable switches in the right rail, ahead of Next 5 runs (hearsay-tools/squawk#4449)', () => {
-  stubFetch(() => json({}))
+  stubWrites(() => json({}))
   mount()
   const execution = screen.getByRole('group', { name: 'Execution settings' })
   const rail = execution.closest('aside')!
@@ -303,7 +292,7 @@ it('puts the run, completion, access and enable switches in the right rail, ahea
 })
 
 it('an autonomous refusal renders under Execution settings', async () => {
-  stubFetch(() => json({ error: 'autonomous must be a boolean' }, 400))
+  stubWrites(() => json({ error: 'autonomous must be a boolean' }, 400))
   mount()
   fill()
   fireEvent.click(screen.getByRole('button', { name: 'Save paused' }))
@@ -318,7 +307,7 @@ const stored = {
 
 it('saves a stored variant automation as one task without the retired key', async () => {
   let persisted: AutomationDefinition | undefined
-  stubFetch((call) => {
+  stubWrites((call) => {
     persisted = { ...stored, ...(call.body as object) }
     return json({ automation: persisted })
   })
@@ -330,7 +319,7 @@ it('saves a stored variant automation as one task without the retired key', asyn
 })
 
 it('a 409 shows the reload action and keeps the typed name', async () => {
-  stubFetch(() => json({ error: 'automation revision conflict' }, 409))
+  stubWrites(() => json({ error: 'automation revision conflict' }, 409))
   const onReload = vi.fn()
   const onSaved = mount({ automation: stored, onReload })
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed locally' } })
@@ -343,7 +332,7 @@ it('a 409 shows the reload action and keeps the typed name', async () => {
 })
 
 it('saves an edit with the revision it read, then enables a paused automation through the enable route', async () => {
-  const calls = stubFetch(() => json({ automation: stored }))
+  const calls = stubWrites(() => json({ automation: stored }))
   const onSaved = mount({ automation: stored })
   fireEvent.click(screen.getByRole('switch', { name: 'Enabled' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -355,7 +344,7 @@ it('saves an edit with the revision it read, then enables a paused automation th
 })
 
 it('a failed enable step renders under Execution settings', async () => {
-  stubFetch((call) => (call.path.endsWith('/enable') ? json({ error: 'Preview the poll first.' }, 409) : json({ automation: stored })))
+  stubWrites((call) => (call.path.endsWith('/enable') ? json({ error: 'Preview the poll first.' }, 409) : json({ automation: stored })))
   mount({ automation: stored })
   fireEvent.click(screen.getByRole('switch', { name: 'Enabled' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -365,21 +354,21 @@ it('a failed enable step renders under Execution settings', async () => {
 })
 
 it('places Delete after the rail, so a one-column page ends with it', () => {
-  stubFetch(() => json({}))
+  stubWrites(() => json({}))
   mount({ automation: stored })
   const rail = screen.getByRole('group', { name: 'Execution settings' }).closest('aside')!
   expect(rail.compareDocumentPosition(screen.getByRole('button', { name: 'Delete' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 it('does not let an existing automation change its kind', () => {
-  stubFetch(() => json({}))
+  stubWrites(() => json({}))
   mount({ automation: stored })
   expect(screen.queryByRole('button', { name: 'When GitHub changes' })).toBeNull()
   expect(screen.getByText('On a schedule')).not.toBeNull()
 })
 
 it('shows the GitHub fields and how it polls, instead of a preview, for a GitHub automation', () => {
-  stubFetch(() => json({}))
+  stubWrites(() => json({}))
   mount({ automation: { ...stored, kind: 'github', schedule: undefined, events: ['issue.opened'], intervalSeconds: 600, filters: { lookbackDays: 7, maxRecords: 25 } } as AutomationDefinition })
   expect(screen.getByRole('button', { name: 'Issue opened' }).getAttribute('aria-pressed')).toBe('true')
   expect(screen.queryByRole('list', { name: 'Next 5 runs' })).toBeNull()
@@ -390,7 +379,7 @@ it.each([
   ['AUTOMATIONS_OFF', 'Automations are off on this server.'],
   ['a kind switch', 'change the kind by creating a new automation'],
 ])('a 409 that is not a revision conflict (%s) shows its own message and no Reload', async (_name, error) => {
-  stubFetch(() => json({ error }, 409))
+  stubWrites(() => json({ error }, 409))
   mount({ automation: stored, onReload: vi.fn() })
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Kept' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -402,7 +391,7 @@ it.each([
 })
 
 it('deletes an existing automation only after an inline confirm, then leaves the editor', async () => {
-  const calls = stubFetch(() => new Response(null, { status: 204 }))
+  const calls = stubWrites(() => new Response(null, { status: 204 }))
   const onSaved = mount({ automation: stored })
   expect(screen.queryByRole('button', { name: 'Delete automation' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -417,7 +406,7 @@ it('deletes an existing automation only after an inline confirm, then leaves the
 })
 
 it('keeps the editor and says why when the delete fails', async () => {
-  stubFetch(() => json({ error: 'not found' }, 404))
+  stubWrites(() => json({ error: 'not found' }, 404))
   const onSaved = mount({ automation: stored })
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
   fireEvent.click(screen.getByRole('button', { name: 'Delete automation' }))
@@ -427,13 +416,13 @@ it('keeps the editor and says why when the delete fails', async () => {
 })
 
 it('offers no Delete on a new automation', () => {
-  stubFetch(() => json({}))
+  stubWrites(() => json({}))
   mount()
   expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
 })
 
 it('keeps Cancel and Save paused in the header action group, the hint in its own status slot', () => {
-  stubFetch(() => json({}))
+  stubWrites(() => json({}))
   mount()
   const actions = document.querySelector('[data-slot="page-shell-header-actions"]')!
   const status = actions.querySelector(':scope > [data-slot="page-header-status"]')!
@@ -444,7 +433,7 @@ it('keeps Cancel and Save paused in the header action group, the hint in its own
 })
 
 it('keeps the page description on desktop and hides it visually below md for screen readers only, so the form starts higher on a phone (hearsay-tools/squawk#4946)', () => {
-  stubFetch(() => json({}))
+  stubWrites(() => json({}))
   mount()
   const subtitle = document.querySelector('[data-slot="page-header-subtitle"]')!
   expect(subtitle.textContent).toBe('Define when it runs and the ordinary task it launches.')
@@ -452,7 +441,7 @@ it('keeps the page description on desktop and hides it visually below md for scr
 })
 
 it('names missing required fields and reserves the helper line when Save becomes enabled', () => {
-  stubFetch(() => json({}))
+  stubWrites(() => json({}))
   mount()
   const save = screen.getByRole('button', { name: 'Save paused' }) as HTMLButtonElement
   const hint = () => document.querySelector('[data-slot="automation-save-hint"]')
@@ -469,7 +458,7 @@ it('names missing required fields and reserves the helper line when Save becomes
 })
 
 it('shows Copy as CLI beside both kinds, following the draft', () => {
-  stubFetch(() => json(saved, 201))
+  stubWrites(() => json(saved, 201))
   mount()
   fill()
   expect(screen.getByText(new RegExp(`^${productCommand()} automation (add|create) .*Weekly digest`, ""))).not.toBeNull()
@@ -488,7 +477,7 @@ describe('one-time schedules', () => {
   }
 
   it('choosing Once shows date, time, zone and latest start', () => {
-    stubFetch(() => json(saved, 201))
+    stubWrites(() => json(saved, 201))
     mount()
     chooseOnce()
     expect(screen.getByRole('button', { name: 'Once' }).getAttribute('aria-pressed')).toBe('true')
@@ -500,7 +489,7 @@ describe('one-time schedules', () => {
   })
 
   it('the summary names the time a DST gap moves the schedule to', () => {
-    stubFetch(() => json(saved, 201))
+    stubWrites(() => json(saved, 201))
     mount()
     chooseOnce()
     setWhen('2027-03-28', '02', '30')
@@ -508,14 +497,14 @@ describe('one-time schedules', () => {
   })
 
   it('a past time blocks save and keeps the draft', async () => {
-    const calls = stubFetch(() => json(saved, 201))
+    const calls = stubWrites(() => json(saved, 201))
     const onSaved = mount()
     fill()
     chooseOnce()
     setWhen('2020-01-15', '09', '00')
     expect(screen.getByText('the due time has passed; choose a later time or use Run now')).not.toBeNull()
     expect((screen.getByLabelText('Date') as HTMLInputElement).validationMessage).toBe('the due time has passed; choose a later time or use Run now')
-    vi.useFakeTimers()
+    vi.useFakeTimers({ now: Date.now() })
     fireEvent.click(screen.getByRole('button', { name: 'Save paused' }))
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(calls.filter((call) => call.method === 'POST')).toEqual([])
@@ -528,7 +517,7 @@ describe('one-time schedules', () => {
   // before Run now or Retry must save; only a changed due time has to be in the future.
   it('an existing schedule past its due time saves a prompt-only edit, but not a new past time', async () => {
     const pastOnce = { ...stored, schedule: { type: 'once', at: '2020-01-15T09:00', timeZone: 'UTC' } } as AutomationDefinition
-    const calls = stubFetch(() => json({ automation: pastOnce }))
+    const calls = stubWrites(() => json({ automation: pastOnce }))
     const onSaved = mount({ automation: pastOnce })
     expect(screen.queryByText('the due time has passed; choose a later time or use Run now')).toBeNull()
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Go, with more care' } })
@@ -540,7 +529,7 @@ describe('one-time schedules', () => {
   })
 
   it('a server 400 on time zone renders beside the zone field and keeps the draft', async () => {
-    stubFetch(() => json({ error: 'unknown time zone "Etc/Nowhere"; use an IANA name such as Europe/Warsaw' }, 400))
+    stubWrites(() => json({ error: 'unknown time zone "Etc/Nowhere"; use an IANA name such as Europe/Warsaw' }, 400))
     const onSaved = mount()
     fill()
     chooseOnce()
@@ -554,7 +543,7 @@ describe('one-time schedules', () => {
   })
 
   it('an unknown typed zone blocks save with its message', () => {
-    stubFetch(() => json(saved, 201))
+    stubWrites(() => json(saved, 201))
     mount()
     chooseOnce()
     fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Mars/Base' } })
@@ -562,7 +551,7 @@ describe('one-time schedules', () => {
   })
 
   it('keyboard only: Tab reaches every once control in order and Enter saves', async () => {
-    const calls = stubFetch(() => json(saved, 201))
+    const calls = stubWrites(() => json(saved, 201))
     const onSaved = mount()
     fill()
     chooseOnce()
@@ -581,7 +570,7 @@ describe('one-time schedules', () => {
 })
 
 it('warns about unsupported placeholders when switching triggers', () => {
-  stubFetch(() => json({}))
+  stubWrites(() => json({}))
   mount()
   fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Check {{project}}' } })
   expect(screen.queryByRole('alert')).toBeNull()
@@ -596,14 +585,14 @@ describe('Copy as CLI names the save action', () => {
   const sentence = () => within(screen.getByRole('region', { name: 'Copy as CLI' })).getByRole('status').textContent
 
   it('names Save paused on a new automation with the enable switch off', () => {
-    stubFetch(() => json(saved, 201))
+    stubWrites(() => json(saved, 201))
     mount()
     expect(screen.getByRole('button', { name: 'Save paused' })).not.toBeNull()
     expect(sentence()).toContain('The definition Save paused would create.')
   })
 
   it('names Save and enable once the enable switch is on', () => {
-    stubFetch(() => json(saved, 201))
+    stubWrites(() => json(saved, 201))
     mount()
     fireEvent.click(screen.getByRole('switch', { name: 'Enable after saving' }))
     expect(screen.getByRole('button', { name: 'Save and enable' })).not.toBeNull()
@@ -611,7 +600,7 @@ describe('Copy as CLI names the save action', () => {
   })
 
   it('names Save changes on an existing automation', () => {
-    stubFetch(() => json({ automation: stored }))
+    stubWrites(() => json({ automation: stored }))
     mount({ automation: stored })
     expect(screen.getByRole('button', { name: 'Save changes' })).not.toBeNull()
     expect(sentence()).toContain('The definition Save changes would save.')

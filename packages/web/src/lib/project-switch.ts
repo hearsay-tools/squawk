@@ -171,11 +171,11 @@ async function entityExists(
   pathname: string,
   signal: AbortSignal,
   repoBase: string | undefined,
-  matchRoute: ProjectRouteMatcher,
+  context: ProjectSwitchContext,
 ): Promise<boolean | null> {
   let pattern = ''
   try {
-    const route = matchRoute(pathname)
+    const route = context.matchRoute(pathname, context.screens)
     if (route === null) return false
     pattern = route.pattern
     const entry = ENTITY_CHECKERS.find((candidate) => candidate.matches(route.pattern))
@@ -218,7 +218,7 @@ async function verifyTarget(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS)
   try {
-    const exists = await entityExists(projectId, target.href.replace(/[?#].*$/, ''), controller.signal, context.repoBaseOf?.(projectId), context.matchRoute)
+    const exists = await entityExists(projectId, target.href.replace(/[?#].*$/, ''), controller.signal, context.repoBaseOf?.(projectId), context)
     return exists === false ? homeOf(projectId) : target.href
   } finally {
     clearTimeout(timer)
