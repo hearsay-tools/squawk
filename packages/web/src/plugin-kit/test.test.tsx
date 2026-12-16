@@ -45,3 +45,26 @@ it('reads nested rules from raw CSS', () => {
     { at: ['@media (width < 40rem)'], selector: '.group', declarations: { display: 'grid' } },
   ])
 })
+
+it('requires an explicit 204 response instead of accepting an unhandled request', async () => {
+  const onPluginApi = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(new Response(null, { status: 204 }))
+  renderWithCockpitKit(<div />, { onPluginApi })
+  await expect(pluginApiRequest('/missing')).rejects.toThrow('Unhandled plugin request: GET /api/v1/p/default/missing')
+  await expect(pluginApiRequest('/done')).resolves.toBeUndefined()
+})
+
+it('requires exclusive use of the shared transport and releases it on unmount and cleanup', async () => {
+  const options = { onPluginApi: () => 'first' }
+  const first = renderWithCockpitKit(<div />, options)
+  expect(() => renderWithCockpitKit(<div />, { onPluginApi: () => 'second' })).toThrow(/onPluginApi/)
+  expect(() => renderWithCockpitKit(<div />)).toThrow(/onPluginApi/)
+  await expect(pluginApiRequest('/demo')).resolves.toBe('first')
+  first.unmount()
+  const plain = renderWithCockpitKit(<div />)
+  renderWithCockpitKit(<div />)
+  plain.unmount()
+  expect(() => renderWithCockpitKit(<div />, options)).toThrow(/onPluginApi/)
+  cleanup()
+  renderWithCockpitKit(<div />, options)
+  await expect(pluginApiRequest('/demo')).resolves.toBe('first')
+})

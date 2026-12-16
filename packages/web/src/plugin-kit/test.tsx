@@ -45,36 +45,41 @@ export function seedCockpitTestState(client: QueryClient, state: CockpitTestStat
 }
 
 type Handler = (req: { url: string; method: string; body: unknown; signal: AbortSignal | null }) => unknown
-const original = pluginTransport.request
-const handlers = new Map<object, Handler>()
+let mounts = 0
+let intercepted = false
 
-// Only intercept the kit transport. Core queries and global fetch keep their normal behavior.
-function intercept(handler: Handler) {
-  const token = {}
-  handlers.set(token, handler)
+// pluginApiRequest is a standalone function. A stub cannot infer which React root called it.
+function mountTransport(handler?: Handler) {
+  mounts++
+  if (!handler) return () => { mounts-- }
+  intercepted = true
+  const original = pluginTransport.request
   pluginTransport.request = async (url, init) => {
-    const active = [...handlers.values()].at(-1)!
-    const value = await active({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined, signal: init?.signal ?? null })
-    if (value instanceof Response) return value
-    return value === undefined ? new Response(null, { status: 204 }) : Response.json(value)
+    const method = init?.method ?? 'GET'
+    const value = await handler({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, signal: init?.signal ?? null })
+    if (value === undefined) throw new Error(`Unhandled plugin request: ${method} ${url}`)
+    return value instanceof Response ? value : Response.json(value)
   }
   return () => {
-    handlers.delete(token)
-    if (!handlers.size) pluginTransport.request = original
+    pluginTransport.request = original
+    intercepted = false
+    mounts--
   }
 }
 
 export interface CockpitTestOptions extends CockpitTestState {
   initialEntries?: MemoryRouterProps['initialEntries']
   routes?: (ui: ReactNode) => ReactNode
+  /** Requires an exclusive mount. Return an explicit Response for 204; undefined fails the request. */
   onPluginApi?: Handler
 }
 
 export function renderWithCockpitKit(ui: ReactElement, options: CockpitTestOptions = {}) {
   const { projectId, initialEntries, routes, onPluginApi } = options
+  if (intercepted || (mounts && onPluginApi)) throw new Error('Unmount the previous cockpit render before sharing a test with onPluginApi')
   const queryClient = seedCockpitTestState(createCockpitTestClient(), options)
   function Wrapper({ children }: { children: ReactNode }) {
-    useInsertionEffect(() => onPluginApi && intercept(onPluginApi), [])
+    useInsertionEffect(() => mountTransport(onPluginApi), [])
     return (
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={initialEntries ?? [projectId ? `/p/${encodeURIComponent(projectId)}/` : '/']}>
