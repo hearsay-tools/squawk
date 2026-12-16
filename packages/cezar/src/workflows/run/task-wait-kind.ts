@@ -4,6 +4,7 @@ import type {
   TaskWaitEntry,
   TaskWaitRelation,
   Wait,
+  WaitDisplayRow,
 } from '@open-mercato/cezar-contract';
 import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
 import { hasTaskDeadline } from '@open-mercato/cezar-contract/waits';
@@ -19,11 +20,13 @@ import { executionBlockedByRootFinish, familyOf, historyDeletionPending, rootFin
 import { reconcileTaskWait, taskRevisionOf } from './task-wait-reconcile.ts';
 import {
   registerWaitKind,
+  type WaitDisplayContext,
   type WaitKindRegistration,
   type WaitLifecycle,
   type WaitRegistryPort,
   type WaitWatchContext,
 } from './wait-kind-registry.ts';
+import { clipDisplayText, displayRunTitle } from './wait-display.ts';
 import {
   clipWaitSummary,
   identicalTaskWait,
@@ -357,7 +360,36 @@ function buildTaskWaitRow(): BuiltInWaitKindRow<'task'> {
       { trigger: 'named peer tasks send a message, settle, need attention, or are deleted, as `for` and `mode` say', firedBy: 'peer' },
       { trigger: "the deadline of an agent wait (1 to 7,200 s, default 600); Squawk's completion wait has none", firedBy: 'timer' },
     ],
+    describe: (wait, context) => describeTaskWait(wait as TaskWaitEntry, context),
   };
+}
+
+function describeTaskWait(wait: TaskWaitEntry, context: WaitDisplayContext): WaitDisplayRow[] {
+  if (context.settled) return [];
+  const reported = new Set(wait.outcomes.map(outcome => outcome.taskId));
+  const pendingIds = wait.ids.filter(id => !reported.has(id));
+  const detail = pendingIds.length > 1 && wait.mode === 'any' ? 'any' : undefined;
+  const slot = wait.relation === 'peer' ? 'peer-wait-status' : 'worker-wait-status';
+  return pendingIds.map((taskId) => {
+    const target = context.store?.getRun(taskId);
+    const fallback = wait.relation === 'peer' ? `Task ${taskId.slice(0, 8)}` : `Worker ${taskId.slice(0, 8)}`;
+    const resolvedTitle = target ? displayRunTitle(target).trim() : '';
+    const label = clipDisplayText(resolvedTitle || fallback);
+    const inActivity = wait.relation === 'supervised'
+      && target?.delegation?.role === 'worker'
+      && (target.delegation.supervisorRunId ?? target.delegation.parentRunId) === context.run.id;
+    return {
+      id: `${wait.id}:${taskId}`,
+      waitId: wait.id,
+      icon: 'task',
+      slot,
+      kind: 'task',
+      label,
+      ...(detail ? { detail } : {}),
+      ...(target ? { link: { kind: 'run', runId: taskId, ...(inActivity ? { inActivity: true } : {}) } } : {}),
+      ...(wait.deadline ? { at: wait.deadline } : {}),
+    };
+  });
 }
 
 let taskRegistration: WaitKindRegistration | undefined;

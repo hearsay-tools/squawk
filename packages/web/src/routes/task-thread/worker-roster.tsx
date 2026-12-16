@@ -23,7 +23,6 @@ import {
   CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, opensInActivity, useRelatedRunTitle,
   useShownWorkerStatus, workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone, type ShownWorkerStatus,
 } from './run-relationships'
-import { waitRows } from './run-waits'
 
 type WorkerStatus = WorkerInspection['status']
 
@@ -88,7 +87,7 @@ export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; 
   const visibleFinished = showAll ? finished : finished.slice(0, FINISHED_FOLD)
   // The Overview's status card lists an open worker wait with its deadline already, so the roster
   // does not say it again (hearsay-tools/squawk#5130).
-  const heroListsWorkerWait = waitRows(run)?.open.some(row => row.slot === 'worker-wait-status') === true
+  const heroListsWorkerWait = run.waitDisplay?.open.some(row => row.slot === 'worker-wait-status') === true
   const wait = heroListsWorkerWait ? undefined : completionWaitView(run) ?? workerWaitView(run)
   const capacity = query.data?.capacity
   return (

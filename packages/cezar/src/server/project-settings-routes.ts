@@ -295,7 +295,7 @@ export function createSseRoutes() {
           const controller = new AbortController();
           const stop = () => controller.abort();
           const onRun = (write: RunWrite) => {
-            if (write.run.id === id) void stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(currentRecord(store, write))) });
+            if (write.run.id === id) void stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(currentRecord(store, write), store)) });
           };
           const unsubscribe = store.lifecycle.subscribe({ 'run.created': onRun, 'run.updated': onRun });
           stream.onAbort(() => { stop(); unsubscribe(); });
@@ -310,7 +310,7 @@ export function createSseRoutes() {
             reset: () => { stop(); void stream.close(); },
           }, controller.signal, Infinity);
           const run = store.getRun(id);
-          if (run) await stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(run)) });
+          if (run) await stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(run, store)) });
           try {
             while (!stream.aborted && !controller.signal.aborted) {
               await stream.writeSSE({ event: 'ping', data: '' });
@@ -328,7 +328,7 @@ export function createSseRoutes() {
     .get('/events', (c) => {
       const { store } = c.get('project');
       return streamSSENoBuffer(c, async (stream) => {
-        const onRun = (write: RunWrite) => void stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(currentRecord(store, write))) });
+        const onRun = (write: RunWrite) => void stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(currentRecord(store, write), store)) });
         const onDeleted = ({ runId: id }: { runId: string }) =>
           void stream.writeSSE({
             event: 'run-deleted',
