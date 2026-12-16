@@ -1,3 +1,4 @@
+import { CodedTitle } from '@/components/squawk-code'
 import { Link } from 'react-router'
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 import { RelativeTime } from '@/components/data-primitives'
@@ -39,7 +40,7 @@ function TaskHeading({ item }: { item: Decision }) {
       <span className="inline-flex items-center gap-1.5 first-letter:uppercase">
         <StatusDot tone={state.tone} shape={state.shape} pulse={state.pulse} />{state.label}
       </span>
-      <h3 className="order-last w-full text-sm font-semibold wrap-anywhere text-foreground md:order-none md:w-auto md:flex-1">{runTitle(run)}</h3>
+      <h3 className="order-last w-full text-sm font-semibold wrap-anywhere text-foreground md:order-none md:w-auto md:flex-1"><CodedTitle code={run.squawkCode} title={runTitle(run)} /></h3>
       <RelativeTime iso={since} ago className="ml-auto" />
       <Button asChild size="sm" variant="ghost"><Link to={scopeTo(projectId, `/tasks/${encodeURIComponent(run.id)}`)}>Open task</Link></Button>
     </header>

@@ -1,3 +1,4 @@
+import { SquawkCode } from '@/components/squawk-code'
 import { projectAddress } from '@/api/run-address'
 import { ArchiveIcon, ChevronRightIcon, ZapIcon } from '@/components/design-icons'
 import { SendIcon } from 'lucide-react'
@@ -725,7 +726,7 @@ function RunRowMetaLine({
   const showNotify = webhooks && run.notify === true
   const automationId = run.automationId
   const openCards = run.archived ? [] : openCardsOf(run)
-  const metaKey = `${key}|${showNotify ? 1 : 0}|${openCards.length}`
+  const metaKey = [key, run.squawkCode, showNotify, openCards.length].join('|')
   const referenceScope = useReferenceScope()
   // Width priority on the meta line, every row (#729): the age is the least important item and
   // goes first, whole and with its separator, before anything is ellipsized. The hand-off glyph
@@ -736,6 +737,7 @@ function RunRowMetaLine({
   useEllipsisHiddenChildren(metaRef, !inertReferences && references.length > 0, `${metaKey}|${ageDropped ? 1 : 0}`)
 
   const parts: React.ReactNode[] = []
+  if (run.squawkCode) parts.push(<SquawkCode key="code" code={run.squawkCode} />)
   if (openCards.length > 0) parts.push(<TaskCardBadge key="cards" compact count={openCards.length} leadTitle={openCards[0]?.title} />)
   if (stateWord) parts.push(<span key="state" data-slot="task-row-state">{stateWord}</span>)
   if (references.length) parts.push(<ReferenceList key="references" references={references} maxVisible={2}

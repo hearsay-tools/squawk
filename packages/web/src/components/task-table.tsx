@@ -1,3 +1,4 @@
+import { SquawkCode } from '@/components/squawk-code'
 import * as React from 'react'
 import { ArchiveRestoreIcon, EyeIcon, EyeOffIcon, PencilIcon, ZapIcon } from 'lucide-react'
 import { Link as RouterLink, useNavigate as useRouterNavigate } from 'react-router'
@@ -273,6 +274,7 @@ export function EditableRunTitle({
   return (
     <span className={cn('flex min-w-0 items-center gap-1.5', compact || lines === 1 ? 'h-[18px]' : 'min-h-[18px]')}>
       {isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
+      <SquawkCode code={run.squawkCode} />
       <TaskLink scoped={scoped} to={to} title={title} data-task-control="title" className={titleClass}>
         {title}
       </TaskLink>
@@ -329,6 +331,7 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
   return (
     <span className={cn('flex min-w-0 items-center gap-1.5', clamp ? 'items-start' : 'h-[18px]')}>
       {model.isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
+      <SquawkCode code={model.run.squawkCode} />
       <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.run, clamp), clamp && 'flex-1')}>
         {model.title}
       </TaskLink>

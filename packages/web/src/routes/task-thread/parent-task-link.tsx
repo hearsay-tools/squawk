@@ -1,3 +1,4 @@
+import { SquawkCode } from '@/components/squawk-code'
 import { useRun } from '@/api/queries'
 import { ArrowUpIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
@@ -12,10 +13,10 @@ export function CompactParentTaskLink({ id }: { id: string }) {
       to={`/tasks/${id}`}
       aria-label={`Parent task ${id}`}
       data-slot="mobile-parent-task-link"
-      className="inline-flex shrink-0 items-center justify-center gap-1 rounded-sm px-2 text-[13px] text-muted-foreground [min-block-size:2.75rem] [min-inline-size:2.75rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-muted active:text-foreground"
+      className="inline-flex shrink-0 items-center justify-center gap-1 rounded-sm px-2 max-sm:flex-col max-sm:gap-0 max-sm:px-0 text-[13px] text-muted-foreground [min-block-size:2.75rem] [min-inline-size:2.75rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-muted active:text-foreground"
     >
       <ArrowUpIcon aria-hidden className="shrink-0 [block-size:1.2cap] [inline-size:auto]" />
-      Parent
+      <span className="max-sm:text-xs">Parent</span>
     </Link>
   )
 }
@@ -36,6 +37,7 @@ export function ParentTaskLink({ id }: { id: string }) {
         <ArrowUpIcon aria-hidden className="h-[1.2cap] w-auto shrink-0" />
         <span className="shrink-0">Parent</span>
         <span aria-hidden>·</span>
+        <SquawkCode code={parent.data?.squawkCode} />
         <span className="min-w-0 overflow-clip text-ellipsis whitespace-nowrap">{title}</span>
       </Link>
       {parent.isError ? <>

@@ -1,3 +1,4 @@
+import { SquawkCode } from '@/components/squawk-code'
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArchiveRestoreIcon, ExternalLinkIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
@@ -621,6 +622,7 @@ export function RunHeader({
             in Session activity (hearsay-tools/cezarion#1333). */}
         {barSlot ? (
           <MobileRunBarPortal slot={barSlot}>
+            <SquawkCode heading code={run.squawkCode} />
             <MobileRunTitle
               run={run}
               title={titleEditor}
@@ -635,6 +637,7 @@ export function RunHeader({
             <p data-slot="session-kind" className="text-[12px] font-semibold tracking-[0.14em] text-muted-foreground uppercase md:hidden">
               {sessionKindLabel(run.delegation)}
             </p>
+            <SquawkCode heading code={run.squawkCode} />
             <EditableTitle run={run} />
             <DesktopHeaderStatus
               isDesktop={isDesktop}

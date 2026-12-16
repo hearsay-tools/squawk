@@ -1,3 +1,4 @@
+import { SquawkCode } from '@/components/squawk-code'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { newTaskPrefillHref } from '@/routes/new-task-params'
@@ -134,7 +135,7 @@ export function rankGroups<Group extends { rows: readonly PaletteMatch[] }>(grou
  */
 function taskMatch(task: PaletteTask, projectName: string | null): PaletteMatch {
   return {
-    value: `task ${runTitle(task)} ${task.hostId ? `${task.hostId} ` : ''}${task.projectId ? `${task.projectId} ` : ''}${task.id}`,
+    value: `task ${task.squawkCode ? `@${task.squawkCode} ` : ''}${runTitle(task)} ${task.hostId ? `${task.hostId} ` : ''}${task.projectId ? `${task.projectId} ` : ''}${task.id}`,
     keywords: [
       ...(task.hostLabel ? [task.hostLabel] : []),
       ...(projectName ? [projectName] : []),
@@ -403,6 +404,7 @@ function TaskItem({
     <>
       <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={attention.label} role="img" />
       {task.delegation?.role === 'worker' ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
+      <SquawkCode code={task.squawkCode} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {task.hostId !== undefined ? (
         <HostBadge label={task.hostLabel ?? task.hostId} hostId={task.hostId} className="[&_svg]:size-3!" />

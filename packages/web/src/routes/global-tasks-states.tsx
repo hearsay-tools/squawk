@@ -1,3 +1,4 @@
+import { CodedTitle } from '@/components/squawk-code'
 import { Button } from '@/components/ui/button'
 import { TablePage } from '@/components/page-shell'
 import type { GroupBy } from '@/lib/global-tasks'
@@ -163,7 +164,7 @@ export function HostSearchMoreMatches({
               className="flex min-h-tap items-center gap-2.5 py-2 text-sm text-foreground hover:text-accent-text"
             >
               <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={attention.label} role="img" />
-              <span className="min-w-0 flex-1 truncate font-medium">{runTitle(run)}</span>
+              <span className="min-w-0 flex-1 truncate font-medium"><CodedTitle code={run.squawkCode} title={runTitle(run)} /></span>
               <HostBadge label={hostLabel} hostId={run.hostId} />
               <span className="shrink-0 truncate text-xs text-soft-foreground max-sm:hidden">{projectName}</span>
               <RelativeTime iso={run.finishedAt ?? run.createdAt} now={now} className="shrink-0 text-xs text-soft-foreground" />

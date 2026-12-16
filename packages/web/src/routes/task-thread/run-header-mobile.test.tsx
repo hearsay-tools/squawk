@@ -97,6 +97,14 @@ function queryClientFor(entry: string) {
 const topBar = () => document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
 
 describe('pushed task screen top bar', () => {
+  it('keeps the copy button beside the title, outside the activity control', () => {
+    renderScreen('/tasks/r1', { ...record, squawkCode: '0814.2' })
+    const bar = within(topBar())
+    const copy = bar.getByRole('button', { name: 'Copy @0814.2' })
+    expect(copy.textContent).toBe('0814.2')
+    expect(copy.nextElementSibling?.contains(bar.getByRole('heading', { name: 'Reviewer agent presets' }))).toBe(true)
+  })
+
   it('shows back, the title, its compact status pill and the run actions', () => {
     renderScreen()
     const bar = topBar()

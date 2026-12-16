@@ -1,3 +1,4 @@
+import { CodedTitle } from '@/components/squawk-code'
 import { useCallback, useMemo } from 'react'
 
 import type { ApiRun, RunRelationships, WorkerInspection } from '@open-mercato/cezar-api-client'
@@ -64,7 +65,7 @@ export function ActivityTaskView({ supervisorId, task, relationships }: {
   const deleted = run.error instanceof ApiError && run.error.status === 404
   const status = run.data?.status ?? task.status
   const shown = shownWorkerStatus(status, run.data)
-  const name = run.data ? runTitle(run.data) : titleOf(taskId) ?? `Task ${taskId.slice(0, 8)}`
+  const name = run.data ? <CodedTitle code={run.data.squawkCode} title={runTitle(run.data)} /> : titleOf(taskId) ?? `Task ${taskId.slice(0, 8)}`
   const openPath = needsYouCapability(run.data, run.isError) ? `/tasks/${taskId}/needs-you` : `/tasks/${taskId}`
   return (
     <div data-slot="activity-task" data-task-id={taskId} data-supervisor-id={supervisorId} className="flex min-h-0 flex-1 flex-col">

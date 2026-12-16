@@ -413,9 +413,9 @@ it('surfaces a refusal the user cannot fix by retrying Clean up (#816)', async (
 
 it('names an archived worker the run list no longer carries from the relationships titles (#864)', async () => {
   const archivedWorker: WorkerInspection = { ...worker, status: workerInspectionSchema.shape.status.enum.done, destroy: undefined }
-  setup(root, async () => json({ workers: [archivedWorker], titles: [{ id: workerId, title: 'Old worker', titleSummary: 'Fixed the parser' }] }))
+  setup(root, async () => json({ workers: [archivedWorker], titles: [{ id: workerId, title: 'Old worker', titleSummary: 'Fixed the parser', squawkCode: '0814.2' }] }))
   const group = await screen.findByRole('group', { name: 'Task relationships' })
-  expect(await within(group).findByText('Fixed the parser')).toBeTruthy()
+  expect((await within(group).findByText('0814.2')).closest('a')?.textContent).toContain('0814.2 Fixed the parser')
 })
 
 // hearsay-tools/squawk#3819: a root lists its whole family and marks a worker that another worker started.

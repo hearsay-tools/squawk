@@ -46,7 +46,8 @@ describe('conversation presentation titles', () => {
 
   it('names a related run the run list no longer carries from the relationships titles (#864)', () => {
     const parent = run({ id: 'parent', title: 'Parent task' })
-    const titles = titlesFromRuns(parent, [], [{ id: 'old-worker', title: 'raw prompt', titleSummary: 'Old worker' }])
+    const titles = titlesFromRuns(parent, [], [{ id: 'old-worker', title: 'raw prompt', titleSummary: 'Old worker', squawkCode: '0814.1' }])
+    expect(titles['old-worker']).toEqual({ title: 'Old worker', squawkCode: '0814.1' })
     expect(taskTitleFor('old-worker', titles)).toBe('Old worker')
     // The run list's own row wins: it is the one the stream keeps fresh.
     const fresher = titlesFromRuns(parent, [summaryOf(run({ id: 'old-worker', title: 'Renamed' }))], [{ id: 'old-worker', title: 'Stale' }])

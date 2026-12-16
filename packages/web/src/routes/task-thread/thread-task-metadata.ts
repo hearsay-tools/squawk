@@ -6,13 +6,12 @@ import { getRuns } from '@/api/client'
 import { queryKeys, useRunRelationships } from '@/api/queries'
 import { projectAddress } from '@/api/run-address'
 import { useActiveProjectId } from '@/lib/project-router'
-import { runTitle } from '@/lib/task-groups'
 
-import { recipientBackendsFromRuns, titlesFromRuns, type RecipientBackendMap, type TaskTitleMap } from './conversation-presentation'
+import { recipientBackendsFromRuns, taskTitleEntry, titlesFromRuns, type RecipientBackendMap, type TaskTitleMap } from './conversation-presentation'
 
 /** Query structural sharing keeps token/usage-only list updates out of the transcript. */
 const selectThreadRuns = (runs: RunSummary[]) => ({
-  titles: Object.fromEntries(runs.map(run => [run.id, runTitle(run)])),
+  titles: Object.fromEntries(runs.map(run => [run.id, taskTitleEntry(run)])),
   backends: Object.fromEntries(runs.map(run => [run.id, run.currentStepBackend ?? run.runner])),
 })
 
@@ -28,7 +27,7 @@ export function useThreadTaskMetadata(run: ApiRun, projectId?: string): { taskTi
   const delegated = run.delegation?.role === 'root' || run.delegation?.role === 'worker'
   const relationships = useRunRelationships(run.id, { enabled: delegated, projectId })
   const taskTitles = useMemo(
-    () => ({ ...titlesFromRuns(run, undefined, relationships.data?.titles), ...runs.data?.titles, [run.id]: runTitle(run) }),
+    () => ({ ...titlesFromRuns(run, undefined, relationships.data?.titles), ...runs.data?.titles, [run.id]: taskTitleEntry(run) }),
     [run, runs.data, relationships.data],
   )
   const recipientBackends = useMemo(

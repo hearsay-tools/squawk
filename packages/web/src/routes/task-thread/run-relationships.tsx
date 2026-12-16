@@ -1,3 +1,4 @@
+import { CodedTitle } from '@/components/squawk-code'
 import { useState } from 'react'
 import { ArrowUpRightIcon, CircleCheckIcon, CircleDotIcon, CircleIcon, CircleSlashIcon, CircleXIcon, GitBranchIcon, Trash2Icon } from '@/components/design-icons'
 import { EyeIcon, LoaderCircleIcon } from 'lucide-react'
@@ -65,11 +66,11 @@ export function findSupervisedTask(data: RunRelationships, runId: string, taskId
 
 /** A related run's title from the run list or the relationships answer, which names the runs the
  *  run list leaves out (#864). */
-export function useRelatedRunTitle(data: RunRelationships | undefined): (id: string) => string | undefined {
+export function useRelatedRunTitle(data: RunRelationships | undefined) {
   const runs = useRuns()
   return (id: string) => {
     const record = runs.data?.find(candidate => candidate.id === id) ?? data?.titles?.find(candidate => candidate.id === id)
-    return record ? runTitle(record) : undefined
+    return record ? <CodedTitle code={record.squawkCode} title={runTitle(record)} /> : undefined
   }
 }
 
