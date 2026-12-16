@@ -6,6 +6,7 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { cockpitTaskTargetSchema } from '@hearsay-tools/squawk/plugin/contract/cockpit-items';
 import { automationsEnabled } from './enabled.ts';
@@ -38,8 +39,9 @@ export default function setup(api: SquawkPluginApi): void {
   for (const tool of automationAgentTools) api.registerAgentTool(tool);
   api.registerLaunchPart(automationsLaunchPart);
   const source = import.meta.url.endsWith('.ts');
-  const entryPath = join(import.meta.dirname, source ? 'screen-src/index.tsx' : 'screen.mjs');
-  const stylePath = join(import.meta.dirname, 'style.css');
+  const directory = fileURLToPath(new URL('.', import.meta.url));
+  const entryPath = join(directory, source ? 'screen-src/index.tsx' : 'screen.mjs');
+  const stylePath = join(directory, 'style.css');
   api.registerCockpitScreen({
     id: 'automations', scope: 'project', route: '/automations', title: 'Automations', entryPath,
     ...(!source && existsSync(stylePath) ? { stylePath } : {}),
