@@ -4,6 +4,7 @@ import {
   RUN_SEARCH_FIELDS, matchesRunSearch, refNumberFromUrl, searchTokens, sqlPrefilterTokens,
   type RunSearchExtras, type RunSearchField,
 } from './run-search.ts';
+import { parseSquawkCode } from './run-limits.ts';
 import type { RunSummary } from './runs.ts';
 
 function summary(over: Partial<RunSummary> = {}): RunSummary {
@@ -146,6 +147,7 @@ describe('matchesRunSearch (shown scope)', () => {
 describe('RUN_SEARCH_FIELDS', () => {
   const fields: readonly RunSearchField[] = RUN_SEARCH_FIELDS;
   const full = summary({
+    squawkCode: '0814.2',
     titleSummary: 'Bound the run lists',
     branch: 'cez/aee1234c',
     automationId: 'auto-7f3',
@@ -207,5 +209,28 @@ describe('refNumberFromUrl', () => {
     expect(refNumberFromUrl('https://github.com/o/r/pull/774')).toBe(774);
     expect(refNumberFromUrl('https://github.com/o/r/pull/774/')).toBe(774);
     expect(refNumberFromUrl('https://github.com/o/r/pulls')).toBeNull();
+  });
+});
+
+
+describe('Squawk codes', () => {
+  it('distinguishes exact addresses from search prefixes and malformed suffixes', () => {
+    for (const code of ['0000', '0814', '3529.1.12', '10000', '100000.2']) {
+      expect(parseSquawkCode(code)).toBe(code);
+      expect(parseSquawkCode(`@${code}`)).toBe(code);
+    }
+    for (const invalid of ['081', '00001', '3529.', '3529.0', '3529.01', '3529abc', '@@3529', '3529\n']) {
+      expect(parseSquawkCode(invalid)).toBeUndefined();
+    }
+  });
+
+  it('finds codes and mentions in the cockpit and in cold summaries', () => {
+    const run = summary({ squawkCode: '0814.2' });
+    for (const query of ['08', '@081', '0814.2', '@0814.2']) {
+      expect(matchesRunSearch(run, query)).toBe(true);
+      expect(matchesRunSearch(run, query, { scope: 'shown', extras: {} })).toBe(true);
+      for (const token of sqlPrefilterTokens(query)) expect(JSON.stringify(run)).toContain(token);
+    }
+    expect(matchesRunSearch(run, '@814')).toBe(false);
   });
 });

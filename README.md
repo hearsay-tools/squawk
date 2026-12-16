@@ -279,6 +279,22 @@ Read more: [Remote access](docs/remote-access.md) · [Squawk on your phone](docs
 
 ## Terminal CLI, MCP, and plugins
 
+### Refer to a task by its Squawk code
+
+Use the code beside the task title instead of copying a UUID. For example,
+`hsq task status 0814` looks up task `0814` in the selected project. Keep the
+leading zero. Codes belong to one project on one host. Use the task URL when
+sharing a reference outside that project.
+
+Type `@` in a prompt or reply to find a task or file. Use `@@` for tasks only.
+A worker gets a suffix: `@0814.2` is a worker of `@0814`, and `@0814.2.1` is
+its own worker. Mentioning a task does not send it a message or grant access.
+
+Squawk assigns random four-digit codes, then uses longer codes when needed.
+It never reassigns a deleted task’s code. Upgrades assign codes to unarchived
+tasks and their ancestors. Other older archived tasks get a code when you
+restore them or select them in the mention picker. Browsing does not assign one.
+
 ### Drive the cockpit from scripts (`hsq task`)
 
 Every `hsq task` command returns structured JSON and meaningful exit codes, making it easy to drive a running cockpit from shell scripts or bots:

@@ -576,6 +576,7 @@ export type WorkerCapacity = z.infer<typeof workerCapacitySchema>;
 /** A related run's display title: the three fields `runTitle` reads (#864). The cockpit's run list
  *  carries only the newest archived runs, so the relationships answer names its own runs. */
 export const relatedRunTitleSchema = z.object({
+  squawkCode: z.string().optional(),
   id: z.string(),
   title: z.string(),
   titleSummary: z.string().optional(),

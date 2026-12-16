@@ -116,6 +116,24 @@ describe('workspace runs index API', () => {
     expect(body).toEqual({ runs: [], perProjectLimit: 200, truncated: [], unread: [], referenceStatuses: {}, generation: expect.any(String), eventSeq: 0 });
   });
 
+  it('resolves exact Squawk addresses and rejects duplicate wait targets after resolution', async () => {
+    const run = store.createRun({ title: 'Checks', workflow: 'build', task: 't', steps: [] });
+    const app = makeApp();
+    const code = run.squawkCode;
+    expect(code).toMatch(/^\d{4}$/);
+    const request = (path: string, body?: unknown) => apiRequest(app, `/api/v1/${path}`, body === undefined ? {} : {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    expect(await (await request(`runs/%40${code}`)).json()).toMatchObject({ id: run.id, squawkCode: code });
+    expect(await (await request(`runs/${code}/resolve?operation=diff`)).json()).toEqual({ id: run.id });
+    expect((await request(`runs/${code}/resolve?operation=spawn`)).status).toBe(400);
+    expect((await request('runs/wait', { ids: [run.id, code] })).status).toBe(400);
+    expect(await (await request(`runs/${run.id}/squawk`, {})).json()).toEqual({ squawkCode: code });
+    const results = await request('run-summaries/squawk', { codes: [code, code, `${code}.1`] });
+    expect(await results.json()).toEqual([expect.objectContaining({ id: run.id, squawkCode: code, squawkCodeAssignedAt: expect.any(String) })]);
+    expect((await request('run-summaries/squawk', { codes: ['00'] })).status).toBe(400);
+  });
+
   it('merges the boot project’s live store with a cold project read off disk, newest first', async () => {
     const boot = await registerProject(repoRoot, undefined, testHome());
     const other = await registerProject(otherRoot, undefined, testHome());

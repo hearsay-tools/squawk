@@ -61,6 +61,8 @@ import { runRelationshipsSchema } from '@open-mercato/cezar-api-client/contract/
 import {
   archivedRunsResponseSchema,
   runsSearchResponseSchema,
+  squawkLookupResponseSchema,
+  type SquawkLookupResponse,
 } from '@open-mercato/cezar-api-client/contract/runs'
 import {
   dismissCardResponseSchema,
@@ -743,4 +745,21 @@ export async function performWaitRowAction(
   ))
   if (!parsed.success) throw new ApiError(200, `the Squawk server answered ${label} with an unexpected body`, { hostId: opts?.hostId })
   return parsed.data
+}
+
+/** Only an explicit selection should allocate a code for a legacy archive. */
+export async function ensureSquawkCode({ projectId, runId: id, hostId }: RunAddress): Promise<string> {
+  const result = await unwrap(
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].squawk.$post({
+      param: { projectId, id: encodeURIComponent(id) },
+    }), runPath(id, '/squawk'),
+  )
+  return result.squawkCode
+}
+
+export async function lookupSquawkCodes({ projectId, hostId }: ProjectAddress, codes: string[]): Promise<SquawkLookupResponse> {
+  return unwrapValidated(
+    await clientForHost(hostId).api.v1.p[':projectId']['run-summaries'].squawk.$post({ param: { projectId }, json: { codes } }),
+    '/run-summaries/squawk', squawkLookupResponseSchema,
+  )
 }

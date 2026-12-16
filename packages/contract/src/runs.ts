@@ -7,7 +7,7 @@ import { referenceStatusSchema } from './reference-status.ts';
 import { previewServerSchema } from './preview.ts';
 import { createRunInputBaseSchema } from './create-run-input.ts';
 import { runWorkflowLabel } from './run-labels.ts';
-import { ARCHIVED_RUNS_PAGE_MAX } from './run-limits.ts';
+import { ARCHIVED_RUNS_PAGE_MAX, SQUAWK_CODE_PATTERN } from './run-limits.ts';
 import { pullRequestUrlParts } from './pull-request-urls.ts';
 import { continuationMessageSchema, queuedMessageSchema } from './queued-messages.ts';
 // The chain shapes belong to the workflows family; the run record embeds one, so this file
@@ -218,10 +218,13 @@ export const pendingFinishSchema = z.object({
 }).strict();
 export type PendingFinish = z.infer<typeof pendingFinishSchema>;
 
+export const squawkCodeSchema = z.string().regex(SQUAWK_CODE_PATTERN);
+
 /** A stored run. A new field is optional or has a default, so a row an older version wrote still
  *  parses (`packages/cezar/src/runs/run-record-fields.test.ts` pins the required fields). */
 export const runRecordSchema = z.object({
   id: z.string(),
+  squawkCode: squawkCodeSchema.optional(),
   title: z.string(),
   /** Display title (#389): auto-derived from the first agent turn, or the user's inline edit
    *  (`PATCH /runs/:id` sets it together with `title`). Show `titleSummary ?? title`. */
@@ -522,6 +525,7 @@ export type RunStatePreview = z.infer<typeof runStatePreviewSchema>;
 
 export const runSummarySchema = z.object({
   id: z.string(),
+  squawkCode: squawkCodeSchema.optional(),
   title: z.string(),
   titleSummary: z.string().optional(),
   titleOrigin: z.enum(['user', 'auto', 'marker']).optional(),
@@ -658,7 +662,7 @@ export type RunIndexEntry = z.infer<typeof runIndexEntrySchema>;
 
 /** Keys a summary copies verbatim from the record when the record has them. */
 const SUMMARY_OPTIONAL_KEYS = [
-  'titleSummary', 'titleOrigin', 'hasPendingPermission', 'supervisorRunId', 'proposedByRunId', 'finishedAt', 'seenAt',
+  'squawkCode', 'titleSummary', 'titleOrigin', 'hasPendingPermission', 'supervisorRunId', 'proposedByRunId', 'finishedAt', 'seenAt',
   'autoResumeAt', 'autoResumeReason', 'branch', 'startedAt', 'pullRequestUrl', 'pullRequests', 'referencedPullRequestUrl', 'prNumber',
   'issueNumber', 'referencedIssueUrl', 'markerRefs', 'costUsd', 'peakRssBytes', 'peakProcCount',
   'groupId', 'variant', 'pinned', 'runner', 'removedRunner', 'model', 'notify', 'diffStat', 'inputTokens',
@@ -930,3 +934,16 @@ export {
   type NotifyRunInput,
   type PinRunInput,
 } from './run-requests.ts';
+
+/** A transcript lookup never assigns a code. A retired address reveals no former title or id. */
+export const squawkLookupRequestSchema = z.object({ codes: z.array(squawkCodeSchema).max(100) }).strict();
+const assignment = { squawkCode: squawkCodeSchema, squawkCodeAssignedAt: z.string() };
+export const squawkLookupResponseSchema = z.array(z.union([
+  runSummarySchema.extend(assignment),
+  z.object({ ...assignment, deleted: z.literal(true) }),
+]));
+export type SquawkLookupResponse = z.infer<typeof squawkLookupResponseSchema>;
+export const squawkResolveQuerySchema = z.object({
+  operation: z.enum(['inspect', 'steer', 'stop', 'destroy', 'diff', 'continue', 'answer']),
+}).strict();
+export type SquawkOperation = z.infer<typeof squawkResolveQuerySchema>['operation'];

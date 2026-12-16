@@ -29,6 +29,7 @@ function uniqueRelatedTitles(relatedRuns: readonly RunRecord[]): NonNullable<Run
     seen.add(related.id);
     titles.push({
       id: related.id, title: related.title,
+      ...(related.squawkCode === undefined ? {} : { squawkCode: related.squawkCode }),
       ...(related.titleSummary === undefined ? {} : { titleSummary: related.titleSummary }),
       ...(related.titleOrigin === undefined ? {} : { titleOrigin: related.titleOrigin }),
     });
