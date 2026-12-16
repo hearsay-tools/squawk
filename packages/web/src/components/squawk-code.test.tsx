@@ -12,6 +12,7 @@ afterEach(() => {
 it('keeps leading zeroes, prefixes only mentions, and omits unavailable codes', () => {
   const { container, rerender } = render(<SquawkCode code="0814" />)
   expect(container.textContent).toBe('0814')
+  expect(container.querySelector('[data-slot="squawk-code"]')?.className).toContain('inset-ring-accent-text/25')
   rerender(<SquawkCode code="3529.2.1" mention />)
   expect(container.textContent).toBe('@3529.2.1')
   expect(screen.queryByRole('button')).toBeNull()

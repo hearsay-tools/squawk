@@ -11,15 +11,25 @@ async function copyCode(code: string) {
 }
 
 /** Keep the code separate from editable titles. Only a heading owns a copy action. */
-export function SquawkCode({ code, heading, mention }: {
+export function SquawkCode({ code, heading, mention, className }: {
   code: string | undefined
   heading?: boolean
   mention?: boolean
+  className?: string
 }) {
   if (!code) return null
   const base = 'shrink-0 font-mono font-medium tracking-[0.035em] whitespace-nowrap text-accent-text tabular-nums'
   if (!heading) return (
-    <span data-slot="squawk-code" className={cn(base, mention ? 'rounded-[4px] bg-accent-text/10 px-1 text-[13px]' : 'text-[12px]')}>
+    <span
+      data-slot="squawk-code"
+      className={cn(
+        base,
+        mention
+          ? 'rounded-[4px] bg-accent-text/10 px-1 text-[13px]'
+          : 'inline-flex items-center rounded-[4px] bg-accent-text/10 px-1 text-xs leading-[15px] inset-ring inset-ring-accent-text/25',
+        className,
+      )}
+    >
       {mention ? `@${code}` : code}
     </span>
   )

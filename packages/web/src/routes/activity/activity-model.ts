@@ -25,6 +25,7 @@ export const UNREADABLE_TASK = 'Unreadable task'
 
 export interface RunEntry {
   title: string
+  squawkCode?: string | undefined
   /** The card the run is drawn in: its own id for a root, its parent's for a worker. */
   cardId: string
   role: 'root' | 'worker'
@@ -34,8 +35,8 @@ export interface RunEntry {
 export function runIndex(project: ActivityProject): Map<string, RunEntry> {
   const index = new Map<string, RunEntry>()
   for (const task of project.tasks) {
-    index.set(task.runId, { title: task.title, cardId: task.runId, role: 'root' })
-    for (const worker of task.workers) index.set(worker.runId, { title: worker.title, cardId: task.runId, role: 'worker' })
+    index.set(task.runId, { title: task.title, squawkCode: task.squawkCode, cardId: task.runId, role: 'root' })
+    for (const worker of task.workers) index.set(worker.runId, { title: worker.title, squawkCode: worker.squawkCode, cardId: task.runId, role: 'worker' })
   }
   return index
 }
@@ -45,8 +46,14 @@ export function nameOf(index: ReadonlyMap<string, RunEntry>, runId: string, fall
   return index.get(runId)?.title ?? fallback ?? UNREADABLE_TASK
 }
 
+export function codeOf(index: ReadonlyMap<string, RunEntry>, runId: string, fallback?: string): string | undefined {
+  return index.get(runId)?.squawkCode ?? fallback
+}
+
 export const senderName = (index: ReadonlyMap<string, RunEntry>, request: ActivityRequest) => nameOf(index, request.senderRunId, request.senderTitle)
 export const recipientName = (index: ReadonlyMap<string, RunEntry>, request: ActivityRequest) => nameOf(index, request.recipientRunId, request.recipientTitle)
+export const senderCode = (index: ReadonlyMap<string, RunEntry>, request: ActivityRequest) => codeOf(index, request.senderRunId, request.senderSquawkCode)
+export const recipientCode = (index: ReadonlyMap<string, RunEntry>, request: ActivityRequest) => codeOf(index, request.recipientRunId, request.recipientSquawkCode)
 
 /**
  * An open peer wait (`cez message wait --peer`): a root task waits until a named peer writes to it

@@ -2,7 +2,8 @@ import type { ComponentType } from 'react'
 import type { ActivityRequest } from '@open-mercato/cezar-api-client/contract/activity'
 import type { LinkProps } from 'react-router'
 
-import { nameOf, recipientName, sentPeerRequests, sentPeerWaits, type PeerWait, type RunEntry } from './activity-model'
+import { CodedTitle } from '@/components/squawk-code'
+import { codeOf, nameOf, recipientCode, recipientName, sentPeerRequests, sentPeerWaits, type PeerWait, type RunEntry } from './activity-model'
 
 /**
  * The text links that stand in for peer lines where no line is drawn (spec
@@ -30,12 +31,12 @@ export function PeerLinks({ runId, requests, waits, index, link: To, pathOf, cla
     <ul data-slot="activity-peer-links" className={className}>
       {sent.map((request) => (
         <li key={request.requestId}>
-          <To to={pathOf(request.recipientRunId)} className={linkClassName}>→ {recipientName(index, request)}</To>
+          <To to={pathOf(request.recipientRunId)} className={linkClassName}>→ <CodedTitle code={recipientCode(index, request)} title={recipientName(index, request)} /></To>
         </li>
       ))}
       {waiting.map((wait) => (
         <li key={wait.id}>
-          <To to={pathOf(wait.peerRunId)} className={linkClassName}>⋯ waits on {nameOf(index, wait.peerRunId)}</To>
+          <To to={pathOf(wait.peerRunId)} className={linkClassName}>⋯ waits on <CodedTitle code={codeOf(index, wait.peerRunId)} title={nameOf(index, wait.peerRunId)} /></To>
         </li>
       ))}
     </ul>

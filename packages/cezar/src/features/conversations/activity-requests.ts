@@ -15,8 +15,10 @@ const familyRoot = (run: RunRecord): string => run.delegation?.role === 'worker'
 const displayTitle = (run: RunRecord | undefined): string | undefined => run && (run.titleSummary ?? run.title);
 
 function openRequest(store: ActivityRequestStore, message: ConversationMessage): ActivityRequest {
-  const senderTitle = displayTitle(store.getRun(message.senderRunId));
-  const recipientTitle = displayTitle(store.getRun(message.recipientRunId));
+  const sender = store.getRun(message.senderRunId);
+  const recipient = store.getRun(message.recipientRunId);
+  const senderTitle = displayTitle(sender);
+  const recipientTitle = displayTitle(recipient);
   return {
     requestId: message.id,
     relationship: message.relationship ?? 'family',
@@ -25,6 +27,8 @@ function openRequest(store: ActivityRequestStore, message: ConversationMessage):
     text: clampText(message.text, ACTIVITY_TEXT_MAX),
     ...(senderTitle === undefined ? {} : { senderTitle }),
     ...(recipientTitle === undefined ? {} : { recipientTitle }),
+    ...(sender?.squawkCode === undefined ? {} : { senderSquawkCode: sender.squawkCode }),
+    ...(recipient?.squawkCode === undefined ? {} : { recipientSquawkCode: recipient.squawkCode }),
     createdAt: message.createdAt,
     ...(message.deadline === undefined ? {} : { deadline: message.deadline }),
   };

@@ -1,12 +1,13 @@
 import { ArrowRightIcon } from 'lucide-react'
 import type { ActivityRequest } from '@open-mercato/cezar-api-client/contract/activity'
 
+import { CodedTitle } from '@/components/squawk-code'
 import { cn } from '@/lib/utils'
 
 import { since, span } from './activity-format'
 import { feedAge, type FeedEntry, type FeedTone } from './activity-feed'
 import { ProjectBadge } from './activity-flow-parts'
-import { directionOf, recipientName, replyDueText, senderName, type RunEntry } from './activity-model'
+import { directionOf, recipientCode, recipientName, replyDueText, senderCode, senderName, type RunEntry } from './activity-model'
 import { windowUsed } from './activity-lines'
 import { EMPTY_MOTION, type MotionState } from './activity-motion'
 import { TONE_FILL } from './activity-tone'
@@ -41,9 +42,9 @@ function RequestEntry({ request, index, now, project, motion }: { request: Activ
       className={cn('border-t border-border py-2.5 first:border-t-0 first:pt-0', motion === 'enter' && 'activity-row-enter', motion === 'fold' && 'activity-row-fold')}
     >
       <div className="flex items-center gap-1.5 text-[12px] font-medium">
-        <span className="min-w-0 truncate">{senderName(index, request)}</span>
+        <span className="min-w-0 truncate"><CodedTitle code={senderCode(index, request)} title={senderName(index, request)} /></span>
         <ArrowRightIcon aria-label="to" className="size-3 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate">{recipientName(index, request)}</span>
+        <span className="min-w-0 truncate"><CodedTitle code={recipientCode(index, request)} title={recipientName(index, request)} /></span>
         {project ? <ProjectBadge name={project} /> : null}
         <span data-slot="activity-request-kind" className={cn('ml-auto shrink-0 text-xs font-semibold', tone)}>{kind}</span>
       </div>

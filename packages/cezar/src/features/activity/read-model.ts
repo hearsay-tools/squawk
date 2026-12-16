@@ -173,6 +173,7 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
   const watchingPrNumber = runningStandingPrWatchNumber(run);
   return {
     runId: run.id,
+    ...(run.squawkCode === undefined ? {} : { squawkCode: run.squawkCode }),
     title: run.titleSummary ?? run.title,
     status: run.status,
     rung: deriveAttention(run).rung,

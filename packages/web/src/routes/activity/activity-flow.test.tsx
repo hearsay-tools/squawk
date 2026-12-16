@@ -1,4 +1,4 @@
-import type { ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
+import type { ActivityRequest, ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -43,8 +43,8 @@ const TASKS: ActivityRun[] = [
   waiting('wave', 'Test cleanup wave', { workers: Array.from({ length: 8 }, (_, at) => worker({ runId: `slice-${at}`, title: `Slice ${at}` })) }),
 ]
 
-function renderView(tasks: readonly ActivityRun[] = TASKS, global = false) {
-  const projects = [project({ projectId: 'acme', name: 'acme', tasks: [...tasks] })]
+function renderView(tasks: readonly ActivityRun[] = TASKS, global = false, requests: readonly ActivityRequest[] = []) {
+  const projects = [project({ projectId: 'acme', name: 'acme', tasks: [...tasks], requests: [...requests] })]
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[global ? '/activity' : '/p/acme/activity']}>
@@ -277,5 +277,42 @@ describe('Activity sections', () => {
     const limitRow = document.querySelector<HTMLElement>('[data-activity-row="limit-row"]')!
     expect(limitRow.querySelector('[data-slot="activity-detail"]')?.className).toContain('md:col-span-2')
     expect(limitRow.querySelector('[data-slot="activity-age"]')).toBeNull()
+  })
+
+  it('displays Squawk codes on working tiles, workers, waiting-outside rows, behind rows, and open requests', () => {
+    renderView([
+      waiting('parent', 'Coordinating epic', {
+        squawkCode: '3867',
+        rung: 'waiting-on-workers',
+        wait: { kind: ACTIVITY_WAIT_KIND.workers, since: iso(-60_000), deadline: iso(600_000), detail: { owed: 1, total: 1, settled: 0, mode: 'all', recipientRunIds: ['w1'] } },
+        workers: [worker({ runId: 'w1', title: 'Audit sidebar', squawkCode: '3867.1' })],
+      }),
+      waiting('ci-row', 'Waiting on checks', {
+        squawkCode: '4812',
+        rung: 'waiting-for-ci',
+        wait: { kind: ACTIVITY_WAIT_KIND.pr, since: iso(-30_000), deadline: iso(600_000), detail: { number: 1, target: 'checks' } },
+      }),
+      waiting('behind-ci', 'Queued behind checks', {
+        squawkCode: '7605',
+        wait: peers('ci-row'),
+      }),
+    ], false, [{
+      requestId: '00000000-0000-4000-8000-000000000001',
+      relationship: 'family',
+      senderRunId: 'w1',
+      recipientRunId: 'parent',
+      senderTitle: 'Audit sidebar',
+      recipientTitle: 'Coordinating epic',
+      senderSquawkCode: '3867.1',
+      recipientSquawkCode: '3867',
+      text: 'Ready for review?',
+      createdAt: iso(-10_000),
+    }])
+
+    expect(document.querySelector('[data-activity-row="parent"] [data-slot="squawk-code"]')?.textContent).toBe('3867')
+    expect(document.querySelector('[data-slot="activity-worker"][data-run="w1"] [data-slot="squawk-code"]')?.textContent).toBe('3867.1')
+    expect(document.querySelector('[data-activity-row="ci-row"] [data-slot="squawk-code"]')?.textContent).toBe('4812')
+    expect(document.querySelector('[data-activity-row="behind-ci"] [data-slot="squawk-code"]')?.textContent).toBe('7605')
+    expect([...document.querySelectorAll('[data-slot="activity-request"] [data-slot="squawk-code"]')].map(el => el.textContent)).toEqual(['3867.1', '3867'])
   })
 })

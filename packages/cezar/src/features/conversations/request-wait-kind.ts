@@ -10,7 +10,7 @@ import { hasRequestDeadline } from '@hearsay-tools/squawk/plugin/contract/waits'
 import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
 import { conversationOf, familyRecordOf } from '../../runs/task-rights.ts';
 import { familyOf } from '../../workflows/run/run-guards.ts';
-import { armFamilyWaitDeadline, assertCanRegisterTaskWait } from '../../workflows/run/task-wait-kind.ts';
+import { armFamilyWaitDeadline, assertCanRegisterTaskWait, runWaitDisplayLink } from '../../workflows/run/task-wait-kind.ts';
 import { builtInWaitInputs } from '../../workflows/run/wait-input-descriptors.ts';
 import {
   registerWaitKind,
@@ -244,8 +244,6 @@ function describeRequestWait(wait: RequestWaitEntry, context: WaitDisplayContext
     const target = recipientRunId ? context.store?.getRun(recipientRunId) : undefined;
     const resolvedTitle = target ? context.titleOf(target).trim() : '';
     const label = context.clip(resolvedTitle ? `Reply from ${resolvedTitle}` : 'Waiting for request reply');
-    const inActivity = target?.delegation?.role === 'worker'
-      && (target.delegation.supervisorRunId ?? target.delegation.parentRunId) === context.run.id;
     return {
       id: `${wait.id}:${requestId}`,
       waitId: wait.id,
@@ -254,7 +252,7 @@ function describeRequestWait(wait: RequestWaitEntry, context: WaitDisplayContext
       kind: 'request',
       label,
       ...(detail ? { detail } : {}),
-      ...(recipientRunId && target ? { link: { kind: 'run', runId: recipientRunId, ...(inActivity ? { inActivity: true } : {}) } } : {}),
+      ...(recipientRunId && target ? { link: runWaitDisplayLink(target, context.run.id) } : {}),
       ...(wait.deadline ? { at: wait.deadline } : {}),
     };
   });

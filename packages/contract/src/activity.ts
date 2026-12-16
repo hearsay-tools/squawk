@@ -6,6 +6,7 @@ import { requestOutcomeSchema } from './conversations.ts';
 import { workerWaitModeSchema } from './worker-outcome.ts';
 import { runnerSchema } from './runner.ts';
 import { PROJECT_ID_PATTERN } from './project-limits.ts';
+import { SQUAWK_CODE_PATTERN } from './run-limits.ts';
 import { runStatusSchema } from './run-status.ts';
 import type { ToolKind } from './tool-display.ts';
 
@@ -32,6 +33,7 @@ export const ACTIVITY_CLOSED_WINDOW_MS = 30_000;
 const iso = z.iso.datetime();
 const count = z.number().int().nonnegative();
 const runId = z.string().min(1);
+const squawkCode = z.string().regex(SQUAWK_CODE_PATTERN);
 
 /** `ToolKind` as values; `activity.test.ts` holds the two lists equal. */
 export const ACTIVITY_TOOL_KINDS = ['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'task', 'plan', 'other'] as const satisfies readonly ToolKind[];
@@ -147,6 +149,7 @@ export type ActivityWait = z.infer<typeof activityWaitSchema>;
 
 const activityRunShape = {
   runId,
+  squawkCode: squawkCode.optional(),
   /** The display title: `titleSummary ?? title`. */
   title: z.string(),
   status: runStatusSchema,
@@ -195,6 +198,8 @@ export const activityRequestSchema = z.object({
   text: z.string().max(ACTIVITY_TEXT_MAX),
   senderTitle: z.string().optional(),
   recipientTitle: z.string().optional(),
+  senderSquawkCode: squawkCode.optional(),
+  recipientSquawkCode: squawkCode.optional(),
   createdAt: iso,
   deadline: iso.optional(),
 }).strict();

@@ -43,12 +43,15 @@ const outcome = (taskId: string) => ({ taskId, revision: 0, reason: 'settled' as
 
 describe('the activity snapshot', () => {
   it('stamps the read time and validates against the contract', () => {
-    const root = makeRoot();
+    const root = makeRoot({ squawkCode: '3867' });
+    const worker = makeWorker(root, { squawkCode: '3867.1' });
     const snapshot = buildActivitySnapshot([
-      { projectId: 'shop', name: 'Shop', loaded: { store: fakeStore([root]), isActive: () => false } },
+      { projectId: 'shop', name: 'Shop', loaded: { store: fakeStore([root, worker]), isActive: () => false } },
       { projectId: 'docs', name: 'Docs' },
     ], { now: () => NOW });
     expect(activitySnapshotSchema.parse(snapshot)).toEqual(snapshot);
+    expect(snapshot.projects[0]?.tasks[0]?.squawkCode).toBe('3867');
+    expect(snapshot.projects[0]?.tasks[0]?.workers[0]?.squawkCode).toBe('3867.1');
     expect(snapshot.generatedAt).toBe(iso(0));
     expect(snapshot.projects.map((project) => [project.projectId, project.loaded, project.tasks.length])).toEqual([['shop', true, 1], ['docs', false, 0]]);
   });

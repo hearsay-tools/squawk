@@ -545,10 +545,7 @@ function RunRow({
         </span>
         <div className="relative flex min-w-0 flex-1 flex-col">
           {/* Line 1: the title, then the action group where a pointer can hover. */}
-          <div className="flex min-w-0 items-start gap-1 group-has-[[data-slot=protected-reference-overflow]:not(:empty)]/task-row:[&>[data-slot=squawk-code]]:hidden">
-            {/* References need the metadata width. On touch, their overflow button also
-                occupies title space; protect its tap target and the title floor. */}
-            {meta.references.length > 0 && <SquawkCode code={run.squawkCode} />}
+          <div className="flex min-w-0 items-start gap-1">
             <RunRowTitleLink
               to={to}
               title={title}
@@ -698,8 +695,9 @@ function RunRowTitleLink({
   )
 }
 
-function metadataCode(run: RunSummary, meta: RunRowMeta) {
-  return meta.references.length ? undefined : run.squawkCode
+function RowMetaCode({ code, spaced }: { code: string | undefined; spaced: boolean }) {
+  if (!code) return null
+  return <><SquawkCode code={code} className={spaced ? 'mr-0.5 align-[0.5px]' : 'align-[0.5px]'} />{spaced ? ' ' : null}</>
 }
 
 /**
@@ -744,14 +742,14 @@ function RunRowMetaLine({
   useEllipsisHiddenChildren(metaRef, !inertReferences && references.length > 0, `${metaKey}|${ageDropped ? 1 : 0}`)
 
   const parts: React.ReactNode[] = []
-  const code = metadataCode(run, meta)
-  if (code) parts.push(<SquawkCode key="code" code={code} />)
   if (openCards.length > 0) parts.push(<TaskCardBadge key="cards" compact count={openCards.length} leadTitle={openCards[0]?.title} />)
   if (stateWord) parts.push(<span key="state" data-slot="task-row-state">{stateWord}</span>)
   if (references.length) parts.push(<ReferenceList key="references" references={references} maxVisible={2}
     taskTitle={title} projectId={scope ?? referenceScope.projectId} repoBase={referenceScope.repoBase} runId={run.id}
     plain inertInline={inertReferences} fitContainer overflowContainer={overflowContainer} />)
   if (age && !ageDropped) parts.push(<span key="age" data-slot="task-row-age" className="tabular-nums">{age}</span>)
+
+  const hasLead = Boolean(run.squawkCode) || showNotify || automationId !== undefined
 
   return (
     <div
@@ -784,7 +782,8 @@ function RunRowMetaLine({
           <SendIcon aria-hidden="true" className="size-[10px]" />
         </span>
       ) : null}
-      {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : showNotify || automationId !== undefined ? null : ' '}
+      <RowMetaCode code={run.squawkCode} spaced={parts.length > 0} />
+      {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : hasLead ? null : ' '}
     </div>
   )
 }

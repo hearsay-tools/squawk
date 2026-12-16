@@ -4,6 +4,7 @@ import { ATTENTION_BUCKETS } from './attention-constants.ts';
 import { CARD_OPEN_LIMIT } from './cards.ts';
 import { ciPrIdentitySchema, ciWaitErrorCodeSchema, ciWaitResultSchema, prWaitChecksSchema, prWaitUntilSchema, prWatchCursorSchema, prWatchSummarySchema, prWatchTriggerSchema } from './ci-wait.ts';
 import { listsWorkers, peerWaitResultSchema, refinePeerWaitResult, workerIdsSchema } from './delegation.ts';
+import { SQUAWK_CODE_PATTERN } from './run-limits.ts';
 import { runStatusSchema } from './run-status.ts';
 import { workerOutcomeSchema, workerWaitModeSchema, type WorkerOutcome } from './worker-outcome.ts';
 import type { PeerWaitResult, PeerWaitView, WorkerCompletionWait, WorkerWait } from './delegation.ts';
@@ -704,6 +705,7 @@ export const waitDisplayLinkSchema = z.discriminatedUnion('kind', [
     kind: z.literal('run'),
     runId: z.uuid(),
     inActivity: z.boolean().optional(),
+    squawkCode: z.string().regex(SQUAWK_CODE_PATTERN).optional(),
   }).strict(),
 ]);
 export type WaitDisplayLink = z.infer<typeof waitDisplayLinkSchema>;

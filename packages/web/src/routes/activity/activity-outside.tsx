@@ -60,7 +60,7 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
         <RunShape run={task} role="root" />
         <span className="flex min-w-0 items-center gap-2">
           <h3 className="flex min-w-0 text-[13px] font-semibold text-foreground">
-            <TaskTitleLink projectId={record.projectId} runId={record.runId} title={task.title} global={global} className="min-w-0 md:truncate" />
+            <TaskTitleLink projectId={record.projectId} runId={record.runId} title={task.title} code={task.squawkCode} global={global} className="min-w-0 md:truncate" />
           </h3>
           <ActionBadge task={task} />
           {global ? <ProjectBadge name={record.projectName} /> : null}
