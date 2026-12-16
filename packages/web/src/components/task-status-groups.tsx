@@ -12,8 +12,8 @@ import { cn } from '@/lib/utils'
 
 /**
  * The Tasks pages' shared controls (hearsay-tools/cezarion#1616): the origin chips, the foldable
- * status groups, the origin line under a title, and a row's inline preview. Project tasks and All
- * tasks render the same pieces, so the two pages read as one surface.
+ * status groups, and a row's inline preview. Project tasks and All tasks render the same pieces,
+ * so the two pages read as one surface.
  */
 
 /** All / Direct tasks / Automations, each with the count it would show. Independent of the
@@ -107,27 +107,6 @@ export function GroupFoldControls({
 }
 
 /**
- * The row under the toolbar: the origin chips, and the fold controls while there are groups to
- * fold.
- */
-export function TaskOriginRow({ origin, counts, automations, onChange, labels, onSetAll }: {
-  origin: TaskOrigin
-  counts: Record<TaskOrigin, number>
-  automations: boolean
-  onChange: (origin: TaskOrigin) => void
-  /** The groups on screen, which the fold controls open or close together. */
-  labels: readonly BucketLabel[]
-  onSetAll: (labels: readonly BucketLabel[], folded: boolean) => void
-}) {
-  return (
-    <div data-slot="task-origin-row" className="flex flex-wrap items-center gap-2.5">
-      <OriginFilter origin={origin} counts={counts} automations={automations} onChange={onChange} />
-      {labels.length > 0 ? <GroupFoldControls onExpand={() => onSetAll(labels, false)} onCollapse={() => onSetAll(labels, true)} /> : null}
-    </div>
-  )
-}
-
-/**
  * One status group: a section card whose heading keeps its name, count and dot when folded, and
  * its rows. `folded` is the reader's saved choice; `collapsed` is what renders, which a search can
  * override to show a match without changing the saved choice.
@@ -169,29 +148,6 @@ export function StatusGroupSection({
         {collapsed ? null : children}
       </div>
     </TaskSectionCard>
-  )
-}
-
-/**
- * The line under a task title: its project (on All tasks) and who started it. An automation task
- * names its automation, falling back to the recorded id when the definition is gone or the names
- * could not be read, so the task's history never depends on the definition still existing.
- */
-export function TaskOriginLine({
-  automationId,
-  automationName,
-  project,
-}: {
-  automationId: string | undefined
-  automationName: string | undefined
-  project?: React.ReactNode
-}) {
-  const origin = automationId === undefined ? 'Direct task' : automationName ?? automationId
-  return (
-    <span data-slot="task-origin" data-origin={automationId === undefined ? 'direct' : 'automation'} className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-      {project ? <>{project}<span aria-hidden="true">·</span></> : null}
-      <span className="min-w-0 break-words" title={automationId === undefined ? undefined : `Automation ${automationId}`}>{origin}</span>
-    </span>
   )
 }
 

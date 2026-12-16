@@ -76,7 +76,7 @@ function retryable(record: AutomationLogRecord, all: readonly AutomationLogRecor
   return !all.some((other) => other.receiptId === record.receiptId && (other.runId || other.seq > record.seq))
 }
 
-function LogRows({ records, all, timeZone, onRetried, readOnly = false }: { records: readonly AutomationLogRecord[]; all: readonly AutomationLogRecord[]; timeZone: string; onRetried: () => void; readOnly?: boolean }) {
+function LogRows({ records, all, timeZone, onRetried, readOnly = false, inline = false }: { records: readonly AutomationLogRecord[]; all: readonly AutomationLogRecord[]; timeZone: string; onRetried: () => void; readOnly?: boolean; inline?: boolean }) {
   const canRetry = (record: AutomationLogRecord) => !readOnly && retryable(record, all)
   const [retrying, setRetrying] = useState<string>()
   const [failure, setFailure] = useState<{ receiptId: string; message: string }>()
@@ -87,12 +87,12 @@ function LogRows({ records, all, timeZone, onRetried, readOnly = false }: { reco
     try { await retryAutomationReceipt(receiptId); onRetried() } catch (cause) { setFailure({ receiptId, message: cause instanceof Error ? cause.message : String(cause) }) } finally { setRetrying(undefined) }
   }
   return (
-    <ol className="grid gap-3" aria-label="Automation execution log">
+    <ol className={inline ? 'grid gap-4' : 'grid gap-3'} aria-label="Automation execution log">
       {records.map((record) => (
-        <li key={record.seq} className="min-w-0 rounded-xl border border-card-edge bg-card p-4 shadow-card">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <li key={record.seq} className={inline ? 'min-w-0' : 'min-w-0 rounded-xl border border-card-edge bg-card p-4 shadow-card'}>
+          <div className={inline ? 'flex flex-wrap items-center justify-start gap-2' : 'flex flex-wrap items-center justify-between gap-2'}>
             <Pill dot={TONE[record.result]}>{RESULT_LABEL[record.result]}</Pill>
-            <time className="text-xs text-muted-foreground" dateTime={record.ts} title={record.ts}>{logTime(record.ts, timeZone, now)}</time>
+            <time className={inline ? 'ms-auto text-xs text-muted-foreground' : 'text-xs text-muted-foreground'} dateTime={record.ts} title={record.ts}>{logTime(record.ts, timeZone, now)}</time>
           </div>
           {record.reason ? <p className="mt-2 text-sm break-words text-muted-foreground">{record.reason}</p> : null}
           {record.githubUrl || record.runId || canRetry(record) ? (
@@ -183,7 +183,7 @@ export function InlineLog({ automationId, automationName, timeZone, showName = f
       {error && !records ? (
         <div className="grid justify-items-start gap-2"><PageState text={error} /><Button variant="outline" onClick={() => void refresh()}>Retry</Button></div>
       ) : !records ? <p className="text-xs text-muted-foreground">Loading activity…</p> : (
-        <LogRows records={records.slice(0, 5)} all={records} timeZone={timeZone} onRetried={() => void refresh()} readOnly={readOnly} />
+        <LogRows records={records.slice(0, 5)} all={records} timeZone={timeZone} onRetried={() => void refresh()} readOnly={readOnly} inline />
       )}
     </section>
   )

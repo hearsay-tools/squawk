@@ -18,13 +18,6 @@
 [data-slot="plan-step-actions"] button { width: auto; padding-inline: 14px; border: 1px solid var(--border); background: var(--card); font-size: 12px; }
 [data-slot="plan-step-actions"] button:not([data-button-size]) { min-height: 40px; padding-block: 8px; }
 [data-slot="plan-review"] [data-slot="dialog-title"] { color: var(--accent-text); }
-.automation-editor input:not([type="checkbox"]) { min-height: 44px; background: var(--background); }
-.automation-editor textarea { background: var(--background); }
-.automation-editor label { line-height: 1.6; }
-.automation-editor label:has(input[type="checkbox"]) { align-items: start; }
-.automation-editor input[type="checkbox"] { margin-block-start: 5px; }
-[data-route="automations"] article { padding: 24px; }
-[data-route="automations"] article h2 { font-size: 18px; font-weight: 500; }
 .task-flow-page [data-slot="centered-state"] { border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
 @media (max-width: 767px) {
   .task-flow-page { padding-block: 22px; padding-inline: 20px; gap: 20px; }
@@ -35,7 +28,6 @@
   [data-slot="plan-review"] [data-slot="plan-task"] { white-space: normal; }
   [data-slot="plan-step-actions"] button { padding-inline: 12px; }
   [data-slot="plan-step-actions"] button:not([data-button-size]) { min-height: 48px; padding-block: 8px; }
-  .automation-editor button:not([data-button-size]):not([role='switch']) { min-height: 48px; }
 }
 [data-slot="todo-summary"] { font-weight: 400; }
 [data-slot="todo-card"] { gap: 16px; }
@@ -50,10 +42,6 @@
 [data-slot="todo-actions"] button { font-weight: 500; padding-block: 10px; padding-inline: 16px; }
 [data-slot="todo-instructions-input"] { background: var(--background); }
 [data-slot="todo-instructions"] > label { font-size: 12px; font-weight: 400; }
-.automation-editor label { font-size: 12px; font-weight: 400; }
-.automation-editor label:has(input[type="checkbox"]) { font-size: 14px; }
-.automation-editor > div:last-child { gap: 12px; }
-.automation-editor > div:last-child > button[type="submit"] { order: 1; }
 @media (max-width: 767px) {
   [data-slot="todo-actions"] { flex-direction: column; align-items: start; }
 }
@@ -63,12 +51,6 @@
 [data-slot="plan-review"] [data-slot="plan-steps"] { padding-block: 0 12px; padding-inline: 24px; }
 [data-slot="plan-review"] [data-slot="plan-step"] { padding: 14px; border-radius: 12px; background: var(--background); }
 [data-slot="plan-review"] [data-slot="dialog-footer"] { padding-block: 12px 24px; padding-inline: 24px; border: 0; }
-[data-route="automations"] [data-slot="page-shell-body"] [data-slot="button"] { font-size: 12px; font-weight: 400; padding-inline: 16px; }
-[data-route="automations"] article h2, [data-slot="automation-inline-log"] h2 { font-weight: 400; }
-[data-slot="automation-inline-log"] ol > li { border: 0; border-radius: 0; padding: 0; }
-[data-slot="automation-inline-log"] ol { gap: 16px; }
-[data-slot="automation-inline-log"] li > div:first-child { justify-content: start; }
-[data-slot="automation-inline-log"] li time { margin-inline-start: auto; }
 
 [data-slot="todo-engine"] { gap: 12px; }
 /* The pills sit in the shared engine row (components/engine-row.css, #724) which owns their box. */
@@ -110,13 +92,6 @@
 [data-slot="plan-review"] [data-slot="plan-badge-skill"] { background: transparent; border: 0; color: inherit; padding: 0; font-family: inherit; font-size: 13px; font-weight: 500; }
 [data-slot="plan-review"] [data-slot="plan-badge-skill"]::before { content: "· "; }
 
-.automation-editor label { color: var(--muted-foreground); }
-.automation-editor label:has(input[type="checkbox"]) { color: var(--foreground); }
-@media (max-width: 767px) {
-  .automation-editor input:not([type="checkbox"]), .automation-editor textarea { font-size: 13px; line-height: 1.5; min-height: 50px; }
-  .automation-editor textarea { min-height: 72px; }
-}
-
 [data-inbox-empty="true"] [data-slot="centered-state-tile"] { width: 32px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted-foreground); box-shadow: none; }
 [data-inbox-empty="true"] [data-slot="centered-state-tile"] svg { width: 32px; height: 32px; }
 
@@ -127,14 +102,10 @@
   [data-slot="plan-review"] [data-slot="plan-steps"] { padding-inline-start: 20px; padding-inline-end: 20px; }
   [data-slot="plan-review"] [data-slot="plan-actions"] { padding-inline-start: 20px; padding-inline-end: 20px; }
 }
-[data-route="inbox"][data-inbox-empty="false"] [data-slot="centered-state"],
-[data-route="automations"] [data-slot="page-shell-body"] > [data-slot="centered-state"] { min-height: 0; flex: none; align-items: start; justify-content: start; padding: 24px; text-align: start; }
-[data-route="inbox"][data-inbox-empty="false"] [data-slot="centered-state"] > div,
-[data-route="automations"] [data-slot="page-shell-body"] > [data-slot="centered-state"] > div { max-width: none; align-items: start; gap: 20px; }
-[data-route="inbox"][data-inbox-empty="false"] [data-slot="centered-state-tile"],
-[data-route="automations"] [data-slot="page-shell-body"] > [data-slot="centered-state"] [data-slot="centered-state-tile"] { display: none; }
-[data-route="inbox"][data-inbox-empty="false"] [data-slot="centered-state"] :is(h1,h2),
-[data-route="automations"] [data-slot="page-shell-body"] > [data-slot="centered-state"] :is(h1,h2) { font-size: 20px; font-weight: 400; }
+[data-route="inbox"][data-inbox-empty="false"] [data-slot="centered-state"] { min-height: 0; flex: none; align-items: start; justify-content: start; padding: 24px; text-align: start; }
+[data-route="inbox"][data-inbox-empty="false"] [data-slot="centered-state"] > div { max-width: none; align-items: start; gap: 20px; }
+[data-route="inbox"][data-inbox-empty="false"] [data-slot="centered-state-tile"] { display: none; }
+[data-route="inbox"][data-inbox-empty="false"] [data-slot="centered-state"] :is(h1,h2) { font-size: 20px; font-weight: 400; }
 
 /* Design22 keeps review in the page canvas; only Save/Overwrite are modal dialogs. */
 [data-route="new"][data-plan-review="true"] { padding-block-end: 0; }
