@@ -119,7 +119,7 @@ function needsYou(task: ActivityRun): boolean {
   return rungNeedsYou(task.rung) || task.status === 'review' || Boolean(task.openCards?.length)
 }
 
-function hiddenFromActivity(task: ActivityRun): boolean {
+export function hiddenFromActivity(task: ActivityRun): boolean {
   return task.status === 'failed' || task.rung === 'failed' || task.status === 'review'
     || rungNeedsYou(task.rung) || Boolean(task.openCards?.some((card) => card.blocking))
 }

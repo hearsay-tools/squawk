@@ -9,7 +9,7 @@ import { createQueryClient } from '@/api/query-client'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { jsonResponse } from '@/test/fetch-routes'
 import { openOptions, optionValues, selectedValue } from '@/test/option-select.testkit'
-import { summaryOf } from '@/test/run-summary-fixture'
+import { openHumanWait, summaryOf } from '@/test/run-summary-fixture'
 import {
   ACTIVITY_WAIT_KIND,
   NOW,
@@ -330,5 +330,124 @@ describe('WorkspaceWorkingRoute', () => {
     fireEvent.change(screen.getByLabelText('Search working tasks across projects'), { target: { value: 'verdict' } })
     await waitFor(() => expect(screen.queryByRole('heading', { level: 3, name: 'Porting upstream SSE' })).toBeNull())
     expect(screen.getByRole('heading', { level: 3, name: 'Adding verdict schema' })).toBeTruthy()
+  })
+
+  it('excludes review, failed, and human-waiting Activity roots from /working?group=status and origin counts while keeping completed parents with live workers (B4)', async () => {
+    const snap = snapshot(
+      project({
+        projectId: 'alpha',
+        name: 'alpha',
+        tasks: [
+          run({ runId: 'live-1', title: 'Active worker run', status: RUN_STATUS.running, rung: 'running' }),
+          run({
+            runId: 'done-parent',
+            title: 'Done parent with live child',
+            status: RUN_STATUS.done,
+            rung: 'done',
+            workers: [worker({ runId: 'child-1' })],
+          }),
+          run({ runId: 'rev-1', title: 'Review root in activity', status: RUN_STATUS.review, rung: 'needs-review' }),
+          run({ runId: 'fail-1', title: 'Failed root in activity', status: RUN_STATUS.failed, rung: 'failed' }),
+          run({ runId: 'ask-1', title: 'Human-wait root in activity', status: RUN_STATUS.waiting, rung: 'needs-you' }),
+        ],
+      }),
+    )
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://cockpit.test')
+      if (url.pathname === '/api/v1/workspace/activity') return jsonResponse(snap)
+      if (url.pathname === '/api/v1/projects') {
+        return jsonResponse({ projects: [registryEntry('alpha')], bootProject: 'alpha', projectsDir: '~/projects' })
+      }
+      if (url.pathname === '/api/v1/hosts/projects') {
+        return jsonResponse({ local: { projects: [registryEntry('alpha')], bootProject: 'alpha' }, hosts: [] })
+      }
+      if (url.pathname === '/api/v1/hosts/runs-index') {
+        return jsonResponse({ hosts: [], runs: [], generation: 'g1', eventSeq: 1 })
+      }
+      if (url.pathname === '/api/v1/workspace/runs-index') {
+        return jsonResponse({
+          runs: [
+            { ...summaryOf({ id: 'live-1', title: 'Active worker run', status: RUN_STATUS.running, workflow: 'quick-task', task: 'a', createdAt: iso(-5_000), tokensUsed: 0, archived: false, steps: [] } as never), projectId: 'alpha' },
+            { ...summaryOf({ id: 'done-parent', title: 'Done parent with live child', status: RUN_STATUS.done, workflow: 'quick-task', task: 'b', createdAt: iso(-4_000), tokensUsed: 0, archived: false, steps: [] } as never), projectId: 'alpha' },
+            { ...summaryOf({ id: 'rev-1', title: 'Review root in activity', status: RUN_STATUS.review, workflow: 'quick-task', task: 'c', createdAt: iso(-3_000), tokensUsed: 0, archived: false, steps: [] } as never), projectId: 'alpha' },
+            { ...summaryOf({ id: 'fail-1', title: 'Failed root in activity', status: RUN_STATUS.failed, workflow: 'quick-task', task: 'd', createdAt: iso(-2_000), tokensUsed: 0, archived: false, steps: [] } as never), projectId: 'alpha' },
+            { ...summaryOf({ id: 'ask-1', title: 'Human-wait root in activity', status: RUN_STATUS.waiting, workflow: 'quick-task', task: 'e', createdAt: iso(-1_000), tokensUsed: 0, archived: false, steps: [], waits: [openHumanWait()] } as never), projectId: 'alpha' },
+          ],
+          truncated: [],
+          unread: [],
+        })
+      }
+      if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
+      if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
+      return jsonResponse({
+        capabilities: BUNDLED_FEATURE_CAPABILITIES,
+        cockpitTaskFilters: [{ id: 'automations', label: 'Automations', emptyText: 'No automation started a task here.', order: 10 }],
+      })
+    })
+
+    renderWorking('/working?group=status', { health: 'pending' })
+    expect(await screen.findByText('Active worker run')).toBeTruthy()
+    expect(await screen.findByText('Done parent with live child')).toBeTruthy()
+    expect(screen.queryByText('Review root in activity')).toBeNull()
+    expect(screen.queryByText('Failed root in activity')).toBeNull()
+    expect(screen.queryByText('Human-wait root in activity')).toBeNull()
+    // Origin "All" count reflects only the 2 true Working roots, never the 3 hidden Activity roots.
+    await waitFor(() =>
+      expect(document.querySelector('[data-slot="origin-filter"] [data-origin="all"]')?.textContent).toContain('2'),
+    )
+  })
+
+  it('excludes review, failed, and human-waiting Activity roots from project Working origin counts (B4)', async () => {
+    const snap = snapshot(
+      project({
+        projectId: 'alpha',
+        name: 'alpha',
+        tasks: [
+          run({ runId: 'live-1', title: 'Active worker run', status: RUN_STATUS.running, rung: 'running' }),
+          run({
+            runId: 'done-parent',
+            title: 'Done parent with live child',
+            status: RUN_STATUS.done,
+            rung: 'done',
+            workers: [worker({ runId: 'child-1' })],
+          }),
+          run({ runId: 'rev-1', title: 'Review root in activity', status: RUN_STATUS.review, rung: 'needs-review' }),
+          run({ runId: 'fail-1', title: 'Failed root in activity', status: RUN_STATUS.failed, rung: 'failed' }),
+          run({ runId: 'ask-1', title: 'Human-wait root in activity', status: RUN_STATUS.waiting, rung: 'needs-you' }),
+        ],
+      }),
+    )
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://cockpit.test')
+      if (url.pathname === '/api/v1/workspace/activity') return jsonResponse(snap)
+      if (url.pathname === '/api/v1/projects') {
+        return jsonResponse({ projects: [registryEntry('alpha')], bootProject: 'alpha', projectsDir: '~/projects' })
+      }
+      if (url.pathname === '/api/v1/hosts/projects') {
+        return jsonResponse({ local: { projects: [registryEntry('alpha')], bootProject: 'alpha' }, hosts: [] })
+      }
+      if (url.pathname === '/api/v1/hosts/runs-index') {
+        return jsonResponse({ hosts: [], runs: [], generation: 'g1', eventSeq: 1 })
+      }
+      if (url.pathname === '/api/v1/p/alpha/run-summaries') {
+        return jsonResponse([
+          summaryOf({ id: 'live-1', title: 'Active worker run', status: RUN_STATUS.running, workflow: 'quick-task', task: 'a', createdAt: iso(-5_000), tokensUsed: 0, archived: false, steps: [] } as never),
+          summaryOf({ id: 'done-parent', title: 'Done parent with live child', status: RUN_STATUS.done, workflow: 'quick-task', task: 'b', createdAt: iso(-4_000), tokensUsed: 0, archived: false, steps: [] } as never),
+          summaryOf({ id: 'rev-1', title: 'Review root in activity', status: RUN_STATUS.review, workflow: 'quick-task', task: 'c', createdAt: iso(-3_000), tokensUsed: 0, archived: false, steps: [] } as never),
+          summaryOf({ id: 'fail-1', title: 'Failed root in activity', status: RUN_STATUS.failed, workflow: 'quick-task', task: 'd', createdAt: iso(-2_000), tokensUsed: 0, archived: false, steps: [] } as never),
+          summaryOf({ id: 'ask-1', title: 'Human-wait root in activity', status: RUN_STATUS.waiting, workflow: 'quick-task', task: 'e', createdAt: iso(-1_000), tokensUsed: 0, archived: false, steps: [], waits: [openHumanWait()] } as never),
+        ])
+      }
+      if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
+      if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
+      return jsonResponse({
+        capabilities: BUNDLED_FEATURE_CAPABILITIES,
+        cockpitTaskFilters: [{ id: 'automations', label: 'Automations', emptyText: 'No automation started a task here.', order: 10 }],
+      })
+    })
+
+    renderWorking('/p/alpha/working', { health: 'pending' })
+    expect(await screen.findByRole('heading', { level: 3, name: 'Active worker run' })).toBeTruthy()
+    expect(document.querySelector('[data-slot="origin-filter"] [data-origin="all"]')?.textContent).toContain('2')
   })
 })

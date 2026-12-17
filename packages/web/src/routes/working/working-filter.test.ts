@@ -9,7 +9,14 @@ import { buildFlow } from '@/routes/activity/activity-flow-model'
 import { summaryOf, openHumanWait } from '@/test/run-summary-fixture'
 import { timerWait, workerWait } from '@/test/wait-fixtures'
 import { ACTIVITY_WAIT_KIND, iso, project, request, run as activityRun, worker } from '@/routes/activity/activity.testkit'
-import { allowedLocalProjectIds, filterProjectActivity, filterWorkspaceActivity, isWorkingRun } from './working-filter'
+import {
+  allowedLocalProjectIds,
+  filterProjectActivity,
+  filterWorkspaceActivity,
+  isActivityWorkingRoot,
+  isWorkingMember,
+  isWorkingRun,
+} from './working-filter'
 
 let seq = 0
 function runSummary(over: Partial<RunRecord> & Partial<RunSummary> = {}): RunSummary {
@@ -265,5 +272,76 @@ describe('allowedLocalProjectIds & filterWorkspaceActivity', () => {
     })
     expect(byTag.projects.map((p) => p.projectId)).toEqual(['alpha'])
     expect(byTag.projects[0]?.tasks.map((t) => t.runId)).toEqual(['waiter-a', 'peer-b', 'done-parent'])
+  })
+})
+
+describe('Working root membership state model (B4 class fix)', () => {
+  it('distinguishes visible Working Activity roots from Needs-you, review, failed, blocking-card, and idle terminal roots', () => {
+    expect(isActivityWorkingRoot(activityRun({ runId: 'live', status: RUN_STATUS.running, rung: 'running' }))).toBe(true)
+    expect(
+      isActivityWorkingRoot(
+        activityRun({
+          runId: 'done-with-worker',
+          status: RUN_STATUS.done,
+          rung: 'done',
+          workers: [worker({ runId: 'w1' })],
+        }),
+      ),
+    ).toBe(true)
+    expect(isActivityWorkingRoot(activityRun({ runId: 'done-idle', status: RUN_STATUS.done, rung: 'done', workers: [] }))).toBe(false)
+    expect(isActivityWorkingRoot(activityRun({ runId: 'in-review', status: RUN_STATUS.review, rung: 'needs-review' }))).toBe(false)
+    expect(isActivityWorkingRoot(activityRun({ runId: 'failed', status: RUN_STATUS.failed, rung: 'failed' }))).toBe(false)
+    expect(isActivityWorkingRoot(activityRun({ runId: 'asks-user', status: RUN_STATUS.waiting, rung: 'needs-you' }))).toBe(false)
+    expect(
+      isActivityWorkingRoot(
+        activityRun({
+          runId: 'blocked-card',
+          status: RUN_STATUS.running,
+          rung: 'running',
+          openCards: [{ id: 'c1', kind: 'manual', title: 'Approve', authority: 'supervisor', blocking: true, notify: 'while-open', phase: cardOpenPhaseSchema.enum.open, createdAt: iso(-500) }],
+        }),
+      ),
+    ).toBe(false)
+  })
+
+  it('never admits review, failed, Needs-you, blocking-card, archived, or owned-worker runs via activeActivityRootKeys', () => {
+    const activeKeys = new Set(['done-with-worker', 'rev', 'fail', 'human', 'arch', 'worker'])
+    expect(isWorkingMember(runSummary({ id: 'done-with-worker', status: RUN_STATUS.done }), activeKeys)).toBe(true)
+    expect(isWorkingMember(runSummary({ id: 'done-without-worker', status: RUN_STATUS.done }), activeKeys)).toBe(false)
+    expect(isWorkingMember(runSummary({ id: 'rev', status: RUN_STATUS.review }), activeKeys)).toBe(false)
+    expect(isWorkingMember(runSummary({ id: 'fail', status: RUN_STATUS.failed }), activeKeys)).toBe(false)
+    expect(isWorkingMember(runSummary({ id: 'human', status: RUN_STATUS.waiting, waits: [openHumanWait()] }), activeKeys)).toBe(false)
+    expect(isWorkingMember(runSummary({ id: 'arch', status: RUN_STATUS.done, archived: true }), activeKeys)).toBe(false)
+    expect(
+      isWorkingMember(
+        runSummary({
+          id: 'worker',
+          status: RUN_STATUS.running,
+          delegation: {
+            role: 'worker',
+            parentRunId: 'parent-1',
+            permissions: [],
+            workspace: { ownerRunId: 'worker', resourceId: 'worker', kind: 'owned-isolated', path: '/worker', branch: 'worker', baselineSha: 'a'.repeat(40) },
+          },
+        }),
+        activeKeys,
+      ),
+    ).toBe(false)
+  })
+
+  it('ignores hidden Activity roots as direct search matches while still allowing awaited context', () => {
+    const reviewTask = activityRun({ runId: 'rev', title: 'Needs review task', status: RUN_STATUS.review, rung: 'needs-review' })
+    const failedTask = activityRun({ runId: 'fail', title: 'Broken build', status: RUN_STATUS.failed, rung: 'failed' })
+    const proj = project({ tasks: [reviewTask, failedTask] })
+    const out = filterProjectActivity(
+      proj,
+      [
+        runSummary({ id: 'rev', title: 'Needs review task', status: RUN_STATUS.review }),
+        runSummary({ id: 'fail', title: 'Broken build', status: RUN_STATUS.failed }),
+      ],
+      'Needs review',
+      'all',
+    )
+    expect(out.project.tasks).toEqual([])
   })
 })

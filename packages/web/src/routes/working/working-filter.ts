@@ -16,7 +16,7 @@ import { isOwnedWorker } from '@/lib/task-groups'
 import { matchesOrigin, type TaskOrigin } from '@/lib/task-origin'
 import { filterRuns } from '@/lib/tasks-table'
 import { projectNotice } from '@/routes/activity/activity-model'
-import { awaitedRoots } from '@/routes/activity/activity-flow-model'
+import { awaitedRoots, hiddenFromActivity, workerRows } from '@/routes/activity/activity-flow-model'
 
 /**
  * Pure filtering and run-joining rules for the Working pages (`/p/:projectId/working` and
@@ -31,6 +31,35 @@ export function isWorkingRun(run: RunSummary): boolean {
   if (run.archived || isOwnedWorker(run)) return false
   if (!isLiveStatus(run.status)) return false
   if (hasBlockingOpenCard(run)) return false
+  const { rung } = deriveAttention(run)
+  return !rungNeedsYou(rung) && rung !== 'needs-review' && rung !== 'failed'
+}
+
+/**
+ * True when an `ActivityRun` in the live Activity snapshot is a visible Working root:
+ * never hidden by Needs-you / review / failed / blocking cards, and either in a live status
+ * or still owning active (`running`/`queued`/`waiting`/`review`) workers.
+ */
+export function isActivityWorkingRoot(task: ActivityRun): boolean {
+  if (hiddenFromActivity(task)) return false
+  return isLiveStatus(task.status) || workerRows(task).length > 0
+}
+
+/**
+ * Canonical Working root membership for a `RunSummary`, optionally widened with the set of
+ * run IDs/keys currently confirmed by `isActivityWorkingRoot` (e.g. a completed parent that
+ * still owns live workers). Never admits archived, owned-worker, review, failed, Needs-you,
+ * or blocking-card runs even when the raw Activity snapshot carries them for pulse/graph context.
+ */
+export function isWorkingMember(
+  run: RunSummary,
+  activeActivityRootKeys?: ReadonlySet<string>,
+  key: string = run.id,
+): boolean {
+  if (isWorkingRun(run)) return true
+  if (!activeActivityRootKeys || !activeActivityRootKeys.has(key)) return false
+  if (run.archived || isOwnedWorker(run) || hasBlockingOpenCard(run)) return false
+  if (run.status === 'failed' || run.status === 'review') return false
   const { rung } = deriveAttention(run)
   return !rungNeedsYou(rung) && rung !== 'needs-review' && rung !== 'failed'
 }
@@ -140,11 +169,13 @@ export function filterProjectActivity(
   const hasFilter = needle !== '' || origin !== 'all'
   if (!hasFilter) return { project, hasFilter: false }
 
+  const activeIds = new Set(project.tasks.filter(isActivityWorkingRoot).map((task) => task.runId))
   const rootRuns = runs?.filter((run) => !run.archived && !isOwnedWorker(run))
   const knownIds = rootRuns ? new Set(rootRuns.map((run) => run.id)) : null
-  const matchedIds = rootRuns
+  const workingRuns = rootRuns?.filter((run) => isWorkingMember(run, activeIds))
+  const matchedIds = workingRuns
     ? new Set(
-        filterRuns(rootRuns, needle)
+        filterRuns(workingRuns, needle)
           .filter((run) => matchesOrigin(run, origin))
           .map((run) => run.id),
       )
@@ -152,6 +183,7 @@ export function filterProjectActivity(
 
   const directMatchedIds = new Set<string>()
   for (const task of project.tasks) {
+    if (!isActivityWorkingRoot(task)) continue
     const matched =
       knownIds && matchedIds && knownIds.has(task.runId)
         ? matchedIds.has(task.runId)
@@ -192,7 +224,7 @@ export function allowedLocalProjectIds(
   return allowed
 }
 
-const localTaskKey = (projectId: string, runId: string) => `${projectId}\u0000${runId}`
+export const localTaskKey = (projectId: string, runId: string) => `${projectId}\u0000${runId}`
 
 function isQueryOnlyFilter(filters: GlobalTaskFilters, selectedHosts: readonly string[]): boolean {
   return (
@@ -250,6 +282,7 @@ export function filterWorkspaceActivity({
     }
     const directMatchedIds = new Set<string>()
     for (const task of project.tasks) {
+      if (!isActivityWorkingRoot(task)) continue
       const key = localTaskKey(project.projectId, task.runId)
       const matched = knownKeys.has(key)
         ? matchedKeys.has(key)

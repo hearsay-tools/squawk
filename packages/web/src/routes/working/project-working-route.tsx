@@ -65,7 +65,11 @@ import {
   tasksSearchPlaceholder,
 } from '@/routes/task-list-parts'
 import { useTasksUrlState, useUrlQuery } from '@/routes/tasks-overview-url-state'
-import { filterProjectActivity, isWorkingRun } from './working-filter'
+import {
+  filterProjectActivity,
+  isActivityWorkingRoot,
+  isWorkingMember,
+} from './working-filter'
 import '@/routes/activity/activity-motion.css'
 import '@/routes/task-lists.css'
 
@@ -353,8 +357,8 @@ function useProjectWorkingView(
   const now = activityEnabled ? serverNow : fallbackNow
   const { motion, feed, paused } = useActivityMotion(activityEnabled ? activity.data : undefined, scopeId)
   const project = activityEnabled ? activity.data?.projects[0] : undefined
-  const activityRootIds = React.useMemo(
-    () => new Set((project?.tasks ?? []).map((task) => task.runId)),
+  const activeActivityRootIds = React.useMemo(
+    () => new Set((project?.tasks ?? []).filter(isActivityWorkingRoot).map((task) => task.runId)),
     [project],
   )
   const rootRuns = React.useMemo(
@@ -362,11 +366,8 @@ function useProjectWorkingView(
     [runs],
   )
   const workingRuns = React.useMemo(
-    () =>
-      rootRuns
-        ? rootRuns.filter((run) => isWorkingRun(run) || activityRootIds.has(run.id))
-        : undefined,
-    [rootRuns, activityRootIds],
+    () => (rootRuns ? rootRuns.filter((run) => isWorkingMember(run, activeActivityRootIds)) : undefined),
+    [rootRuns, activeActivityRootIds],
   )
   const filteredRuns = React.useMemo(
     () => filterRuns(workingRuns ?? [], query).filter((run) => matchesOrigin(run, origin)),

@@ -13,6 +13,14 @@ import { jsonResponse } from '@/test/fetch-routes'
 import { summaryOf } from '@/test/run-summary-fixture'
 import { ProjectFinishedRoute } from './tasks-overview'
 import { WorkspaceFinishedRoute } from './global-tasks'
+import {
+  makeHealthResponse,
+  makeHostProjectsEntry,
+  makeHostRunEntry,
+  makeHostsProjectsResponse,
+  makeProject,
+  makeProjectsResponse,
+} from '@/test/multi-host.testkit'
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -143,27 +151,23 @@ describe('WorkspaceFinishedRoute (/finished)', () => {
   })
 
   it('filters remote host search hits to finished runs on /finished when the host index is unavailable (B3)', async () => {
-    const projectEntry = (id: string, name: string) => ({
-      id,
-      name,
-      root: `/work/${id}`,
-      addedAt: '',
-      lastOpenedAt: '',
-      source: 'local',
-      status: 'ok',
-    })
+    const localProj = makeProject('alpha', 'Alpha')
+    const remoteProj = makeProject('remote-p', 'Remote')
     fetchMock.mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://cockpit.test')
       if (url.pathname === '/api/v1/projects') {
-        return jsonResponse({ projects: [projectEntry('alpha', 'Alpha')], bootProject: 'alpha', projectsDir: '~/projects' })
+        return jsonResponse(makeProjectsResponse([localProj]))
       }
       if (url.pathname === '/api/v1/workspace/runs-index') {
-        return jsonResponse({ runs: [], truncated: [], unread: [] })
+        return jsonResponse({ runs: [], perProjectLimit: 200, truncated: [], unread: [], referenceStatuses: {}, generation: 'g1', eventSeq: 1 })
       }
       if (url.pathname === '/api/v1/hosts/projects') {
-        return jsonResponse({
-          hosts: [{ id: 'h1', label: 'build-box', state: 'connected', projects: [projectEntry('remote-p', 'Remote')] }],
-        })
+        return jsonResponse(
+          makeHostsProjectsResponse({
+            localProjects: [localProj],
+            hosts: [makeHostProjectsEntry('h1', 'connected', [remoteProj], 'build-box')],
+          }),
+        )
       }
       if (url.pathname === '/api/v1/hosts/runs-index') {
         return jsonResponse({ error: 'index unavailable' }, 503)
@@ -171,15 +175,16 @@ describe('WorkspaceFinishedRoute (/finished)', () => {
       if (url.pathname === '/api/v1/hosts/runs-search') {
         return jsonResponse({
           runs: [
-            { ...DONE, id: 'r-remote-done', title: 'Remote finished deploy', projectId: 'remote-p', hostId: 'h1' },
-            { ...RUNNING, id: 'r-remote-run', title: 'Remote running deploy', projectId: 'remote-p', hostId: 'h1' },
+            makeHostRunEntry('h1', 'remote-p', 'r-remote-done', { title: 'Remote finished deploy', status: RUN_STATUS.done, archived: false }),
+            makeHostRunEntry('h1', 'remote-p', 'r-remote-run', { title: 'Remote running deploy', status: RUN_STATUS.running, archived: false }),
           ],
           unanswered: [],
-          truncated: false,
+          truncated: [],
         })
       }
-      if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [], defaultRunner: 'claude', configuredDefault: null })
-      return jsonResponse({ capabilities: { hosts: true }, taskFilters: [] })
+      if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
+      if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
+      return jsonResponse(makeHealthResponse('alpha'))
     })
 
     render(
