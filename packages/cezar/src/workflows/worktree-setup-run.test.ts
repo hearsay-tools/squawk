@@ -143,7 +143,7 @@ describe('worktree setup on task start (#917)', () => {
   it('an invalid worktreeSetup is reported and skipped', async () => {
     const f = await fixture({ worktreeSetup: { commands: 'npm ci' } });
     const id = await runToEnd(f, 'do the thing');
-    expect(messages(f, id).some((m) => m.startsWith('worktree setup skipped — worktreeSetup in .ai/cezar/config.json is invalid (commands:'))).toBe(true);
+    expect(messages(f, id).some((m) => m.startsWith('worktree setup skipped — worktreeSetup in .ai/squawk/config.json is invalid (commands:'))).toBe(true);
     expect(f.store.eventLog.readEvents(id).filter((e) => e.type === 'check-output' && (e as { stepId?: unknown }).stepId === undefined)).toHaveLength(0);
     expect(openingMessages(f)[0]).toContain(`Squawk's worktree setup did not run`);
     expect(f.store.getRun(id)?.worktreeSetup?.status).toBe('failed');
