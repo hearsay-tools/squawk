@@ -480,34 +480,36 @@ describe('picker data flows', () => {
   })
 
   describe('the run-mode note (#793)', () => {
-    const note = () => document.querySelector('[data-slot="run-mode-note"]')?.textContent
+    const noteEl = () => document.querySelector('[data-slot="run-mode-note"]')
+    const note = () => noteEl()?.textContent ?? null
 
-    it('sits under Start in two lines: the empty-prompt hint gives way to the mode note', async () => {
+    it('stays quiet for the isolated-worktree default, keeps the shortcut on Start, and omits the bottom template strip', async () => {
       serve()
       renderNewTask()
       await pillReady()
       const feedback = document.querySelector('[data-slot="composer-feedback"]') as HTMLElement
-      const modeNote = () => feedback.querySelector('[data-slot="new-task-mode-note"]')
-      expect(feedback.querySelector('[data-slot="run-mode-note"]')).not.toBeNull()
-      await waitFor(() => expect(modeNote()?.querySelector('[data-slot="new-task-start-hint"]')?.textContent).toBe('Describe a task above to start.'))
-      expect(feedback.querySelector('[data-slot="new-task-idle-feedback"]')?.children).toHaveLength(2)
+      expect(feedback.querySelector('[data-slot="run-mode-note"]')).toBeNull()
+      expect(feedback.querySelector('[data-slot="new-task-mode-note"]')).toBeNull()
+      expect(feedback.querySelector('[data-slot="new-task-start-hint"]')).toBeNull()
+      expect(document.querySelector('[data-slot="new-task-quick-prompts"]')).toBeNull()
+      const submitBtn = screen.getByRole('button', { name: 'Start task' })
+      expect(submitBtn.getAttribute('title')).toMatch(/^Start task \((⌘↵|Ctrl\+↵)\)$/)
+
       fireEvent.change(textarea(), { target: { value: 'Fix the bug' } })
-      await waitFor(() => expect(feedback.querySelector('[data-slot="new-task-start-hint"]')).toBeNull())
-      expect(modeNote()?.textContent).toContain('Start immediately with the selected configuration.')
+      await waitFor(() => expect(feedback.querySelector('[data-slot="run-mode-note"]')).toBeNull())
+      expect(feedback.querySelector('[data-slot="new-task-mode-note"]')).toBeNull()
     })
 
-    it('promises isolation only while the run will actually get a worktree', async () => {
+    it('warns only when the run will modify the repo working tree directly', async () => {
       serve()
       renderNewTask()
       await pillReady()
-      expect(note()).toBe('Runs in an isolated worktree — review everything before it lands.')
+      expect(note()).toBeNull()
 
-      // Unchecking the chip changes where the work lands, so it has to change what the header
-      // says. This is the regression: the line was printed unconditionally, so it kept promising
-      // isolation for a run that was about to edit the user's checkout directly.
       fireEvent.click(document.querySelector('[data-slot="worktree-toggle"]') as HTMLButtonElement)
       await waitFor(() => expect(note())
         .toBe('Runs in the repo working tree — your checkout is modified directly.'))
+      expect(noteEl()?.className).toContain('text-semantic-amber')
     })
 
     it('explains a non-git folder rather than warning about a checkout', async () => {
@@ -518,11 +520,12 @@ describe('picker data flows', () => {
       await pillReady()
       expect(note())
         .toBe('Runs in place — no git repository detected, so there is no worktree to isolate in.')
+      expect(noteEl()?.className).toContain('text-muted-foreground')
     })
 
     it('follows the workspace Worktree-off policy, not just an explicit click', async () => {
       // The resolved mode, not the draft: a run can land in the checkout because policy said so,
-      // and the header has to be honest about that too.
+      // and the note has to surface that too.
       serve({
         workspaceConfig: {
           ...WORKSPACE_CONFIG,
@@ -533,6 +536,7 @@ describe('picker data flows', () => {
       await pillReady()
       await waitFor(() => expect(note())
         .toBe('Runs in the repo working tree — your checkout is modified directly.'))
+      expect(noteEl()?.className).toContain('text-semantic-amber')
     })
   })
 

@@ -220,13 +220,13 @@ describe('the new-task draft store', () => {
 })
 
 describe('composerRunModeNote (#793)', () => {
-  // One line per place the run can land. The header used to print the first one unconditionally,
-  // so the other two states read as an outright false promise of isolation.
-  const cases: Array<{ worktree: boolean; hasGit: boolean; expected: string }> = [
+  // The safe isolated-worktree default stays quiet (Execution settings already states it);
+  // only non-default direct-checkout and non-git states surface a note below Start.
+  const cases: Array<{ worktree: boolean; hasGit: boolean; expected: string | null }> = [
     {
       worktree: true,
       hasGit: true,
-      expected: 'Runs in an isolated worktree — review everything before it lands.',
+      expected: null,
     },
     {
       worktree: false,
@@ -245,6 +245,4 @@ describe('composerRunModeNote (#793)', () => {
       expect(composerRunModeNote({ worktree, hasGit })).toBe(expected)
     })
   }
-
-
 })
