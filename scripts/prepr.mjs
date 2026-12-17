@@ -547,6 +547,44 @@ export function browserSpecLines(files, base, io = realIo) {
 
 const nulList = text => text.split('\0').filter(Boolean);
 
+const PACKAGED_DIR = 'packages/cezar/test/e2e';
+const PACKAGED_SPEC = /^packages\/cezar\/test\/e2e\/[^/]+\.test\.ts$/;
+const PACKAGED_HELPER = /^packages\/cezar\/test\/e2e\/(.+)\.(?:[cm]?[jt]sx?)$/;
+const PACKAGED_SOURCE = /^packages\/cezar\/src\/(.+)\.tsx?$/;
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The paths whose change can break the packaged CLI E2E specs' types: the cezar and contract
+ * packages, the cockpit-kit public declarations and the root workspace files.
+ */
+export const PACKAGED_TYPECHECK = /^(?:packages\/(?:cezar|contract)\/|packages\/web\/src\/plugin-kit\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)/;
+
+/** A test for whether a spec's text reads a changed file: a helper by its import path, a source module by its `dist/` path. */
+function packagedReads(files) {
+  const patterns = files.flatMap(f => {
+    const source = PACKAGED_SOURCE.exec(f);
+    if (source) return [new RegExp(`(?<![\\w-])dist/${escapeRegExp(source[1])}\\.js`)];
+    const helper = PACKAGED_SPEC.test(f) ? null : PACKAGED_HELPER.exec(f);
+    return helper ? [new RegExp(`['"/](?:\\./)?${escapeRegExp(helper[1])}(?:\\.[cm]?[jt]sx?)?['"]`)] : [];
+  });
+  return text => patterns.some(p => p.test(text));
+}
+
+/**
+ * A note naming the packaged CLI E2E specs the change edits or that read a changed file: a helper
+ * they import, or a source module they load from `dist/`. Only CI's build job runs them, after
+ * a build (hearsay-tools/squawk#5483).
+ */
+export function packagedSpecLines(files, io = realIo) {
+  const reads = packagedReads(files);
+  const specs = nulList(io.git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', `${PACKAGED_DIR}/*.test.ts`)).filter(p => PACKAGED_SPEC.test(p));
+  const matched = specs.filter(p => files.includes(p) || reads(io.readFile(p))).sort();
+  if (!matched.length) return [];
+  const one = matched.length === 1;
+  return [{ ok: true, text: `- note: ${matched.length} packaged CLI E2E ${one ? 'spec reads' : 'specs read'} the changed files; prepr does not run ${one ? 'it' : 'them'}, CI's \`Build and package\` job does. ${one ? 'Run it' : 'Run them'}: \`npm run test:package -- ${matched.join(' ')}\`` }];
+}
+
+
 /**
  * The changed paths against the merge base, and the ones among them git reports as deleted (the old
  * side of a rename included). Git's own status, not the file system: it holds on a case-insensitive
@@ -607,10 +645,11 @@ export function parsePreprArgs(argv) {
   };
 }
 
-function staticDirectChecks(base, docsOnly, fullLint) {
+function staticDirectChecks(base, docsOnly, fullLint, packaged) {
   return [
     fullLint ? ['lint', 'npm', ['run', '--silent', 'lint']] : ['repository lint', 'node', ['packages/cezar/src/lint/run.ts', '--repository-only']],
     ...(docsOnly ? [] : [['typecheck', 'npm', ['run', '--silent', 'typecheck']]]),
+    ...(packaged ? [['packaged CLI E2E typecheck', 'npm', ['run', '--silent', 'typecheck:package:source']]] : []),
     ['citations', 'node', ['.github/scripts/check-citations.cjs', '--base', base]],
     ['clones', 'node', ['.github/scripts/check-clones.cjs', '--base', base, '--head', 'HEAD']],
     ['spec statuses', 'node', ['.github/scripts/check-spec-status.cjs']],
@@ -635,14 +674,16 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, mod
   const runStatic = mode !== 'tests';
   const runTests = mode !== 'static';
   const docsOnly = files.every(isDocsPath);
+  const packaged = files.some(f => PACKAGED_TYPECHECK.test(f) && !isDocsPath(f));
   const directRuns = runStatic
-    ? [...staticDirectChecks(base, docsOnly, mode === 'static').map(([name, cmd, args]) => io.run(cmd, args).then(r => ({ ...r, name }))), complexityRun(base, io)]
+    ? [...staticDirectChecks(base, docsOnly, mode === 'static', packaged).map(([name, cmd, args]) => io.run(cmd, args).then(r => ({ ...r, name }))), complexityRun(base, io)]
     : [];
   const entries = runTests ? await testEntries(base, files, deleted, waitMs, mode === 'all', io) : [];
   if (runStatic) {
-    entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io), ...browserSpecLines(files, base, io));
+    entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io), ...browserSpecLines(files, base, io), ...packagedSpecLines(files, io));
     for (const r of await Promise.all(directRuns)) entries.push(entry(r.code === 0, `${r.name}${detail(r)}${loweredNotes(r.out)}`));
     if (docsOnly) entries.push({ ok: true, text: '- skipped: typecheck (docs-only change)' });
+    if (!packaged) entries.push({ ok: true, text: '- skipped: packaged CLI E2E typecheck (no change under packages/cezar, packages/contract, packages/web/src/plugin-kit or the root workspace files)' });
   }
   const failed = entries.some(e => !e.ok);
   const head = io.git('rev-parse', '--short', 'HEAD').trim();

@@ -52,6 +52,7 @@ const SKIPPED_KEYS = new Map([
   ['exclude', 'picks the files a tool skips'],
   ['files', 'picks the files tsc checks'],
   ['rootDir', 'names the source tree tsc checks'],
+  ['rootDirs', 'names the source trees tsc merges for relative imports'],
   ['inputs', 'names the files a Squeal test reads, for cache keys'],
   ['cwd', 'names a working directory, which loads nothing'],
 ]);
@@ -349,7 +350,7 @@ test('references follow the files and directories a JSON tool config loads', () 
   const files = new Set(['.oxlintrc.json', 'lint/plugin.ts', 'tsconfig.json', 'tsconfig.base.json', 'src/app.ts']);
   const oxlint = references(files, '.oxlintrc.json', '{\n  // plugins\n  "jsPlugins": ["./lint/plugin.ts"]\n}\n').found;
   assert.deepEqual([...oxlint], ['lint/plugin.ts']);
-  const ts = references(files, 'tsconfig.json', '{ "extends": "./tsconfig.base.json", "include": ["src"] }').found;
+  const ts = references(files, 'tsconfig.json', '{ "extends": "./tsconfig.base.json", "compilerOptions": { "rootDirs": ["./src", "./dist"] }, "include": ["src"] }').found;
   assert.deepEqual([...ts], ['tsconfig.base.json']);
 });
 
