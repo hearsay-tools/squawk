@@ -430,9 +430,8 @@ export function createApp(deps: ServerDeps): AppType {
     c.set('project', project);
     return servesProjectRoute(c) ? withProjectAdmission(project.dataDir, next, (error) => c.json({ error: error.message }, 409)) : next();
   };
-  // Only the global guards above and the project resolver are known to pass
-  // admitted API requests through. Capture them before mounting route families.
-  const settingsMiddleware = new Set<unknown>([...app.routes.map(route => route.handler), resolveProjectScope]);
+  // Capture the global API guards before mounting route families.
+  const settingsMiddleware = new Set<unknown>(app.routes.map(route => route.handler));
   /** Every method+path of the project table, under both prefixes; filled once `v1` and project plugin bundles mount. */
   const projectRoutePaths = new Set<string>();
   const servesProjectRoute = (c: Context): boolean =>
@@ -867,6 +866,9 @@ export function createApp(deps: ServerDeps): AppType {
     .route('/', agentConfigRoutes)
     .route('/', createSessionContextRoutes());
   for (const route of v1.routes) {
+    // Core project scope and task-actor guards pass admitted requests through.
+    // Capture their identities before any plugin bundle can add routes.
+    if (route.method === 'ALL' && (route.path === '*' || route.path === '/*')) settingsMiddleware.add(route.handler);
     if (route.method === 'ALL') continue;
     for (const prefix of [V1_PREFIX, V1_SCOPED_PREFIX]) projectRoutePaths.add(`${route.method} ${prefix}${route.path}`);
   }
