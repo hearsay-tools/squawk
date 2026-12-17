@@ -63,6 +63,7 @@ export function prepareCockpitSettings(definitions: CockpitSettingsSectionDefini
 }
 
 export function sealCockpitSettings(): void { sections.seal(); }
+export function cockpitSettingsSealed(): boolean { return sections.isSealed(); }
 
 /** Visibility never removes a write guard, including when several sections share a handler. */
 export function settingsRoutePolicy(path: string) {
