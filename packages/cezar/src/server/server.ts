@@ -578,6 +578,7 @@ export function createApp(deps: ServerDeps): AppType {
     const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
     const {
       navigation: _previous,
+      cockpitSettingsSections: _previousSettings,
       cockpitTaskFilters: _previousFilters,
       cockpitPageActions: _previousPageActions,
       ...snapshot
@@ -914,6 +915,7 @@ export function createApp(deps: ServerDeps): AppType {
     version,
     squawkPort: deps.squawkPort,
     isHostedMode,
+    settingsAdmin: () => capabilities().settingsAdmin,
     httpRoutes: deps.httpRoutes,
     onProjectRouteMounted: (entry) => { projectRoutePaths.add(entry); },
     server: serverPluginHost.context,
@@ -940,8 +942,10 @@ export function createApp(deps: ServerDeps): AppType {
     version,
     squawkPort: deps.squawkPort,
     isHostedMode,
+    settingsAdmin: () => capabilities().settingsAdmin,
     httpRoutes: deps.httpRoutes,
     server: serverPluginHost.context,
+    onProjectRouteMounted: entry => { projectRoutePaths.add(entry); },
     onManagedBodyLimitMounted: pluginGates.onManagedBodyLimitMounted,
     onSkipCompressionMounted: pluginGates.onSkipCompressionMounted,
   });

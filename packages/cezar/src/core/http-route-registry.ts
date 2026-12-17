@@ -16,6 +16,7 @@ export const HTTP_ROUTE_SCOPES = ['project', 'workspace'] as const;
 export type HttpRouteScope = typeof HTTP_ROUTE_SCOPES[number];
 
 export interface HttpRouteContext {
+  readonly settingsAdmin: () => boolean;
   readonly home: Home;
   readonly version: string;
   readonly squawkPort: () => number | undefined;
@@ -70,6 +71,8 @@ const routes = createKeyedRegistry<string, HttpRouteDefinition>({
 });
 
 const claimedPaths = new Map<string, HttpHandlerRouteDefinition>();
+
+export function httpHandlerPathClaimed(path: string): boolean { return claimedPaths.has(path); }
 
 function checkHandlerShape(route: HttpHandlerRouteDefinition): void {
   if (!(HTTP_ROUTE_METHODS as readonly string[]).includes(route.method)) {

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import {
   cockpitScreenEntityQuerySchema,
+  type CockpitSettingsSection,
   type CockpitNavigationItem,
   type CockpitPageAction,
   type CockpitTaskFilterItem,
@@ -14,6 +15,7 @@ import {
   cockpitTaskLines,
   cockpitTaskTabGroups,
 } from '../core/cockpit-items.ts';
+import { cockpitSettingsSections } from '../core/cockpit-settings.ts';
 import { checkCockpitScreenEntity } from '../core/cockpit-screen-registry.ts';
 import { UNREADABLE_RUN_ERROR } from './runs-routes-helpers.ts';
 import type { ProjectApiEnv } from './server-types.ts';
@@ -21,18 +23,21 @@ import { paramZodValidator, queryZodValidator } from './validators.ts';
 
 /** Visible cockpit navigation links, task-list filters, and page actions published on `GET /api/v1/health`. */
 export function cockpitHealthItems(
-  servesCockpitLink: (path: string) => boolean,
+  servesCockpitLink: (path: string, method?: string) => boolean,
   env: NodeJS.ProcessEnv = process.env,
 ): {
+  cockpitSettingsSections?: CockpitSettingsSection[];
   navigation?: CockpitNavigationItem[];
   cockpitTaskFilters?: CockpitTaskFilterItem[];
   cockpitPageActions?: CockpitPageAction[];
 } {
+  const settings = cockpitSettingsSections(env).filter(s => servesCockpitLink(s.readRoute) && servesCockpitLink(s.writeRoute, s.writeMethod));
   const navigation = cockpitNavigation(env).filter(({ target }) =>
     target.kind !== 'route' || servesCockpitLink(target.path));
   const taskFilters = cockpitTaskFilters(env);
   const pageActions = cockpitPageActions(env, servesCockpitLink);
   return {
+    ...(settings.length ? { cockpitSettingsSections: settings } : {}),
     ...(navigation.length ? { navigation } : {}),
     ...(taskFilters.length ? { cockpitTaskFilters: taskFilters } : {}),
     ...(pageActions.length ? { cockpitPageActions: pageActions } : {}),

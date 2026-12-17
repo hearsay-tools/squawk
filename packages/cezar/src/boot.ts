@@ -85,6 +85,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { sealRunners } = await import('./core/runner-registry.ts');
   const { sealHttpRoutes } = await import('./core/http-route-registry.ts');
   const { sealCockpitScreens } = await import('./core/cockpit-screen-registry.ts');
+  const { sealCockpitSettings } = await import('./core/cockpit-settings.ts');
   const { sealCockpitItems } = await import('./core/cockpit-items.ts');
   const { sealLiveTopics } = await import('./core/live-topic-registry.ts');
   const { sealServerHooks } = await import('./core/server-hook-registry.ts');
@@ -116,6 +117,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   await beforeSeal?.();
   sealBuiltInCliCommands();
   sealHttpRoutes();
+  sealCockpitSettings();
   sealCockpitScreens();
   sealCockpitItems();
   sealLiveTopics();

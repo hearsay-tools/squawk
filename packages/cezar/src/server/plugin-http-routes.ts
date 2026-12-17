@@ -8,6 +8,7 @@ import {
   type HttpRouteContext,
   type HttpRouteDefinition,
 } from '../core/http-route-registry.ts';
+import { settingsRoutePolicy } from '../core/cockpit-settings.ts';
 import type { ServerPluginContext } from '../core/server-hook-registry.ts';
 import type { Home } from '../home/home.ts';
 import { pluginLoadReport } from '../plugin/loader.ts';
@@ -17,6 +18,7 @@ export interface MountPluginHttpRoutesBaseInput {
   home: Home;
   version: string;
   squawkPort?: (() => number | undefined) | undefined;
+  settingsAdmin?: () => boolean;
   isHostedMode: () => boolean;
   httpRoutes?: readonly HttpRouteDefinition[] | undefined;
 }
@@ -37,6 +39,7 @@ export interface MountPluginRouteBundlesInput extends MountPluginHttpRoutesBaseI
 
 export interface MountPluginHttpHandlersInput extends MountPluginHttpRoutesBaseInput {
   routed: Hono;
+  onProjectRouteMounted?: (entry: string) => void;
   /** Shared cockpit server context forwarded to handler routes. */
   server?: ServerPluginContext | undefined;
   /** Called with the mounted Hono handler for each route whose `managesBodyLimit` is true. */
@@ -66,6 +69,7 @@ function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, 
     version: input.version,
     squawkPort: () => input.squawkPort?.(),
     isHostedMode: input.isHostedMode,
+    settingsAdmin: input.settingsAdmin ?? (() => false),
     fetchApp,
     server,
   };
@@ -184,16 +188,22 @@ export function createPluginHandlerMiddlewareGates() {
  * Mount single-path plugin HTTP handlers (hearsay-tools/squawk#4402) outside the `AppType` RPC
  * chain, after the global `/api/*` request-origin guard and before the SPA catch-all.
  */
-export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): (path: string) => boolean {
+export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): (path: string, method?: string) => boolean {
   const pluginHttpRoutes = input.httpRoutes ?? (httpRoutesSealed() ? registeredHttpRoutes() : []);
   const handlers = pluginHttpRoutes.filter((route) => !isHttpBundleRoute(route));
   if (handlers.length === 0) return () => false;
-  const gets = new Map<string, unknown>();
+  const mounted = new Map<string, unknown>();
 
   const routeContext = buildRouteContext(input.routed, input, input.server);
   for (const route of handlers) {
-    const handler = (c: Context) => route.handle(c.req.raw, routeContext);
-    if (route.method === 'GET') gets.set(route.path, handler);
+    const policy = settingsRoutePolicy(route.path);
+    const key = `${route.method} ${route.path}`;
+    if (policy?.project) input.onProjectRouteMounted?.(key);
+    const handler = (c: Context) => {
+      if (policy?.admin && !routeContext.settingsAdmin()) return c.json({ error: 'Run hsq remote-settings enable on the host.' }, 409);
+      return route.handle(c.req.raw, routeContext);
+    };
+    mounted.set(key, handler);
     if (route.managesBodyLimit) input.onManagedBodyLimitMounted?.(handler);
     if (route.skipCompression) input.onSkipCompressionMounted?.(handler);
     if (route.method === 'ALL') input.routed.all(route.path, handler);
@@ -202,10 +212,10 @@ export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): (pat
   // Resolve only after mounting finishes: Hono freezes its router on the first match.
   // Use the same terminal-handler rule as the middleware gates, including earlier
   // parameterized and wildcard routes. Never dispatch a request to test ownership.
-  return path => {
-    const expected = gets.get(path);
+  return (path, method = 'GET') => {
+    const expected = mounted.get(`${method} ${path}`);
     if (!expected) return false;
-    const matches = input.routed.router.match('GET', path)[0];
+    const matches = input.routed.router.match(method, path.replace('/:projectId/', '/default/'))[0];
     return matches.find(([[handler]]) => handler.length < 2)?.[0][0] === expected;
   };
 }

@@ -185,3 +185,77 @@ export const cockpitPageActionSchema = z.strictObject({
   target: cockpitTaskTargetSchema,
 });
 export type CockpitPageAction = z.infer<typeof cockpitPageActionSchema>;
+
+export const MAX_COCKPIT_SETTINGS_SECTIONS = 16;
+const reservedSettings = new Set([
+  'appearance', 'agents', 'agent-defaults', 'agent-config', 'session-context', 'resources', 'worktrees',
+  'projects', 'preferences', 'prompt-templates', 'general', 'skills', 'global',
+]);
+const fieldBase = {
+  id: cockpitItemIdSchema.refine(id => !['constructor', 'prototype'].includes(id)),
+  label: text(80), hint: text(240), more: text(600).optional(), advanced: z.boolean().optional(),
+};
+const uniqueIds = (items: { id: string }[]) => new Set(items.map(item => item.id)).size === items.length;
+export const cockpitSettingsFieldSchema = z.discriminatedUnion('type', [
+  z.strictObject({ ...fieldBase, type: z.literal('toggle') }),
+  z.strictObject({
+    ...fieldBase, type: z.literal('select'),
+    options: z.array(z.strictObject({ value: text(80), label: text(80), description: text(160).optional() }))
+      .min(1).max(32).refine(options => new Set(options.map(o => o.value)).size === options.length),
+  }),
+  z.strictObject({
+    ...fieldBase, type: z.literal('number'), min: z.number(), max: z.number(), step: z.number().positive().optional(),
+    integer: z.boolean().optional(), placeholder: text(80).optional(), required: z.boolean().optional(),
+  }).refine(f => f.min <= f.max),
+  z.strictObject({
+    ...fieldBase, type: z.literal('text'), maxLength: z.int().min(1).max(4000), multiline: z.boolean().optional(),
+    placeholder: text(160).optional(), required: z.boolean().optional(),
+  }),
+]);
+export type CockpitSettingsField = z.infer<typeof cockpitSettingsFieldSchema>;
+
+// Only literal plugin handler paths. Never let a health entry select a gateway, a
+// core resource or a second scope via a parameter, URL escape or dot segment.
+const reservedApiRoots = new Set([
+  'p', 'hosts', 'cockpit', 'health', 'projects', 'workspace', 'config', 'agent-config', 'session-context',
+  'events', 'github', 'repo', 'runs', 'run-summaries', 'workflows', 'worktrees', 'plan', 'providers', 'models',
+  'runners', 'runner-install', 'runner-skills', 'ui-state', 'skills', 'open-in', 'open-targets', 'fs', 'home', 'discover',
+]);
+const projectPrefix = '/api/v1/p/:projectId/';
+function settingsPath(path: string, scope: 'project' | 'global'): boolean {
+  const prefix = scope === 'project' ? projectPrefix : '/api/v1/';
+  const tail = path.slice(prefix.length);
+  return path.startsWith(prefix) && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(tail)
+    && !reservedApiRoots.has(tail.split('/')[0]!.toLowerCase());
+}
+export const cockpitSettingsSectionSchema = z.strictObject({
+  id: cockpitItemIdSchema.refine(id => !reservedSettings.has(id)), scope: z.enum(['project', 'global']),
+  title: text(60), description: text(160), icon: text(80), order: z.int(), requiresSettingsAdmin: z.boolean().optional(),
+  kind: z.literal('fields'), fields: z.array(cockpitSettingsFieldSchema).min(1).max(24).refine(uniqueIds),
+  readRoute: text(512), writeRoute: text(512), writeMethod: z.enum(['PATCH', 'PUT']),
+}).refine(s => s.readRoute !== s.writeRoute && settingsPath(s.readRoute, s.scope) && settingsPath(s.writeRoute, s.scope));
+export type CockpitSettingsSection = z.infer<typeof cockpitSettingsSectionSchema>;
+export const cockpitSettingsSectionsSchema = z.array(cockpitSettingsSectionSchema).max(MAX_COCKPIT_SETTINGS_SECTIONS).refine(uniqueIds);
+
+export function validSettingsNumber(field: Extract<CockpitSettingsField, { type: 'number' }>, value: number): boolean {
+  if (!Number.isFinite(value) || value < field.min || value > field.max || (field.integer && !Number.isSafeInteger(value))) return false;
+  if (!field.step) return true;
+  const steps = (value - field.min) / field.step;
+  return Math.abs(Math.round(steps) - steps) < 1e-8;
+}
+
+/** A partial read is valid. Only supplied keys can become saved values. */
+export function cockpitSettingsReadSchema(fields: CockpitSettingsField[]) {
+  const values = z.record(cockpitItemIdSchema, z.union([z.boolean(), z.number(), z.string().max(4000), z.null()]));
+  return z.strictObject({ editable: z.boolean().optional(), values: values.refine(record =>
+    Object.entries(record).every(([key, value]) => {
+      const field = fields.find(f => f.id === key);
+      switch (field?.type) {
+        case 'toggle': return typeof value === 'boolean';
+        case 'select': return field.options.some(o => o.value === value);
+        case 'text': return typeof value === 'string' && value.length <= field.maxLength;
+        case 'number': return value === null ? !field.required : typeof value === 'number' && validSettingsNumber(field, value);
+        default: return false;
+      }
+    })) });
+}
