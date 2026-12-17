@@ -325,8 +325,11 @@ two outcomes [§ Before the PR](#before-the-pr) names.
   says to run tests yourself when a result is unknown. In this repo, it does
   not. When Squeal leaves a file `unknown`, its remote is unreachable, or it
   reports `No result for <path>`, do not run `vitest`, `node --test`, `npm test`
-  or `squeal exec` yourself. Run `squeal retry <file>` once, then push and let CI
-  decide (hearsay-tools/squawk#5484).
+  or `squeal exec` yourself. Run `squeal retry <file>` once. If `npm run prepr`
+  then lists the file as `pending`, push and let CI decide. If it fails on an
+  edited or direct test file, get that verdict through Squeal and run
+  `npm run prepr` again before the push. If Squeal still has no verdict, report
+  the blocker; do not run the file yourself (hearsay-tools/squawk#5484).
 
 With no daemon, run `squeal start` first. This also covers a file Squeal
 re-runs only because the change edited a document it reads, for example
