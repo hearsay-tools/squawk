@@ -17,7 +17,7 @@ import { releaseActivityService } from './service.ts';
 import { activityProjectTopic, activityWorkspaceTopic } from './topic.ts';
 import { activityTracker } from './tracker.ts';
 
-/** Health's `capabilities.activity`: the cockpit offers the Activity views only while it is true. */
+/** Health's `capabilities.activity`: the Working page shows the live Activity view while it is true. */
 export const activityCapability: CapabilityDefinition = {
   name: 'activity',
   evaluate: () => true,
@@ -37,12 +37,4 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerHttpRoute(activityHttpRoute);
   api.registerLiveTopic(activityWorkspaceTopic);
   api.registerLiveTopic(activityProjectTopic);
-  api.registerCockpitNavigation({
-    id: 'activity', label: 'Activity', icon: 'activity', scope: 'project', order: 20, mobile: 'tab',
-    target: { kind: 'page', path: '/activity' },
-  });
-  api.registerCockpitNavigation({
-    id: 'all-activity', label: 'All activity', icon: 'activity', scope: 'workspace', order: 20,
-    target: { kind: 'page', path: '/activity' },
-  });
 }

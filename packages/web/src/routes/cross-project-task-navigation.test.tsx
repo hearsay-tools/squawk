@@ -172,8 +172,8 @@ async function expectTheRunWasReadFromItsOwnProject() {
 }
 
 describe('opening another project’s task without a reload', () => {
-  it('reads the run from its own project from global Tasks and a warm project jump', async () => {
-    renderAt('/tasks')
+  it('reads the run from its own project from global Finished and a warm project jump', async () => {
+    renderAt('/finished')
     fireEvent.click(await screen.findByRole('link', { name: 'Do the thing' }, ROUTE_WAIT))
     await expectTheRunWasReadFromItsOwnProject()
 
@@ -182,8 +182,8 @@ describe('opening another project’s task without a reload', () => {
     cleanup()
     localStorage.clear()
     paths = []
-    renderAt(`/p/${BOOT}/`)
-    await screen.findByRole('heading', { name: /^Project tasks/ }, ROUTE_WAIT)
+    renderAt(`/p/${BOOT}/finished`)
+    await screen.findByRole('heading', { name: /^Finished/ }, ROUTE_WAIT)
     fireEvent.click(screen.getByRole('button', { name: 'Open the other project’s task' }))
     await expectTheRunWasReadFromItsOwnProject()
   }, TEST_TIMEOUT)

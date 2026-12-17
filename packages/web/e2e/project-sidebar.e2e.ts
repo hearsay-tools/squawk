@@ -40,9 +40,9 @@ const hasForge = (projectId: string) => projectId === bootProject && forgeAvaila
 /** Every view is one labeled row in NAV_ITEMS order (hearsay-tools/squawk#5162). */
 function expectedNavHrefs(projectId: string): string[] {
   return [
-    scoped(projectId, '/'),
     scoped(projectId, '/needs-you'),
-    scoped(projectId, '/activity'),
+    scoped(projectId, '/working'),
+    scoped(projectId, '/finished'),
     scoped(projectId, '/git'),
     ...(hasForge(projectId) ? [scoped(projectId, '/github')] : []),
     ...(automationsAvailable ? [scoped(projectId, '/automations')] : []),
@@ -135,7 +135,7 @@ describe('the project sidebar', () => {
   it('keeps other projects on the rail and one scoped header and tab row in the sidebar', () => {
     browser.goto(baseUrl + scoped(bootProject, '/'))
     browser.waitForFunction(`document.querySelector('${mark(BETA.id)}') !== null`)
-    assertProject(bootProject, '/')
+    assertProject(bootProject, '/needs-you')
     expect(browser.waitForValue(`Array.from(document.querySelectorAll('[data-slot="rail-project"]')).map(el => el.dataset.projectId)`,
       value => Array.isArray(value) && value.length === 3)).toEqual([bootProject, ALPHA.id, BETA.id])
     browser.screenshot(`${artifactsDir}/sidebar-projects.png`)
@@ -145,7 +145,7 @@ describe('the project sidebar', () => {
     browser.goto(baseUrl + scoped(bootProject, '/git'))
     assertProject(bootProject, '/git')
     browser.click(mark(ALPHA.id))
-    assertProject(ALPHA.id, '/')
+    assertProject(ALPHA.id, '/needs-you')
     expect(browser.waitForValue(`document.querySelector('${header} [data-slot="project-header-name"]')?.textContent`, value => value === ALPHA.name)).toBe(ALPHA.name)
     // The bare sibling repo has no GitHub row.
     browser.click(`${nav} a[href="${scoped(ALPHA.id, '/git')}"]`)
@@ -163,7 +163,7 @@ describe('the project sidebar', () => {
     browser.evaluate(`localStorage.setItem('cez-sidebar-collapsed', JSON.stringify({ '${ALPHA.id}': true, '${bootProject}': false }))`)
     try {
       browser.goto(baseUrl + scoped(ALPHA.id, '/'))
-      assertProject(ALPHA.id, '/')
+      assertProject(ALPHA.id, '/needs-you')
       expect(waitForSettledSample(browser, `document.querySelector('${header}')?.getBoundingClientRect().width > 0`)).toBe(true)
       expect(browser.isVisible('[data-slot="project-task-navigation"]')).toBe(true)
     } finally {

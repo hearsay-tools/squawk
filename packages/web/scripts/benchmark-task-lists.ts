@@ -175,7 +175,7 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
           const browserPids = new Set<number>((await request('SystemInfo.getProcessInfo')).processInfo.map((process: { id: number }) => process.id))
           stopMemory = startMemoryProbe(fixture.server.pid!, browserPids)
           await page('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-          await page('Page.navigate', { url: `${fixture.origin}${scope === 'project' ? '/p/boot/' : '/tasks'}?tasks=${tier}${setting === 'grouped' ? '&group=project' : ''}` })
+          await page('Page.navigate', { url: `${fixture.origin}${scope === 'project' ? '/p/boot/finished' : '/finished'}?tasks=${tier}${setting === 'grouped' ? '&group=project' : ''}` })
           await until(`document.querySelector('[data-slot="${scope === 'project' ? 'task-summary-row' : 'global-task-row'}"]')`)
           await until(`window.__cezIdle === true && document.fonts.status === 'loaded'`)
           await evaluate('window.__taskListProbe.commits=[];window.__taskListProbe.longTasks=[];window.__taskListProbe.events=[]')
@@ -201,13 +201,13 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
           const streamMs = performance.now() - streamAt
           const sample = await evaluate(`(()=>{
             const s=window.__taskListProbe;let fibers=0;const visit=n=>{if(!n)return;fibers++;visit(n.child);visit(n.sibling)};visit(s.root.current);
-            const route=document.querySelector('[data-route="${scope === 'project' ? 'tasks' : 'global-tasks'}"]');
+            const route=document.querySelector('[data-route="${scope === 'project' ? 'finished' : 'global-finished'}"]');
             return {mountedRows:route.querySelectorAll('[data-slot=task-summary-row],[data-slot=task-table-row],[data-slot=task-card],[data-slot=global-task-row]').length,rowsWithRunId:route.querySelectorAll('[data-run-id]').length,allMountedRows:document.querySelectorAll('[data-run-id]').length,domNodes:document.querySelectorAll('*').length,fibers,commits:s.commits,renderedRows:s.renderedRows,longTasks:s.longTasks,eventTiming:s.events,representation:route.querySelector('[data-slot="task-cards"]')?.getClientRects().length?'cards':route.dataset.presentation};
           })()`)
           const api: number[] = []
           for (let i = 0; i < 10; i++) { const at = performance.now(); const response = await fetch(`${fixture.origin}/api/v1/projects`); await response.arrayBuffer(); if (!response.ok) throw new Error(`API ${response.status}`); api.push(performance.now() - at) }
           const frames = await evaluate(`new Promise(resolve=>{const owner=document.querySelector('[data-slot="main"]');if(!owner){resolve([]);return}const times=[];let previous=performance.now(),n=0;function frame(now){times.push(now-previous);previous=now;owner.scrollTop+=64;if(++n<${values.smoke ? 2 : 60})requestAnimationFrame(frame);else resolve(times)}requestAnimationFrame(frame)})`)
-          const expand = `document.querySelector('[data-route="${scope === 'project' ? 'tasks' : 'global-tasks'}"] button[data-task-control="usage"]')`
+          const expand = `document.querySelector('[data-route="${scope === 'project' ? 'finished' : 'global-finished'}"] button[data-task-control="usage"]')`
           if (await evaluate(`!!(${expand})`)) {
             interactions.push(await interact('Expand', expand))
             await page('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', windowsVirtualKeyCode: 27 })

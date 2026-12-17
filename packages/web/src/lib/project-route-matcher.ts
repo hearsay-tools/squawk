@@ -29,6 +29,3 @@ export type ProjectRouteMatcher = (
 /** The app's route matcher. `App` provides the real `matchProjectRoute`; there is no default,
  *  because a switch without the route table cannot tell a page from a 404. */
 export const ProjectRouteMatcherContext = React.createContext<ProjectRouteMatcher | null>(null)
-
-/** This global route stays in the workspace even when its plugin is absent. */
-export const WORKSPACE_PLUGIN_PAGE = '/activity'

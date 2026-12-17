@@ -59,8 +59,8 @@ afterAll(async () => {
 })
 
 const pages = [
-  { name: 'project', path: () => `/p/${project}/`, row: '[data-slot="task-card"], [data-slot="task-table-row"]' },
-  { name: 'global', path: () => '/tasks', row: '[data-slot="global-task-row"]' },
+  { name: 'project', path: () => `/p/${project}/finished`, row: '[data-slot="task-card"], [data-slot="task-table-row"]' },
+  { name: 'global', path: () => '/finished', row: '[data-slot="global-task-row"]' },
 ]
 
 describe('task status groups and origin filter', () => {
@@ -71,10 +71,9 @@ describe('task status groups and origin filter', () => {
       browser.waitForFunction(`document.querySelector('${group('Finished')}') !== null`)
       browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.classList.toggle('dark', ${theme === 'dark'})`)
 
-      // Needs you is yellow. Finished holds a failed task, so its heading dot is red, as is the
-      // failed task's own status dot.
+      // Finished holds a failed task, so its heading dot is red, as is the failed task's own status dot.
       expect(browser.waitForValue(`[...document.querySelectorAll('[data-slot="task-status-group"]')].map(g => g.dataset.bucket + ':' + g.dataset.tone).join(',')`,
-        (value: string) => value === 'Needs you:pending,Finished:danger')).toBe('Needs you:pending,Finished:danger')
+        (value: string) => value === 'Finished:danger')).toBe('Finished:danger')
       expect(browser.waitForValue(`document.querySelector('${group('Finished')} [data-run-id="failed"] [data-slot="pill"] [data-slot="status-dot"]')?.dataset.tone ?? null`,
         (tone: string | null) => tone === 'danger')).toBe('danger')
       expect(browser.text(`${group('Finished')} [data-slot="status-group-toggle"]`)).toContain('3')

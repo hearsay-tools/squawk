@@ -1289,7 +1289,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     await waitFor(() =>
       expect(
         document.querySelector('[data-slot="group-project-link"]')?.getAttribute('href'),
-      ).toBe('/p/api/'),
+      ).toBe('/p/api/finished'),
     )
   })
 

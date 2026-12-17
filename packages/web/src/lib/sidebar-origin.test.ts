@@ -104,11 +104,11 @@ describe('sidebarHidesRun', () => {
 
 describe('sidebarSectionPath', () => {
   it('opens Working and Finished on the filter, and Needs you on every origin', () => {
-    expect(sidebarSectionPath('Finished', 'all')).toBe('/?section=finished')
-    expect(sidebarSectionPath('Finished', 'direct')).toBe('/?origin=direct&section=finished')
-    expect(sidebarSectionPath('Working', 'automations')).toBe('/?origin=automations&section=working')
-    expect(sidebarSectionPath('Needs you', 'direct')).toBe('/?section=needs-you')
-    expect(sidebarSectionPath('Needs you', 'automations')).toBe('/?section=needs-you')
+    expect(sidebarSectionPath('Finished', 'all')).toBe('/finished')
+    expect(sidebarSectionPath('Finished', 'direct')).toBe('/finished?origin=direct')
+    expect(sidebarSectionPath('Working', 'automations')).toBe('/working?origin=automations')
+    expect(sidebarSectionPath('Needs you', 'direct')).toBe('/needs-you')
+    expect(sidebarSectionPath('Needs you', 'automations')).toBe('/needs-you')
   })
 })
 

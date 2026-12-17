@@ -107,6 +107,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
   return [
     mkRun(f.run.barrier, 'Release cutover checklist', {
       createdAt: ts(-500 - age),
+      finishedAt: ts(-120 - age),
       cards: [
         mkCard(f.card.blk1, f.run.barrier, { blocking: true, title: 'Approve database migration plan' }),
         mkCard(f.card.blk2, f.run.barrier, { blocking: true, title: 'Confirm rollback window' }),
@@ -124,6 +125,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
     mkRun(f.run.review, 'Audit webhook retry headers', { status: RUN_STATUS.review, createdAt: ts(-400 - age) }),
     mkRun(f.run.opOnly, 'Provision staging queue', {
       createdAt: ts(-300 - age),
+      finishedAt: ts(-90 - age),
       cards: [mkCard(f.card.opOnly, f.run.opOnly, {
         kind: 'start_task', authority: 'operator', title: 'Launch queue worker',
         context: 'The staging queue is provisioned. **Start** to launch a new top-level worker task that bootstraps the queue worker, verifies its health checks, and reports the first processed message back to this thread.',
@@ -132,6 +134,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
     }),
     mkRun(f.run.manualDone, 'Publish release notes', {
       createdAt: ts(-200 - age),
+      finishedAt: ts(-80 - age),
       cards: [
         mkCard(f.card.doneAlways, f.run.manualDone, { notify: 'always', title: 'Confirm release notes published', payload: { url: 'https://example.com/releases', linkLabel: 'Release notes' } }),
         mkCard(f.card.doneDismiss, f.run.manualDone, { notify: 'while-open', title: 'Archive old release draft' }),
@@ -139,6 +142,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
     }),
     mkRun(f.run.activityCard, 'Verify billing alerts', {
       createdAt: ts(-100 - age),
+      finishedAt: ts(-50 - age),
       cards: [mkCard(f.card.actCard, f.run.activityCard, { notify: 'while-open', title: 'Confirm billing alert routing' })],
     }),
     mkRun(f.run.questionStack, 'Cutover decision and checks', {
@@ -269,7 +273,18 @@ beforeAll(async () => {
   // Keep 6 `shown` runs (using `askQuestion` as the tier-1 question run) so all 6 stay inside
   // the sidebar's 10-row Needs you cut alongside the older `live` runs.
   const shownRuns = cardRuns(shown, 0, shownAskSeq).filter(run => run.id !== shown.run.questionStack)
-  const liveRuns = cardRuns(live, LIVE_AGE_SEC, liveAskSeq).filter(run => run.id !== live.run.review)
+  // Keep `shown.run.activityCard` completed for the honest done-dot assertion, while `live.run.activityCard`
+  // waits on a timer so it stays on Working and verifies the non-blocking action link in both scopes.
+  const liveRuns = cardRuns(live, LIVE_AGE_SEC, liveAskSeq)
+    .filter(run => run.id !== live.run.review)
+    .map(run => run.id === live.run.activityCard
+      ? {
+          ...run,
+          status: RUN_STATUS.waiting,
+          finishedAt: undefined,
+          waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: ts(-100 - LIVE_AGE_SEC), phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: ts(3600) }],
+        }
+      : run)
   seedRuns(root, [...shownRuns, ...liveRuns])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
@@ -289,38 +304,44 @@ afterAll(async () => {
 
 describe('Supervisor Cards S1b', () => {
   it('orders Needs you by 5 tiers with amber section dot, honest done dots, urgent tint, and card badges', () => {
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/needs-you`)
     const shownRunIds = Object.entries(shown.run)
       .filter(([key]) => key !== 'questionStack')
       .map(([, id]) => id)
+    const completedRunIds = [shown.run.barrier, shown.run.opOnly, shown.run.manualDone, shown.run.activityCard]
     const order = waitForSettledSample(browser, `(() => {
       const own = new Set(${JSON.stringify(shownRunIds)});
+      const completed = new Set(${JSON.stringify(completedRunIds)});
       const count = (els, selector) => els.reduce((n, el) => n + el.querySelectorAll(selector).length, 0);
-      const group = document.querySelector('[data-slot="task-status-group"][data-bucket="Needs you"]');
-      if (!group) return null;
-      const rows = [...group.querySelectorAll('[data-task-row="true"]')].filter(r => own.has(r.getAttribute('data-run-id')));
-      const sidebarRows = [...document.querySelectorAll('[data-slot="quick-list-bucket"][data-bucket="Needs you"] [data-slot="task-row"]')]
+      const bucket = document.querySelector('[data-slot="quick-list-bucket"][data-bucket="Needs you"]');
+      if (!bucket) return null;
+      const sidebarRows = [...bucket.querySelectorAll('[data-slot="task-row"]')]
         .filter(r => own.has(r.getAttribute('data-run-id')));
-      if (rows.length < own.size || sidebarRows.length < own.size) return null;
+      const pageGroups = [...document.querySelectorAll('[data-slot="needs-you-group"]')]
+        .map(g => {
+          const href = g.querySelector('[data-slot="needs-you-group-header"] a[href]')?.getAttribute('href') ?? '';
+          const match = href.match(/\\/tasks\\/(?<id>[^/?#]+)/);
+          return { id: match?.groups?.id ? decodeURIComponent(match.groups.id) : '', doneDot: Boolean(g.querySelector('[data-slot="needs-you-group-header"] [data-slot="status-dot"][data-tone="success"]')) };
+        })
+        .filter(g => own.has(g.id));
+      if (sidebarRows.length < own.size || pageGroups.length < own.size) return null;
       return {
-        tone: group.getAttribute('data-tone'),
-        ids: rows.map(r => r.getAttribute('data-run-id')),
-        urgentCount: rows.filter(r => r.getAttribute('data-urgent') === 'true').length,
-        tableBadges: count(rows, '[data-slot="task-card-badge"]'),
+        tone: bucket.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone') ?? null,
+        sidebarIds: sidebarRows.map(r => r.getAttribute('data-run-id')),
+        pageIds: pageGroups.map(g => g.id),
         sidebarBadges: count(sidebarRows, '[data-slot="task-card-badge"]'),
-        doneDotCount: count(rows.filter(r => r.matches('[data-status="done"]')), '[data-tone="success"]'),
+        doneDotCount: pageGroups.filter(g => completed.has(g.id) && g.doneDot).length,
       };
-    })()`) as { tone: string; ids: string[]; urgentCount: number; tableBadges: number; sidebarBadges: number; doneDotCount: number }
+    })()`) as { tone: string | null; sidebarIds: string[]; pageIds: string[]; sidebarBadges: number; doneDotCount: number }
 
     expect(order.tone).toBe('pending')
-    expect(order.ids).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
-    expect(order.urgentCount).toBe(6)
-    expect(order.tableBadges).toBe(5)
+    expect(order.sidebarIds).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
+    expect(order.pageIds).toEqual([shown.run.barrier, shown.run.askQuestion, shown.run.review, shown.run.opOnly, shown.run.manualDone, shown.run.activityCard])
     expect(order.sidebarBadges).toBe(5)
-    expect(order.doneDotCount).toBeGreaterThanOrEqual(4)
+    expect(order.doneDotCount).toBe(4)
 
-    snap('tasks-desktop-dark', '[data-slot="task-status-group"][data-bucket="Needs you"]', 'dark')
-    snap('tasks-desktop-light', '[data-slot="task-status-group"][data-bucket="Needs you"]', 'light')
+    snap('tasks-desktop-dark', '[data-slot="quick-list-bucket"][data-bucket="Needs you"]', 'dark')
+    snap('tasks-desktop-light', '[data-slot="quick-list-bucket"][data-bucket="Needs you"]', 'light')
   })
 
   it('renders the card dock in task thread across desktop and mobile light/dark themes', () => {
@@ -596,7 +617,7 @@ describe('Supervisor Cards S1b', () => {
   it('links non-blocking actions to Needs you in the current Activity scope', () => {
     const badge = `[data-activity-row="${live.run.activityCard}"] [data-slot="activity-actions"]`
     for (const scope of [`/p/${encodeURIComponent(project)}`, '']) {
-      browser.goto(`${base}${scope}/activity`)
+      browser.goto(`${base}${scope}/working`)
       const action = browser.waitForValue(`(() => {
         const link = document.querySelector('${badge}');
         return link ? { href: link.getAttribute('href'), text: link.textContent } : null;
@@ -626,10 +647,10 @@ describe('Supervisor Cards S1b', () => {
     browser.click(`[data-card-id="${live.card.opOnly}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.opOnly}"]') === null`)
 
-    // Open the newly created task from Tasks list and verify provenance line + link back
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    // Open the newly created task from the sidebar quick list and verify provenance line + link back
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/needs-you`)
     const launchedId = waitForSettledSample(browser, `(() => {
-      const rows = [...document.querySelectorAll('[data-task-row="true"]')];
+      const rows = [...document.querySelectorAll('[data-slot="task-row"], [data-task-row="true"]')];
       const match = rows.find((r) => r.textContent?.includes('Operator-edited queue worker'));
       return match?.getAttribute('data-run-id') ?? null;
     })()`) as string

@@ -495,13 +495,13 @@ describe('sidebar wiring', () => {
     const other = held === '/api/v1/health' ? 'projects' : 'health'
     await waitFor(() => expect(client.getQueryCache().findAll().some(query =>
       query.queryKey.includes(other) && query.state.data !== undefined)).toBe(true))
-    const core = 'Tasks,Needs you,Git,GitHub,Skills,Workflows,Settings'
+    const core = 'Needs you,Working,Finished,Git,GitHub,Skills,Workflows,Settings'
     const tabs = () => [...document.querySelectorAll('[data-slot="mobile-tab-bar"] [data-tab]')].map(tab => tab.getAttribute('data-tab'))
     if (held === '/api/v1/health') {
       await screen.findByRole('navigation', { name: 'Main' })
       record()
       expect([...seen]).toEqual([core])
-      expect(tabs()).toEqual(['/', '/needs-you', '/github', 'more'])
+      expect(tabs()).toEqual(['/needs-you', '/working', '/finished', '/github', 'more'])
     } else {
       expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
       expect(tabs()).toEqual([])
@@ -512,9 +512,9 @@ describe('sidebar wiring', () => {
     await waitFor(() => expect(document.querySelector(below)).not.toBeNull())
     record()
     observer.disconnect()
-    const full = 'Tasks,Needs you,Activity,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'
+    const full = 'Needs you,Working,Finished,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'
     expect([...seen]).toEqual(held === '/api/v1/health' ? [core, full] : [full])
-    expect(tabs()).toEqual(['/', '/needs-you', '/activity', '/github', 'more'])
+    expect(tabs()).toEqual(['/needs-you', '/working', '/finished', '/github', 'more'])
   })
 
   it('counts only current-project sessions in the task list header', async () => {
@@ -676,12 +676,13 @@ describe('document title wiring', () => {
     serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/run-summaries': [] })
     renderShell('/p/cezar/')
 
-    await waitFor(() => expect(document.title).toBe(`cezar — Tasks · Squawk`))
+    await waitFor(() => expect(document.title).toBe(`cezar — Needs you · Squawk`))
   })
 
   it.each([
-    ['/tasks', 'Workspace/All tasks'],
-    ['/activity', 'Workspace/All activity'],
+    ['/needs-you', 'Workspace/Needs you'],
+    ['/working', 'Workspace/Working'],
+    ['/finished', 'Workspace/Finished'],
     ['/tools', 'Workspace/Tools'],
     ['/tools/', 'Workspace/Tools'],
     ['/settings/global/projects', 'Workspace/Settings / Projects'],
@@ -729,9 +730,9 @@ describe('document title wiring', () => {
     })
     renderShell('/p/cezar/')
 
-    await waitFor(() => expect(document.title).toBe(`cezar — Tasks · Squawk`))
-    fireEvent.click(inSidebar().getByRole('link', { name: 'Activity' }))
-    await waitFor(() => expect(document.title).toBe(`cezar — Activity · Squawk`))
+    await waitFor(() => expect(document.title).toBe(`cezar — Needs you · Squawk`))
+    fireEvent.click(inSidebar().getByRole('link', { name: 'Working' }))
+    await waitFor(() => expect(document.title).toBe(`cezar — Working · Squawk`))
   })
 
   it('reacts to live project and task title cache updates', async () => {
@@ -1069,7 +1070,9 @@ describe('project rail wiring', () => {
     renderShell('/p/cezar/')
 
     const nav = await rail()
-    await waitFor(() => expect(within(nav).getByRole('link', { name: 'All projects' })).toBeTruthy())
+    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Needs you' })).toBeTruthy())
+    expect(within(nav).getByRole('link', { name: 'Working' })).toBeTruthy()
+    expect(within(nav).getByRole('link', { name: 'Finished' })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: 'Add project' })).toBeTruthy()
     expect(nav.querySelectorAll('[data-slot="rail-project"]')).toHaveLength(1)
   })
@@ -1113,7 +1116,7 @@ it('shows the Git view\'s checkout and sections, read for the URL project, inste
   expect(document.querySelector('[data-slot="quick-list"]')).toBeNull()
 })
 
-it.each(['/tasks', '/tools', '/activity'])('keeps sidebar navigation on its displayed boot project from %s', async (entry) => {
+it.each(['/needs-you', '/working', '/finished', '/tools'])('keeps sidebar navigation on its displayed boot project from %s', async (entry) => {
   setApiScope('shop')
   serve({
     '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
@@ -1129,7 +1132,8 @@ it.each(['/tasks', '/tools', '/activity'])('keeps sidebar navigation on its disp
   // No one project's view tabs: the rail switches projects (hearsay-tools/squawk#4947).
   expect(sidebar.queryByRole('navigation', { name: 'Main' })).toBeNull()
   // The body lists workspace pages, unscoped, and never the boot project's tasks (hearsay-tools/squawk#4913).
-  expect(within(workspace).getByRole('link', { name: 'All tasks' }).getAttribute('href')).toBe('/tasks')
+  expect(within(workspace).getByRole('link', { name: 'Working' }).getAttribute('href')).toBe('/working')
+  expect(within(workspace).getByRole('link', { name: 'Finished' }).getAttribute('href')).toBe('/finished')
   expect(document.querySelector('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBeNull()
   expect(sidebar.queryByText('Boot task')).toBeNull()
   // Publishing navigation context must not change the routed view's API scope.
@@ -1188,8 +1192,8 @@ it('shows the global Settings group and the workspace pages, and no project grou
   await expectGlobalSettingsGroup('/settings/global/appearance')
   expect(screen.queryByRole('navigation', { name: /^This project/ })).toBeNull()
   const workspace = screen.getByRole('navigation', { name: 'Workspace' })
-  await within(workspace).findByRole('link', { name: 'All activity' })
-  expect([...workspace.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['All tasks', '/tasks'], ['Needs you', '/needs-you'], ['All activity', '/activity'], ['Tools', '/tools']])
+  await within(workspace).findByRole('link', { name: 'Working' })
+  expect([...workspace.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Needs you', '/needs-you'], ['Working', '/working'], ['Finished', '/finished'], ['Tools', '/tools']])
 })
 
 describe('GitHub view sidebar list (#622)', () => {
@@ -1325,8 +1329,9 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
   })
 
   it.each([
-    ['/tasks', 'All tasks'],
-    ['/activity', 'All activity'],
+    ['/needs-you', 'Needs you'],
+    ['/working', 'Working'],
+    ['/finished', 'Finished'],
     ['/tools', 'Tools'],
     ['/settings/global/projects', 'Settings / Projects'],
   ])('shows workspace scope and opens the navigation drawer on global route %s', async (entry, expectedTitle) => {

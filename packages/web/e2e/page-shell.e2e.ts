@@ -23,8 +23,9 @@ interface ShellSample {
 }
 
 const ROUTES = [
-  { name: 'Project tasks', path: '/', scoped: true, template: 'Table' },
-  { name: 'All tasks', path: '/tasks', scoped: false, template: 'Table' },
+  { name: 'Project finished', path: '/finished', scoped: true, template: 'Table' },
+  { name: 'Workspace finished', path: '/finished', scoped: false, template: 'Table' },
+  { name: 'Project needs you', path: '/needs-you', scoped: true, template: 'Table' },
   { name: 'GitHub', path: '/github', phoneQuery: '?filter=all', scoped: true, template: 'Table' },
   { name: 'Skills', path: '/skills', scoped: true, template: 'Table' },
   { name: 'Automations', path: '/automations', scoped: true, template: 'Table' },
@@ -35,7 +36,7 @@ const ROUTES = [
   { name: 'Agent config', path: '/settings/agent-config', scoped: true, template: 'Form' },
   { name: 'New task', path: '/new', scoped: true, template: 'Form' },
   { name: 'Settings defaults', path: '/settings/agent-defaults', scoped: true, template: 'Form' },
-  { name: 'Activity', path: '/activity', scoped: true, template: 'Board' },
+  { name: 'Working', path: '/working', scoped: true, template: 'Board' },
   { name: 'Not found', path: '/does-not-exist-shell-check', scoped: true, template: 'Table' },
 ] as const
 

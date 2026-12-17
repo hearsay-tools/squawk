@@ -19,7 +19,6 @@ import {
   runTitle,
   sectionTasksPath,
   SIDEBAR_BUCKET_ORDER,
-  SIDEBAR_SECTIONS,
   sidebarActiveRunId,
   sortRuns,
   splitRefPrefix,
@@ -706,16 +705,16 @@ it.each([null, [], 'broken', { overall: -1 }, { overall: 'unlimited' }].map(valu
 })
 
 describe('sectionTasksPath / parseSectionParam', () => {
-  it('opens each section on the origin it is given, and reads the section back', () => {
-    expect(sectionTasksPath('Needs you')).toBe('/?section=needs-you')
-    expect(sectionTasksPath('Finished', 'direct')).toBe('/?origin=direct&section=finished')
-    expect(sectionTasksPath('Working', 'automations')).toBe('/?origin=automations&section=working')
-    for (const origin of [undefined, 'direct', 'automations'] as const) {
-      for (const section of SIDEBAR_SECTIONS) {
-        const param = new URLSearchParams(sectionTasksPath(section, origin).slice(2)).get('section')
-        expect(parseSectionParam(param)).toBe(section)
-      }
-    }
+  it('opens each section on its dedicated view and keeps origin on Working and Finished (hearsay-tools/squawk#5453)', () => {
+    expect(sectionTasksPath('Needs you')).toBe('/needs-you')
+    expect(sectionTasksPath('Needs you', 'direct')).toBe('/needs-you')
+    expect(sectionTasksPath('Working')).toBe('/working')
+    expect(sectionTasksPath('Working', 'automations')).toBe('/working?origin=automations')
+    expect(sectionTasksPath('Finished')).toBe('/finished')
+    expect(sectionTasksPath('Finished', 'direct')).toBe('/finished?origin=direct')
+    expect(parseSectionParam('needs-you')).toBe('Needs you')
+    expect(parseSectionParam('working')).toBe('Working')
+    expect(parseSectionParam('finished')).toBe('Finished')
     expect(parseSectionParam(null)).toBeNull()
     expect(parseSectionParam('Finished')).toBeNull()
     expect(parseSectionParam('archived')).toBeNull()

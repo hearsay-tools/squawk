@@ -38,7 +38,7 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-qm', 'init')
   git('remote', 'add', 'origin', 'git@github.com:mock/repo.git')
-  const record = ({ id, title: 'Split work', task: 'Split work', workflow: 'quick-task', status: RUN_STATUS.review,
+  const record = ({ id, title: 'Split work', task: 'Split work', workflow: 'quick-task', status: RUN_STATUS.done,
     archived: false, pinned: true, createdAt: new Date().toISOString(), tokensUsed: 0, steps: [],
     pullRequests: numbers.map(number => ({ number, url: `https://github.com/mock/repo/pull/${number}`, source: 'created' as const })),
     issueNumber: 142 } satisfies Partial<RunRecord>)
@@ -189,7 +189,7 @@ describe('complete task PR collection', () => {
     await withTouchBrowser(`pr-collection-mobile-${process.pid}`, async () => {
       for (const width of [320, 360]) {
         browser.setViewport(width, 640)
-        browser.goto(`${base}/tasks`)
+        browser.goto(`${base}/finished`)
         const search = (query: string, matches: boolean, legacy = false) => {
           browser.fill('input[aria-label="Search tasks across projects"]', query)
           // The row also exists before search. Wait for the debounced URL and its results.
@@ -208,7 +208,7 @@ describe('complete task PR collection', () => {
         const trigger = `${globalRow} [data-slot="reference-overflow"]`
         await nativeTap(trigger, `document.querySelector('${panel}') !== null`)
         assertDestinations()
-        pathShown(browser, '/tasks')
+        pathShown(browser, '/finished')
         dismissWithEscape(browser, { content: panel, focus: trigger })
         await nativeTap(trigger, `document.querySelector('${panel}') !== null`)
         await nativeTap(`${panel} a[href$="/pr/132"]`, `location.pathname === '${taskPath(132)}'`)
@@ -220,7 +220,7 @@ describe('complete task PR collection', () => {
 
   it('scrolls a long collection inside a small touch viewport', async () => {
     browser.setViewport(360, 640)
-    browser.goto(`${base}/tasks`)
+    browser.goto(`${base}/finished`)
     browser.fill('input[aria-label="Search tasks across projects"]', 'Long collection')
     browser.evaluate(`document.documentElement.classList.remove('dark'); document.documentElement.classList.add('light')`)
     browser.waitForValue(`!!document.querySelector('[data-slot="global-task-row"][data-run-id="long"] [data-slot="reference-overflow"]')`)
@@ -252,7 +252,7 @@ describe('complete task PR collection', () => {
       })()`)
       expect(hitArea).toBeGreaterThanOrEqual(44)
       await nativeTap(single, `document.querySelector('${panel}') !== null`)
-      expect(browser.waitForValue(`document.querySelector('${panel}') ? location.pathname : null`)).toBe(`/p/${project}`)
+      expect(browser.waitForValue(`document.querySelector('${panel}') ? location.pathname : null`)).toBe(`/p/${project}/needs-you`)
     })
   })
 })

@@ -124,7 +124,7 @@ export function TaskQuickList({
         <span data-slot="quick-list-count" className="text-xs text-soft-foreground">{counts.all ?? 0}</span>
         <span className="ml-auto flex items-center gap-2">
           {showFilter ? <SidebarOriginFilter origin={origin} counts={counts} taskFilters={taskFilters} onChange={onOriginChange} /> : null}
-          <Link to="/" onClick={onNavigate} className="flex min-h-tap items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
+          <Link to="/needs-you" onClick={onNavigate} className="flex min-h-tap items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
             All<ChevronRightIcon className="size-[13px]" aria-hidden="true" />
           </Link>
         </span>

@@ -9,15 +9,18 @@ import { bundledNavigation } from '@/test/navigation.testkit'
  *  is not a plain equality check — items own areas, and the Settings area nests. */
 describe('activeNavPath', () => {
   const cases: Array<[pathname: string, active: string | null]> = [
-    // Tasks owns the overview *and* every task surface (spec: "clicking a row opens
-    // /tasks/:id with Tasks still active").
-    ['/', '/'],
-    ['/tasks/abc123', '/'],
-    ['/tasks/abc123/changes', '/'],
-    ['/tasks/abc123/files', '/'],
+    // Needs you, Working, and Finished replace Tasks and Activity in core nav (hearsay-tools/squawk#5453).
+    ['/needs-you', '/needs-you'],
+    ['/working', '/working'],
+    ['/finished', '/finished'],
+    // Tasks detail routes no longer have a top-level Tasks nav item.
+    ['/', null],
+    ['/tasks/abc123', null],
+    ['/tasks/abc123/changes', null],
+    ['/tasks/abc123/files', null],
 
     ['/inbox', null],
-    ['/activity', '/activity'],
+    ['/activity', null],
     ['/git', '/git'],
     ['/github', '/github'],
     ['/github/issues/42', '/github'],
@@ -48,7 +51,8 @@ describe('activeNavPath', () => {
 
 describe('activeNavItem', () => {
   it('returns the item, so the mobile bar can title itself', () => {
-    expect(activeNavItem('/tasks/abc123')?.label).toBe('Tasks')
+    expect(activeNavItem('/working')?.label).toBe('Working')
+    expect(activeNavItem('/finished')?.label).toBe('Finished')
     expect(activeNavItem('/skills')?.label).toBe('Skills')
   })
 
@@ -70,15 +74,15 @@ describe('NAV_ITEMS', () => {
 describe('visibleNavItems', () => {
   it('starts with core only and clears contributions on an empty answer', () => {
     for (const navigation of [undefined, []]) {
-      expect(visibleNavItems({ navigation }).map(item => item.label)).toEqual(['Tasks', 'Needs you', 'Git', 'Skills', 'Workflows', 'Settings'])
+      expect(visibleNavItems({ navigation }).map(item => item.label)).toEqual(['Needs you', 'Working', 'Finished', 'Git', 'Skills', 'Workflows', 'Settings'])
     }
   })
 
   it('merges by order and id, isolates scopes, and never selects a handler as a page', () => {
     const navigation = bundledNavigation()
-    for (const id of ['z', 'a']) navigation.push({ id, label: id, order: 15, scope: 'project', icon: 'unknown', target: { kind: 'route', path: `/api/v1/${id}` } })
+    for (const id of ['z', 'a']) navigation.push({ id, label: id, order: 12, scope: 'project', icon: 'unknown', target: { kind: 'route', path: `/api/v1/${id}` } })
     const items = visibleNavItems({ navigation, forge: true })
-    expect(items.map(item => item.label)).toEqual(['Tasks', 'a', 'Needs you', 'z', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings'])
+    expect(items.map(item => item.label)).toEqual(['Needs you', 'a', 'z', 'Working', 'Finished', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings'])
     expect(activeNavItem('/automations/a/log', items)?.label).toBe('Automations')
     expect(activeNavItem('/automations-extra', items)).toBeNull()
     expect(activeNavItem('/api/v1/z', items)).toBeNull()
@@ -122,7 +126,7 @@ describe('isPushedRoute', () => {
 
 describe('pushedRouteList', () => {
   it.each([
-    ['/tasks/abc123/files', '/'],
+    ['/tasks/abc123/files', '/needs-you'],
     ['/p/cezar/github/issues/142', '/github'],
     ['/github/prs/42/changes', '/github/prs'],
     ['/github/prs', null],
@@ -132,6 +136,6 @@ describe('pushedRouteList', () => {
 
   it('keeps the filter of a GitHub item for its list, and gives a task none', () => {
     expect(pushedRouteList('/github/prs/42', '?filter=review')).toBe('/github/prs?filter=review')
-    expect(pushedRouteList('/tasks/abc123', '?tab=x')).toBe('/')
+    expect(pushedRouteList('/tasks/abc123', '?tab=x')).toBe('/needs-you')
   })
 })

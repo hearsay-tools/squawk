@@ -161,7 +161,7 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
     await waitForHostState(mainOrigin, 'remote-b', 'unreachable')
     openPaletteAndType('Needle')
     browser.waitForFunction(`document.querySelector('[data-slot="host-search-unanswered"]')?.textContent?.includes('Remote Lab (offline)') === true`)
-    browser.goto(`${mainOrigin}/tasks?q=Needle`)
+    browser.goto(`${mainOrigin}/finished?q=Needle`)
     browser.waitForFunction(`document.querySelector('[data-slot="host-search-unanswered"]')?.textContent?.includes('Remote Lab (offline)') === true`)
 
     // 4a. Unknown host page is horizontally centered at 1440px.

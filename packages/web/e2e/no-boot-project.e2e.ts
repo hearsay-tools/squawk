@@ -116,7 +116,7 @@ describe('hosted server with no boot project', () => {
     browser.click('[data-slot="add-project-confirm"]')
 
     browser.waitForFunction(
-      `location.pathname === '/p/demo-repo/' && document.querySelector('[data-route="tasks"]') !== null`,
+      `location.pathname === '/p/demo-repo/needs-you' && document.querySelector('[data-route="needs-you"]') !== null`,
     )
     browser.waitForFunction(
       `document.querySelector('[data-slot="project-header-name"]')?.textContent?.trim() === 'demo-repo'`,

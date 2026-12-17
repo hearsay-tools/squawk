@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest';
 import {
-  builtInPage,
   cockpitNavigationItemSchema,
   cockpitScreenSchema,
   cockpitTaskItemsSchema,
@@ -37,14 +36,14 @@ it('counts link text and its separator in the line limit', () => {
   expect(accepts('Origin')).toBe(false);
 });
 
-it('lets plugins own the Reports and Automations pages and reserves /needs-you', () => {
-  expect(builtInPage.safeParse('/reports').success).toBe(false);
+it('lets plugins own the Reports and Automations pages and reserves core routes', () => {
   expect(cockpitScreenSchema.shape.route.safeParse('/reports').success).toBe(true);
-  expect(builtInPage.safeParse('/automations').success).toBe(false);
   expect(cockpitScreenSchema.shape.route.safeParse('/automations').success).toBe(true);
-  expect(cockpitScreenSchema.shape.route.safeParse('/needs-you').success).toBe(false);
-  expect(cockpitScreenSchema.shape.route.safeParse('/needs-you/sub').success).toBe(false);
-  expect(cockpitScreenSchema.shape.route.safeParse('/needs-you-extra').success).toBe(true);
+  for (const segment of ['/needs-you', '/working', '/finished']) {
+    expect(cockpitScreenSchema.shape.route.safeParse(segment).success).toBe(false);
+    expect(cockpitScreenSchema.shape.route.safeParse(`${segment}/sub`).success).toBe(false);
+    expect(cockpitScreenSchema.shape.route.safeParse(`${segment}-extra`).success).toBe(true);
+  }
 });
 
 it('validates task tab targets, bounds, and defaults tabGroups to empty on legacy payloads', () => {
@@ -69,7 +68,7 @@ it('validates task tab targets, bounds, and defaults tabGroups to empty on legac
   expect(cockpitTaskTabSchema.safeParse({
     id: 'bad-page',
     title: 'Bad',
-    target: { kind: 'page', path: '/activity' },
+    target: { kind: 'page', path: '/working' },
   }).success).toBe(false);
   expect(cockpitTaskTabSchema.safeParse({
     ...artifactTab,

@@ -105,8 +105,8 @@ afterAll(async () => {
 })
 
 describe('swipe to archive on the phone task lists', () => {
-  it('Project Tasks: only finished cards swipe; a short swipe parks, a tap on Archive archives with Undo', async () => {
-    await open(`/p/${project}/`, 'dark')
+  it('Project Finished: only finished cards swipe; a short swipe parks, a tap on Archive archives with Undo', async () => {
+    await open(`/p/${project}/finished`, 'dark')
     expect(browser.count(`${SWIPE} > ${cardSel('ph-live')}`)).toBe(0)
     await leftSwipe(box('ph-1'), 60)
     const parked = browser.waitForValue<{ label: string }>(`(() => {
@@ -116,10 +116,10 @@ describe('swipe to archive on the phone task lists', () => {
     })()`)
     expect(parked.label).toBe('Archive')
     // The drag opened nothing.
-    expect(browser.url()).toBe(`${baseUrl}/p/${project}/`)
+    expect(browser.url()).toBe(`${baseUrl}/p/${project}/finished`)
     expect((await stored('ph-1')).archived).toBeFalsy()
     browser.screenshot(join(artifacts, 'project-tasks-parked-dark-390.png'))
-    await open(`/p/${project}/`, 'light')
+    await open(`/p/${project}/finished`, 'light')
     await leftSwipe(box('ph-1'), 60)
     browser.waitForFunction(`document.querySelector('${surfaceSel('ph-1')}')?.dataset.phase === 'open'`)
     browser.screenshot(join(artifacts, 'project-tasks-parked-light-390.png'))
@@ -129,8 +129,8 @@ describe('swipe to archive on the phone task lists', () => {
     expect((await stored('ph-1')).archived).toBe(true)
   })
 
-  it('Project Tasks: a short fast fling archives, timed by input time', async () => {
-    await open(`/p/${project}/`, 'dark')
+  it('Project Finished: a short fast fling archives, timed by input time', async () => {
+    await open(`/p/${project}/finished`, 'dark')
     const r = box('ph-6')
     const start = { x: r.right - 24, y: r.cy }
     // 100px, under the release-to-archive width, in four moves 16ms apart by their input stamps
@@ -140,8 +140,8 @@ describe('swipe to archive on the phone task lists', () => {
     expect((await stored('ph-6')).archived).toBe(true)
   })
 
-  it('Project Tasks: a vertical drag scrolls and never moves or archives a card', async () => {
-    await open(`/p/${project}/`, 'dark')
+  it('Project Finished: a vertical drag scrolls and never moves or archives a card', async () => {
+    await open(`/p/${project}/finished`, 'dark')
     const r = box('ph-3')
     // The list's scroller: the nearest ancestor that scrolls vertically, else the page.
     const scrollTop = `(() => {
@@ -161,8 +161,8 @@ describe('swipe to archive on the phone task lists', () => {
     expect((await stored('ph-3')).archived).toBeFalsy()
   })
 
-  it('All tasks: a long swipe shows "Release to archive" and archives on release', async () => {
-    await open('/tasks', 'dark')
+  it('Workspace Finished: a long swipe shows "Release to archive" and archives on release', async () => {
+    await open('/finished', 'dark')
     await leftSwipe(box('ph-5'), 60)
     browser.waitForFunction(`document.querySelector('${surfaceSel('ph-5')}')?.dataset.phase === 'open'`)
     browser.screenshot(join(artifacts, 'all-tasks-parked-dark-390.png'))
@@ -175,8 +175,8 @@ describe('swipe to archive on the phone task lists', () => {
     expect((await stored('ph-2')).archived).toBe(true)
   })
 
-  it('All tasks: with reduced motion the card does not animate, and the swipe still archives', async () => {
-    await open('/tasks', 'light', true)
+  it('Workspace Finished: with reduced motion the card does not animate, and the swipe still archives', async () => {
+    await open('/finished', 'light', true)
     const r = box('ph-4')
     await leftSwipe(r, 60)
     browser.waitForFunction(`document.querySelector('${surfaceSel('ph-4')}')?.dataset.phase === 'open'`)

@@ -230,7 +230,7 @@ describe('status section folding (#811)', () => {
     renderList({ runs, rowLimit: 2 })
     const link = screen.getByRole('link', { name: 'Finished: showing 2 of 4, see all' })
     expect(link.textContent).toBe('2 of 4')
-    expect(link.getAttribute('href')).toBe('/?section=finished')
+    expect(link.getAttribute('href')).toBe('/finished')
     expect(link.getAttribute('title')).toMatch(/2 of 4/)
     // The toggle keeps the full count, and the link stays out of the heading the sweep reads.
     expect(screen.getByRole('button', { name: 'Finished 4' })).toBeTruthy()
@@ -243,7 +243,7 @@ describe('status section folding (#811)', () => {
     // Working comes before Finished, so it spends the one-row budget first (hearsay-tools/squawk#4883).
     renderList({ runs: [auto({ id: 'w', status: RUN_STATUS.running }), auto({ id: 'd1' }), auto({ id: 'd2' })], origin: 'automations', rowLimit: 1 })
     const link = screen.getByRole('link', { name: 'Finished: showing 0 of 2, see all' })
-    expect(link.getAttribute('href')).toBe('/?origin=automations&section=finished')
+    expect(link.getAttribute('href')).toBe('/finished?origin=automations')
     expect(screen.queryByRole('link', { name: /^Working:/ })).toBeNull()
   })
 
@@ -1514,9 +1514,9 @@ it('shows the count of every task, the filter that is on and a project-scoped Al
   const header = document.querySelector('[data-slot="quick-list-header"]') as HTMLElement
   expect(header).not.toBeNull()
   expect(header.textContent).toBe('Tasks3AutomationsAll')
-  expect(within(header).getByRole('link', { name: 'All' }).getAttribute('href')).toBe('/p/project/')
+  expect(within(header).getByRole('link', { name: 'All' }).getAttribute('href')).toBe('/p/project/needs-you')
   fireEvent.click(within(header).getByRole('link', { name: 'All' }))
-  expect(location()).toBe('/p/project/')
+  expect(location()).toBe('/p/project/needs-you')
 })
 
 describe('notifying glyph and age-first overflow on the meta line (#729)', () => {

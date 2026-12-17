@@ -19,12 +19,16 @@ it('resolves routes after setup, orders visible links by order then ID and seals
   const { runPluginSetup, cockpitNavigation, sealCockpitItems } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const mutable = { ...item, target: { ...target } };
+  const earlyRoute = { id: 'early', method: 'GET', path: '/api/v1/early', handle: () => new Response() } as const;
+  const hiddenRoute = { id: 'hidden', method: 'GET', path: '/api/v1/hidden', handle: () => new Response() } as const;
   await runPluginSetup(api => {
     api.registerCockpitNavigation(mutable);
     api.registerCockpitNavigation({ ...item, id: 'all', scope: 'workspace', enabled: env => env.SHOW === 'yes' });
-    api.registerCockpitNavigation({ ...item, id: 'early', order: 1, target: { kind: 'page', path: '/activity' } });
-    api.registerCockpitNavigation({ ...item, id: 'hidden', scope: 'workspace', target: { kind: 'page', path: '/activity' }, enabled: () => { throw new Error('broken'); } });
+    api.registerCockpitNavigation({ ...item, id: 'early', order: 1, target: { kind: 'route', path: earlyRoute.path } });
+    api.registerCockpitNavigation({ ...item, id: 'hidden', scope: 'workspace', target: { kind: 'route', path: hiddenRoute.path }, enabled: () => { throw new Error('broken'); } });
     api.registerHttpRoute(route);
+    api.registerHttpRoute(earlyRoute);
+    api.registerHttpRoute(hiddenRoute);
   });
   expect(cockpitNavigation({})).toEqual([]);
   sealCockpitItems();
@@ -341,7 +345,7 @@ it('registers page actions in their own namespace, checks same-plugin ownership,
   for (const bad of [
     { id: 'shared', page: '/github', label: 'Dup across plugins', order: 1, target: { kind: 'page' as const, path: '/other' } },
     { id: 'foreign-page', page: '/github', label: 'Foreign page', order: 1, target: { kind: 'page' as const, path: '/notes/new' } },
-    { id: 'built-in-page', page: '/github', label: 'Built-in page', order: 1, target: { kind: 'page' as const, path: '/activity' } },
+    { id: 'built-in-page', page: '/github', label: 'Built-in page', order: 1, target: { kind: 'page' as const, path: '/working' } },
     { id: 'foreign-route', page: '/github', label: 'Foreign route', order: 1, target },
     { id: 'bad-page', page: 'github', label: 'No slash', order: 1, target: { kind: 'page' as const, path: '/other' } },
     { id: 'long-label', page: '/github', label: 'x'.repeat(61), order: 1, target: { kind: 'page' as const, path: '/other' } },

@@ -71,12 +71,13 @@ it.each(['default', 'disabled'])('keeps desktop, phone and automation history co
   if (!enabled) env.HSQ_AUTOMATIONS = '0'
   const { project } = await start(squawkCli)
   const automation = enabled ? ['Automations'] : []
-  expect(desktopLabels()).toEqual(['Tasks', 'Needs you', 'Activity', 'Git', ...automation, 'Skills', 'Workflows', 'Reports', 'Settings'])
+  expect(desktopLabels()).toEqual(['Needs you', 'Working', 'Finished', 'Git', ...automation, 'Skills', 'Workflows', 'Reports', 'Settings'])
 
   browser.setViewport(390, 844)
   browser.click('[data-slot="mobile-tab-bar"] button[data-tab="more"]')
   settleVisual(browser, '[data-slot="more-sheet"] a[href$="/workflows"]')
-  expect(browser.count('[data-slot="mobile-tab-bar"] a[data-tab="/activity"]')).toBe(1)
+  expect(browser.count('[data-slot="mobile-tab-bar"] a[data-tab="/working"]')).toBe(1)
+  expect(browser.count('[data-slot="mobile-tab-bar"] a[data-tab="/finished"]')).toBe(1)
   expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="more-sheet"] a')].map(a => a.textContent.trim())`))
     .toEqual(['Git', 'Skills', 'Workflows', 'Reports', 'Project settings', ...automation])
 
@@ -164,7 +165,7 @@ it('opens host Reports and Notes, then loses both links and the task line after 
   rmSync(pluginsDir, { recursive: true })
   mkdirSync(pluginsDir)
   await start(cli, base)
-  expect(desktopLabels()).toEqual(['Tasks', 'Needs you', 'Git', 'Skills', 'Workflows', 'Settings'])
+  expect(desktopLabels()).toEqual(['Needs you', 'Working', 'Finished', 'Git', 'Skills', 'Workflows', 'Settings'])
   browser.goto(task)
   openSessionActivity(browser)
   settleVisual(browser, '[data-slot="run-activity-dock"]', { idle: true })

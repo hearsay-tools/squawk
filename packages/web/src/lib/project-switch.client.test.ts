@@ -45,13 +45,13 @@ describe('resolveProjectSwitch through the real client', () => {
 
   it('drops /workflows/deploy when a clean catalog lacks it', async () => {
     answer({ '/api/v1/p/other/workflows': { body: { workflows: [], issues: [] } } })
-    await expect(go('/p/other/workflows/deploy')).resolves.toBe('/p/other/')
+    await expect(go('/p/other/workflows/deploy')).resolves.toBe('/p/other/needs-you')
   })
 
   it('drops a task commit the run no longer has, keeps it for an unrelated 409', async () => {
     const run = { '/api/v1/p/other/runs/run-1': { body: { id: 'run-1' } } }
     answer({ ...run, '/api/v1/p/other/runs/run-1/commit/dead': { status: 409, body: { error: 'fatal: bad object dead' } } })
-    await expect(go('/p/other/tasks/run-1/commits/dead')).resolves.toBe('/p/other/')
+    await expect(go('/p/other/tasks/run-1/commits/dead')).resolves.toBe('/p/other/needs-you')
     answer({ ...run, '/api/v1/p/other/runs/run-1/commit/dead': { status: 409, body: { error: 'no worktree — this task ran directly in the repo working tree' } } })
     await expect(go('/p/other/tasks/run-1/commits/dead')).resolves.toBe('/p/other/tasks/run-1/commits/dead')
   })
@@ -67,7 +67,7 @@ describe('resolveProjectSwitch through the real client', () => {
 
     it('goes home for a PR that exists but is not linked to the task', async () => {
       answer(withRun({}))
-      await expect(go('/p/other/tasks/run-1/pr/7')).resolves.toBe('/p/other/')
+      await expect(go('/p/other/tasks/run-1/pr/7')).resolves.toBe('/p/other/needs-you')
     })
 
     it('keeps the page when the project\'s repository is unknown', async () => {

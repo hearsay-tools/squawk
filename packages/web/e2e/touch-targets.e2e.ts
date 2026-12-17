@@ -285,7 +285,7 @@ describe('density-independent mobile action targets (#166)', () => {
             region('[aria-label="Close menu"]', true)
           }
 
-          browser.goto(`${baseUrl}/p/${project}`)
+          browser.goto(`${baseUrl}/p/${project}/finished`)
           browser.waitForFunction(`document.querySelector('[data-slot="main"] [data-slot="pin-toggle"]') !== null`)
           appearance(density, theme)
           const pin = mobile ? '[data-slot="task-card"] [data-slot="pin-toggle"]' : '[data-slot="main"] [role="table"] [data-slot="pin-toggle"]'

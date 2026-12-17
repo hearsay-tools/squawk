@@ -55,8 +55,8 @@ it('serves the owning project’s lines and updates navigation and link state to
   try {
     const items = await navigation();
     expect(items.filter(item => item.scope === 'project').sort((a, b) => a.order - b.order).map(item => item.label))
-      .toEqual(['Activity', 'Automations', 'Reports']);
-    expect(items.filter(item => item.scope === 'workspace').map(item => item.label)).toEqual(['All activity']);
+      .toEqual(['Automations', 'Reports']);
+    expect(items.filter(item => item.scope === 'workspace').map(item => item.label)).toEqual([]);
     expect(await lines(run.id)).toEqual([]);
     expect((await read(run.id, '/api/v1/p/other')).status).toBe(404);
     automate();

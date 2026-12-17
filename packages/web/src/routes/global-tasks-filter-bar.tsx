@@ -4,7 +4,10 @@ import { Link } from 'react-router'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { controlLocation } from '@open-mercato/cezar-api-client/contract/control-locations'
 
-import { XIcon } from '@/components/design-icons'
+import { SlidersHorizontalIcon, XIcon } from '@/components/design-icons'
+import { Count } from '@/components/data-primitives'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { FacetFilter, SegmentedControl, ToggleChip } from '@/components/facet-filter'
 import {
   GROUP_BY_OPTIONS,
@@ -32,6 +35,59 @@ import type { RunStatus } from '@open-mercato/cezar-api-client'
  *  outside it, so they do not count. */
 export function panelFacetCount(filters: GlobalTaskFilters): number {
   return (filters.hosts?.length ?? 0) + (filters.projects?.length ?? 0) + filters.tags.length + filters.statuses.length + filters.workflows.length
+}
+
+const QUERY_DEBOUNCE_MS = 250
+
+/** Debounced search draft that stays synced with URL query changes from navigation or Reset. */
+export function useQueryDraft(query: string, send: (query: string) => void) {
+  const [queryDraft, setQueryDraft] = React.useState(query)
+  const sentQuery = React.useRef(query)
+  React.useEffect(() => {
+    if (query !== sentQuery.current) setQueryDraft(query)
+    sentQuery.current = query
+  }, [query])
+  React.useEffect(() => {
+    if (queryDraft === sentQuery.current) return
+    const timer = setTimeout(() => {
+      sentQuery.current = queryDraft
+      send(queryDraft)
+    }, QUERY_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryDraft])
+  return [queryDraft, setQueryDraft] as const
+}
+
+/** Shared Filters toggle button for workspace task lists (Finished and Working). */
+export function FiltersToggleButton({
+  open,
+  narrowing,
+  onClick,
+}: {
+  open: boolean
+  narrowing: number
+  onClick: () => void
+}) {
+  return (
+    <Button
+      variant="outline"
+      data-slot="filters-toggle"
+      data-active={open || narrowing > 0}
+      className={cn(
+        'max-md:px-2.5',
+        (open || narrowing > 0) &&
+          'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
+      )}
+      aria-expanded={open}
+      aria-controls="global-tasks-filters"
+      onClick={onClick}
+    >
+      <SlidersHorizontalIcon aria-hidden="true" />
+      <span className="max-md:sr-only">Filters</span>
+      {narrowing > 0 ? <Count variant="accent" data-slot="filters-count" aria-hidden="true" value={narrowing} /> : null}
+    </Button>
+  )
 }
 
 /**

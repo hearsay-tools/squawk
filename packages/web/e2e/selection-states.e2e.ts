@@ -151,24 +151,20 @@ function checkNavBody(variant: ContrastQaVariant, { base, container, navSelector
 }): void {
   const mobile = variant.viewport.width === 360
   const nav = `${container}${navSelector}`
-  const tasksNav = `${nav} a[aria-current="page"]`
+  const currentNav = `${nav} a[aria-current="page"]`
   const taskRow = `${container}[data-slot="task-row"][data-run-id="seen"][data-active="true"]`
-  type Facts = { tasks: string; row: string; height: number }
-  // One expression, polled whole (#409): the state checked is the state read.
-  const facts = `(() => {
-    const q = (sel) => document.querySelector(sel), cs = (sel) => getComputedStyle(q(sel))
-    return { tasks: cs(${JSON.stringify(tasksNav)}).backgroundColor, row: q(${JSON.stringify(taskRow)}) ? cs(${JSON.stringify(taskRow)}).backgroundColor : '',
-      height: q(${JSON.stringify(tasksNav)}).getBoundingClientRect().height }
+  type NavFacts = { bg: string; height: number }
+  const navFacts = `(() => {
+    const el = document.querySelector(${JSON.stringify(currentNav)}); if (!el) return null
+    return { bg: getComputedStyle(el).backgroundColor, height: el.getBoundingClientRect().height }
   })()`
-  open('/tasks/seen', '[data-slot="task-row"][data-run-id="seen"][data-active="true"]')
-  // Waited, not sampled: the inbox count lands from its own query.
-  const f = browser.waitForStable(normalizeColorExpression(facts), { holdMs: 150, matcher: (v: Facts | null) => v !== null && v.row !== '' && v.tasks !== TRANSPARENT }) as Facts
-  const selectedFill = f.tasks
-  expect(f.row).toBe(selectedFill)
+  open('/needs-you', `${navSelector} a[aria-current="page"]`)
+  const f = browser.waitForStable(normalizeColorExpression(navFacts), { holdMs: 150, matcher: (v: NavFacts | null) => v !== null && v.bg !== TRANSPARENT }) as NavFacts
+  const selectedFill = f.bg
   // Below 48rem the unlayered floor keeps `nav a` at 44px in every density.
   if (mobile) expect(f.height).toBeGreaterThanOrEqual(44)
-  record(tasksNav, 'selected nav label', 4.5)
-  record(`${tasksNav} svg`, 'selected nav icon', 3)
+  record(currentNav, 'selected nav label', 4.5)
+  record(`${currentNav} svg`, 'selected nav icon', 3)
 
   const skills = `${nav} a[href$="/skills"]`
 
@@ -188,6 +184,11 @@ function checkNavBody(variant: ContrastQaVariant, { base, container, navSelector
   record(skills, 'hover nav label', 4.5)
   record(`${skills} svg`, 'hover nav icon', 3)
   browser.screenshot(`${artifacts}/states-nav-${variant.id}.png`, { viewport: true })
+
+  // A selected task row shares the same fill as the selected nav row.
+  open('/tasks/seen', '[data-slot="task-row"][data-run-id="seen"][data-active="true"]')
+  const selectedRow = browser.waitForStable(normalizeColorExpression(surface(taskRow)), { holdMs: 150, matcher: (v: Surface | null) => v !== null && v.bg !== '' }) as Surface
+  expect(selectedRow.bg).toBe(selectedFill)
 
   // Selected: the Skills page lights its own row.
   open('/skills', `${navSelector} a[href$="/skills"][aria-current="page"]`)
@@ -236,7 +237,10 @@ describe('selection and control states (#171)', () => {
         hoverVisiblePoint(browser, row)
         selectedSurface(row)
         focus(link)
+        browser.goto(`${baseUrl}/p/${project}/needs-you`)
         const nav = `[data-slot="sidebar"] nav a[aria-current="page"]`
+        browser.waitForFunction(`document.querySelector(${JSON.stringify(nav)})?.getBoundingClientRect().width > 0`)
+        applyContrastQaVariant(browser, variant)
         selectedSurface(nav)
         focus(nav)
         browser.screenshot(`${artifacts}/states-tasks-${variant.id}.png`, { viewport: true })
@@ -401,7 +405,7 @@ describe('selection and control states (#171)', () => {
       const mobile = variant.viewport.width === 360
       // The phone's multi-project navigation is the drawer's project list (#621): the current
       // project's row carries the selection, on its wrapper's fill.
-      browser.goto(`${baseUrl}/p/${project}/${mobile ? '' : 'tasks/one'}`)
+      browser.goto(`${baseUrl}/p/${project}/needs-you`)
       browser.waitForFunction(`document.querySelector('${mobile ? '[data-slot="mobile-top-bar"]' : '[data-slot="project-header"]'}') !== null`)
       applyContrastQaVariant(browser, variant)
       if (mobile) {

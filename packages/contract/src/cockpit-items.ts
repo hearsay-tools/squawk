@@ -9,9 +9,8 @@ const route = z.strictObject({
   kind: z.literal('route'),
   path: z.string().regex(/^\/api\/v1(?:\/[a-zA-Z0-9_-]+)+$/),
 });
-export const builtInPage = z.enum(['/activity']);
 export const RESERVED_SCREEN_SEGMENTS = [
-  'activity', 'api', 'git', 'github', 'needs-you', 'new', 'settings', 'skills', 'tasks', 'tools', 'workflows',
+  'api', 'finished', 'git', 'github', 'needs-you', 'new', 'settings', 'skills', 'tasks', 'tools', 'workflows', 'working',
 ] as const;
 const reserved = new RegExp(`^\\/(?:${RESERVED_SCREEN_SEGMENTS.join('|')})(?:\\/|$)`);
 export const MAX_COCKPIT_SCREEN_SUB_ROUTES = 16;
@@ -95,7 +94,7 @@ export const cockpitScreenEntityResponseSchema = z.strictObject({
   exists: z.boolean().nullable(),
 });
 export type CockpitScreenEntityResponse = z.infer<typeof cockpitScreenEntityResponseSchema>;
-const page = z.union([builtInPage, cockpitScreenSchema.shape.route]);
+const page = cockpitScreenSchema.shape.route;
 const screenChild = z.string().regex(/^\/[a-z0-9-]+(?:\/[a-zA-Z0-9_-]+)+$/).refine(path => !reserved.test(path));
 const navigationTarget = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('page'), path: page }), route,

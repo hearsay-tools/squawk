@@ -63,20 +63,22 @@ describe('AppShell mobile tab bar (#621)', () => {
     expect(tabBar()!.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')!.getAttribute('data-count')).toBe('2')
   })
 
-  it.each(['/tasks', '/needs-you', '/activity', '/tools', '/settings/global/projects'])(
-    'badges Needs you with the workspace needs-you total on the global route %s (hearsay-tools/squawk#4882)',
+  it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects'])(
+    'badges Needs you with the workspace needs-you total and keeps workspace tabs on the global route %s (hearsay-tools/squawk#4882, hearsay-tools/squawk#5453)',
     (entry) => {
       renderShell(entry, { needsYou: 2 })
-      const tasks = tabBar()!.querySelector('[data-tab="/"]')!
       const needs = tabBar()!.querySelector('[data-tab="/needs-you"]')!
+      const working = tabBar()!.querySelector('[data-tab="/working"]')!
+      const finished = tabBar()!.querySelector('[data-tab="/finished"]')!
       expect(needs.getAttribute('href')).toBe('/needs-you')
+      expect(working.getAttribute('href')).toBe('/working')
+      expect(finished.getAttribute('href')).toBe('/finished')
       expect(needs.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe('9')
       expect(document.querySelector('[data-slot="sidebar-workspace-nav"] [data-slot="count"]')?.textContent).toBe('9')
-      expect(tasks.getAttribute('href')).toBe('/tasks')
     },
   )
 
-  it('opens All tasks from a global route even when the shown project is idle and only another project waits', () => {
+  it('opens workspace Working from a global route even when the shown project is idle and only another project waits', () => {
     renderShell('/tools', {
       mobileProjects: {
         ...projects,
@@ -86,9 +88,9 @@ describe('AppShell mobile tab bar (#621)', () => {
         ]),
       },
     })
-    const tasks = tabBar()!.querySelector('[data-tab="/"]')!
+    const working = tabBar()!.querySelector('[data-tab="/working"]')!
     expect(tabBar()!.querySelector('[data-tab="/needs-you"]')!.querySelector('[data-slot="attention-count"]')!.getAttribute('data-count')).toBe('1')
-    expect(tasks.getAttribute('href')).toBe('/tasks')
+    expect(working.getAttribute('href')).toBe('/working')
   })
 
   it.each(['/tools', '/tools/'])('lights More, with its indicator, on Workspace Tools at %s (hearsay-tools/squawk#5006)', (entry) => {
@@ -99,9 +101,11 @@ describe('AppShell mobile tab bar (#621)', () => {
     expect(tabBar()!.querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
   })
 
-  it('keeps the Tasks tab on the project list on a project route', () => {
-    renderShell('/p/cezarion/activity')
-    expect(tabBar()!.querySelector('[data-tab="/"]')!.getAttribute('href')).toBe('/p/cezarion/')
+  it('keeps the Working and Finished tabs on the project list on a project route', () => {
+    renderShell('/p/cezarion/working')
+    expect(tabBar()!.querySelector('[data-tab="/needs-you"]')!.getAttribute('href')).toBe('/p/cezarion/needs-you')
+    expect(tabBar()!.querySelector('[data-tab="/working"]')!.getAttribute('href')).toBe('/p/cezarion/working')
+    expect(tabBar()!.querySelector('[data-tab="/finished"]')!.getAttribute('href')).toBe('/p/cezarion/finished')
   })
 
   it('gates the GitHub tab on the forge', () => {
@@ -145,7 +149,7 @@ describe('AppShell mobile tab bar (#621)', () => {
   })
 
   // New task is in each task list's own header: nothing floats over the rows at any scroll position.
-  it.each(['/p/cezarion/', '/tasks', '/p/cezarion/new', '/p/cezarion/activity', '/p/cezarion/git', '/p/cezarion/settings', '/activity', '/tools'])(
+  it.each(['/p/cezarion/needs-you', '/working', '/finished', '/p/cezarion/new', '/p/cezarion/working', '/p/cezarion/finished', '/p/cezarion/git', '/p/cezarion/settings', '/needs-you', '/tools'])(
     'keeps the tab bar and floats no New task button over %s',
     (entry) => {
       renderShell(entry)

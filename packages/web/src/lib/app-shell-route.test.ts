@@ -16,16 +16,17 @@ type Row = {
 }
 
 const rows: Row[] = [
-  { pathname: '/', activeTo: '/', label: 'Tasks', projectId: null, showTabBar: true },
-  { pathname: '/p/cezarion/', activeTo: '/', label: 'Tasks', projectId: 'cezarion', showTabBar: true },
-  { pathname: '/p/cezarion/', keyboardOpen: true, activeTo: '/', label: 'Tasks', projectId: 'cezarion', showTabBar: false },
-  { pathname: '/p/cezarion/tasks', activeTo: '/', label: 'Tasks', projectId: 'cezarion', showTabBar: true },
+  { pathname: '/needs-you', activeTo: '/needs-you', label: 'Needs you', projectId: null, showTabBar: true },
+  { pathname: '/p/cezarion/needs-you', activeTo: '/needs-you', label: 'Needs you', projectId: 'cezarion', showTabBar: true },
+  { pathname: '/p/cezarion/needs-you', keyboardOpen: true, activeTo: '/needs-you', label: 'Needs you', projectId: 'cezarion', showTabBar: false },
+  { pathname: '/p/cezarion/working', activeTo: '/working', label: 'Working', projectId: 'cezarion', showTabBar: true },
+  { pathname: '/p/cezarion/finished', activeTo: '/finished', label: 'Finished', projectId: 'cezarion', showTabBar: true },
   // `/new` lights the New task button, not a nav item, so the routed label is absent.
   { pathname: '/new', activeTo: '/new', label: null, projectId: null, newTask: true, showTabBar: true },
   { pathname: '/p/cezarion/new', activeTo: '/new', label: null, projectId: 'cezarion', newTask: true, showTabBar: true },
   { pathname: '/p/cezarion/new', keyboardOpen: true, activeTo: '/new', label: null, projectId: 'cezarion', newTask: true, showTabBar: false },
-  { pathname: '/p/cezarion/tasks/abc', activeTo: '/', label: 'Tasks', projectId: 'cezarion', pushed: true, showTabBar: false },
-  { pathname: '/tasks/abc/files', activeTo: '/', label: 'Tasks', projectId: null, pushed: true, showTabBar: false },
+  { pathname: '/p/cezarion/tasks/abc', activeTo: null, label: null, projectId: 'cezarion', pushed: true, showTabBar: false },
+  { pathname: '/tasks/abc/files', activeTo: null, label: null, projectId: null, pushed: true, showTabBar: false },
   { pathname: '/p/cezarion/git', activeTo: '/git', label: 'Git', projectId: 'cezarion', showTabBar: true },
   { pathname: '/p/cezarion/git', search: '?view=other', activeTo: '/git', label: 'Git', projectId: 'cezarion', showTabBar: true },
   { pathname: '/p/cezarion/git', search: '?view=repo', activeTo: '/git', label: 'Git', projectId: 'cezarion', showTabBar: true, gitRepositoryView: true },

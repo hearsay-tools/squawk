@@ -415,7 +415,7 @@ describe('tasks table overview', () => {
   }
   beforeEach(() => {
     browser.setViewport(1440, 900)
-    browser.goto(`${baseUrl}${scoped('/')}`)
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
   })
@@ -440,71 +440,52 @@ describe('tasks table overview', () => {
       browser.setViewport(360, 640)
       check('mobile card', '[data-slot="task-card"][data-run-id="fix-done"] [data-slot="pill"]')
       browser.setViewport(1440, 900)
-      browser.goto(`${baseUrl}/tasks`)
-      check('global row', '[data-route="global-tasks"][data-presentation="summary"] [data-slot="global-task-row"][data-run-id="fix-done"] [data-slot="pill"]')
-      browser.goto(`${baseUrl}/tasks?group=project`)
-      check('grouped card', '[data-route="global-tasks"][data-presentation="cards"] [data-slot="global-task-row"][data-run-id="fix-done"] [data-slot="pill"]')
+      browser.goto(`${baseUrl}/finished`)
+      check('global row', '[data-route="global-finished"][data-presentation="summary"] [data-slot="global-task-row"][data-run-id="fix-done"] [data-slot="pill"]')
+      browser.goto(`${baseUrl}/finished?group=project`)
+      check('grouped card', '[data-route="global-finished"][data-presentation="cards"] [data-slot="global-task-row"][data-run-id="fix-done"] [data-slot="pill"]')
     } finally {
       browser.setViewport(1440, 900)
-      browser.goto(`${baseUrl}${scoped('/')}`)
+      browser.goto(`${baseUrl}${scoped('/finished')}`)
       browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
       showResourceTable()
     }
   })
 
-  it('is the home: the table renders every active fixture run with its status', () => {
+  it('lists every finished fixture run with its status', () => {
+    const finishedCount = FIXTURE.filter(run => !run.archived && (run.status === RUN_STATUS.done || run.status === RUN_STATUS.failed)).length
     const rows = browser.waitForValue<Array<{ id: string; status: string; unread: boolean }>>(`[...document.querySelectorAll('${TABLE_ROW}')].map((tr) => ({
       id: tr.dataset.runId,
       status: tr.querySelector('[data-slot="pill"]').textContent,
       unread: tr.querySelector('[data-slot="unread-marker"]') !== null,
-    }))`, value => value.length === FIXTURE.filter(run => !run.archived).length)
+    }))`, value => value.length === finishedCount)
 
     expect(Object.fromEntries(rows.map((r) => [r.id, r.status]))).toEqual({
-      'fix-review-pr': 'Needs review',
-      'fix-var-a': 'Needs review',
-      'fix-var-b': 'Needs review',
       'fix-done': 'Done',
       'fix-failed': 'Failed',
     })
-    // The whole order, in one assertion and with nothing sorted first (#416): the sidebar's sort
-    // is `statusWeight` then `createdAt` descending, so review precedes the outcomes, and inside
-    // the review band the newest `createdAt` leads. A read like `rows[0]`
-    // means something only because this line pins what row 0 is.
     // Both outcomes are read in the fixture, so opening a task in another test changes nothing here.
-    expect(rows.map((r) => r.id)).toEqual(['fix-var-a', 'fix-var-b', 'fix-review-pr', 'fix-done', 'fix-failed'])
+    expect(rows.map((r) => r.id)).toEqual(['fix-done', 'fix-failed'])
     expect(rows.filter((r) => r.unread).map((r) => r.id)).toEqual([])
 
-    // A spot check across the columns: tokens formatted, the PR chip numbered and pointed out —
-    // and the Task cell shows the auto-summary, never the raw fixture title behind it.
-    const reviewRow = browser.waitForValue(`(() => {
-      const tr = document.querySelector('${TABLE_ROW}[data-run-id="fix-review-pr"]')
-      const pr = tr?.querySelector('[data-slot="pr-chip"]')
-      if (!tr || !pr) return null
-      return { text: tr.textContent, prHref: pr.href, prTarget: pr.target }
-    })()`) as { text: string; prHref: string; prTarget: string }
-    expect(browser.evaluate(`document.querySelector('[data-run-id="fix-review-pr"] [aria-label="Input tokens: 999,900; output tokens: 888,800"]') !== null`)).toBe(true)
-    expect(reviewRow.text).toContain('Structured changes endpoint for the git view')
-    expect(reviewRow.text).not.toContain('add a structured changes endpoint plz')
-    expect(reviewRow.prHref).toBe('https://github.com/open-mercato/cezar/pull/396')
-    expect(reviewRow.prTarget).toBe('_blank')
+    const doneRow = browser.waitForValue(`document.querySelector('${TABLE_ROW}[data-run-id="fix-done"]')?.textContent ?? null`) as string
+    expect(doneRow).toContain('README parallel-agents tagline')
 
     browser.screenshot(`${artifactsDir}/tasks-table.png`)
   })
 
 
   it('fills the ± column where a run recorded a diff, and keeps the honest dash where none exists', () => {
+    const finishedCount = FIXTURE.filter(run => !run.archived && (run.status === RUN_STATUS.done || run.status === RUN_STATUS.failed)).length
     // Column 5 is ± (Status | Task | Workflow | Branch | ±) — read it for every row at once.
     const diffs = browser.waitForValue<Record<string, string>>(`Object.fromEntries(
       [...document.querySelectorAll('${TABLE_ROW}')].map((tr) => [
         tr.dataset.runId,
         tr.querySelector('[role=cell][data-column-id="diff"]').textContent,
       ])
-    )`, value => Object.keys(value).length === FIXTURE.filter(run => !run.archived).length)
+    )`, value => Object.keys(value).length === finishedCount)
 
     expect(diffs).toEqual({
-      'fix-review-pr': '+128 −14',
-      'fix-var-a': '—', // no diffStat on these fixture records — nothing is fabricated
-      'fix-var-b': '—',
       'fix-done': '+9 −2',
       'fix-failed': '—',
     })
@@ -520,7 +501,7 @@ describe('tasks table overview', () => {
 
     // Restore the table so the following row-navigation case starts active.
     browser.click('[data-slot="overview-tab"][data-view="active"]')
-    browser.waitForFunction(`document.querySelector('${TABLE_ROW}[data-run-id="fix-review-pr"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${TABLE_ROW}[data-run-id="fix-done"]') !== null`)
   })
 
   it('opens the task from a row click', () => {
@@ -528,7 +509,7 @@ describe('tasks table overview', () => {
     pathShown(browser, scoped('/tasks/fix-done'))
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null`)
     expect(browser.url()).toContain(scoped('/tasks/fix-done'))
-    browser.goto(`${baseUrl}${scoped('/')}`)
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
   })
@@ -536,15 +517,15 @@ describe('tasks table overview', () => {
   // Rule: Accessibility rules (contrast, focus; styles/accessibility.css).
   it('keeps task metadata AA-readable on normal and hovered rows with visible title focus', () => withHoverBrowser(() => {
     browser.setViewport(1440, 900)
-    browser.goto(`${baseUrl}${scoped('/')}`)
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
     for (const variant of contrastQaVariants) {
       applyContrastQaVariant(browser, variant)
       const mobile = variant.viewport.width === 360
       const row = mobile
-        ? `[data-slot="task-card"][data-run-id="fix-review-pr"]`
-        : `${TABLE_ROW}[data-run-id="fix-review-pr"]`
+        ? `[data-slot="task-card"][data-run-id="fix-done"]`
+        : `${TABLE_ROW}[data-run-id="fix-done"]`
       const metadata = mobile
         ? `${row} [data-slot="mobile-task-meta"] > span:last-child`
         : `${row} [data-column-id="started"]`
@@ -616,14 +597,14 @@ describe('tasks table overview', () => {
 
   it('reflows to cards with the header New task button at 360×640, with no horizontal overflow', () => {
     browser.setViewport(360, 640)
-    browser.goto(`${baseUrl}${scoped('/')}`)
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
     browser.waitForFunction(`document.querySelectorAll('[data-slot="task-card"]').length > 0`)
 
-    expect(browser.count('[data-slot="task-card"]')).toBe(5)
+    expect(browser.count('[data-slot="task-card"]')).toBe(2)
     // Nothing floats over the list: New task sits on the page header's title row, a full 44px
     // target inside the phone's width.
     expect(browser.count('[data-slot="mobile-new-task"]')).toBe(0)
-    const newTask = '[data-route="tasks"] [data-slot="page-header"] [data-slot="new-task-inline"]'
+    const newTask = '[data-route="finished"] [data-slot="page-header"] [data-slot="new-task-inline"]'
     expect(waitForSettledSample(browser, `(() => {
       const link = document.querySelector('${newTask}')
       if (!link || !link.checkVisibility()) return null
@@ -676,7 +657,7 @@ describe('the tasks table under worst-case row content', () => {
   const TABLE_ROW = '[data-slot="task-table-row"]'
   const WRAPPING = 'Review shared task title prefix — documentation outcome'
   const UNBROKEN = `Review-shared-task-title-prefix-${'distinguishing'.repeat(18)}`
-  const wrappingRow = `${TABLE_ROW}[data-run-id="worst-wrapping"]`
+  const wrappingRow = `${TABLE_ROW}[data-run-id="worst-table-wrapping"]`
   const unbrokenRow = `${TABLE_ROW}[data-run-id="worst-unbroken"]`
 
   let worstServer: ChildProcess
@@ -731,11 +712,29 @@ describe('the tasks table under worst-case row content', () => {
       waits: [{ id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: ago(49 * 60_000), phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: new Date(now + 3_600_000).toISOString() }],
     } satisfies Partial<RunRecord>),
     ({
+      id: 'worst-table-wrapping',
+      title: WRAPPING,
+      workflow: 'workflow-name-that-is-deliberately-too-long-for-its-column',
+      task: 'review the shared prefix',
+      status: RUN_STATUS.cancelled,
+      createdAt: ago(48 * 60_000),
+      finishedAt: ago(46 * 60_000),
+      inputTokens: 999_900,
+      outputTokens: 888_800,
+      tokensUsed: 1_888_700,
+      costUsd: 123.45,
+      diffStat: { adds: 12_345, dels: 1_234, files: 37 },
+      peakRssBytes: 1023 * 1024 ** 2,
+      pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/1234',
+      archived: false,
+      steps: [],
+    } satisfies Partial<RunRecord>),
+    ({
       id: 'worst-unbroken',
       title: UNBROKEN,
       workflow: 'default',
       task: 'review the shared prefix',
-      status: RUN_STATUS.review,
+      status: RUN_STATUS.done,
       createdAt: ago(45 * 60_000),
       finishedAt: ago(40 * 60_000),
       tokensUsed: 4_000,
@@ -774,10 +773,10 @@ describe('the tasks table under worst-case row content', () => {
     })
     expect(response.ok).toBe(true)
     browser.setViewport(1440, 900)
-    browser.goto(`${worstUrl}/p/${worstProject}/`)
+    browser.goto(`${worstUrl}/p/${worstProject}/finished`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     browser.evaluate(`localStorage.removeItem('cez-sidebar-width')`)
-    browser.goto(`${worstUrl}/p/${worstProject}/`)
+    browser.goto(`${worstUrl}/p/${worstProject}/finished`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
     browser.waitForFunction(`document.querySelector('${wrappingRow}') !== null`)
@@ -836,7 +835,7 @@ describe('the tasks table under worst-case row content', () => {
       delegation?: { role: string; wait?: { phase: string } } | undefined
       waits?: Array<{ kind: string; phase: string }>
     }>
-    expect(runs.map((r) => r.id).sort()).toEqual(['22222222-2222-4222-8222-222222222222', 'worst-unbroken', 'worst-wrapping'])
+    expect(runs.map((r) => r.id).sort()).toEqual(['22222222-2222-4222-8222-222222222222', 'worst-table-wrapping', 'worst-unbroken', 'worst-wrapping'])
     const parked = runs.find((r) => r.id === 'worst-wrapping')
     expect(parked?.status).toBe('waiting')
     expect(parked?.delegation?.role).toBe('root')
@@ -971,10 +970,7 @@ describe('the tasks table under worst-case row content', () => {
         expect(facts.suffixVisible, `${theme}/${density}: distinguishing suffix; ${JSON.stringify(facts)}`).toBe(true)
         expect(facts.unbrokenContained, `${theme}/${density}: unbroken title`).toBe(true)
         expect(facts.workflowContained, `${theme}/${density}: workflow ellipsis`).toBe(true)
-        // The longest label the status column can be asked to print, and it comes from the
-        // record's own parked delegation rather than from a rewritten pill. A full record
-        // carries its worker ids, so the count is said (#617).
-        expect(facts.statusLabel, `${theme}/${density}: parked status label`).toBe('Waiting for 1 worker')
+        expect(facts.statusLabel, `${theme}/${density}: finished status label`).toBe('Cancelled')
         expect.soft(facts.statusContained, `${theme}/${density}: status pill`).toBe(true)
         expect.soft(facts.referenceContained, `${theme}/${density}: reference chip`).toBe(true)
         expect(facts.referenceLabel, `${theme}/${density}: compact reference label`).toBe('#1234')
@@ -1043,7 +1039,7 @@ describe('the tasks table under worst-case row content', () => {
     browser.waitForFunction(`document.querySelector('button[aria-label="Fold Workflow column"]') !== null`)
 
     browser.evaluate(`localStorage.setItem('cez-sidebar-width', '360')`)
-    browser.goto(`${worstUrl}/p/${worstProject}/`)
+    browser.goto(`${worstUrl}/p/${worstProject}/finished`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
     browser.waitForFunction(`document.querySelector('${wrappingRow}') !== null`)
@@ -1428,10 +1424,10 @@ describe('empty quick-list', () => {
   })
 
   it('shows the honest empty state — a fresh cezar has nothing to list', () => {
-    browser.goto(`${emptyUrl}/p/${emptyProject}/`)
-    browser.waitForFunction(`document.querySelector('[data-slot="project-task-navigation"]') !== null && document.querySelector('[data-slot="main"]')?.textContent.includes('No tasks')`)
+    browser.goto(`${emptyUrl}/p/${emptyProject}/finished`)
+    browser.waitForFunction(`document.querySelector('[data-slot="project-task-navigation"]') !== null && document.querySelector('[data-slot="main"]')?.textContent.includes('No finished tasks yet')`)
 
-    expect(browser.text('[data-slot="main"]')).toContain('No tasks')
+    expect(browser.text('[data-slot="main"]')).toContain('No finished tasks yet')
     expect(browser.count(ROW)).toBe(0)
     expect(browser.count('[data-slot="quick-list-bucket"]')).toBe(0)
 
@@ -1440,30 +1436,30 @@ describe('empty quick-list', () => {
 })
 
 describe('persistent task pins (#93)', () => {
-  it('pins a needs-you task from a 44px phone control without moving it out of attention on reload', async () => {
+  it('pins a finished task from a 44px phone control without moving it out of its section on reload', async () => {
     browser.setViewport(360, 640)
-    browser.goto(`${baseUrl}${scoped('/')}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="task-card"][data-run-id="fix-var-b"]') !== null`)
-    const pin = '[data-slot="task-card"][data-run-id="fix-var-b"] [data-slot="pin-toggle"]'
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    browser.waitForFunction(`document.querySelector('[data-slot="task-card"][data-run-id="fix-failed"]') !== null`)
+    const pin = '[data-slot="task-card"][data-run-id="fix-failed"] [data-slot="pin-toggle"]'
     const target = waitForSettledSample(browser, `(() => { const x = document.querySelector('${pin}'); const r = x.getBoundingClientRect(); return { width: r.width, height: r.height, pressed: x.getAttribute('aria-pressed') } })()`) as { width: number; height: number; pressed: string }
     expect(target.width).toBeGreaterThanOrEqual(44)
     expect(target.height).toBeGreaterThanOrEqual(44)
     expect(target.pressed).toBe('false')
     browser.click(pin)
     browser.waitForFunction(`document.querySelector('${pin}').getAttribute('aria-pressed') === 'true'`)
-    expect(browser.url()).toContain(scoped('/'))
+    expect(browser.url()).toContain(scoped('/finished'))
     browser.setViewport(1280, 800)
-    browser.goto(`${baseUrl}${scoped('/')}`)
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
     // The pin lifts the run to the top of its status section (#935).
-    expect(browser.waitForValue(`[...document.querySelectorAll('[data-bucket="Needs you"] [data-slot="task-row"]')].map(x => x.dataset.runId)`,
-      (ids: string[]) => ids.length === 3)).toEqual(['fix-var-b', 'fix-var-a', 'fix-review-pr'])
+    expect(browser.waitForValue(`[...document.querySelectorAll('[data-bucket="Finished"] [data-slot="task-row"]')].map(x => x.dataset.runId)`,
+      (ids: string[]) => ids.length === 2)).toEqual(['fix-failed', 'fix-done'])
     const runs = await (await fetch(`${baseUrl}/api/v1/runs`)).json() as Array<{ id: string; pinned?: boolean; pinnedAt?: string }>
-    expect(runs.find(r => r.id === 'fix-var-a')).not.toHaveProperty('pinned')
-    expect(runs.find(r => r.id === 'fix-var-b')).toMatchObject({ pinned: true, pinnedAt: expect.any(String) })
-    browser.click('[data-bucket="Needs you"] [data-run-id="fix-var-b"] [data-slot="pin-toggle"]')
-    browser.waitForFunction(`document.querySelector('[data-bucket="Needs you"] [data-run-id="fix-var-b"] [data-slot="pin-toggle"]')?.getAttribute('aria-pressed') === 'false'`)
+    expect(runs.find(r => r.id === 'fix-done')).not.toHaveProperty('pinned')
+    expect(runs.find(r => r.id === 'fix-failed')).toMatchObject({ pinned: true, pinnedAt: expect.any(String) })
+    browser.click('[data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')
+    browser.waitForFunction(`document.querySelector('[data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')?.getAttribute('aria-pressed') === 'false'`)
     expect(browser.count('[data-bucket="Pinned"]')).toBe(0)
-    const unpinned = await (await fetch(`${baseUrl}/api/v1/runs/fix-var-b`)).json()
+    const unpinned = await (await fetch(`${baseUrl}/api/v1/runs/fix-failed`)).json()
     expect(unpinned).not.toHaveProperty('pinned')
     expect(unpinned).not.toHaveProperty('pinnedAt')
   })

@@ -209,14 +209,14 @@ describe('mobile drawer', () => {
     renderShell('/p/cezarion/', nav())
     fireEvent.click(menuButton())
     fireEvent.click(rows()[1]!)
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/p/toolkit-dev/'))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/p/toolkit-dev/needs-you'))
     await waitFor(() => expect(drawer()).toBeNull())
   })
 
   it('shows All projects and Add project with the capability off, even for one project', () => {
     renderShell('/p/cezarion/', nav({ projects: [PROJECTS[0]!] }))
     fireEvent.click(menuButton())
-    expect(within(drawer()).getByRole('link', { name: 'All projects · task overview' }).getAttribute('href')).toBe('/tasks')
+    expect(within(drawer()).getByRole('link', { name: 'All projects' }).getAttribute('href')).toBe('/needs-you')
     expect(within(drawer()).getByRole('button', { name: 'Add project' })).toBeTruthy()
   })
 

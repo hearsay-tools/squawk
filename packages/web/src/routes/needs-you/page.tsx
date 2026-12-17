@@ -6,7 +6,6 @@ import { Count } from '@/components/data-primitives'
 import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
-import { useActivityAvailability } from '@/lib/capabilities'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { isOwnedWorker } from '@/lib/task-groups'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -135,10 +134,9 @@ function ClearSkies({ working, runningTasks, dotLimit }: {
   runningTasks: readonly RadarTask[]
   dotLimit: number
 }) {
-  const activity = useActivityAvailability()
   return <ClearSkiesEmptyState radar={<ClearSkiesRadar tasks={runningTasks} limit={dotLimit} />} title="Clear skies"
     description={`${working} ${working === 1 ? 'agent is' : 'agents are'} working. You get a notification when one needs you.`}
-    actions={activity === 'available' ? <Button asChild variant="outline"><Link to="../activity" relative="path">See what's in flight</Link></Button> : null} />
+    actions={<Button asChild variant="outline"><Link to="../working" relative="path">See what's in flight</Link></Button>} />
 }
 
 export function WorkspaceNeedsYouRoute() {

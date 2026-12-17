@@ -1,6 +1,6 @@
 import { matchScreen } from './lib/plugin-screens'
 import { PluginScreenHost } from './routes/plugin-screens/plugin-screen-host'
-import { WORKSPACE_PLUGIN_PAGE, type ProjectRouteMatch } from './lib/project-route-matcher'
+import { type ProjectRouteMatch } from './lib/project-route-matcher'
 import { CircleAlertIcon } from 'lucide-react'
 import { CenteredState } from './components/centered-state'
 import { Button } from './components/ui/button'
@@ -23,7 +23,6 @@ import { rememberedPageAvailability, useCockpitScreens, useNavigationItems } fro
 import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
 import { Navigate as ScopedNavigate, pathnameProjectId, stripProjectPrefix } from './lib/project-router'
-import { ActivityGate } from './routes/activity/activity-gate'
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
 import { NewTaskRoute } from './routes/new-task'
@@ -39,12 +38,14 @@ import { TaskGithubItemLoading } from './routes/task-github/task-github-loading'
 // run header, Session and every pane are lazy chunks (task-preview-layout.tsx).
 import { TaskPreviewLayout } from './routes/task-thread/preview/task-preview-layout'
 import { GLOBAL_SETTINGS_HOME, settingsSectionPath, visibleSettingsSections, type SettingsSectionId } from './routes/settings/registry'
-import { TasksOverviewRoute } from './routes/tasks-overview'
-import { GlobalTasksRoute } from './routes/global-tasks'
 
 // Keep section metadata eager for navigation; load secondary route bodies on entry.
 const ProjectNeedsYouRoute = lazy(() => import('./routes/needs-you/page').then((m) => ({ default: m.ProjectNeedsYouRoute })))
 const WorkspaceNeedsYouRoute = lazy(() => import('./routes/needs-you/page').then((m) => ({ default: m.WorkspaceNeedsYouRoute })))
+const ProjectWorkingRoute = lazy(() => import('./routes/working/project-working-route').then((m) => ({ default: m.ProjectWorkingRoute })))
+const WorkspaceWorkingRoute = lazy(() => import('./routes/working/workspace-working-route').then((m) => ({ default: m.WorkspaceWorkingRoute })))
+const ProjectFinishedRoute = lazy(() => import('./routes/tasks-overview').then((m) => ({ default: m.ProjectFinishedRoute })))
+const WorkspaceFinishedRoute = lazy(() => import('./routes/global-tasks').then((m) => ({ default: m.WorkspaceFinishedRoute })))
 const WorkspaceToolsRoute = lazy(() => import('./routes/workspace-tools').then((m) => ({ default: m.WorkspaceToolsRoute })))
 const SettingsIndexRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsIndexRoute })))
 const SettingsSectionRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsSectionRoute })))
@@ -98,15 +99,6 @@ const GithubRoute = lazy(() =>
  *  uses, so only this surface pays for it. */
 const WorkflowsRoute = lazy(() =>
   import('./routes/workflows/workflows').then((m) => ({ default: m.WorkflowsRoute })),
-)
-
-/** Lazy: the activity view (spec 2026-11-05-live-activity-view) is a graph surface only its own
- *  tab uses, so the home screen does not pay for it. */
-const ProjectActivityRoute = lazy(() =>
-  import('./routes/activity/activity-route').then((m) => ({ default: m.ProjectActivityRoute })),
-)
-const GlobalActivityRoute = lazy(() =>
-  import('./routes/activity/global-activity-route').then((m) => ({ default: m.GlobalActivityRoute })),
 )
 
 /** Lazy because the skill detail renders the skill body through the same markdown stack the
@@ -453,25 +445,22 @@ function ScreenFallback({ scope }: { scope: 'workspace' | 'project' }) {
   return scope === 'workspace' ? <LegacyPathRedirect /> : <NotFoundRoute />
 }
 
+function ProjectIndexRedirect() {
+  const { search, hash } = useLocation()
+  return <ScopedNavigate to={`/needs-you${search}${hash}`} replace />
+}
+
 /** The project-scoped route subtree, one definition for the router AND for `matchProjectRoute`,
  *  so the last-page restore agrees with what is actually routed. Only element TREES are built
  *  here; nothing renders. */
 function projectScopeRoute() {
   return (
     <Route path="/p/:projectId" element={<ProjectScopeRoute />}>
-      <Route index element={<TasksOverviewRoute />} />
+      <Route index element={<ProjectIndexRedirect />} />
       <Route path="new" element={<NewTaskProjectRoute />} />
       <Route path="needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><ProjectNeedsYouRoute /></Suspense>} />
-      <Route
-        path="activity" handle={{ navigationPage: '/activity' }}
-        element={
-          <ActivityGate>
-            <Suspense fallback={<ActivityLoading />}>
-              <ProjectActivityRoute />
-            </Suspense>
-          </ActivityGate>
-        }
-      />
+      <Route path="working" element={<Suspense fallback={<ActivityLoading />}><ProjectWorkingRoute /></Suspense>} />
+      <Route path="finished" element={<Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading tasks…</p>}><ProjectFinishedRoute /></Suspense>} />
       {/* Every task tab shares one layout (hearsay-tools/squawk#4695): it renders the run header,
           Session and Preview itself, so Session stays mounted beside the side tab. The other
           tabs render through its outlet. */}
@@ -793,30 +782,13 @@ export function AppRoutes() {
     <Routes>
       {projectScopeRoute()}
 
-      {/* The global Tasks page — the second cockpit area outside `/p/:projectId`, and outside it
-          for the same reason global settings are: "every project's tasks" scoped to one project
-          is a contradiction. Its data is the workspace-level run index, which is never
-          scope-prefixed.
-
-          EXACTLY `/tasks`, never `/tasks/*`: `/tasks/:id` is a legacy flat task link and must
-          keep redirecting to the boot project's thread (`LegacyPathRedirect` below owns it).
-          React Router ranks this static segment above that `*`, so the two never compete. */}
-      <Route path="/tasks" element={<GlobalTasksRoute />} />
+      {/* Workspace routes outside `/p/:projectId`: Needs you, Working, Finished, Tools, and Global
+          settings. Legacy flat `/tasks/:id/*` links keep redirecting to their owning project via
+          `LegacyPathRedirect` below. */}
       <Route path="/needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><WorkspaceNeedsYouRoute /></Suspense>} />
+      <Route path="/working" element={<Suspense fallback={<ActivityLoading route="global-working" />}><WorkspaceWorkingRoute /></Suspense>} />
+      <Route path="/finished" element={<Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading tasks…</p>}><WorkspaceFinishedRoute /></Suspense>} />
       <Route path="/tools" element={<Suspense fallback={<p role="status">Loading workspace tools…</p>}><WorkspaceToolsRoute /></Suspense>} />
-      {/* The global activity view, beside `/tasks` for the same reason: every project's activity
-          scoped to one project is a contradiction, and without this route `LegacyPathRedirect`
-          would send `/activity` to the boot project. */}
-      <Route
-        path={WORKSPACE_PLUGIN_PAGE}
-        element={
-          <ActivityGate>
-            <Suspense fallback={<ActivityLoading />}>
-              <GlobalActivityRoute />
-            </Suspense>
-          </ActivityGate>
-        }
-      />
 
       {/* Global settings (multi-project spec, step 3.5) — the one cockpit area that is NOT
           under `/p/:projectId`, because nothing here belongs to a project: appearance and

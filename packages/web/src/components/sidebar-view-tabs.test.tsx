@@ -27,15 +27,15 @@ describe('SidebarViewTabs (hearsay-tools/squawk#5162)', () => {
   it('renders every available view as a labeled row in nav order, with no overflow menu', () => {
     renderTabs('/git')
     expect(rows().map(row => row.textContent)).toEqual([
-      'Tasks', 'Needs you', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
+      'Needs you', 'Working', 'Finished', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
     expect(within(nav()).queryByRole('button')).toBeNull()
     expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')).toBeNull()
   })
 
   it('drops gated views and keeps the rest as rows', () => {
-    renderTabs('/', MINIMAL_ITEMS)
-    expect(rows().map(row => row.textContent)).toEqual(['Tasks', 'Needs you', 'Activity', 'Git', 'Skills', 'Workflows', 'Settings'])
+    renderTabs('/needs-you', MINIMAL_ITEMS)
+    expect(rows().map(row => row.textContent)).toEqual(['Needs you', 'Working', 'Finished', 'Git', 'Skills', 'Workflows', 'Settings'])
   })
 
   it('marks only the active row with aria-current and the selected fill', () => {
@@ -43,7 +43,7 @@ describe('SidebarViewTabs (hearsay-tools/squawk#5162)', () => {
     const current = within(nav()).getAllByRole('link', { current: 'page' })
     expect(current.map(row => row.textContent)).toEqual(['Reports'])
     expect(current[0]?.className).toContain('bg-sidebar-row-selected')
-    expect(within(nav()).getByRole('link', { name: 'Tasks' }).className).not.toContain('bg-sidebar-row-selected')
+    expect(within(nav()).getByRole('link', { name: 'Needs you' }).className).not.toContain('bg-sidebar-row-selected')
   })
 
   it('uses compact 28px rows on desktop and touch targets below md', () => {

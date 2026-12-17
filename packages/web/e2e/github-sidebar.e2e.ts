@@ -424,7 +424,7 @@ describe('GitHub desktop sidebar (#622)', () => {
     browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
     expect(browser.waitForValue(`document.querySelector('[data-slot="task-quick-list"]') === null`)).toBe(true)
 
-    browser.click('[data-slot="view-tabs"] a[aria-label="Tasks"]')
+    browser.click('[data-slot="view-tabs"] a[aria-label="Needs you"]')
     browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null && document.querySelector(${JSON.stringify(SIDEBAR)}) === null`)
 
     browser.goto(`${base}/settings/agent-defaults`)
@@ -714,8 +714,8 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
 
   it('leaves the other phone views on their own screens', () => {
     browser.setViewport(PHONE.width, PHONE.height)
-    browser.goto(`${base}${scoped('/')}`)
-    browser.waitForFunction(`document.querySelector('[data-route="tasks"]') !== null`)
+    browser.goto(`${base}${scoped('/finished')}`)
+    browser.waitForFunction(`document.querySelector('[data-route="finished"]') !== null`)
     expect(browser.count(PILLS)).toBe(0)
     expect(browser.count(SIDEBAR)).toBe(0)
     browser.goto(`${base}/settings/global/appearance`)

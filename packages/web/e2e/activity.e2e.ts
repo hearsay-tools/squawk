@@ -218,7 +218,7 @@ const board = () => {
 
 describe('activity view', () => {
   it('shows the cards, the lines and the open requests, and drops a request when it closes', async () => {
-    browser.goto(`${base}/p/${project}/activity`)
+    browser.goto(`${base}/p/${project}/working`)
     const before = browser.waitForValue<BoardFacts>(board(), facts =>
       facts !== null && facts.cards.running !== null && facts.cards.sender !== null && facts.cards.waiter !== null && facts.cards.parent !== null && facts.worker !== null && facts.rail.length === 2,
     { failure: 'the activity board never showed every working card, the worker row and two open requests' })
@@ -256,7 +256,7 @@ describe('activity view', () => {
 
   it('aligns Waiting outside status, detail and age columns across rows and shows command running time once', () => {
     browser.setViewport(1440, 900)
-    browser.goto(`${base}/p/${project}/activity`)
+    browser.goto(`${base}/p/${project}/working`)
     const sample = waitForSettledSample<{
       rows: Array<{ id: string; nowLeft: number; detailRight: number; ageRight: number; detail: string; age: string }>
       overflow: boolean
@@ -310,7 +310,7 @@ describe('activity view', () => {
   })
 
   it('shows the working rows in the global view with project grouping and scope switching', () => {
-    browser.goto(`${base}/activity`)
+    browser.goto(`${base}/working`)
     const rows = browser.waitForValue<Record<string, string | null>>(`(() => {
       const verb = id => document.querySelector('[data-activity-row="' + id + '"] [data-slot="activity-verb"]')?.textContent?.trim() ?? null;
       const facts = { running: verb(${JSON.stringify(runningId)}), parent: verb(${JSON.stringify(parentId)}), sender: verb(${JSON.stringify(senderId)}) };
@@ -325,15 +325,15 @@ describe('activity view', () => {
       .toBe(true)
 
     chooseSelectOption(browser, '[data-slot="activity-scope"]', project)
-    expect(browser.waitForValue<string>(`document.querySelector('[data-route="activity"] [data-activity-card="${parentId}"]') ? location.pathname : null`))
-      .toBe(`/p/${project}/activity`)
+    expect(browser.waitForValue<string>(`document.querySelector('[data-route="working"] [data-activity-card="${parentId}"]') ? location.pathname : null`))
+      .toBe(`/p/${project}/working`)
     chooseSelectOption(browser, '[data-slot="activity-scope"]', '')
-    expect(browser.waitForValue<string>(`document.querySelector('[data-route="activity-global"] [data-activity-row="${parentId}"]') ? location.pathname : null`))
-      .toBe('/activity')
+    expect(browser.waitForValue<string>(`document.querySelector('[data-route="global-working"] [data-activity-row="${parentId}"]') ? location.pathname : null`))
+      .toBe('/working')
   })
 
   it('keeps dark, light, and 360x640 mobile layouts free of horizontal overflow', () => {
-    browser.goto(`${base}/activity`)
+    browser.goto(`${base}/working`)
     browser.waitForValue<boolean>(`document.querySelector('[data-activity-row="${parentId}"]') !== null`)
     const darkBg = browser.waitForValue<string>('getComputedStyle(document.body).backgroundColor')
     const lightBg = browser.waitForValue<string>(`(() => {
@@ -344,7 +344,7 @@ describe('activity view', () => {
     browser.waitForValue<boolean>(`(() => { document.documentElement.classList.remove('light'); return true; })()`)
 
     browser.setViewport(360, 640)
-    settleVisual(browser, '[data-route="activity-global"]', { idle: true })
+    settleVisual(browser, '[data-route="global-working"]', { idle: true })
     const mobile = waitForSettledSample<{ overflow: boolean; toggleHeight: number }>(
       browser,
       `(() => {
@@ -355,7 +355,7 @@ describe('activity view', () => {
         };
       })()`,
       () => true,
-      '[data-route="activity-global"]',
+      '[data-route="global-working"]',
     )
     expect(mobile.overflow).toBe(false)
     expect(mobile.toggleHeight).toBeGreaterThanOrEqual(44)
@@ -379,5 +379,29 @@ describe('activity view', () => {
     expect(phone.parentLines).toBe(2)
     expect(phone.clamped).toBe(true)
     browser.setViewport(1440, 900)
+  })
+
+  it('redirects project root to Needs you, opens Working from in-flight link, and filters live Working rows', () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/${project}/`)
+    expect(browser.waitForValue<string>(`document.querySelector('[data-route="needs-you"]') ? location.pathname : null`))
+      .toBe(`/p/${project}/needs-you`)
+
+    const inFlight = browser.waitForValue<string>(`(() => {
+      const link = [...document.querySelectorAll('[data-route="needs-you"] a')].find(a => a.textContent?.includes("in flight"));
+      return link?.getAttribute('href') ?? null;
+    })()`)
+    expect(inFlight).toBe(`/p/${project}/working`)
+    browser.click(`[data-route="needs-you"] a[href="/p/${project}/working"]`)
+    expect(browser.waitForValue<string>(`document.querySelector('[data-route="working"] [data-activity-card="${parentId}"]') ? location.pathname : null`))
+      .toBe(`/p/${project}/working`)
+
+    // Workspace Working search narrows live rows and restores them on clear.
+    browser.goto(`${base}/working`)
+    browser.waitForValue<boolean>(`document.querySelector('[data-activity-row="${parentId}"]') !== null && document.querySelector('[data-activity-row="${senderId}"]') !== null`)
+    browser.fill('[data-route="global-working"] input[aria-label="Search working tasks across projects"]', 'Parser coordinator')
+    browser.waitForValue<boolean>(`document.querySelector('[data-activity-row="${parentId}"]') !== null && document.querySelector('[data-activity-row="${senderId}"]') === null`)
+    browser.fill('[data-route="global-working"] input[aria-label="Search working tasks across projects"]', '')
+    browser.waitForValue<boolean>(`document.querySelector('[data-activity-row="${parentId}"]') !== null && document.querySelector('[data-activity-row="${senderId}"]') !== null`)
   })
 })

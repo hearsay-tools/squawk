@@ -100,9 +100,9 @@ export function MobileTabBar({
           const Icon = item.icon
           const badge = item.badge ? { needsYou: item.badge, failedUnread: signal?.failedUnread ?? 0, inMotion: 0, finishedUnread: 0 } : null
           return (
-            <CockpitLink external={item.external}
+            <CockpitLink external={item.external} workspace={workspace}
               key={item.to}
-              to={workspace && item.to === '/' ? '/tasks' : item.to}
+              to={item.to}
               data-tab={item.to}
               aria-description={item.badge?.toString()}
               aria-current={active ? 'page' : undefined}
@@ -153,6 +153,7 @@ export function MobileTabBar({
         projectName={projectName}
         items={placed}
         activeTo={activeTo}
+        workspace={workspace}
       />
     </>
   )

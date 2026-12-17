@@ -27,14 +27,14 @@ const TAB_BAR = '[data-slot="mobile-tab-bar"]'
 const MORE_TAB = `${TAB_BAR} [data-tab="more"]`
 const SHEET = '[data-slot="more-sheet"]'
 // New task lives on the Tasks page header's title row; nothing floats over the page.
-const NEW_TASK = '[data-route="tasks"] [data-slot="page-header"] [data-slot="new-task-inline"]'
+const NEW_TASK = '[data-route="finished"] [data-slot="page-header"] [data-slot="new-task-inline"]'
 const FLOATING_NEW_TASK = '[data-slot="mobile-new-task"]'
 const TOP_BAR = '[data-slot="mobile-top-bar"]'
 const BACK = `${TOP_BAR} [data-slot="mobile-back"]`
 const DRAWER = '[data-slot="mobile-nav-drawer"]'
 const MENU_BUTTON = `${TOP_BAR} button[aria-label^="Open projects"]`
 
-const RUN_ID = 'tab-bar-review'
+const RUN_ID = 'tab-bar-done'
 const RUN_TITLE = 'Ship the phone tab bar'
 
 let root: string
@@ -59,11 +59,11 @@ beforeAll(async () => {
   git('-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', 'commit', '--allow-empty', '-m', 'fixture')
   git('remote', 'add', 'origin', 'https://github.com/example/tab-bar-fixture.git')
   mkdirSync(join(root, '.ai/squawk'), { recursive: true })
-  // A run in review (the Needs you tab's amber "needs you" badge) and a finished one; the reviewed run
-  // carries a changed-file tally, which is the Changes tab's count.
+  // A run in review (the Needs you tab's amber "needs you" badge) and a finished one; the finished
+  // run carries a changed-file tally, which is the Changes tab's count, and appears on Finished.
   seedRuns(root, [
-    record(RUN_ID, RUN_STATUS.review, { diffStat: { adds: 12, dels: 3, files: 3 } }),
-    record('tab-bar-done', RUN_STATUS.done),
+    record('tab-bar-review', RUN_STATUS.review),
+    record(RUN_ID, RUN_STATUS.done, { diffStat: { adds: 12, dels: 3, files: 3 } }),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root, { CEZ_AUTOMATIONS: '1' }), stdio: 'ignore',
@@ -89,10 +89,10 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-/** The core tabs can paint first. Wait for the fixture’s plugin tab before sampling. */
+/** Open the project Finished list (which has task cards and the inline New task button). */
 function openList(): void {
-  browser.goto(`${base}${scoped('/')}`)
-  browser.waitForFunction(`document.querySelector('[data-route="tasks"] [data-slot="task-card"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/"][aria-current="page"]') !== null && document.querySelector('${TAB_BAR} a[data-tab="/activity"]') !== null`)
+  browser.goto(`${base}${scoped('/finished')}`)
+  browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-slot="task-card"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/finished"][aria-current="page"]') !== null && document.querySelector('${TAB_BAR} a[data-tab="/working"]') !== null`)
 }
 
 /** Open the More sheet and wait until it has slid in and stopped. */
@@ -123,9 +123,9 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     openList()
 
     const tabs = [
-      { to: '/', route: 'tasks' },
       { to: '/needs-you', route: 'needs-you' },
-      { to: '/activity', route: 'activity' },
+      { to: '/working', route: 'working' },
+      { to: '/finished', route: 'finished' },
       ...(forge ? [{ to: '/github', route: 'github' }] : []),
     ]
     // The tab bar carries exactly the views it promises (GitHub only with a forge) plus More.
@@ -134,7 +134,7 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     expect(browser.waitForValue(`document.querySelector('${TAB_BAR} a[data-tab="/needs-you"]')?.getAttribute('href')`)).toBe(scoped('/needs-you'))
     for (const { to, route } of tabs) {
       browser.click(`${TAB_BAR} a[data-tab="${to}"]`)
-      browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(to === '/' ? '/' : to))} && document.querySelector('[data-route="${route}"]') !== null`)
+      browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(to))} && document.querySelector('[data-route="${route}"]') !== null`)
       expect(browser.waitForValue(`document.querySelector('${TAB_BAR} a[data-tab="${to}"]')?.getAttribute('aria-current')`)).toBe('page')
     }
 
@@ -175,8 +175,8 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1'])
     // A global route has no project of its own, so the badge counts the whole workspace
     // (hearsay-tools/squawk#4882): this fixture's one project, so the same needs-you count.
-    browser.goto(`${base}/tasks`)
-    browser.waitForFunction(`location.pathname === '/tasks' && document.querySelector('${TAB_BAR}') !== null`)
+    browser.goto(`${base}/finished`)
+    browser.waitForFunction(`location.pathname === '/finished' && document.querySelector('${TAB_BAR}') !== null`)
     expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1'])
     openList()
     // No button floats over the list: New task is the page header's own action.
@@ -256,14 +256,14 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
 
     // In-app history: Back pops to the list the user came from, tab bar and all.
     browser.click(BACK)
-    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/'))} && document.querySelector('${TAB_BAR}') !== null`)
-    expect(browser.waitForValue(`document.querySelector('[data-route="tasks"]') !== null`)).toBe(true)
+    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/finished'))} && document.querySelector('${TAB_BAR}') !== null`)
+    expect(browser.waitForValue(`document.querySelector('[data-route="finished"]') !== null`)).toBe(true)
 
-    // Cold open (a deep link or reload): nothing to pop, so Back lands on the Tasks list instead of leaving.
+    // Cold open (a deep link or reload): nothing to pop, so Back lands on Needs you instead of leaving.
     browser.goto(`${base}${scoped(`/tasks/${RUN_ID}/changes`)}`)
     browser.waitForFunction(`document.querySelector('${BACK}') !== null && document.querySelector('${TAB_BAR}') === null`)
     browser.click(BACK)
-    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/'))} && document.querySelector('${TAB_BAR}') !== null`)
+    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/needs-you'))} && document.querySelector('${TAB_BAR}') !== null`)
   })
 
   it('shows projects and current task sections, with Tools and the project menu in their own homes', () => {
@@ -310,12 +310,12 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
         const sample = browser.evaluate(contrastSampleExpression(selector)) as ContrastSample
         expect(sample.ratio, `${variant.id} ${label} ${JSON.stringify(sample)}`).toBeGreaterThanOrEqual(min)
       }
-      check(`${TAB_BAR} a[data-tab="/"]`, 'active tab label')
-      check(`${TAB_BAR} a[data-tab="/activity"]`, 'inactive tab label')
+      check(`${TAB_BAR} a[data-tab="/finished"]`, 'active tab label')
+      check(`${TAB_BAR} a[data-tab="/working"]`, 'inactive tab label')
       check(MORE_TAB, 'More tab label')
       check(NEW_TASK, 'New task button')
       // The bar's icons are graphics: 3:1.
-      check(`${TAB_BAR} a[data-tab="/activity"] svg`, 'inactive tab icon', 3)
+      check(`${TAB_BAR} a[data-tab="/working"] svg`, 'inactive tab icon', 3)
       openMore()
       for (const to of ['/skills', '/workflows', '/settings']) {
         check(`${SHEET} [data-more-row="${to}"] span`, `More row ${to}`)

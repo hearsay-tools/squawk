@@ -47,9 +47,9 @@ describe('command palette', () => {
     browser.waitForFunction(`document.activeElement?.hasAttribute('cmdk-input') === true`)
     browser.screenshot(`${artifactsDir}/command-palette-open.png`)
 
-    // "view work" rides the Views values' `view ` prefix, so the Workflows destination wins the
-    // ranking regardless of which runs and skills this shared machine happens to have.
-    browser.fill(INPUT, 'view work')
+    // "view workflows" rides the Views values' `view ` prefix and disambiguates Workflows from
+    // Working, so the Workflows destination wins regardless of which runs and skills exist.
+    browser.fill(INPUT, 'view workflows')
     browser.waitForFunction(
       `document.querySelector('[cmdk-item][aria-selected="true"]')?.getAttribute('data-nav-to') === '/workflows'`,
     )

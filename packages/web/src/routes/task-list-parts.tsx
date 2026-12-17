@@ -84,18 +84,20 @@ export function TaskViewTabs({
   onSelect,
   activeCount,
   archivedCount,
+  activeLabel = 'Active',
   trailing,
 }: {
   view: ListView
   onSelect: (view: ListView) => void
   activeCount: number | string
   archivedCount: number | string
+  activeLabel?: string
   trailing?: ReactNode
 }) {
   return (
     <div data-slot="tasks-view-tabs" className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <ViewTab view="active" current={view} onSelect={onSelect} count={activeCount}>
-        Active
+        {activeLabel}
       </ViewTab>
       <ViewTab view="archived" current={view} onSelect={onSelect} count={archivedCount}>
         Archived
@@ -351,6 +353,84 @@ export function tasksSearchPlaceholder(desktop: boolean): string {
  * filter, optional route-specific controls (e.g. Global Tasks Filters button), Columns popover, and
  * compact group fold controls in one horizontal bar.
  */
+function TaskSearchInput({
+  query,
+  onQueryChange,
+  placeholder,
+  label,
+}: {
+  query: string
+  onQueryChange: (value: string) => void
+  placeholder: string
+  label: string
+}) {
+  const searchRef = useRef<HTMLInputElement>(null)
+  return (
+    <div className="relative min-w-0 flex-1 md:order-1 md:min-w-48">
+      <SearchIcon
+        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-soft-foreground"
+        aria-hidden="true"
+      />
+      <input
+        type="text"
+        value={query}
+        onChange={(event) => onQueryChange(event.target.value)}
+        placeholder={placeholder}
+        aria-label={label}
+        ref={searchRef}
+        className={cn(
+          'h-tap w-full rounded-md border border-input bg-card pl-8 text-base text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:text-[13px]',
+          query ? 'pr-11 md:pr-9' : 'pr-3',
+        )}
+      />
+      {query ? (
+        <button
+          type="button"
+          data-slot="task-search-clear"
+          aria-label="Clear search"
+          onClick={() => {
+            onQueryChange('')
+            searchRef.current?.focus()
+          }}
+          className="absolute top-1/2 right-0 flex size-tap -translate-y-1/2 items-center justify-center rounded-md text-soft-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:size-9"
+        >
+          <XIcon className="size-3.5" aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+function MobileOriginToggle({
+  active,
+  open,
+  onToggle,
+}: {
+  active: boolean
+  open: boolean
+  onToggle: () => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      data-slot="origin-filter-toggle"
+      data-active={active}
+      aria-label="Filter by origin"
+      aria-expanded={open}
+      onClick={onToggle}
+      className={cn(
+        'shrink-0 md:hidden',
+        active &&
+          'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
+      )}
+    >
+      <SlidersHorizontalIcon aria-hidden="true" />
+    </Button>
+  )
+}
+
 export function TaskControlStrip({
   query,
   onQueryChange,
@@ -363,12 +443,12 @@ export function TaskControlStrip({
   onOriginChange,
   columns,
   expandedColumns,
-  columnsPending,
+  columnsPending = false,
   onToggleColumn,
   detailedTable,
   onToggleDetailed,
   showReferences = true,
-  groupLabels,
+  groupLabels = [],
   allGroupsCollapsed = false,
   onSetAllFolds,
   extraControls,
@@ -386,105 +466,72 @@ export function TaskControlStrip({
    *  the layout (hearsay-tools/squawk#5177). Absent reads as known. */
   originsKnown?: boolean | undefined
   onOriginChange: (origin: TaskOrigin) => void
-  columns: readonly TaskColumnDefinition[]
-  expandedColumns: NormalizedExpandedColumns
-  columnsPending: boolean
-  onToggleColumn: (id: TaskColumnId) => void
+  columns?: readonly TaskColumnDefinition[] | undefined
+  expandedColumns?: NormalizedExpandedColumns | undefined
+  columnsPending?: boolean | undefined
+  onToggleColumn?: ((id: TaskColumnId) => void) | undefined
   detailedTable?: boolean | undefined
   onToggleDetailed?: (() => void) | undefined
   showReferences?: boolean | undefined
-  groupLabels: readonly BucketLabel[]
+  groupLabels?: readonly BucketLabel[] | undefined
   allGroupsCollapsed?: boolean | undefined
-  onSetAllFolds: (labels: readonly BucketLabel[], folded: boolean) => void
+  onSetAllFolds?: ((labels: readonly BucketLabel[], folded: boolean) => void) | undefined
   extraControls?: ReactNode
   /** When controlled by a parent filter toggle (Global Tasks), gates mobile OriginFilter visibility. */
   mobileOriginOpen?: boolean | undefined
   /** Mobile-only overflow trigger placed beside Search and Filters on Tier 2. */
   mobileActions?: ReactNode
 }) {
-  const searchRef = useRef<HTMLInputElement>(null)
   const [ownOriginOpen, setOwnOriginOpen] = React.useState(origin !== 'all')
   const showOriginFilter = originsKnown !== false && taskFilters.length > 0
   const showOwnOriginToggle = mobileOriginOpen === undefined && showOriginFilter
   const originVisibleOnMobile = mobileOriginOpen ?? ownOriginOpen
+  const showColumns = Boolean(columns?.length && expandedColumns && onToggleColumn)
+  const showFolds = groupLabels.length > 0 && onSetAllFolds !== undefined
   return (
     <div data-slot="tasks-toolbar" className="flex flex-wrap items-center gap-2">
       <div className="flex min-w-0 basis-full items-center gap-2 md:contents">
-        <div className="relative min-w-0 flex-1 md:order-1 md:min-w-48">
-          <SearchIcon
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-soft-foreground"
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder={searchPlaceholder}
-            aria-label={searchLabel}
-            ref={searchRef}
-            className={cn(
-              'h-tap w-full rounded-md border border-input bg-card pl-8 text-base text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:text-[13px]',
-              query ? 'pr-11 md:pr-9' : 'pr-3',
-            )}
-          />
-          {query ? (
-            <button
-              type="button"
-              data-slot="task-search-clear"
-              aria-label="Clear search"
-              onClick={() => {
-                onQueryChange('')
-                searchRef.current?.focus()
-              }}
-              className="absolute top-1/2 right-0 flex size-tap -translate-y-1/2 items-center justify-center rounded-md text-soft-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:size-9"
-            >
-              <XIcon className="size-3.5" aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
+        <TaskSearchInput
+          query={query}
+          onQueryChange={onQueryChange}
+          placeholder={searchPlaceholder}
+          label={searchLabel}
+        />
         {extraControls ? <div className="shrink-0 md:order-3">{extraControls}</div> : null}
         {showOwnOriginToggle ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            data-slot="origin-filter-toggle"
-            data-active={ownOriginOpen || origin !== 'all'}
-            aria-label="Filter by origin"
-            aria-expanded={ownOriginOpen}
-            onClick={() => setOwnOriginOpen((open) => !open)}
-            className={cn(
-              'shrink-0 md:hidden',
-              (ownOriginOpen || origin !== 'all') &&
-                'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
-            )}
-          >
-            <SlidersHorizontalIcon aria-hidden="true" />
-          </Button>
+          <MobileOriginToggle
+            active={ownOriginOpen || origin !== 'all'}
+            open={ownOriginOpen}
+            onToggle={() => setOwnOriginOpen((open) => !open)}
+          />
         ) : null}
         {mobileActions ? <div className="shrink-0 md:hidden">{mobileActions}</div> : null}
       </div>
-      {showOriginFilter ? <div className={cn('md:order-2', !originVisibleOnMobile && 'max-md:hidden')}>
-        <OriginFilter
-          origin={origin}
-          counts={originCounts}
-          taskFilters={taskFilters}
-          onChange={onOriginChange}
-          compact
-        />
-      </div> : null}
-      <div className="hidden md:order-4 md:block">
-        <TaskColumnsPopover
-          columns={columns}
-          showReferences={showReferences}
-          expandedColumns={expandedColumns}
-          columnsPending={columnsPending}
-          onToggleColumn={onToggleColumn}
-          detailedTable={detailedTable}
-          onToggleDetailed={onToggleDetailed}
-        />
-      </div>
-      {groupLabels.length > 0 ? (
+      {showOriginFilter ? (
+        <div className={cn('md:order-2', !originVisibleOnMobile && 'max-md:hidden')}>
+          <OriginFilter
+            origin={origin}
+            counts={originCounts}
+            taskFilters={taskFilters}
+            onChange={onOriginChange}
+            compact
+          />
+        </div>
+      ) : null}
+      {showColumns ? (
+        <div className="hidden md:order-4 md:block">
+          <TaskColumnsPopover
+            columns={columns!}
+            showReferences={showReferences}
+            expandedColumns={expandedColumns!}
+            columnsPending={columnsPending}
+            onToggleColumn={onToggleColumn!}
+            detailedTable={detailedTable}
+            onToggleDetailed={onToggleDetailed}
+          />
+        </div>
+      ) : null}
+      {showFolds ? (
         <div className="hidden md:order-5 md:block">
           <GroupFoldControls
             onExpand={() => onSetAllFolds(groupLabels, false)}
@@ -573,16 +620,18 @@ export function taskListHeader({
 }
 
 export function tasksOverviewHeader({
+  title = 'Project tasks',
   scope,
   status,
   secondaryActions,
 }: {
+  title?: string
   scope: { scope: ReactNode; ready: boolean }
   status: ReactNode
   secondaryActions: ReactNode
 }) {
   return {
-    ...taskListHeader({ title: 'Project tasks', scope, status }),
+    ...taskListHeader({ title, scope, status }),
     secondaryActions,
     primaryAction: (
       <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
@@ -595,11 +644,18 @@ export function tasksOverviewHeader({
   }
 }
 
-export function tasksOverviewSparseFooter(ready: boolean, visibleCount: number, view: ListView, needle: string) {
+export function tasksOverviewSparseFooter(
+  ready: boolean,
+  visibleCount: number,
+  view: ListView,
+  needle: string,
+  mode: 'tasks' | 'finished' = 'tasks',
+) {
   if (!ready || visibleCount <= 0 || needle !== '') return undefined
+  const label = view === 'archived' ? 'archived' : mode === 'finished' ? 'finished' : 'active'
   return (
     <PageShellSparseFooter
-      summary={`${visibleCount} ${view} ${visibleCount === 1 ? 'task' : 'tasks'} in this project.`}
+      summary={`${visibleCount} ${label} ${visibleCount === 1 ? 'task' : 'tasks'} in this project.`}
       actions={
         <Button variant="outline" size="sm" asChild>
           <Link to="/new">Start another task</Link>
@@ -733,12 +789,14 @@ export function TasksEmptyState({
   origin = 'all',
   taskFilters,
   onShowAll,
+  mode = 'tasks',
 }: {
   view: ListView
   query: string
   origin?: TaskOrigin
   taskFilters?: readonly CockpitTaskFilterItem[] | undefined
   onShowAll?: () => void
+  mode?: 'tasks' | 'finished'
 }) {
   const needle = query.trim()
   const kind = needle || origin !== 'all' ? 'search-miss' : view === 'archived' ? 'archive' : 'no-tasks'
@@ -773,8 +831,8 @@ export function TasksEmptyState({
           icon={<ListChecksIcon />}
           tone="primary"
           backdrop
-          title="No tasks yet"
-          subtitle="Describe a task to get started."
+          title={mode === 'finished' ? 'No finished tasks yet' : 'No tasks yet'}
+          subtitle={mode === 'finished' ? 'Completed tasks appear here.' : 'Describe a task to get started.'}
           actions={
             <Button asChild>
               <Link to="/new">

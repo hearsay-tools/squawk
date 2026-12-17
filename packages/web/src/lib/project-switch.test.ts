@@ -45,7 +45,7 @@ it('switches home once if health never answers and ignores a late answer', async
     await switchToProject('other', saved('/p/other/reports'), { ...ctx, navigation: undefined })
     expect(navigate).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2_500)
-    expect(navigate).toHaveBeenCalledWith('/p/other/', { state: { projectSwitchFallback: true } })
+    expect(navigate).toHaveBeenCalledWith('/p/other/needs-you', { state: { projectSwitchFallback: true } })
     resumeProjectSwitch(bundledNavigation())
     await vi.runAllTimersAsync()
     expect(navigate).toHaveBeenCalledTimes(1)
@@ -57,10 +57,13 @@ it('switches home once if health never answers and ignores a late answer', async
 
 describe('projectSwitchTarget', () => {
   it('lands on the home with no memory', () => {
-    expect(projectSwitchTarget('other', null, ctx)).toEqual({ href: '/p/other/', verify: false })
+    expect(projectSwitchTarget('other', null, ctx)).toEqual({ href: '/p/other/needs-you', verify: false })
   })
 
   it.each([
+    '/p/other/needs-you',
+    '/p/other/working',
+    '/p/other/finished',
     '/p/other/git/branches',
     '/p/other/git/',
     '/p/other/Git',
@@ -93,8 +96,8 @@ describe('projectSwitchTarget', () => {
   })
 
   it('sends unrouted pages and unknown settings sections home', () => {
-    for (const pathname of ['/p/other/no-such-page', '/p/other/tasks', '/p/other/settings/nonexistent']) {
-      expect(projectSwitchTarget('other', saved(pathname), ctx).href).toBe('/p/other/')
+    for (const pathname of ['/p/other/no-such-page', '/p/other/tasks', '/p/other/activity', '/p/other/settings/nonexistent']) {
+      expect(projectSwitchTarget('other', saved(pathname), ctx).href).toBe('/p/other/needs-you')
     }
   })
 
@@ -109,25 +112,27 @@ describe('projectSwitchTarget', () => {
     expect(projectSwitchTarget('other', saved('/p/other/settings/projects'), ctx).href).toBe('/p/other/settings/projects')
   })
 
-  // hearsay-tools/squawk#5313: a remembered Activity page renders Not Found without the feature.
+  // hearsay-tools/squawk#5453: /activity is removed, so a remembered Activity page always falls back home;
+  // /working and /finished are core routes and stay restorable even when Activity is absent.
   it.each(['/p/other/activity', '/p/other/activity/', '/p/other/Activity'])(
-    'sends a remembered %s home unless Activity is available',
+    'sends removed remembered %s home regardless of navigation',
     (pathname) => {
       const memory = saved(pathname, { search: '?x=1', hash: '#h' })
-      expect(projectSwitchTarget('other', memory, ctx)).toEqual({ href: `${pathname}?x=1#h`, verify: false })
-      expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [] })).toEqual({ href: '/p/other/', verify: false })
-      expect(projectSwitchTarget('other', memory, { ...ctx, navigation: undefined })).toMatchObject({ href: '/p/other/', verify: true })
+      expect(projectSwitchTarget('other', memory, ctx)).toEqual({ href: '/p/other/needs-you', verify: false })
+      expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [] })).toEqual({ href: '/p/other/needs-you', verify: false })
     },
   )
 
   it.each(['/p/other/reports', '/p/other/automations/a/log'])('restores %s only with its project contribution', pathname => {
     const memory = saved(pathname, { search: '?x=1' })
     expect(projectSwitchTarget('other', memory, { ...ctx, screens: [reportsScreen, automationsScreen] }).href).toBe(`${pathname}?x=1`)
-    expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [], screens: [] }).href).toBe('/p/other/')
+    expect(projectSwitchTarget('other', memory, { ...ctx, navigation: [], screens: [] }).href).toBe('/p/other/needs-you')
   })
 
   it('keeps every other remembered page while Activity is absent', () => {
     const absent = { ...ctx, navigation: [] }
+    expect(projectSwitchTarget('other', saved('/p/other/working', { search: '?q=x' }), absent).href).toBe('/p/other/working?q=x')
+    expect(projectSwitchTarget('other', saved('/p/other/finished', { search: '?view=archived' }), absent).href).toBe('/p/other/finished?view=archived')
     expect(projectSwitchTarget('other', saved('/p/other/git', { search: '?q=x' }), absent).href).toBe('/p/other/git?q=x')
     expect(projectSwitchTarget('other', saved('/p/other/tasks/run-1'), absent)).toEqual({ href: '/p/other/tasks/run-1', verify: true })
   })
@@ -135,7 +140,7 @@ describe('projectSwitchTarget', () => {
   it('never throws on a malformed percent escape', () => {
     for (const bad of ['/p/other/tasks/%', '/p/other/tasks/%E0%A4%A', '/p/other/git/commits/%zz']) {
       expect(() => projectSwitchTarget('other', saved(bad), ctx)).not.toThrow()
-      expect(projectSwitchTarget('other', saved(bad), ctx)).toEqual({ href: '/p/other/', verify: false })
+      expect(projectSwitchTarget('other', saved(bad), ctx)).toEqual({ href: '/p/other/needs-you', verify: false })
     }
   })
 })
@@ -156,9 +161,9 @@ describe('resolveProjectSwitch', () => {
     vi.mocked(client.getRepoCommit).mockRejectedValue(
       apiError(409, "fatal: ambiguous argument 'abc^{commit}': unknown revision or path not in the working tree."),
     )
-    await expect(resolve('/p/other/git/commits/abc')).resolves.toBe('/p/other/')
+    await expect(resolve('/p/other/git/commits/abc')).resolves.toBe('/p/other/needs-you')
     vi.mocked(client.getRepoCommit).mockRejectedValue(apiError(409, 'not a commit hash: zz'))
-    await expect(resolve('/p/other/git/commits/zz')).resolves.toBe('/p/other/')
+    await expect(resolve('/p/other/git/commits/zz')).resolves.toBe('/p/other/needs-you')
     vi.mocked(client.getRepoCommit).mockRejectedValue(apiError(409, 'not a git repository'))
     await expect(resolve('/p/other/git/commits/abc')).resolves.toBe('/p/other/git/commits/abc')
     vi.mocked(client.getRepoCommit).mockRejectedValue(apiError(0, 'offline'))
@@ -171,7 +176,7 @@ describe('resolveProjectSwitch', () => {
   it('checks a task\'s child commit, including git 409 diagnostics', async () => {
     vi.mocked(client.getRun).mockResolvedValue({ prNumber: 7, issueNumber: 7 } as never)
     vi.mocked(client.getRunCommit).mockRejectedValue(apiError(409, 'fatal: bad object deadbeef'))
-    await expect(resolve('/p/other/tasks/run-1/commits/deadbeef')).resolves.toBe('/p/other/')
+    await expect(resolve('/p/other/tasks/run-1/commits/deadbeef')).resolves.toBe('/p/other/needs-you')
     expect(client.getRunCommit).toHaveBeenCalledWith('run-1', 'deadbeef', expect.objectContaining({ projectId: 'other' }))
     vi.mocked(client.getRunCommit).mockRejectedValue(apiError(409, 'task has no worktree'))
     await expect(resolve('/p/other/tasks/run-1/commits/abcd')).resolves.toBe('/p/other/tasks/run-1/commits/abcd')
@@ -191,12 +196,12 @@ describe('resolveProjectSwitch', () => {
   it('keeps a listed workflow and goes home for an absent workflow in a readable catalog', async () => {
     vi.mocked(client.getWorkflows).mockResolvedValue({ workflows: [{ name: 'deploy' }], issues: [] } as never)
     await expect(resolve('/p/other/workflows/deploy')).resolves.toBe('/p/other/workflows/deploy')
-    await expect(resolve('/p/other/workflows/old')).resolves.toBe('/p/other/')
+    await expect(resolve('/p/other/workflows/old')).resolves.toBe('/p/other/needs-you')
   })
 
   it('does no network work for list pages or the home', async () => {
     await expect(resolve('/p/other/git')).resolves.toBe('/p/other/git')
-    await expect(resolveProjectSwitch('other', null, ctx)).resolves.toBe('/p/other/')
+    await expect(resolveProjectSwitch('other', null, ctx)).resolves.toBe('/p/other/needs-you')
     expect(client.getRun).not.toHaveBeenCalled()
   })
 })
@@ -205,7 +210,7 @@ describe('resolveProjectSwitch', () => {
  *  API shows only `false` (the project home) against everything else (the saved page), so a row
  *  says which of the two a click lands on and which requests were made. */
 describe('resolveProjectSwitch: the answer for each entity kind', () => {
-  const HOME = '/p/other/'
+  const HOME = '/p/other/needs-you'
   const REPO = 'https://github.com/acme/widgets'
   const withRepo = (pathname: string) =>
     resolveProjectSwitch('other', saved(pathname), { ...ctx, repoBaseOf: () => REPO })
@@ -457,7 +462,7 @@ describe('resolveProjectSwitch: the answer for each entity kind', () => {
     expect(projectSwitchTarget('other', saved('/p/other/notes/preview/n1'), notesCtx)).toEqual({ href: '/p/other/notes/preview/n1', verify: false })
     expect(projectSwitchTarget('other', saved('/p/other/notes/n1'), notesCtx)).toEqual({ href: '/p/other/notes/n1', verify: true })
     vi.mocked(client.getCockpitScreenEntity).mockResolvedValue({ exists: false })
-    await expect(resolveProjectSwitch('other', saved('/p/other/notes/n1'), notesCtx)).resolves.toBe('/p/other/')
+    await expect(resolveProjectSwitch('other', saved('/p/other/notes/n1'), notesCtx)).resolves.toBe('/p/other/needs-you')
     expect(client.getCockpitScreenEntity).toHaveBeenCalledWith('notes', ':noteId', { noteId: 'n1' }, targetOf)
   })
 
@@ -522,6 +527,6 @@ it('waits for the destination screen registry and restores only a registered scr
   const page = saved('/p/other/demo/42', { search: '?x=1' })
   const demo = { id: 'demo', title: 'Demo', scope: 'project', route: '/demo', entryUrl: '/demo.mjs' } as const
   expect(projectSwitchTarget('other', page, { ...ctx, navigation: undefined }).pendingNavigation).toBe(true)
-  expect(projectSwitchTarget('other', page, { ...ctx, screens: [] }).href).toBe('/p/other/')
+  expect(projectSwitchTarget('other', page, { ...ctx, screens: [] }).href).toBe('/p/other/needs-you')
   expect(projectSwitchTarget('other', page, { ...ctx, screens: [demo] })).toEqual({ href: '/p/other/demo/42?x=1', verify: false })
 })

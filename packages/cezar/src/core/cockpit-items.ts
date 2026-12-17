@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  builtInPage, cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitPageActionSchema,
+  cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitPageActionSchema,
   cockpitTaskFilterItemSchema, cockpitTaskLineSchema, cockpitTaskRowLabelSchema,
   MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE, MAX_COCKPIT_TASK_ROW_LABELS,
   type CockpitNavigationItem, type CockpitPageAction, type CockpitTaskFilterItem, type CockpitTaskLine, type CockpitTaskRowLabel,
@@ -138,7 +138,7 @@ function stageNavigationItems(
     if (item.target.kind === 'route' && !paths.has(item.target.path)) {
       throw new Error(`Cockpit navigation: '${item.id}' needs its own GET handler for '${item.target.path}'.`);
     }
-    if (item.target.kind === 'page' && !builtInPage.safeParse(item.target.path).success
+    if (item.target.kind === 'page'
       && !screens.some(screen => screen.scope === item.scope && screen.route === item.target.path)) {
       throw new Error(`Cockpit navigation: '${item.id}' needs its own ${item.scope} screen for '${item.target.path}'.`);
     }
@@ -387,7 +387,7 @@ export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv
       if (!line.success) return;
       const target = line.data.link?.target;
       if (target?.kind === 'route' && !entry.paths.has(target.path)) return;
-      if (target?.kind === 'page' && !builtInPage.safeParse(target.path).success
+      if (target?.kind === 'page'
         && !entry.pages.some(page => target.path === page || target.path.startsWith(`${page}/`))) return;
       lines.push(line.data);
     }, undefined);

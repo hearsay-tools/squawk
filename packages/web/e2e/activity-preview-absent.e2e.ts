@@ -195,26 +195,33 @@ it('boots, answers health and tools, completes a task and gates every Activity a
 
       // 3. Navigation: desktop view rows and rail, phone tab bar.
       // Each scenario starts from a fresh document: the previous scenario's server is gone.
+      // Core Needs you / Working / Finished stay present regardless of the Activity feature (hearsay-tools/squawk#5453).
       browser.goto(`${base}/p/${project}/`)
       browser.setViewport(1440, 900)
       browser.waitForFunction(
-        `document.querySelector('[data-slot="version-chip"]') !== null`
+        `location.pathname === ${JSON.stringify(`/p/${project}/needs-you`)}`
+        + ` && document.querySelector('[data-slot="version-chip"]') !== null`
         + ` && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"]') !== null`,
       )
-      expect(browser.count('[data-slot="view-tabs"] a[href$="/activity"]'), `${scenario.name}: Activity view row`).toBe(activity ? 1 : 0)
-      expect(browser.count('[data-slot="rail-all-activity"]'), `${scenario.name}: All activity in the rail`).toBe(activity ? 1 : 0)
+      expect(browser.count('[data-slot="view-tabs"] a[href$="/working"]'), `${scenario.name}: Working view row`).toBe(1)
+      expect(browser.count('[data-slot="view-tabs"] a[href$="/finished"]'), `${scenario.name}: Finished view row`).toBe(1)
+      expect(browser.count('[data-slot="view-tabs"] a[href$="/activity"]'), `${scenario.name}: no Activity view row`).toBe(0)
+      expect(browser.count('[data-slot="rail-all-working"]'), `${scenario.name}: Working in the rail`).toBe(1)
+      expect(browser.count('[data-slot="rail-all-finished"]'), `${scenario.name}: Finished in the rail`).toBe(1)
+      expect(browser.count('[data-slot="rail-all-activity"]'), `${scenario.name}: no All activity in the rail`).toBe(0)
       browser.setViewport(390, 844)
       browser.waitForFunction(`document.querySelector('[data-slot="mobile-tab-bar"]') !== null`)
-      expect(browser.count('[data-slot="mobile-tab-bar"] [data-tab="/activity"]'), `${scenario.name}: Activity tab`).toBe(activity ? 1 : 0)
+      expect(browser.count('[data-slot="mobile-tab-bar"] [data-tab="/working"]'), `${scenario.name}: Working tab`).toBe(1)
+      expect(browser.count('[data-slot="mobile-tab-bar"] [data-tab="/finished"]'), `${scenario.name}: Finished tab`).toBe(1)
+      expect(browser.count('[data-slot="mobile-tab-bar"] [data-tab="/activity"]'), `${scenario.name}: no Activity tab`).toBe(0)
       browser.setViewport(1440, 900)
 
-      // 4. Direct Activity routes: the view, or Not Found with no Activity traffic.
-      for (const path of ['/activity', `/p/${project}/activity`]) {
-        // The page settles at this location, not at a previous page still on screen.
+      // 4. Working routes: live Activity view when present, or table fallback with zero Activity traffic when absent.
+      for (const path of ['/working', `/p/${project}/working`]) {
         const here = `location.pathname === ${JSON.stringify(path)}`
         const ready = activity
-          ? `${here} && document.querySelector('[data-route^="activity"] h1') !== null && document.querySelector('[data-slot="activity-loading"]') === null`
-          : `${here} && document.querySelector('main')?.textContent?.includes('Page not found')`
+          ? `${here} && document.querySelector('[data-route$="working"] h1') !== null && document.querySelector('[data-slot="activity-loading"]') === null`
+          : `${here} && document.querySelector('[data-route$="working"] h1') !== null && document.querySelector('[data-slot="activity-loading"]') === null`
         const traffic = await observeActivityTraffic(`${base}${path}`, ready)
         if (activity) {
           // Positive controls: the same probes see the view's HTTP read and its topic subscription.
@@ -222,8 +229,15 @@ it('boots, answers health and tools, completes a task and gates every Activity a
           expect(traffic.topics.length, `${scenario.name} ${path}: Activity subscription seen`).toBeGreaterThan(0)
         } else {
           expect(traffic, `${scenario.name} ${path}: no Activity traffic`).toEqual({ requests: [], topics: [] })
-          expect(String(browser.evaluate('document.title')), `${scenario.name} ${path}: title`).not.toContain('Activity')
+          expect(String(browser.evaluate('document.title')), `${scenario.name} ${path}: title`).toContain('Working')
         }
+      }
+
+      // Removed /activity routes always render Not Found (flat /activity redirects into the boot project) with zero Activity traffic.
+      for (const path of ['/activity', `/p/${project}/activity`]) {
+        const ready = `location.pathname === ${JSON.stringify(`/p/${project}/activity`)} && document.querySelector('main')?.textContent?.includes('Page not found')`
+        const traffic = await observeActivityTraffic(`${base}${path}`, ready)
+        expect(traffic, `${scenario.name} ${path}: no Activity traffic on removed route`).toEqual({ requests: [], topics: [] })
       }
 
       // 5. The task Overview renders its own content either way (task Activity, not the feature).

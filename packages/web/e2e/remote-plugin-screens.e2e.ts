@@ -216,7 +216,7 @@ describe('remote host plugin screens (hearsay-tools/squawk#5446)', () => {
       expect(mobileMetrics!.backHeight).toBeGreaterThanOrEqual(44)
 
       browser.click('[data-slot="plugin-screen-remote-notice"] a')
-      pathShown(browser, `${remotePrefix}/`)
+      pathShown(browser, `${remotePrefix}/needs-you`)
 
       // Network proof: zero screen assets requested through the host gateway and zero for remote-notes.
       await net.flush()

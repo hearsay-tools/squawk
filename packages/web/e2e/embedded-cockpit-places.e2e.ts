@@ -204,7 +204,7 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
     expect(loadedHealth.plugins.loaded).toContainEqual(expect.objectContaining({ name: 'qa-places', source: 'host' }))
     expect(loadedHealth.cockpitTaskFilters).toContainEqual(expect.objectContaining({ id: 'qa-flagged', label: 'QA Flagged' }))
 
-    browser.goto(`${mainOrigin}${localPrefix}/`)
+    browser.goto(`${mainOrigin}${localPrefix}/finished`)
     settleVisual(browser, '[data-slot="origin-filter"] [data-origin="qa-flagged"]', { idle: true })
     expect(browser.text('[data-slot="origin-filter"] [data-origin="qa-flagged"]')).toContain('QA Flagged')
     expect(browser.text(`[data-run-id="${QA_LOCAL_ID}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe('QA Ready')
@@ -235,7 +235,7 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
     rmSync(mainPluginDir, { recursive: true, force: true })
     await startMainServer(mainOrigin)
 
-    browser.goto(`${mainOrigin}${localPrefix}/`)
+    browser.goto(`${mainOrigin}${localPrefix}/finished`)
     settleVisual(browser, `[data-run-id="${QA_LOCAL_ID}"]`, { idle: true })
     expect(browser.count('[data-slot="origin-filter"]')).toBe(0)
     expect(browser.count('[data-slot="task-row-label"][data-label-id="qa-badge"]')).toBe(0)
@@ -260,7 +260,7 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
 
     const remotePrefix = `/h/remote-b/p/${remoteProjectId}`
     await withHostNetworkTrace(browser, async (net) => {
-      browser.goto(`${mainOrigin}${remotePrefix}/`)
+      browser.goto(`${mainOrigin}${remotePrefix}/finished`)
       settleVisual(browser, '[data-slot="origin-filter"] [data-origin="qa-flagged"]', { idle: true })
       expect(browser.text(`[data-run-id="${QA_REMOTE_ID}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe('QA Ready')
       expect(browser.count(`[data-run-id="${PLAIN_REMOTE_ID}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe(0)

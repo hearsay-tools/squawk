@@ -39,7 +39,7 @@ export type ProjectSwitchTarget = {
   pendingNavigation?: true
 }
 
-const homeOf = (projectId: string) => String(scopeTo(projectId, '/'))
+const homeOf = (projectId: string) => String(scopeTo(projectId, '/needs-you'))
 
 /** Synchronous half: storage, ownership and the REAL route table — no network. */
 export function projectSwitchTarget(

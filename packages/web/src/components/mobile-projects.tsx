@@ -85,7 +85,7 @@ function DrawerProjectRow({ project, signal, known, current, onNavigate }: {
   const ring = current ? 'border-sidebar-row-selected' : 'border-sidebar'
   const link = (
     <RouterLink
-      to={scopeTo(project.id, '/')}
+      to={scopeTo(project.id, '/needs-you')}
       onClick={onNavigate}
       data-slot="drawer-project"
       data-project-id={project.id}
@@ -164,9 +164,9 @@ export function DrawerProjects({ nav, currentProjectId, onNavigate }: {
         </div>
       )}
       <div data-slot="drawer-workspace" className="flex flex-col gap-[2px] border-t border-border px-[8px] py-[8px]">
-        <RouterLink to="/tasks" onClick={onNavigate} data-slot="drawer-all-projects" className={ROW_CLASS}>
+        <RouterLink to="/needs-you" onClick={onNavigate} data-slot="drawer-all-projects" className={ROW_CLASS}>
           <LayersIcon aria-hidden="true" />
-          All projects · task overview
+          All projects
         </RouterLink>
         <AddProjectMenu
           origin="mobile"

@@ -212,7 +212,9 @@ describe('task thread', () => {
 
   it('keeps long metadata inside a phone viewport across task tabs and run switches', () => {
     browser.setViewport(360, 640)
-    browser.goto(`${baseUrl}${scoped(`/tasks/${LONG_RUN.id}`)}`)
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    browser.waitForFunction(`document.querySelector('[data-slot="task-card"][data-run-id="${LONG_RUN.id}"] a[href]') !== null`)
+    browser.click(`[data-slot="task-card"][data-run-id="${LONG_RUN.id}"] a[href]`)
     browser.waitForFunction(`document.querySelector('${SESSION_ACTIVITY_SUMMARY}') !== null`)
     expect(browser.count('[data-slot="run-activity-plan"]')).toBe(0)
     // The long branch and worktree path live in the Session activity card (hearsay-tools/cezarion#1333).

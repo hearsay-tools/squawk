@@ -66,11 +66,11 @@ afterEach(() => {
 describe('State restore table (spec § State restore cases)', () => {
   it('row 1 & row 2: opens local boot project on / and host b project on /h/b/ with isolated state', () => {
     renderHostRoutes({ pathname: '/', projects: [makeProject('local-boot')], bootProject: 'local-boot' })
-    expect(screen.getByTestId('loc').textContent).toBe('/p/local-boot/')
+    expect(screen.getByTestId('loc').textContent).toBe('/p/local-boot/needs-you')
     writeStoredLastLocation({ projectId: 'local-boot', pathname: '/p/local-boot/git' })
     expect(localStorage.getItem(LAST_LOCATION_STORAGE_KEY)).toContain('/p/local-boot/git'); cleanup()
     renderHostRoutes({ pathname: '/h/b/', basename: '/h/b', projects: [makeProject('remote-app')], bootProject: null })
-    expect(screen.getByTestId('loc').textContent).toBe('/p/remote-app/')
+    expect(screen.getByTestId('loc').textContent).toBe('/p/remote-app/needs-you')
   })
 
   it('row 3: keeps per-host drafts isolated for identical project ids across host a and host b', () => {

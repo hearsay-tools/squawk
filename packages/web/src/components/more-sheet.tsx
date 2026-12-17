@@ -15,6 +15,7 @@ export function MoreSheet({
   projectName,
   items,
   activeTo,
+  workspace = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -22,9 +23,10 @@ export function MoreSheet({
   onCloseAutoFocus?: (event: Event) => void
   /** The current project's name, beside the title. Absent on global routes. */
   projectName?: string | null | undefined
-  /** `visibleNavItems(...)` — in desktop order. */
+  /** `visibleNavItems(...)` or `workspaceNavItems(...)` — in desktop order. */
   items: readonly NavItem[]
   activeTo: string | null
+  workspace?: boolean | undefined
 }) {
   const fixed = items.filter(item => (item.mobile ?? 'more') === 'more')
   const flagged = items.filter(item => item.mobile === 'secondary')
@@ -34,7 +36,7 @@ export function MoreSheet({
     const { to, label, icon: Icon } = item
     const active = to === activeTo
     return (
-      <CockpitLink external={item.external}
+      <CockpitLink external={item.external} workspace={workspace}
         key={to}
         to={to}
         onClick={close}

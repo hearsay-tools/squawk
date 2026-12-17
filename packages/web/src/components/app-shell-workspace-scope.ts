@@ -1,5 +1,4 @@
 import { activeNavItem, workspaceNavItems, type Navigation } from './nav-items'
-import { WORKSPACE_PLUGIN_PAGE } from '@/lib/project-route-matcher'
 import { isToolsPathname } from '@/lib/app-shell-route'
 import type { AppShellProps } from '@/components/app-shell'
 
@@ -11,12 +10,13 @@ export type MobileWorkspaceScopeInfo = {
 /** Fallback page labels for direct `<AppShell>` mounts on global routes without `breadcrumb`. */
 export function globalRouteFallbackLabel(pathname: string, navigation?: Navigation): string | null {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  if (clean.toLowerCase() === '/needs-you') return 'Needs you'
-  if (clean === '/tasks') return 'All tasks'
-  if (clean.toLowerCase() === WORKSPACE_PLUGIN_PAGE) return activeNavItem(clean, workspaceNavItems(navigation))?.label ?? 'Not found'
+  const lower = clean.toLowerCase()
+  if (lower === '/needs-you') return 'Needs you'
+  if (lower === '/working') return 'Working'
+  if (lower === '/finished') return 'Finished'
   if (isToolsPathname(clean)) return 'Tools'
   if (clean === '/settings/global' || clean.startsWith('/settings/global/')) return 'Settings'
-  return null
+  return activeNavItem(clean, workspaceNavItems(navigation))?.label ?? null
 }
 
 /** Resolve the mobile top bar's workspace scope on global routes (`currentProjectId === null`). */
