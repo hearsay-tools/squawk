@@ -130,9 +130,7 @@ function scheduleBody(schedule: NormalizedSchedule): AutomationSchedule {
   }
 }
 
-function taskBody(draft: AutomationDraft, defaults?: TaskAccessDefaults): TaskInput {
-  const defaultWorkers = defaults?.allowWorkers ?? true
-  const defaultMessaging = defaults?.allowMessaging ?? true
+function taskBaseBody(draft: AutomationDraft): TaskInput {
   return {
     ...draft.taskExtra,
     prompt: draft.prompt,
@@ -142,6 +140,13 @@ function taskBody(draft: AutomationDraft, defaults?: TaskAccessDefaults): TaskIn
     autonomous: draft.autonomous,
     ...(draft.archiveWhenDone ? { archiveWhenDone: true } : {}),
     ...(draft.autoMergePr ? { autoMergePr: true } : {}),
+  }
+}
+
+function taskBody(draft: AutomationDraft, defaults?: TaskAccessDefaults): TaskInput {
+  const { allowWorkers: defaultWorkers, allowMessaging: defaultMessaging } = resolveAccessDefaults(defaults)
+  return {
+    ...taskBaseBody(draft),
     ...(draft.allowWorkers !== defaultWorkers ? { allowWorkers: draft.allowWorkers } : {}),
     ...(draft.allowMessaging !== defaultMessaging ? { allowMessaging: draft.allowMessaging } : {}),
   }
@@ -164,15 +169,20 @@ export function toCreateBody(draft: AutomationDraft, defaults?: TaskAccessDefaul
   return { ...commonBody(draft, defaults), enable: draft.enabled }
 }
 
-export function toUpdateBody(draft: AutomationDraft, revision: number): UpdateAutomationInput {
+export interface UpdateTaskAccessOptions {
+  allowWorkers?: boolean | undefined
+  allowMessaging?: boolean | undefined
+}
+
+export function toUpdateBody(draft: AutomationDraft, revision: number, includeAccess?: UpdateTaskAccessOptions): UpdateAutomationInput {
   return {
     ...commonBody(draft),
     task: {
-      ...taskBody(draft),
+      ...taskBaseBody(draft),
       archiveWhenDone: draft.archiveWhenDone,
       autoMergePr: draft.autoMergePr,
-      allowWorkers: draft.allowWorkers,
-      allowMessaging: draft.allowMessaging,
+      ...(includeAccess?.allowWorkers ?? true ? { allowWorkers: draft.allowWorkers } : {}),
+      ...(includeAccess?.allowMessaging ?? true ? { allowMessaging: draft.allowMessaging } : {}),
     },
     enabled: draft.enabled,
     expectedRevision: revision,

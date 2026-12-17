@@ -115,6 +115,21 @@ it('turns task access back on for an automation saved with it off', async () => 
   expect(calls.find(call => call.method === 'PUT')?.body).toMatchObject({ task: { allowWorkers: true, allowMessaging: true } })
 })
 
+it('preserves inherited task access on unrelated edits without freezing project defaults', async () => {
+  const automation: AutomationDefinition = {
+    id: 'inherited-access', revision: 1, name: 'Ship', kind: 'schedule', enabled: false, schedule: { type: 'daily' },
+    task: { prompt: 'Ship' }, createdAt: '', updatedAt: '',
+  }
+  const calls = stubWrites(() => json({ automation }))
+  const onSaved = mount({ automation })
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ship renamed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(onSaved).toHaveBeenCalled())
+  const task = (calls.find(call => call.method === 'PUT')?.body as { task: Record<string, unknown> } | undefined)?.task
+  expect(task).not.toHaveProperty('allowWorkers')
+  expect(task).not.toHaveProperty('allowMessaging')
+})
+
 it.each<{
   label: string
   capabilities: Record<string, boolean> | 'unseeded'

@@ -35,7 +35,7 @@ import type { AutomationDefinition, AutomationKind } from '@hearsay-tools/squawk
 
 import { createAutomation, deleteAutomation, setAutomationEnabled, updateAutomation } from './automation-api'
 import { CopyAsCliCard } from './copy-as-cli-card'
-import { fromDefinition, resolveAccessDefaults, toCreateBody, toUpdateBody, type AutomationDraft, type TaskAccessDefaults } from './editor-draft'
+import { fromDefinition, resolveAccessDefaults, toCreateBody, toUpdateBody, type AutomationDraft, type TaskAccessDefaults, type UpdateTaskAccessOptions } from './editor-draft'
 import { GithubFields, historySentence, pollSentence } from './editor-github-fields'
 import { ScheduleFields } from './editor-schedule-fields'
 import { NextRunsPreview } from './next-runs-preview'
@@ -246,6 +246,16 @@ function resolveEffectiveDraft(
   }
 }
 
+function updateAccessSelection(
+  automation: AutomationDefinition,
+  touched: { allowWorkers?: boolean; allowMessaging?: boolean },
+): UpdateTaskAccessOptions {
+  return {
+    allowWorkers: Boolean(touched.allowWorkers) || automation.task.allowWorkers !== undefined,
+    allowMessaging: Boolean(touched.allowMessaging) || automation.task.allowMessaging !== undefined,
+  }
+}
+
 export function AutomationEditor({ automation, forge, timeZone, onSaved, onReload }: {
   automation?: AutomationDefinition
   forge: { available: boolean; reason?: string | undefined }
@@ -288,7 +298,10 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
       if (automation && revision !== undefined) {
         // `enabled` rides the PUT unchanged: turning a paused automation ON is the enable route's
         // job, because only that route establishes the baseline (or arms the first run).
-        const { automation: next } = await updateAutomation(automation.id, toUpdateBody({ ...effectiveDraft, enabled: automation.enabled }, revision))
+        const { automation: next } = await updateAutomation(
+          automation.id,
+          toUpdateBody({ ...effectiveDraft, enabled: automation.enabled }, revision, updateAccessSelection(automation, touchedAccess)),
+        )
         setRevision(next.revision)
         if (effectiveDraft.enabled !== automation.enabled) {
           step = 'enable'

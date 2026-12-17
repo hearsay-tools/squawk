@@ -110,6 +110,17 @@ describe('the new-task draft store', () => {
     })
   })
 
+  it('migrates pre-v2 default-on access fields to inherit while keeping explicit opt-outs and v2 opt-ins', () => {
+    localStorage.setItem('cez-new-task-draft', JSON.stringify({ text: 'Legacy', allowWorkers: true, allowMessaging: false }))
+    expect(readDraft()).toMatchObject({ text: 'Legacy', allowWorkers: null, allowMessaging: false })
+
+    writeDraft({ ...readDraft(), allowWorkers: true, allowMessaging: false })
+    const stored = localStorage.getItem('cez-new-task-draft')!
+    resetDraft()
+    localStorage.setItem('cez-new-task-draft', stored)
+    expect(readDraft()).toMatchObject({ allowWorkers: true, allowMessaging: false })
+  })
+
   it('starts empty with the never-chosen sentinels', () => {
     expect(readDraft()).toEqual({
       text: '',
