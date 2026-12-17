@@ -98,7 +98,7 @@ function macInstall({ cockpitRecorded = true, ngrokRecorded = true } = {}) {
   mkdirSync(dir, { recursive: true });
   const launchd = new FakeLaunchd();
   const plist = (label: string) => join(dir, `${label}.plist`);
-  writeFileSync(plist(OLD[0]!), legacyLabel(squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', 'cezarion'])), { mode: 0o600 });
+  writeFileSync(plist(OLD[0]!), legacyLabel(squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', cockpitRecorded ? 'cezarion' : '@hearsay-tools/squawk'])), { mode: 0o600 });
   writeFileSync(plist(OLD[1]!), legacyLabel(launchdPlist(4321, 'ops:secret', 'cockpit.ngrok.app', '/opt/homebrew/bin/ngrok')), { mode: 0o600 });
   for (const label of OLD) launchd.loaded.add(label);
   const agent = (label: string) => ({ kind: 'owned' as const, type: 'launchd', name: label, path: plist(label) });

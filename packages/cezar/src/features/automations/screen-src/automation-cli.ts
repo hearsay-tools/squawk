@@ -108,7 +108,7 @@ export interface CliAddress {
 
 /**
  * What the card prints. With an `address`, the line names this cockpit and project the way a
- * task's env does (`HSQ_COCKPIT_URL`, `HSQ_PROJECT_ID`): `cez automation` never probes for a
+ * task's env does (`HSQ_COCKPIT_URL`, `HSQ_PROJECT_ID`): `hsq automation` never probes for a
  * cockpit on its own, so a line pasted into an ordinary shell needs both to reach this one.
  */
 export function cliOf(draft: AutomationDraft, address?: CliAddress): string {

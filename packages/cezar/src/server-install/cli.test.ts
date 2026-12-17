@@ -6,7 +6,7 @@ import { afterEach, afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 
-// These cases run the real `cez server-install` / `server-deploy` /
+// These cases run the real `hsq server-install` / `server-deploy` /
 // `server-uninstall` dispatch in-process — argv swap + `vi.resetModules()`, the
 // pattern of `src/home/runtime-cli.test.ts` — covering the refusals
 // (missing/unknown platform, `--domain` off ubuntu-vps), the dry-run state
@@ -102,8 +102,8 @@ let serverHome: string;
 let repoDir: string;
 
 beforeEach(() => {
-  serverHome = mkdtempSync(join(tmpdir(), 'cez-server-cli-home-'));
-  repoDir = mkdtempSync(join(tmpdir(), 'cez-server-cli-repo-'));
+  serverHome = mkdtempSync(join(tmpdir(), 'hsq-server-cli-home-'));
+  repoDir = mkdtempSync(join(tmpdir(), 'hsq-server-cli-repo-'));
   // Each case gets a fresh sandbox home so recorded state cannot leak between
   // cases (they run under --sequence.shuffle too). The selector writes the
   // environment; the test never touches it directly.
@@ -122,7 +122,7 @@ afterAll(() => {
   useTestHome(undefined);
 });
 
-/** Run `cez <args>` through the real main(): swap argv, reset modules, import
+/** Run `hsq <args>` through the real main(): swap argv, reset modules, import
  *  the entry (which runs main()), and restore argv/env/PATH/spies/exit code. */
 async function runCli(args: string[]): Promise<{ logs: string[]; errors: string[]; exitCode: number | undefined }> {
   const logs: string[] = [];
@@ -136,7 +136,7 @@ async function runCli(args: string[]): Promise<{ logs: string[]; errors: string[
   const previousDryRun = process.env.HSQ_DRY_RUN;
   let result: { logs: string[]; errors: string[]; exitCode: number | undefined };
   try {
-    process.argv = [process.execPath, 'cez', ...args];
+    process.argv = [process.execPath, 'hsq', ...args];
     process.env.HSQ_DRY_RUN = '1';
     vi.resetModules();
     await import('../index.ts');
@@ -204,8 +204,8 @@ it('dry-run installs ubuntu-vps and records the state', async () => {
     'server-install', '--platform', 'ubuntu-vps', '--yes', '--repo', repoDir,
   ]);
   const out = logs.join('\n');
-  expect(out).toContain('cez server-install (ubuntu-vps) complete.');
-  expect(out).toContain('Redeploy a new version any time with: cez server-deploy --platform ubuntu-vps');
+  expect(out).toContain('hsq server-install (ubuntu-vps) complete.');
+  expect(out).toContain('Redeploy a new version any time with: hsq server-deploy --platform ubuntu-vps');
   expect(exitCode).toBe(0);
   const state = serverState();
   expect(state['platform']).toBe('ubuntu-vps');
@@ -216,7 +216,7 @@ it('dry-run installs ubuntu-vps and records the state', async () => {
 it('dry-run deploys reading the platform from the record', async () => {
   await dryRunInstallDefault();
   const { logs, exitCode } = await runCli(['server-deploy', '--yes', '--repo', repoDir]);
-  expect(logs.join('\n')).toContain('cez server-deploy (ubuntu-vps) complete');
+  expect(logs.join('\n')).toContain('hsq server-deploy (ubuntu-vps) complete');
   expect(exitCode).toBe(0);
   expect(serverState()['installed']).toBe(true);
 });
@@ -231,8 +231,8 @@ it('offers a second instance on an installed host and records it under its slug'
     const { logs, exitCode } = await runCli(['server-install', '--platform', 'ubuntu-vps', '--repo', repoDir]);
     const out = logs.join('\n');
     expect(out).toContain('New instance "shop2-example-com" (shop2.example.com)');
-    expect(out).toContain('cez server-install (ubuntu-vps, shop2.example.com) complete.');
-    expect(out).toContain('cez server-deploy --platform ubuntu-vps --domain shop2.example.com');
+    expect(out).toContain('hsq server-install (ubuntu-vps, shop2.example.com) complete.');
+    expect(out).toContain('hsq server-deploy --platform ubuntu-vps --domain shop2.example.com');
     expect(exitCode).toBe(0);
     const state = serverState('shop2-example-com');
     expect(state['domain']).toBe('shop2.example.com');
@@ -255,7 +255,7 @@ it('a failed second-instance prompt falls back to the default instance', async (
     const { logs, exitCode } = await runCli(['server-install', '--platform', 'ubuntu-vps', '--repo', repoDir]);
     const out = logs.join('\n');
     expect(out).not.toContain('New instance');
-    expect(out).toContain('cez server-install (ubuntu-vps) complete.');
+    expect(out).toContain('hsq server-install (ubuntu-vps) complete.');
     expect(exitCode).toBe(0);
   } finally {
     if (hadTty === undefined) delete stdin.isTTY;
@@ -269,7 +269,7 @@ it('an explicit --port wins over the auto-picked loopback port', async () => {
   ]);
   const out = logs.join('\n');
   expect(out).not.toContain('New instance');
-  expect(out).toContain('cez server-install (ubuntu-vps, shop3.example.com) complete.');
+  expect(out).toContain('hsq server-install (ubuntu-vps, shop3.example.com) complete.');
   expect(exitCode).toBe(0);
   expect(serverState('shop3-example-com')['primaryPort']).toBe(4599);
 });
@@ -279,7 +279,7 @@ it('dry-run uninstalls and reverses the recorded state, leaving the record file'
   const { logs, exitCode } = await runCli([
     'server-uninstall', '--platform', 'ubuntu-vps', '--yes', '--repo', repoDir,
   ]);
-  expect(logs.join('\n')).toContain('cez server-uninstall (ubuntu-vps) complete');
+  expect(logs.join('\n')).toContain('hsq server-uninstall (ubuntu-vps) complete');
   expect(exitCode).toBe(0);
   const state = serverState();
   expect(state['installed']).toBe(false);
