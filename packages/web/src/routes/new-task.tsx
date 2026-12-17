@@ -173,7 +173,6 @@ export function NewTaskRoute() {
     sourcesReady,
     source,
     runMode,
-    taskAccess,
     notifyOn: webhook.notifyOn,
     uiState,
     mounted,

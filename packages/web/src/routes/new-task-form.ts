@@ -254,8 +254,6 @@ export function buildCreateRunBody(opts: {
   /** Task access: sent only when it differs from the project default. */
   allowWorkers?: boolean | null
   allowMessaging?: boolean | null
-  defaultAllowWorkers?: boolean
-  defaultAllowMessaging?: boolean
 }): CreateRunInput {
   const {
     task,
@@ -274,8 +272,6 @@ export function buildCreateRunBody(opts: {
     autoMergePr,
     allowWorkers,
     allowMessaging,
-    defaultAllowWorkers,
-    defaultAllowMessaging,
   } = opts
   return {
     task,
@@ -291,27 +287,24 @@ export function buildCreateRunBody(opts: {
     images: images.length > 0 ? [...images] : undefined,
     worktree: worktree === false ? false : undefined,
     autonomous: autonomous === true ? true : undefined,
-    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, defaultAllowWorkers, defaultAllowMessaging }),
+    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging }),
   }
 }
 
-/** The completion and task access keys of a start body (hearsay-tools/cezarion#2784). Each is sent
- *  only when it differs from the server/project default. */
+/** The completion and task access keys of a start body (hearsay-tools/cezarion#2784). Untouched
+ *  (`null`/omitted) access choices are omitted so the server applies live project defaults;
+ *  explicit booleans are always sent so stale browser config never drops a user choice. */
 export function taskOptionFields(options: {
   archiveWhenDone?: boolean | undefined
   autoMergePr?: boolean | undefined
   allowWorkers?: boolean | null | undefined
   allowMessaging?: boolean | null | undefined
-  defaultAllowWorkers?: boolean | undefined
-  defaultAllowMessaging?: boolean | undefined
 }) {
-  const defaultWorkers = options.defaultAllowWorkers ?? true
-  const defaultMessaging = options.defaultAllowMessaging ?? true
   return {
     ...(options.archiveWhenDone ? { archiveWhenDone: true } : {}),
     ...(options.autoMergePr ? { autoMergePr: true } : {}),
-    ...(typeof options.allowWorkers === 'boolean' && options.allowWorkers !== defaultWorkers ? { allowWorkers: options.allowWorkers } : {}),
-    ...(typeof options.allowMessaging === 'boolean' && options.allowMessaging !== defaultMessaging ? { allowMessaging: options.allowMessaging } : {}),
+    ...(typeof options.allowWorkers === 'boolean' ? { allowWorkers: options.allowWorkers } : {}),
+    ...(typeof options.allowMessaging === 'boolean' ? { allowMessaging: options.allowMessaging } : {}),
   }
 }
 

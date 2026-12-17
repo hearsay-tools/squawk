@@ -35,7 +35,7 @@ import type { AutomationDefinition, AutomationKind } from '@hearsay-tools/squawk
 
 import { createAutomation, deleteAutomation, setAutomationEnabled, updateAutomation } from './automation-api'
 import { CopyAsCliCard } from './copy-as-cli-card'
-import { fromDefinition, resolveAccessDefaults, toCreateBody, toUpdateBody, type AutomationDraft, type TaskAccessDefaults, type UpdateTaskAccessOptions } from './editor-draft'
+import { fromDefinition, resolveAccessDefaults, toCreateBody, toUpdateBody, type AutomationDraft, type TaskAccessDefaults, type TaskAccessSelection } from './editor-draft'
 import { GithubFields, historySentence, pollSentence } from './editor-github-fields'
 import { ScheduleFields } from './editor-schedule-fields'
 import { NextRunsPreview } from './next-runs-preview'
@@ -246,13 +246,13 @@ function resolveEffectiveDraft(
   }
 }
 
-function updateAccessSelection(
-  automation: AutomationDefinition,
+function accessSelection(
+  automation: AutomationDefinition | undefined,
   touched: { allowWorkers?: boolean; allowMessaging?: boolean },
-): UpdateTaskAccessOptions {
+): TaskAccessSelection {
   return {
-    allowWorkers: Boolean(touched.allowWorkers) || automation.task.allowWorkers !== undefined,
-    allowMessaging: Boolean(touched.allowMessaging) || automation.task.allowMessaging !== undefined,
+    allowWorkers: Boolean(touched.allowWorkers) || automation?.task.allowWorkers !== undefined,
+    allowMessaging: Boolean(touched.allowMessaging) || automation?.task.allowMessaging !== undefined,
   }
 }
 
@@ -300,7 +300,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
         // job, because only that route establishes the baseline (or arms the first run).
         const { automation: next } = await updateAutomation(
           automation.id,
-          toUpdateBody({ ...effectiveDraft, enabled: automation.enabled }, revision, updateAccessSelection(automation, touchedAccess)),
+          toUpdateBody({ ...effectiveDraft, enabled: automation.enabled }, revision, accessSelection(automation, touchedAccess)),
         )
         setRevision(next.revision)
         if (effectiveDraft.enabled !== automation.enabled) {
@@ -308,7 +308,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
           await setAutomationEnabled(automation.id, effectiveDraft.enabled)
         }
       } else {
-        await createAutomation(toCreateBody(effectiveDraft, accessDefaults))
+        await createAutomation(toCreateBody(effectiveDraft, accessDefaults, accessSelection(automation, touchedAccess)))
       }
       onSaved()
     } catch (cause) {

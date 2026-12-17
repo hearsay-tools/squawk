@@ -99,10 +99,8 @@ export function buildPlannedRunBody(opts: {
   autoMergePr?: boolean
   allowWorkers?: boolean | null
   allowMessaging?: boolean | null
-  defaultAllowWorkers?: boolean
-  defaultAllowMessaging?: boolean
 }): CreateRunInput {
-  const { task, steps, agentProfile, model, modelsLocked, effort, runner, runnerExplicit, defaultRunner, images, archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, defaultAllowWorkers, defaultAllowMessaging } =
+  const { task, steps, agentProfile, model, modelsLocked, effort, runner, runnerExplicit, defaultRunner, images, archiveWhenDone, autoMergePr, allowWorkers, allowMessaging } =
     opts
   return {
     task,
@@ -112,6 +110,6 @@ export function buildPlannedRunBody(opts: {
     effort: modelsLocked ? undefined : effort || undefined,
     runner: runnerOverride(runner, defaultRunner, runnerExplicit),
     images: images.length > 0 ? [...images] : undefined,
-    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, defaultAllowWorkers, defaultAllowMessaging }),
+    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging }),
   }
 }

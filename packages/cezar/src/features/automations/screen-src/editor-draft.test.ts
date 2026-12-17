@@ -47,6 +47,11 @@ describe('fromDefinition', () => {
     const partialUpdate = toUpdateBody({ ...fresh, allowWorkers: true }, 2, { allowWorkers: true, allowMessaging: false }).task
     expect(partialUpdate).toMatchObject({ allowWorkers: true })
     expect(partialUpdate).not.toHaveProperty('allowMessaging')
+
+    // Explicit choices on create are sent even when they match the browser's cached project default.
+    const explicitCreate = toCreateBody(fresh, projectOff, { allowWorkers: true, allowMessaging: false }).task
+    expect(explicitCreate).toMatchObject({ allowWorkers: false })
+    expect(explicitCreate).not.toHaveProperty('allowMessaging')
   })
 
   it('starts a new draft as a paused daily 04:00 schedule that runs autonomously', () => {

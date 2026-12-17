@@ -143,17 +143,24 @@ function taskBaseBody(draft: AutomationDraft): TaskInput {
   }
 }
 
-function taskBody(draft: AutomationDraft, defaults?: TaskAccessDefaults): TaskInput {
+export interface TaskAccessSelection {
+  allowWorkers?: boolean | undefined
+  allowMessaging?: boolean | undefined
+}
+
+function taskBody(draft: AutomationDraft, defaults?: TaskAccessDefaults, includeAccess?: TaskAccessSelection): TaskInput {
   const { allowWorkers: defaultWorkers, allowMessaging: defaultMessaging } = resolveAccessDefaults(defaults)
+  const sendWorkers = includeAccess?.allowWorkers ?? (draft.allowWorkers !== defaultWorkers)
+  const sendMessaging = includeAccess?.allowMessaging ?? (draft.allowMessaging !== defaultMessaging)
   return {
     ...taskBaseBody(draft),
-    ...(draft.allowWorkers !== defaultWorkers ? { allowWorkers: draft.allowWorkers } : {}),
-    ...(draft.allowMessaging !== defaultMessaging ? { allowMessaging: draft.allowMessaging } : {}),
+    ...(sendWorkers ? { allowWorkers: draft.allowWorkers } : {}),
+    ...(sendMessaging ? { allowMessaging: draft.allowMessaging } : {}),
   }
 }
 
 /** The keys both bodies share: the active kind's trigger, never the other kind's. */
-function commonBody(draft: AutomationDraft, defaults?: TaskAccessDefaults) {
+function commonBody(draft: AutomationDraft, defaults?: TaskAccessDefaults, includeAccess?: TaskAccessSelection) {
   return {
     name: draft.name.trim(),
     ...(draft.description.trim() ? { description: draft.description.trim() } : {}),
@@ -161,20 +168,15 @@ function commonBody(draft: AutomationDraft, defaults?: TaskAccessDefaults) {
     ...(draft.kind === 'schedule'
       ? { schedule: scheduleBody(draft.schedule) }
       : { events: draft.events, intervalSeconds: draft.intervalSeconds, filters: draft.filters }),
-    task: taskBody(draft, defaults),
+    task: taskBody(draft, defaults, includeAccess),
   }
 }
 
-export function toCreateBody(draft: AutomationDraft, defaults?: TaskAccessDefaults): CreateAutomationInput {
-  return { ...commonBody(draft, defaults), enable: draft.enabled }
+export function toCreateBody(draft: AutomationDraft, defaults?: TaskAccessDefaults, includeAccess?: TaskAccessSelection): CreateAutomationInput {
+  return { ...commonBody(draft, defaults, includeAccess), enable: draft.enabled }
 }
 
-export interface UpdateTaskAccessOptions {
-  allowWorkers?: boolean | undefined
-  allowMessaging?: boolean | undefined
-}
-
-export function toUpdateBody(draft: AutomationDraft, revision: number, includeAccess?: UpdateTaskAccessOptions): UpdateAutomationInput {
+export function toUpdateBody(draft: AutomationDraft, revision: number, includeAccess?: TaskAccessSelection): UpdateAutomationInput {
   return {
     ...commonBody(draft),
     task: {
