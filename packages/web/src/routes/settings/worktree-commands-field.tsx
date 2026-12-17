@@ -14,7 +14,6 @@ import { useSavedDraft } from '@/lib/saved-draft'
 import { WorktreeCommandsStatus } from './worktree-commands-status'
 import { parseWorktreeSetupInput } from './worktree-setup-input'
 import { SettingsField } from './settings-field'
-import { useActiveProjectRoot } from './project-location'
 import { RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
 import { useSettingsDraft } from './settings-save-bar'
 
@@ -86,8 +85,6 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
   const queryClient = useQueryClient()
   const health = useHealth()
   const refreshSettingsAdmin = useSettingsAdminRefresh()
-  const projectRoot = useActiveProjectRoot()
-  const configPath = projectRoot === null ? null : `${projectRoot.replace(/\/$/, '')}/.ai/cezar/config.json`
   // Unknown until health answers: read-only rather than editable-then-refused.
   const editable = health.data?.capabilities?.settingsAdmin === true
 
@@ -160,7 +157,7 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
         copy={copy}
         savedCommandCount={savedCommands.length}
         settingsAdmin={health.data?.capabilities?.settingsAdmin}
-        configPath={configPath}
+        configPath={config.configPath}
         issue={issue}
         invalid={invalid}
       >
