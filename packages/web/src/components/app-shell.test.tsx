@@ -187,13 +187,13 @@ describe('AppShell', () => {
   })
 
   it('resets the main scroller when leaving GitHub for Tasks (#580)', () => {
-    renderShell('/p/acme/github/issues/42', {}, <RouterLink to="/p/acme/tasks">Tasks</RouterLink>)
+    renderShell('/p/acme/github/issues/42', {}, <RouterLink to="/p/acme/working">Tasks</RouterLink>)
     const main = screen.getByRole('main')
     main.scrollTop = 640
 
     fireEvent.click(within(main).getByRole('link', { name: 'Tasks' }))
 
-    expect(screen.getByTestId('location').textContent).toBe('/tasks')
+    expect(screen.getByTestId('location').textContent).toBe('/p/acme/working')
     expect(main.scrollTop).toBe(0)
   })
 
