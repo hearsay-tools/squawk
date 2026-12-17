@@ -162,8 +162,8 @@ describe('worktree setup copy', () => {
   });
 
   it('writes the start note', () => {
-    expect(worktreeSetupStartNote(1)).toBe('preparing the worktree — 1 command from worktreeSetup in .ai/cezar/config.json');
-    expect(worktreeSetupStartNote(2)).toBe('preparing the worktree — 2 commands from worktreeSetup in .ai/cezar/config.json');
+    expect(worktreeSetupStartNote(1)).toBe('preparing the worktree — 1 command from worktreeSetup in .ai/squawk/config.json');
+    expect(worktreeSetupStartNote(2)).toBe('preparing the worktree — 2 commands from worktreeSetup in .ai/squawk/config.json');
   });
 
   it('writes the end notes', () => {
@@ -173,7 +173,7 @@ describe('worktree setup copy', () => {
     expect(worktreeSetupEndNote(spawn)).toBe('worktree setup failed — `npm ci` could not start (spawn bash ENOENT); starting the agent anyway');
     expect(worktreeSetupEndNote({ status: 'stopped', durationMs: 3 })).toBe('worktree setup stopped');
     expect(worktreeSetupEndNote(invalid)).toBe(
-      'worktree setup skipped — worktreeSetup in .ai/cezar/config.json is invalid (commands: Expected array, received string)',
+      'worktree setup skipped — worktreeSetup in .ai/squawk/config.json is invalid (commands: Expected array, received string)',
     );
   });
 
@@ -205,7 +205,7 @@ describe('worktree setup copy', () => {
 
   it('tells the agent an invalid setting skipped setup', () => {
     expect(worktreeSetupAgentNote(invalid)).toBe(
-      `Squawk's worktree setup did not run: worktreeSetup in .ai/cezar/config.json is invalid (commands: Expected array, received string). ` +
+      `Squawk's worktree setup did not run: worktreeSetup in .ai/squawk/config.json is invalid (commands: Expected array, received string). ` +
         'Dependencies or generated files may be missing. Fix the cause or run the setup yourself before tests or builds.',
     );
   });
