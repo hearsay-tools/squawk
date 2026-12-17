@@ -310,20 +310,24 @@ describe('store.queries.listArchivedRuns', () => {
     expect(alpha.total).toBe(2);
   });
 
-  it('matches a stored run and a held run by their automation\'s name when given the names (hearsay-tools/cezarion#1616)', () => {
+  it('matches a stored run and a held run by their projected row labels when rowLabels is provided', () => {
     const trigger = { automationId: 'auto-7f3', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: at(1) };
     seedRuns(dataDir, [root('stored', 1, { automationTrigger: trigger }), root('held', 2, { automationTrigger: trigger }), root('other', 3)]);
     const store = open();
     store.updateRun('held', { title: 'held run' });
-    const automationNames = new Map([['auto-7f3', 'Dependency bump']]);
+    const names = new Map([['auto-7f3', 'Dependency bump']]);
+    const rowLabels = (run: { automationId?: string | undefined }) =>
+      run.automationId ? [names.get(run.automationId) ?? run.automationId] : [];
+    const fallbackLabels = (run: { automationId?: string | undefined }) =>
+      run.automationId ? [run.automationId] : [];
 
-    // The stored summary holds the automation's id, never its name, so SQL must not drop the row.
-    expect(ids(list(store, { q: 'dependency', limit: 10, automationNames }).runs)).toEqual(['held', 'stored']);
-    expect(ids(list(store, { q: 'bump held', limit: 10, automationNames }).runs)).toEqual(['held']);
-    // Without a lookup the automation is not searched; an empty one finds it by its recorded id.
+    // The stored summary never holds projected row labels, so SQL widens and matchesRunSearch keeps them.
+    expect(ids(list(store, { q: 'dependency', limit: 10, rowLabels }).runs)).toEqual(['held', 'stored']);
+    expect(ids(list(store, { q: 'bump held', limit: 10, rowLabels }).runs)).toEqual(['held']);
+    // Without rowLabels the automation is not searched; fallback labels still find it by its recorded id.
     expect(ids(list(store, { q: 'dependency', limit: 10 }).runs)).toEqual([]);
     expect(ids(list(store, { q: 'auto-7f3', limit: 10 }).runs)).toEqual([]);
-    expect(ids(list(store, { q: 'auto-7f3', limit: 10, automationNames: new Map() }).runs)).toEqual(['held', 'stored']);
+    expect(ids(list(store, { q: 'auto-7f3', limit: 10, rowLabels: fallbackLabels }).runs)).toEqual(['held', 'stored']);
   });
 
   it('leaves out a held archived worker, with and without q', () => {

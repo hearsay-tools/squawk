@@ -1,6 +1,7 @@
 import { bundledNavigation } from '@/test/navigation.testkit'
 import type { RunnerSkill as Skill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import {
+  NOW,
   RUN_STATUS,
 } from '@open-mercato/cezar-api-client/contract/test-factories.testkit';
 import {
@@ -9,6 +10,7 @@ import {
   WAIT_SOURCE,
   WAIT_VIA,
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { summaryOf } from '@/test/run-summary-fixture'
 import { openHumanWait } from '@/test/run-summary-fixture'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -204,7 +206,14 @@ function renderPalette({
     '/api/v1/health': health(forge, automations, reports, activity),
     '/api/v1/ui-state': uiState,
     '/api/v1/projects': { projects, bootProject: projects[0]?.id ?? 'default', projectsDir: '/repos' },
-    '/api/v1/workspace/runs-index': { runs: indexed, perProjectLimit: 200, truncated },
+    '/api/v1/workspace/runs-index': {
+      runs: indexed,
+      referenceStatuses: {},
+      perProjectLimit: 200,
+      truncated,
+      generation: 'g1',
+      eventSeq: 1,
+    },
     ...extraRoutes,
   })
   render(
@@ -1282,9 +1291,20 @@ describe('the pure ordering helpers', () => {
 
 it('preserves parked-parent wait phases without listing owned workers', async () => {
   const workerId = '10000000-0000-4000-8000-000000000002'
-  const live = run({ id: 'live-parent', title: 'Live parent', status: RUN_STATUS.waiting, delegation: { role: 'root', permissions: [], receipts: [] },
+  const live = toRunSummary({
+    id: 'live-parent',
+    title: 'Live parent',
+    workflow: 'build',
+    task: 'do the thing',
+    status: RUN_STATUS.waiting,
+    createdAt: NOW,
+    tokensUsed: 0,
+    archived: false,
+    steps: [],
+    delegation: { role: 'root', permissions: [], receipts: [] },
     // A worker wait is a wait-list entry (hearsay-tools/cezarion#1301).
-    waits: [{ kind: WAIT_KIND.task, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, ids: [workerId], mode: 'any', for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] }] } as Parameters<typeof run>[0])
+    waits: [{ kind: WAIT_KIND.task, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, ids: [workerId], mode: 'any', for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] }],
+  })
   const liveWorker = run({
     id: 'live-worker',
     title: 'Secret worker title',
@@ -1305,7 +1325,7 @@ it('preserves parked-parent wait phases without listing owned workers', async ()
   })
   renderPalette({ projects: [project({ id: 'cezar' }), project({ id: 'other' })], runs: [live, liveWorker], indexed: [
     { ...live, id: 'indexed-parent', title: 'Indexed parent', projectId: 'other', delegation: { role: 'root' }, waitingOn: { kind: 'workers', count: 0 } },
-    { ...live, id: 'indexed-worker', title: 'Indexed worker unique', status: RUN_STATUS.running, projectId: 'other', delegation: { role: 'worker', parentRunId: 'parent' } },
+    { ...live, id: 'indexed-worker', title: 'Indexed worker unique', status: RUN_STATUS.running, projectId: 'other', delegation: { role: 'worker', parentRunId: '10000000-0000-4000-8000-000000000001' } },
   ] })
   openWith({ metaKey: true })
   await screen.findByText('Indexed parent')

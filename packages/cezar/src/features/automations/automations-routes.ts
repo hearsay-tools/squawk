@@ -62,7 +62,6 @@ export interface AutomationsServerRuntime {
   onProjectContextDisposed(project: ServerProjectHandle): void;
   onServerStart(start: ServerStartContext): void;
   onServerStop(): void;
-  runSearchLabels(project: ServerProjectHandle): ReadonlyMap<string, string> | undefined;
 }
 
 const runtimesByServer = new WeakMap<ServerPluginContext, AutomationsServerRuntime>();
@@ -258,11 +257,6 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
       unsubscribeWorkspaceEvents?.();
       unsubscribeWorkspaceEvents = undefined;
       scheduler.stop();
-    },
-
-    runSearchLabels(project: ServerProjectHandle): ReadonlyMap<string, string> | undefined {
-      if (!context.capabilities().automations) return undefined;
-      return new Map(storeFor(project).list().map((automation) => [automation.id, automation.name] as const));
     },
   };
 }

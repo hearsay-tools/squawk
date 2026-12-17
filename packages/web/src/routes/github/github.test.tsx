@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { queryKeys } from '@/api/queries'
 import type { GithubCommentsData, GithubData, GithubItem, RunRecord } from '@open-mercato/cezar-api-client'
 import { resetToasts } from '@/components/ui/toaster'
+import { summaryOf } from '@/test/run-summary-fixture'
 
 import { groupCommitRuns, type ThreadRow } from './github'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
@@ -339,7 +340,7 @@ describe('the GitHub tab lists', () => {
 
   it('shows the state of the newest live task that names an issue', async () => {
     const day = (n: number) => new Date(Date.UTC(2026, 9, n)).toISOString()
-    const task = (id: string, over: Partial<RunRecord>): RunRecord => ({
+    const task = (id: string, over: Partial<RunRecord>) => summaryOf({
       id, title: id, task: id, workflow: 'quick-task', status: RUN_STATUS.done,
       createdAt: day(1), tokensUsed: 0, archived: false, steps: [], issueNumber: 142, ...over,
     })
@@ -1374,7 +1375,7 @@ describe('deep links to items outside the open list (#692)', () => {
 })
 
 describe('issue linked tasks (#750)', () => {
-  const task = (id: string, over: Partial<RunRecord> = {}): RunRecord => ({
+  const task = (id: string, over: Partial<RunRecord> = {}) => summaryOf({
     id, title: id, task: id, workflow: 'quick-task', status: RUN_STATUS.done,
     createdAt: '2026-09-01T12:00:00Z', tokensUsed: 0, archived: false, steps: [],
     issueNumber: 142, ...over,

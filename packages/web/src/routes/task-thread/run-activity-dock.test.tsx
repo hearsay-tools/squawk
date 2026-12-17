@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { createQueryClient } from '@/api/query-client'
 import { seedRunners } from '@/test/runners.testkit'
+import { summaryOf } from '@/test/run-summary-fixture'
 import type { ApiRun, RunEvent, StepState, WorkerInspection } from '@open-mercato/cezar-api-client'
 
 import { RunActivityDock, resetActivityDisclosureForTests } from './run-activity-dock'
@@ -127,8 +128,8 @@ function renderDock(
       }
       if (path.endsWith('/run-summaries')) {
         return json([
-          { ...run({ id: doneWorkerId, title: 'auditing stale roles', status: RUN_STATUS.done }) },
-          { ...run({ id: cancelledWorkerId, title: 'lightweight VM preset', status: RUN_STATUS.cancelled }) },
+          summaryOf(run({ id: doneWorkerId, title: 'auditing stale roles', status: RUN_STATUS.done })),
+          summaryOf(run({ id: cancelledWorkerId, title: 'lightweight VM preset', status: RUN_STATUS.cancelled })),
         ])
       }
       return json({})

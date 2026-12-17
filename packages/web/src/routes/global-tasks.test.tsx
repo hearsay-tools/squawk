@@ -18,6 +18,7 @@ import { SidebarOriginProvider, useSidebarOrigin } from '@/components/sidebar-or
 import { __clearRememberedStatusesForTests, workspaceQueryKeys } from '@/api/queries'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { answerFromRoutes, jsonResponse, type FetchRoute } from '@/test/fetch-routes'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 
 import { GlobalTasksRoute } from './global-tasks'
 import { resolveConflictsPrompt } from './task-thread/run-actions'
@@ -215,6 +216,7 @@ function stubFetch({
       path: '/api/v1/health',
       respond: () =>
         jsonResponse({
+          ...makeHealthResponse('api'),
           capabilities: { costMetrics, tokenUsageMetrics: true, automations: automations !== undefined },
           ...(automations !== undefined
             ? { cockpitTaskFilters: [{ id: 'automations', label: 'Automations', emptyText: 'No automation started a task here.', order: 10 }] }
@@ -233,6 +235,8 @@ function stubFetch({
           truncated,
           // Statuses the server already had, riding along with the rows — see `indexedStatuses`.
           referenceStatuses: indexStatuses ?? {},
+          generation: 'g1',
+          eventSeq: 1,
         })
       },
     },
@@ -1328,7 +1332,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
 it('hides indexed workers while preserving parked-parent waiting phases', async () => {
   const runs = [
-    { ...RUNS[0]!, id: 'worker', delegation: { role: 'worker' as const, parentRunId: 'parent' } },
+    { ...RUNS[0]!, id: 'worker', delegation: { role: 'worker' as const, parentRunId: '10000000-0000-4000-8000-000000000001' } },
     // An index row carries its summary's `waitingOn` and `waitWakePending` (hearsay-tools/cezarion#1301).
     { ...RUNS[0]!, id: 'parked', status: RUN_STATUS.waiting, delegation: { role: 'root' as const }, waitingOn: { kind: 'workers' as const, count: 0 } },
     { ...RUNS[0]!, id: 'wake-pending', status: RUN_STATUS.waiting, delegation: { role: 'root' as const }, waitWakePending: true as const },
@@ -1377,7 +1381,7 @@ it('renders a parent request-wait as a global-task-row and hides the worker', as
         id: 'request-wait',
         title: 'Worker wait',
         status: RUN_STATUS.waiting,
-        delegation: { role: 'worker', parentRunId: 'parent' },
+        delegation: { role: 'worker', parentRunId: '10000000-0000-4000-8000-000000000001' },
         waitingOn: { kind: 'workers', count: 0, replies: true },
       },
     ],

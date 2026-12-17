@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
+import { summaryOf } from '@/test/run-summary-fixture'
 import type { GithubData, GithubItem, GithubSearchData, HealthResponse, RunRecord } from '@open-mercato/cezar-api-client'
 
 import { GithubRoute } from './github'
@@ -50,7 +51,7 @@ const GITHUB: GithubData = {
 }
 const HEALTH = {
   version: '0.0.0-test', projects: [], bootProject: 'default', repoRoot: '/repo', repo: { root: '/repo', branch: 'main' },
-  checks: [], defaultRunner: 'claude', forge: { available: true },
+  checks: [], defaultRunner: 'claude', forge: { kind: 'github', available: true },
   capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true, automations: false },
 } as unknown as HealthResponse
 
@@ -79,7 +80,7 @@ function stub(opts: Stub = {}) {
 
 function githubResponse(path: string, opts: Stub): Response | undefined {
   if (path.includes('/run-summaries/archived')) return json({ runs: [], nextCursor: null, total: 0 })
-  if (path.endsWith('/run-summaries')) return opts.runs === 'error' ? json({ error: 'boom' }, 400) : json(opts.runs ?? [])
+  if (path.endsWith('/run-summaries')) return opts.runs === 'error' ? json({ error: 'boom' }, 400) : json((opts.runs ?? []).map(summaryOf))
   if (path.includes('/github/search')) {
     const q = decodeURIComponent((new URL(path, 'http://x').searchParams.get('q') ?? '').replace(/\+/g, ' '))
     const out = opts.search?.(q) ?? { available: true, items: [] }

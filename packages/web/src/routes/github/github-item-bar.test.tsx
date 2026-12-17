@@ -4,6 +4,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { RunRecord } from '@open-mercato/cezar-api-client'
 
 import { resetToasts } from '@/components/ui/toaster'
+import { summaryOf } from '@/test/run-summary-fixture'
 
 import { detail, jsonResponse, renderAt, stubFetch } from './github.testkit'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
@@ -57,7 +58,7 @@ describe('a GitHub item on a phone inside the shell', () => {
   })
 
   it('shows the item’s task in the bar as Open task, with its state in the name', async () => {
-    stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([RUN]) })
+    stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([summaryOf(RUN)]) })
     renderAt('/github/issues/142', phoneBar())
     const link = await waitFor(() => {
       const found = slot.querySelector<HTMLAnchorElement>('[data-action="gh-header-view-task"]')
@@ -96,7 +97,7 @@ describe('a GitHub item on a desktop', () => {
   })
 
   it('names the item’s task, with its state, on the Back line', async () => {
-    stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([RUN]) })
+    stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([summaryOf(RUN)]) })
     renderAt('/github/issues/142')
     const link = await waitFor(() => {
       const found = document.querySelector<HTMLElement>('[data-slot="gh-back-row"] [data-action="gh-header-view-task"]')

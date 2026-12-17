@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAX_COCKPIT_TASK_FILTERS, MAX_COCKPIT_TASK_ROW_LABELS } from './cockpit-items.ts';
 import { runDelegationSummarySchema } from './delegation.ts';
-import { isAutomationTask, runIndexEntrySchema, runSummarySchema, toRunSummary, type RunRecord } from './runs.ts';
+import {
+  isAutomationTask,
+  runIndexEntrySchema,
+  runSummariesResponseSchema,
+  runSummarySchema,
+  toRunSummary,
+  type RunRecord,
+} from './runs.ts';
 import {
   RUN_STATUS,
   STEP_KIND,
@@ -297,5 +305,53 @@ describe('runIndexEntrySchema', () => {
   it('is the summary plus its project', () => {
     const entry = { projectId: 'p1', ...toRunSummary(record()) };
     expect(runIndexEntrySchema.parse(entry)).toEqual(entry);
+  });
+});
+
+describe('runSummarySchema place bounds', () => {
+  it('enforces cockpitFilters bounds and forbids reserved filter ids', () => {
+    const base = toRunSummary(record());
+    const valid = {
+      ...base,
+      cockpitFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS }, (_, i) => `filter-${i}`),
+    };
+    expect(runSummarySchema.safeParse(valid).success).toBe(true);
+    expect(runSummariesResponseSchema.safeParse([valid]).success).toBe(true);
+
+    expect(runSummarySchema.safeParse({
+      ...base,
+      cockpitFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS + 1 }, (_, i) => `filter-${i}`),
+    }).success).toBe(false);
+
+    for (const reservedId of ['all', 'direct']) {
+      expect(runSummarySchema.safeParse({
+        ...base,
+        cockpitFilters: [reservedId],
+      }).success).toBe(false);
+    }
+  });
+
+  it('enforces cockpitRowLabels bounds and rejects malformed label text', () => {
+    const base = toRunSummary(record());
+    const makeLabel = (i: number) => ({ id: `label-${i}`, text: `Tag ${i}` });
+    expect(runSummarySchema.safeParse({
+      ...base,
+      cockpitRowLabels: Array.from({ length: MAX_COCKPIT_TASK_ROW_LABELS }, (_, i) => makeLabel(i)),
+    }).success).toBe(true);
+
+    expect(runSummarySchema.safeParse({
+      ...base,
+      cockpitRowLabels: Array.from({ length: MAX_COCKPIT_TASK_ROW_LABELS + 1 }, (_, i) => makeLabel(i)),
+    }).success).toBe(false);
+
+    expect(runSummarySchema.safeParse({
+      ...base,
+      cockpitRowLabels: [{ id: 'too-long', text: 'a'.repeat(81) }],
+    }).success).toBe(false);
+
+    expect(runSummarySchema.safeParse({
+      ...base,
+      cockpitRowLabels: [{ id: 'ctrl', text: 'bad\u0007text' }],
+    }).success).toBe(false);
   });
 });

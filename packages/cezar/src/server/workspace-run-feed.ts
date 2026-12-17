@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/cezar-contract/runs';
-import type { CockpitTaskRowLabelProject } from '../core/cockpit-items.ts';
+import type { CockpitTaskRowLabelProject, PreparedCockpitTaskRowLabels } from '../core/cockpit-items.ts';
 import type { RunLifecycleSource, RunUpdateSource } from '../runs/lifecycle.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
@@ -53,13 +53,19 @@ export interface WorkspaceRunFeedDeps {
     peek(projectId: string): { id: string; store: FeedStore; root?: string | undefined; dataDir?: string | undefined } | undefined;
     onContextBuilt(listener: (ctx: Pick<ProjectContext, 'id' | 'store'> & { root?: string | undefined; dataDir?: string | undefined }) => void): () => void;
   };
-  /** Subscribes to workspace bus events; the feed only reads `project-removed`. */
+  /** Subscribes to workspace bus events; the feed reacts to `project-removed` and `cockpit-row-labels-changed`. */
   onWorkspaceEvent(listener: (event: string, data: unknown) => void): () => void;
   onUsage(listener: (usage: Record<string, ProcessUsage>) => void): () => void;
   /** The latest sample of every sampled run (`allUsage`). */
   allUsage(): Record<string, ProcessUsage>;
+  /** Prepare per-project row labels lazily on the first summary-mode frame for each attached project. */
+  prepareRowLabels?: ((project: CockpitTaskRowLabelProject) => PreparedCockpitTaskRowLabels) | undefined;
   /** A list row with its live usage sample and plugin projections, exactly as `/workspace/runs-index` returns it. */
-  withLiveUsage(summary: RunSummary, project?: CockpitTaskRowLabelProject): RunSummary;
+  withLiveUsage(
+    summary: RunSummary,
+    project?: CockpitTaskRowLabelProject,
+    preparedLabels?: PreparedCockpitTaskRowLabels,
+  ): RunSummary;
 }
 
 export interface WorkspaceRunFeed {
@@ -102,7 +108,11 @@ export function relationshipsDigest(run: RunRecord): string {
 }
 
 export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRunFeed {
-  const attached = new Map<string, { store: FeedStore; detach: () => void }>();
+  const attached = new Map<string, {
+    store: FeedStore;
+    detach: () => void;
+    preparedLabels?: PreparedCockpitTaskRowLabels | undefined;
+  }>();
   const connections = new Set<{ mode: WorkspaceRunFeedMode; write: WorkspaceFrameWriter }>();
   /** Projects whose last usage frame carried rows. Summary mode clears each one once. */
   let liveProjects = new Set<string>();
@@ -147,6 +157,16 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
     const labelProject: CockpitTaskRowLabelProject | undefined = projectMeta?.root && projectMeta?.dataDir
       ? { id: project, root: projectMeta.root, dataDir: projectMeta.dataDir }
       : undefined;
+    const entry: {
+      store: FeedStore;
+      detach: () => void;
+      preparedLabels?: PreparedCockpitTaskRowLabels | undefined;
+    } = { store, detach: () => {} };
+    const getPreparedLabels = (): PreparedCockpitTaskRowLabels | undefined => {
+      if (!labelProject || !deps.prepareRowLabels) return undefined;
+      entry.preparedLabels ??= deps.prepareRowLabels(labelProject);
+      return entry.preparedLabels;
+    };
     const onRun = (write: RunWrite): void => {
       const run = currentRecord(store, write);
       seq += 1;
@@ -154,7 +174,10 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
       broadcast({
         full: () => ['run', JSON.stringify({ ...run, project })],
         summary: () => ['run-summary', JSON.stringify({
-          project, seq: current, run: deps.withLiveUsage(toRunSummary(run), labelProject), relationships: relationshipsDigest(run),
+          project,
+          seq: current,
+          run: deps.withLiveUsage(toRunSummary(run), labelProject, getPreparedLabels()),
+          relationships: relationshipsDigest(run),
         })],
       });
       clearStoppedUsage(project, store);
@@ -167,8 +190,8 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
         summary: () => ['run-deleted', JSON.stringify({ project, seq: current, id })],
       });
     };
-    const detach = store.lifecycle.subscribe({ 'run.created': onRun, 'run.updated': onRun, 'run.deleted': onDeleted });
-    attached.set(project, { store, detach });
+    entry.detach = store.lifecycle.subscribe({ 'run.created': onRun, 'run.updated': onRun, 'run.deleted': onDeleted });
+    attached.set(project, entry);
   };
 
   const detach = (project: string): void => {
@@ -201,9 +224,24 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
     subscriptions = [
       deps.contexts.onContextBuilt((ctx) => attach(ctx.id, ctx.store, ctx)),
       deps.onWorkspaceEvent((event, data) => {
-        if (event !== 'project-removed') return;
-        const removed = (data as { id?: unknown } | null)?.id;
-        if (typeof removed === 'string') detach(removed);
+        if (event === 'project-removed') {
+          const removed = (data as { id?: unknown } | null)?.id;
+          if (typeof removed === 'string') detach(removed);
+          return;
+        }
+        if (event === 'cockpit-row-labels-changed') {
+          const projectId = (data as { projectId?: unknown } | null)?.projectId;
+          if (typeof projectId === 'string') {
+            const target = attached.get(projectId);
+            if (target) target.preparedLabels = undefined;
+            if (bootAttachedAs !== undefined && (projectId === 'default' || projectId === bootAttachedAs)) {
+              const bootEntry = attached.get(bootAttachedAs);
+              if (bootEntry) bootEntry.preparedLabels = undefined;
+            }
+          } else {
+            for (const entry of attached.values()) entry.preparedLabels = undefined;
+          }
+        }
       }),
       deps.onUsage(onUsageTick),
     ];

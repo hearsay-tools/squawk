@@ -12,6 +12,7 @@ import {
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
 import { QueryClientProvider } from '@tanstack/react-query'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { openHumanWait } from '@/test/run-summary-fixture'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
@@ -94,7 +95,7 @@ function renderView(
         : path === '/api/v1/models?runner=codex' ? { runner: 'codex', models: [], source: 'unavailable', stale: false }
         : path === '/api/v1/providers/status' ? providerStatus
         : path === RUNNERS_PATH ? RUNNERS_RESPONSE
-        : path === '/api/v1/health' ? health
+        : path === '/api/v1/health' ? { ...makeHealthResponse('default'), ...health }
         : path.endsWith('/permissions') ? { delivered: true }
         : path.endsWith('/relationships') ? { workers: [] }
         : []
@@ -948,7 +949,7 @@ describe('ThreadView', () => {
     // Before health arrives the chip is a bare number; the project's repository makes it a link.
     await waitFor(() => {
       expect(document.querySelector('[data-slot="dock-references"] [data-slot="issue-chip"]')?.getAttribute('href')).toBe(
-        'https://github.com/open-mercato/cezar/issues/524',
+        '/p/default/tasks/r1/issue/524',
       )
     })
     const dock = document.querySelector('[data-slot="dock-references"]')
@@ -1314,7 +1315,7 @@ describe('TaskThreadRoute', () => {
         if (path === '/api/v1/runs/r1/history') return pendingHistory
         const history = historyBodyFor(path, 'r1')
         const body =
-          history !== undefined ? history : path === '/api/v1/runs/r1' ? record : path === '/api/v1/health' ? {} : []
+          history !== undefined ? history : path === '/api/v1/runs/r1' ? record : path === '/api/v1/health' ? makeHealthResponse('default') : []
         return Promise.resolve(
           new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }),
         )
@@ -1362,7 +1363,7 @@ describe('TaskThreadRoute', () => {
         const path = String(input).replace('?archived=recent', '')
         const history = historyBodyFor(path, 'r1')
         const body =
-          history !== undefined ? history : path === '/api/v1/runs/r1' ? record : path === '/api/v1/health' ? {} : []
+          history !== undefined ? history : path === '/api/v1/runs/r1' ? record : path === '/api/v1/health' ? makeHealthResponse('default') : []
         return Promise.resolve(
           new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }),
         )
@@ -2061,7 +2062,7 @@ describe('the composer action row (#281)', () => {
                   { provider: 'opencode', status: 'not-installed', enabled: true },
                 ],
               }
-            : path === '/api/v1/health' ? {}
+            : path === '/api/v1/health' ? makeHealthResponse('default')
             : path === RUNNERS_PATH ? RUNNERS_RESPONSE
             : path.endsWith('/permissions') ? { delivered: true }
         : path.endsWith('/relationships') ? { workers: [] }

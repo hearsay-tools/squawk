@@ -314,6 +314,82 @@ it('prepares once per project batch (500 runs), sorts by (order, id), caps at 4 
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'throws-row' failed"));
 });
 
+it('warns once per invalid row label naming plugin and place without leaking label values, keeps sibling labels, and stays silent on null', async () => {
+  const { runPluginSetup, sealCockpitItems, prepareCockpitTaskRowLabels } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const secretText = 'SECRET_LABEL_VALUE_DO_NOT_LOG';
+  const secretTitle = 'SECRET_TITLE_VALUE_DO_NOT_LOG';
+  const secretSearch = 'SECRET_SEARCH_VALUE_DO_NOT_LOG';
+
+  await runPluginSetup(api => {
+    api.registerCockpitTaskRowLabel({
+      id: 'silent-null',
+      order: 1,
+      prepare: () => () => null,
+    });
+    api.registerCockpitTaskRowLabel({
+      id: 'bad-schema',
+      order: 2,
+      prepare: () => () => ({
+        text: `${secretText}\n${'x'.repeat(90)}`,
+        title: secretTitle,
+        searchText: secretSearch,
+      }),
+    });
+    api.registerCockpitTaskRowLabel({
+      id: 'bad-promise',
+      order: 3,
+      prepare: () => () => Promise.resolve({ text: secretText }) as unknown as { text: string },
+    });
+    api.registerCockpitTaskRowLabel({
+      id: 'bad-array',
+      order: 4,
+      prepare: () => () => [secretText] as unknown as { text: string },
+    });
+    api.registerCockpitTaskRowLabel({
+      id: 'bad-id',
+      order: 5,
+      prepare: () => () => ({ id: 'other', text: secretText } as unknown as { text: string }),
+    });
+  }, { pluginName: 'acme-badges' });
+
+  await runPluginSetup(api => {
+    api.registerCockpitTaskRowLabel({
+      id: 'healthy',
+      order: 10,
+      prepare: () => () => ({ text: 'Healthy' }),
+    });
+  }, { pluginName: 'good-plugin' });
+
+  sealCockpitItems();
+  const project = { id: 'demo', root: '/repo', dataDir: '/repo/.ai/squawk' };
+
+  // Repeated calls across multiple batches and 100 runs emit each warning only once.
+  for (let batchIndex = 0; batchIndex < 3; batchIndex++) {
+    const batch = prepareCockpitTaskRowLabels(project, {});
+    for (let i = 0; i < 40; i++) {
+      const projected = batch.project({ id: `r-${batchIndex}-${i}`, status: RUN_STATUS.done, archived: false });
+      expect(projected).toEqual([{ id: 'healthy', text: 'Healthy' }]);
+    }
+  }
+
+  const messages = warn.mock.calls.map(([msg]) => String(msg));
+  expect(messages).toHaveLength(4);
+  expect(messages).toEqual([
+    expect.stringMatching(/^Cockpit task row label 'bad-schema' from plugin 'acme-badges'.*schema validation failed/),
+    expect.stringMatching(/^Cockpit task row label 'bad-promise' from plugin 'acme-badges'.*returned a Promise/),
+    expect.stringMatching(/^Cockpit task row label 'bad-array' from plugin 'acme-badges'.*must return an object or null/),
+    expect.stringMatching(/^Cockpit task row label 'bad-id' from plugin 'acme-badges'.*must not set 'id'/),
+  ]);
+  for (const message of messages) {
+    expect(message).not.toContain('silent-null');
+    expect(message).not.toContain(secretText);
+    expect(message).not.toContain(secretTitle);
+    expect(message).not.toContain(secretSearch);
+    expect(message).not.toContain('r-0-0');
+  }
+});
+
 it('registers page actions in their own namespace, checks same-plugin ownership, enforces bounds and caps at 8 per page', async () => {
   const { runPluginSetup, sealCockpitItems, cockpitPageActions, cockpitNavigation } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

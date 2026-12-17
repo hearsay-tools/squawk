@@ -16,11 +16,11 @@ it('reads only the active project’s runs and links back to that project', asyn
   client.setQueryData(['default', 'runs', 'list'], [{ id: 'wrong-project', issueNumber: 750 }])
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     if (String(input).replace('?archived=recent', '') !== '/api/v1/p/second/run-summaries') throw new Error(`Unexpected request: ${String(input).replace('?archived=recent', '')}`)
-    return new Response(JSON.stringify([{
+    return new Response(JSON.stringify([summaryOf({
       id: 'diagnosis', title: 'Diagnose navigation', task: 'Diagnose navigation',
       issueNumber: 750, workflow: 'quick-task', status: RUN_STATUS.done, archived: true,
       createdAt: '2026-10-01T12:00:00Z', tokensUsed: 0, steps: [],
-    }]), { headers: { 'content-type': 'application/json' } })
+    })]), { headers: { 'content-type': 'application/json' } })
   }))
   render(
     <ProjectScopeProvider projectId="second">

@@ -1,3 +1,8 @@
+import {
+  MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE,
+  MAX_COCKPIT_TASK_FILTERS,
+  MAX_COCKPIT_TASK_ROW_LABELS,
+} from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { projectAddress, runAddress } from './run-address'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,6 +27,7 @@ import {
   getGithubOwners,
   createProject,
   getHealth,
+  getHostHealth,
   getProviderStatus,
   getRepo,
   getRunnerModels,
@@ -32,6 +38,7 @@ import {
   getRunHistoryContext,
   getRunResult,
   getRuns,
+  getRunsIndex,
   getArchivedRuns,
   searchRuns,
   getRunnerSkills,
@@ -77,6 +84,38 @@ const VALID_PROVIDER_STATUS = {
     { provider: 'codex', status: 'disconnected', enabled: true },
     { provider: 'opencode', status: 'not-installed', enabled: true },
   ],
+}
+
+const VALID_HEALTH = {
+  version: '0.19.0',
+  repoRoot: '/home/me/cezar',
+  repo: { root: '/home/me/cezar', branch: 'main', remote: 'origin' },
+  checks: [{ name: 'claude', available: true, version: '2.0.1' }],
+  defaultRunner: 'claude' as const,
+  forge: null,
+  capabilities: {
+    localHandoff: true,
+    settingsAdmin: true,
+    remoteSettingsAdmin: false,
+    preview: true,
+    tokenMetrics: true,
+    tokenUsageMetrics: true,
+    costMetrics: true,
+  },
+  projects: [{ id: 'default', name: 'cezar' }],
+  bootProject: 'default',
+  plugins: { loaded: [], failed: [] },
+}
+
+const VALID_RUN_SUMMARY = {
+  id: 'run-1',
+  title: 'Fix it',
+  status: RUN_STATUS.running,
+  createdAt: SAMPLE_ISO,
+  archived: false,
+  workflow: 'quick-task',
+  workflowLabel: 'quick-task',
+  tokensUsed: 0,
 }
 
 /** The (path, init) the client actually asked for. */
@@ -319,7 +358,9 @@ describe('request shapes', () => {
 
   it.each(cases)('$name hits $method $path', async ({ call, path, method, body }) => {
     reply(path.startsWith('/api/v1/providers/') ? VALID_PROVIDER_STATUS
+      : path === '/api/v1/health' ? VALID_HEALTH
       : path.startsWith('/api/v1/run-summaries/archived') ? { runs: [], nextCursor: null, total: 0 }
+      : path.startsWith('/api/v1/run-summaries') ? []
         : { ok: true })
     await call()
 
@@ -362,7 +403,7 @@ describe('project scope (multi-project spec, step 3.1)', () => {
   it('prefixes every request path with /api/v1/p/<id> once a scope is active', async () => {
     setApiScope('proj-a')
 
-    reply({ ok: true })
+    reply([])
     await getRuns(projectAddress())
     expect(lastCall().path).toBe('/api/v1/p/proj-a/run-summaries?archived=recent')
 
@@ -394,7 +435,7 @@ describe('project scope (multi-project spec, step 3.1)', () => {
 
   it('keeps workspace-level routes unprefixed under a scope — health is single-mount', async () => {
     setApiScope('proj-a')
-    reply({ version: '0.0.0' })
+    reply(VALID_HEALTH)
     await getHealth()
     expect(lastCall().path).toBe('/api/v1/health')
   })
@@ -461,19 +502,16 @@ describe('response parsing', () => {
 
   it('returns the health payload as-is', async () => {
     const health = {
+      ...VALID_HEALTH,
       version: '0.1.3',
       latestVersion: '0.2.0',
-      repoRoot: '/home/me/cezar',
-      repo: { root: '/home/me/cezar', branch: 'main', remote: 'origin' },
-      checks: [{ name: 'claude', available: true, version: '2.0.1' }],
-      defaultRunner: 'claude',
     }
     reply(health)
     await expect(getHealth()).resolves.toEqual(health)
   })
 
   it('returns the run list', async () => {
-    reply([{ id: 'run-1', title: 'Fix it', status: RUN_STATUS.running }])
+    reply([VALID_RUN_SUMMARY])
     const runs = await getRuns(projectAddress())
     expect(runs).toHaveLength(1)
     expect(runs[0]?.id).toBe('run-1')
@@ -750,5 +788,98 @@ describe('explicit project actions', () => {
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       '/api/v1/p/selected/runs/run-1/read', '/api/v1/p/selected/open-in',
     ])
+  })
+})
+
+describe('place payload validation at the boundary (hearsay-tools/squawk#5498)', () => {
+  const makeFilter = (i: number) => ({ id: `filter-${i}`, label: `Filter ${i}`, order: i })
+  const makeAction = (page: string, i: number) => ({
+    id: `action-${i}`, page, label: `Action ${i}`, order: i, target: { kind: 'route' as const, path: `/api/v1/action-${i}` },
+  })
+  const validScreen = { id: 'notes', scope: 'project' as const, title: 'Notes', route: '/notes', entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs' }
+  const validNavItem = { id: 'notes', scope: 'project' as const, label: 'Notes', icon: 'book', order: 50, target: { kind: 'page' as const, path: '/notes' } }
+  const makeIndex = (row: Record<string, unknown>) => ({
+    runs: [{ ...row, projectId: 'proj-a' }], referenceStatuses: {}, perProjectLimit: 50, truncated: [], generation: 'gen-1', eventSeq: 1,
+  })
+
+  it('passes valid health payloads including place data and older-server payloads with partial capabilities and no plugins', async () => {
+    const withPlaces = {
+      ...VALID_HEALTH,
+      cockpitScreens: [validScreen],
+      navigation: [validNavItem],
+      cockpitTaskFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS }, (_, i) => makeFilter(i)),
+      cockpitPageActions: [
+        ...Array.from({ length: MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE }, (_, i) => makeAction('/tasks', i)),
+        ...Array.from({ length: MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE }, (_, i) => makeAction('/reports', i)),
+      ],
+    }
+    reply(withPlaces)
+    await expect(getHealth()).resolves.toEqual(withPlaces)
+    reply(withPlaces)
+    await expect(getHostHealth('remote-1')).resolves.toEqual(withPlaces)
+    expect(lastCall().path).toBe('/api/v1/hosts/remote-1/api/v1/health')
+
+    const { plugins: _omittedPlugins, ...withoutPlugins } = VALID_HEALTH
+    const olderServer = { ...withoutPlugins, capabilities: { localHandoff: true } }
+    reply(olderServer)
+    await expect(getHealth()).resolves.toEqual(olderServer)
+  })
+
+  it.each([
+    ['more than 16 cockpitTaskFilters', { cockpitTaskFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS + 1 }, (_, i) => makeFilter(i)) }],
+    ['reserved filter id "direct"', { cockpitTaskFilters: [{ id: 'direct', label: 'Direct', order: 0 }] }],
+    ['more than 8 cockpitPageActions on one page', { cockpitPageActions: Array.from({ length: MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE + 1 }, (_, i) => makeAction('/tasks', i)) }],
+    ['reserved cockpitScreens route', { cockpitScreens: [{ ...validScreen, route: '/settings' }] }],
+    ['control characters in cockpitScreens title', { cockpitScreens: [{ ...validScreen, title: 'Bad\u0007title' }] }],
+    ['malformed navigation target', { navigation: [{ ...validNavItem, target: { kind: 'route', path: '/api/v1/../secret' } }] }],
+  ])('getHealth and getHostHealth reject %s and preserve status and hostId on ApiError', async (_label, patch) => {
+    const body = { ...VALID_HEALTH, ...patch }
+    reply(body)
+    const localError = (await getHealth().catch((e: unknown) => e)) as ApiError
+    expect(localError).toBeInstanceOf(ApiError)
+    expect(localError.status).toBe(200)
+    expect(localError.hostId).toBeUndefined()
+    expect(localError.message).toBe('the Squawk server answered /health with an unexpected body')
+
+    reply(body)
+    const remoteError = (await getHostHealth('remote-1').catch((e: unknown) => e)) as ApiError
+    expect(remoteError).toBeInstanceOf(ApiError)
+    expect(remoteError.status).toBe(200)
+    expect(remoteError.hostId).toBe('remote-1')
+    expect(remoteError.message).toBe('the Squawk server answered /hosts/remote-1/health with an unexpected body')
+  })
+
+  it('passes valid run summaries and runs-index payloads with bounded place data', async () => {
+    const summaryWithPlaces = {
+      ...VALID_RUN_SUMMARY,
+      cockpitFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS }, (_, i) => `filter-${i}`),
+      cockpitRowLabels: Array.from({ length: MAX_COCKPIT_TASK_ROW_LABELS }, (_, i) => ({ id: `label-${i}`, text: `Tag ${i}` })),
+    }
+    reply([summaryWithPlaces])
+    await expect(getRuns(projectAddress())).resolves.toEqual([summaryWithPlaces])
+    const indexPayload = makeIndex(summaryWithPlaces)
+    reply(indexPayload)
+    await expect(getRunsIndex()).resolves.toEqual(indexPayload)
+  })
+
+  it.each([
+    ['more than 4 cockpitRowLabels', { cockpitRowLabels: Array.from({ length: MAX_COCKPIT_TASK_ROW_LABELS + 1 }, (_, i) => ({ id: `label-${i}`, text: `Tag ${i}` })) }],
+    ['cockpitRowLabels text longer than 80 characters', { cockpitRowLabels: [{ id: 'long', text: 'a'.repeat(81) }] }],
+    ['control characters in cockpitRowLabels text', { cockpitRowLabels: [{ id: 'ctrl', text: 'bad\u0007label' }] }],
+    ['reserved filter id "all" in cockpitFilters', { cockpitFilters: ['all'] }],
+    ['more than 16 entries in cockpitFilters', { cockpitFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS + 1 }, (_, i) => `filter-${i}`) }],
+  ])('getRuns and getRunsIndex reject %s with ApiError', async (_label, patch) => {
+    const badRow = { ...VALID_RUN_SUMMARY, ...patch }
+    reply([badRow])
+    const runsError = (await getRuns(projectAddress()).catch((e: unknown) => e)) as ApiError
+    expect(runsError).toBeInstanceOf(ApiError)
+    expect(runsError.status).toBe(200)
+    expect(runsError.message).toBe('the Squawk server answered /run-summaries with an unexpected body')
+
+    reply(makeIndex(badRow))
+    const indexError = (await getRunsIndex().catch((e: unknown) => e)) as ApiError
+    expect(indexError).toBeInstanceOf(ApiError)
+    expect(indexError.status).toBe(200)
+    expect(indexError.message).toBe('the Squawk server answered /workspace/runs-index with an unexpected body')
   })
 })

@@ -10,6 +10,7 @@ import type { ConfigResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
 import { AppRoutes } from '@/routes'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 
 /**
  * Project settings → Worktrees: the "Keep last N worktrees" field (#483). Renders the
@@ -324,7 +325,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
   // the grant when it opens instead of trusting the cached capability.
   it('opening the field re-reads a grant the host made after the cached read', async () => {
     serve({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
-    liveHealth = { bootProject: 'boot', capabilities: { localHandoff: false, settingsAdmin: true, remoteSettingsAdmin: true } }
+    liveHealth = { ...makeHealthResponse('boot'), capabilities: { localHandoff: false, settingsAdmin: true, remoteSettingsAdmin: true } }
     renderAt('/settings/worktrees', { localHandoff: false })
     await waitFor(() => expect(commandsBox()?.readOnly).toBe(false))
     expect(document.querySelector('[data-slot="remote-settings-notice"]')).toBeTruthy()

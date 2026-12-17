@@ -1,5 +1,6 @@
 import { STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -210,7 +211,7 @@ describe('Workspace — tracker chips', () => {
   // chip goes orange, and the panel it opens sends the agent the fix into this task's conversation.
   it('sends the resolve-conflicts prompt into this task’s own conversation', async () => {
     const sent = stubFetch({
-      '/api/v1/health': () => jsonResponse({ bootProject: 'acme' }),
+      '/api/v1/health': () => jsonResponse(makeHealthResponse('acme')),
       // #922: a URL-carrying chip only trusts the local status batch once the project's repo
       // base proves the PR is the project's own. The registry entry supplies that proof.
       '/api/v1/projects': () => jsonResponse({
@@ -262,7 +263,7 @@ describe('Workspace — tracker chips', () => {
   // as it is on All tasks — the two pages must not disagree about the same reference.
   it('links a PR known only by number, using the project registry repo', async () => {
     stubFetch({
-      '/api/v1/health': () => jsonResponse({ bootProject: 'boot-id', repo: {} }),
+      '/api/v1/health': () => jsonResponse(makeHealthResponse('boot-id')),
       '/api/v1/projects': () => jsonResponse({
         projects: [{ id: 'boot-id', name: 'cezar', root: '/home/me/cezar', repoUrl: 'https://github.com/open-mercato/cezar' }],
       }),
@@ -277,7 +278,7 @@ describe('Workspace — tracker chips', () => {
 
   it('opens the item tab from an own-repo chip and keeps GitHub for a foreign one (#692)', async () => {
     stubFetch({
-      '/api/v1/health': () => jsonResponse({ bootProject: 'boot-id', repo: {} }),
+      '/api/v1/health': () => jsonResponse(makeHealthResponse('boot-id')),
       '/api/v1/projects': () => jsonResponse({
         projects: [{ id: 'boot-id', name: 'cezar', root: '/home/me/cezar', repoUrl: 'https://github.com/open-mercato/cezar' }],
       }),
@@ -304,7 +305,7 @@ describe('Workspace — tracker chips', () => {
 
   // #847: a forge whose PR URLs are not `…/pull/N` still gets its link beside a number-only chip.
   it('keeps a non-numeric PR link beside a chip known only by number', () => {
-    stubFetch({ '/api/v1/health': () => jsonResponse({ repo: {} }) })
+    stubFetch({ '/api/v1/health': () => jsonResponse(makeHealthResponse(null)) })
     renderCard(run('done', {
       id: freshId(),
       branch: 'cez/r1',
@@ -317,7 +318,7 @@ describe('Workspace — tracker chips', () => {
   })
 
   it('shows a PR known only by number, with no repository to link it to', () => {
-    stubFetch({ '/api/v1/health': () => jsonResponse({ repo: {} }) })
+    stubFetch({ '/api/v1/health': () => jsonResponse(makeHealthResponse(null)) })
     renderCard(run('done', {
       id: freshId(),
       branch: 'cez/r1',
@@ -395,6 +396,7 @@ describe('Usage & agent — metrics', () => {
   it('omits token and cost text when health disables token metrics', async () => {
     stubFetch({
       '/api/v1/health': () => jsonResponse({
+        ...makeHealthResponse('default'),
         capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: false },
       }),
     })
@@ -494,7 +496,7 @@ describe('Usage & agent — which agent ran (#416, #52, #411)', () => {
   // `input.runner ?? config.defaultRunner`, so a record without one names the project default.
   it('a run with no explicit runner names the active project config default, not boot health', async () => {
     stubFetch({
-      '/api/v1/health': () => jsonResponse({ defaultRunner: 'claude' }),
+      '/api/v1/health': () => jsonResponse({ ...makeHealthResponse('default'), defaultRunner: 'claude' }),
       '/api/v1/config': () => jsonResponse({ defaultRunner: 'codex', defaultModels: {} }),
     })
     renderCard(run('done', { id: freshId(), runner: undefined }))

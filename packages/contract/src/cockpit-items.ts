@@ -151,6 +151,7 @@ export const cockpitTaskItemsSchema = z.object({
 });
 export type CockpitTaskItems = z.infer<typeof cockpitTaskItemsSchema>;
 
+export const MAX_COCKPIT_TASK_FILTERS = 16;
 export const RESERVED_TASK_FILTER_IDS = ['all', 'direct'] as const;
 export const cockpitTaskFilterIdSchema = cockpitItemIdSchema.refine(
   id => id !== 'all' && id !== 'direct',

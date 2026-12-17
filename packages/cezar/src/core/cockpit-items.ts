@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitPageActionSchema,
   cockpitTaskFilterItemSchema, cockpitTaskLineSchema, cockpitTaskRowLabelSchema,
-  MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE, MAX_COCKPIT_TASK_ROW_LABELS,
+  MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE, MAX_COCKPIT_TASK_FILTERS, MAX_COCKPIT_TASK_ROW_LABELS,
   type CockpitNavigationItem, type CockpitPageAction, type CockpitTaskFilterItem, type CockpitTaskLine, type CockpitTaskRowLabel,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import type { RegisteredScreen } from './cockpit-screen-registry.ts';
@@ -23,12 +23,11 @@ import {
 
 export {
   COCKPIT_TASK_TAB_TIMEOUT_MS,
+  MAX_COCKPIT_TASK_FILTERS,
   cockpitTaskTabGroups,
   startCockpitTaskTabWatches,
   type CockpitTaskTabDefinition,
 };
-
-export const MAX_COCKPIT_TASK_FILTERS = 16;
 
 export type CockpitNavigationDefinition = CockpitNavigationItem & {
   enabled?: (env: NodeJS.ProcessEnv) => boolean;
@@ -116,11 +115,16 @@ type PageActionEntry = {
   enabled: CockpitPageActionDefinition['enabled'];
 };
 
+type TaskRowLabelEntry = {
+  definition: CockpitTaskRowLabelDefinition;
+  pluginName?: string | undefined;
+};
+
 export type ActiveCockpitTaskFilters = readonly TaskFilterEntry[];
 
 const items = createKeyedRegistry<string, Entry>({ name: 'Cockpit items', bootHint: 'Call sealCockpitItems() at boot.' });
 const taskFilters = createKeyedRegistry<string, TaskFilterEntry>({ name: 'Cockpit task filters', bootHint: 'Call sealCockpitItems() at boot.' });
-const taskRowLabels = createKeyedRegistry<string, CockpitTaskRowLabelDefinition>({ name: 'Cockpit task row labels', bootHint: 'Call sealCockpitItems() at boot.' });
+const taskRowLabels = createKeyedRegistry<string, TaskRowLabelEntry>({ name: 'Cockpit task row labels', bootHint: 'Call sealCockpitItems() at boot.' });
 const pageActions = createKeyedRegistry<string, PageActionEntry>({ name: 'Cockpit page actions', bootHint: 'Call sealCockpitItems() at boot.' });
 const destinations = new Set<string>();
 
@@ -166,15 +170,18 @@ function stageTaskFilters(definitions: readonly CockpitTaskFilterDefinition[]): 
   return pendingFilters;
 }
 
-function stageTaskRowLabels(definitions: readonly CockpitTaskRowLabelDefinition[]): Map<string, CockpitTaskRowLabelDefinition> {
-  const pendingRowLabels = new Map<string, CockpitTaskRowLabelDefinition>();
+function stageTaskRowLabels(
+  definitions: readonly CockpitTaskRowLabelDefinition[],
+  pluginName?: string,
+): Map<string, TaskRowLabelEntry> {
+  const pendingRowLabels = new Map<string, TaskRowLabelEntry>();
   for (const definition of definitions) {
     const result = taskRowLabelSchema.safeParse(definition);
     if (!result.success) throw new Error(`Cockpit task row label: ${result.error.message}`);
-    const entry = result.data;
-    taskRowLabels.check(entry.id, entry);
-    if (pendingRowLabels.has(entry.id)) throw new Error(`Cockpit task row labels: the plugin registers '${entry.id}' twice.`);
-    pendingRowLabels.set(entry.id, entry);
+    const entry: TaskRowLabelEntry = { definition: result.data, pluginName };
+    taskRowLabels.check(result.data.id, entry);
+    if (pendingRowLabels.has(result.data.id)) throw new Error(`Cockpit task row labels: the plugin registers '${result.data.id}' twice.`);
+    pendingRowLabels.set(result.data.id, entry);
   }
   return pendingRowLabels;
 }
@@ -213,7 +220,7 @@ export function prepareCockpitItems(staged: {
   cockpitTaskFilters?: CockpitTaskFilterDefinition[];
   cockpitTaskRowLabels?: CockpitTaskRowLabelDefinition[];
   cockpitPageActions?: CockpitPageActionDefinition[];
-}, screens: readonly RegisteredScreen[]): () => void {
+}, screens: readonly RegisteredScreen[], pluginName?: string): () => void {
   const pages = screens.filter(screen => screen.scope === 'project').map(screen => screen.route);
   const paths = new Set(staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
   const pending = new Map<string, Entry>();
@@ -231,7 +238,7 @@ export function prepareCockpitItems(staged: {
   }
   const pendingTabs = stageTaskTabs(staged.cockpitTaskTabs ?? [], paths, pages);
   const pendingFilters = stageTaskFilters(staged.cockpitTaskFilters ?? []);
-  const pendingRowLabels = stageTaskRowLabels(staged.cockpitTaskRowLabels ?? []);
+  const pendingRowLabels = stageTaskRowLabels(staged.cockpitTaskRowLabels ?? [], pluginName);
   const pendingPageActions = stagePageActions(staged.cockpitPageActions ?? [], paths, pages);
   return () => {
     for (const [id, entry] of pending) items.register(id, entry);
@@ -396,6 +403,59 @@ export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv
 }
 
 const EMPTY_ROW_LABELS: PreparedCockpitTaskRowLabels = { hasProviders: false, project: () => undefined };
+const ALLOWED_ROW_LABEL_FIELDS = new Set(['id', 'text', 'icon', 'title', 'sidebarMark', 'searchText']);
+const MAX_INVALID_ROW_LABEL_WARNINGS = 256;
+const warnedInvalidRowLabels = new Set<string>();
+
+function safeSchemaFailureReason(issues: readonly z.core.$ZodIssue[]): string {
+  const parts: string[] = [];
+  for (const issue of issues.slice(0, 4)) {
+    const first = issue.path[0];
+    const field = typeof first === 'string' && ALLOWED_ROW_LABEL_FIELDS.has(first) ? first : undefined;
+    const code = String(issue.code).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40);
+    parts.push(field ? `${field}:${code}` : code);
+  }
+  return parts.length > 0 ? `schema validation failed (${parts.join(', ')})` : 'schema validation failed';
+}
+
+function warnInvalidRowLabelOnce(id: string, pluginName: string | undefined, reason: string): void {
+  const owner = pluginName ?? id;
+  const key = `${owner}:${id}:${reason}`;
+  if (warnedInvalidRowLabels.has(key)) return;
+  if (warnedInvalidRowLabels.size >= MAX_INVALID_ROW_LABEL_WARNINGS) {
+    const oldest = warnedInvalidRowLabels.values().next().value;
+    if (oldest !== undefined) warnedInvalidRowLabels.delete(oldest);
+  }
+  warnedInvalidRowLabels.add(key);
+  console.warn(`Cockpit task row label '${id}' from plugin '${owner}' returned an invalid label: ${reason}`);
+}
+
+function projectRowLabelOutput(
+  id: string,
+  pluginName: string | undefined,
+  output: unknown,
+): CockpitTaskRowLabel | undefined {
+  if (output === null || output === undefined) return undefined;
+  if (isAsyncResult(output)) {
+    warnInvalidRowLabelOnce(id, pluginName, 'returned a Promise');
+    return undefined;
+  }
+  if (typeof output !== 'object' || Array.isArray(output)) {
+    warnInvalidRowLabelOnce(id, pluginName, 'must return an object or null');
+    return undefined;
+  }
+  if ('id' in output) {
+    warnInvalidRowLabelOnce(id, pluginName, "must not set 'id'");
+    return undefined;
+  }
+  const parsed = cockpitTaskRowLabelSchema.safeParse({ ...output, id });
+  if (!parsed.success) {
+    warnInvalidRowLabelOnce(id, pluginName, safeSchemaFailureReason(parsed.error.issues));
+    return undefined;
+  }
+  const { sidebarMark, ...rest } = parsed.data;
+  return sidebarMark ? { ...rest, sidebarMark: true } : rest;
+}
 
 /**
  * Prepare every enabled task-row label provider once for a single project batch (open or cold),
@@ -407,30 +467,30 @@ export function prepareCockpitTaskRowLabels(
   env: NodeJS.ProcessEnv,
 ): PreparedCockpitTaskRowLabels {
   if (!taskRowLabels.isSealed()) return EMPTY_ROW_LABELS;
-  const active: CockpitTaskRowLabelDefinition[] = [];
+  const active: TaskRowLabelEntry[] = [];
   for (const entry of taskRowLabels.values()) {
-    runPluginSeam('Cockpit task row label', entry.id, () => {
-      const show = entry.enabled ? entry.enabled(env) : true;
+    runPluginSeam('Cockpit task row label', entry.definition.id, () => {
+      const show = entry.definition.enabled ? entry.definition.enabled(env) : true;
       if (!isAsyncResult(show) && show === true) active.push(entry);
     }, undefined);
   }
   if (active.length === 0) return EMPTY_ROW_LABELS;
-  active.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : Number(a.id > b.id)));
+  active.sort((a, b) => a.definition.order - b.definition.order || (a.definition.id < b.definition.id ? -1 : Number(a.definition.id > b.definition.id)));
   const frozenProject: Readonly<CockpitTaskRowLabelProject> = Object.freeze({
     id: project.id,
     root: project.root,
     dataDir: project.dataDir,
   });
-  const resolvers: Array<{ id: string; resolve: CockpitTaskRowLabelResolver }> = [];
+  const resolvers: Array<{ id: string; pluginName: string | undefined; resolve: CockpitTaskRowLabelResolver }> = [];
   for (const entry of active) {
-    runPluginSeam('Cockpit task row label', entry.id, () => {
-      const resolver = entry.prepare(frozenProject, env);
+    runPluginSeam('Cockpit task row label', entry.definition.id, () => {
+      const resolver = entry.definition.prepare(frozenProject, env);
       if (resolver === null || resolver === undefined) return;
       if (isAsyncResult(resolver) || typeof resolver !== 'function' || resolver.constructor?.name === 'AsyncFunction') {
-        console.warn(`Cockpit task row label '${entry.id}' prepare returned an invalid resolver`);
+        console.warn(`Cockpit task row label '${entry.definition.id}' prepare returned an invalid resolver`);
         return;
       }
-      resolvers.push({ id: entry.id, resolve: resolver });
+      resolvers.push({ id: entry.definition.id, pluginName: entry.pluginName, resolve: resolver });
     }, undefined);
   }
   if (resolvers.length === 0) return EMPTY_ROW_LABELS;
@@ -439,15 +499,11 @@ export function prepareCockpitTaskRowLabels(
     project(run: CockpitTaskSummary): CockpitTaskRowLabel[] | undefined {
       const summary = freezeTaskSummary(run);
       const labels: CockpitTaskRowLabel[] = [];
-      for (const { id, resolve } of resolvers) {
+      for (const { id, pluginName, resolve } of resolvers) {
         if (labels.length >= MAX_COCKPIT_TASK_ROW_LABELS) break;
         runPluginSeam('Cockpit task row label', id, () => {
-          const output = resolve(summary);
-          if (!output || isAsyncResult(output) || typeof output !== 'object' || 'id' in output) return;
-          const parsed = cockpitTaskRowLabelSchema.safeParse({ ...output, id });
-          if (!parsed.success) return;
-          const { sidebarMark, ...rest } = parsed.data;
-          labels.push(sidebarMark ? { ...rest, sidebarMark: true } : rest);
+          const label = projectRowLabelOutput(id, pluginName, resolve(summary));
+          if (label) labels.push(label);
         }, undefined);
       }
       return labels.length > 0 ? labels : undefined;

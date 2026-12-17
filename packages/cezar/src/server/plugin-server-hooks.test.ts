@@ -10,7 +10,6 @@ import { testHome, useTestHome } from '../home/test-home.testkit.ts';
 import { projectPaths } from '../project-paths.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { RunStore } from '../runs/store.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
 import { createFakeRunManager } from './fake-run-manager.testkit.ts';
@@ -51,7 +50,7 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     vi.restoreAllMocks();
   });
 
-  it('invokes app, project context, start/stop (idempotent), and runSearchLabels hooks', async () => {
+  it('invokes app, project context, and start/stop (idempotent) hooks', async () => {
     const boot = await registerProject(repoRoot, undefined, testHome());
     const other = await registerProject(otherRoot, undefined, testHome());
     contexts = new ProjectContexts({
@@ -73,7 +72,6 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
       },
       onServerStart: (_ctx, start) => { events.push(`start:${start.isListening()}`); },
       onServerStop: () => { events.push('stop'); },
-      runSearchLabels: () => new Map([['auto-1', 'Release check']]),
     };
 
     const app = createApp({
@@ -113,13 +111,11 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
         onAppCreated: () => { throw new Error('boom in onAppCreated'); },
         onProjectContextBuilt: () => Promise.reject(new Error('thenable leak')) as unknown as void,
         onServerStart: () => Promise.reject(new Error('async start boom')),
-        runSearchLabels: () => { throw new Error('label boom'); },
       };
       const healthy: ServerHookDefinition = {
         id: 'healthy-host-hook',
         onAppCreated: () => { healthyEvents.push('created'); },
         onProjectContextBuilt: (project) => { healthyEvents.push(`built:${project.id}`); },
-        runSearchLabels: () => new Map([['id-1', 'Healthy label']]),
       };
 
       const app = createApp({
@@ -146,58 +142,29 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     }
   });
 
-  it('resolves the registered boot project ID to the boot context when bootProjectId is omitted and accepts ReadonlyMap facades', async () => {
+  it('resolves the registered boot project ID to the boot context when bootProjectId is omitted', async () => {
     const boot = await registerProject(repoRoot, undefined, testHome());
     let capturedBoot: unknown;
     let capturedResolve: ((id: string) => Promise<unknown>) | undefined;
-    const facadeEntries: Array<[string, string]> = [['auto-facade', 'Nightly Facade']];
-    const readonlyMapFacade: ReadonlyMap<string, string> = Object.assign(() => undefined, {
-      size: facadeEntries.length,
-      get: (key: string) => facadeEntries.find(([k]) => k === key)?.[1],
-      has: (key: string) => facadeEntries.some(([k]) => k === key),
-      entries: () => facadeEntries[Symbol.iterator](),
-      keys: () => facadeEntries.map(([k]) => k)[Symbol.iterator](),
-      values: () => facadeEntries.map(([, v]) => v)[Symbol.iterator](),
-      forEach: (cb: (value: string, key: string, map: ReadonlyMap<string, string>) => void) => {
-        for (const [k, v] of facadeEntries) cb(v, k, readonlyMapFacade);
-      },
-      [Symbol.iterator]: () => facadeEntries[Symbol.iterator](),
-    });
-    const now = new Date().toISOString();
-    const record = store.createRun({
-      title: 'Facade test',
-      workflow: 'quick-task',
-      task: 'run nightly',
-      steps: [],
-      automationTrigger: { automationId: 'auto-facade', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: now },
-    });
-    setRunStatus(store, record.id, 'done');
-    store.archive.setArchived(record.id, true);
 
-    const app = createApp({
+    createApp({
       home: testHome(),
       repoRoot,
       store,
       manager: {} as RunManager,
       version: '0.0.0-test',
       serverHooks: [{
-        id: 'facade-hook',
+        id: 'resolve-boot-hook',
         onAppCreated: (ctx) => {
           capturedBoot = ctx.projects.boot;
           capturedResolve = (id) => ctx.projects.resolve(id);
         },
-        runSearchLabels: () => readonlyMapFacade,
       }],
     });
 
     expect(capturedResolve).toBeDefined();
     expect(await capturedResolve!(boot.id)).toBe(capturedBoot);
     expect(await capturedResolve!('default')).toBe(capturedBoot);
-
-    const search = await apiRequest(app, '/api/v1/run-summaries/archived?q=Nightly%20Facade');
-    expect(search.status).toBe(200);
-    const body = await search.json() as { runs: Array<{ id: string }> };
-    expect(body.runs.map((run) => run.id)).toEqual([record.id]);
   });
 
   it('resolves cockpitOrigin to "" on createApp without a listener and forwards an injected origin promise', async () => {

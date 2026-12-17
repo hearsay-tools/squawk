@@ -50,6 +50,8 @@ const HEALTH = {
   checks: [{ name: 'claude', available: true }],
   defaultRunner: 'claude',
   forge: null,
+  projects: [],
+  bootProject: 'default',
   capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false },
 }
 

@@ -77,7 +77,7 @@ function stub(overrides: Record<string, () => Response | Promise<Response>> = {}
     if (path.endsWith('/repo')) return json(REPO)
     if (path.endsWith('/repo/changes')) return json({ files: [], stat: { adds: 0, dels: 0, files: 0 } })
     if (path.endsWith('/open-targets')) return json({ targets: [] })
-    if (path.endsWith('/health')) return json({ version: 't', projects: [], bootProject: 'default', repoRoot: '/repo', repo: REPO.info, checks: [], defaultRunner: 'claude', capabilities: {} })
+    if (path.endsWith('/health')) return json({ version: 't', projects: [], bootProject: 'default', repoRoot: '/repo', repo: REPO.info, checks: [], defaultRunner: 'claude', forge: null, capabilities: {} })
     return json({})
   }))
   return sent

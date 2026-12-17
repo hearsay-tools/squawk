@@ -8,6 +8,7 @@ import { createQueryClient } from '@/api/query-client'
 import type { ApiRun, ProjectWebhook } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 
 import { RunHeader, type RunTab } from './run-header'
 
@@ -58,6 +59,7 @@ function serve(
     if (path === '/api/v1/health') {
       if (health === 'unknown') return new Promise<Response>(() => {})
       return json({
+        ...makeHealthResponse('demo'),
         capabilities: health === 'available' ? BUNDLED_FEATURE_CAPABILITIES : { reports: true },
       })
     }

@@ -10,6 +10,7 @@ import type {
   WorkspaceConfigResponse,
 } from '@open-mercato/cezar-api-client'
 import { RUNNER_IDS, seedRunners } from '@/test/runners.testkit'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { runnerRow, runnerRows } from '@/test/settings-agent-picker.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { chooseOption, selectedValue } from '@/test/option-select.testkit'
@@ -112,7 +113,7 @@ function serve({ agentDefaults = {} }: { agentDefaults?: WorkspaceConfigResponse
       if (url === '/api/v1/providers/status' && method === 'GET') return json(PROVIDERS)
       // The accounts page also paints per-agent facts from health; an empty answer is a real state
       // (it renders "Checking…") and keeps this file about the defaults block.
-      if (url === '/api/v1/health' && method === 'GET') return json({ checks: [], bootProject: 'boot' })
+      if (url === '/api/v1/health' && method === 'GET') return json(makeHealthResponse('boot'))
       if (url.startsWith('/api/v1/open-targets')) return json({ targets: [] })
       if (url === '/api/v1/models?runner=claude') return json({ runner: 'claude', models: [], source: 'unavailable', stale: false })
       if (url === '/api/v1/models?runner=codex') return json({ models: [] })
@@ -191,7 +192,7 @@ describe('Agents → Defaults for new projects', () => {
         }
         if (url === '/api/v1/workspace/agent-profiles') return json(ACCOUNTS)
         if (url === '/api/v1/providers/status') return json(PROVIDERS)
-        if (url === '/api/v1/health') return json({ checks: [], bootProject: 'boot' })
+        if (url === '/api/v1/health') return json(makeHealthResponse('boot'))
         if (url.startsWith('/api/v1/open-targets')) return json({ targets: [] })
         return new Promise<never>(() => {})
       }),
