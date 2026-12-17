@@ -194,7 +194,7 @@ beforeAll(async () => {
   seedRuns(dataRoot, FIXTURE)
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
-    // Dry-run + a pinned CEZ_HOME, exactly as the shared test env does — see `fixtureServeEnv`.
+    // Dry-run + a pinned HSQ_HOME, exactly as the shared test env does — see `fixtureServeEnv`.
     // Nothing in this spec starts a run, but the boot probes the backends.
     env: fixtureServeEnv(dataRoot),
     stdio: 'ignore',
@@ -368,7 +368,7 @@ describe('task quick-list', () => {
   it('lights the row for the task the route has open', () => {
     // A LEGACY flat deep link, on purpose: pre-multi-project bookmarks must still land, and the
     // cockpit rewrites them onto the boot project's scoped twin.
-    browser.goto(`${baseUrl}/tasks/fix-done`)
+    browser.goto(`${baseUrl}/p/default/tasks/fix-done`)
     pathShown(browser, scoped('/tasks/fix-done'))
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null`)
     browser.waitForFunction(`document.querySelector('${ROW}[data-active]') !== null`)

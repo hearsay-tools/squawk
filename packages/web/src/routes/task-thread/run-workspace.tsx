@@ -283,7 +283,7 @@ export function BranchCopy({ branch }: { branch: string }) {
  * conflicts in its panel. Statuses come from the nearest `ReferenceStatusProvider`.
  */
 export function LinkedReferences({ run }: { run: ApiRun }) {
-  // #526: the issue chip may be synthesized from the CEZ:ISSUE marker, and the only repository
+  // #526: the issue chip may be synthesized from the HSQ:ISSUE marker, and the only repository
   // such a link may name is the one on screen — never the transcript's.
   const repoBase = useProjectRepoBase()
   const referenceProjectId = useReferenceProjectId()
@@ -298,7 +298,7 @@ export function LinkedReferences({ run }: { run: ApiRun }) {
   // pick one.
   //
   // A reference with no URL still gets its chip, exactly as All tasks paints it: a number-only
-  // reference is what a `CEZ:PR` declaration looks like before any link is scraped, and the two
+  // reference is what a `HSQ:PR` declaration looks like before any link is scraped, and the two
   // pages read their repository from DIFFERENT places (this one from health's remote, All tasks
   // from the project registry's `repoUrl`) — so "no URL here" never means "nothing to show".
   // `ReferenceChip` degrades such a chip to inert text on its own.

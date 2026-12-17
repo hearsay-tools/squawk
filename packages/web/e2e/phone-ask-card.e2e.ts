@@ -110,7 +110,7 @@ beforeAll(async () => {
     waitingRun(BARE_ID, 'Answer without context', 'a0000000-0000-4000-8000-000000004586', bare.wait),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(dataRoot, { CEZ_AUTONAME: '0' }),
+    env: fixtureServeEnv(dataRoot, { HSQ_AUTONAME: '0' }),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const diagnostics = captureFixtureServer(server)

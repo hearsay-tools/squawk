@@ -3,7 +3,7 @@ import type { PreviewQuality } from '@open-mercato/cezar-api-client'
 /*
  * The preview's stream quality (hearsay-tools/cezarion#2066): the pure half. The choice belongs to
  * the browser you sit at, like the split width beside it, so it lives in localStorage. No config
- * key, no `CEZ_*` flag.
+ * key, no `HSQ_*` flag.
  */
 
 /** Namespaced `cez-` like `cez-sidebar-width`. Anything but `high` or `ultra`, an absent key included, is Normal. */

@@ -57,7 +57,7 @@ function Probe() {
 
 /** `mobileActivity` stands in for Session's phone Activity trigger: as in the task layout, the
  *  header renders the status slot and Session portals the trigger into it (hearsay-tools/squawk#4695). */
-function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = 'session', mobileActivity?: ReactNode, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'needsYouTab' | 'sidePane'> = {}) {
+function renderScreen(entry = '/p/demo/tasks/r1', run: ApiRun = record, tab: RunTab = 'session', mobileActivity?: ReactNode, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'needsYouTab' | 'sidePane'> = {}) {
   return render(screenTree(entry, run, tab, mobileActivity, extra))
 }
 
@@ -75,7 +75,7 @@ function screenTree(entry: string, run: ApiRun, tab: RunTab, mobileActivity: Rea
         <MemoryRouter initialEntries={[entry]}>
           <AppShell>
             <Routes>
-              <Route path="/tasks/:id" element={header} />
+              <Route path="/p/:projectId/tasks/:id" element={header} />
               <Route path="/" element={<p>tasks list</p>} />
             </Routes>
             <Probe />
@@ -98,7 +98,7 @@ const topBar = () => document.querySelector('[data-slot="mobile-top-bar"]') as H
 
 describe('pushed task screen top bar', () => {
   it('keeps the copy button beside the title, outside the activity control', () => {
-    renderScreen('/tasks/r1', { ...record, squawkCode: '0814.2' })
+    renderScreen('/p/demo/tasks/r1', { ...record, squawkCode: '0814.2' })
     const bar = within(topBar())
     const copy = bar.getByRole('button', { name: 'Copy @0814.2' })
     expect(copy.textContent).toBe('0814.2')
@@ -146,17 +146,17 @@ describe('pushed task screen top bar', () => {
       const body = String(input).includes('/runs/p1') ? proposer : {}
       return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
     }))
-    renderScreen('/tasks/r1', { ...record, proposedByRunId: 'p1' })
+    renderScreen('/p/demo/tasks/r1', { ...record, proposedByRunId: 'p1' })
     expect(document.querySelector('[data-slot="proposed-by-provenance"]')).toBeNull()
     const row = await openMenu().findByRole('menuitem', { name: 'Proposed by task Release coordinator, approved by operator' })
     fireEvent.click(row)
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tasks/p1'))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/p/demo/tasks/p1'))
   })
 
   it('keeps "Proposed by" in the header at desktop width, with no menu row', async () => {
     stubViewport(false)
-    renderScreen('/tasks/r1', { ...record, proposedByRunId: 'p1' })
-    expect(document.querySelector('[data-slot="run-header"] [data-slot="proposed-by-link"]')?.getAttribute('href')).toBe('/tasks/p1')
+    renderScreen('/p/demo/tasks/r1', { ...record, proposedByRunId: 'p1' })
+    expect(document.querySelector('[data-slot="run-header"] [data-slot="proposed-by-link"]')?.getAttribute('href')).toBe('/p/demo/tasks/p1')
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Run actions' }))
     expect(await screen.findByRole('menuitem', { name: 'Notes / handoff' })).toBeTruthy()
     expect(screen.queryByRole('menuitem', { name: /^Proposed by/ })).toBeNull()
@@ -228,7 +228,7 @@ describe('pushed task screen top bar', () => {
   })
 
   it('swaps the sheet to the task settings and back (hearsay-tools/squawk#4962)', async () => {
-    seedHealthCapabilities(queryClientFor('/tasks/r1'), BUNDLED_FEATURE_CAPABILITIES)
+    seedHealthCapabilities(queryClientFor('/p/demo/tasks/r1'), BUNDLED_FEATURE_CAPABILITIES)
     renderScreen()
     const menu = openMenu()
     const row = menu.getByRole('menuitem', { name: 'Task settings' })
@@ -260,7 +260,7 @@ describe('pushed task screen top bar', () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
         <ThemeProvider>
-          <MemoryRouter initialEntries={['/git', '/tasks/r1']} initialIndex={1}>
+          <MemoryRouter initialEntries={['/p/demo/git', '/p/demo/tasks/r1']} initialIndex={1}>
             <AppShell>
               <Probe />
             </AppShell>
@@ -270,7 +270,7 @@ describe('pushed task screen top bar', () => {
     )
     fireEvent.click(within(topBar()).getByRole('button', { name: 'Back' }))
     // Not '/' (the cold-open fallback): with history, Back goes where the user came from.
-    expect(screen.getByTestId('location').textContent).toBe('/git')
+    expect(screen.getByTestId('location').textContent).toBe('/p/demo/git')
   })
 
   it('falls back to Needs you when the screen was opened cold', () => {
@@ -279,7 +279,7 @@ describe('pushed task screen top bar', () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
         <ThemeProvider>
-          <MemoryRouter initialEntries={['/git', '/tasks/r1']} initialIndex={1}>
+          <MemoryRouter initialEntries={['/p/demo/git', '/p/demo/tasks/r1']} initialIndex={1}>
             <AppShell>
               <Probe />
             </AppShell>
@@ -288,8 +288,8 @@ describe('pushed task screen top bar', () => {
       </QueryClientProvider>,
     )
     fireEvent.click(within(topBar()).getByRole('button', { name: 'Back' }))
-    // Not '/git' (which navigate(-1) would give): the default landing view, unconditionally.
-    expect(screen.getByTestId('location').textContent).toBe('/needs-you')
+    // Not '/p/demo/git' (which navigate(-1) would give): the default landing view, unconditionally.
+    expect(screen.getByTestId('location').textContent).toBe('/p/demo/needs-you')
   })
 
   it('keeps the list route on the project top bar', () => {
@@ -311,7 +311,7 @@ describe('RunHeader below md on a pushed task screen', () => {
   })
 
   it('places the Needs you tab directly after Session on the phone run-tabs while a question waits', () => {
-    renderScreen('/tasks/r1', record, 'session', undefined, { needsYouTab: { count: 1, blocking: true } })
+    renderScreen('/p/demo/tasks/r1', record, 'session', undefined, { needsYouTab: { count: 1, blocking: true } })
     const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
     const links = within(tabs).getAllByRole('link')
     expect(links.map((a) => a.getAttribute('aria-label') ?? a.textContent)).toEqual([
@@ -326,7 +326,7 @@ describe('RunHeader below md on a pushed task screen', () => {
     const original = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
     try {
-      renderScreen('/tasks/r1', { ...record, issueNumber: 692 }, { kind: 'issue', number: 692 })
+      renderScreen('/p/demo/tasks/r1', { ...record, issueNumber: 692 }, { kind: 'issue', number: 692 })
       const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
       const active = within(tabs).getByRole('link', { name: 'Issue #692' })
       expect(active.getAttribute('aria-current')).toBe('page')
@@ -341,11 +341,11 @@ describe('RunHeader below md on a pushed task screen', () => {
     const original = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
     try {
-      const view = renderScreen('/tasks/r1', record, 'preview', undefined, { previewTab: false })
+      const view = renderScreen('/p/demo/tasks/r1', record, 'preview', undefined, { previewTab: false })
       const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
       expect(within(tabs).queryByRole('link', { name: /^Preview/ })).toBeNull()
       // The host's preview capability arrives with health, after the header mounted.
-      view.rerender(screenTree('/tasks/r1', record, 'preview', undefined, { previewTab: true }))
+      view.rerender(screenTree('/p/demo/tasks/r1', record, 'preview', undefined, { previewTab: true }))
       const active = within(tabs).getByRole('link', { name: /^Preview/ })
       expect(active.getAttribute('aria-current')).toBe('page')
       expect(scrolled).toContain(active)
@@ -359,11 +359,11 @@ describe('RunHeader below md on a pushed task screen', () => {
     const original = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
     try {
-      const view = renderScreen('/tasks/r1', record, 'preview', undefined, { previewTab: true })
+      const view = renderScreen('/p/demo/tasks/r1', record, 'preview', undefined, { previewTab: true })
       const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
       expect(scrolled).toContain(within(tabs).getByRole('link', { name: /^Preview/ }))
       // Closing Preview goes to Session; the same header stays mounted with its row scrolled right.
-      view.rerender(screenTree('/tasks/r1', record, 'session', undefined, { previewTab: true }))
+      view.rerender(screenTree('/p/demo/tasks/r1', record, 'session', undefined, { previewTab: true }))
       const session = within(tabs).getByRole('link', { name: 'Session' })
       expect(session.getAttribute('aria-current')).toBe('page')
       expect(scrolled.at(-1)).toBe(session)
@@ -389,7 +389,7 @@ describe('RunHeader below md on a pushed task screen', () => {
     Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
     try {
       renderScreen(
-        '/tasks/r1',
+        '/p/demo/tasks/r1',
         { ...record, prNumber: undefined, pullRequestUrl: 'https://github.com/acme/demo/pull/9' },
         { kind: githubItemSchema.shape.kind.enum.pr, number: 9 },
       )
@@ -410,10 +410,10 @@ describe('RunHeader below md on a pushed task screen', () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
         <ThemeProvider>
-          <MemoryRouter initialEntries={['/git', '/tasks/r1']} initialIndex={1}>
+          <MemoryRouter initialEntries={['/p/demo/git', '/p/demo/tasks/r1']} initialIndex={1}>
             <AppShell>
               <Routes>
-                <Route path="/tasks/:id/*" element={<RunHeader run={record} />} />
+                <Route path="/p/:projectId/tasks/:id/*" element={<RunHeader run={record} />} />
               </Routes>
               <Probe />
             </AppShell>
@@ -423,13 +423,13 @@ describe('RunHeader below md on a pushed task screen', () => {
     )
     const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
     fireEvent.click(within(tabs).getByRole('link', { name: /Changes/ }))
-    expect(screen.getByTestId('location').textContent).toBe('/tasks/r1/changes')
+    expect(screen.getByTestId('location').textContent).toBe('/p/demo/tasks/r1/changes')
     fireEvent.click(within(topBar()).getByRole('button', { name: 'Back' }))
-    expect(screen.getByTestId('location').textContent).toBe('/git')
+    expect(screen.getByTestId('location').textContent).toBe('/p/demo/git')
   })
 
   it('omits the Changes count when the run has no diff', () => {
-    renderScreen('/tasks/r1', { ...record, diffStat: undefined })
+    renderScreen('/p/demo/tasks/r1', { ...record, diffStat: undefined })
     expect(document.querySelector('[data-slot="run-tabs"] [data-slot="tab-count"]')).toBeNull()
   })
 
@@ -449,7 +449,7 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
   const finished: ApiRun = { ...record, status: RUN_STATUS.done }
 
   it('renders no title row, so the facet tabs are the first thing under the top bar', () => {
-    renderScreen('/tasks/r1', finished, 'changes')
+    renderScreen('/p/demo/tasks/r1', finished, 'changes')
     const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
     expect(header.querySelector('[data-slot="run-title-row"]')).toBeNull()
     expect(header.querySelector('[data-slot="run-mobile-actions"]')).toBeNull()
@@ -463,14 +463,14 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
   })
 
   it('shows the restore icon on the Unarchive row', async () => {
-    renderScreen('/tasks/r1', { ...finished, archived: true }, 'changes')
+    renderScreen('/p/demo/tasks/r1', { ...finished, archived: true }, 'changes')
     fireEvent.click(within(topBar()).getByRole('button', { name: 'Run actions' }))
     const row = await screen.findByRole('menuitem', { name: 'Unarchive' })
     expect(row.querySelector('svg')?.classList.contains('lucide-archive-restore')).toBe(true)
   })
 
   it('puts Archive in the overflow menu on git tabs without a standalone actions row', async () => {
-    renderScreen('/tasks/r1', finished, 'changes')
+    renderScreen('/p/demo/tasks/r1', finished, 'changes')
     const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
     expect(within(header).queryByRole('button', { name: /archive/i })).toBeNull()
     expect(header.querySelector('[data-slot="run-mobile-actions"]')).toBeNull()
@@ -487,7 +487,7 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
 
   it('puts the Activity trigger in the status line under the title, with no row below the tabs', async () => {
     renderScreen(
-      '/tasks/r1',
+      '/p/demo/tasks/r1',
       record,
       'session',
       <button type="button" data-slot="run-activity-trigger-mobile">Activity</button>,
@@ -506,22 +506,22 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
   })
 
   it('has no Preview icon in the top bar: Preview is a tab in the tab row (hearsay-tools/squawk#4695)', () => {
-    renderScreen('/tasks/r1', { ...record, worktreePath: '/tmp/wt', previewServers: [] }, 'session', undefined, { previewTab: true })
+    renderScreen('/p/demo/tasks/r1', { ...record, worktreePath: '/tmp/wt', previewServers: [] }, 'session', undefined, { previewTab: true })
     expect(document.querySelector('[data-slot="preview-toggle"]')).toBeNull()
     expect(within(topBar()).queryByRole('button', { name: /^Preview/ })).toBeNull()
     expect(within(topBar()).queryByRole('link', { name: /^Preview/ })).toBeNull()
     const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
-    expect(within(tabs).getByRole('link', { name: 'Preview' }).getAttribute('href')).toBe('/tasks/r1/preview')
+    expect(within(tabs).getByRole('link', { name: 'Preview' }).getAttribute('href')).toBe('/p/demo/tasks/r1/preview')
   })
 
   it('has no side-pane switch on the phone tab row, even where the layout offers one', () => {
-    renderScreen('/tasks/r1', record, 'session', undefined, { sidePane: { on: false, onChange: () => {} } })
+    renderScreen('/p/demo/tasks/r1', record, 'session', undefined, { sidePane: { on: false, onChange: () => {} } })
     expect(screen.queryByRole('button', { name: 'Side pane' })).toBeNull()
     expect(document.querySelector('[data-slot="run-tab-actions"]')).toBeNull()
   })
 
   it('keeps the static status pill on the other tabs', () => {
-    renderScreen('/tasks/r1', finished, 'changes')
+    renderScreen('/p/demo/tasks/r1', finished, 'changes')
     const room = topBar().querySelector('[data-slot="mobile-status-room"]') as HTMLElement
     expect(room.querySelector('[data-slot="mobile-run-status"]')?.textContent).toBe('Done')
     expect(room.querySelector('[data-slot="run-activity-trigger-mobile"]')).toBeNull()
@@ -578,7 +578,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
 
   it('offers "Send a note…" and "Stop notifying" while the run notifies, and marks the status line', async () => {
     const sent = serve([TEAM_BOT])
-    renderScreen('/tasks/r1', { ...record, notify: true })
+    renderScreen('/p/demo/tasks/r1', { ...record, notify: true })
     const mark = await within(topBar()).findByRole('img', { name: 'Notifying Team bot' })
     expect(mark.textContent).toBe('')
     expect(mark.closest('[data-slot="mobile-status-room"]')).not.toBeNull()
@@ -593,7 +593,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
 
   it('still offers "Stop notifying" when the webhook the run notifies was removed', async () => {
     serve([])
-    renderScreen('/tasks/r1', { ...record, notify: true })
+    renderScreen('/p/demo/tasks/r1', { ...record, notify: true })
     expect(await within(topBar()).findByRole('img', { name: 'Notifying' })).toBeTruthy()
     const menu = await openMenu()
     expect(await menu.findByRole('menuitem', { name: 'Stop notifying' })).toBeTruthy()
@@ -604,7 +604,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
 
   it('shows no webhook item and no mark without the webhooks plugin', async () => {
     const sent = serve([TEAM_BOT], { reports: true })
-    renderScreen('/tasks/r1', { ...record, notify: true })
+    renderScreen('/p/demo/tasks/r1', { ...record, notify: true })
     await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/health')).toBe(true))
     const menu = await openMenu()
     expect(menu.queryByRole('menuitem', { name: /Stop notifying|Hand off|Send a note/ })).toBeNull()

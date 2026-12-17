@@ -29,9 +29,9 @@ import { searchShown } from './route-shown'
  * jsdom has no layout, no media queries and no mount identity across routes, so they are checked
  * here.
  *
- * Preview is on by default (the boot pins `CEZ_PREVIEW=1`) and needs a worktree; no server runs, so Preview shows its chooser or
+ * Preview is on by default (the boot pins `HSQ_PREVIEW=1`) and needs a worktree; no server runs, so Preview shows its chooser or
  * its approval and nothing starts. The fixture repo carries a github.com `origin` and the boot sets
- * `CEZ_DRY_RUN=1`, so the built-in forge mock answers PR 128 and issue 142.
+ * `HSQ_DRY_RUN=1`, so the built-in forge mock answers PR 128 and issue 142.
  */
 let browser: AgentBrowser
 let server: ChildProcess
@@ -119,9 +119,9 @@ beforeAll(async () => {
   writeFileSync(join(project, 'README.md'), '# side pane e2e\n\nA change for the Changes tab.\n', 'utf8')
   mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true })
 
-  const env = serveEnv = fixtureServeEnv(project, { CEZ_PREVIEW: '1' })
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
-  const home = Home.sandbox(env.CEZ_HOME!)
+  const env = serveEnv = fixtureServeEnv(project, { HSQ_PREVIEW: '1' })
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
+  const home = Home.sandbox(env.HSQ_HOME!)
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: projectId, root: project }] })))
   const source = join(root, 'side-pane-report.html')
   writeFileSync(source, '<!doctype html><title>Side pane report</title><main><h1>Side pane report</h1><p>Report body</p></main>')
@@ -167,7 +167,7 @@ beforeAll(async () => {
 /** `hsq artifact publish` for one task, as the agent runs it. */
 function publish(source: string, task: string): { id: string; markdown: string } {
   return JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-    cwd: project, env: { ...serveEnv, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: task, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${task}-artifacts`) }, encoding: 'utf8',
+    cwd: project, env: { ...serveEnv, HSQ_PROJECT_ID: projectId, HSQ_TASK_ID: task, HSQ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${task}-artifacts`) }, encoding: 'utf8',
   }))
 }
 

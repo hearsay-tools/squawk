@@ -29,7 +29,7 @@ afterAll(async () => {
 
 describe('runner skill inventory against the native mock list', () => {
   function openInventory() {
-    browser.goto(`${baseUrl}/skills`)
+    browser.goto(`${baseUrl}/p/default/skills`)
     const codex = `[role="group"][aria-label="Runner"] button:nth-child(2)`
     browser.waitForFunction(`document.querySelector(${JSON.stringify(codex)})?.textContent === 'Codex'`)
     browser.click(codex)

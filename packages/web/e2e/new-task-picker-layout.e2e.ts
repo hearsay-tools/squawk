@@ -36,12 +36,12 @@ beforeAll(async () => {
   git('commit', '-qm', 'init')
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(root, { CEZ_OPENCODE_BIN: opencode, CEZ_PI_BIN: pi }), stdio: 'ignore',
+    env: fixtureServeEnv(root, { HSQ_OPENCODE_BIN: opencode, HSQ_PI_BIN: pi }), stdio: 'ignore',
   })
   baseUrl = await waitForFixtureServer(server)
   browser = AgentBrowser.open(`picker-layout-${process.pid}`)
   browser.setViewport(1440, 900)
-  browser.goto(`${baseUrl}/new`)
+  browser.goto(`${baseUrl}/p/default/new`)
   browser.waitForFunction(`document.querySelector('[data-slot="effort-pill"]')?.checkVisibility() === true && document.querySelector('[data-slot="version-chip"]') !== null`)
 }, 180_000)
 
@@ -123,7 +123,7 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
     for (const [width, sidebar] of sizes) {
       browser.setViewport(viewportWidth(width), 900)
       browser.evaluate(`localStorage.setItem('cez-sidebar-width', '${sidebar}')`)
-      browser.goto(`${baseUrl}/new`)
+      browser.goto(`${baseUrl}/p/default/new`)
       waitForAgentOptionsReady()
       browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
       // Exercise the long selected values at every layout size, not just on desktop.
@@ -221,12 +221,12 @@ it('keeps the composer pickers in place while the skill and workflow catalog loa
   browser.abortRoute(WORKFLOWS_ROUTE)
   let loading: Still
   try {
-    browser.goto(`${baseUrl}/new`)
+    browser.goto(`${baseUrl}/p/default/new`)
     loading = sample(true)
   } finally {
     browser.unroute(WORKFLOWS_ROUTE)
   }
-  browser.goto(`${baseUrl}/new`)
+  browser.goto(`${baseUrl}/p/default/new`)
   const loaded = sample(false)
   expect(loaded).toEqual({ ...loading, busy: false, label: 'Skill' })
   expect(loading).toMatchObject({ busy: true, label: '…' })
@@ -243,7 +243,7 @@ it('Tabs through picker controls in Runner, Model, Effort order across compact a
   ] as const) {
     browser.setViewport(viewportWidth(width), 900)
     browser.evaluate(`localStorage.setItem('cez-sidebar-width', '${sidebar}')`)
-    browser.goto(`${baseUrl}/new`)
+    browser.goto(`${baseUrl}/p/default/new`)
     waitForAgentOptionsReady()
     const boxes = layout()
     if (compact) expect(boxes.model.top, `${width}px/${sidebar}px sidebar`).toBeGreaterThanOrEqual(boxes.runner.bottom)
@@ -259,7 +259,7 @@ it('Tabs through picker controls in Runner, Model, Effort order across compact a
 it('lets Model occupy the freed desktop track when Runner is unavailable', () => {
   browser.setViewport(1440, 900)
   browser.evaluate(`localStorage.setItem('cez-sidebar-width', '264')`)
-  browser.goto(`${baseUrl}/new`)
+  browser.goto(`${baseUrl}/p/default/new`)
   waitForAgentOptionsReady()
   settleVisual(browser, '[data-slot="agent-options"]')
   // The real app renders no Runner pill with a single provider. Clone the rendered controls
@@ -297,12 +297,12 @@ it('shows the fractional-width Model prefix when pi / grok-4.6 fits at three-col
       defaultModels: { pi: 'grok-4.6' },
     }))
     server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', baseUrl.split(':').at(-1)!, '--no-open'], {
-      env: fixtureServeEnv(root, { CEZ_OPENCODE_BIN: join(root, 'opencode-fixture'), CEZ_PI_BIN: join(root, 'pi-fixture') }), stdio: 'ignore',
+      env: fixtureServeEnv(root, { HSQ_OPENCODE_BIN: join(root, 'opencode-fixture'), HSQ_PI_BIN: join(root, 'pi-fixture') }), stdio: 'ignore',
     })
     baseUrl = await waitForFixtureServer(server, { expectedOrigin: baseUrl })
     browser.setViewport(viewportWidth(1440), 900)
     browser.evaluate(`localStorage.setItem('cez-sidebar-width', '420')`)
-    browser.goto(`${baseUrl}/new`)
+    browser.goto(`${baseUrl}/p/default/new`)
     waitForAgentOptionsReady()
     browser.click('[data-slot="runner-pill"]')
     browser.waitForFunction(`document.querySelector('[data-testid="runner-pill-menu"] [role="menuitemradio"]') !== null`)
@@ -334,10 +334,10 @@ it('shows the fractional-width Model prefix when pi / grok-4.6 fits at three-col
     await stopFixtureServer(server)
     writeFileSync(configPath, originalConfig)
     server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', baseUrl.split(':').at(-1)!, '--no-open'], {
-      env: fixtureServeEnv(root, { CEZ_OPENCODE_BIN: join(root, 'opencode-fixture'), CEZ_PI_BIN: join(root, 'pi-fixture') }), stdio: 'ignore',
+      env: fixtureServeEnv(root, { HSQ_OPENCODE_BIN: join(root, 'opencode-fixture'), HSQ_PI_BIN: join(root, 'pi-fixture') }), stdio: 'ignore',
     })
     baseUrl = await waitForFixtureServer(server, { expectedOrigin: baseUrl })
-    browser.goto(`${baseUrl}/new`)
+    browser.goto(`${baseUrl}/p/default/new`)
     browser.evaluate(`(() => {
       localStorage.removeItem('cez-sidebar-width')
       for (const key of Object.keys(localStorage)) {

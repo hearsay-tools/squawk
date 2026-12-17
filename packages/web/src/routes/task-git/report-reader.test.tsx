@@ -216,7 +216,7 @@ describe('Back from the reader', () => {
   ])('goes to the conversation from the first entry of the app session, %s the Navigation API', async (_label, navigation) => {
     report()
     vi.stubGlobal('navigation', navigation)
-    // A cold flat link: the legacy redirect replaced the first entry, so its key is not 'default'.
+    // A boot alias: the project redirect replaced the first entry, so its key is not 'default'.
     vi.spyOn(window.history, 'state', 'get').mockReturnValue({ idx: 0, key: 'k', usr: null })
     renderAt(['/elsewhere', '/p/a/tasks/r1/report?path=r.html'])
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }))

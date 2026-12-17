@@ -20,7 +20,7 @@ describe('Settings view sidebar (#622)', () => {
   for (const theme of ['light', 'dark']) {
     it(`${theme}: navigates between project and global sections without duplicate desktop navigation`, () => {
       browser.setViewport(1440, 900)
-      browser.goto(`${base}/settings/agent-defaults`)
+      browser.goto(`${base}/p/default/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="agent-defaults"][aria-current="page"]') !== null`)
       browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
       const facts = waitForSettledSample(browser, `(() => {
@@ -43,13 +43,13 @@ describe('Settings view sidebar (#622)', () => {
       expect(browser.waitForValue(`document.querySelector('${sidebar} [data-slot="settings-workspace-nav"] a[href="/working"]') && JSON.stringify({ groups: [...document.querySelectorAll('${sidebar} [data-slot="settings-nav"]')].map(n => n.dataset.scope),
         workspace: [...document.querySelectorAll('${sidebar} [data-slot="settings-workspace-nav"] a')].map(a => a.getAttribute('href')) })`))
         .toBe(JSON.stringify({ groups: ['global'], workspace: ['/needs-you', '/working', '/finished', '/tools'] }))
-      browser.goto(`${base}/settings/agent-defaults`)
+      browser.goto(`${base}/p/default/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="agent-defaults"][aria-current="page"]') !== null`)
       // The project index has its own sidebar row, General, and the Settings view tab lands there too.
       browser.click(`${sidebar} [data-section="general"]`)
       browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
       expect(browser.waitForValue(`document.querySelector('${sidebar} [aria-current="page"]')?.dataset.section`)).toBe('general')
-      browser.goto(`${base}/settings/agent-defaults`)
+      browser.goto(`${base}/p/default/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('[data-route="settings-agent-defaults"]') !== null`)
       browser.click('[data-slot="view-tabs"] a[aria-label="Settings"]')
       expect(browser.waitForValue(`document.querySelector('[data-route="settings"]') && document.querySelector('${sidebar} [aria-current="page"]')?.dataset.section`)).toBe('general')
@@ -74,7 +74,7 @@ describe('Settings view sidebar (#622)', () => {
     expect(facts).toEqual({ open: false, sidebarHidden: true, overflow: false })
     // The global area has no index, so its picker has no General entry; the project one does.
     expect(browser.count('[data-slot="settings-nav-mobile"] [data-slot="settings-nav-index"]')).toBe(0)
-    browser.goto(`${base}/settings/agent-defaults`)
+    browser.goto(`${base}/p/default/settings/agent-defaults`)
     browser.waitForFunction(`document.querySelector('[data-route="settings-agent-defaults"]') !== null`)
     browser.click('.settings-section-picker summary')
     browser.click('[data-slot="settings-nav-mobile"] [data-slot="settings-nav-index"]')

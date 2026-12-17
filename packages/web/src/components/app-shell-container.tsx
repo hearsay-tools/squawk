@@ -2,7 +2,7 @@ import { projectAddress } from '@/api/run-address'
 import { useCallback, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun, useRunsIndex } from '@/api/queries'
+import { useHealth, useProjectRun, useProjectRuns, useProjects, useRunsIndex } from '@/api/queries'
 import { useHostConnection } from '@/api/host-connection'
 import { useActiveHostStatus, useMainHealth, useMainHostsProjects, useMainHostsSignals, type ActiveHostStatus } from '@/api/hosts'
 import { isHostPrefixed } from '@/lib/host-context'
@@ -31,7 +31,7 @@ import { GithubSidebar } from '@/routes/github/github-sidebar'
 import { SettingsSidebar } from '@/routes/settings/settings-sidebar'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 import { needsYouDecisionCount } from '@/lib/needs-you-model'
-import { pathnameProjectId, useActiveProjectId, stripProjectPrefix } from '@/lib/project-router'
+import { PROJECT_ONLY, WorkspaceProjectContext, pathnameProjectId, useActiveProjectId, stripProjectPrefix } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
 import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
@@ -366,9 +366,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   // The shell sits above ProjectScopeProvider. Explicitly address scoped tasks so a
   // direct link cannot fetch a different project's task from the boot project.
   const fallbackId = selectedTitle ? undefined : titleContext.taskId ?? undefined
-  const unscopedRun = useRun(projectId === null && bootProjectId !== null ? fallbackId : undefined)
-  const scopedRun = useProjectRun(projectId ?? undefined, fallbackId)
-  const fallbackRun = projectId === null ? unscopedRun.data : scopedRun.data
+  const fallbackRun = useProjectRun(projectId ?? undefined, fallbackId).data
 
   const { globalSettings, projectName, titleRun, pageLabel } = shellTitleParts(
     pathname,
@@ -382,7 +380,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   useDocumentTitle({ projectName, pageLabel: shellDocumentPageLabel(projectSlots.hasProjects, pathname, pageLabel) })
 
   const forgeAvailable = shellForgeAvailable(sidebarProjectId, registry, bootProjectId, health.data)
-  const flatPathname = stripProjectPrefix(pathname)
+  const flatPathname = PROJECT_ONLY.test(pathname) ? '' : stripProjectPrefix(pathname)
   const viewSidebar = shellViewSidebar(
     flatPathname,
     forgeAvailable,
@@ -398,34 +396,36 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   return (
     // The sidebar's origin filter. The Tasks table owns a separate copy and is not a
     // consumer.
-    <SidebarOriginProvider>
-      <AppShell
-        repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
-        breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects, !shellHealth && unanswered(health))}
-        version={version}
-        latestVersion={latestVersion}
-        // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
-        // the chips: the nav must not claim a GitHub tab it cannot back. The Tools menu's
-        // forge note says why it is absent.
-        forgeAvailable={forgeAvailable}
-        navigation={navigation}
-        navPending={navPending}
-        hostLive={hostOffline ? 'false' : undefined}
-        {...projectSlots}
-        banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
-        sidebarList={viewSidebar}
-        mobileProjects={mobileProjects}
-        needsYou={needsYou}
-        workspaceNeedsYou={workspaceNeedsYou}
-        toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}
-        toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
-        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, navigation, workspaceNeedsYou)}
-      >
-        {children}
-      </AppShell>
-      {/* Global chrome, not a route: ⌘K must work on every URL. Mounted here (not in AppShell)
-          because it needs the query client and router this container already assumes. */}
-      <CommandPalette canCreateTask={projectSlots.hasProjects} />
-    </SidebarOriginProvider>
+    <WorkspaceProjectContext.Provider value={sidebarProjectId}>
+      <SidebarOriginProvider>
+        <AppShell
+          repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
+          breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects, !shellHealth && unanswered(health))}
+          version={version}
+          latestVersion={latestVersion}
+          // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
+          // the chips: the nav must not claim a GitHub tab it cannot back. The Tools menu's
+          // forge note says why it is absent.
+          forgeAvailable={forgeAvailable}
+          navigation={navigation}
+          navPending={navPending}
+          hostLive={hostOffline ? 'false' : undefined}
+          {...projectSlots}
+          banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
+          sidebarList={viewSidebar}
+          mobileProjects={mobileProjects}
+          needsYou={needsYou}
+          workspaceNeedsYou={workspaceNeedsYou}
+          toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}
+          toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
+          projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, navigation, workspaceNeedsYou)}
+        >
+          {children}
+        </AppShell>
+        {/* Global chrome, not a route: ⌘K must work on every URL. Mounted here (not in AppShell)
+            because it needs the query client and router this container already assumes. */}
+        <CommandPalette canCreateTask={projectSlots.hasProjects} />
+      </SidebarOriginProvider>
+    </WorkspaceProjectContext.Provider>
   )
 }

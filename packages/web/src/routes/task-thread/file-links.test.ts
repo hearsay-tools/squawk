@@ -30,13 +30,15 @@ describe('task file links', () => {
     const id = '4c15e25b-a08c-438d-a32b-fd1a8c6c90e2'
     expect(taskFileHref(`/tasks/task/files?artifact=${id}`, context)).toBe(`/p/project/tasks/task/report?artifact=${id}`)
   })
-  it('keeps unscoped legacy artifact links usable and does not reassign another task', () => {
+  it('never guesses an owner or emits flat links', () => {
     const href = '/tasks/task/files?artifact=4c15e25b-a08c-438d-a32b-fd1a8c6c90e2'
-    expect(taskFileHref(href, { runId: 'task' })).toBe('/tasks/task/report?artifact=4c15e25b-a08c-438d-a32b-fd1a8c6c90e2')
+    expect(taskFileHref(href, { runId: 'task' })).toBeNull()
+    expect(taskFileHref('doc.md', { runId: 'task' })).toBeNull()
     expect(taskFileHref(href, { runId: 'another', projectId: 'other' })).toBeNull()
   })
   it.each([
     ['owner', 'owner-task', { runId: 'owner-task', projectId: 'owner' }],
+    ['owner', 'owner-task', { runId: 'unknown' }],
     ['owner', 'owner-task', { runId: 'boot-task', projectId: 'boot' }],
   ])('opens a project-scoped publication of %s/%s in its owner\'s reader from any thread', (project, run, ctx) => {
     const id = '4c15e25b-a08c-438d-a32b-fd1a8c6c90e2'

@@ -2,7 +2,7 @@
  * `lib/sidebar-width.ts` and stored next to it for the same reason. Unfolding the rail spends
  * 172px of main-column width, which is a question about the SCREEN you sit at, not about the
  * workspace: the same checkout on a laptop and on an ultrawide wants two answers, and
- * `~/.cezar/config.json` can hold only one. No config key, no `CEZ_*` flag.
+ * `~/.cezar/config.json` can hold only one. No config key, no `HSQ_*` flag.
  */
 
 /** Namespaced `cez-` like `cez-sidebar-width` and `cez-theme`. `'1'` is expanded; anything else,

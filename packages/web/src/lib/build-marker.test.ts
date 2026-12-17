@@ -4,7 +4,7 @@ import { e2eBuildMarker } from '../../vite.config.ts'
 it.each([
   [{VITE_HSQ_E2E: '1', VITE_CEZ_E2E: '0'}, true],
   [{VITE_HSQ_E2E: '', VITE_CEZ_E2E: '1'}, false],
-  [{VITE_CEZ_E2E: 'true'}, true],
+  [{VITE_CEZ_E2E: 'true'}, false],
   [{}, false],
 ])('Vite marker follows the compiled E2E flag with %j', (env, enabled) => {
   const plugin = e2eBuildMarker()

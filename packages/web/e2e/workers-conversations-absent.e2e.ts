@@ -49,7 +49,7 @@ async function startScenarioServer(scenario: Scenario): Promise<{ base: string; 
   mkdirSync(repoDir, { recursive: true })
   const env = fixtureServeEnv(repoDir)
   execFileSync('git', ['init', '-q', '-b', 'main', repoDir], { env })
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
 
   const runId = randomUUID()
   seedRuns(repoDir, [

@@ -54,11 +54,11 @@ describe('Markdown', () => {
   })
 
   it('updates file links when task scope changes without a text change', () => {
-    const view = (runId: string) => <TaskFileScope runId={runId}><Markdown>{'[file](/tmp/a.md)'}</Markdown></TaskFileScope>
+    const view = (runId: string) => <TaskFileScope projectId="owner" runId={runId}><Markdown>{'[file](/tmp/a.md)'}</Markdown></TaskFileScope>
     const { rerender } = render(view('task-a'))
-    expect(screen.getByRole('link', { name: 'file' }).getAttribute('href')).toBe('/tasks/task-a/files?path=%2Ftmp%2Fa.md')
+    expect(screen.getByRole('link', { name: 'file' }).getAttribute('href')).toBe('/p/owner/tasks/task-a/files?path=%2Ftmp%2Fa.md')
     rerender(view('task-b'))
-    expect(screen.getByRole('link', { name: 'file' }).getAttribute('href')).toBe('/tasks/task-b/files?path=%2Ftmp%2Fa.md')
+    expect(screen.getByRole('link', { name: 'file' }).getAttribute('href')).toBe('/p/owner/tasks/task-b/files?path=%2Ftmp%2Fa.md')
   })
 
   it('updates hard breaks without a text change', () => {

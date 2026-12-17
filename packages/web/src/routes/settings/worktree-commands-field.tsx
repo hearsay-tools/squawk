@@ -78,7 +78,7 @@ function commandsPlaceholder(copy: WorktreeCommandsCopy, editable: boolean): str
  *   worktree, worker destroy, or retention reclaim), before the task's processes stop.
  * One command per line; blank lines are dropped.
  *
- * Editable on a local cockpit, or on a remote one whose host operator ran `cez remote-settings
+ * Editable on a local cockpit, or on a remote one whose host operator ran `hsq remote-settings
  * enable` (hearsay-tools/cezarion#2428). These are commands the host runs, so any other cockpit
  * shows them read-only and the server refuses the write (409) whatever the client does.
  */

@@ -16,7 +16,7 @@ import { waitForStatus, pollFor, pollJson } from './poll'
  * dry-run Squawk — the one state the cockpit used to forbid editing in.
  *
  * The queue is forced with `{"resources":{"maxParallel":1}}` in the throwaway
- * workspace's `CEZ_HOME/config.json`, and the slot is held by a `mock:slow` run
+ * workspace's `HSQ_HOME/config.json`, and the slot is held by a `mock:slow` run
  * (~25 s turn). That
  * matters: a `waiting` run does NOT hold a slot (#347), so parking the first run would
  * free the queue immediately and there would be nothing queued to test.
@@ -67,7 +67,7 @@ beforeAll(async () => {
   git('commit', '-qm', 'init')
 
   // One workspace-wide agent slot, so the second run demonstrably waits in the queue.
-  // CEZ_HOME keeps this test isolated from the developer's real workspace config.
+  // HSQ_HOME keeps this test isolated from the developer's real workspace config.
   const cezHome = join(dataRoot, '.cez-home')
   mkdirSync(cezHome, { recursive: true })
   const home = Home.sandbox(cezHome)
@@ -102,7 +102,7 @@ beforeEach(async () => {
   queuedId = await startRun(baseUrl, 'mock:cezar-done the original prompt')
   await waitForStatus(baseUrl, queuedId, ['queued'], { tries: 160, deadline })
 
-  browser.goto(`${baseUrl}/tasks/${queuedId}`)
+  browser.goto(`${baseUrl}/p/default/tasks/${queuedId}`)
   browser.waitForFunction(`document.querySelector('[data-slot="composer"] textarea') !== null`)
 }, 180_000)
 
@@ -211,7 +211,7 @@ describe('a queued run’s prompt is amendable (#472)', () => {
 
     // The thread still shows one bubble per authored message, and the affordances are gone
     // now that the stack has become history.
-    browser.goto(`${baseUrl}/tasks/${queuedId}`)
+    browser.goto(`${baseUrl}/p/default/tasks/${queuedId}`)
     browser.waitForFunction(`document.querySelectorAll('[data-slot="user-bubble"]').length >= 2`)
     const bubbles = browser.evaluate(
       `[...document.querySelectorAll('[data-slot="user-bubble"]')].map((b) => b.textContent)`,

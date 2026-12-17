@@ -3,12 +3,12 @@ import { e2eBuildEnabled } from './build-env'
 /**
  * Build-time gate for the cockpit e2e suite (#415).
  *
- * `VITE_CEZ_E2E=1` is set only when `.ai/scripts/build-e2e.sh` builds the bundle the
+ * `VITE_HSQ_E2E=1` is set only when `.ai/scripts/build-e2e.sh` builds the bundle the
  * suite drives, into `.ai/qa/build/cezar`. A production `npm run build` leaves it unset, so `useNow` and every
  * `refetchInterval` keep their live cadences.
  */
 export function isCockpitE2e(): boolean {
-  return e2eBuildEnabled(import.meta.env.VITE_HSQ_E2E, import.meta.env.VITE_CEZ_E2E)
+  return e2eBuildEnabled(import.meta.env.VITE_HSQ_E2E)
 }
 
 declare global {

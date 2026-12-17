@@ -50,7 +50,7 @@ afterAll(() => {
 })
 
 const gotoAgentConfig = () => {
-  browser.goto(`${baseUrl}/settings/agent-config`)
+  browser.goto(`${baseUrl}/p/default/settings/agent-config`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(PI_TAB)}) !== null`)
 }
 

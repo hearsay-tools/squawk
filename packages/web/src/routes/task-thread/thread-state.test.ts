@@ -481,27 +481,27 @@ describe('reduceThread — live-stream mechanics', () => {
     expect((started.item as { text: string }).text).toBe('')
   })
 
-  it('strips a trailing CEZ:DONE from assistant messages — v2 carries it raw', () => {
+  it('strips a trailing HSQ:DONE from assistant messages — v2 carries it raw', () => {
     const events: RunEvent[] = [
       line(1, 'turn.started', { turnId: 'turn_1' }),
-      line(2, 'item.completed', { item: { kind: 'message', id: 'm1', role: 'assistant', text: 'All done.\n\nCEZ:DONE' } }),
+      line(2, 'item.completed', { item: { kind: 'message', id: 'm1', role: 'assistant', text: 'All done.\n\nHSQ:DONE' } }),
     ]
     const { turns } = reduceThread(events)
     expect((turns[0]!.items[0] as UiMessageItem).text).toBe('All done.')
   })
 
-  it('strips a trailing CEZ:MONITORING from assistant messages too (#490)', () => {
+  it('strips a trailing HSQ:MONITORING from assistant messages too (#490)', () => {
     const events: RunEvent[] = [
       line(1, 'turn.started', { turnId: 'turn_1' }),
       line(2, 'item.completed', {
-        item: { kind: 'message', id: 'm1', role: 'assistant', text: 'Spawned the reviewer, waiting on it.\n\nCEZ:MONITORING' },
+        item: { kind: 'message', id: 'm1', role: 'assistant', text: 'Spawned the reviewer, waiting on it.\n\nHSQ:MONITORING' },
       }),
     ]
     const { turns } = reduceThread(events)
     expect((turns[0]!.items[0] as UiMessageItem).text).toBe('Spawned the reviewer, waiting on it.')
   })
 
-  it('strips CEZ:PR/CEZ:ISSUE/CEZ:TITLE marker lines but keeps prose mentions (spec 2026-07-18-task-ref-markers)', () => {
+  it('strips HSQ:PR/HSQ:ISSUE/HSQ:TITLE marker lines but keeps prose mentions (spec 2026-07-18-task-ref-markers)', () => {
     const events: RunEvent[] = [
       line(1, 'turn.started', { turnId: 'turn_1' }),
       line(2, 'item.completed', {
@@ -509,12 +509,12 @@ describe('reduceThread — live-stream mechanics', () => {
           kind: 'message',
           id: 'm1',
           role: 'assistant',
-          text: 'Opened the PR.\nCEZ:PR=442\nCEZ:ISSUE=433\nCEZ:TITLE=implementing marker refs\nI will keep CEZ:PR=442 updated.',
+          text: 'Opened the PR.\nHSQ:PR=442\nHSQ:ISSUE=433\nHSQ:TITLE=implementing marker refs\nI will keep HSQ:PR=442 updated.',
         },
       }),
     ]
     const { turns } = reduceThread(events)
-    expect((turns[0]!.items[0] as UiMessageItem).text).toBe('Opened the PR.\nI will keep CEZ:PR=442 updated.')
+    expect((turns[0]!.items[0] as UiMessageItem).text).toBe('Opened the PR.\nI will keep HSQ:PR=442 updated.')
   })
 
   it('a malformed line costs itself, not the fold', () => {
@@ -829,7 +829,7 @@ describe('the v1 vocabulary sweep (cezar-code-map §3.2) — every persisted typ
     expect(items).toEqual([{ kind: 'note', id: 'v1:1', text: 'worktree ready', tone: 'dim' }])
   })
 
-  // #936 — a note that reports something the user LOST (a discarded CEZ:ASK
+  // #936 — a note that reports something the user LOST (a discarded HSQ:ASK
   // question) opts into `tone: 'danger'` so it is not the dimmest line in the
   // thread. Anything else — including every note written before the field
   // existed — stays dim.
@@ -1201,11 +1201,11 @@ describe('reduceThread — AskUser cards (#473)', () => {
     ).toBe(false)
   })
 
-  it('strips a CEZ:ASK marker from a v2 assistant message when its turn holds the ask card', () => {
+  it('strips a HSQ:ASK marker from a v2 assistant message when its turn holds the ask card', () => {
     const markerJson = JSON.stringify({ questions: ASK.questions })
     const msg = allItems([
       line(1, 'item.completed', {
-        item: { kind: 'message', id: 'm1', role: 'assistant', text: `Pick one.\n\nCEZ:ASK ${markerJson}` },
+        item: { kind: 'message', id: 'm1', role: 'assistant', text: `Pick one.\n\nHSQ:ASK ${markerJson}` },
       }),
       line(2, 'ask.requested', ASK),
     ]).find((i) => i.kind === 'message') as { text: string } | undefined
@@ -1213,8 +1213,8 @@ describe('reduceThread — AskUser cards (#473)', () => {
   })
 
   it('deduplicates a server-stripped v1 twin when prose mentions ASK before the final marker (#548)', () => {
-    const prose = 'Using the CEZ:ASK structured question format instead:'
-    const raw = `${prose}\n\nCEZ:ASK ${JSON.stringify({ questions: ASK.questions })}`
+    const prose = 'Using the HSQ:ASK structured question format instead:'
+    const raw = `${prose}\n\nHSQ:ASK ${JSON.stringify({ questions: ASK.questions })}`
     const messages = allItems([
       line(1, 'item.completed', { item: { kind: 'message', id: 'm1', role: 'assistant', text: raw } }),
       line(2, 'text', { text: prose }),
@@ -1224,7 +1224,7 @@ describe('reduceThread — AskUser cards (#473)', () => {
   })
 
   it('keeps an ordinary ASK mention in a message beside a separate ask card', () => {
-    const prose = 'The log said `CEZ:ASK {not json}`.'
+    const prose = 'The log said `HSQ:ASK {not json}`.'
     const messages = allItems([
       line(1, 'item.completed', { item: { kind: 'message', id: 'm1', role: 'assistant', text: prose } }),
       line(2, 'ask.requested', ASK),
@@ -1233,20 +1233,20 @@ describe('reduceThread — AskUser cards (#473)', () => {
   })
 
   it.each(['text', 'item.completed'])('hides a recovered %s marker only when its card exists', (type) => {
-    const raw = `Pick one with CEZ:ASK.\nCEZ:ASK ${JSON.stringify({ questions: ASK.questions }).slice(0, -1)}`
+    const raw = `Pick one with HSQ:ASK.\nHSQ:ASK ${JSON.stringify({ questions: ASK.questions }).slice(0, -1)}`
     const event = type === 'text'
       ? line(1, type, { text: raw })
       : line(1, type, { item: { kind: 'message', id: 'm1', role: 'assistant', text: raw } })
     const message = (events: RunEvent[]) => allItems(events).find((i) => i.kind === 'message') as { text: string }
     expect(message([event]).text).toBe(raw)
-    expect(message([event, line(2, 'ask.requested', ASK)]).text).toBe('Pick one with CEZ:ASK.')
+    expect(message([event, line(2, 'ask.requested', ASK)]).text).toBe('Pick one with HSQ:ASK.')
   })
 
   it('suppresses a complete provisional marker during the active turn', () => {
     const markerJson = JSON.stringify({ questions: ASK.questions })
     const events = [
       line(1, 'item.completed', {
-        item: { kind: 'message', id: 'm1', role: 'assistant', text: `Pick one.\n\nCEZ:ASK ${markerJson}` },
+        item: { kind: 'message', id: 'm1', role: 'assistant', text: `Pick one.\n\nHSQ:ASK ${markerJson}` },
       }),
     ]
     const msg = reduceThread(events, { activeTurn: true }).turns[0]!.items.find(
@@ -1259,8 +1259,8 @@ describe('reduceThread — AskUser cards (#473)', () => {
   // invalid payload, or the session died before turn-end emitted ask.requested —
   // must stay visible. The card is the only other place the questions exist;
   // stripping without it deletes the agent's question from the thread entirely.
-  it('keeps a CEZ:ASK marker visible when no ask card landed in the turn', () => {
-    const raw = 'Zanim pójdziemy dalej, trzy pytania:\n\nCEZ:ASK {"questions":[]}'
+  it('keeps a HSQ:ASK marker visible when no ask card landed in the turn', () => {
+    const raw = 'Zanim pójdziemy dalej, trzy pytania:\n\nHSQ:ASK {"questions":[]}'
     const msg = allItems([
       line(1, 'item.completed', {
         item: { kind: 'message', id: 'm1', role: 'assistant', text: raw },
@@ -1270,7 +1270,7 @@ describe('reduceThread — AskUser cards (#473)', () => {
   })
 
   it('restores a hard-invalid marker when the active turn settles without a card', () => {
-    const raw = 'Pick one.\n\nCEZ:ASK {"questions":[]}'
+    const raw = 'Pick one.\n\nHSQ:ASK {"questions":[]}'
     const events = [
       line(1, 'item.completed', {
         item: { kind: 'message', id: 'm1', role: 'assistant', text: raw },
@@ -1287,7 +1287,7 @@ describe('reduceThread — AskUser cards (#473)', () => {
   })
 
   it("an ask card in ANOTHER turn does not license stripping this turn's marker", () => {
-    const raw = 'Second turn question:\n\nCEZ:ASK {"questions":[]}'
+    const raw = 'Second turn question:\n\nHSQ:ASK {"questions":[]}'
     const { turns } = reduceThread([
       line(1, 'text', { text: 'options' }),
       line(2, 'ask.requested', ASK),
@@ -1860,7 +1860,7 @@ describe('reduceThread — folded provider failures (hearsay-tools/squawk#4018)'
 
 describe('reduceThread — open streaming messages', () => {
   /** A turn-end marker cut mid-stream. */
-  const partialDone = 'CEZ:DONE'.slice(0, 6)
+  const partialDone = 'HSQ:DONE'.slice(0, 6)
   const started = (seq: number, id = 'm1') =>
     line(seq, 'item.started', { item: { kind: 'message', id, role: 'assistant', text: '' } })
   const delta = (seq: number, text: string, id = 'm1') => line(seq, 'item.delta', { itemId: id, field: 'text', delta: text })
@@ -1909,13 +1909,14 @@ describe('reduceThread — open streaming messages', () => {
 
   it.each([
     ['done marker', `Done.\n\n${partialDone}`],
-    ['CEZ:PR=4', 'Opened it.\nCEZ:PR=4'],
-    ['CEZ:ASK', 'Pick one.\nCEZ:ASK {"que'],
-    ['inline CEZ:MON', 'Watching. CEZ:MON'],
+    ['HSQ:PR=4', 'Opened it.\nHSQ:PR=4'],
+    ['HSQ:ASK', 'Pick one.\nHSQ:ASK {"que'],
+    ['inline HSQ:MON', 'Watching. HSQ:MON'],
+    ['a lone H', 'Done.\nH'],
     ['a lone C', 'Done.\nC'],
   ])('hides a partial %s tail on an open message of the live turn', (_label, text) => {
     const events = [line(1, 'turn.started', { turnId: 't' }), started(2), delta(3, text)]
-    expect(messages(events, true)[0]!.text.trimEnd()).toBe(text.split(/\n|\s+CEZ/)[0])
+    expect(messages(events, true)[0]!.text.trimEnd()).toBe(text.split(/\n|\s+HSQ/)[0])
   })
 
   it('keeps prose that only looks like a marker prefix', () => {
@@ -1924,8 +1925,8 @@ describe('reduceThread — open streaming messages', () => {
   })
 
   it('shows an incomplete marker once the message completes or the run settles', () => {
-    const open = [line(1, 'turn.started', { turnId: 't' }), started(2), delta(3, 'Pick one.\nCEZ:ASK {"que')]
-    expect(messages(open, false)[0]!.text).toBe('Pick one.\nCEZ:ASK {"que')
+    const open = [line(1, 'turn.started', { turnId: 't' }), started(2), delta(3, 'Pick one.\nHSQ:ASK {"que')]
+    expect(messages(open, false)[0]!.text).toBe('Pick one.\nHSQ:ASK {"que')
     const done = [line(1, 'turn.started', { turnId: 't' }), started(2), completed(3, `Done.\n${partialDone}`)]
     expect(messages(done, true)[0]!.text).toBe(`Done.\n${partialDone}`)
   })

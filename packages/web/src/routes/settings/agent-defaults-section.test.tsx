@@ -291,7 +291,7 @@ afterEach(() => {
 describe('the agent defaults form', () => {
   it('keeps the anchored Providers section in an explicit disclosure', async () => {
     serve()
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     await waitFor(() => expect(form()).not.toBeNull())
     const providers = document.querySelector<HTMLElement>('[data-slot="provider-settings"]')!
@@ -301,7 +301,7 @@ describe('the agent defaults form', () => {
 
   it('draws Default runner as a dropdown: caret at the right edge, no fold chevron (hearsay-tools/squawk#5109)', async () => {
     serve({ config: { defaultRunner: 'codex' } })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     const trigger = await waitFor(() => {
       const el = document.querySelector<HTMLButtonElement>('[data-slot="settings-agent-picker-trigger"]')
@@ -335,7 +335,7 @@ describe('the agent defaults form', () => {
         ],
       },
     })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     const codex = await findRunnerRadio('Codex')
     expect(codex.getAttribute('aria-checked')).toBe('true')
@@ -360,7 +360,7 @@ describe('the agent defaults form', () => {
         ],
       },
     })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     const group = await waitFor(() => {
       const found = document.querySelector<HTMLElement>('[data-slot="agents-model-unavailable"]')
@@ -406,7 +406,7 @@ describe('the agent defaults form', () => {
         ],
       },
     })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     const link = await waitFor(() => {
       const found = document.querySelector<HTMLAnchorElement>('[data-slot="agents-model-unavailable"] [data-slot="agents-model-setup-link"]')
@@ -427,7 +427,7 @@ describe('the agent defaults form', () => {
         ],
       },
     })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     const note = await waitFor(() => {
       const found = document.querySelector('[data-slot="agents-model-setup"][data-runner="opencode"]')
@@ -451,7 +451,7 @@ describe('the agent defaults form', () => {
         ],
       },
     })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     const codex = await findRunnerRadio('Codex')
     expect(codex.getAttribute('aria-checked')).toBe('true')
@@ -462,7 +462,7 @@ describe('the agent defaults form', () => {
 
   it('disables only provider-specific controls while provider status is pending', async () => {
     serve({ providerStatusPending: true })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     const claude = await findRunnerRadio('Claude Code')
     expect((claude as HTMLButtonElement).disabled).toBe(true)
@@ -474,7 +474,7 @@ describe('the agent defaults form', () => {
   // hearsay-tools/squawk#3897 and hearsay-tools/squawk#3898: the runner rows come from the runners query, so they wait for it.
   it('lists the model selectors only once the runners query answers', async () => {
     serve()
-    const client = renderAt('/settings/agent-defaults', false)
+    const client = renderAt('/p/boot/settings/agent-defaults', false)
     await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.providerStatus)?.status).toBe('success'))
     expect(screen.queryByLabelText('Default model for claude')).toBeNull()
     seedRunners(client)
@@ -484,7 +484,7 @@ describe('the agent defaults form', () => {
 
   it('keeps unrelated settings usable when provider status errors', async () => {
     serve({ providerStatus: { error: 'probe failed' }, providerStatusCode: 500 })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     expect(await screen.findByText('Provider status could not be loaded')).toBeTruthy()
     expect(runnerRadio('Claude Code').disabled).toBe(true)
@@ -498,7 +498,7 @@ describe('the agent defaults form', () => {
     serve({
       providerStatus: { providers: [null, { provider: 'future', status: secret }] },
     })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     expect(await screen.findByText('Provider status could not be loaded')).toBeTruthy()
     expect(runnerRadio('Claude Code').disabled).toBe(true)
@@ -509,7 +509,7 @@ describe('the agent defaults form', () => {
 
   it('disables provider controls when a failed refresh leaves connected data cached', async () => {
     serve({ providerStatusAfterFirstError: 'refresh probe failed' })
-    const client = renderAt('/settings/agent-defaults')
+    const client = renderAt('/p/boot/settings/agent-defaults')
 
     const claude = await findRunnerRadio('Claude Code')
     expect((claude as HTMLButtonElement).disabled).toBe(false)
@@ -529,7 +529,7 @@ describe('the agent defaults form', () => {
         defaultModels: { claude: 'opus' },
       },
     })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
 
     await waitFor(() => expect(form()).not.toBeNull())
     expect(runnerRadio('Codex').getAttribute('aria-checked')).toBe('true')
@@ -545,7 +545,7 @@ describe('the agent defaults form', () => {
 
   it('live title updates: the switch defaults ON and PUTs the toggle', async () => {
     serve()
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     const toggle = screen.getByLabelText('Live title updates')
@@ -558,7 +558,7 @@ describe('the agent defaults form', () => {
 
   it('review gate: the switch defaults OFF and PUTs the toggle (#489)', async () => {
     serve()
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     const toggle = screen.getByLabelText('Review changes before finishing')
@@ -571,7 +571,7 @@ describe('the agent defaults form', () => {
 
   it('default runner round-trips: click PUTs the patch and the control follows the answer', async () => {
     serve()
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     fireEvent.click(runnerRadio('Codex'))
@@ -584,7 +584,7 @@ describe('the agent defaults form', () => {
 
   it('model presets round-trip per runner — auto sends null to clear the key', async () => {
     serve({ config: { defaultModels: { codex: 'gpt-5-codex' } } })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     const claude = screen.getByLabelText<HTMLButtonElement>('Default model for claude')
@@ -603,7 +603,7 @@ describe('the agent defaults form', () => {
 
   it('lists every runner’s default model in the same place', async () => {
     serve()
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
     expect(
       [...document.querySelectorAll('[data-slot="agents-model"]')].map((el) => el.getAttribute('data-runner')),
@@ -620,7 +620,7 @@ describe('the agent defaults form', () => {
         ],
       },
     })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     const opencode = screen.getByLabelText<HTMLButtonElement>('Default model for opencode')
@@ -644,7 +644,7 @@ describe('the agent defaults form', () => {
         modelsLocked: true,
       },
     })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     const claudeModel = screen.getByLabelText<HTMLOutputElement>('Default model for claude')
@@ -659,7 +659,7 @@ describe('the agent defaults form', () => {
 
   it('system prompt saves trimmed from the save bar, and an emptied box clears with null', async () => {
     serve({ config: { systemPrompt: 'Be brief.' } })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     const box = screen.getByLabelText<HTMLTextAreaElement>('System prompt')
@@ -736,7 +736,7 @@ describe('the agent defaults form', () => {
 
   it('names the empty model choice with the one canonical runner-default label', async () => {
     serve()
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
     const select = await waitFor(() => {
       const found = document.querySelector<HTMLElement>('[data-slot="agents-model"]')
@@ -749,7 +749,7 @@ describe('the agent defaults form', () => {
 
   it('shows the prompt caption and no save bar while the prompt is clean', async () => {
     serve()
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     const help = document.querySelector('[data-slot="agents-prompt-help"]')!
@@ -763,7 +763,7 @@ describe('the agent defaults form', () => {
 
   it('an over-limit prompt disables Save with the reason — no request leaves', async () => {
     serve()
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: 'x'.repeat(20_001) } })
@@ -776,7 +776,7 @@ describe('the agent defaults form', () => {
 
   it('base branch round-trips through the same PUT — "" means follow the checked-out branch', async () => {
     serve({ config: { baseBranch: 'develop' } })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
     const picker = await waitFor(() => screen.getByLabelText<HTMLButtonElement>('Base branch'))
     expect(selectedValue(picker)).toBe('develop')
@@ -788,7 +788,7 @@ describe('the agent defaults form', () => {
 
   it('a PUT refusal surfaces the server\'s own words (409 → danger toast)', async () => {
     serve({ putStatus: 409, putError: 'config.json is locked by another cockpit' })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     fireEvent.click(runnerRadio('OpenCode'))
@@ -823,7 +823,7 @@ describe('the agent defaults form', () => {
           profiles: WITH_WORK_ACCOUNT.profiles.filter((profile) => profile.isDefault),
         },
       })
-      renderAt('/settings/agent-defaults')
+      renderAt('/p/boot/settings/agent-defaults')
       await waitFor(() => expect(form()).not.toBeNull())
       // Settled: the default-models field below it has rendered, so the pane is not mid-load.
       await screen.findByLabelText('Default model for claude')
@@ -832,7 +832,7 @@ describe('the agent defaults form', () => {
 
     it('splits ONLY the agent that has a second login, and names each folder', async () => {
       serve({ agentProfiles: WITH_WORK_ACCOUNT })
-      renderAt('/settings/agent-defaults')
+      renderAt('/p/boot/settings/agent-defaults')
 
       await waitFor(() => expect(rows()).toHaveLength(6))
       expect(rows().map((r) => `${r.getAttribute('data-value')}:${r.getAttribute('data-account')}`)).toEqual([
@@ -850,7 +850,7 @@ describe('the agent defaults form', () => {
       serve({
         agentProfiles: { ...WITH_WORK_ACCOUNT, selections: { '/repo': { claude: 'klaudiusz' } } },
       })
-      renderAt('/settings/agent-defaults')
+      renderAt('/p/boot/settings/agent-defaults')
 
       await waitFor(() => expect(rowFor('claude', 'klaudiusz')?.getAttribute('aria-checked')).toBe('true'))
       expect(rowFor('claude', '')?.getAttribute('aria-checked')).toBe('false')
@@ -860,7 +860,7 @@ describe('the agent defaults form', () => {
       // One click, two stores, and that split is the point: the runner is a team decision that
       // belongs in the committable repo config, the account is personal and must never reach it.
       serve({ agentProfiles: WITH_WORK_ACCOUNT })
-      renderAt('/settings/agent-defaults')
+      renderAt('/p/boot/settings/agent-defaults')
 
       await waitFor(() => expect(rows()).toHaveLength(6))
       fireEvent.click(rowFor('claude', 'klaudiusz')!)
@@ -883,7 +883,7 @@ describe('the agent defaults form', () => {
       serve({
         agentProfiles: { ...WITH_WORK_ACCOUNT, selections: { '/repo': { claude: 'klaudiusz' } } },
       })
-      renderAt('/settings/agent-defaults')
+      renderAt('/p/boot/settings/agent-defaults')
 
       // Wait for the SPLIT state: until the accounts land, claude is one plain row, and clicking
       // that one writes no selection — which is correct, and would make this pass for no reason.
@@ -900,7 +900,7 @@ describe('the agent defaults form', () => {
 
     it('switches agent and account together when the picked row is another agent', async () => {
       serve({ agentProfiles: WITH_WORK_ACCOUNT })
-      renderAt('/settings/agent-defaults')
+      renderAt('/p/boot/settings/agent-defaults')
 
       await waitFor(() => expect(rows()).toHaveLength(6))
       fireEvent.click(rowFor('codex')!)
@@ -922,7 +922,7 @@ describe('the agent defaults form', () => {
             profile.id === 'klaudiusz' ? { ...profile, exists: false, looksValid: false } : profile),
         },
       })
-      renderAt('/settings/agent-defaults')
+      renderAt('/p/boot/settings/agent-defaults')
 
       // The warning sits beside its row in the open dropdown.
       await waitFor(() => {
@@ -941,7 +941,7 @@ describe('the agent defaults form', () => {
           profiles: WITH_WORK_ACCOUNT.profiles.map(({ configDir: _c, path: _p, ...rest }) => rest),
         },
       })
-      renderAt('/settings/agent-defaults')
+      renderAt('/p/boot/settings/agent-defaults')
 
       await waitFor(() => expect(rowFor('claude', 'klaudiusz')?.getAttribute('aria-checked')).toBe('true'))
       expect(rowFor('claude', 'klaudiusz')?.querySelector('[data-slot="agents-account-dir"]')?.textContent).toBe('')
@@ -963,14 +963,14 @@ describe('the agent defaults form', () => {
 describe('Agents conditional controls while repo discovery is pending (#795)', () => {
   it('keeps the unavailable state when discovery finishes without a git repository', async () => {
     serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify({ ...REPO, info: null, branches: [] }))) })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(document.querySelector('[data-slot="agents-base-branch-unavailable"]')?.textContent).toContain('Not a git repository'))
     expect(document.querySelector('[data-slot="agents-base-branch"]')).toBeNull()
   })
 
   it('leaves an empty branch answer for the original nonempty assertion to reject', async () => {
     serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify({ ...REPO, branches: [] }))) })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     const selector = '[data-slot="agents-base-branch"]'
     await waitFor(() => expect(document.querySelector(selector)).not.toBeNull())
     expect(await optionValues(document.querySelector<HTMLElement>(selector)!)).toEqual([''])
@@ -980,7 +980,7 @@ describe('Agents conditional controls while repo discovery is pending (#795)', (
     let release!: (response: Response) => void
     const held = new Promise<Response>(resolve => { release = resolve })
     serve({ repoRead: () => held })
-    const client = renderAt('/settings/agent-defaults')
+    const client = renderAt('/p/boot/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
     const selector = '[data-slot="agents-base-branch"]'
     expect(document.querySelector(selector)).toBeNull()
@@ -1002,7 +1002,7 @@ describe('Agents conditional controls while repo discovery is pending (#795)', (
     const held = new Promise<Response>(resolve => { release = resolve })
     let reads = 0
     serve({ repoRead: () => ++reads === 1 ? Promise.resolve(new Response(JSON.stringify(REPO))) : held })
-    const client = renderAt('/settings/agent-defaults')
+    const client = renderAt('/p/boot/settings/agent-defaults')
     const selector = '[data-slot="agents-base-branch"]'
     await waitFor(() => expect(document.querySelector(selector)).not.toBeNull())
     expect((await optionValues(document.querySelector<HTMLElement>(selector)!))[1]).toBe('main')
@@ -1021,7 +1021,7 @@ describe('Agents conditional controls while repo discovery is pending (#795)', (
 describe('Base branch select sizing', () => {
   it('fits its label up to the row width and ends a longer one in an ellipsis', async () => {
     serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify(REPO))) })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     const select = await waitFor(() => {
       const found = document.querySelector<HTMLElement>('[data-slot="agents-base-branch"]')
       expect(found).not.toBeNull()
@@ -1049,7 +1049,7 @@ describe('Base branch select sizing', () => {
 describe('Task runs row alignment', () => {
   it('keeps the select in the control column and puts each switch at the row end', async () => {
     serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify(REPO))) })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     const rows = await waitFor(() => {
       const found = [...document.querySelectorAll<HTMLElement>('[data-slot="agents-task-runs"] .settings-option-row')]
       expect(found).toHaveLength(3)
@@ -1075,7 +1075,7 @@ describe('Task runs row alignment', () => {
 describe('Default model row alignment', () => {
   it('stacks the runner name over its select instead of a side name column', async () => {
     serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify(REPO))) })
-    renderAt('/settings/agent-defaults')
+    renderAt('/p/boot/settings/agent-defaults')
     const rows = await waitFor(() => {
       const found = [...document.querySelectorAll<HTMLElement>('[data-slot="agents-model-row"]')]
       expect(found.length).toBeGreaterThan(0)

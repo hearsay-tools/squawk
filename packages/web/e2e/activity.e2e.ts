@@ -158,7 +158,7 @@ beforeAll(async () => {
   const control = createDeliveryControl(controlRoot, { kind: 'hold-response', match: HOLD })
   releaseHold = control.release
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
-    { env: fixtureServeEnv(root, { CEZ_MOCK_DELIVERY_CONTROL: control.path }), stdio: 'ignore' }, { deadline })
+    { env: fixtureServeEnv(root, { HSQ_MOCK_DELIVERY_CONTROL: control.path }), stdio: 'ignore' }, { deadline })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
   const created = await fetch(`${base}/api/v1/runs`, {

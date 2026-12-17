@@ -50,7 +50,7 @@ function choose(index: number) {
 it('persists project overrides and inheritance at 360px in both themes', async () => {
   for (const theme of ['light', 'dark']) {
     browser.setViewport(360, 640)
-    browser.goto(`${base}/settings`)
+    browser.goto(`${base}/p/default/settings`)
     browser.waitForFunction(`document.querySelector('${select}') !== null`)
     browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
     choose(2)

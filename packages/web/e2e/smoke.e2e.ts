@@ -33,7 +33,7 @@ let automationsAvailable = false
 let bootProject: string
 
 /** A flat route target under the shared env's project prefix (multi-project spec, step 3.2):
- *  every cockpit link is scoped, and every legacy flat URL redirects onto its scoped twin. */
+ *  every project link is scoped. */
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
 beforeAll(async () => {
@@ -331,8 +331,7 @@ describe('cockpit app shell', () => {
   })
 
   it('marks exactly one nav item active, following the route', () => {
-    // The `/` and `/settings/skills` URLs below are LEGACY flat ones, so each settles in two hops:
-    // the boot-project redirect, then whatever the route itself redirects to. Pathname can update a tick before
+    // Pathname can update a tick before
     // React commits `aria-current`, so wait for both — sampling the nav on URL alone reads the
     // previous screen's answer. Scoped to the Main landmark: a view's own sidebar list is a
     // separate nav that marks its open row too (the Git Repository facets, #622).
@@ -362,8 +361,8 @@ describe('cockpit app shell', () => {
     expect(settleAt(scoped('/finished'), 'Finished')).toEqual(['Finished'])
 
     // The nested Settings area: the more specific item wins, and only it. `/settings/skills`
-    // is itself a redirect onto the top-level catalog, so this asserts both hops.
-    browser.goto(baseUrl + '/settings/skills')
+    // is itself a redirect onto the top-level catalog, so check the final location.
+    browser.goto(baseUrl + scoped('/settings/skills'))
     expect(settleAt(scoped('/skills'), 'Skills')).toEqual(['Skills'])
   })
 

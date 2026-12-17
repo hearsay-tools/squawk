@@ -60,9 +60,9 @@ async function startScenarioServer(scenario: Scenario) {
   mkdirSync(repoDir, { recursive: true })
   const toolResult = join(scenarioDir, 'tool-result.json')
   // The dry-run agent writes the tool list it saw and the tool's answer here.
-  const env = fixtureServeEnv(repoDir, { CEZ_MOCK_CI_RESULT: toolResult })
+  const env = fixtureServeEnv(repoDir, { HSQ_MOCK_CI_RESULT: toolResult })
   execFileSync('git', ['init', '-q', '-b', 'main', repoDir], { env })
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
 
   const distDir = dirname(squawkCli)
   const all = bundledFeatures(distDir)

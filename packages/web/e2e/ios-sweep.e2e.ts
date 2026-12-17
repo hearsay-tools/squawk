@@ -138,14 +138,14 @@ describe('iOS sweep — every primary view at 390×844', () => {
 
   it('/git (Recently on main under the checkout block and section pills)', () => {
     // Bare /git opens on its commits below md too (hearsay-tools/squawk#5169).
-    sweep('git', '/git', '[data-slot="git-phone-sections"] [data-slot="git-sections"]')
+    sweep('git', '/p/default/git', '[data-slot="git-phone-sections"] [data-slot="git-sections"]')
   })
 
   it('/github (forge-gated, like github.e2e.ts)', () => {
-    // The shared env runs under CEZ_DRY_RUN=1, whose forge driver always reports available.
+    // The shared env runs under HSQ_DRY_RUN=1, whose forge driver always reports available.
     expect(forgeAvailable).toBe(true)
     // Bare /github opens on the All open issues under the filter pills (hearsay-tools/squawk#5169).
-    sweep('github', '/github', '[data-slot="gh-header"] [data-slot="gh-filter-pills"]')
+    sweep('github', '/p/default/github', '[data-slot="gh-header"] [data-slot="gh-filter-pills"]')
   })
 
   // Automations are opt-in (#801) and this shared environment runs without the flag, so a sweep
@@ -153,7 +153,7 @@ describe('iOS sweep — every primary view at 390×844', () => {
   // are asserted in automations.e2e.ts, on its own opted-in fixture server.
 
   it('/workflows (builder)', () => {
-    sweep('workflows', '/workflows', '[data-slot="wb-main"]')
+    sweep('workflows', '/p/default/workflows', '[data-slot="wb-main"]')
   })
 
   // Global settings live outside `/p/:projectId` (step 3.5) — swept at their real URLs.
@@ -164,11 +164,11 @@ describe('iOS sweep — every primary view at 390×844', () => {
   it('/settings/skills', () => {
     // The route div renders around a "Loading…" list — wait for a real skill row (the seeded
     // SKILL guarantees one), so the overflow check measures actual content.
-    sweep('settings-skills', '/settings/skills', '[data-slot="skill-row"]')
+    sweep('settings-skills', '/p/default/settings/skills', '[data-slot="skill-row"]')
   })
 
   it('/settings/agent-defaults', () => {
-    sweep('settings-agent-defaults', '/settings/agent-defaults', '[data-route="settings-agent-defaults"]')
+    sweep('settings-agent-defaults', '/p/default/settings/agent-defaults', '[data-route="settings-agent-defaults"]')
   })
 
   it('/settings/global/preferences', () => {
@@ -180,12 +180,12 @@ describe('iOS sweep — every primary view at 390×844', () => {
   })
 
   it('/new (full-screen composer)', () => {
-    sweep('new', '/new', '[data-route="new"]')
+    sweep('new', '/p/default/new', '[data-route="new"]')
   })
 
   it('/tasks/:id (task thread)', () => {
     // The dock (composer area) renders only in the settled thread view, never in the
     // loading skeleton — so waiting on it means the transcript pipe has answered.
-    sweep('task-thread', `/tasks/${threadRunId}`, '[data-slot="thread-dock"]', 'pushed')
+    sweep('task-thread', `/p/default/tasks/${threadRunId}`, '[data-slot="thread-dock"]', 'pushed')
   })
 })

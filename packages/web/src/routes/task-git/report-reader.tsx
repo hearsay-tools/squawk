@@ -29,7 +29,7 @@ export function useLeaveReader(): () => void {
   const location = useLocation()
   const navigate = useNavigate()
   return () => {
-    // The first entry of this app session: a bookmark, a new tab, or a cold flat link the legacy
+    // The first entry of this app session: a bookmark, a new tab, or a boot alias the project
     // redirect replaced (its key is no longer 'default', but the router's index stays 0).
     const first = location.key === 'default' || (window.history.state as { idx?: unknown } | null)?.idx === 0
     if (first) { void navigate({ pathname: location.pathname.replace(/\/report\/?$/, '') }, { replace: true }); return }
@@ -130,7 +130,7 @@ export function ReportReader({ runId, selection, fragment, onBack, variant }: {
 }
 
 function reportFilesHref(pathname: string, runId: string, selection: ReportSelection): string {
-  const prefix = /^\/p\/[^/]+/.exec(pathname)?.[0] ?? ''
+  const prefix = /^\/p\/[^/]+/.exec(pathname)?.[0] ?? '/p/default'
   const query = selection.artifactId ? new URLSearchParams({ artifact: selection.artifactId }) : new URLSearchParams({ path: selection.path ?? '' })
   return `${prefix}/tasks/${encodeURIComponent(runId)}/files?${query}`
 }

@@ -26,8 +26,8 @@ beforeAll(async () => {
   mkdirSync(repoDir, { recursive: true })
   const env = fixtureServeEnv(repoDir)
   execFileSync('git', ['init', '-q', '-b', 'main', repoDir], { env })
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
-  const home = Home.sandbox(env.CEZ_HOME!)
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
+  const home = Home.sandbox(env.HSQ_HOME!)
   Home.seedBytes(
     home,
     home.workspaceConfig,

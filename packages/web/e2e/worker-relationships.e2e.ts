@@ -78,7 +78,7 @@ beforeAll(async () => {
   mkdirSync(join(root, '.cez-home'), { recursive: true })
   const home = Home.sandbox(join(root, '.cez-home'))
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: 'other-project', name: 'Other project', root: other, source: 'local', addedAt: now, lastOpenedAt: now }] })))
-  server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env: fixtureServeEnv(root, { CEZ_AUTONAME: '0' }), stdio: ['ignore', 'pipe', 'pipe'] })
+  server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env: fixtureServeEnv(root, { HSQ_AUTONAME: '0' }), stdio: ['ignore', 'pipe', 'pipe'] })
   server.stdout?.on('data', chunk => { diagnostic += String(chunk) }); server.stderr?.on('data', chunk => { diagnostic += String(chunk) })
   try { base = await waitForFixtureServer(server) }
   catch (error) { throw new Error(`${String(error)}\n${diagnostic}`, { cause: error }) }
@@ -393,7 +393,7 @@ it('global Working and cross-project palette keep parked-root status without lis
 it('keeps request waits consistent in threads, global tasks and the palette at phone and desktop widths', () => {
   for (const [width, height] of [[1440, 900], [360, 640]] as const) for (const theme of ['light', 'dark']) {
     browser.setViewport(width, height)
-    browser.goto(`${base}/settings/appearance`)
+    browser.goto(`${base}/p/default/settings/appearance`)
     browser.waitForFunction(`document.querySelector('[data-slot="appearance-theme"]') !== null`)
     // Completed registry chrome can move theme radios; the helper settles before clicking.
     clickAppearanceControl(browser, 'theme', theme)

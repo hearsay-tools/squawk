@@ -65,7 +65,7 @@ beforeAll(async () => {
   git('remote', 'add', 'origin', 'git@github.com:acme/stored-diff-e2e.git')
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(dataRoot, { CEZ_REVIEW_GATE: '1' }),
+    env: fixtureServeEnv(dataRoot, { HSQ_REVIEW_GATE: '1' }),
     stdio: 'ignore',
   })
   baseUrl = await waitForFixtureServer(server)

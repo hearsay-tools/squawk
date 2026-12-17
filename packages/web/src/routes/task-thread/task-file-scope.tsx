@@ -38,7 +38,7 @@ export function TaskFileScope({ runId, projectId, children }: { runId: string; p
 
 function ScopedTaskFiles({ runId, screenRoutes, children }: Omit<ScopeProps, 'projectId'>) {
   // File links use the run’s route owner, never ambient viewer scope.
-  // A route without a project stays unscoped so owner resolution remains possible.
+  // A route without a project stays unscoped rather than guessing the owner.
   const { projectId } = useParams<{ projectId?: string | undefined }>()
   return <ProvideTaskFiles runId={runId} projectId={projectId} screenRoutes={screenRoutes}>{children}</ProvideTaskFiles>
 }

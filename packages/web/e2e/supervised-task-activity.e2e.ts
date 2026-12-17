@@ -97,7 +97,7 @@ beforeAll(async () => {
     line(askingId, 3, 'worker-question-routed', { askSeq: 2, messageId: randomUUID(), parentRunId: parentId }),
   ].join('\n') + '\n')
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
-    { env: fixtureServeEnv(root, { CEZ_AUTONAME: '0' }), stdio: ['ignore', 'pipe', 'pipe'] })
+    { env: fixtureServeEnv(root, { HSQ_AUTONAME: '0' }), stdio: ['ignore', 'pipe', 'pipe'] })
   server.stdout?.on('data', chunk => { diagnostic += String(chunk) }); server.stderr?.on('data', chunk => { diagnostic += String(chunk) })
   try { base = await waitForFixtureServer(server) }
   catch (error) { throw new Error(`${String(error)}\n${diagnostic}`, { cause: error }) }

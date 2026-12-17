@@ -57,7 +57,7 @@ const allNavLinks = (root = sidebar()) => Array.from(root.querySelectorAll<HTMLA
 
 describe('AppShell', () => {
   it('lists every available view as a labeled row and marks the current one, with no More menu (hearsay-tools/squawk#5162)', () => {
-    renderShell('/automations', { navigation: bundledNavigation() })
+    renderShell('/p/acme/automations', { navigation: bundledNavigation() })
     expect(allNavLinks(nav()).map(a => a.textContent)).toEqual([
       'Needs you', 'Working', 'Finished', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
@@ -65,14 +65,14 @@ describe('AppShell', () => {
     expect(within(nav()).queryByRole('button')).toBeNull()
     expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')).toBeNull()
     fireEvent.click(within(nav()).getByRole('link', { name: 'Workflows' }))
-    expect(screen.getByTestId('location').textContent).toBe('/workflows')
+    expect(screen.getByTestId('location').textContent).toBe('/p/acme/workflows')
   })
 
   it.each([
-    ['/automations', 'Automations'],
-    ['/git/commits', 'Git'],
-    ['/workflows', 'Workflows'],
-    ['/reports', 'Reports'],
+    ['/p/acme/automations', 'Automations'],
+    ['/p/acme/git/commits', 'Git'],
+    ['/p/acme/workflows', 'Workflows'],
+    ['/p/acme/reports', 'Reports'],
   ])('lights the %s row itself, never a detached pill', (entry, label) => {
     renderShell(entry, { navigation: bundledNavigation() })
     const current = nav().querySelectorAll('[aria-current="page"]')
@@ -93,14 +93,14 @@ describe('AppShell', () => {
   )
 
   it('links Git to /git and lights it on a Git route', () => {
-    renderShell('/git/commits', { })
+    renderShell('/p/acme/git/commits', { })
     const git = within(nav()).getByRole('link', { name: 'Git' })
     expect(git.getAttribute('aria-current')).toBe('page')
-    expect(git.getAttribute('href')).toBe('/git')
+    expect(git.getAttribute('href')).toBe('/p/acme/git')
   })
 
   it.each([false, true])('lists Reports after Workflows with automations=%s', automationsAvailable => {
-    renderShell('/reports', { navigation: bundledNavigation({ automations: automationsAvailable }) })
+    renderShell('/p/acme/reports', { navigation: bundledNavigation({ automations: automationsAvailable }) })
     expect(allNavLinks(nav()).map(a => a.getAttribute('aria-label'))).toEqual([
       'Needs you', 'Working', 'Finished', 'Git', 'GitHub', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
@@ -108,7 +108,7 @@ describe('AppShell', () => {
   })
 
   it('drops the Reports row and clears the /reports active state when reportsAvailable is false', () => {
-    renderShell('/reports', { navigation: bundledNavigation({ automations: false, reports: false }) })
+    renderShell('/p/acme/reports', { navigation: bundledNavigation({ automations: false, reports: false }) })
     expect(within(nav()).queryByRole('link', { name: 'Reports' })).toBeNull()
     expect(nav().querySelector('[aria-current="page"]')).toBeNull()
     expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
@@ -187,7 +187,7 @@ describe('AppShell', () => {
   })
 
   it('resets the main scroller when leaving GitHub for Tasks (#580)', () => {
-    renderShell('/github/issues/42', {}, <RouterLink to="/tasks">Tasks</RouterLink>)
+    renderShell('/p/acme/github/issues/42', {}, <RouterLink to="/p/acme/tasks">Tasks</RouterLink>)
     const main = screen.getByRole('main')
     main.scrollTop = 640
 
@@ -210,22 +210,22 @@ describe('AppShell', () => {
 
   it('leaves task-to-task arrival to the destination transcript owner (#761)', () => {
     renderShell(
-      '/tasks/source',
+      '/p/acme/tasks/source',
       {},
-      <RouterLink to="/tasks/destination">Switch task</RouterLink>,
+      <RouterLink to="/p/acme/tasks/destination">Switch task</RouterLink>,
     )
     const main = screen.getByRole('main')
     main.scrollTop = 640
 
     fireEvent.click(within(main).getByRole('link', { name: 'Switch task' }))
 
-    expect(screen.getByTestId('location').textContent).toBe('/tasks/destination')
+    expect(screen.getByTestId('location').textContent).toBe('/p/acme/tasks/destination')
     expect(main.scrollTop).toBe(640)
   })
 
   it.each([
-    ['/git?view=repo', '/git'],
-    ['/git', '/git?view=repo'],
+    ['/p/acme/git?view=repo', '/p/acme/git'],
+    ['/p/acme/git', '/p/acme/git?view=repo'],
   ])('resets the main scroller on the Git worktree/repository switch %s to %s', (from, to) => {
     renderShell(from, {}, <RouterLink to={to}>Switch Git view</RouterLink>)
     const main = screen.getByRole('main')
@@ -239,30 +239,30 @@ describe('AppShell', () => {
   it('keeps the scroll on desktop when only the selected commit changes, so a click deep in the list stays put', () => {
     // This file's matchMedia matches nothing (a phone); match the desktop query alone.
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
-    renderShell('/tasks/run-1/commits/aaa', {}, <RouterLink to="/tasks/run-1/commits/bbb">Next commit</RouterLink>)
+    renderShell('/p/acme/tasks/run-1/commits/aaa', {}, <RouterLink to="/p/acme/tasks/run-1/commits/bbb">Next commit</RouterLink>)
     const main = screen.getByRole('main')
     main.scrollTop = 640
 
     fireEvent.click(within(main).getByRole('link', { name: 'Next commit' }))
 
-    expect(screen.getByTestId('location').textContent).toBe('/tasks/run-1/commits/bbb')
+    expect(screen.getByTestId('location').textContent).toBe('/p/acme/tasks/run-1/commits/bbb')
     expect(main.scrollTop).toBe(640)
   })
 
   it('resets the scroll on a phone, where a commit opens on a page of its own', () => {
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
-    renderShell('/git/commits/aaa', {}, <RouterLink to="/git/commits/bbb">Next commit</RouterLink>)
+    renderShell('/p/acme/git/commits/aaa', {}, <RouterLink to="/p/acme/git/commits/bbb">Next commit</RouterLink>)
     const main = screen.getByRole('main')
     main.scrollTop = 640
 
     fireEvent.click(within(main).getByRole('link', { name: 'Next commit' }))
 
-    expect(screen.getByTestId('location').textContent).toBe('/git/commits/bbb')
+    expect(screen.getByTestId('location').textContent).toBe('/p/acme/git/commits/bbb')
     expect(main.scrollTop).toBe(0)
   })
 
   it('keeps the main scroller for an unrelated Git search change', () => {
-    renderShell('/git', {}, <RouterLink to="/git?other=1">Filter</RouterLink>)
+    renderShell('/p/acme/git', {}, <RouterLink to="/p/acme/git?other=1">Filter</RouterLink>)
     const main = screen.getByRole('main')
     main.scrollTop = 640
 
@@ -272,18 +272,18 @@ describe('AppShell', () => {
   })
 
   it('restores the generic top reset when leaving a task thread (#761)', () => {
-    renderShell('/tasks/source')
+    renderShell('/p/acme/tasks/source')
     const main = screen.getByRole('main')
     main.scrollTop = 640
 
     fireEvent.click(within(nav()).getByRole('link', { name: 'GitHub' }))
 
-    expect(screen.getByTestId('location').textContent).toBe('/github')
+    expect(screen.getByTestId('location').textContent).toBe('/p/acme/github')
     expect(main.scrollTop).toBe(0)
   })
 
-  it('grants scroll ownership only to exact scoped and unscoped main task routes', () => {
-    expect(routeOwnsScrollArrival('/tasks/run-1')).toBe(true)
+  it('grants scroll ownership only to exact scoped main task routes', () => {
+    expect(routeOwnsScrollArrival('/tasks/run-1')).toBe(false)
     expect(routeOwnsScrollArrival('/p/cezar/tasks/run-1')).toBe(true)
     expect(routeOwnsScrollArrival('/p/demo/TASKS/run-1')).toBe(true)
     expect(routeOwnsScrollArrival('/p/demo/tasks/run-1//')).toBe(true)
@@ -331,7 +331,7 @@ describe('AppShell', () => {
       ['/p/acme/needs-you', 'Needs you'],
       ['/p/acme/working', 'Working'],
       ['/p/acme/finished', 'Finished'],
-      ['/skills', 'Skills'],
+      ['/p/acme/skills', 'Skills'],
     ]
 
     for (const [entry, active] of cases) {
@@ -346,7 +346,7 @@ describe('AppShell', () => {
     }
 
     it('lights nothing on a full-screen surface like /new', () => {
-      renderShell('/new')
+      renderShell('/p/acme/new')
       expect(within(nav()).queryAllByRole('link', { current: 'page' })).toHaveLength(0)
     })
   })
@@ -443,7 +443,7 @@ describe('AppShell', () => {
   })
 
   it('titles the mobile bar from the active route', () => {
-    renderShell('/skills')
+    renderShell('/p/acme/skills')
     const bar = document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
     expect(within(bar).getByText('Skills')).toBeTruthy()
   })

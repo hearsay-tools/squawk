@@ -3,7 +3,7 @@
  * it showed and how wide its pane was. An older entry's `open` field is not read: the route decides
  * if Preview shows (hearsay-tools/squawk#4695). The pure half: no React, no side effects
  * beyond `localStorage`. Like the stream quality and the split width, it belongs to the browser you
- * sit at, so no config key and no `CEZ_*` flag. Storage that is absent, unreadable or hand-edited
+ * sit at, so no config key and no `HSQ_*` flag. Storage that is absent, unreadable or hand-edited
  * reads as no memory, and the pane opens as it always did.
  */
 

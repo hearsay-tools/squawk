@@ -10,7 +10,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 // fixture-server starts: 1
 
 /**
- * Remote settings administration (hearsay-tools/cezarion#2428): a remote cockpit (CEZ_REMOTE=1)
+ * Remote settings administration (hearsay-tools/cezarion#2428): a remote cockpit (HSQ_REMOTE=1)
  * shows Agent config and worktree setup read-only until the host operator runs
  * `cez remote-settings enable`, then edits both under a warning, and is read-only again after
  * `disable`. The switch is the host CLI, never a browser action.
@@ -28,7 +28,7 @@ beforeAll(async () => {
   execFileSync('git', ['init', '-b', 'main', root], { stdio: 'ignore' })
   execFileSync('git', ['-C', root, '-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', 'commit', '--allow-empty', '-m', 'fixture'], { stdio: 'ignore' })
   mkdirSync(join(root, '.ai/squawk'), { recursive: true })
-  env = fixtureServeEnv(root, { CEZ_REMOTE: '1' })
+  env = fixtureServeEnv(root, { HSQ_REMOTE: '1' })
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
   url = await waitForFixtureServer(server)
   project = await bootProjectId(url)

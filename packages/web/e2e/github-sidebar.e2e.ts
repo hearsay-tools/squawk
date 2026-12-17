@@ -188,8 +188,8 @@ beforeAll(async () => {
     run('task-pr-only', { pullRequestUrl: `https://github.com/${REPO}/pull/201` }),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
-    // CEZ_AUTOMATIONS=1 adds Automations, so the view tabs carry their most crowded set: a More menu beside six views.
-    env: { ...fixtureServeEnv(root), CEZ_AUTOMATIONS: '1' }, stdio: 'ignore',
+    // HSQ_AUTOMATIONS=1 adds Automations, so the view tabs carry their most crowded set: a More menu beside six views.
+    env: { ...fixtureServeEnv(root), HSQ_AUTOMATIONS: '1' }, stdio: 'ignore',
   })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
@@ -384,7 +384,7 @@ describe('GitHub desktop sidebar (#622)', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     // A page early in the list (Settings sits last) and one the old strip hid behind More (Git).
     for (const { path, active } of [
-      { path: '/settings', active: 'Settings' },
+      { path: scoped('/settings'), active: 'Settings' },
       { path: scoped('/git'), active: 'Git' },
     ]) {
       browser.goto(`${base}${path}`)
@@ -427,7 +427,7 @@ describe('GitHub desktop sidebar (#622)', () => {
     browser.click('[data-slot="view-tabs"] a[aria-label="Needs you"]')
     browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null && document.querySelector(${JSON.stringify(SIDEBAR)}) === null`)
 
-    browser.goto(`${base}/settings/agent-defaults`)
+    browser.goto(`${base}/p/default/settings/agent-defaults`)
     browser.waitForFunction(`document.querySelector('[data-slot="settings-sidebar"] [data-section="agent-defaults"][aria-current="page"]') !== null`)
     expect(browser.count(SIDEBAR)).toBe(0)
   }, 90_000)

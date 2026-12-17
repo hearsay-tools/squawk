@@ -13,7 +13,7 @@ import { pathShown } from './route-shown'
 
 /**
  * Plan mode end-to-end (R4 Step 1.2, #383 + spec 008) against a LIVE dry-run server. Under
- * CEZ_DRY_RUN the planner runs the bundled mock CLI, which answers `[cez-planner]` calls with a
+ * HSQ_DRY_RUN the planner runs the bundled mock CLI, which answers `[cez-planner]` calls with a
  * DETERMINISTIC 3-step chain (Implement / Verify `npm test` / Review — whose made-up
  * `code-review` skill the sanitizer strips, leaving the prompt). So the whole loop is provable
  * without tokens: toggle → plan → review overlay → save-as-chain (+409 overwrite) → edit →
@@ -30,7 +30,7 @@ let baseUrl: string
 let bootProject: string
 
 /** A flat route target under this server's own project prefix (multi-project spec, step 3.2):
- *  every cockpit link is scoped, and every legacy flat URL redirects onto its scoped twin. */
+ *  every project link is scoped. */
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
 beforeAll(async () => {

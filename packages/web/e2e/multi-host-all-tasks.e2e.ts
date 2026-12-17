@@ -45,7 +45,7 @@ beforeAll(async () => {
   mkdirSync(remoteData, { recursive: true })
   initFixtureGitRepo(mainRepo, 'Local Shared App')
 
-  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', CEZ_AUTONAME: '0' })
+  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', HSQ_AUTONAME: '0' })
   const remoteRepo = join(remoteEnv.HOME!, 'projects', 'shared-application-with-long-project-name')
   mkdirSync(remoteRepo, { recursive: true })
   initFixtureGitRepo(remoteRepo, 'Remote Shared App')
@@ -64,7 +64,7 @@ beforeAll(async () => {
   }))
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
-  const mainEnv = fixtureServeEnv(mainRepo, { CEZ_AUTONAME: '0' })
+  const mainEnv = fixtureServeEnv(mainRepo, { HSQ_AUTONAME: '0' })
   mainEnv.PATH = `${fakeBinDir}:${mainEnv.PATH ?? ''}`
   mainServer = spawnFixtureServer([squawkCli, 'serve', '--repo', mainRepo, '--port', '0', '--no-open'], { env: mainEnv, stdio: 'ignore' })
   mainOrigin = await waitForFixtureServer(mainServer)

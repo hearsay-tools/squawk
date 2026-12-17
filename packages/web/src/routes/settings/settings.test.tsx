@@ -142,7 +142,7 @@ const GLOBAL_SECTIONS = [
 
 describe('the settings shell', () => {
   it('renders the mobile PROJECT nav from the registry — project sections only', async () => {
-    await renderAt('/settings/agent-defaults')
+    await renderAt('/p/boot/settings/agent-defaults')
     const nav = document.querySelector('[data-slot="settings-nav-mobile"]')!
     const ids = [...nav.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section'))
     expect(ids).toEqual(PROJECT_SECTIONS)
@@ -194,7 +194,7 @@ describe('the settings shell', () => {
       bootProject: 'boot',
       projectsDir: '~/cezar/projects',
     })
-    await renderAt('/settings/agent-defaults', client)
+    await renderAt('/p/boot/settings/agent-defaults', client)
     const heading = document.querySelector('[data-slot="settings-main-header"] h1')!
     expect(heading.querySelector('.max-md\\:hidden')?.textContent).toBe('Agent defaults')
     expect(heading.querySelector('[data-page-header-scope]')?.textContent).toBe('· acme-api')
@@ -211,7 +211,7 @@ describe('the settings shell', () => {
   })
 
   it('every section keeps a way BACK to the index: the "General" nav entry', async () => {
-    await renderAt('/settings/worktrees')
+    await renderAt('/p/boot/settings/worktrees')
     // Project scope: scoped like every other project link, and pointing at the area index.
     expect(
       document.querySelector('[data-slot="settings-nav-mobile"] [data-slot="settings-nav-index"]')?.getAttribute('href'),
@@ -221,7 +221,7 @@ describe('the settings shell', () => {
   })
 
   it('"General" is the current page on the index itself, and absent from the global area', async () => {
-    await renderAt('/settings')
+    await renderAt('/p/boot/settings')
     expect(
       document.querySelector('[data-slot="settings-nav-mobile"] [data-slot="settings-nav-index"]')?.getAttribute('aria-current'),
     ).toBe('page')
@@ -249,7 +249,7 @@ describe('the settings shell', () => {
   })
 
   it('/settings groups the mobile project sections inside one "Other project settings" card', async () => {
-    await renderAt('/settings')
+    await renderAt('/p/boot/settings')
     const card = document.querySelector('[data-slot="settings-other-card"]')!
     expect(card).not.toBeNull()
     expect(card.querySelector('h2')?.textContent).toBe('Other project settings')
@@ -274,9 +274,7 @@ describe('the settings shell', () => {
   })
 
   it('a moved section keeps its old URL working: /settings/appearance → the global twin', async () => {
-    await renderAt('/settings/appearance')
-    // Legacy flat URL → boot project → the section's new global home. Two redirects, one hop
-    // each, and the address bar ends up naming the real place.
+    await renderAt('/p/boot/settings/appearance')
     await waitFor(() => {
       expect(document.querySelector('[data-route="settings-global-appearance"]')).not.toBeNull()
     })
@@ -401,7 +399,7 @@ describe('the settings split writes the right store', () => {
   })
 
   it('agent defaults → the project-scoped /api/v1/config, never the workspace routes', async () => {
-    await renderAt('/settings/agent-defaults')
+    await renderAt('/p/boot/settings/agent-defaults')
     const runner = await waitFor(() => {
       const el = runnerRow('[data-value="codex"]')
       expect(el).not.toBeNull()

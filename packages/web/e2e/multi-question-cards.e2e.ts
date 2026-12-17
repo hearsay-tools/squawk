@@ -181,7 +181,7 @@ beforeAll(async () => {
   ])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
-    { env: fixtureServeEnv(root, { CEZ_AUTONAME: '0' }), stdio: 'ignore' }, { deadline })
+    { env: fixtureServeEnv(root, { HSQ_AUTONAME: '0' }), stdio: 'ignore' }, { deadline })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
   mkdirSync(artifacts, { recursive: true })
