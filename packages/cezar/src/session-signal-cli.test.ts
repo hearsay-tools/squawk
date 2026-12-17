@@ -49,10 +49,6 @@ const agents: number[] = [];
 const env = () => {
   const vars: NodeJS.ProcessEnv = { ...process.env, HSQ_DRY_RUN: '1', HSQ_HOME: join(root, 'home'),
     HSQ_CLAUDE_BIN: join(root, 'stalling-agent.mjs') };
-  for (const [key, value] of Object.entries(vars)) {
-    if (key.startsWith('HSQ_')) vars[`HSQ_${key.slice(4)}`] = value;
-  }
-  delete vars.HSQ_AUTOMATIONS;
   delete vars.HSQ_AUTOMATIONS;
   return vars;
 };

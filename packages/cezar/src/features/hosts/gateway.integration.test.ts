@@ -44,7 +44,6 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
     { timeout: 45_000 },
     async () => {
       vi.stubEnv('HSQ_DRY_RUN', '1');
-      vi.stubEnv('HSQ_DRY_RUN', '1');
       vi.stubEnv('HSQ_AUTONAME', '0');
       vi.stubEnv('HSQ_REMOTE', '1');
 

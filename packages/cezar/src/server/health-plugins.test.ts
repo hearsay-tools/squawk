@@ -33,7 +33,6 @@ describe('GET /api/v1/health — plugins', () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'hsq-health-plugins-'));
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     vi.stubEnv('HSQ_REMOTE', '');
-    vi.stubEnv('HSQ_REMOTE', '');
     vi.stubEnv('HSQ_DRY_RUN', '1');
     report.current = undefined;
   });

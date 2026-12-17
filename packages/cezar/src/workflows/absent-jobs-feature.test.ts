@@ -19,8 +19,6 @@ describe('boot and task execution with bundled jobs feature absent (hearsay-tool
   beforeEach(async () => {
     vi.resetModules();
     vi.stubEnv('HSQ_REVIEW_GATE', '0');
-    vi.stubEnv('HSQ_REVIEW_GATE', '0');
-    vi.stubEnv('HSQ_AUTONAME', '0');
     vi.stubEnv('HSQ_AUTONAME', '0');
     root = mkdtempSync(join(tmpdir(), 'hsq-absent-feature-'));
     emptyFeatures = mkdtempSync(join(root, 'features-'));

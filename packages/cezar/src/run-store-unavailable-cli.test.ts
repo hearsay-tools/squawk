@@ -30,7 +30,6 @@ let server: ChildProcess | undefined;
 const env = () => {
   const vars: NodeJS.ProcessEnv = { ...process.env, HSQ_DRY_RUN: '1', HSQ_HOME: join(root, 'home') };
   delete vars.HSQ_AUTOMATIONS;
-  delete vars.HSQ_AUTOMATIONS;
   return vars;
 };
 

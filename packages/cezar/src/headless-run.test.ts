@@ -104,7 +104,7 @@ describe('runHeadless', () => {
     expect(f.output.log).toHaveBeenCalledWith('task output');
     expect([f.listeners('run.created'), f.listeners('run.updated'), f.listeners('run.event')]).toEqual([0, 0, 0]);
     expect(f.startRun).toHaveBeenCalledWith(QUICK_TASK_WORKFLOW, { task: 'the task', model: 'model', ...access });
-    expect(f.sessionController.attachProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'headless', root: '/repo', home: f.home, store: f.store }));
+    expect(f.sessionController.attachProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'project', root: '/repo', home: f.home, store: f.store }));
     expect(f.output.log.mock.calls.some(([line]) => String(line).includes('changes ready for review'))).toBe(final === 'review');
     expect(f.fakeProcess.eventNames()).toEqual([]);
   });

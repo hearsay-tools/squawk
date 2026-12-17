@@ -168,7 +168,6 @@ describe('bundled reports feature present vs absent', () => {
     mkdirSync(projectPaths(repoRoot).write, { recursive: true });
     vi.stubEnv('HSQ_DRY_RUN', '1');
     vi.stubEnv('HSQ_REMOTE', '');
-    vi.stubEnv('HSQ_REMOTE', '');
   });
 
   afterEach(() => {

@@ -17,9 +17,12 @@ export { coreSessionCredentialLaunchPart };
 export const artifactsLaunchPart: LaunchPartDefinition = {
   id: 'artifacts',
   order: 30,
-  contribute({ dataDir, runId }) {
+  contribute({ dataDir, runId, cockpit, projectId }) {
     const directory = provisionArtifactDirectory(dataDir, runId);
-    return { env: productEnvEntries('ARTIFACTS_DIR', directory), prompt: artifactInstructions(directory) };
+    // Headless runs have a registered owner but no cockpit address to supply it.
+    const env = productEnvEntries('ARTIFACTS_DIR', directory);
+    if (!cockpit && projectId) Object.assign(env, productEnvEntries('PROJECT_ID', projectId));
+    return { env, prompt: artifactInstructions(directory) };
   },
 };
 

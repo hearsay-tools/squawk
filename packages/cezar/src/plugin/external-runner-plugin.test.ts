@@ -105,7 +105,6 @@ async function bootInProcess() {
 /** `GET /api/v1/health` of a local cockpit, which names each plugin's folder. */
 async function health() {
   vi.stubEnv('HSQ_REMOTE', '');
-  vi.stubEnv('HSQ_REMOTE', '');
   const { RunStore } = await import('../runs/store.ts');
   const { createApp } = await import('../server/server.ts');
   const { apiRequest } = await import('../server/loopback-request.testkit.ts');

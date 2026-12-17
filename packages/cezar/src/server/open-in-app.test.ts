@@ -271,10 +271,9 @@ describe('agent CLI open targets', () => {
   beforeEach(() => {
     stubDir = mkdtempSync(join(tmpdir(), 'cez-open-in-cli-'));
     vi.stubEnv('PATH', join(stubDir, 'bin'));
-    // No host override: each runner's `*_BIN` setting under both product prefixes.
+    // No host override: each runner's `*_BIN` setting.
     for (const { mock } of registeredRunners()) {
       vi.stubEnv(mock.binEnv, undefined);
-      vi.stubEnv(mock.binEnv.replace(/^HSQ_/, 'HSQ_'), undefined);
     }
   });
 

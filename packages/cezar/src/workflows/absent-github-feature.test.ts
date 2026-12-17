@@ -19,11 +19,8 @@ describe('boot and task execution with the bundled GitHub feature absent (hearsa
   beforeEach(async () => {
     vi.resetModules();
     vi.stubEnv('HSQ_REVIEW_GATE', '0');
-    vi.stubEnv('HSQ_REVIEW_GATE', '0');
-    vi.stubEnv('HSQ_AUTONAME', '0');
     vi.stubEnv('HSQ_AUTONAME', '0');
     // Keeps the health route's runner checks off the network.
-    vi.stubEnv('HSQ_DRY_RUN', '1');
     vi.stubEnv('HSQ_DRY_RUN', '1');
     root = mkdtempSync(join(tmpdir(), 'hsq-absent-github-'));
     emptyFeatures = mkdtempSync(join(root, 'features-'));

@@ -50,7 +50,7 @@ export async function runHeadless(
   access: TaskAccess,
   deps: HeadlessDeps,
 ): Promise<void> {
-  await deps.initWorkspace(repoRoot, home);
+  const projectId = await deps.initWorkspace(repoRoot, home);
   const { workflows, issues } = await deps.loadWorkflows(repoRoot);
   for (const issue of issues) deps.console.error(`! skipped ${issue.path}: ${issue.message}`);
   const name = workflowName ?? 'quick-task';
@@ -127,7 +127,7 @@ export async function runHeadless(
     await semaphore.refresh();
     const manager = new deps.RunManager(store, repoRoot, { skillCatalog: new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() }), home, createRunner: deps.createRunner, semaphore, acquireCiResources });
     sessionController.attachProject({
-      id: 'headless',
+      id: projectId ?? 'default',
       root: repoRoot,
       dataDir: projectPaths(repoRoot).write,
       store,

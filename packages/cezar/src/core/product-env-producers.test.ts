@@ -35,6 +35,9 @@ it('launch context and continuation env generate only HSQ names', async () => {
   const context = {dataDir: root, repoRoot: root, home: Home.sandbox(join(root, 'home'))} as Parameters<typeof agentEnv>[0];
   const cockpit = {origin: 'http://127.0.0.1:4321', projectId: 'project'};
   const artifacts = await artifactsLaunchPart.contribute({...context, runId: 'run-id', cockpit, env: {}});
+  const headless = await artifactsLaunchPart.contribute({...context, runId: 'other', projectId: 'owner', cockpit: undefined, env: {}});
+  expect(headless?.env?.HSQ_PROJECT_ID).toBe('owner');
+  expect(headless?.env?.HSQ_COCKPIT_URL).toBeUndefined();
   const generated = {...agentEnv(context, cockpit, 'run-id'), ...artifacts?.env};
   for (const suffix of ['ARTIFACTS_DIR', 'HANDOFF_FILE', 'TASK_ID', 'COCKPIT_URL', 'PROJECT_ID']) {
     expect(generated[`CEZ_${suffix}`]).toBeUndefined();

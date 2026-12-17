@@ -119,12 +119,6 @@ export function registerDelegationIntegrationGroup(group: 'reviewed-integration'
 
   async function command<T = Record<string, unknown>>(id: string, args: string[], code = 0): Promise<T> {
     const env: NodeJS.ProcessEnv = { ...process.env, ...environments.get(id), PATH: '' };
-    for (const name of Object.keys(env)) {
-      if (!name.startsWith('HSQ_')) continue;
-      const preferred = 'HSQ_' + name.slice(4);
-      env[preferred] = env[name];
-      delete env[name];
-    }
     const result = await execFile(process.execPath, [cli.entry, 'worker', ...args], {
       cwd: root, env, timeout: 45_000,
     }).then(value => ({ ...value, code: 0 }), (error: { stdout: string; stderr: string; code: number }) => error);
