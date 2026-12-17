@@ -7,9 +7,7 @@ import {
   readStoredSidebarOrigin,
   SIDEBAR_ORIGIN_STORAGE_KEY,
   sidebarBuckets,
-  sidebarSectionPath,
   sidebarHidesRun,
-  sidebarSweepRuns,
   writeStoredSidebarOrigin,
 } from './sidebar-origin'
 import type { QuickListBucket } from './task-groups'
@@ -33,15 +31,20 @@ const worker = (over: Partial<RunRecord> = {}): RunSummary => ({ ...auto(over), 
 const shape = (buckets: QuickListBucket[]) => buckets.map((bucket) => `${bucket.label}: ${bucket.rows.map((row) => row.run.id).join(', ')}`)
 
 const fixture = () => [
-  run({ id: 'manual', status: RUN_STATUS.running }),
-  run({ id: 'autonomous', autonomous: true }),
+  run({ id: 'manual', status: RUN_STATUS.running, pinned: true }),
+  run({ id: 'manual-unpinned', status: RUN_STATUS.running }),
+  run({ id: 'autonomous', autonomous: true, pinned: true }),
+  run({ id: 'done-unpinned' }),
   run({ id: 'manual-asks', status: RUN_STATUS.waiting }),
-  auto({ id: 'scheduled' }),
-  auto({ id: 'busy', status: RUN_STATUS.running }),
+  run({ id: 'pinned-asks', status: RUN_STATUS.review, pinned: true }),
+  auto({ id: 'scheduled', pinned: true }),
+  auto({ id: 'scheduled-unpinned' }),
+  auto({ id: 'busy', status: RUN_STATUS.running, pinned: true }),
+  auto({ id: 'busy-unpinned', status: RUN_STATUS.running }),
   auto({ id: 'asks', status: RUN_STATUS.waiting }),
-  auto({ id: 'gone', archived: true }),
-  run({ id: 'archived', archived: true }),
-  worker({ id: 'worker', status: RUN_STATUS.waiting }),
+  auto({ id: 'gone', archived: true, pinned: true }),
+  run({ id: 'archived', archived: true, pinned: true }),
+  worker({ id: 'worker', status: RUN_STATUS.waiting, pinned: true }),
 ]
 
 const sorted = (buckets: QuickListBucket[]) => shape(buckets).map((line) => {
@@ -50,65 +53,67 @@ const sorted = (buckets: QuickListBucket[]) => shape(buckets).map((line) => {
 })
 
 describe('sidebarBuckets', () => {
-  it('lists every unarchived task of every origin in the sidebar section order, without workers', () => {
-    expect(sorted(sidebarBuckets(fixture(), 'all'))).toEqual([
-      'Needs you: asks, manual-asks',
+  it('shows every Needs you task (pinned or unpinned) and only pinned Working and Finished tasks, without workers or a Pinned group', () => {
+    const buckets = sidebarBuckets(fixture(), 'all')
+    expect(sorted(buckets)).toEqual([
+      'Needs you: asks, manual-asks, pinned-asks',
       'Working: busy, manual',
       'Finished: autonomous, scheduled',
     ])
+    // A pinned task that needs attention appears once, under Needs you (never duplicated).
+    const allIds = buckets.flatMap((bucket) => bucket.rows.map((row) => row.run.id))
+    expect(allIds.filter((id) => id === 'pinned-asks')).toEqual(['pinned-asks'])
+    expect(buckets.some((bucket) => (bucket.label as string) === 'Pinned')).toBe(false)
   })
 
-  it('filters Working and Finished by recorded origin, never by autonomy, and never Needs you', () => {
+  it('never caps Needs you even with more than ten unpinned attention tasks', () => {
+    const many = Array.from({ length: 14 }, (_, i) =>
+      run({ id: `need-${i}`, status: RUN_STATUS.waiting, createdAt: new Date(1_784_000_000_000 + i * 1_000).toISOString() }),
+    )
+    const buckets = sidebarBuckets(many, 'all')
+    expect(buckets).toHaveLength(1)
+    expect(buckets[0]?.label).toBe('Needs you')
+    expect(buckets[0]?.rows).toHaveLength(14)
+  })
+
+  it('filters pinned Working and Finished by recorded origin, never by autonomy, and never Needs you', () => {
     expect(sorted(sidebarBuckets(fixture(), 'direct'))).toEqual([
-      'Needs you: asks, manual-asks',
+      'Needs you: asks, manual-asks, pinned-asks',
       'Working: manual',
       'Finished: autonomous',
     ])
     expect(sorted(sidebarBuckets(fixture(), 'automations'))).toEqual([
-      'Needs you: asks, manual-asks',
+      'Needs you: asks, manual-asks, pinned-asks',
       'Working: busy',
       'Finished: scheduled',
     ])
   })
 
-  it('drops a section the filter empties', () => {
-    expect(shape(sidebarBuckets([run({ id: 'manual' }), auto({ id: 'asks', status: RUN_STATUS.waiting })], 'automations'))).toEqual(['Needs you: asks'])
-    expect(sidebarBuckets([run({ id: 'manual' })], 'automations')).toEqual([])
+  it('drops sections emptied by pin filtering or the origin filter', () => {
+    expect(shape(sidebarBuckets([run({ id: 'manual', pinned: true }), auto({ id: 'asks', status: RUN_STATUS.waiting })], 'automations'))).toEqual(['Needs you: asks'])
+    expect(sidebarBuckets([run({ id: 'manual', pinned: true })], 'automations')).toEqual([])
+    expect(sidebarBuckets([run({ id: 'unpinned-work', status: RUN_STATUS.running }), run({ id: 'unpinned-done' })], 'all')).toEqual([])
   })
 
-  it('keeps the queue numbers of the whole list under a filter', () => {
-    const queued = [auto({ id: 'first', status: RUN_STATUS.queued }), run({ id: 'second', status: RUN_STATUS.queued })]
+  it('keeps the queue numbers of the whole list for pinned queued tasks under a filter', () => {
+    const queued = [
+      auto({ id: 'first', status: RUN_STATUS.queued, pinned: true }),
+      run({ id: 'second', status: RUN_STATUS.queued, pinned: true }),
+    ]
     const position = (buckets: QuickListBucket[]) => buckets.flatMap((bucket) => bucket.rows).find((row) => row.run.id === 'second')?.queuePosition
+    expect(position(sidebarBuckets(queued, 'direct'))).toBe(2)
     expect(position(sidebarBuckets(queued, 'direct'))).toBe(position(sidebarBuckets(queued, 'all')))
   })
 })
 
-describe('sidebarSweepRuns', () => {
-  it('takes the unarchived runs of the origin the list shows', () => {
-    const ids = (origin: 'all' | 'direct' | 'automations') => sidebarSweepRuns(fixture(), origin).map((r) => r.id)
-    expect(ids('all')).toEqual(['manual', 'autonomous', 'manual-asks', 'scheduled', 'busy', 'asks', 'worker'])
-    expect(ids('direct')).toEqual(['manual', 'autonomous', 'manual-asks'])
-    expect(ids('automations')).toEqual(['scheduled', 'busy', 'asks', 'worker'])
-  })
-})
-
 describe('sidebarHidesRun', () => {
-  it('is true only for an unarchived task of the other origin, under a filter', () => {
+  it('is true only for a pinned unarchived task of the other origin, under a filter', () => {
     const hidden = (origin: 'all' | 'direct' | 'automations') => fixture().map((r) => r.id).filter((id) => sidebarHidesRun(fixture(), origin, id))
     expect(hidden('all')).toEqual([])
-    expect(hidden('direct')).toEqual(['scheduled', 'busy', 'asks', 'worker'])
-    expect(hidden('automations')).toEqual(['manual', 'autonomous', 'manual-asks'])
+    expect(hidden('direct')).toEqual(['scheduled', 'busy', 'worker'])
+    expect(hidden('automations')).toEqual(['manual', 'autonomous', 'pinned-asks'])
     expect(sidebarHidesRun(fixture(), 'direct', 'unknown')).toBe(false)
-  })
-})
-
-describe('sidebarSectionPath', () => {
-  it('opens Working and Finished on the filter, and Needs you on every origin', () => {
-    expect(sidebarSectionPath('Finished', 'all')).toBe('/finished')
-    expect(sidebarSectionPath('Finished', 'direct')).toBe('/finished?origin=direct')
-    expect(sidebarSectionPath('Working', 'automations')).toBe('/working?origin=automations')
-    expect(sidebarSectionPath('Needs you', 'direct')).toBe('/needs-you')
-    expect(sidebarSectionPath('Needs you', 'automations')).toBe('/needs-you')
+    expect(sidebarHidesRun(fixture(), 'direct', 'busy-unpinned')).toBe(false)
   })
 })
 

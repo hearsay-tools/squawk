@@ -168,6 +168,7 @@ beforeAll(async () => {
       waits: [standingPrWait({ watchId: ids.watchFeedback, prNumber: 5191, wakeOn: ['feedback'], reviewDecision: 'CHANGES_REQUESTED', unresolvedThreads: 2, answeredThreads: 1, mergeStateStatus: 'BLOCKED' })],
     }),
     baseRun(ids.pendingFinishRun, 'Land standing PR watch cockpit view', {
+      pinned: true,
       prNumber: 5192, pullRequestUrl: 'https://github.com/hearsay-tools/squawk/pull/5192',
       pendingFinish: { watchId: ids.watchPending, prKey: 'hearsay-tools/squawk#5192', acceptedAt: ts(-60), stepId: 'task' },
       waits: [standingPrWait({ watchId: ids.watchPending, prNumber: 5192, wakeOn: ['check_failed'], reviewDecision: 'APPROVED', isInMergeQueue: true })],
@@ -178,10 +179,12 @@ beforeAll(async () => {
       waits: [standingPrWait({ watchId: ids.watchWithdraw, prNumber: 5193, wakeOn: ['check_failed'], reviewDecision: 'APPROVED', isInMergeQueue: true })],
     }),
     baseRun(ids.runningWatchRun, 'Follow up while watching PR 5194', {
+      pinned: true,
       prNumber: 5194, pullRequestUrl: 'https://github.com/hearsay-tools/squawk/pull/5194',
       waits: [standingPrWait({ watchId: ids.watchRunning, prNumber: 5194, wakeOn: ['feedback', 'check_failed'], reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'BLOCKED' })],
     }),
     baseRun(ids.greenWatchRun, 'Watch a green pull request nobody queued', {
+      pinned: true,
       prNumber: 5195, pullRequestUrl: 'https://github.com/hearsay-tools/squawk/pull/5195',
       waits: [standingPrWait({ watchId: ids.watchGreen, prNumber: 5195, wakeOn: ['check_failed', 'feedback', 'conflict'], reviewDecision: 'APPROVED' })],
     }),

@@ -110,12 +110,6 @@
       "count": 1
     },
     {
-      "file": "sidebar-limits.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.press('ArrowUp')",
-      "count": 1
-    },
-    {
       "file": "skill-search-ranking.e2e.ts",
       "rule": "one-shot-input",
       "site": "browser.click(input)",

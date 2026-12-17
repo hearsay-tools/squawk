@@ -1,42 +1,38 @@
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { hostStorageKey } from './host-storage'
-import { groupRuns, sectionTasksPath, SIDEBAR_BUCKET_ORDER, type QuickListBucket, type SidebarSection } from './task-groups'
+import { groupRuns, SIDEBAR_BUCKET_ORDER, type QuickListBucket } from './task-groups'
 import { matchesOrigin, parseOrigin, type TaskOrigin } from './task-origin'
 
 /**
- * The sidebar task list's origin filter: the pure half.
+ * The sidebar task list's membership and origin filter: the pure half.
  *
- * The sidebar lists every unarchived task in one list. The filter is the Tasks pages' origin
- * filter (`TaskOrigin`), and it removes rows from Working and Finished only. Needs you always
- * lists every origin: a task that waits on the user must not sit behind a filter.
+ * Needs you lists every unarchived root task that needs the user, pinned or unpinned, across every
+ * origin. Working and Finished list only pinned tasks (`run.pinned === true`), narrowed by the
+ * origin filter (`TaskOrigin`) when active. Unpinned Working and Finished tasks live on their own
+ * pages (`/working` and `/finished`).
  */
 
-/** The status sections the sidebar lists for `origin`, before the row budget (`capBuckets`). */
+/** The status sections the sidebar lists for `origin`. */
 export function sidebarBuckets(runs: readonly RunSummary[], origin: TaskOrigin): QuickListBucket[] {
   const buckets = groupRuns(runs.filter((run) => !run.archived), 'active', undefined, SIDEBAR_BUCKET_ORDER)
-  if (origin === 'all') return buckets
   return buckets
-    .map((bucket) => (bucket.label === 'Needs you' ? bucket : { ...bucket, rows: bucket.rows.filter((row) => matchesOrigin(row.run, origin)) }))
+    .map((bucket) => {
+      if (bucket.label === 'Needs you') return bucket
+      return {
+        ...bucket,
+        rows: bucket.rows.filter((row) => row.run.pinned === true && (origin === 'all' || matchesOrigin(row.run, origin))),
+      }
+    })
     .filter((bucket) => bucket.rows.length > 0)
 }
 
-/** The runs a Finished sweep takes under `origin`: the origin the section lists. */
-export function sidebarSweepRuns(runs: readonly RunSummary[], origin: TaskOrigin): RunSummary[] {
-  return runs.filter((run) => !run.archived && matchesOrigin(run, origin))
-}
-
 /**
- * True when the origin filter is what keeps an unarchived task out of the list. Asked for a row
- * that just left the list, so the task is not in Needs you, which the filter never hides.
+ * True when the origin filter is what keeps an unarchived pinned task out of the sidebar. Asked for
+ * a row that just left the list, so the task is not in Needs you, which the filter never hides.
  */
 export function sidebarHidesRun(runs: readonly RunSummary[], origin: TaskOrigin, id: string): boolean {
-  return origin !== 'all' && runs.some((run) => run.id === id && !run.archived && !matchesOrigin(run, origin))
-}
-
-/** Where a cut section's "3 of 24" goes: the Tasks page on the origin that section lists. */
-export function sidebarSectionPath(section: SidebarSection, origin: TaskOrigin): string {
-  return sectionTasksPath(section, section === 'Needs you' || origin === 'all' ? undefined : origin)
+  return origin !== 'all' && runs.some((run) => run.id === id && !run.archived && run.pinned === true && !matchesOrigin(run, origin))
 }
 
 export const SIDEBAR_ORIGIN_STORAGE_KEY = 'cez-sidebar-origin'

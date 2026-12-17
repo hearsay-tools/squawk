@@ -46,8 +46,8 @@ beforeAll(async () => {
     notify: true,
   } satisfies Partial<RunRecord>)),
     fin,
-    // The same run, read: the open task outside Needs you, which takes the neutral selected fill.
-    ({ ...fin, id: 'seen', title: 'Seen task', seenAt: fin.finishedAt } satisfies Partial<RunRecord>),
+    // The same run, read and pinned: the open task outside Needs you, which takes the neutral selected fill.
+    ({ ...fin, id: 'seen', title: 'Seen task', seenAt: fin.finishedAt, pinned: true } satisfies Partial<RunRecord>),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root), stdio: 'ignore',

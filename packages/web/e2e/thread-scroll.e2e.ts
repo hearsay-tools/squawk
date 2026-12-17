@@ -62,6 +62,7 @@ const RUN = ({
   title: 'Walk the whole git history in passes',
   titleSummary: 'Walk the whole git history',
   task: 'Walk the whole git history in passes.',
+  pinned: true,
   tokensUsed: TURNS * 150,
   steps: [record.steps[0]!],
   pullRequestUrl: undefined,

@@ -1,3 +1,4 @@
+// real-clock: scheduled Working fixtures require future autoResumeAt timestamps relative to the live server clock; no clock-boundary assertions.
 import type { ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,33 +9,161 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
-import { waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 import { focusWithKeyboard } from './contrast'
 // fixture-server starts: 1
 
+/**
+ * Sidebar task membership, uncapped Needs you, pinned-only Working/Finished, unpinning focus
+ * recovery + page reachability, desktop/mobile folding, and saved `sidebarLimits` tolerance
+ * (hearsay-tools/squawk#5454).
+ */
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/sidebar-limits')
 let browser: AgentBrowser
 let server: ChildProcess
 let root: string
 let base: string
 let project: string
+
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-sidebar-limits-'))
   mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   mkdirSync(artifacts, { recursive: true })
-  const runs = [RUN_STATUS.waiting, RUN_STATUS.done, RUN_STATUS.running].flatMap((status, section) => Array.from({ length: 4 }, (_, i) => ({
-    id: `limit-${section}-${i}`, title: `${['Needs attention', 'Finished task', 'Working task'][section]} ${i + 1}`, task: 'Sidebar fixture',
-    workflow: 'quick-task', runner: 'claude', status: status === RUN_STATUS.running ? RUN_STATUS.waiting : status, ...(status === RUN_STATUS.running ? ({ autoResumeAt: new Date(Date.now() + 86_400_000).toISOString() } satisfies Partial<RunRecord>) : {}), createdAt: new Date(Date.now() - i * 60000).toISOString(),
-    tokensUsed: 0, archived: false, steps: [],
-  } satisfies Partial<RunRecord>)))
+  const now = Date.now()
+  const futureResume = new Date(now + 86_400_000).toISOString()
+  const runs: Array<Partial<RunRecord> & { id: string }> = [
+    // 11 unpinned Needs you rows + 1 pinned Needs you row (= 12 total, >10, never capped, pinned appears once).
+    ...Array.from({ length: 11 }, (_, i) => ({
+      id: `need-plain-${i}`,
+      title: `Needs attention ${i + 1}`,
+      task: 'Sidebar fixture',
+      workflow: 'quick-task',
+      runner: 'claude',
+      status: RUN_STATUS.waiting,
+      createdAt: new Date(now - (i + 1) * 60_000).toISOString(),
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+    })),
+    {
+      id: 'need-pinned',
+      title: 'Pinned attention task',
+      task: 'Sidebar fixture',
+      workflow: 'quick-task',
+      runner: 'claude',
+      status: RUN_STATUS.review,
+      pinned: true,
+      pinnedAt: new Date(now - 30_000).toISOString(),
+      createdAt: new Date(now - 30_000).toISOString(),
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+    },
+    // Working: 2 pinned + 1 unpinned (only pinned appear in sidebar; all 3 appear on /working).
+    {
+      id: 'work-pin-1',
+      title: 'Pinned working 1',
+      task: 'Sidebar fixture',
+      workflow: 'quick-task',
+      runner: 'claude',
+      status: RUN_STATUS.waiting,
+      autoResumeAt: futureResume,
+      pinned: true,
+      pinnedAt: new Date(now - 20_000).toISOString(),
+      createdAt: new Date(now - 20_000).toISOString(),
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+    },
+    {
+      id: 'work-pin-2',
+      title: 'Pinned working 2',
+      task: 'Sidebar fixture',
+      workflow: 'quick-task',
+      runner: 'claude',
+      status: RUN_STATUS.waiting,
+      autoResumeAt: futureResume,
+      pinned: true,
+      pinnedAt: new Date(now - 25_000).toISOString(),
+      createdAt: new Date(now - 25_000).toISOString(),
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+    },
+    {
+      id: 'work-unpinned',
+      title: 'Unpinned working',
+      task: 'Sidebar fixture',
+      workflow: 'quick-task',
+      runner: 'claude',
+      status: RUN_STATUS.waiting,
+      autoResumeAt: futureResume,
+      createdAt: new Date(now - 40_000).toISOString(),
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+    },
+    // Finished: 2 pinned + 1 unpinned (only pinned appear in sidebar; all 3 appear on /finished).
+    {
+      id: 'done-pin-1',
+      title: 'Pinned finished 1',
+      task: 'Sidebar fixture',
+      workflow: 'quick-task',
+      runner: 'claude',
+      status: RUN_STATUS.done,
+      pinned: true,
+      pinnedAt: new Date(now - 10_000).toISOString(),
+      createdAt: new Date(now - 10_000).toISOString(),
+      finishedAt: new Date(now - 10_000).toISOString(),
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+    },
+    {
+      id: 'done-pin-2',
+      title: 'Pinned finished 2',
+      task: 'Sidebar fixture',
+      workflow: 'quick-task',
+      runner: 'claude',
+      status: RUN_STATUS.done,
+      pinned: true,
+      pinnedAt: new Date(now - 15_000).toISOString(),
+      createdAt: new Date(now - 15_000).toISOString(),
+      finishedAt: new Date(now - 15_000).toISOString(),
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+    },
+    {
+      id: 'done-unpinned',
+      title: 'Unpinned finished',
+      task: 'Sidebar fixture',
+      workflow: 'quick-task',
+      runner: 'claude',
+      status: RUN_STATUS.done,
+      createdAt: new Date(now - 50_000).toISOString(),
+      finishedAt: new Date(now - 50_000).toISOString(),
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+    },
+  ]
   seedRuns(root, runs)
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root), stdio: 'ignore',
   })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
+  // Legacy stored sidebarLimits in ui-state must remain readable without error and never cap the sidebar.
+  const putRes = await fetch(`${base}/api/v1/p/${project}/ui-state`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sidebarLimits: { overall: 3, needsYou: 1, finished: 1, working: 1 } }),
+  })
+  expect(putRes.ok).toBe(true)
   browser = AgentBrowser.open(`sidebar-limits-${process.pid}`)
 }, 90_000)
+
 afterAll(async () => {
   browser?.close()
   await stopFixtureServer(server)
@@ -42,66 +171,146 @@ afterAll(async () => {
 })
 
 for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
-  it(`${width}px ${theme}: saves with keyboard, reloads, and caps sidebar with usable targets`, async () => {
-    await fetch(`${base}/api/v1/p/${project}/ui-state`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sidebarLimits: {} }) })
+  it(`${width}px ${theme}: shows uncapped Needs you, pinned-only Working/Finished, folds headings without navigating, and omits removed controls`, () => {
     browser.setViewport(width, width === 360 ? 640 : 900)
-    browser.goto(`${base}/p/${project}/settings/sidebar`)
-    browser.waitForFunction(`document.querySelector('#sidebar-overall')?.value === '10'`)
-    browser.evaluate(`localStorage.setItem('cez-theme', '${theme}'); document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
+    browser.goto(`${base}/p/${project}/settings`)
+    browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
+    browser.evaluate(`localStorage.setItem('cez-theme', '${theme}'); localStorage.removeItem('cez-sidebar-sections-collapsed'); document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
     browser.setReducedMotion()
-    browser.fill('#sidebar-overall', '0')
-    expect(browser.waitForValue(`document.querySelector('#sidebar-overall').getAttribute('aria-invalid')`)).toBe('true')
-    browser.fill('#sidebar-overall', '3')
-    browser.press('ArrowUp')
-    expect(browser.waitForValue(`document.querySelector('#sidebar-overall').value`, value => value === '4')).toBe('4')
-    browser.fill('#sidebar-overall', '3')
-    for (const [key, label] of [['needsYou', 'Needs You'], ['finished', 'Finished'], ['working', 'Working']]) {
-      focusWithKeyboard(browser, `[aria-label="${label} Unlimited"]`)
-      browser.press('Space')
-      browser.waitForFunction(`!document.querySelector('#sidebar-${key}').disabled`)
-      browser.fill(`#sidebar-${key}`, '1')
-    }
-    // Enter in a typed limit saves the form, as the page's Save does.
-    focusWithKeyboard(browser, '#sidebar-working')
-    browser.press('Enter')
-    browser.waitForFunction(`(() => { const bar = document.querySelector('[data-slot="settings-save-bar"]'); return bar === null || bar.dataset.state === 'saved' })()`)
-    browser.goto(`${base}/p/${project}/settings/sidebar`)
-    browser.waitForFunction(`document.querySelector('#sidebar-overall')?.value === '3' && document.querySelector('#sidebar-working')?.value === '1'`)
-    const facts = waitForSettledSample(browser, `(() => {
-      const form = document.querySelector('[data-slot="sidebar-settings"]');
-      const targets = [...form.querySelectorAll('input[type="number"], button:not([hidden]), label:has(input[type="checkbox"])')];
-      return { overflow: document.documentElement.scrollWidth > innerWidth,
-        targets: targets.map(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height })),
-        reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
-        moving: form.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length };
-    })()`) as { overflow: boolean; targets: Array<{ width: number; height: number }>; reduced: boolean; moving: number }
-    expect(facts.overflow).toBe(false); expect(facts.reduced).toBe(true); expect(facts.moving).toBe(0)
-    for (const target of facts.targets) { expect(target.height).toBeGreaterThanOrEqual(44); expect(target.width).toBeGreaterThanOrEqual(44) }
-    browser.screenshot(join(artifacts, `settings-${width}-${theme}.png`))
-    browser.evaluate(`document.querySelector('#sidebar-working').scrollIntoView({ block: 'center' })`)
-    waitForSettledSample(browser, `document.querySelector('#sidebar-working').getBoundingClientRect().top`)
-    browser.screenshot(join(artifacts, `settings-controls-${width}-${theme}.png`), { viewport: true })
-    browser.goto(`${base}/p/${project}/`)
+
+    // Settings -> Sidebar limits section is removed from project settings navigation.
+    expect(browser.count('a[href$="/settings/sidebar"]')).toBe(0)
+    expect(browser.count('[data-slot="sidebar-settings"]')).toBe(0)
+
+    browser.goto(`${base}/p/${project}/needs-you`)
+    browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null`)
     if (width === 360) browser.click('button[aria-label^="Open projects"]')
     const container = width === 360 ? '[data-slot="drawer-tasks"]' : '[data-slot="sidebar"]'
-    const rows = browser.waitForValue(`Array.from(document.querySelectorAll('${container} [data-slot="task-row"]')).map(el => el.dataset.runId)`, value => Array.isArray(value) && value.length === 3)
-    expect(rows).toEqual(['limit-0-0', 'limit-2-0', 'limit-1-0'])
-    waitForSettledSample(browser, `document.querySelector('${container}').getBoundingClientRect().width`)
+    const state = browser.waitForValue<{
+      buckets: string[]
+      needsYouCount: number
+      workingIds: string[]
+      finishedIds: string[]
+      pinnedAttentionCount: number
+      hasPinnedBucket: boolean
+      cutLinks: number
+      sweepButtons: number
+      headerAllLinks: number
+      overflow: boolean
+    }>(`(() => {
+      const root = document.querySelector('${container} [data-slot="quick-list"]')
+      if (!root) return null
+      const buckets = [...root.querySelectorAll('[data-slot="quick-list-bucket"]')].map(el => el.dataset.bucket)
+      const idsIn = (label) => [...root.querySelectorAll('[data-bucket="' + label + '"] [data-slot="task-row"]')].map(el => el.dataset.runId)
+      const needsYouIds = idsIn('Needs you')
+      if (needsYouIds.length !== 12) return null
+      return {
+        buckets,
+        needsYouCount: needsYouIds.length,
+        workingIds: idsIn('Working'),
+        finishedIds: idsIn('Finished'),
+        pinnedAttentionCount: root.querySelectorAll('[data-slot="task-row"][data-run-id="need-pinned"]').length,
+        hasPinnedBucket: root.querySelector('[data-bucket="Pinned"]') !== null,
+        cutLinks: root.querySelectorAll('[data-slot="section-cut-link"]').length,
+        sweepButtons: root.querySelectorAll('[data-action="archive-group"]').length,
+        headerAllLinks: root.querySelectorAll('[data-slot="quick-list-header"] a').length,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+      }
+    })()`)
+
+    expect(state).toEqual({
+      buckets: ['Needs you', 'Working', 'Finished'],
+      needsYouCount: 12,
+      workingIds: ['work-pin-1', 'work-pin-2'],
+      finishedIds: ['done-pin-1', 'done-pin-2'],
+      pinnedAttentionCount: 1,
+      hasPinnedBucket: false,
+      cutLinks: 0,
+      sweepButtons: 0,
+      headerAllLinks: 0,
+      overflow: false,
+    })
+
+    settleVisual(browser, `${container} [data-slot="quick-list"]`, { theme: theme as 'light' | 'dark' })
     browser.screenshot(join(artifacts, `sidebar-${width}-${theme}.png`), { viewport: true })
-    // Each cut section says how much it shows, and its count opens that section alone on the Tasks page.
-    const cut = browser.waitForValue(`Array.from(document.querySelectorAll('${container} [data-slot="section-cut-link"]')).map(el => el.textContent)`, value => Array.isArray(value) && value.length === 3)
-    expect(cut).toEqual(['1 of 4', '1 of 4', '1 of 4'])
-    // The 360px drawer's list scrolls, and Finished starts below its fold.
-    const finishedLink = `${container} [data-bucket="Finished"] [data-slot="section-cut-link"]`
-    browser.evaluate(`document.querySelector('${finishedLink}').scrollIntoView({ block: 'center' })`)
-    waitForSettledSample(browser, `document.querySelector('${finishedLink}').getBoundingClientRect().top`)
-    browser.click(finishedLink)
-    const finishedState = browser.waitForValue(`location.pathname === ${JSON.stringify(`/p/${project}/finished`)} && location.search === '' && {
-      buckets: Object.fromEntries([...document.querySelectorAll('[data-slot="task-status-group"]')]
-        .filter(el => el.checkVisibility()).map(el => [el.dataset.bucket, el.querySelector('[data-slot="status-group-toggle"]').getAttribute('aria-expanded')])),
-      rows: document.querySelectorAll('[data-slot="task-status-group"][data-bucket="Finished"] [data-task-row="true"]').length,
-    }`,
-    value => typeof value === 'object' && value !== null && (value as { rows: number }).rows === 4)
-    expect(finishedState).toEqual({ buckets: { Finished: 'true' }, rows: 4 })
+
+    // Group headings remain fold/expand controls with 44px targets on mobile and never navigate.
+    const needsToggle = `${container} [data-bucket="Needs you"] [data-slot="section-toggle"]`
+    const toggleHeight = waitForSettledSample<number>(browser, `document.querySelector('${needsToggle}')?.getBoundingClientRect().height ?? null`)
+    if (width === 360) expect(toggleHeight).toBeGreaterThanOrEqual(44)
+    const beforePath = browser.evaluate('location.pathname') as string
+    browser.click(needsToggle)
+    expect(browser.waitForValue(`document.querySelector('${needsToggle}')?.getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
+    expect(browser.evaluate('location.pathname')).toBe(beforePath)
+    settleVisual(browser, `${container} [data-slot="quick-list"]`, { theme: theme as 'light' | 'dark' })
+    browser.screenshot(join(artifacts, `sidebar-folded-${width}-${theme}.png`), { viewport: true })
+    browser.click(needsToggle)
+    expect(browser.waitForValue(`document.querySelector('${needsToggle}')?.getAttribute('aria-expanded')`, value => value === 'true')).toBe('true')
   }, 120_000)
 }
+
+it('unpinning a Working or Finished task removes its sidebar row with keyboard focus recovery while leaving it accessible on /working and /finished', async () => {
+  try {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/${project}/needs-you`)
+    browser.evaluate(`localStorage.removeItem('cez-sidebar-sections-collapsed')`)
+    browser.goto(`${base}/p/${project}/needs-you`)
+    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-bucket="Working"] [data-run-id="work-pin-1"]') !== null`)
+
+    // Unpin work-pin-1 from keyboard: row leaves sidebar and focus moves cleanly to sibling work-pin-2.
+    focusWithKeyboard(browser, '[data-slot="sidebar"] [data-bucket="Working"] [data-run-id="work-pin-1"] [data-slot="pin-toggle"]')
+    browser.press('Enter')
+    const afterWorkUnpin = browser.waitForValue<{ gone: boolean; focusedRun: string | null; activeTag: string }>(`(() => {
+      if (document.querySelector('[data-slot="sidebar"] [data-run-id="work-pin-1"]') !== null) return null
+      const active = document.activeElement
+      return {
+        gone: true,
+        focusedRun: active?.closest('[data-slot="task-row"]')?.dataset.runId ?? null,
+        activeTag: active?.tagName ?? '',
+      }
+    })()`)
+    expect(afterWorkUnpin).toEqual({ gone: true, focusedRun: 'work-pin-2', activeTag: 'A' })
+
+    // Unpin done-pin-1 from keyboard: row leaves sidebar and focus moves cleanly to sibling done-pin-2.
+    focusWithKeyboard(browser, '[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="done-pin-1"] [data-slot="pin-toggle"]')
+    browser.press('Enter')
+    const afterDoneUnpin = browser.waitForValue<{ gone: boolean; focusedRun: string | null; activeTag: string }>(`(() => {
+      if (document.querySelector('[data-slot="sidebar"] [data-run-id="done-pin-1"]') !== null) return null
+      const active = document.activeElement
+      return {
+        gone: true,
+        focusedRun: active?.closest('[data-slot="task-row"]')?.dataset.runId ?? null,
+        activeTag: active?.tagName ?? '',
+      }
+    })()`)
+    expect(afterDoneUnpin).toEqual({ gone: true, focusedRun: 'done-pin-2', activeTag: 'A' })
+
+    // Both unpinned tasks (plus the originally unpinned tasks) remain reachable on /working and /finished.
+    browser.goto(`${base}/p/${project}/working`)
+    const workingPageIds = browser.waitForValue<string[]>(`(() => {
+      const ids = [...document.querySelectorAll('[data-route="working"] [data-run-id], [data-route="working"] [data-activity-row]')]
+        .map(el => el.dataset.runId ?? el.dataset.activityRow)
+      return ids.includes('work-pin-1') && ids.includes('work-unpinned') ? [...new Set(ids)].sort() : null
+    })()`)
+    expect(workingPageIds).toContain('work-pin-1')
+    expect(workingPageIds).toContain('work-unpinned')
+
+    browser.goto(`${base}/p/${project}/finished`)
+    const finishedPageIds = browser.waitForValue<string[]>(`(() => {
+      const ids = [...document.querySelectorAll('[data-route="finished"] [data-task-row="true"]')]
+        .map(el => el.dataset.runId)
+      return ids.includes('done-pin-1') && ids.includes('done-unpinned') ? ids.sort() : null
+    })()`)
+    expect(finishedPageIds).toContain('done-pin-1')
+    expect(finishedPageIds).toContain('done-unpinned')
+  } finally {
+    // Restore pins so --sequence.shuffle leaves fixture state unchanged for the viewport tests.
+    for (const id of ['work-pin-1', 'done-pin-1']) {
+      await fetch(`${base}/api/v1/p/${project}/runs/${id}/pin`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pinned: true }),
+      })
+    }
+  }
+}, 120_000)

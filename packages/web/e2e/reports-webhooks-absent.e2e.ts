@@ -53,6 +53,7 @@ beforeAll(async () => {
       title: 'Seeded notify task',
       task: 'Seeded notify task',
       status: RUN_STATUS.running,
+      pinned: true,
       notify: true,
     }),
   ])
