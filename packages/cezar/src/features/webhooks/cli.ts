@@ -1,4 +1,3 @@
-import { commandText } from '../../home/command.ts';
 import { productEnv } from '../../core/product-env.ts';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
@@ -13,7 +12,7 @@ import { resolveCockpit, type DiscoverOptions } from '../../task-cli/discovery.t
 import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from '../../task-cli/http.ts';
 
 /**
- * `cez webhook` (hearsay-tools/cezarion#1576): list the project webhooks the owner exposed to
+ * `hsq webhook` (hearsay-tools/cezarion#1576): list the project webhooks the owner exposed to
  * agents, and send one report through one of them. Inside a task it reaches the cockpit through
  * `HSQ_COCKPIT_URL` and `HSQ_PROJECT_ID`, and names the reporting task with `HSQ_TASK_ID`.
  */
@@ -26,7 +25,7 @@ export interface WebhookIo {
   http?: (cockpit: Cockpit, path: string, init?: { method?: string; body?: unknown }) => Promise<HttpResult>;
 }
 
-const USAGE = commandText(`cez webhook — send reports to the project webhooks the owner exposed to agents.
+const USAGE = `hsq webhook — send reports to the project webhooks the owner exposed to agents.
 One JSON object per invocation; exit 0 ok, 1 not delivered, 2 refused or no cockpit, 64 usage.
 
   list                                     the exposed webhooks: id, name and what each is for
@@ -35,7 +34,7 @@ One JSON object per invocation; exit 0 ok, 1 not delivered, 2 refused or no cock
                                            report names this task when HSQ_TASK_ID is set
 
 Address: HSQ_COCKPIT_URL + HSQ_PROJECT_ID (set inside a task). --url <origin> or --repo <dir> look
-for a cockpit instead.`);
+for a cockpit instead.`;
 
 const NO_COCKPIT = 'no cockpit address — this command works inside a task run by a cockpit';
 
@@ -57,7 +56,7 @@ interface Parsed {
   values: { url?: string; repo?: string; message?: string; 'message-file'?: string; title?: string; data?: string };
 }
 
-/** The verbs `cez webhook` accepts. */
+/** The verbs `hsq webhook` accepts. */
 export const WEBHOOK_COMMANDS = ['list', 'send'] as const;
 const isWebhookCommand = (name: string | undefined): name is Parsed['command'] => (WEBHOOK_COMMANDS as readonly (string | undefined)[]).includes(name);
 

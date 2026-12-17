@@ -9,7 +9,7 @@ import { jobsDeletionGate } from './removal-slot.ts';
 
 /** `hsq job`: it parses its own argv and needs no runtime. */
 export const jobCliCommand: CliCommandDefinition = {
-  name: 'job', usage: ["  cez job start <name> -- <cmd> run a long command that outlives the agent session (see: job --help)"],
+  name: 'job', usage: ["  hsq job start <name> -- <cmd> run a long command that outlives the agent session (see: job --help)"],
   parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none',
   load: async () => (await import('./cli.ts')).runJobCommand,
 };

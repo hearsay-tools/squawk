@@ -274,7 +274,7 @@ async function publishAutosaveCommit(
  */
 export async function autosaveCommit(dir: string, reason: AutosaveReason, options: AutosaveCommitOptions = {}): Promise<AutosaveResult> {
   if (fallbackProjectWriteError(dir)) {
-    console.info(`[hsq] Autosave skipped 1 read-only fallback worktree under .ai/squawk/.`);
+    console.info(`[hsq] Autosave skipped 1 read-only fallback worktree under .ai/cezar/.`);
     return 'skipped';
   }
   let key = resolve(dir);

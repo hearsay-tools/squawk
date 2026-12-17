@@ -25,11 +25,11 @@ import { getHostSupervisorManager } from './supervisor.ts';
 export const hostCliCommand: CliCommandDefinition = {
   name: 'host',
   usage: [
-    '  cez host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>]  add a remote host',
-    '  cez host list [--json]                   list saved remote hosts and states',
-    '  cez host remove <id>                     remove a saved remote host',
-    '  cez host test <id> [--json]              run SSH bootstrap once and print each step',
-    '  cez host start|stop|update <id> [--now]  manage a remote host server',
+    '  hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>]  add a remote host',
+    '  hsq host list [--json]                   list saved remote hosts and states',
+    '  hsq host remove <id>                     remove a saved remote host',
+    '  hsq host test <id> [--json]              run SSH bootstrap once and print each step',
+    '  hsq host start|stop|update <id> [--now]  manage a remote host server',
   ],
   parseMode: 'subcommand',
   homeMode: 'conditional',
@@ -42,7 +42,7 @@ export const hostCliCommand: CliCommandDefinition = {
 export const hostServerCliCommand: CliCommandDefinition = {
   name: 'host-server',
   usage: [
-    '  cez host-server ensure|status|stop|resume --json  manage a remote hosted Squawk server',
+    '  hsq host-server ensure|status|stop|resume --json  manage a remote hosted Squawk server',
   ],
   parseMode: 'subcommand',
   homeMode: 'conditional',

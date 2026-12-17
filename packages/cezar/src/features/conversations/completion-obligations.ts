@@ -1,5 +1,4 @@
 import type { ConversationMessage } from '@hearsay-tools/squawk/plugin/contract';
-import { commandText } from '../../home/command.ts';
 import {
   registerCompletionObligation,
   type CompletionObligationDefinition,
@@ -43,14 +42,14 @@ export function openCompletionRequests(store: RunStore, runId: string): {
 }
 
 export function sentRequestInstructions(requests: ConversationMessage[]): string {
-  return commandText(`Requests are still open: ${requests.map(request => `${request.id} to ${request.recipientRunId} (deadline ${request.deadline})`).join(', ')}. Wait with \`cez message wait --request <UUID>\`, then end your turn, or cancel a request you no longer need with \`cez message cancel-request <UUID>\`.`);
+  return `Requests are still open: ${requests.map(request => `${request.id} to ${request.recipientRunId} (deadline ${request.deadline})`).join(', ')}. Wait with \`hsq message wait --request <UUID>\`, then end your turn, or cancel a request you no longer need with \`hsq message cancel-request <UUID>\`.`;
 }
 
 /** As with worker refusals, bound the text while the gate retains every obligation. */
 export function incomingRequestInstructions(requests: ConversationMessage[]): string {
   const shown = requests.slice(0, 40);
   const omitted = requests.length - shown.length;
-  return `Requests are unanswered: ${shown.map(request => `${request.id} from ${request.senderRunId}`).join(', ')}. ${omitted ? `${omitted} more incoming requests omitted. ` : ''}Reply to each (a short refusal counts), or call squawk_done again to finish without replying. ${commandText('Read history with `cez message conversation <sender>`.')}`;
+  return `Requests are unanswered: ${shown.map(request => `${request.id} from ${request.senderRunId}`).join(', ')}. ${omitted ? `${omitted} more incoming requests omitted. ` : ''}Reply to each (a short refusal counts), or call squawk_done again to finish without replying. ${'Read history with `hsq message conversation <sender>`.'}`;
 }
 
 export const conversationsOpenRequestsObligation: CompletionObligationDefinition = {

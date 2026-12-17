@@ -3,27 +3,26 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { inTaskContext, productEnv } from '../../core/product-env.ts';
-import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { discoverCockpitOrigin, type DiscoverOriginOptions } from '../../task-cli/discovery.ts';
 import { TaskCliError } from '../../task-cli/http.ts';
 import { serveMcpStdio, type ServeMcpStdioOptions } from './stdio.ts';
 import { runMcpTokenCommand, type McpTokenCliIo } from './token-cli.ts';
 
-export const MCP_HELP = commandText(`Squawk MCP — stdio MCP server and HTTP bearer token management for outside orchestrators
+export const MCP_HELP = `Squawk MCP — stdio MCP server and HTTP bearer token management for outside orchestrators
 
 Usage:
-  cez mcp [--url <origin>] [--repo <dir>]
-  cez mcp token <create|list|revoke> [options]
+  hsq mcp [--url <origin>] [--repo <dir>]
+  hsq mcp token <create|list|revoke> [options]
 
 Options:
   --url <origin>   Connect to this cockpit origin instead of local discovery (also HSQ_URL).
   --repo <dir>     Match the cockpit serving this repository (default: cwd, falling back to a single local cockpit).
-  -h, --help       Show this help (use \`cez mcp token --help\` for token management options).
+  -h, --help       Show this help (use \`hsq mcp token --help\` for token management options).
 
 Notes:
   - Keeps stdout strictly for MCP JSON-RPC frames; diagnostics go to stderr.
-  - Refuses to start inside a Squawk task (when HSQ_TASK_ID is set).`);
+  - Refuses to start inside a Squawk task (when HSQ_TASK_ID is set).`;
 
 export interface McpCliDeps {
   cwd?: () => string;
@@ -80,7 +79,7 @@ async function runMcpTokenDispatch(
   writeErr: (line: string) => void,
 ): Promise<number> {
   if (inTaskContext(env)) {
-    writeErr(commandText('cez mcp token is host-only and refuses to run inside a Squawk task (HSQ_TASK_ID is set).'));
+    writeErr('hsq mcp token is host-only and refuses to run inside a Squawk task (HSQ_TASK_ID is set).');
     return 1;
   }
   if (!deps.home) {
@@ -104,7 +103,7 @@ export async function runMcpCommand(argv: string[], env: NodeJS.ProcessEnv, deps
       throw new TaskCliError(64, { code: 'invalid_input', error: `unexpected argument '${parsed.positionals[0]}'` });
     }
     if (inTaskContext(env)) {
-      writeErr(commandText('cez mcp is for outside orchestrators and refuses to start inside a Squawk task (HSQ_TASK_ID is set).'));
+      writeErr('hsq mcp is for outside orchestrators and refuses to start inside a Squawk task (HSQ_TASK_ID is set).');
       return 1;
     }
     const url = parsed.values.url ?? (productEnv('URL', env)?.trim() || undefined);

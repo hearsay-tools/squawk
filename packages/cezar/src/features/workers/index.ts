@@ -16,7 +16,7 @@ import { workersCapability, workersTaskSpawnGate } from './task-spawn.ts';
 /** `hsq worker`: thin CLI over the task API (`/runs*`). */
 export const workerCliCommand: CliCommandDefinition = {
   name: 'worker',
-  usage: ["  cez worker                manage owned workers (see: worker --help)"],
+  usage: ["  hsq worker                manage owned workers (see: worker --help)"],
   parseMode: 'subcommand',
   homeMode: 'none',
   runtimeMode: argv => argv.length === 0 || argv.some(arg => arg === '--help' || arg === '-h') || argv[0] === 'help' || argv[0] === 'spawn',

@@ -347,7 +347,7 @@ export async function superviseJob(dir: string, name: string, command: string[],
     const child = spawn(command[0]!, command.slice(1), { stdio: ['ignore', log, log] });
     for (const signal of ['SIGTERM', 'SIGINT'] as const) signals.push([signal, () => { child.kill(signal); }]);
     for (const [signal, handler] of signals) process.on(signal, handler);
-    child.once('error', error => finish(127, `cez job: cannot run ${command[0]}: ${error.message}`));
+    child.once('error', error => finish(127, `hsq job: cannot run ${command[0]}: ${error.message}`));
     child.once('exit', (code, signal) => finish(code ?? 128 + (signal ? signalNumber(signal) : 0)));
   });
 }

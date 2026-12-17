@@ -25,7 +25,6 @@ import {
   type TaskSpawnWorkspaces,
 } from '../core/task-spawn-registry.ts';
 import { missingModelChoices, type HostDiscovery } from '../discovery/choices.ts';
-import { commandText } from '../home/command.ts';
 import { projectPaths } from '../project-paths.ts';
 import { recordedDirectory } from '../runs/shared-hosts.ts';
 import type { RunRecord } from '../runs/store.ts';
@@ -140,7 +139,7 @@ async function validateDefaultCatalogModels(
       .join('; ');
     throw new DelegationPolicyError(
       'invalid_input',
-      `Model "${model}" is not in the ${settings.runner} catalog. Available models: ${available.slice(0, 1200)}. Other runners listing "${model}": ${alternatives}. ${commandText(`Use cez discover models --runner=${settings.runner}.`)}`,
+      `Model "${model}" is not in the ${settings.runner} catalog. Available models: ${available.slice(0, 1200)}. Other runners listing "${model}": ${alternatives}. ${`Use hsq discover models --runner=${settings.runner}.`}`,
       choices,
     );
   }

@@ -1,7 +1,6 @@
 import { cliCommand, cliCommandsSealed, commandNeedsRuntime, registeredCliCommands } from './core/cli-registry.ts';
 import { bootColdCli, bootRuntime, hostPluginsDir } from './boot.ts';
 import { builtInCliCommand } from './built-in-cli-commands.ts';
-import { commandText } from './home/command.ts';
 import { assertStartupEnv } from './core/product-env.ts';
 import { createLegacyEnvWarning } from './home/deprecation.ts';
 import { parseArgs } from 'node:util';
@@ -80,7 +79,7 @@ Options:
 Zero config: uses your logged-in \`claude\` CLI (and \`gh\` for GitHub bits).
 Skills live in .ai/skills/, .ai/squawk/skills/ and your team skills repos
 workflows in .ai/squawk/workflows/.
-Bundled features and plugins in <config>/plugins/ can add commands: run \`cez plugins\` to list them.`;
+Bundled features and plugins in <config>/plugins/ can add commands: run \`hsq plugins\` to list them.`;
 }
 
 const ROOT_OPTIONS = {
@@ -188,7 +187,7 @@ export async function main(deps: CliDeps): Promise<void> {
   assertStartupEnv(deps.process.env);
   await bootCli(deps, deps.process.argv.slice(2));
   // Help reads resolved paths only. Task commands and version output never need a Home.
-  const help = () => commandText(cliHelp());
+  const help = cliHelp;
   let resolvedHome: Home | undefined;
   let homeEntry = deps.operatorHomeEntry(deps.process.argv.slice(2));
   // Dispatch task commands without invoking this factory or giving them a Home.

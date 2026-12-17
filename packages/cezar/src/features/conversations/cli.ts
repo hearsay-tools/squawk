@@ -36,7 +36,6 @@ import {
   type SessionCliValues,
 } from '../../core/session-cli.ts';
 import { boundedJson } from '../../core/session-http.ts';
-import { commandText } from '../../home/command.ts';
 import { CONVERSATIONS_ROUTE_PREFIX } from './routes.ts';
 
 const MESSAGE_HELP: Record<string, string> = {
@@ -59,7 +58,7 @@ function messageHelp(operation?: string): string {
   const entries = operation === undefined ? Object.entries(MESSAGE_HELP) : [[operation, MESSAGE_HELP[operation]!]];
   return [
     'Squawk message — task conversations', '', 'Usage:',
-    ...entries.map(([name, args]) => commandText(`  cez message ${name} ${args}`)), '',
+    ...entries.map(([name, args]) => `  hsq message ${name} ${args}`), '',
     TASK_ADDRESS_HELP,
     'Commands require an active session and return JSON.',
   ].join('\n');
@@ -203,16 +202,16 @@ async function runInbox(baseUrl: string, token: string, print: (value: unknown, 
 
 function checkMessagePreconditions(operation: string | undefined, flags: string[]): number | undefined {
   if (!operation || !Object.hasOwn(MESSAGE_HELP, operation)) {
-    return cliUsageFailure(commandText('Use cez message --help for task messaging commands.'));
+    return cliUsageFailure('Use hsq message --help for task messaging commands.');
   }
   if (flags.some(arg => arg === '--resume' || arg.startsWith('--resume='))) {
-    return cliUsageFailure(commandText('Use cez worker resume <worker-id> "<instruction>" to resume an owned worker.'));
+    return cliUsageFailure('Use hsq worker resume <worker-id> "<instruction>" to resume an owned worker.');
   }
   if (flags.some(arg => /^--(?:model|effort)(?:=|$)/.test(arg))) {
-    return cliUsageFailure(commandText('Use cez worker resume <worker-id> "<instruction>" [--model <model>] [--effort <level>] to override model or effort.'));
+    return cliUsageFailure('Use hsq worker resume <worker-id> "<instruction>" [--model <model>] [--effort <level>] to override model or effort.');
   }
   if (flags.some(arg => arg === '--kind' || arg.startsWith('--kind='))) {
-    return cliUsageFailure(commandText('In cez message, the verb selects the kind; use request, progress, follow-up or reply.'));
+    return cliUsageFailure('In hsq message, the verb selects the kind; use request, progress, follow-up or reply.');
   }
   return undefined;
 }
@@ -234,7 +233,7 @@ export async function runMessageCommand(argv: string[], env: NodeJS.ProcessEnv):
     formatError: error => formatSessionCliError(error, op, path => CLI_FLAG[String(path[0] ?? '')] ?? String(path[0] ?? 'argument'), 'Invalid message command arguments'),
     async execute({ values, positionals, setToken, print }) {
       if (op === 'wait' && !flags.some(arg => /^--(?:request|peer)(?:=|$)/.test(arg))) {
-        return cliUsageFailure(commandText('Use cez message wait --request <UUID>, or cez message wait --peer <task-id>.'));
+        return cliUsageFailure('Use hsq message wait --request <UUID>, or hsq message wait --peer <task-id>.');
       }
       const payload = buildPayload(op, values, positionals);
       const session = resolveSessionOriginAndToken(env);

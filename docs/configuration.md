@@ -191,6 +191,10 @@ Useful environment variables:
 | Var | Effect |
 |---|---|
 | `HSQ_DELEGATION_URL`, `HSQ_DELEGATION_TOKEN` | Internal generated session values; do not configure or copy them. Tokens rotate on Continue/restart and are revoked when the session/controller closes. |
+| `HSQ_MOCK_ARGS_FILE`, `HSQ_MOCK_ENV_RECORD`, `HSQ_MOCK_ENV_RECORD_NAMES`, `HSQ_MOCK_PID_FILE`, `HSQ_MOCK_WIRE_FILE` | Record mock runner arguments, selected environment names, process IDs and wire events in test fixtures. |
+| `HSQ_MOCK_OMP_AUTO_RESUME`, `HSQ_MOCK_OPENCODE_SERVE_FAIL_STARTS`, `HSQ_MOCK_OPENCODE_SERVE_FAIL_FILE`, `HSQ_MOCK_LIMIT_RESET_SECONDS`, `HSQ_MOCK_FAILURE_CONTROL`, `HSQ_MOCK_DELIVERY_CONTROL` | Simulate resume, startup failures, limits and message delivery in offline tests. |
+| `HSQ_MOCK_STEER_LINES`, `HSQ_MOCK_STEER_MS`, `HSQ_MOCK_STEER_GATE`, `HSQ_MOCK_NOTES`, `HSQ_MOCK_NUDGE_REPLY`, `HSQ_MOCK_COMPLETION_REPLY` | Control mock runner timing and replies. |
+| `HSQ_MOCK_CI_RESULT`, `HSQ_MOCK_CI_PR`, `HSQ_PROBE_CANARY` | Test-only CI results, pull request and MCP qualification probe. |
 | `HSQ_REMOTE` | Exact `1` enables hosted mode. Installers set it to disable local handoff and restrict settings administration. |
 | `HSQ_API_PORT` | Local service port used by the development web proxy; defaults to 4321. |
 | `HSQ_CODEX_NETWORK` | Codex sandbox network access: exact `0` disables it. |
@@ -242,7 +246,7 @@ Useful environment variables:
 | `HSQ_TITLE_UPDATES=0` | Turn off the live task-title refresh (namer re-runs on each turn end). The Settings → Agent defaults toggle overrides this default. |
 | `HSQ_AUTONAME=0` | Disable ALL LLM task naming (creation + live) — titles stay heuristic (`437: /om-auto-review-pr`). Under `HSQ_DRY_RUN=1` naming is already off unless forced with `HSQ_AUTONAME=1`. |
 | `HSQ_REVIEW_GATE=1` | Turn ON the optional diff-first review gate (open-mercato/cezar#489): a successful, non-autonomous run with changes parks at `review` (Accept / Send back / Draft PR) instead of finishing. Off by default — changed runs settle to `done` with the diff left in the worktree. Only `1` enables. The Settings → Agent defaults toggle overrides this; autonomous runs always skip it. |
-| `VITE_HSQ_API_BASE=http://localhost:4321` | **Build time only**, and only when the cockpit bundle is deployed apart from the service it talks to. Empty (the default) means "the origin that served this page", which is right for both normal cases: the CLI serves the bundle itself, and `npm run dev` proxies `/api` to the local service. A deployment that must be configured without a rebuild can put `<meta name="cez-api-base" content="…">` in the served HTML instead, which wins over this. |
+| `VITE_HSQ_API_BASE=http://localhost:4321` | **Build time only**, and only when the cockpit bundle is deployed apart from the service it talks to. Empty (the default) means "the origin that served this page", which is right for both normal cases: the CLI serves the bundle itself, and `npm run dev` proxies `/api` to the local service. A deployment that must be configured without a rebuild can put `<meta name="hsq-api-base" content="…">` in the served HTML instead, which wins over this. |
 | `VITE_HSQ_E2E=1` | **Build time only.** The cockpit e2e suite sets this when it builds the bundle it drives. It pins `useNow` and every `refetchInterval` so a wait cannot span a 30s tick or a 4s poll. Leave unset for production. |
 
 ### Troubleshooting: the agent's shell returns nothing

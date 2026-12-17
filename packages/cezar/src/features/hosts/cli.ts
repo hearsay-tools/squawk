@@ -13,7 +13,6 @@ import {
   type HostEntry,
   type HostState,
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
-import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';
 import { readCockpitLeases } from '../../home/leases.ts';
@@ -23,20 +22,20 @@ import { HostsRegistryError, addHost, readHostsRegistry, removeHost } from './re
 
 const LIVE_LIST_TIMEOUT_MS = 1_000;
 
-export const HOST_CLI_USAGE = commandText(`usage:
-  cez host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>] [--json]
+export const HOST_CLI_USAGE = `usage:
+  hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>] [--json]
                             add a remote Squawk host to <config>/hosts.json
-  cez host list [--json]    list saved remote hosts and their states
-  cez host remove <id> [--json]
+  hsq host list [--json]    list saved remote hosts and their states
+  hsq host remove <id> [--json]
                             remove a saved remote host
-  cez host test <id> [--json]
+  hsq host test <id> [--json]
                             run the SSH bootstrap once and print each step
-  cez host start <id> [--json]
+  hsq host start <id> [--json]
                             verify identity, clear any pause record, and connect
-  cez host stop <id> [--json]
+  hsq host stop <id> [--json]
                             verify identity, pause the host, and stop a managed server
-  cez host update <id> [--now] [--json]
-                            replace a managed server with the main version (refuses while tasks run unless --now)`);
+  hsq host update <id> [--now] [--json]
+                            replace a managed server with the main version (refuses while tasks run unless --now)`;
 
 export interface LiveHostState {
   state: HostState;
@@ -197,7 +196,7 @@ async function runList(
   }
   if (loaded.hosts.length === 0) {
     io.stdout('no hosts saved');
-    io.stdout(commandText('add one with: cez host add <ssh-alias>'));
+    io.stdout('add one with: hsq host add <ssh-alias>');
     return 0;
   }
   const idWidth = Math.max(...loaded.hosts.map((entry) => entry.id.length));

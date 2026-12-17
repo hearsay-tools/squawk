@@ -1,4 +1,3 @@
-import { commandText } from '../../home/command.ts';
 import { createHash } from 'node:crypto';
 import type { AgentInput, AskRequest, ConversationCapacity, ConversationMessage, ConversationState } from '@hearsay-tools/squawk/plugin/contract';
 import { formatAskRequestLines } from '../../core/ask.ts';
@@ -26,7 +25,7 @@ export function formatQuestionText(workerRunId: string, messageId: string, reque
   const lines = [
     `Your worker ${workerRunId} is waiting for your answer:`,
     ...formatAskRequestLines(request, 'the worker'),
-    commandText(`Send it with: cez message reply ${workerRunId} '<answer>' --id <new-message-UUID> --request-id ${messageId}`),
+    `Send it with: hsq message reply ${workerRunId} '<answer>' --id <new-message-UUID> --request-id ${messageId}`,
     'If you cannot decide, ask the human with your own question, then reply with their answer.',
   ];
   return lines.join('\n');

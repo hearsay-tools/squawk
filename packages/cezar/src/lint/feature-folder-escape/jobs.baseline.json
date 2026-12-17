@@ -1,12 +1,6 @@
 {
   "entries": [
     {
-      "file": "packages/cezar/src/features/jobs/cli.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/home/command.ts",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/jobs/command.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/shell-env.ts",

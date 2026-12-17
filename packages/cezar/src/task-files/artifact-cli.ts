@@ -1,12 +1,11 @@
 import { artifactGroupKey, artifactKeySchema } from '@open-mercato/cezar-contract/artifacts';
-import { commandText } from '../home/command.ts';
 import { productEnv } from '../core/product-env.ts';
 import { dirname, join } from 'node:path';
 import { movedProjectPath } from '../project-paths.ts';
 import { publishArtifact } from './artifact-kind.ts';
 import { assertProjectAdmitted, projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
 
-const HELP = commandText(`Usage: cez artifact publish [--key <key>] [--] <path>
+const HELP = `Usage: hsq artifact publish [--key <key>] [--] <path>
 Publish an immutable local file snapshot from an active task. Returns JSON
 with metadata, a task-relative preview link, and escaped Markdown.
 
@@ -18,8 +17,8 @@ snapshots are evicted. Requires HSQ_ARTIFACTS_DIR and HSQ_TASK_ID supplied
 by the task runner. Never publish credentials or unrelated private files.
 
 --key <key>  Group key overriding the source path (1-200 chars, no control chars).
--h, --help   Show this help without task context.`);
-/** The verbs `cez artifact` accepts. */
+-h, --help   Show this help without task context.`;
+/** The verbs `hsq artifact` accepts. */
 export const ARTIFACT_COMMANDS: readonly string[] = ['publish'];
 
 function parseArtifactKey(raw: string): string {

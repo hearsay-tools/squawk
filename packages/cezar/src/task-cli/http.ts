@@ -1,8 +1,7 @@
 import { productEnv } from '../core/product-env.ts';
 import { boundedText, sessionBearerToken, sessionEndpoint } from '../core/session-http.ts';
-import { commandText } from '../home/command.ts';
 /**
- * The loopback HTTP half of `cez task` (#504, spec 2026-09-24-cez-task-cli): plain `fetch`
+ * The loopback HTTP half of `hsq task` (#504, spec 2026-09-24-cez-task-cli): plain `fetch`
  * against the cockpit's own `/api/v1/p/:projectId` routes, with request deadlines.
  *
  * No credential is read, sent or printed: the cockpit's origin guard (#426) admits a loopback
@@ -20,7 +19,7 @@ export class TaskCliError extends Error {
     /** True only for transient transport/read failures that callers may retry with backoff. */
     readonly retryable: boolean = false,
   ) {
-    super(typeof body.error === 'string' ? body.error : commandText('cez task: the request failed'));
+    super(typeof body.error === 'string' ? body.error : 'hsq task: the request failed');
   }
 }
 

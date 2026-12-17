@@ -269,7 +269,7 @@ export function fixtureServeEnv(
     ...env,
     HOME: serverHome,
     USERPROFILE: serverHome,
-    // One line on purpose: the `fixture-serve-must-pin-cez-home` design guardian reads these
+    // One line on purpose: the `fixture-serve-must-pin-hsq-home` design guardian reads these
     // two together, and a HSQ_DRY_RUN without HSQ_HOME beside it is exactly the mistake it
     // exists to catch.
     HSQ_DRY_RUN: '1', HSQ_HOME: resolve(fixtureRoot, '.cez-home'),

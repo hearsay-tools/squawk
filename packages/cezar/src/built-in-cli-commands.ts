@@ -8,7 +8,7 @@ function operatorHelp(command: string, argv: readonly string[]): boolean {
 }
 
 const builtIns: readonly CliCommandDefinition[] = [
-  { name: 'serve', usage: ["  cez                       start the cockpit (server + GUI) for the current repo"],
+  { name: 'serve', usage: ["  hsq                       start the cockpit (server + GUI) for the current repo"],
     parseMode: 'root', homeMode: 'unconditional', runtimeMode: 'always',
     load: async () => async ({ deps, home, repoRoot, values }) => {
       const startClaim = values['start-claim']?.trim();
@@ -17,7 +17,7 @@ const builtIns: readonly CliCommandDefinition[] = [
       else await deps.serveCommand(...args);
     },
   },
-  { name: 'run', usage: ["  cez run \"<task>\"          run a task headless in the terminal"],
+  { name: 'run', usage: ["  hsq run \"<task>\"          run a task headless in the terminal"],
     parseMode: 'root', homeMode: 'unconditional', runtimeMode: 'always',
     homeEntry: argv => argv.slice(1).join(' ').trim() ? 'run' : 'run-usage',
     load: async () => async ({ deps, home, repoRoot, task, values }) => {
@@ -25,21 +25,21 @@ const builtIns: readonly CliCommandDefinition[] = [
         { allowWorkers: !values['no-workers'], allowMessaging: !values['no-messaging'] });
     },
   },
-  { name: 'init', usage: ["  cez init                  scaffold .ai/squawk/ (example workflow + skill)"],
+  { name: 'init', usage: ["  hsq init                  scaffold .ai/squawk/ (example workflow + skill)"],
     parseMode: 'root', homeMode: 'unconditional', runtimeMode: 'always',
     load: async () => async ({ deps, home, repoRoot }) => {
       home();
       await deps.initCommand(repoRoot);
     },
   },
-  { name: 'projects', usage: ["  cez projects              list the projects this cockpit serves", "                            (also: projects add [<dir>] · projects remove|rm <id> ·", "                             projects tag <id> [<tag>…])"],
+  { name: 'projects', usage: ["  hsq projects              list the projects this cockpit serves", "                            (also: projects add [<dir>] · projects remove|rm <id> ·", "                             projects tag <id> [<tag>…])"],
     parseMode: 'root', homeMode: 'conditional', runtimeMode: 'always',
     load: async () => async ({ deps, home, repoRoot, positionals }) => {
       // Registry-only (no server, no HTTP) — see workspace/projects-cli.ts.
       deps.process.exitCode = await deps.runProjectsCommand(positionals.slice(1), { defaultRoot: repoRoot, home: home() });
     },
   },
-  { name: 'backup', usage: ["  cez backup list [<file>]   list rotating registry and account backups", "  cez backup restore <file> [--at <time>] restore JSON from a backup"],
+  { name: 'backup', usage: ["  hsq backup list [<file>]   list rotating registry and account backups", "  hsq backup restore <file> [--at <time>] restore JSON from a backup"],
     parseMode: 'subcommand', homeMode: 'unconditional', runtimeMode: argv => !operatorHelp('backup', argv),
     homeEntry: argv => isValidRestore(argv.slice(1)) ? 'backup' : 'backup-read',
     load: async (home) => async (argv, env) => {
@@ -47,23 +47,23 @@ const builtIns: readonly CliCommandDefinition[] = [
       return (await import('./workspace/backup-cli.ts')).runBackupCommand(argv, env, selected);
     },
   },
-  { name: 'discover', usage: ["  cez discover              list host runners, models, and advertised effort levels"],
+  { name: 'discover', usage: ["  hsq discover              list host runners, models, and advertised effort levels"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'always',
     load: async () => (await import('./discovery/cli.ts')).runDiscoverCommand,
   },
-  { name: 'task', usage: ["  cez task                  start/watch/steer cockpit tasks from the terminal (see: task --help)"],
+  { name: 'task', usage: ["  hsq task                  start/watch/steer cockpit tasks from the terminal (see: task --help)"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'always',
     load: async () => (await import('./task-cli/cli.ts')).runTaskCommand,
   },
-  { name: 'artifact', usage: ["  cez artifact publish <path> publish a local task artifact (see: artifact --help)"],
+  { name: 'artifact', usage: ["  hsq artifact publish <path> publish a local task artifact (see: artifact --help)"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none',
     load: async () => (await import('./task-files/artifact-cli.ts')).runArtifactCommand,
   },
-  { name: 'plugins', usage: ["  cez plugins               list loaded and skipped plugins and what each adds"],
+  { name: 'plugins', usage: ["  hsq plugins               list loaded and skipped plugins and what each adds"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'always',
     load: async () => (await import('./plugin/cli.ts')).runPluginsCommand,
   },
-  { name: 'server-install', usage: ["  cez server-install        interactive wizard to host Squawk on a server"],
+  { name: 'server-install', usage: ["  hsq server-install        interactive wizard to host Squawk on a server"],
     parseMode: 'root', homeMode: 'conditional', runtimeMode: 'always',
     load: async () => async ({ deps, home, repoRoot, values, portExplicit }) => {
       await deps.serverCommand('install', home(), repoRoot, values.platform, {
@@ -77,7 +77,7 @@ const builtIns: readonly CliCommandDefinition[] = [
       });
     },
   },
-  { name: 'server-deploy', usage: ["  cez server-deploy         redeploy a new version (reload the service) + verify"],
+  { name: 'server-deploy', usage: ["  hsq server-deploy         redeploy a new version (reload the service) + verify"],
     parseMode: 'root', homeMode: 'conditional', runtimeMode: 'always',
     load: async () => async ({ deps, home, repoRoot, values }) => {
       await deps.serverCommand('deploy', home(), repoRoot, values.platform, {
@@ -86,7 +86,7 @@ const builtIns: readonly CliCommandDefinition[] = [
       });
     },
   },
-  { name: 'server-uninstall', usage: ["  cez server-uninstall      reverse a server-install"],
+  { name: 'server-uninstall', usage: ["  hsq server-uninstall      reverse a server-install"],
     parseMode: 'root', homeMode: 'conditional', runtimeMode: 'always',
     load: async () => async ({ deps, home, repoRoot, values }) => {
       await deps.serverCommand('uninstall', home(), repoRoot, values.platform, {
@@ -95,7 +95,7 @@ const builtIns: readonly CliCommandDefinition[] = [
       });
     },
   },
-  { name: 'remote-settings', usage: ["  cez remote-settings       enable|status|disable remote edits of agent config and worktree setup"],
+  { name: 'remote-settings', usage: ["  hsq remote-settings       enable|status|disable remote edits of agent config and worktree setup"],
     parseMode: 'subcommand', homeMode: 'conditional', runtimeMode: argv => !operatorHelp('remote-settings', argv),
     load: async (home) => async (argv, env) => {
       return (await import('./remote-settings-cli.ts')).runRemoteSettingsCommand(argv, env, undefined, operatorHelp('remote-settings', argv)

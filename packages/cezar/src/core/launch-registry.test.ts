@@ -183,7 +183,6 @@ it('ignores reserved session credential env keys from non-credential parts with 
     contribute: () => ({
       env: {
         HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
-        HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
       },
     }),
   });
@@ -202,7 +201,6 @@ it('ignores reserved session credential env keys from non-credential parts with 
 
   const resolved = await registry.resolveLaunchParts(context, { warn: message => warnings.push(message) });
   expect(resolved.env).toEqual({
-    HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
     HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
     CUSTOM_FLAG: '1',
   });

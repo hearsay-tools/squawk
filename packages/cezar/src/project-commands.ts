@@ -1,7 +1,6 @@
 import { markFreshProject } from './project-migration/fresh.ts';
 import { projectPaths } from './project-paths.ts';
 import { existingWorkflowPath } from './workflows/load.ts';
-import { commandText } from './home/command.ts';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { armRepoHandle } from './runs/arm-repo-handle.ts';
@@ -16,7 +15,7 @@ import { admittedWrite } from './server/cockpit-ownership.ts';
  * first project write.
  */
 
-/** `cez init`: scaffold the starter workflow. */
+/** `hsq init`: scaffold the starter workflow. */
 export async function initCommand(repoRoot: string): Promise<void> {
   const workflowsDir = join(projectPaths(repoRoot).write, 'workflows');
   const dataDir = projectPaths(repoRoot).write;
@@ -56,7 +55,7 @@ steps:
     }
   }
   admittedWrite(dataDir, () => ensureDataGitignore(repoRoot));
-  console.log(commandText('\nDone. Start the cockpit with: npx cezarion'));
+  console.log('\nDone. Start the cockpit with: npx -p @hearsay-tools/squawk hsq');
 }
 
 /** The project's run store, at the start of a process: a busy database is waited out

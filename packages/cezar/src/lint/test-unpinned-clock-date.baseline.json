@@ -312,7 +312,6 @@
     "packages/web/src/lib/task-groups.test.ts": 41,
     "packages/web/src/lib/task-origin.test.ts": 6,
     "packages/web/src/lib/tasks-table.test.ts": 8,
-    "packages/web/src/routes.test.tsx": 1,
     "packages/web/src/routes/cross-project-task-navigation.test.tsx": 4,
     "packages/web/src/routes/github/github-filter.test.ts": 1,
     "packages/web/src/routes/github/github-paging-search.test.tsx": 4,

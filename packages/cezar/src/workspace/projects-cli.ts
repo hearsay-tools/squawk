@@ -1,4 +1,3 @@
-import { commandText } from '../home/command.ts';
 import type { Home } from '../home/home.ts';
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -33,12 +32,12 @@ const defaultIo: ProjectsCommandIo = {
   error: (line) => console.error(line),
 };
 
-const USAGE = commandText(`usage:
-  cez projects [list]          list the registered projects
-  cez projects add [<dir>]     register a folder (default: --repo, else cwd)
-  cez projects remove|rm <id>  drop a registry entry (the repo is untouched)
-  cez projects tag <id> [<tag>…]
-                               set the grouping tags of a project (none clears them)`);
+const USAGE = `usage:
+  hsq projects [list]          list the registered projects
+  hsq projects add [<dir>]     register a folder (default: --repo, else cwd)
+  hsq projects remove|rm <id>  drop a registry entry (the repo is untouched)
+  hsq projects tag <id> [<tag>…]
+                               set the grouping tags of a project (none clears them)`;
 
 type ProjectsOptions = { home: Home; defaultRoot: string; io?: ProjectsCommandIo };
 type Subcommand = (rest: string[], io: ProjectsCommandIo, opts: ProjectsOptions) => Promise<number> | number;
@@ -50,7 +49,7 @@ const SUBCOMMANDS: Record<string, Subcommand> = {
   rm: (rest, io, opts) => removeCommand(rest[0], io, opts.home),
   tag: (rest, io, opts) => tagCommand(rest[0], rest.slice(1), io, opts.home),
 };
-/** The verbs `cez projects` accepts. */
+/** The verbs `hsq projects` accepts. */
 export const PROJECTS_SUBCOMMANDS: readonly string[] = Object.keys(SUBCOMMANDS);
 
 /**
@@ -84,7 +83,7 @@ async function listCommand(io: ProjectsCommandIo, home: Home): Promise<number> {
   const projects = await listProjects(home);
   if (projects.length === 0) {
     io.log('\n  no projects registered yet');
-    io.log(commandText('  start the cockpit in a repo (npx cezarion) or add one: cez projects add <dir>\n'));
+    io.log('  start the cockpit in a repo (npx -p @hearsay-tools/squawk hsq) or add one: hsq projects add <dir>\n');
     return 0;
   }
   const idWidth = Math.max(...projects.map((p) => p.id.length));

@@ -2,7 +2,6 @@ import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { uuidFrom } from '../../core/uuid-from.ts';
-import { commandText } from '../../home/command.ts';
 import type { RunEventLog, RunLookup } from '../../runs/ports.ts';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
 import { topLevelAssistantText } from '../../runs/task-result-builder.ts';
@@ -131,7 +130,7 @@ export function formatParkNoticeText(input: { workerRunId: string; waitId: strin
     `${SUPERVISOR_NOTICE_PREFIX}your worker ${input.workerRunId} parked before finishing. Your wait ${input.waitId} stays open; this message closes no wait.`,
     open.length ? `It waits on: ${open.map(describeWait).join('; ')}.` : 'It has no open wait: it waits for a message from you.',
     ...(excerpt === undefined ? [] : ['Its last message:', excerpt]),
-    commandText(`Check it with cez worker inspect ${input.workerRunId}, or instruct it with cez message request ${input.workerRunId} '<instruction>' --id <new-message-UUID>.`),
+    `Check it with hsq worker inspect ${input.workerRunId}, or instruct it with hsq message request ${input.workerRunId} '<instruction>' --id <new-message-UUID>.`,
   ].join('\n');
 }
 
@@ -164,7 +163,7 @@ export function formatHoldNoticeText(input: {
     `${SUPERVISOR_NOTICE_PREFIX}your worker ${input.workerRunId} hit a ${kind} and is on hold until ${input.resumeAt}. Your wait ${input.waitId} stays open; this message closes no wait.`,
     ...(detail === undefined ? [] : [`Error: ${detail}`]),
     ...(settings.length ? [`Current settings: ${settings.join(', ')}.`] : []),
-    commandText(`Wait for automatic resume, inspect with cez worker inspect ${input.workerRunId}, or resume now with cez worker resume ${input.workerRunId} '<instruction>' [--model <model>] [--effort <level>].`),
+    `Wait for automatic resume, inspect with hsq worker inspect ${input.workerRunId}, or resume now with hsq worker resume ${input.workerRunId} '<instruction>' [--model <model>] [--effort <level>].`,
   ].join('\n');
 }
 

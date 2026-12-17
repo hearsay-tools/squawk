@@ -11,7 +11,6 @@ import { SQUAWK_CODE_PATTERN } from '@open-mercato/cezar-contract/run-limits';
 import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
 import { hasTaskDeadline } from '@open-mercato/cezar-contract/waits';
 import { DelegationPolicyError, MessagingOffError } from '../../core/delegation-error.ts';
-import { commandText } from '../../home/command.ts';
 import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
 import {
   peerTaskWaitOf,
@@ -119,7 +118,7 @@ function peerOutcomePhrase(wait: TaskWaitEntry): string {
     if (first.reason === 'attention') {
       return `${head}: task ${first.taskId} needs attention (${first.attention ?? 'unknown'}). Register another peer wait if you still wait on it.`;
     }
-    return `${head}: task ${first.taskId} settled or was deleted; it will not write again until its human continues it. ${commandText('Read its status with cez message tasks.')}`;
+    return `${head}: task ${first.taskId} settled or was deleted; it will not write again until its human continues it. ${'Read its status with hsq message tasks.'}`;
   }
   const details = wait.outcomes.map((o) => `${o.taskId}: ${o.reason}${o.messageId ? ` ${o.messageId}` : o.attention ? ` (${o.attention})` : ''}`).join(', ');
   return `${head}: outcomes observed (${details}). Register another peer wait if you still wait on it.`;

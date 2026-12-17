@@ -27,12 +27,6 @@
     {
       "file": "packages/cezar/src/features/automations/automation-cli.ts",
       "kind": "import",
-      "target": "packages/cezar/src/home/command.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/automations/automation-cli.ts",
-      "kind": "import",
       "target": "packages/cezar/src/task-cli/cli.ts",
       "count": 1
     },

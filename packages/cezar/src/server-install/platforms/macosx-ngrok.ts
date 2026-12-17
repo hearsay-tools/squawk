@@ -1,6 +1,5 @@
 import { shellQuote } from '../../core/shell-env.ts';
 import { productIdentity } from '../../home/identity.ts';
-import { commandText } from '../../home/command.ts';
 import { launchdRemoteEnv } from './service-env.ts';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -456,7 +455,7 @@ export function createMacosxNgrok(): PlatformStrategy {
       // Clear the cezarion cache first (read the live ProgramArguments to know the
       // launch form); a checkout / global agent is left alone.
       refreshNpxCacheForRedeploy(ctx, readSquawkProgramArguments(agentArtifact(ctx, 'autostart').path), {
-        reconfigureHint: commandText(`  cez server-install --platform macosx-ngrok --reconfigure autostart`),
+        reconfigureHint: `  hsq server-install --platform macosx-ngrok --reconfigure autostart`,
       });
       // Restart both the Squawk cockpit and the ngrok tunnel, then re-verify.
       if (ctx.dryRun) {

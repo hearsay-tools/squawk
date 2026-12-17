@@ -162,7 +162,6 @@ it('pins a fresh server HOME after caller overrides without changing the invokin
 it('pins fixture controls over hostile preferred values', () => {
   vi.stubEnv('HSQ_REMOTE', '1')
   vi.stubEnv('HSQ_DRY_RUN', '0')
-  vi.stubEnv('HSQ_HOME', '/live-home')
   const env = fixtureServeEnv(root())
   expect(env.HSQ_REMOTE).toBe('0')
   expect(env.HSQ_DRY_RUN).toBe('1')

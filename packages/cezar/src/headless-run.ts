@@ -1,4 +1,3 @@
-import { commandText } from './home/command.ts';
 import { RunnerSkillCatalog } from './core/runner-skill-catalog.ts';
 import { hostSkillCatalogAdapters } from './core/host-skill-catalog.ts';
 import { createHostDiscovery } from './discovery/catalog.ts';
@@ -149,9 +148,9 @@ export async function runHeadless(
     });
     const record = store.getRun(run.id);
     if (final === 'review') {
-      deps.console.log(commandText(`\n  changes ready for review on branch ${record?.branch ?? '?'} — inspect them in the cockpit: npx cezarion`));
+      deps.console.log(`\n  changes ready for review on branch ${record?.branch ?? '?'} — inspect them in the cockpit: npx -p @hearsay-tools/squawk hsq`);
     }
-    deps.console.log(commandText(`\nrun ${final} — ${record?.tokensUsed ?? 0} tokens — details in the cockpit: npx cezarion`));
+    deps.console.log(`\nrun ${final} — ${record?.tokensUsed ?? 0} tokens — details in the cockpit: npx -p @hearsay-tools/squawk hsq`);
     deps.process.exitCode = final === 'done' || final === 'review' ? 0 : 1;
   } finally {
     deps.process.off('SIGINT', onSigint); deps.process.off('SIGTERM', onSigterm); deps.process.off('SIGHUP', onSighup);
