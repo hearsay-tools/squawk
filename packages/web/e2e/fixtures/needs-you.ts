@@ -121,3 +121,175 @@ export function needsYouApi(project: string, mode: 'settle' | 'capture' | 'parti
     };
   })()`
 }
+
+export interface RadarFixtureOptions {
+  runningCount: number
+  workspaceMax: number
+  projectMax?: number
+  includeWorker?: boolean
+  includeQueued?: boolean
+  configError?: boolean
+  live?: boolean
+}
+
+export function radarTaskRecord(index: number, extra: Partial<ApiRun> = {}): ApiRun {
+  const code = String(800 + index).padStart(4, '0')
+  const title = `Radar task ${code}`
+  const created = ago(60 - index)
+  return {
+    ...makeRunRecord({
+      id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+      squawkCode: code,
+      title,
+      titleSummary: title,
+      task: title,
+      createdAt: created,
+      startedAt: created,
+      runner: 'claude',
+      status: RUN_STATUS.running,
+      currentStepId: 'task',
+      steps: [{ id: 'task', name: 'Work', kind: STEP_KIND.agent, status: STEP_STATUS.running, iterations: 1, tokensUsed: 640, sessionId: `session-radar-${index}` }],
+    }),
+    finishBlocked: null,
+    ...extra,
+  }
+}
+
+export function radarApi(project: string, options: RadarFixtureOptions) {
+  const records: ApiRun[] = Array.from({ length: options.runningCount }, (_, i) => radarTaskRecord(i + 1))
+  if (options.includeWorker && records[0]) {
+    records.push(radarTaskRecord(90, {
+      squawkCode: '0801.1',
+      title: 'Owned helper worker',
+      titleSummary: 'Owned helper worker',
+      delegation: {
+        role: 'worker',
+        parentRunId: records[0].id,
+        permissions: [],
+        workspace: {
+          ownerRunId: records[0].id,
+          resourceId: 'ws-1',
+          kind: 'shared',
+          path: '/tmp/fixture',
+          hostRunId: records[0].id,
+          baselineSha: '0000000000000000000000000000000000000000',
+        },
+      },
+    }))
+  }
+  if (options.includeQueued) {
+    records.push(radarTaskRecord(91, {
+      squawkCode: '0891',
+      title: 'Queued follow-up',
+      titleSummary: 'Queued follow-up',
+      status: RUN_STATUS.queued,
+    }))
+  }
+  const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
+  return `(() => {
+    const rows = ${JSON.stringify(rows)};
+    const projectId = ${JSON.stringify(project)};
+    const prefix = ${JSON.stringify(`/api/v1/p/${project}`)};
+    const workspaceMax = ${JSON.stringify(options.workspaceMax)};
+    const hasProjectMax = ${JSON.stringify(options.projectMax !== undefined)};
+    const projectMax = ${JSON.stringify(options.projectMax ?? null)};
+    const configError = ${JSON.stringify(Boolean(options.configError))};
+    const enableLive = ${JSON.stringify(Boolean(options.live))};
+    const nativeFetch = window.fetch.bind(window);
+    if (enableLive) {
+      const NativeEventSource = window.EventSource;
+      const listeners = new Map();
+      let seq = 0;
+      class FixtureEventSource extends EventTarget {
+        constructor(url, init) {
+          super();
+          this.url = String(url);
+          this.withCredentials = Boolean(init && init.withCredentials);
+          this.readyState = 1;
+          this.onopen = null;
+          this.onmessage = null;
+          this.onerror = null;
+          if (this.url.includes('/api/v1/workspace/events')) {
+            window.__fixtureEventSource = this;
+            queueMicrotask(() => {
+              this.dispatchEvent(new Event('open'));
+              if (this.onopen) this.onopen(new Event('open'));
+              this.__emit('ready', { generation: 'fixture', seq: 0 });
+              this.__emit('ping', {});
+            });
+            return;
+          }
+          return new NativeEventSource(url, init);
+        }
+        addEventListener(type, fn, opts) {
+          if (!listeners.has(type)) listeners.set(type, new Set());
+          listeners.get(type).add(fn);
+          super.addEventListener(type, fn, opts);
+        }
+        __emit(type, data) {
+          const event = new MessageEvent(type, { data: JSON.stringify(data) });
+          this.dispatchEvent(event);
+        }
+        close() { this.readyState = 2; }
+      }
+      window.EventSource = FixtureEventSource;
+      window.__pushRunSummary = (summary) => {
+        const idx = rows.findIndex(r => r.summary.id === summary.id);
+        if (idx >= 0) {
+          rows[idx].summary = summary;
+          rows[idx].run = { ...rows[idx].run, ...summary };
+        } else {
+          rows.unshift({ run: { ...summary, steps: [], finishBlocked: null }, summary, events: [] });
+        }
+        seq += 1;
+        window.__fixtureEventSource?.__emit('run-summary', {
+          project: projectId,
+          seq,
+          run: summary,
+          relationships: 'fixture-' + seq,
+        });
+      };
+    }
+    window.fetch = async (input, init = {}) => {
+      const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+      if (path === '/api/v1/workspace/config') {
+        if (configError) return new Response(JSON.stringify({ error: 'fixture config error' }), { status: 500, headers: { 'content-type': 'application/json' } });
+        const res = await nativeFetch(input, init);
+        const body = await res.json();
+        body.resources = { ...body.resources, maxParallel: workspaceMax };
+        return Response.json(body);
+      }
+      if (path === '/api/v1/projects') {
+        const res = await nativeFetch(input, init);
+        const body = await res.json();
+        body.projects = (body.projects || []).map(item => {
+          if (item.id !== projectId) return item;
+          const next = { ...item };
+          if (hasProjectMax) next.maxParallel = projectMax;
+          else delete next.maxParallel;
+          return next;
+        });
+        return Response.json(body);
+      }
+      if (path === prefix + '/run-summaries') return Response.json(rows.map(row => row.summary));
+      if (path === '/api/v1/workspace/runs-index') return Response.json({
+        runs: rows.map(row => ({ ...row.summary, projectId })),
+        unread: [],
+        referenceStatuses: {},
+        generation: 'fixture',
+        eventSeq: 0,
+        perProjectLimit: 20,
+        truncated: [],
+      });
+      if (!path.startsWith(prefix + '/runs/')) return nativeFetch(input, init);
+      const [id, ...parts] = path.slice((prefix + '/runs/').length).split('/');
+      const row = rows.find(row => row.run.id === id);
+      if (!row) return nativeFetch(input, init);
+      const action = parts.join('/');
+      if (!action) return Response.json(row.run);
+      if (action === 'history-context') return Response.json({ contextEvents: row.events, asOfSeq: row.events.length });
+      if (action === 'history') return Response.json({ events: row.events, asOfSeq: row.events.length, itemCount: row.events.length, liveCursor: 'latest', hasOlder: false });
+      return nativeFetch(input, init);
+    };
+  })()`
+}

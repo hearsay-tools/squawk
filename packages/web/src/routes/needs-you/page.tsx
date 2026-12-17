@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
-import { useProjects, useRuns, useRunsIndex } from '@/api/queries'
+import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
-import { TablePage, pageShellDensity, PageShellEmptyState } from '@/components/page-shell'
+import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
 import { useActivityAvailability } from '@/lib/capabilities'
@@ -11,6 +11,7 @@ import { needsYouGroups } from '@/lib/needs-you-model'
 import { isOwnedWorker } from '@/lib/task-groups'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
+import { ClearSkiesEmptyState, ClearSkiesRadar, effectiveDotLimit, RADAR_SLOTS, type RadarTask } from './clear-skies-radar'
 import { DecisionList, kindLabel, type Decision } from './decision-list'
 import { useSelection } from './use-selection'
 
@@ -19,16 +20,21 @@ interface PageProps {
   projects: Project[]
   workspace?: boolean
   unread?: string[]
+  dotLimit?: number
   refresh: () => void
 }
 
 export function ProjectNeedsYouRoute() {
   const { projectId } = useParams()
   const runs = useRuns()
-  const refresh = () => void runs.refetch()
-  if (runs.isError) return <ReadError refresh={refresh} />
-  if (!projectId || !runs.data) return <Loading />
-  return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: '', runs: runs.data }]} refresh={refresh} />
+  const registry = useProjects()
+  const config = useWorkspaceConfig()
+  const refresh = () => { void runs.refetch(); void registry.refetch(); void config.refetch() }
+  if (runs.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
+  if (!projectId || !runs.data || !registry.data || !config.data) return <Loading />
+  const project = registry.data.projects.find(item => item.id === projectId)
+  const dotLimit = effectiveDotLimit(config.data.resources.maxParallel, project?.maxParallel)
+  return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: project?.name ?? '', runs: runs.data }]} dotLimit={dotLimit} refresh={refresh} />
 }
 
 function Loading() {
@@ -55,7 +61,7 @@ function matches(item: Decision, kind: string | null) {
   return kind === 'required' ? item.row.required : item.row.kind === kind
 }
 
-export function NeedsYouPage({ projects, workspace = false, unread = [], refresh }: PageProps) {
+export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimit = RADAR_SLOTS.length, refresh }: PageProps) {
   const [params, write] = useSearchParamsWriter()
   const items = projects.flatMap(decisions)
   const requested = params.get('kind')
@@ -69,8 +75,12 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], refresh
   const summary = items.length > 0
     ? `${items.length} ${items.length === 1 ? 'card' : 'cards'} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`
     : undefined
-  const working = projects.reduce((total, project) => total + project.runs.filter(run =>
-    !isOwnedWorker(run) && !run.archived && run.status === 'running').length, 0)
+  const runningTasks: RadarTask[] = projects.flatMap(project =>
+    project.runs
+      .filter(run => !isOwnedWorker(run) && !run.archived && run.status === 'running')
+      .map(run => ({ projectId: project.id, run })),
+  )
+  const working = runningTasks.length
   return (
     <TablePage
       route="needs-you"
@@ -85,7 +95,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], refresh
         ) : undefined,
       }}
     >
-      <div data-slot="needs-you-page" className="mx-auto flex w-full max-w-5xl flex-col gap-4">
+      <div data-slot="needs-you-page" className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4">
         {!complete ? <ReadError refresh={refresh} unread={unread} /> : null}
         {items.length > 0 ? (
           <div
@@ -106,7 +116,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], refresh
           </div>
         ) : null}
         <DecisionQueue key={kind ?? ''} items={items.filter(item => matches(item, kind))} workspace={workspace} refresh={refresh}
-          empty={complete && !items.length ? <ClearSkies working={working} /> : null} />
+          empty={complete && !items.length ? <ClearSkies working={working} runningTasks={runningTasks} dotLimit={dotLimit} /> : null} />
       </div>
     </TablePage>
   )
@@ -120,9 +130,13 @@ function DecisionQueue({ items, workspace, refresh, empty }: {
   return <DecisionList selection={selection} workspace={workspace} refresh={refresh} />
 }
 
-function ClearSkies({ working }: { working: number }) {
+function ClearSkies({ working, runningTasks, dotLimit }: {
+  working: number
+  runningTasks: readonly RadarTask[]
+  dotLimit: number
+}) {
   const activity = useActivityAvailability()
-  return <PageShellEmptyState title="Clear skies"
+  return <ClearSkiesEmptyState radar={<ClearSkiesRadar tasks={runningTasks} limit={dotLimit} />} title="Clear skies"
     description={`${working} ${working === 1 ? 'agent is' : 'agents are'} working. You get a notification when one needs you.`}
     actions={activity === 'available' ? <Button asChild variant="outline"><Link to="../activity" relative="path">See what's in flight</Link></Button> : null} />
 }
@@ -130,9 +144,10 @@ function ClearSkies({ working }: { working: number }) {
 export function WorkspaceNeedsYouRoute() {
   const registry = useProjects()
   const index = useRunsIndex()
-  const refresh = () => { void index.refetch(); void registry.refetch() }
-  if (index.isError || registry.isError) return <ReadError refresh={refresh} />
-  if (!index.data || !registry.data) return <Loading />
+  const config = useWorkspaceConfig()
+  const refresh = () => { void index.refetch(); void registry.refetch(); void config.refetch() }
+  if (index.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
+  if (!index.data || !registry.data || !config.data) return <Loading />
   const names = new Map(registry.data.projects.map(project => [project.id, project.name]))
   const byProject = new Map<string, RunSummary[]>()
   for (const run of index.data.runs) {
@@ -143,5 +158,6 @@ export function WorkspaceNeedsYouRoute() {
   }
   const projects = Array.from(names, ([id, name]) => ({ id, name, runs: byProject.get(id) ?? [] }))
   const unread = (index.data.unread ?? []).map(id => names.get(id) ?? id)
-  return <NeedsYouPage workspace projects={projects} unread={unread} refresh={refresh} />
+  const dotLimit = effectiveDotLimit(config.data.resources.maxParallel)
+  return <NeedsYouPage workspace projects={projects} unread={unread} dotLimit={dotLimit} refresh={refresh} />
 }
