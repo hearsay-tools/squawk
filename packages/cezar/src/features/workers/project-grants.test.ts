@@ -108,9 +108,13 @@ describe('per-project task grants', { timeout: 90_000 }, () => {
     const root = f.manager.startRun(QUICK_TASK_WORKFLOW, { task: 'root task', worktree: false });
     await f.releaseAdmission();
     await until(() => sessions.length >= 1 && run(root.id).delegation?.role === 'root');
-    await f.holdAdmission();
     const rootDelegation = run(root.id).delegation;
     expect(rootDelegation?.role === 'root' && rootDelegation.spawnGrant).toEqual(threeHop);
+    // Release root's semaphore slot before holding admission for queued worker spawns.
+    sessions[0]!.finish();
+    expect(await f.manager.awaitRunTermination(root.id, 15_000)).toBe(true);
+    await f.holdAdmission();
+    setRunStatus(f.store, root.id, RUN_STATUS.running);
     const rootCaller = callerOf(root.id);
 
     // Hop 1: Root -> W1 (shared, runs in Root's directory)
