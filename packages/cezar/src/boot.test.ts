@@ -445,6 +445,7 @@ it('loads the shipped automations feature as a bundled plugin with its routes, t
     capabilities: ['automations'],
     cockpitTaskFilters: ['automations'],
     cockpitTaskRowLabels: ['automation'],
+    cockpitPageActions: ['github-setup-automations'],
     agentTools: ['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'],
     launchParts: ['automations'],
   });

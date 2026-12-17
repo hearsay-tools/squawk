@@ -1,23 +1,41 @@
 import { Hono } from 'hono';
-import type { CockpitNavigationItem, CockpitTaskFilterItem } from '@open-mercato/cezar-contract/cockpit-items';
+import {
+  cockpitScreenEntityQuerySchema,
+  type CockpitNavigationItem,
+  type CockpitPageAction,
+  type CockpitTaskFilterItem,
+} from '@open-mercato/cezar-contract/cockpit-items';
 import { runIdParamSchema } from '@open-mercato/cezar-contract/events';
 import { automationIdOf } from '@open-mercato/cezar-contract/runs';
-import { cockpitNavigation, cockpitTaskFilters, cockpitTaskLines, cockpitTaskTabGroups } from '../core/cockpit-items.ts';
+import {
+  cockpitNavigation,
+  cockpitPageActions,
+  cockpitTaskFilters,
+  cockpitTaskLines,
+  cockpitTaskTabGroups,
+} from '../core/cockpit-items.ts';
+import { checkCockpitScreenEntity } from '../core/cockpit-screen-registry.ts';
 import { UNREADABLE_RUN_ERROR } from './runs-routes-helpers.ts';
 import type { ProjectApiEnv } from './server-types.ts';
-import { paramZodValidator } from './validators.ts';
+import { paramZodValidator, queryZodValidator } from './validators.ts';
 
-/** Visible cockpit navigation links and task-list filters published on `GET /api/v1/health`. */
+/** Visible cockpit navigation links, task-list filters, and page actions published on `GET /api/v1/health`. */
 export function cockpitHealthItems(
   servesCockpitLink: (path: string) => boolean,
   env: NodeJS.ProcessEnv = process.env,
-): { navigation?: CockpitNavigationItem[]; cockpitTaskFilters?: CockpitTaskFilterItem[] } {
+): {
+  navigation?: CockpitNavigationItem[];
+  cockpitTaskFilters?: CockpitTaskFilterItem[];
+  cockpitPageActions?: CockpitPageAction[];
+} {
   const navigation = cockpitNavigation(env).filter(({ target }) =>
     target.kind !== 'route' || servesCockpitLink(target.path));
   const taskFilters = cockpitTaskFilters(env);
+  const pageActions = cockpitPageActions(env, servesCockpitLink);
   return {
     ...(navigation.length ? { navigation } : {}),
     ...(taskFilters.length ? { cockpitTaskFilters: taskFilters } : {}),
+    ...(pageActions.length ? { cockpitPageActions: pageActions } : {}),
   };
 }
 
@@ -35,5 +53,11 @@ export function createCockpitItemsRoutes(servesCockpitLink?: (path: string) => b
         link?.target.kind !== 'route' || servesCockpitLink?.(link.target.path));
       const tabGroups = await cockpitTaskTabGroups(project, task, process.env, servesCockpitLink);
       return c.json({ lines, tabGroups });
+    })
+    .get('/cockpit/screen-entity', queryZodValidator(cockpitScreenEntityQuerySchema), async (c) => {
+      const project = c.get('project');
+      const { screenId, path, ...params } = c.req.valid('query');
+      const exists = await checkCockpitScreenEntity(screenId, path, params, project, process.env);
+      return c.json({ exists });
     });
 }

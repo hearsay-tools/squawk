@@ -1,19 +1,11 @@
-import { useEffect, useRef } from 'react'
-import type { HealthResponse } from '@open-mercato/cezar-api-client'
+import { useEffect, useMemo, useRef } from 'react'
+import type { CockpitPageAction, HealthResponse } from '@open-mercato/cezar-api-client'
 
 import { useHealth } from '@/api/queries'
 import { getActiveHostId, isHostPrefixed } from './host-context'
 import type { ProjectRouteMatcher } from './project-route-matcher'
 
 type HealthCapabilities = { capabilities?: Partial<HealthResponse['capabilities']> | undefined } | null | undefined
-
-/**
- * `unknown` until this component has seen a health payload; after that:
- * - `available`: `capabilities.automations === true`
- * - `disabled`: `capabilities.automations === false` (`HSQ_AUTOMATIONS=0`)
- * - `absent`: `capabilities.automations === undefined` (automations feature not loaded)
- */
-export type AutomationsAvailability = 'unknown' | 'available' | 'disabled' | 'absent'
 
 /**
  * `unknown` until this component has seen a health payload; after that:
@@ -33,26 +25,6 @@ export function useHostHealth(health: HealthResponse | undefined): HealthRespons
   const lastKnown = useRef<{ host: string | null; health: HealthResponse } | undefined>(undefined)
   useEffect(() => { if (health) lastKnown.current = { host, health } }, [host, health])
   return health ?? (lastKnown.current?.host === host ? lastKnown.current.health : undefined)
-}
-
-/**
- * The availability from the last health payload this component committed. A refetch that fails,
- * or a project switch whose health has not loaded yet, keeps the previous answer instead of
- * hiding every entry until the payload returns. Only a committed render records the payload: a
- * render React discards leaves the kept answer alone.
- */
-export function useAutomationsAvailability(): AutomationsAvailability {
-  const known = useHostHealth(useHealth().data)
-  if (!known) return 'unknown'
-  const flag = known.capabilities?.automations
-  if (flag === true) return 'available'
-  if (flag === false) return 'disabled'
-  return 'absent'
-}
-
-/** `useAutomationsAvailability`, with `unknown` read as unavailable. */
-export function useAutomationsAvailable(): boolean {
-  return useAutomationsAvailability() === 'available'
 }
 
 /**
@@ -93,6 +65,18 @@ const EMPTY_COCKPIT_TASK_FILTERS: NonNullable<HealthResponse['cockpitTaskFilters
 export function useCockpitTaskFilters(): HealthResponse['cockpitTaskFilters'] {
   const health = useHostHealth(useHealth().data)
   return health && (health.cockpitTaskFilters ?? EMPTY_COCKPIT_TASK_FILTERS)
+}
+
+const EMPTY_COCKPIT_PAGE_ACTIONS: readonly CockpitPageAction[] = []
+
+/** Visible page actions registered for `page`, in server-sorted order. */
+export function usePageActions(page: string): readonly CockpitPageAction[] {
+  const actions = useHostHealth(useHealth().data)?.cockpitPageActions
+  return useMemo(() => {
+    if (!actions?.length) return EMPTY_COCKPIT_PAGE_ACTIONS
+    const matching = actions.filter((action) => action.page === page)
+    return matching.length > 0 ? matching : EMPTY_COCKPIT_PAGE_ACTIONS
+  }, [actions, page])
 }
 
 /** The route table marks each plugin page and its children with their owning destination. */

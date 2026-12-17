@@ -1,9 +1,10 @@
+import { cockpitScreenEntityResponseSchema } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import type { RunnerSkillList } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import type {
   AgentConfigFileContent,
   AgentConfigListing,
-  AutomationsResponse,
   ChangesPayload,
+  CockpitScreenEntityResponse,
   ConfigResponse,
   DeleteBranchesInput,
   DeleteBranchesResponse,
@@ -340,16 +341,23 @@ export async function postPlan(task: string, agentProfile?: string | null): Prom
   )
 }
 
-/** Every automation with its runtime state, latest log row and tallies, plus the forge's
- *  availability and the scheduler summary — one read, the whole page. */
-export async function getAutomations(opts?: ReadOptions & { archived?: 'include' | 'only' }): Promise<AutomationsResponse> {
-  return unwrap(
-    await clientForHost(opts?.hostId).api.v1.p[':projectId'].automations.$get(
-      // hearsay-tools/cezarion#1465: archived one-time schedules are left out unless asked for.
-      { param: { projectId: opts?.projectId ?? queryScope() }, query: opts?.archived ? { archived: opts.archived } : {} },
+/** Check whether a plugin screen sub-route entity exists in the target project. */
+export async function getCockpitScreenEntity(
+  screenId: string,
+  path: string,
+  params: Readonly<Record<string, string>>,
+  opts?: ReadOptions,
+): Promise<CockpitScreenEntityResponse> {
+  return unwrapValidated(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].cockpit['screen-entity'].$get(
+      {
+        param: { projectId: opts?.projectId ?? queryScope() },
+        query: { ...params, screenId, path },
+      },
       init(opts),
     ),
-    '/automations',
+    '/cockpit/screen-entity',
+    cockpitScreenEntityResponseSchema,
   )
 }
 

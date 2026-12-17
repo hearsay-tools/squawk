@@ -176,9 +176,8 @@ describe('the GitHub tab lists', () => {
     expect(document.querySelector('[data-slot="gh-list"]')).toBeNull()
   })
 
-  // #801: the tab's only cross-link into automations follows the capability — advertising
-  // "Set up automations" on a server that answers 409 would be a dead end.
-  it('offers the automations shortcut only while the capability is on', async () => {
+  // Page actions registered for `/github` render in the desktop masthead and disappear when absent.
+  it('renders registered /github page actions only when health publishes them', async () => {
     stubFetch()
     renderAt('/github')
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
@@ -188,20 +187,32 @@ describe('the GitHub tab lists', () => {
     stubFetch({
       'GET /api/v1/health': () => jsonResponse({
         ...health(['claude']),
-        capabilities: { ...health(['claude']).capabilities, automations: true },
+        cockpitPageActions: [
+          { id: 'github-setup-automations', page: '/github', label: 'Set up automations', order: 10, target: { kind: 'page', path: '/automations/new' } },
+          { id: 'github-export', page: '/github', label: 'Export JSON', order: 20, target: { kind: 'route', path: '/api/v1/export' } },
+          { id: 'other-page', page: '/git', label: 'Other page action', order: 1, target: { kind: 'page', path: '/notes' } },
+        ],
       }),
     })
     renderAt('/github')
-    expect(await screen.findByRole('link', { name: 'Set up automations' })).not.toBeNull()
+    const setupLink = await screen.findByRole('link', { name: 'Set up automations' })
+    expect(setupLink.getAttribute('href')).toBe('/automations/new')
+    const exportLink = screen.getByRole('link', { name: 'Export JSON' })
+    expect(exportLink.getAttribute('href')).toBe('/api/v1/export')
+    expect(exportLink.getAttribute('target')).toBe('_blank')
+    expect(exportLink.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(screen.queryByRole('link', { name: 'Other page action' })).toBeNull()
   })
 
   // hearsay-tools/squawk#5027: the detail page drops list-level actions; its Back line holds
   // only a quiet icon Refresh, so Hand to agent is the one strong action in its header.
-  it('a desktop detail keeps an icon Refresh and no automations shortcut on its Back line', async () => {
+  it('a desktop detail keeps an icon Refresh and no page actions on its Back line', async () => {
     stubFetch({
       'GET /api/v1/health': () => jsonResponse({
         ...health(['claude']),
-        capabilities: { ...health(['claude']).capabilities, automations: true },
+        cockpitPageActions: [
+          { id: 'github-setup-automations', page: '/github', label: 'Set up automations', order: 10, target: { kind: 'page', path: '/automations/new' } },
+        ],
       }),
     })
     renderAt('/github/issues/142')

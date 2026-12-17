@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createUsageStore, type UsageStore } from './events'
-import { GlobalEventsProvider, REPO_BRANCHES_COALESCE_MS, useGlobalEvents, useRunUsage, useUsage } from './global-events'
+import { GlobalEventsProvider, onWorkspaceEvent, REPO_BRANCHES_COALESCE_MS, useGlobalEvents, useRunUsage, useUsage } from './global-events'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
@@ -1187,6 +1187,53 @@ describe('useGlobalEvents — run events', () => {
     expect(matches([BOOT, 'runs', 'archived', 'nightly'])).toBe(true)
     expect(matches(['other-project', 'runs', 'list'])).toBe(false)
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+  })
+
+  it('subscribes dynamically to health.cockpitScreens[].workspaceEvents and forwards them without invalidating projects', () => {
+    const received: Array<{ name: string; payload: unknown }> = []
+    const off = onWorkspaceEvent((name, payload) => { received.push({ name, payload }) })
+    try {
+      const invalidate = vi.spyOn(client, 'invalidateQueries')
+      const { source } = mount()
+
+      // Before health registers any plugin workspace events, custom events are ignored.
+      source.emit('notes-change', JSON.stringify({ noteId: 'n1' }))
+      source.emit('automation-change', JSON.stringify({ automationId: 'a1' }))
+      expect(received).toEqual([])
+
+      // Once health publishes screens with workspaceEvents, those events forward without project invalidation.
+      act(() => {
+        client.setQueryData(queryKeys.health, {
+          bootProject: BOOT,
+          cockpitScreens: [
+            { id: 'notes', scope: 'project', title: 'Notes', route: '/notes', entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs', workspaceEvents: ['notes-change'] },
+            { id: 'automations', scope: 'project', title: 'Automations', route: '/automations', entryUrl: '/api/v1/cockpit/screens/automations/entry.mjs', workspaceEvents: ['automation-change'] },
+          ],
+        })
+      })
+      invalidate.mockClear()
+
+      source.emit('notes-change', JSON.stringify({ noteId: 'n2' }))
+      source.emit('automation-change', JSON.stringify({ automationId: 'a2' }))
+      expect(received).toEqual([
+        { name: 'notes-change', payload: { noteId: 'n2' } },
+        { name: 'automation-change', payload: { automationId: 'a2' } },
+      ])
+      expect(invalidate).not.toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+
+      // Updating health removes listeners for events no longer declared.
+      received.length = 0
+      act(() => {
+        client.setQueryData(queryKeys.health, {
+          bootProject: BOOT,
+          cockpitScreens: [],
+        })
+      })
+      source.emit('notes-change', JSON.stringify({ noteId: 'n3' }))
+      expect(received).toEqual([])
+    } finally {
+      off()
+    }
   })
 
   it('cancels cold in-flight run list requests before invalidating on cockpit-row-labels-changed', async () => {

@@ -3,6 +3,7 @@ import { hc } from 'hono/client';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import type {
+  cockpitScreenEntityResponseSchema,
   cockpitTaskItemsSchema,
   healthResponseSchema,
   runHistoryContextSchema,
@@ -45,6 +46,8 @@ describe('src/contract schemas match the routes exactly', () => {
   type _Checks = [
     Assert<Exact<z.infer<typeof cockpitTaskItemsSchema>, InferResponseType<typeof client.api.v1.runs[':id']['cockpit-items']['$get'], 200>>>,
     Assert<Exact<z.infer<typeof cockpitTaskItemsSchema>, InferResponseType<typeof client.api.v1.p[':projectId']['runs'][':id']['cockpit-items']['$get'], 200>>>,
+    Assert<Exact<z.infer<typeof cockpitScreenEntityResponseSchema>, InferResponseType<typeof client.api.v1.cockpit['screen-entity']['$get'], 200>>>,
+    Assert<Exact<z.infer<typeof cockpitScreenEntityResponseSchema>, InferResponseType<typeof client.api.v1.p[':projectId']['cockpit']['screen-entity']['$get'], 200>>>,
     Assert<Exact<z.infer<typeof healthResponseSchema>, Health200>>,
     Assert<Exact<z.infer<typeof runHistoryPageSchema>, History200>>,
     Assert<Exact<z.infer<typeof runHistoryContextSchema>, HistoryContext200>>,

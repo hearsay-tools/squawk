@@ -1,8 +1,8 @@
 import { runAddress } from '@/api/run-address'
 import {
   ApiError,
+  getCockpitScreenEntity,
   getGithubItem,
-  getAutomations,
   getRun,
   getRunCommit,
   getRepoCommit,
@@ -57,7 +57,10 @@ export function projectSwitchTarget(
     const availability = rememberedPageAvailability(route, context.navigation)
     if (availability === 'unknown') return { ...home, verify: true, pendingNavigation: true }
     if (!route || availability === 'absent') return home
-    return { href: page, verify: Object.keys(route.params).some((name) => name !== 'projectId') }
+    const verify = route.pluginScreen
+      ? route.screenEntity !== undefined
+      : Object.keys(route.params).some((name) => name !== 'projectId')
+    return { href: page, verify }
   } catch {
     // A saved path the router cannot decode (`%`, `%E0%A4%A`). This runs in the rail's render,
     // so a throw here would take the whole shell down on an otherwise valid URL.
@@ -138,11 +141,6 @@ const checkWorkflow: EntityChecker = async (check) => {
   return issues.length > 0 ? null : false
 }
 
-const checkAutomation: EntityChecker = async (check) => {
-  const list = await getAutomations(check.opts)
-  return list.available ? list.automations.some((entry) => entry.id === check.params.automationId) : null
-}
-
 /**
  * The checker for each routed entity page, tried in this order; the first whose pattern matches
  * answers. The task children come before `/tasks/:id`, which is a prefix of every task pattern. A
@@ -157,7 +155,6 @@ const ENTITY_CHECKERS: readonly { matches: (pattern: string) => boolean; check: 
   { matches: (pattern) => pattern === '/github/issues/:n', check: (check) => checkForgeItem(check, 'issue') },
   { matches: (pattern) => pattern.startsWith('/github/prs/:n'), check: (check) => checkForgeItem(check, 'pr') },
   { matches: (pattern) => pattern === '/workflows/:name', check: checkWorkflow },
-  { matches: (pattern) => pattern.startsWith('/automations/:automationId'), check: checkAutomation },
 ]
 
 /**
@@ -178,6 +175,11 @@ async function entityExists(
     const route = context.matchRoute(pathname, context.screens)
     if (route === null) return false
     pattern = route.pattern
+    if (route.screenEntity) {
+      const { screenId, path, params } = route.screenEntity
+      const answer = await getCockpitScreenEntity(screenId, path, params, { projectId, signal })
+      return answer.exists
+    }
     const entry = ENTITY_CHECKERS.find((candidate) => candidate.matches(route.pattern))
     if (entry === undefined) return null
     // Awaited here, inside the try, so a failing request reaches the catch below.

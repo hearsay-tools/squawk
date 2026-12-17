@@ -1,7 +1,7 @@
 import { matchScreen } from './plugin-screens'
-import type { HealthResponse } from '@open-mercato/cezar-api-client'
+import type { CockpitScreen, HealthResponse } from '@open-mercato/cezar-api-client'
 import { activeNavItem, visibleNavItems, workspaceNavItems, type Navigation } from '@/components/nav-items'
-import { matchPath } from 'react-router'
+import { matchPath, matchRoutes } from 'react-router'
 
 import { stripProjectPrefix } from './project-router'
 import { visibleSettingsSections, type SettingsScope } from '@/routes/settings/registry'
@@ -51,12 +51,23 @@ export function pageTitleContext(
 
   const route = PAGE_TITLE_ROUTES.find(({ pattern }) => matchPath({ path: pattern, end: true }, projectPath))
   if (route) return { pageLabel: route.pageLabel, taskId: null }
-  const items = projectPath === pathname ? workspaceNavItems(navigation) : visibleNavItems({ navigation })
+  const scope = projectPath === pathname ? 'workspace' : 'project'
+  const items = scope === 'workspace' ? workspaceNavItems(navigation) : visibleNavItems({ navigation })
   const owner = activeNavItem(projectPath, items)
-  if (!owner) return { pageLabel: matchScreen(projectPath, projectPath === pathname ? 'workspace' : 'project', screens)?.title ?? null, taskId: null }
-  const suffix = matchPath('/automations/new', projectPath) ? ' / New automation'
-    : matchPath('/automations/:automationId', projectPath) ? ' / Edit automation' : ''
-  return { pageLabel: owner.label + suffix, taskId: null }
+  const screen = matchScreen(projectPath, scope, screens)
+  const baseLabel = owner?.label ?? screen?.title ?? null
+  if (baseLabel === null) return { pageLabel: null, taskId: null }
+  const subTitle = screen ? screenSubRouteTitle(screen, projectPath) : null
+  return { pageLabel: subTitle ? `${baseLabel} / ${subTitle}` : baseLabel, taskId: null }
+}
+
+function screenSubRouteTitle(screen: CockpitScreen, projectPath: string): string | null {
+  if (!screen.subRoutes?.length) return null
+  const matched = matchRoutes(
+    screen.subRoutes.map((subRoute) => ({ path: `${screen.route}/${subRoute.path}`, subRoute })),
+    projectPath,
+  )?.[0]
+  return matched?.route.subRoute.title ?? null
 }
 
 /** A Settings page names its section after `Settings`, as a Git page names its view: the project

@@ -309,3 +309,85 @@ it('prepares once per project batch (500 runs), sorts by (order, id), caps at 4 
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'throws-prepare' failed"));
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'throws-row' failed"));
 });
+
+it('registers page actions in their own namespace, checks same-plugin ownership, enforces bounds and caps at 8 per page', async () => {
+  const { runPluginSetup, sealCockpitItems, cockpitPageActions, cockpitNavigation } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const screenEntry = new URL('../../scripts/check-pack.mjs', import.meta.url).pathname;
+
+  // Same ID reused across navigation and pageAction namespaces is allowed.
+  const contributions = await runPluginSetup(api => {
+    api.registerHttpRoute(route);
+    api.registerCockpitScreen({ id: 'notes', scope: 'project', route: '/notes', title: 'Notes', entryPath: screenEntry });
+    api.registerCockpitNavigation({ ...item, id: 'shared' });
+    api.registerCockpitPageAction({ id: 'shared', page: '/github', label: 'Route action', order: 20, target });
+    api.registerCockpitPageAction({
+      id: 'screen-child', page: '/github', label: 'New note', order: 10,
+      target: { kind: 'page', path: '/notes/new' }, enabled: env => env.HIDE !== '1',
+    });
+    api.registerCockpitPageAction({
+      id: 'broken-enabled', page: '/github', label: 'Broken', order: 5,
+      target: { kind: 'page', path: '/notes' }, enabled: () => { throw new Error('boom'); },
+    });
+    api.registerCockpitPageAction({
+      id: 'async-ret', page: '/github', label: 'Async ret', order: 6,
+      target: { kind: 'page', path: '/notes' }, enabled: () => Promise.resolve(true) as unknown as boolean,
+    });
+  });
+  expect(contributions.cockpitPageActions).toEqual(['shared', 'screen-child', 'broken-enabled', 'async-ret']);
+  expect(cockpitPageActions({})).toEqual([]);
+
+  // Same-plugin ownership, duplicate ID within pageAction, invalid schema, and async enabled all roll back atomically.
+  for (const bad of [
+    { id: 'shared', page: '/github', label: 'Dup across plugins', order: 1, target: { kind: 'page' as const, path: '/other' } },
+    { id: 'foreign-page', page: '/github', label: 'Foreign page', order: 1, target: { kind: 'page' as const, path: '/notes/new' } },
+    { id: 'built-in-page', page: '/github', label: 'Built-in page', order: 1, target: { kind: 'page' as const, path: '/activity' } },
+    { id: 'foreign-route', page: '/github', label: 'Foreign route', order: 1, target },
+    { id: 'bad-page', page: 'github', label: 'No slash', order: 1, target: { kind: 'page' as const, path: '/other' } },
+    { id: 'long-label', page: '/github', label: 'x'.repeat(61), order: 1, target: { kind: 'page' as const, path: '/other' } },
+    { id: 'ctrl-label', page: '/github', label: 'Bad\nLabel', order: 1, target: { kind: 'page' as const, path: '/other' } },
+    { id: 'async-enabled', page: '/github', label: 'Async', order: 1, target: { kind: 'page' as const, path: '/other' }, enabled: (async () => true) as unknown as () => boolean },
+  ]) {
+    await expect(runPluginSetup(api => {
+      api.registerCockpitScreen({ id: 'other', scope: 'project', route: '/other', title: 'Other', entryPath: screenEntry });
+      api.registerCockpitNavigation({ id: 'rolled-back', scope: 'project', label: 'Rolled back', icon: 'x', order: 1, target: { kind: 'page', path: '/other' } });
+      api.registerCockpitPageAction(bad);
+    })).rejects.toThrow(/Cockpit page action/);
+  }
+  // Duplicate ID within the same plugin setup also rolls back.
+  await expect(runPluginSetup(api => {
+    api.registerCockpitScreen({ id: 'dup', scope: 'project', route: '/dup', title: 'Dup', entryPath: screenEntry });
+    api.registerCockpitPageAction({ id: 'same-id', page: '/github', label: 'One', order: 1, target: { kind: 'page', path: '/dup' } });
+    api.registerCockpitPageAction({ id: 'same-id', page: '/git', label: 'Two', order: 2, target: { kind: 'page', path: '/dup' } });
+  })).rejects.toThrow(/same-id/);
+
+  // Register 9 more actions on /github and 1 on /git to verify per-page max 8 cap and sorting.
+  await runPluginSetup(api => {
+    api.registerCockpitScreen({ id: 'extra', scope: 'project', route: '/extra', title: 'Extra', entryPath: screenEntry });
+    for (let i = 0; i < 9; i++) {
+      api.registerCockpitPageAction({
+        id: `gh-${String(i).padStart(2, '0')}`,
+        page: '/github',
+        label: `GH ${i}`,
+        order: 30 + i,
+        target: { kind: 'page', path: '/extra' },
+      });
+    }
+    api.registerCockpitPageAction({ id: 'git-only', page: '/git', label: 'Git tool', order: 1, target: { kind: 'page', path: '/extra' } });
+  });
+
+  sealCockpitItems();
+  expect(cockpitNavigation({}).map(n => n.id)).toEqual(['shared']);
+
+  const all = cockpitPageActions({});
+  expect(all.filter(a => a.page === '/github').map(a => a.id)).toEqual([
+    'screen-child', 'shared', 'gh-00', 'gh-01', 'gh-02', 'gh-03', 'gh-04', 'gh-05',
+  ]);
+  expect(all.filter(a => a.page === '/git').map(a => a.id)).toEqual(['git-only']);
+  expect(cockpitPageActions({ HIDE: '1' }).map(a => a.id)).not.toContain('screen-child');
+  expect(cockpitPageActions({}, path => path !== route.path).map(a => a.id)).not.toContain('shared');
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("'broken-enabled' failed"));
+  await expect(runPluginSetup(api => {
+    api.registerCockpitPageAction({ id: 'late', page: '/github', label: 'Late', order: 1, target: { kind: 'page', path: '/notes' } });
+  })).rejects.toThrow();
+});

@@ -1,18 +1,38 @@
 // @vitest-environment node
 
-import { bundledNavigation } from '@/test/navigation.testkit'
+import { automationsScreen, bundledNavigation } from '@/test/navigation.testkit'
 import { describe, expect, it } from 'vitest'
 
 import { pageTitleContext } from '@/lib/page-title'
 
-describe('pageTitleContext for automations', () => {
+describe('pageTitleContext for plugin screen sub-routes', () => {
   it.each([
     ['/p/acme-api/automations', 'Automations'],
     ['/p/acme-api/automations/new', 'Automations / New automation'],
     ['/p/acme-api/automations/a1', 'Automations / Edit automation'],
     ['/p/acme-api/automations/a1/log', 'Automations'],
-  ])('labels %s as %s', (pathname, pageLabel) => {
-    expect(pageTitleContext(pathname, bundledNavigation())).toEqual({ pageLabel, taskId: null })
+  ])('labels %s as %s from registered screen subRoutes', (pathname, pageLabel) => {
+    expect(pageTitleContext(pathname, bundledNavigation(), [automationsScreen])).toEqual({ pageLabel, taskId: null })
+  })
+
+  it('labels arbitrary plugin screen sub-routes even without navigation entries', () => {
+    const notesScreen = {
+      id: 'notes',
+      scope: 'project' as const,
+      route: '/notes',
+      title: 'Notes',
+      entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs',
+      subRoutes: [
+        { path: 'new', title: 'New note' },
+        { path: ':noteId', title: 'Edit note' },
+        { path: ':noteId/history' },
+      ],
+    }
+    expect(pageTitleContext('/p/acme-api/notes', [], [notesScreen])).toEqual({ pageLabel: 'Notes', taskId: null })
+    expect(pageTitleContext('/p/acme-api/notes/new', [], [notesScreen])).toEqual({ pageLabel: 'Notes / New note', taskId: null })
+    expect(pageTitleContext('/p/acme-api/notes/42', [], [notesScreen])).toEqual({ pageLabel: 'Notes / Edit note', taskId: null })
+    expect(pageTitleContext('/p/acme-api/notes/42/history', [], [notesScreen])).toEqual({ pageLabel: 'Notes', taskId: null })
+    expect(pageTitleContext('/p/acme-api/automations/new', bundledNavigation(), [])).toEqual({ pageLabel: 'Automations', taskId: null })
   })
 })
 

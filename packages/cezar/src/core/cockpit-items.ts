@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import {
-  builtInPage, cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitTaskFilterItemSchema, cockpitTaskLineSchema,
-  cockpitTaskRowLabelSchema, MAX_COCKPIT_TASK_ROW_LABELS,
-  type CockpitNavigationItem, type CockpitTaskFilterItem, type CockpitTaskLine, type CockpitTaskRowLabel,
+  builtInPage, cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitPageActionSchema,
+  cockpitTaskFilterItemSchema, cockpitTaskLineSchema, cockpitTaskRowLabelSchema,
+  MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE, MAX_COCKPIT_TASK_ROW_LABELS,
+  type CockpitNavigationItem, type CockpitPageAction, type CockpitTaskFilterItem, type CockpitTaskLine, type CockpitTaskRowLabel,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import type { RegisteredScreen } from './cockpit-screen-registry.ts';
 import type { HttpRouteDefinition } from './http-route-registry.ts';
@@ -30,6 +31,10 @@ export {
 export const MAX_COCKPIT_TASK_FILTERS = 16;
 
 export type CockpitNavigationDefinition = CockpitNavigationItem & {
+  enabled?: (env: NodeJS.ProcessEnv) => boolean;
+};
+
+export type CockpitPageActionDefinition = CockpitPageAction & {
   enabled?: (env: NodeJS.ProcessEnv) => boolean;
 };
 
@@ -78,6 +83,9 @@ export interface PreparedCockpitTaskRowLabels {
 const navigationSchema = cockpitNavigationItemSchema.extend({
   enabled: z.custom<NonNullable<CockpitNavigationDefinition['enabled']>>(isSyncFunction, 'expected synchronous enabled function').optional(),
 });
+const pageActionSchema = cockpitPageActionSchema.extend({
+  enabled: z.custom<NonNullable<CockpitPageActionDefinition['enabled']>>(isSyncFunction, 'expected synchronous enabled function').optional(),
+});
 const providerSchema = z.strictObject({
   id: cockpitItemIdSchema,
   render: z.custom<CockpitTaskLineDefinition['render']>(isSyncFunction, 'expected synchronous render function'),
@@ -103,11 +111,17 @@ type TaskFilterEntry = {
   matches: CockpitTaskFilterDefinition['matches'];
 };
 
+type PageActionEntry = {
+  item: CockpitPageAction;
+  enabled: CockpitPageActionDefinition['enabled'];
+};
+
 export type ActiveCockpitTaskFilters = readonly TaskFilterEntry[];
 
 const items = createKeyedRegistry<string, Entry>({ name: 'Cockpit items', bootHint: 'Call sealCockpitItems() at boot.' });
 const taskFilters = createKeyedRegistry<string, TaskFilterEntry>({ name: 'Cockpit task filters', bootHint: 'Call sealCockpitItems() at boot.' });
 const taskRowLabels = createKeyedRegistry<string, CockpitTaskRowLabelDefinition>({ name: 'Cockpit task row labels', bootHint: 'Call sealCockpitItems() at boot.' });
+const pageActions = createKeyedRegistry<string, PageActionEntry>({ name: 'Cockpit page actions', bootHint: 'Call sealCockpitItems() at boot.' });
 const destinations = new Set<string>();
 
 function stageNavigationItems(
@@ -165,6 +179,31 @@ function stageTaskRowLabels(definitions: readonly CockpitTaskRowLabelDefinition[
   return pendingRowLabels;
 }
 
+function stagePageActions(
+  definitions: readonly CockpitPageActionDefinition[],
+  paths: ReadonlySet<string>,
+  pages: readonly string[],
+): Map<string, PageActionEntry> {
+  const pendingActions = new Map<string, PageActionEntry>();
+  for (const definition of definitions) {
+    const result = pageActionSchema.safeParse(definition);
+    if (!result.success) throw new Error(`Cockpit page action: ${result.error.message}`);
+    const { enabled, ...item } = result.data;
+    if (item.target.kind === 'route' && !paths.has(item.target.path)) {
+      throw new Error(`Cockpit page action: '${item.id}' needs its own GET handler for '${item.target.path}'.`);
+    }
+    if (item.target.kind === 'page'
+      && !pages.some(screenRoute => item.target.path === screenRoute || item.target.path.startsWith(`${screenRoute}/`))) {
+      throw new Error(`Cockpit page action: '${item.id}' needs its own project screen for '${item.target.path}'.`);
+    }
+    const entry: PageActionEntry = { item: structuredClone(item), enabled };
+    pageActions.check(item.id, entry);
+    if (pendingActions.has(item.id)) throw new Error(`Cockpit page actions: the plugin registers '${item.id}' twice.`);
+    pendingActions.set(item.id, entry);
+  }
+  return pendingActions;
+}
+
 /** Resolve ownership from this setup alone, including handlers staged after their links. */
 export function prepareCockpitItems(staged: {
   httpRoutes: HttpRouteDefinition[];
@@ -173,6 +212,7 @@ export function prepareCockpitItems(staged: {
   cockpitTaskTabs?: CockpitTaskTabDefinition[];
   cockpitTaskFilters?: CockpitTaskFilterDefinition[];
   cockpitTaskRowLabels?: CockpitTaskRowLabelDefinition[];
+  cockpitPageActions?: CockpitPageActionDefinition[];
 }, screens: readonly RegisteredScreen[]): () => void {
   const pages = screens.filter(screen => screen.scope === 'project').map(screen => screen.route);
   const paths = new Set(staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
@@ -192,16 +232,24 @@ export function prepareCockpitItems(staged: {
   const pendingTabs = stageTaskTabs(staged.cockpitTaskTabs ?? [], paths, pages);
   const pendingFilters = stageTaskFilters(staged.cockpitTaskFilters ?? []);
   const pendingRowLabels = stageTaskRowLabels(staged.cockpitTaskRowLabels ?? []);
+  const pendingPageActions = stagePageActions(staged.cockpitPageActions ?? [], paths, pages);
   return () => {
     for (const [id, entry] of pending) items.register(id, entry);
     commitTaskTabs(pendingTabs);
     for (const [id, entry] of pendingFilters) taskFilters.register(id, entry);
     for (const [id, entry] of pendingRowLabels) taskRowLabels.register(id, entry);
+    for (const [id, entry] of pendingPageActions) pageActions.register(id, entry);
     for (const destination of claimed) destinations.add(destination);
   };
 }
 
-export function sealCockpitItems(): void { items.seal(); sealTaskTabs(); taskFilters.seal(); taskRowLabels.seal(); }
+export function sealCockpitItems(): void {
+  items.seal();
+  sealTaskTabs();
+  taskFilters.seal();
+  taskRowLabels.seal();
+  pageActions.seal();
+}
 export function cockpitItemsSealed(): boolean { return items.isSealed(); }
 
 export function activeTaskFilters(env: NodeJS.ProcessEnv): ActiveCockpitTaskFilters {
@@ -297,6 +345,32 @@ export function cockpitNavigation(env: NodeJS.ProcessEnv): CockpitNavigationItem
     }, undefined);
   }
   return visible.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : Number(a.id > b.id)));
+}
+
+export function cockpitPageActions(
+  env: NodeJS.ProcessEnv,
+  servesCockpitLink?: (path: string) => boolean,
+): CockpitPageAction[] {
+  if (!pageActions.isSealed()) return [];
+  const visible: CockpitPageAction[] = [];
+  for (const entry of pageActions.values()) {
+    const { enabled, item } = entry;
+    if (item.target.kind === 'route' && servesCockpitLink && !servesCockpitLink(item.target.path)) continue;
+    runPluginSeam('Cockpit page action', item.id, () => {
+      const show = enabled ? enabled(env) : true;
+      if (!isAsyncResult(show) && show === true) visible.push(structuredClone(item));
+    }, undefined);
+  }
+  visible.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : Number(a.id > b.id)));
+  const perPage = new Map<string, number>();
+  const bounded: CockpitPageAction[] = [];
+  for (const action of visible) {
+    const count = perPage.get(action.page) ?? 0;
+    if (count >= MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE) continue;
+    perPage.set(action.page, count + 1);
+    bounded.push(action);
+  }
+  return bounded;
 }
 
 export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv): CockpitTaskLine[] {

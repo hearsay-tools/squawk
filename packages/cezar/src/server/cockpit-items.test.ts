@@ -523,3 +523,108 @@ it('searches archived tasks beyond the recent window by projected custom row-lab
     store.close();
   }
 });
+
+it('publishes screen metadata and page actions in health and answers GET /cockpit/screen-entity cleanly', async () => {
+  const { app, store, repoRoot } = await fixture();
+  try {
+    const health = healthResponseSchema.parse(await (await apiRequest(app, '/api/v1/health')).json());
+    const autoScreen = health.cockpitScreens?.find(s => s.id === 'automations');
+    expect(autoScreen?.subRoutes).toEqual([
+      { path: 'new', title: 'New automation' },
+      { path: ':automationId', title: 'Edit automation', checkEntity: true },
+      { path: ':automationId/log', checkEntity: true },
+    ]);
+    expect(autoScreen?.workspaceEvents).toEqual(['automation-change']);
+    expect(health.cockpitPageActions).toEqual([{
+      id: 'github-setup-automations',
+      page: '/github',
+      label: 'Set up automations',
+      order: 10,
+      target: { kind: 'page', path: '/automations/new' },
+    }]);
+
+    // Seed one automation definition in the project dataDir.
+    const { AutomationStore } = await import('../features/automations/store.ts');
+    const automationStore = AutomationStore.open(join(repoRoot, '.ai/squawk'));
+    automationStore.create({
+      name: 'Nightly review',
+      kind: 'schedule',
+      enabled: true,
+      schedule: { type: 'daily', hour: 9, minute: 0 },
+      task: { prompt: 'Run nightly review' },
+    }, 'auto-1');
+
+    const check = async (query: string, prefix = '/api/v1/p/demo') => {
+      const res = await apiRequest(app, `${prefix}/cockpit/screen-entity?${query}`);
+      expect(res.status).toBe(200);
+      return await res.json() as { exists: boolean | null };
+    };
+    expect(await check('screenId=automations&path=:automationId&automationId=auto-1')).toEqual({ exists: true });
+    expect(await check('screenId=automations&path=:automationId/log&automationId=auto-1')).toEqual({ exists: true });
+    expect(await check('screenId=automations&path=:automationId&automationId=missing')).toEqual({ exists: false });
+    expect(await check('screenId=automations&path=new')).toEqual({ exists: null });
+    expect(await check('screenId=unknown&path=:id&id=1')).toEqual({ exists: null });
+
+    // Disabled Automations hides the /github page action and answers { exists: null } rather than false.
+    vi.stubEnv('HSQ_AUTOMATIONS', '0');
+    const disabledHealth = healthResponseSchema.parse(await (await apiRequest(app, '/api/v1/health')).json());
+    expect(disabledHealth.cockpitPageActions ?? []).toEqual([]);
+    expect(await check('screenId=automations&path=:automationId&automationId=auto-1')).toEqual({ exists: null });
+    expect(await check('screenId=automations&path=:automationId&automationId=missing')).toEqual({ exists: null });
+  } finally {
+    store.close();
+  }
+});
+
+it('omits shadowed route page actions and returns { exists: null } when a plugin entityExists handler throws', async () => {
+  const screenEntry = join(import.meta.dirname, '../../scripts/check-pack.mjs');
+  const { app, store } = await fixture(true, `
+    export default function setup(api) {
+      api.registerHttpRoute({ id: 'health-shadow', path: '/api/v1/health', method: 'GET', handle: () => new Response('shadow') });
+      api.registerHttpRoute({ id: 'notes-export', path: '/api/v1/notes-export', method: 'GET', handle: () => new Response('ok') });
+      api.registerCockpitScreen({
+        id: 'notes',
+        scope: 'project',
+        route: '/notes',
+        title: 'Notes',
+        entryPath: ${JSON.stringify(screenEntry)},
+        subRoutes: [{ path: ':noteId', checkEntity: true }],
+        entityExists(_project, params) {
+          if (params.noteId === 'boom') throw new Error('handler crashed');
+          return params.noteId === 'ok';
+        },
+      });
+      api.registerCockpitPageAction({
+        id: 'shadowed',
+        page: '/github',
+        label: 'Shadowed',
+        order: 1,
+        target: { kind: 'route', path: '/api/v1/health' },
+      });
+      api.registerCockpitPageAction({
+        id: 'visible',
+        page: '/github',
+        label: 'Export notes',
+        order: 2,
+        target: { kind: 'route', path: '/api/v1/notes-export' },
+      });
+    }
+  `);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const health = healthResponseSchema.parse(await (await apiRequest(app, '/api/v1/health')).json());
+    expect(health.cockpitPageActions?.map(a => a.id)).toEqual(['visible']);
+
+    const okRes = await apiRequest(app, '/api/v1/p/demo/cockpit/screen-entity?screenId=notes&path=:noteId&noteId=ok');
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({ exists: true });
+
+    const boomRes = await apiRequest(app, '/api/v1/p/demo/cockpit/screen-entity?screenId=notes&path=:noteId&noteId=boom');
+    expect(boomRes.status).toBe(200);
+    expect(await boomRes.json()).toEqual({ exists: null });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("'notes' failed"));
+  } finally {
+    warn.mockRestore();
+    store.close();
+  }
+});

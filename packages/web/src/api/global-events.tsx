@@ -10,7 +10,7 @@ import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys } from './hosts'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
-import { applyWorkspaceStreamEvent, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
+import { applyWorkspaceStreamEvent, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -33,6 +33,7 @@ import {
 } from './runs-index-sync'
 import type {
   ArchivedRunsResponse,
+  HealthResponse,
   ProcessUsage,
   ProviderStatusResponse,
   RunSummary,
@@ -640,6 +641,32 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
     let disposed = false
     let providerStatusRefetching = false
     let providerStatusDirty = false
+    const dynamicWorkspaceListeners = new Map<string, EventListener>()
+
+    const syncDynamicWorkspaceEvents = (): void => {
+      if (!source) return
+      const health = queryClient.getQueryData<HealthResponse>(queryKeys.health)
+      const desired = new Set(screenWorkspaceEventNames(health?.cockpitScreens))
+      for (const [name, listener] of dynamicWorkspaceListeners) {
+        if (desired.has(name)) continue
+        if (typeof source.removeEventListener === 'function') source.removeEventListener(name, listener)
+        dynamicWorkspaceListeners.delete(name)
+      }
+      for (const name of desired) {
+        if (dynamicWorkspaceListeners.has(name)) continue
+        const listener: EventListener = (event) => {
+          let payload: unknown
+          try {
+            payload = JSON.parse((event as MessageEvent<string>).data)
+          } catch {
+            return
+          }
+          for (const subscriber of [...workspaceListeners]) subscriber(name, payload)
+        }
+        source.addEventListener(name, listener)
+        dynamicWorkspaceListeners.set(name, listener)
+      }
+    }
 
     const refetchUncachedProviderStatus = (): void => {
       providerStatusRefetching = true
@@ -668,6 +695,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
 
     const connect = (): void => {
       source?.close()
+      dynamicWorkspaceListeners.clear()
       // Remote cockpits commonly sit behind HTTP Basic Auth. EventSource supports an explicit
       // credentials mode (unlike WebSocket), so keep every automatic reconnect authenticated.
       source = new Source(url, { withCredentials: true })
@@ -774,6 +802,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
           for (const listener of [...workspaceListeners]) listener(name, payload)
         })
       }
+      syncDynamicWorkspaceEvents()
 
       source.addEventListener('health', (event) => {
         let payload: unknown
@@ -857,6 +886,13 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
       runListBatcher.flush()
     }
 
+    const unsubscribeHealth = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated') return
+      const key = event.query.queryKey
+      if (key.length === queryKeys.health.length && key.every((part: unknown, i: number) => part === queryKeys.health[i])) {
+        syncDynamicWorkspaceEvents()
+      }
+    })
     document.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('pagehide', onPageHide)
     const stopResync = onLiveResync(catchUp)
@@ -867,6 +903,8 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
     connect()
 
     return () => {
+      unsubscribeHealth()
+      dynamicWorkspaceListeners.clear()
       stopResync()
       stopReconcile()
       disposed = true

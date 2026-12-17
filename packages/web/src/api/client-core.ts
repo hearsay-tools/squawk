@@ -2,7 +2,7 @@ import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { invalidateLiveReads } from './live-coordinator'
 import { observeGatewayResponse } from './host-connection'
 import { getMainApiBaseUrl } from '@/lib/host-context'
-import type { ActivityAppType, AutomationsAppType, HostsAppType, WebhooksAppType, WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
+import type { ActivityAppType, HostsAppType, WebhooksAppType, WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
 import {
   API_PREFIX,
   apiPath,
@@ -172,7 +172,7 @@ export function errorFor(status: number, statusText: string, body: string, hostI
  * `Record<string, unknown>`) infers a weaker response than the DTO it replaces, so those wait
  * until the server tightens its own return types.
  */
-export const cez = createSquawkClient<AppType | ActivityAppType | AutomationsAppType | WebhooksAppType>({
+export const cez = createSquawkClient<AppType | ActivityAppType | WebhooksAppType>({
   // The base URL is resolved per request, not baked in at construction: this module is imported
   // before `main.tsx` configures it, and a `<meta>`-configured deployment must still take
   // effect. `hc` builds a root-relative URL, so prefixing here is the whole job.
@@ -215,7 +215,7 @@ export function clientForHost(hostId?: string | undefined): SquawkClient {
   const cached = hostClients.get(hostId)
   if (cached) return cached
   if (hostClients.size >= 64) hostClients.clear()
-  const client = createSquawkClient<AppType | ActivityAppType | AutomationsAppType | WebhooksAppType>({
+  const client = createSquawkClient<AppType | ActivityAppType | WebhooksAppType>({
     fetch: async (input: string | URL | Request, init?: RequestInit) => {
       const response = await fetchOrThrow(withHostApiBase(hostId, String(input)), init, hostId)
       responseHostIds.set(response, hostId)

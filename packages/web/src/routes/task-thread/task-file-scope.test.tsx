@@ -1,9 +1,13 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen } from '@testing-library/react'
 import { useContext } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { ProjectScopeContext } from '@/api/project-scope-context'
+import { queryKeys } from '@/api/queries'
+import { createQueryClient } from '@/api/query-client'
+import { automationsScreen, reportsScreen } from '@/test/navigation.testkit'
 import { TaskFileContext, type TaskFileContextValue } from './file-links'
 import { TaskFileScope } from './task-file-scope'
 
@@ -90,5 +94,31 @@ describe('TaskFileScope project ownership (#925)', () => {
       </MemoryRouter>,
     )
     expect(JSON.parse(screen.getByTestId('context').textContent ?? 'null')).toEqual({ runId: 'run-1' })
+  })
+
+  it('populates screenRoutes from health.cockpitScreens when mounted inside QueryClientProvider', () => {
+    const client = createQueryClient()
+    client.setQueryData(queryKeys.health, { cockpitScreens: [reportsScreen, automationsScreen] })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/p/cezar/tasks/run-1']}>
+          <Routes>
+            <Route
+              path="/p/:projectId/tasks/:id"
+              element={
+                <TaskFileScope runId="run-1">
+                  <ContextProbe />
+                </TaskFileScope>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(JSON.parse(screen.getByTestId('context').textContent ?? 'null')).toEqual({
+      runId: 'run-1',
+      projectId: 'cezar',
+      screenRoutes: ['/reports', '/automations'],
+    })
   })
 })

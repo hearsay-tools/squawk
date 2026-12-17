@@ -1,15 +1,15 @@
 import type { GithubData } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { CockpitLink } from '@/components/cockpit-link'
 import { RelativeTime } from '@/components/data-primitives'
 import { CircleDotIcon, GitPullRequestIcon, RefreshCwIcon } from '@/components/design-icons'
 import { PageShellActionButton, type PageShellHeaderProps } from '@/components/page-shell'
-import { Link } from '@/lib/project-router'
+import { usePageActions } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 import type { GithubView } from './github'
 import { ACTIVE_FILTER_LABEL, type GithubFilter } from './github-sidebar-model'
 
 type GithubPageActionsProps = {
-  automationsAvailable: boolean
   refreshing: boolean
   onRefresh: () => void
   /** The phone header: Refresh alone, as an icon beside the title. */
@@ -43,8 +43,23 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, gh, actions }
   }
 }
 
-/** Set up automations and Refresh: page-level actions on the shared header row. */
-export function GithubPageActions({ automationsAvailable, refreshing, onRefresh, compact = false }: GithubPageActionsProps) {
+function PageActionLinks({ page }: { page: string }) {
+  const actions = usePageActions(page)
+  return (
+    <>
+      {actions.map((action) => (
+        <PageShellActionButton key={action.id} variant="outline" asChild>
+          <CockpitLink to={action.target.path} external={action.target.kind === 'route'}>
+            {action.label}
+          </CockpitLink>
+        </PageShellActionButton>
+      ))}
+    </>
+  )
+}
+
+/** Registered page actions and Refresh: page-level actions on the shared header row. */
+export function GithubPageActions({ refreshing, onRefresh, compact = false }: GithubPageActionsProps) {
   if (compact) {
     return (
       <PageShellActionButton
@@ -62,11 +77,7 @@ export function GithubPageActions({ automationsAvailable, refreshing, onRefresh,
   }
   return (
     <div data-slot="gh-page-actions" className="flex shrink-0 flex-wrap items-center gap-2">
-      {automationsAvailable ? (
-        <PageShellActionButton variant="outline" asChild>
-          <Link to="/automations/new">Set up automations</Link>
-        </PageShellActionButton>
-      ) : null}
+      <PageActionLinks page="/github" />
       <PageShellActionButton
         type="button"
         variant="outline"
