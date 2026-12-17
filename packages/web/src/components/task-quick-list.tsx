@@ -289,11 +289,11 @@ export function QuickListBuckets({
           {/* Needs you is one warm block, the Tasks table's tint for a task that waits on you;
               a row's hover and the open task take the neutral fills' steps in that amber
               (`--sidebar-row-*-pending`). On the tint the meta line steps up one ink, as it does
-              on the selected fill, to keep 4.5:1, and so does the code's status ink. In the dark theme the open task's blue dot (Needs
+              on the selected fill, to keep 4.5:1. In the dark theme the open task's blue dot (Needs
               review, Needs permission) holds still: a pulsing dot fades to half strength, and over
               the dark amber fill a half-strength blue reads as amber. Other tones keep their pulse,
               and the light fill keeps the blue, so light still pulses. */}
-          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && cn('bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row-dot]_[data-slot=squawk-code]]:text-[color-mix(in_oklab,currentColor_70%,var(--foreground))] [&_[data-slot=task-row]:not([data-active]):hover]:bg-sidebar-row-hover-pending [&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending', NEEDS_YOU_OPEN_DOT_STILL))}>
+          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && cn('bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-sidebar-row-hover-pending [&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending', NEEDS_YOU_OPEN_DOT_STILL))}>
           {!collapsed && rows.map((row) => (
             <div key={row.run.id}>
               {renderRow(row, bucket.label === 'Working')}
@@ -537,7 +537,7 @@ function RunRow({
             status indicator centres on the 16px meta line, before the state word. Not a control:
             a click on it is a row click. */}
         <span data-slot="task-row-dot" className="flex w-[28px] shrink-0 flex-col items-center self-stretch">
-          <SquawkCode code={run.squawkCode} tone={attention.tone} stacked active={isActive} className="min-h-[19px] items-center" />
+          <SquawkCode code={run.squawkCode} tone={attention.tone} stacked className="min-h-[19px] items-center" />
           <span className="mt-auto flex h-[16px] items-center justify-center">
             <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={runStatusPresentation(run, attention).label} title={runStatusPresentation(run, attention).label} role="img" />
           </span>

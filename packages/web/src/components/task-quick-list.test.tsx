@@ -11,7 +11,8 @@ import type { CockpitTaskFilterItem, RunRecord, RunSummary } from '@open-mercato
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ReferenceStatusProvider, ReferenceStatusRegistry } from '@/components/reference-status'
 import { QuickListBuckets, TaskQuickList, TaskQuickListContainer } from '@/components/task-quick-list'
-import { statusToneInk, type StatusDotTone } from '@/components/status-dot'
+import type { StatusDotTone } from '@/components/status-dot'
+import { SEMANTIC_TEXT_CLASS } from '@/lib/status-semantics'
 import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { resetSwipeStore } from '@/components/use-swipe-to-archive'
 import { groupRuns } from '@/lib/task-groups'
@@ -351,7 +352,7 @@ describe('TaskQuickList', () => {
     const dot = column.querySelector('[data-slot="status-dot"]') as HTMLElement
     expect(code.textContent).toBe('0814')
     expect(code.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(code.parentElement?.className).toContain(statusToneInk[dot.dataset.tone as StatusDotTone])
+    expect(code.parentElement?.className).toContain(SEMANTIC_TEXT_CLASS[dot.dataset.tone as StatusDotTone])
     expect(document.querySelector('[data-slot="task-row-meta"] [data-slot="squawk-code"]')).toBeNull()
     expect(document.querySelector('[data-slot="task-row-meta"]')?.textContent).not.toContain('0814')
     expect(document.querySelector('[data-slot="reference-overflow"]')?.textContent).toBe('+1')

@@ -1,5 +1,6 @@
 import { toast } from '@/components/ui/toaster'
-import { statusToneInk, type StatusDotTone } from '@/components/status-dot'
+import type { StatusDotTone } from '@/components/status-dot'
+import { SEMANTIC_TEXT_CLASS } from '@/lib/status-semantics'
 import { cn } from '@/lib/utils'
 
 async function copyCode(code: string) {
@@ -15,28 +16,26 @@ async function copyCode(code: string) {
  * Keep the code separate from editable titles. Only a heading owns a copy action.
  *
  * `tone` is the form for a row that also shows the task's status indicator: digits without a
- * chip, in the status ink, so the code and the indicator read as one fact. Every such list passes
- * the tone its indicator takes. Without a status beside it (a heading, a mention, a link to
- * another task) the code keeps the teal chip.
+ * chip, in the tone's small-text ink (`SEMANTIC_TEXT_CLASS`), so the code and the indicator read
+ * as one fact. Every such list passes the tone its indicator takes. Without a status beside it (a
+ * heading, a mention, a link to another task) the code keeps the teal chip.
  *
  * `stacked` is the sidebar task row's form of it: centred in the row's status column, above the
  * indicator. A worker's code breaks after its parent's part, so neither line is wider than a
- * four-digit code. The ink steps toward the foreground on a hovered row and, with `active`, on
- * the selected fill, as the row's title does.
+ * four-digit code.
  */
-export function SquawkCode({ code, heading, mention, tone, stacked, active, className }: {
+export function SquawkCode({ code, heading, mention, tone, stacked, className }: {
   code: string | undefined
   heading?: boolean
   mention?: boolean
   tone?: StatusDotTone | undefined
   stacked?: boolean
-  active?: boolean
   className?: string
 }) {
   if (!code) return null
-  if (tone && stacked) return <GutterCode code={code} tone={tone} active={active} className={className} />
+  if (tone && stacked) return <GutterCode code={code} tone={tone} className={className} />
   if (tone) return (
-    <span data-slot="squawk-code" data-tone={tone} className={cn('shrink-0 font-mono text-xs font-medium whitespace-nowrap tabular-nums', statusToneInk[tone], className)}>
+    <span data-slot="squawk-code" data-tone={tone} className={cn('shrink-0 font-mono text-xs font-medium whitespace-nowrap tabular-nums', SEMANTIC_TEXT_CLASS[tone], className)}>
       {code}
     </span>
   )
@@ -71,25 +70,21 @@ export function SquawkCode({ code, heading, mention, tone, stacked, active, clas
   )
 }
 
-function GutterCode({ code, tone, active, className }: {
+function GutterCode({ code, tone, className }: {
   code: string
   tone: StatusDotTone
-  active: boolean | undefined
   className: string | undefined
 }) {
   const dot = code.indexOf('.')
   const own = dot < 0 ? code : code.slice(0, dot)
   const worker = dot < 0 ? null : code.slice(dot)
   return (
-    <span className={cn('flex shrink-0 justify-center', statusToneInk[tone], className)}>
+    <span className={cn('flex shrink-0 justify-center', SEMANTIC_TEXT_CLASS[tone], className)}>
       <span
         data-slot="squawk-code"
         data-tone={tone}
         className={cn(
           'flex flex-col items-center font-mono text-xs leading-[13px] font-medium tracking-tight whitespace-nowrap tabular-nums',
-          // `--danger` is under 4.5:1 on the hover and selected fills.
-          'group-hover/task-row:text-[color-mix(in_oklab,currentColor_70%,var(--foreground))]',
-          active && 'text-[color-mix(in_oklab,currentColor_70%,var(--foreground))]',
         )}
       >
         <span>{own}</span>
