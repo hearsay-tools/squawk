@@ -1055,6 +1055,10 @@ describe('a row under width contention, in a column the user can widen', () => {
   const ROW_ID = '[data-slot="task-row"][data-run-id="wide-load"]'
   const HANDLE = '[data-slot="sidebar-resize-handle"]'
   const FULL_TITLE = '775: implementing comment threads across the whole thread view'
+  /** Two days ago: `compactDuration` shows `2d` for the next 24 hours, so the age's width cannot
+   *  change while the shard runs (`1h` became `1h 1m` after one minute, hearsay-tools/squawk#5478). */
+  const STABLE_AGE_MS = 2 * 86_400_000
+  const STABLE_AGE = '2d'
 
   /** The `<aside>`'s resolved width in px — the number the drag is actually moving. */
   const sidebarWidth = () =>
@@ -1108,7 +1112,7 @@ describe('a row under width contention, in a column the user can widen', () => {
             createdAt: ago(4 * 3_600_000),
             // Finished and never opened, so the row also wears the unread marker — the fourth
             // element that used to compete with the name.
-            finishedAt: ago(3_600_000),
+            finishedAt: ago(STABLE_AGE_MS),
             tokensUsed: 512_000,
             diffStat: { adds: 59_514, dels: 12_160, files: 208 },
             pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/775',
@@ -1123,8 +1127,8 @@ describe('a row under width contention, in a column the user can widen', () => {
             workflow: 'default',
             task: 'hand off',
             status: RUN_STATUS.review,
-            createdAt: ago(2 * 3_600_000),
-            finishedAt: ago(3_600_000),
+            createdAt: ago(3 * 86_400_000),
+            finishedAt: ago(STABLE_AGE_MS),
             tokensUsed: 0,
             notify: true,
             pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/12345',
@@ -1241,7 +1245,10 @@ describe('a row under width contention, in a column the user can widen', () => {
     expect(sidebarWidth()).toBe(420)
   })
 
-  it('drops the age whole before anything else, keeps the glyph, and restores the age wider, without flicker (#729)', () => {
+  it('drops the age whole before anything else, keeps the glyph, and restores the age wider, without flicker (#729)', () => withHoverBrowser(() => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${wideUrl}/p/${wideProject}/`)
+    browser.waitForFunction(`document.querySelector('${ROW_ID}') !== null`)
     const META_ROW = '[data-slot="task-row"][data-run-id="meta-load"]'
     type Meta = { age: string | null; text: string; glyphInside: boolean; ageInside: boolean; glyphFirst: boolean }
     const read = () =>
@@ -1262,10 +1269,18 @@ describe('a row under width contention, in a column the user can widen', () => {
     const narrow = read()
     expect(narrow.age).toBeNull()
     expect(narrow.text).not.toMatch(/ · \d+[smhd]?…?$/)
-    // Two compact references cannot fit beside the state and glyph at 264px. Both remain
-    // reachable through the protected overflow rather than a clipped inline link.
+    // Both compact references cannot fit beside the state and glyph at 264px. Every reference
+    // stays reachable: inline, or through the protected overflow rather than a clipped link.
     const overflow = `${META_ROW} [data-slot="reference-overflow"]`
-    expect(browser.evaluate(`document.querySelector('${overflow}')?.textContent`)).toBe('+2')
+    const shown = waitForSettledSample(browser, `(() => {
+      const button = document.querySelector('${overflow}')
+      if (!button) return null
+      const chips = document.querySelectorAll('${META_ROW} [data-slot="pr-chip"], ${META_ROW} [data-slot="issue-chip"]')
+      return { hidden: Number(button.textContent.replace('+', '')), inline: [...chips].map((chip) => chip.textContent).join(' ') }
+    })()`) as { hidden: number; inline: string }
+    const inlineCount = shown.inline === '' ? 0 : shown.inline.split(' ').length
+    expect(shown.hidden).toBeGreaterThan(0)
+    expect(shown.hidden + inlineCount).toBe(2)
     browser.click(overflow)
     // One sample, read as it passes the wait (#409, hearsay-tools/cezarion#1027). Under a loaded
     // Squeal slow tier the list existed at the wait and was gone at the next read: the click had toggled a hover-opened list shut. reference-overflow.test.tsx pins that fix.
@@ -1274,8 +1289,9 @@ describe('a row under width contention, in a column the user can widen', () => {
       const links = list?.querySelectorAll('a').length ?? 0
       return links > 0 ? { text: list.textContent, links } : null
     })()`) as { text: string; links: number }
-    expect(list.text).toContain('#12345')
+    // The list names every reference, the inline ones too.
     expect(list.links).toBe(2)
+    for (const reference of ['#12345', '#67890']) expect(list.text).toContain(reference)
     browser.press('Escape')
     expect(narrow.glyphInside && narrow.glyphFirst).toBe(true)
     // Stable: the decision does not flip across repeated frames at the same width.
@@ -1284,9 +1300,37 @@ describe('a row under width contention, in a column the user can widen', () => {
 
     dragHandle(156)
     expect(sidebarWidth()).toBe(420)
-    const wide = browser.waitForValue(`document.querySelector('${META_ROW} [data-slot="task-row-age"]')?.textContent ?? null`)
-    // shortAge's compact form: one unit, or hours and minutes under six hours ("1h 1m").
-    expect(String(wide)).toMatch(/^(\d+[smhd]|\d+h \d+m)$/)
+    // Resizing by drag is a desktop-pointer affordance, so this runs on a hover-capable pointer:
+    // a `hover: none` session reserves a 44px touch pin slot on every row. The age can only come
+    // back if the line fits at 420px. Measure it as `useAgeDropped` does (the contents' Range
+    // width plus the references the fit removed); when the product dropped the age, add the
+    // width of ` · ${STABLE_AGE}` in the line's font, measured on a span the spec owns. New meta
+    // content then fails here with both numbers, not as a 30 s timeout.
+    const fit = waitForSettledSample(browser, `(() => {
+      const meta = document.querySelector('${META_ROW} [data-slot="task-row-meta"]')
+      if (!meta) return null
+      const age = meta.querySelector('[data-slot="task-row-age"]')
+      const range = document.createRange()
+      range.selectNodeContents(meta)
+      const references = meta.querySelector('[data-reference-width]')
+      const missing = references ? Math.max(0, Number(references.dataset.referenceWidth) - references.getBoundingClientRect().width) : 0
+      let ageWidth = 0
+      if (!age) {
+        const font = getComputedStyle(meta)
+        const probe = document.createElement('span')
+        probe.className = 'tabular-nums'
+        probe.textContent = ' · ${STABLE_AGE}'
+        probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;left:-10000px'
+        probe.style.font = font.font
+        probe.style.letterSpacing = font.letterSpacing
+        document.body.append(probe)
+        ageWidth = probe.getBoundingClientRect().width
+        probe.remove()
+      }
+      return { age: age?.textContent ?? null, needed: Math.ceil(range.getBoundingClientRect().width + missing + ageWidth), available: meta.clientWidth }
+    })()`) as { age: string | null; needed: number; available: number }
+    expect(fit.needed, `meta line needs ${fit.needed}px with its age at 420px, but has ${fit.available}px`).toBeLessThanOrEqual(fit.available)
+    expect(fit.age).toBe(STABLE_AGE)
     const restored = read()
     expect(restored.ageInside && restored.glyphInside && restored.glyphFirst).toBe(true)
     for (let i = 0; i < 8; i += 1) expect(read().age).not.toBeNull()
@@ -1297,7 +1341,7 @@ describe('a row under width contention, in a column the user can widen', () => {
     expect(sidebarWidth()).toBe(264)
     browser.waitForValue(`document.querySelector('${META_ROW} [data-slot="task-row-age"]') === null`)
     expect(read().glyphInside).toBe(true)
-  })
+  }))
 
   it('clamps at both ends — the column can never collapse or swallow the view', () => {
     dragHandle(4000)
