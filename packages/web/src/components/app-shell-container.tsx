@@ -133,6 +133,7 @@ function shellViewSidebar(
     return (
       <SettingsSidebar
         navigation={health?.navigation}
+        settings={health?.cockpitSettingsSections}
         projectId={sidebarProjectId}
         projectName={
           sidebarProjectId === null
@@ -338,7 +339,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   )
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
-  const titleContext = pageTitleContext(pathname, navigation, cockpitScreens)
+  const titleContext = pageTitleContext(pathname, navigation, cockpitScreens, shellHealth?.cockpitSettingsSections)
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)

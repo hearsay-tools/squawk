@@ -28,6 +28,7 @@ export type ProjectSwitchContext = {
    *  route tree. */
   matchRoute: ProjectRouteMatcher
   screens?: HealthResponse['cockpitScreens']
+  settings?: HealthResponse['cockpitSettingsSections']
   navigation: HealthResponse['navigation']
 }
 
@@ -53,7 +54,7 @@ export function projectSwitchTarget(
   try {
     const pathname = page.replace(/[?#].*$/, '')
     decodeURI(pathname) // a malformed percent escape is no page; the router would only warn
-    const route = context.matchRoute(pathname, context.screens)
+    const route = context.matchRoute(pathname, context.screens, context.settings)
     const availability = rememberedPageAvailability(route, context.navigation)
     if (availability === 'unknown') return { ...home, verify: true, pendingNavigation: true }
     if (!route || availability === 'absent') return home
@@ -172,7 +173,7 @@ async function entityExists(
 ): Promise<boolean | null> {
   let pattern = ''
   try {
-    const route = context.matchRoute(pathname, context.screens)
+    const route = context.matchRoute(pathname, context.screens, context.settings)
     if (route === null) return false
     pattern = route.pattern
     if (route.screenEntity) {
@@ -262,11 +263,11 @@ export function supersedeProjectSwitch(): void {
 // A palette can unmount on selection. The location controller resumes its latest click.
 let pendingSwitch: {
   timer: ReturnType<typeof setTimeout>
-  resume: (navigation: NonNullable<HealthResponse['navigation']>, screens?: HealthResponse['cockpitScreens']) => void
+  resume: (navigation: NonNullable<HealthResponse['navigation']>, screens?: HealthResponse['cockpitScreens'], settings?: HealthResponse['cockpitSettingsSections']) => void
 } | undefined
 
-export function resumeProjectSwitch(navigation: HealthResponse['navigation'], screens?: HealthResponse['cockpitScreens']): void {
-  if (navigation) pendingSwitch?.resume(navigation, screens)
+export function resumeProjectSwitch(navigation: HealthResponse['navigation'], screens?: HealthResponse['cockpitScreens'], settings?: HealthResponse['cockpitSettingsSections']): void {
+  if (navigation) pendingSwitch?.resume(navigation, screens, settings)
 }
 
 export async function switchToProject(
@@ -283,7 +284,7 @@ export async function switchToProject(
         supersedeProjectSwitch()
         void host.navigate?.(target.href, { state: { projectSwitchFallback: true } })
       }, CHECK_TIMEOUT_MS),
-      resume: (navigation, screens) => { void switchToProject(projectId, stored, { ...context, navigation, screens }) },
+      resume: (navigation, screens, settings) => { void switchToProject(projectId, stored, { ...context, navigation, screens, settings }) },
     }
     return
   }

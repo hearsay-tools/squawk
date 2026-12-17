@@ -263,7 +263,7 @@ it('files a nested screen only after this host confirms its route, even with no 
   const { client, matcher } = mount('/p/other/notes/42?tab=open')
   expect(stored()).toBeNull()
   act(() => client.setQueryData(queryKeys.health, { cockpitScreens: [] }))
-  await waitFor(() => expect(matcher).toHaveBeenCalledWith('/p/other/notes/42', []))
+  await waitFor(() => expect(matcher).toHaveBeenCalledWith('/p/other/notes/42', [], undefined))
   expect(stored()).toBeNull()
   const notes = { id: 'notes', scope: 'project', route: '/notes', title: 'Notes', entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs' }
   act(() => client.setQueryData(queryKeys.health, { cockpitScreens: [notes] }))

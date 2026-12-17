@@ -1,0 +1,198 @@
+import { useId, useState, type ChangeEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import {
+  cockpitSettingsReadSchema, validSettingsNumber,
+  type CockpitSettingsField as Field, type CockpitSettingsSection as Section,
+} from '@open-mercato/cezar-api-client/contract/cockpit-items'
+import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { ApiError, errorFor, fetchOrThrow } from '@/api/client-core'
+import { useHealth } from '@/api/queries'
+import { OptionSelect } from '@/components/option-select'
+import { Button } from '@/components/ui/button'
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
+import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+import { toast } from '@/components/ui/toaster'
+import { useActiveProjectId } from '@/lib/project-router'
+import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
+import { useSavedCue } from './save-cue'
+import { SettingsField } from './settings-field'
+import { useSettingsDraft } from './settings-save-bar'
+
+type Values = Record<string, string | boolean | number | null>
+type Drafts = Record<string, string>
+type TypedField = Extract<Field, { type: 'number' | 'text' }>
+type Source = { section: Section; read: string; write: string }
+
+// The contract admits literal handler paths and one project placeholder. Bind
+// both requests at render, not after a promise resolves in a different scope.
+export function PluginSettings({ section }: { section: Section }) {
+  const project = useActiveProjectId()
+  if (section.scope === 'project' && !project) return null
+  const url = (path: string) => getApiBaseUrl() + path.replace(':projectId', encodeURIComponent(project ?? ''))
+  const source = { section, read: url(section.readRoute), write: url(section.writeRoute) }
+  return section.requiresSettingsAdmin
+    ? <GuardedSettings key={JSON.stringify(source)} {...source} />
+    : <SettingsLoader key={JSON.stringify(source)} {...source} allowed />
+}
+
+function GuardedSettings(source: Source) {
+  const refresh = useSettingsAdminRefresh()
+  const allowed = useHealth().data?.capabilities?.settingsAdmin === true
+  return <>
+    {allowed ? <RemoteSettingsNotice risk="These settings affect the host" /> : (
+      <p role="note">Read only. Run <code>{REMOTE_SETTINGS_ENABLE_COMMAND}</code> on the host to edit these settings.</p>
+    )}
+    <SettingsLoader {...source} allowed={allowed} refresh={refresh} />
+  </>
+}
+
+async function request(url: string, init: RequestInit) {
+  const result = await fetchOrThrow(url, { ...init, redirect: 'error' })
+  if (!result.ok) throw errorFor(result.status, result.statusText, await result.text())
+  return result
+}
+
+function SettingsLoader({ section, read, write, allowed, refresh }: Source & { allowed: boolean; refresh?: () => Promise<void> }) {
+  const query = useQuery({
+    queryKey: ['plugin-settings', read, section], gcTime: 0, retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await request(read, { signal })
+      const result = cockpitSettingsReadSchema(section.fields).safeParse(await response.json())
+      if (!result.success) throw new Error('The plugin returned invalid settings.')
+      return result.data
+    },
+  })
+  if (!query.data) return query.error
+    ? <div role="alert">{query.error.message} <Button onClick={() => void query.refetch()}>Retry</Button></div>
+    : <p role="status">Loading settings…</p>
+  const disabled = !allowed || query.data.editable === false
+  async function save(values: Values) {
+    if (disabled) throw new Error('These settings are read only.')
+    try {
+      await request(write, { method: section.writeMethod, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }) })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) void refresh?.()
+      throw error
+    }
+  }
+  return <SettingsForm fields={section.fields} initial={query.data.values} disabled={disabled} save={save} />
+}
+
+function validation(field: TypedField, value: string) {
+  if (value.trim() === '' && field.required) return 'Enter a value.'
+  if (field.type === 'text') return value.length > field.maxLength ? `Use at most ${field.maxLength} characters.` : undefined
+  if (value !== '' && !validSettingsNumber(field, Number(value))) {
+    return `Enter ${field.integer ? 'a whole number' : 'a number'} from ${field.min} to ${field.max}${field.step ? ` in steps of ${field.step}` : ''}.`
+  }
+  return undefined
+}
+
+function typedChanges(fields: Field[], saved: Values, drafts: Drafts) {
+  const values: Values = {}
+  const errors: Drafts = {}
+  for (const field of fields) {
+    if (field.type !== 'number' && field.type !== 'text') continue
+    const value = drafts[field.id]
+    if (value === undefined || value === String(saved[field.id] ?? '')) continue
+    const error = validation(field, value)
+    if (error) errors[field.id] = error
+    values[field.id] = field.type === 'text' ? value : value === '' ? null : Number(value)
+  }
+  return { values, errors }
+}
+
+function DraftRegistration(props: Parameters<typeof useSettingsDraft>[0]) {
+  useSettingsDraft(props)
+  return null
+}
+
+function SettingsForm({ fields, initial, disabled, save }: {
+  fields: Field[]; initial: Values; disabled: boolean; save: (values: Values) => Promise<void>
+}) {
+  const [saved, setSaved] = useState(initial)
+  const [drafts, setDrafts] = useState<Drafts>({})
+  const [failure, setFailure] = useState('')
+  const [busy, setBusy] = useState(false)
+  const { values, errors } = typedChanges(fields, saved, drafts)
+  const discard = () => { setDrafts({}); setFailure('') }
+  // One write at a time. An instant change never sends, clears or resets typed fields.
+  async function persist(patch: Values) {
+    setBusy(true)
+    try {
+      await save(patch)
+      setSaved(previous => ({ ...previous, ...patch }))
+    } finally { setBusy(false) }
+  }
+  async function submit() {
+    try { await persist(values); discard() } catch (error) {
+      setFailure(error instanceof Error ? error.message : 'Could not save settings.')
+      throw error
+    }
+  }
+  const row = (field: Field) => {
+    const locked = disabled || busy
+    if (field.type === 'toggle' || field.type === 'select') {
+      return <Instant key={field.id} field={field} disabled={locked} saved={saved} save={persist} />
+    }
+    return <Typed key={field.id} field={field} disabled={locked} value={drafts[field.id] ?? String(saved[field.id] ?? '')}
+      error={errors[field.id]} edit={value => { setDrafts({ ...drafts, [field.id]: value }); setFailure('') }} />
+  }
+  const advanced = fields.filter(f => f.advanced)
+  return <div className="flex flex-col gap-4 md:gap-5">
+    {fields.some(f => f.type === 'number' || f.type === 'text') && (
+      <DraftRegistration dirty={Object.keys(values).length > 0} busy={busy} invalid={disabled || Object.keys(errors).length > 0} save={submit} discard={discard} />
+    )}
+    {fields.filter(f => !f.advanced).map(row)}
+    {advanced.length > 0 && <Disclosure>
+      <DisclosureTrigger className="min-h-tap text-sm font-medium">More options</DisclosureTrigger>
+      <DisclosureContent className="flex flex-col gap-6 pt-3">{advanced.map(row)}</DisclosureContent>
+    </Disclosure>}
+    {failure && <p role="alert" className="text-sm text-danger">{failure}</p>}
+  </div>
+}
+
+function Instant({ field, saved, disabled, save }: {
+  field: Extract<Field, { type: 'toggle' | 'select' }>; saved: Values; disabled: boolean; save: (patch: Values) => Promise<void>
+}) {
+  const cue = useSavedCue()
+  const hintId = useId()
+  const [pending, setPending] = useState<boolean | string>()
+  const [confirmed, setConfirmed] = useState(false)
+  const current = pending ?? saved[field.id]
+  async function change(value: boolean | string) {
+    setConfirmed(false)
+    setPending(value)
+    try { await save({ [field.id]: value }); setConfirmed(true); cue.flash() } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not save settings.', { tone: 'danger' })
+    } finally { setPending(undefined) }
+  }
+  const common = { title: field.label, hint: field.hint, hintId, more: field.more, saved: confirmed && cue.saved }
+  const control = { 'aria-label': field.label, 'aria-describedby': hintId, disabled }
+  if (field.type === 'toggle') return <SettingsField {...common} toggle={
+    <Switch {...control} checked={current === true} onCheckedChange={change} />
+  } />
+  return <SettingsField {...common}>
+    <OptionSelect {...control} value={String(current ?? '')} options={field.options} onValueChange={change} placeholder="Choose an option" className="settings-select max-w-full" />
+    {field.options.find(o => o.value === current)?.description}
+  </SettingsField>
+}
+
+function Typed({ field, disabled, value, error, edit }: {
+  field: TypedField; disabled: boolean; value: string; error: string | undefined; edit: (value: string) => void
+}) {
+  const id = useId()
+  const hintId = `${id}-hint`
+  const props = {
+    id, value, disabled, required: field.required, placeholder: field.placeholder, 'aria-invalid': !!error,
+    'aria-describedby': error ? `${hintId} ${id}-error` : hintId,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => edit(event.target.value),
+  }
+  return <SettingsField title={field.label} hint={field.hint} more={field.more} controlId={id} hintId={hintId} reportsDirty>
+    {field.type === 'number'
+      ? <Input {...props} type="number" min={field.min} max={field.max} step={field.step ?? (field.integer ? 1 : 'any')} />
+      : field.multiline ? <Textarea {...props} maxLength={field.maxLength} /> : <Input {...props} maxLength={field.maxLength} />}
+    {error && <p id={`${id}-error`} className="text-xs text-danger">{error}</p>}
+  </SettingsField>
+}

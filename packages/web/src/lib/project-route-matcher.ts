@@ -24,6 +24,7 @@ export type ProjectRouteMatch = {
 export type ProjectRouteMatcher = (
   pathname: string,
   screens?: HealthResponse['cockpitScreens'],
+  settings?: HealthResponse['cockpitSettingsSections'],
 ) => ProjectRouteMatch | null
 
 /** The app's route matcher. `App` provides the real `matchProjectRoute`; there is no default,

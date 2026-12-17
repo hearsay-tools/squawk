@@ -1,0 +1,109 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { CockpitSettingsSection } from '@open-mercato/cezar-api-client/contract/cockpit-items'
+import { healthPayloadSchema } from '@/api/health-payload'
+import { queryKeys, workspaceQueryKeys } from '@/api/queries'
+import { createQueryClient } from '@/api/query-client'
+import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { AppRoutes, matchProjectRoute, pageTitleContext } from '@/routes'
+import { chooseOption } from '@/test/option-select.testkit'
+
+const sample: CockpitSettingsSection = {
+  id: 'sample', kind: 'fields', scope: 'global', title: 'Sample', description: 'Sample settings.', order: 10, icon: 'Bell',
+  readRoute: '/api/v1/sample', writeRoute: '/api/v1/sample/save', writeMethod: 'PATCH',
+  fields: [
+    { id: 'active', type: 'toggle', label: 'Active', hint: 'Use it.' },
+    { id: 'mode', type: 'select', label: 'Mode', hint: 'Choose one.', options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] },
+    { id: 'count', type: 'number', label: 'Count', hint: 'How many.', min: 1, max: 5, integer: true, required: true },
+    { id: 'note', type: 'text', label: 'Note', hint: 'What to say.', maxLength: 10, advanced: true, multiline: true },
+  ],
+}
+const health = { version: 'test', repoRoot: null, repo: null, checks: [], defaultRunner: 'claude', forge: null, projects: [], bootProject: 'boot', capabilities: {} }
+
+afterEach(() => { cleanup(); resetToasts(); vi.unstubAllGlobals() })
+
+function openSection(admin = false, values: unknown = { active: false, mode: 'a', count: 2 }) {
+  const state = { status: 200, grant: true, refreshes: 0, writes: [] as unknown[] }
+  const client = createQueryClient()
+  const payload = () => ({ ...health, capabilities: { settingsAdmin: state.grant, remoteSettingsAdmin: state.grant },
+    cockpitSettingsSections: [{ ...sample, requiresSettingsAdmin: admin }] })
+  client.setQueryData(queryKeys.health, payload())
+  client.setQueryData(workspaceQueryKeys.projects, { projects: [], bootProject: 'boot', projectsDir: '/work' })
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === '/api/v1/health') { state.refreshes++; return Response.json(payload()) }
+    if (path === sample.readRoute) return Response.json({ values })
+    if (path === sample.writeRoute && init?.method === 'PATCH') {
+      state.writes.push(JSON.parse(String(init.body)))
+      return Response.json({ error: 'Refused' }, { status: state.status })
+    }
+    return new Promise<never>(() => {})
+  })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/settings/global/sample']}><AppRoutes /><Toaster /></MemoryRouter></QueryClientProvider>)
+  return state
+}
+
+it('keeps folded drafts through instant saves, validates, retains failed writes and discards to the last success', async () => {
+  const state = openSection()
+  const count = await screen.findByLabelText('Count')
+  fireEvent.change(count, { target: { value: '6' } })
+  const save = () => screen.getByRole('button', { name: 'Save' })
+  expect(save().matches(':disabled')).toBe(true)
+  fireEvent.change(count, { target: { value: '3' } })
+  const fold = screen.getByText('More options')
+  fireEvent.click(fold)
+  fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'hello' } })
+  fireEvent.click(fold)
+  fireEvent.click(screen.getByRole('switch'))
+  await screen.findByText('Saved')
+  await chooseOption('Mode', 'Beta')
+  await waitFor(() => expect(state.writes).toEqual([{ values: { active: true } }, { values: { mode: 'b' } }]))
+  state.status = 400
+  fireEvent.click(save())
+  await screen.findByText('Refused')
+  expect((count as HTMLInputElement).value).toBe('3')
+  state.status = 200
+  fireEvent.click(save())
+  await screen.findByText('All changes saved')
+  expect(state.writes.at(-1)).toEqual({ values: { count: 3, note: 'hello' } })
+  fireEvent.change(count, { target: { value: '4' } })
+  fireEvent.click(screen.getByText('Discard'))
+  expect((count as HTMLInputElement).value).toBe('3')
+})
+
+it('reverts a refused toggle, refreshes the grant on 409 and disables the open form', async () => {
+  const state = openSection(true)
+  const toggle = await screen.findByRole('switch')
+  expect(screen.getByRole('note').textContent).toContain('Remote settings administration is on')
+  const initial = state.refreshes
+  expect(initial).toBeGreaterThan(0)
+  state.grant = false
+  state.status = 409
+  fireEvent.click(toggle)
+  await screen.findByText('Refused')
+  await screen.findByText(/remote-settings enable/)
+  expect(state.refreshes).toBeGreaterThan(initial)
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  expect(toggle.matches(':disabled')).toBe(true)
+  expect(screen.getByLabelText('Count').matches(':disabled')).toBe(true)
+})
+
+it('rejects undeclared or mistyped read values instead of rendering a writable form', async () => {
+  openSection(false, { active: 'false', other: true })
+  await screen.findByRole('alert')
+  expect(screen.queryByRole('switch')).toBeNull()
+})
+
+it('accepts only scoped handler paths and uses registered project routes and titles', () => {
+  const project = { ...sample, scope: 'project' as const, readRoute: '/api/v1/p/:projectId/sample', writeRoute: '/api/v1/p/:projectId/sample/save' }
+  for (const writeRoute of ['/api/v1/workspace/config', '/api/v1/hosts/h/api/v1/sample', '/api/v1/../sample', '//example.org', project.writeRoute]) {
+    expect(healthPayloadSchema.safeParse({ ...health, cockpitSettingsSections: [{ ...sample, writeRoute }] }).success).toBe(false)
+  }
+  const path = '/p/boot/settings/sample'
+  expect(matchProjectRoute(path, [], [project])?.pattern).toBe('/settings/sample')
+  expect(matchProjectRoute(path, [], [sample])).toBeNull()
+  expect(pageTitleContext(path, [], [], [project]).pageLabel).toBe('Settings / Sample')
+  expect(pageTitleContext('/settings/global/sample', [], [], [sample]).pageLabel).toBe('Settings / Sample')
+})

@@ -9,7 +9,9 @@ import { Link as ScopedLink, NavLink as ScopedNavLink, useActiveProjectId } from
 import { ProjectGeneral } from './project-general'
 import { ArchiveOnMergeField } from './archive-on-merge-field'
 import { SettingsDraftScope } from './settings-save-bar'
-import { GLOBAL_SETTINGS_HOME, settingsSectionPath, visibleSettingsSections, type SettingsScope, type SettingsSection } from './registry'
+import { useSettingsSections } from '@/lib/capabilities'
+import { PluginSettings } from './plugin-settings'
+import { GLOBAL_SETTINGS_HOME, settingsSectionPath, settingsEntries, type SettingsScope, type SectionEntry } from './registry'
 
 /**
  * The registry-driven Settings shell (R6 Step 1.3, spec §"Settings").
@@ -93,10 +95,10 @@ function useSettingsHeaderProps({
 /** Mobile sections use one section switcher, with ordinary scoped links. */
 function SectionPills({ scope, activeId }: {
   scope: SettingsScope
-  activeId: SettingsSection['id'] | null
+  activeId: string | null
 }) {
   const { NavLink } = navComponents(scope)
-  const sections = visibleSettingsSections(scope)
+  const sections = settingsEntries(scope, useSettingsSections())
   return (
     <details key={`${scope}-${activeId}`} className="settings-section-picker md:hidden">
       {/* A section switcher, not a fold: the label first, then an up-down chevron at the edge. */}
@@ -121,10 +123,9 @@ export function SettingsSectionRoute({
   section,
   scope,
 }: {
-  section: SettingsSection
+  section: SectionEntry
   scope: SettingsScope
 }) {
-  const Body = section.component
   const projectId = useActiveProjectId()
   const header = useSettingsHeaderProps({
     scope,
@@ -157,7 +158,7 @@ export function SettingsSectionRoute({
           {/* Keyed by project and section: leaving either starts a fresh scope, so a save batch
               still running for the page you left stops instead of finishing under this one. */}
           <SettingsDraftScope key={`${projectId ?? ''}:${section.id}`}>
-            <Body />
+            {'plugin' in section ? <PluginSettings section={section.plugin} /> : <section.component />}
           </SettingsDraftScope>
         </section>
       </div>
@@ -169,6 +170,7 @@ export function SettingsSectionRoute({
  *  as a stacked list of cards (the mobile drill-in page; desktop navigation lives in the app
  *  sidebar). The global area has none — see the header comment. */
 export function SettingsIndexRoute() {
+  const sections = settingsEntries('project', useSettingsSections())
   const header = useSettingsHeaderProps({
     scope: 'project',
     title: 'General',
@@ -198,7 +200,7 @@ export function SettingsIndexRoute() {
                 data-slot="settings-index"
                 className="mbs-2 flex w-full flex-col divide-y divide-border"
               >
-                {visibleSettingsSections('project').map((section) => (
+                {sections.map((section) => (
                   <li key={section.id}>
                     <ScopedLink
                       to={settingsSectionPath('project', section.id)}
