@@ -80,7 +80,7 @@ import {
 import { hostProjectHref, isHostPrefixed } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import { unifiedTableColumns, type NormalizedExpandedColumns } from '@/lib/task-columns'
-import { BUCKET_ORDER, type BucketLabel, type ListView } from '@/lib/task-groups'
+import { BUCKET_ORDER, bucketOf, type BucketLabel, type ListView } from '@/lib/task-groups'
 import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import {
   groupIndexedTasks,
@@ -174,18 +174,20 @@ function globalTasksScope(projectCount: number, hostCount: number): React.ReactN
 }
 
 function globalTasksHeader({
+  title = 'All tasks',
   scope,
   newTaskProject,
   status,
   secondaryActions,
 }: {
+  title?: string
   scope: { scope: React.ReactNode; ready: boolean }
   newTaskProject: string | null | undefined
   status: React.ReactNode
   secondaryActions: React.ReactNode
 }) {
   return {
-    ...taskListHeader({ title: 'All tasks', scope, status }),
+    ...taskListHeader({ title, scope, status }),
     secondaryActions,
     ...(newTaskProject !== null
       ? {
@@ -305,7 +307,69 @@ function useGlobalRowActions() {
   }
 }
 
-export function GlobalTasksRoute() {
+const GLOBAL_MODE_COPY = {
+  tasks: { route: 'global-tasks', title: 'All tasks', activeLabel: 'Active' },
+  finished: { route: 'global-finished', title: 'Finished', activeLabel: 'Finished' },
+} as const
+
+function globalTasksForMode(tasks: GlobalTask[], mode: 'tasks' | 'finished'): GlobalTask[] {
+  return mode === 'finished'
+    ? tasks.filter((task) => task.run.archived || bucketOf(task.run, 'active') === 'Finished')
+    : tasks
+}
+
+function GlobalUnreadAlert({
+  unreadProjects,
+  onRetry,
+}: {
+  unreadProjects: readonly string[]
+  onRetry: () => void
+}) {
+  if (unreadProjects.length === 0) return null
+  return (
+    <div
+      role="alert"
+      data-slot="workspace-unread-notice"
+      className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm"
+    >
+      <span>Could not read {unreadProjects.length} {unreadProjects.length === 1 ? 'project' : 'projects'}: {unreadProjects.join(', ')}</span>
+      <Button variant="outline" size="sm" onClick={onRetry}>Retry</Button>
+    </div>
+  )
+}
+
+function FiltersToggleButton({
+  open,
+  narrowing,
+  onClick,
+}: {
+  open: boolean
+  narrowing: number
+  onClick: () => void
+}) {
+  return (
+    <Button
+      variant="outline"
+      data-slot="filters-toggle"
+      data-active={open || narrowing > 0}
+      className={cn(
+        'max-md:px-2.5',
+        (open || narrowing > 0) &&
+          'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
+      )}
+      aria-expanded={open}
+      aria-controls="global-tasks-filters"
+      onClick={onClick}
+    >
+      <SlidersHorizontalIcon aria-hidden="true" />
+      <span className="max-md:sr-only">Filters</span>
+      {narrowing > 0 ? <Count variant="accent" data-slot="filters-count" aria-hidden="true" value={narrowing} /> : null}
+    </Button>
+  )
+}
+
+export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finished' } = {}) {
+  const copy = GLOBAL_MODE_COPY[mode]
   const desktop = useIsDesktop()
   const hostPrefixed = isHostPrefixed()
   const projects = useProjects()
@@ -371,10 +435,15 @@ export function GlobalTasksRoute() {
     () => (remote.remoteInput ? [...indexRuns, ...remote.remoteInput.runs] : indexRuns),
     [indexRuns, remote.remoteInput],
   )
-  const tasks = React.useMemo(
+  const allTasks = React.useMemo(
     () => toGlobalTasks(indexRuns, registry, remote.remoteInput),
     [indexRuns, registry, remote.remoteInput],
   )
+  const tasks = React.useMemo(() => globalTasksForMode(allTasks, mode), [allTasks, mode])
+  const unreadProjects = React.useMemo(() => {
+    const names = new Map(registry.map((project) => [project.id, project.name]))
+    return (index.data?.unread ?? []).map((id) => names.get(id) ?? id)
+  }, [index.data?.unread, registry])
   const { visible, originTotals, statusGroups, folds } = useStatusGroups({
     tasks,
     filters,
@@ -463,23 +532,11 @@ export function GlobalTasksRoute() {
 
   const density = index.data === undefined ? 'full' : pageShellDensity(visible.length)
   const filtersToggle = (
-    <Button
-      variant="outline"
-      data-slot="filters-toggle"
-      data-active={filterDetailsOpen || narrowing > 0}
-      className={cn(
-        'max-md:px-2.5',
-        (filterDetailsOpen || narrowing > 0) &&
-          'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
-      )}
-      aria-expanded={filterDetailsOpen}
-      aria-controls="global-tasks-filters"
+    <FiltersToggleButton
+      open={filterDetailsOpen}
+      narrowing={narrowing}
       onClick={() => setFilterDetailsOpen((open) => !open)}
-    >
-      <SlidersHorizontalIcon aria-hidden="true" />
-      <span className="max-md:sr-only">Filters</span>
-      {narrowing > 0 ? <Count variant="accent" data-slot="filters-count" aria-hidden="true" value={narrowing} /> : null}
-    </Button>
+    />
   )
 
   const bulkActionProps = {
@@ -496,7 +553,7 @@ export function GlobalTasksRoute() {
 
   return (
     <TablePage
-      route="global-tasks"
+      route={copy.route}
       density={density}
       headerSpacing="compact"
       rootProps={{
@@ -505,12 +562,14 @@ export function GlobalTasksRoute() {
       }}
       bodyClassName="gap-3"
       header={globalTasksHeader({
+        title: copy.title,
         scope: headerScope,
         newTaskProject,
         status: (
           <TaskViewTabs
             view={view}
             onSelect={setView}
+            activeLabel={copy.activeLabel}
             activeCount={tabCounts.active}
             archivedCount={tabCounts.archived}
             trailing={
@@ -585,6 +644,14 @@ export function GlobalTasksRoute() {
 
           <BulkActionErrorAlert message={bulk.bulkError} onDismiss={bulk.dismissBulkError} />
 
+          <GlobalUnreadAlert
+            unreadProjects={unreadProjects}
+            onRetry={() => {
+              void index.refetch()
+              void projects.refetch()
+            }}
+          />
+
           <HostIndexStatusStrip
             entries={remote.hostStatusEntries}
             excludedBulkHosts={bulk.excludedBulkHosts}
@@ -606,10 +673,12 @@ export function GlobalTasksRoute() {
             <>
               {visible.length === 0 && remote.extraSearchHits.length > 0 ? null : (
                 <GlobalTaskResults
+                  mode={mode}
                   view={view}
                   filtered={hasActiveFilters(filters)}
                   visibleCount={visible.length}
                   unloadedHosts={unloadedHosts}
+                  unreadProjects={unreadProjects}
                   referenceRequests={referenceRequests}
                   lists={{
                     desktop,
@@ -643,22 +712,27 @@ export function GlobalTasksRoute() {
 }
 
 function GlobalTaskResults({
+  mode = 'tasks',
   view,
   filtered,
   visibleCount,
   unloadedHosts,
+  unreadProjects = [],
   referenceRequests,
   lists,
 }: {
+  mode?: 'tasks' | 'finished'
   view: ListView
   filtered: boolean
   visibleCount: number
   unloadedHosts: readonly HostIndexStatusEntry[]
+  unreadProjects?: readonly string[]
   referenceRequests: React.ComponentProps<typeof ReferenceStatusProvider>['requests']
   lists: React.ComponentProps<typeof GroupedTaskLists>
 }) {
   if (visibleCount === 0) {
-    return <GlobalTasksEmptyState view={view} filtered={filtered} unloadedHosts={unloadedHosts} />
+    if (unreadProjects.length > 0 && !filtered) return null
+    return <GlobalTasksEmptyState mode={mode} view={view} filtered={filtered} unloadedHosts={unloadedHosts} />
   }
   return (
     <ReferenceStatusProvider requests={referenceRequests}>
@@ -796,7 +870,7 @@ function GroupedTaskLists({
                       </>
                     ) : (
                       <Link
-                        to={scopeTo(group.projectId ?? group.key, '/')}
+                        to={scopeTo(group.projectId ?? group.key, '/finished')}
                         data-slot="group-project-link"
                         className="hover:text-foreground hover:underline"
                       >
@@ -878,6 +952,10 @@ function useStatusGroups({
   )
   const folds = useTaskListFolds('global', view, revealed)
   return { visible, originTotals, statusGroups, folds }
+}
+
+export function WorkspaceFinishedRoute() {
+  return <GlobalTasksRoute mode="finished" />
 }
 
 /** A project's tag chip, quiet muted pill used in FilterBar and metadata. */

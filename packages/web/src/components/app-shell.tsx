@@ -22,7 +22,7 @@ import { ProjectScopeContext, useProjectScope } from '@/api/project-scope-contex
 import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { pushedRouteList, visibleNavItems, type Navigation, type NavItem } from '@/components/nav-items'
+import { pushedRouteList, visibleNavItems, workspaceNavItems, type Navigation, type NavItem } from '@/components/nav-items'
 import { isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
 import { globalRouteFallbackLabel, mobileWorkspaceScope, type MobileWorkspaceScopeInfo } from '@/components/app-shell-workspace-scope'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
@@ -187,8 +187,9 @@ export function AppShell({
   const scope = needsYouTabScope(currentProjectId, sidebarWorkspace)
   const signal = scope === null ? undefined : scopedSignal(mobileProjects, scope)
   const count = shellNeedsYouCount(sidebarWorkspace, workspaceNeedsYou, needsYou, signal)
-  const items = visibleNavItems({ forge: forgeAvailable, navigation, needsYou: count })
-  const { activeTo, current: activeItem, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, items)
+  const projectItems = visibleNavItems({ forge: forgeAvailable, navigation, needsYou: count })
+  const tabItems = sidebarWorkspace ? workspaceNavItems(navigation, count) : projectItems
+  const { activeTo, current: activeItem, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, tabItems)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [sessionLayoutOwned, setSessionLayoutOwned] = React.useState(false)
   // On the pushed task screen the routed `RunHeader` fills the top bar's slot through
@@ -263,7 +264,7 @@ export function AppShell({
           <DesktopSidebar
             projectRail={projectRail}
             activeTo={activeTo}
-            items={items}
+            items={projectItems}
             navigation={navigation}
             repo={repo}
             release={release}
@@ -313,7 +314,7 @@ export function AppShell({
             </SessionLayoutOwnerContext.Provider>
           </main>
 
-          <ShellComposerRow showTabBar={showTabBar && hasProjects && navPending !== 'registry'} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} signal={signal} workspace={sidebarWorkspace} repo={repo} />
+          <ShellComposerRow showTabBar={showTabBar && hasProjects && navPending !== 'registry'} items={tabItems} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} signal={signal} workspace={sidebarWorkspace} repo={repo} />
         </div>
       </div>
     </Sheet>
@@ -375,7 +376,7 @@ function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, current
             activeTo={activeTo}
             signal={signal ?? undefined}
             workspace={workspace}
-            projectName={mobileProjects?.projects.find((project) => project.id === currentProjectId)?.name ?? repo?.name ?? null}
+            projectName={workspace ? null : (mobileProjects?.projects.find((project) => project.id === currentProjectId)?.name ?? repo?.name ?? null)}
           />
         </div>
       ) : null}
@@ -407,9 +408,9 @@ type NavProps = {
   navPending?: AppShellProps['navPending']
 }
 
-/** True on a global route (`/tasks`, `/activity`, `/tools`, `/settings/global/*`): the desktop
- *  sidebar names the workspace (hearsay-tools/squawk#4881) and offers no project's views, since the
- *  rail beside it already switches projects (hearsay-tools/squawk#4947). */
+/** True on a global route (`/needs-you`, `/working`, `/finished`, `/tools`, `/settings/global/*`):
+ *  the desktop sidebar names the workspace (hearsay-tools/squawk#4881) and offers no project's views,
+ *  since the rail beside it already switches projects (hearsay-tools/squawk#4947). */
 function isDesktopWorkspaceRoute(pathname: string, currentProjectId: string | null): boolean {
   return currentProjectId === null && globalRouteFallbackLabel(pathname) !== null
 }

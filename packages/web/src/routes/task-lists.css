@@ -1,6 +1,10 @@
 /* Shared task list layouts: unified <TaskTable /> + optional Project Tasks resource table. */
 [data-route="tasks"],
-[data-route="global-tasks"] {
+[data-route="global-tasks"],
+[data-route="finished"],
+[data-route="global-finished"],
+[data-route="working"],
+[data-route="global-working"] {
   min-width: 0;
 }
 
@@ -68,7 +72,7 @@
 }
 
 /* Status group spacing. */
-:is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="task-status-group"] {
+:is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="task-status-group"] {
   row-gap: 6px;
 }
 
@@ -105,16 +109,16 @@
 
 /* Desktop two-tier header: keep scope + Active/Archived tabs beside the title, push actions right. */
 @media (min-width: 768px) {
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-row"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-shell-header-row"] {
     align-items: center;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-title-block"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-shell-header-title-block"] {
     flex: 0 1 auto;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-actions"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-shell-header-actions"] {
     flex: 1 1 auto;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-status"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-header-status"] {
     margin-inline-end: auto;
   }
 }
@@ -126,38 +130,38 @@
 }
 
 @media (max-width: 767px) {
-  :is([data-route="tasks"], [data-route="global-tasks"]) {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) {
     padding-block-start: 8px;
     row-gap: 4px;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-shell-header"] {
     margin-block-end: 8px;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-row"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-shell-header-row"] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     row-gap: 4px;
     column-gap: 8px;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-actions"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-shell-header-actions"] {
     display: contents;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-primary"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-header-primary"] {
     grid-column: 2;
     grid-row: 1;
     justify-self: end;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-status"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-header-status"] {
     grid-column: 1 / -1;
     grid-row: 2;
     min-inline-size: 0;
     border-block-end: 1px solid var(--border);
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-secondary"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="page-header-secondary"] {
     display: none;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="task-status-group"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"]) [data-slot="task-status-group"] {
     row-gap: 4px;
   }
   [data-density="card"] [data-task-row="true"] {
@@ -187,7 +191,7 @@
   [data-density="card"] [data-slot="task-usage-trigger"] > svg {
     display: none;
   }
-  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="tasks-toolbar"] {
+  :is([data-route="tasks"], [data-route="global-tasks"], [data-route="finished"], [data-route="global-finished"], [data-route="working"], [data-route="global-working"]) [data-slot="tasks-toolbar"] {
     gap: 6px;
   }
 }

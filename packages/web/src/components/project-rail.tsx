@@ -392,7 +392,7 @@ export type ProjectRailProps = {
   workspaceNeedsYou?: number | undefined
 }
 
-const homeOf = (projectId: string): ProjectSwitchTarget => ({ href: String(scopeTo(projectId, '/')), verify: false })
+const homeOf = (projectId: string): ProjectSwitchTarget => ({ href: String(scopeTo(projectId, '/needs-you')), verify: false })
 
 /** The rail's app mark and name: a labelled block with the version when expanded, the bare mark
  *  with a tooltip when not. Reads the theme for the mark's variant, so it re-renders on a change. */
@@ -484,10 +484,9 @@ function RailBottom({ roomToExpand, expanded, toggle, railId, page, links }: {
         expanded ? 'items-stretch' : 'items-center',
       )}>
         {links.map(({ to, label, icon: Icon, external, badge }) => {
-          const name = to === '/tasks' ? 'All projects' : label
-          const slot = to === '/tasks' ? 'rail-all-projects' : to === '/settings/global/appearance' ? 'rail-global-settings' : `rail-all-${to.slice(1)}`
-          return <RailTip key={to} label={name} expanded={expanded}>
-            <RailLink badge={badge} to={to} external={external} label={name} slot={slot} active={page === to} expanded={expanded}>
+          const slot = to === '/settings/global/appearance' ? 'rail-global-settings' : `rail-all-${to.slice(1)}`
+          return <RailTip key={to} label={label} expanded={expanded}>
+            <RailLink badge={badge} to={to} external={external} label={label} slot={slot} active={page === to} expanded={expanded}>
               <Icon className="size-4 shrink-0" aria-hidden="true" />
             </RailLink>
           </RailTip>

@@ -400,12 +400,14 @@ export const SIDEBAR_SECTIONS = Object.keys(SECTION_SLUGS) as SidebarSection[]
 export const SECTION_PARAM = 'section'
 
 /**
- * Where a cut sidebar section's "3 of 24" goes: the Tasks page with only that section unfolded,
- * filtered to `origin` when the section lists one origin, so the page lists the same 24 tasks.
+ * Where a cut sidebar section's "3 of 24" goes: that section's own page (`/needs-you`,
+ * `/working`, or `/finished`), filtered to `origin` on Working and Finished when the section lists
+ * one origin, so the page lists the same tasks.
  */
 export function sectionTasksPath(section: SidebarSection, origin?: string): string {
-  const slug = `${SECTION_PARAM}=${SECTION_SLUGS[section]}`
-  return origin === undefined || origin === 'all' ? `/?${slug}` : `/?origin=${encodeURIComponent(origin)}&${slug}`
+  const path = `/${SECTION_SLUGS[section]}`
+  if (section === 'Needs you' || origin === undefined || origin === 'all') return path
+  return `${path}?origin=${encodeURIComponent(origin)}`
 }
 
 export function parseSectionParam(value: string | null): SidebarSection | null {

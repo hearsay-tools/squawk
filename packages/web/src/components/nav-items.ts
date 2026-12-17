@@ -2,7 +2,7 @@ import type { CockpitNavigationItem } from '@open-mercato/cezar-api-client'
 import { ActivityIcon, FileTextIcon, PuzzleIcon } from 'lucide-react'
 import { stripProjectPrefix } from '@/lib/project-router'
 import { GitBranchIcon, SettingsIcon, SparklesIcon, WorkflowIcon, ZapIcon } from '@/components/design-icons'
-import { BellIcon, LayersIcon, ListTodoIcon, Settings2Icon, WrenchIcon } from '@/components/design-icons'
+import { BellIcon, CircleCheckIcon, Settings2Icon, WrenchIcon } from '@/components/design-icons'
 import type { ComponentType, SVGProps } from 'react'
 
 import { GithubIcon } from '@/components/icons'
@@ -27,11 +27,14 @@ export type NavItem = {
 
 export type Navigation = readonly CockpitNavigationItem[] | undefined
 
-const NEEDS_YOU: NavItem = { id: 'needs-you', order: 15, mobile: 'tab', to: '/needs-you', label: 'Needs you', icon: BellIcon, match: ['/needs-you'] }
+const NEEDS_YOU: NavItem = { id: 'needs-you', order: 10, mobile: 'tab', to: '/needs-you', label: 'Needs you', icon: BellIcon, match: ['/needs-you'] }
+const WORKING: NavItem = { id: 'working', order: 15, mobile: 'tab', to: '/working', label: 'Working', icon: ActivityIcon, match: ['/working'] }
+const FINISHED: NavItem = { id: 'finished', order: 20, mobile: 'tab', to: '/finished', label: 'Finished', icon: CircleCheckIcon, match: ['/finished'] }
 
 export const NAV_ITEMS: NavItem[] = [
-  { id: 'tasks', order: 10, mobile: 'tab', to: '/', label: 'Tasks', icon: ListTodoIcon, match: ['/', '/tasks'] },
   NEEDS_YOU,
+  WORKING,
+  FINISHED,
   { id: 'git', order: 30, to: '/git', label: 'Git', icon: GitBranchIcon, match: ['/git'] },
   { id: 'github', order: 40, mobile: 'tab', to: '/github', label: 'GitHub', icon: GithubIcon, match: ['/github'], forge: true },
   { id: 'skills', order: 60, to: '/skills', label: 'Skills', icon: SparklesIcon, match: ['/skills'] },
@@ -40,8 +43,9 @@ export const NAV_ITEMS: NavItem[] = [
 ]
 
 const WORKSPACE_ITEMS: NavItem[] = [
-  { id: 'tasks', order: 10, to: '/tasks', label: 'All tasks', icon: LayersIcon, match: ['/tasks'] },
   NEEDS_YOU,
+  WORKING,
+  FINISHED,
   { id: 'tools', order: 30, to: '/tools', label: 'Tools', icon: WrenchIcon, match: ['/tools'] },
   { id: 'settings', order: 90, to: '/settings/global/appearance', label: 'Global settings', icon: Settings2Icon, match: ['/settings/global'] },
 ]
@@ -129,7 +133,7 @@ export function isPushedRoute(pathname: string): boolean {
  */
 export function pushedRouteList(pathname: string, search = ''): string | null {
   const flat = stripProjectPrefix(pathname)
-  if (/^\/tasks\/[^/]+(?:\/|$)/.test(flat)) return '/'
+  if (/^\/tasks\/[^/]+(?:\/|$)/.test(flat)) return '/needs-you'
   const item = /^\/github\/(issues|prs)\/\d+(?:\/|$)/.exec(flat)
   // An item URL carries its list's filter and narrows as its own query, so the list keeps them.
   if (item) return `${item[1] === 'prs' ? '/github/prs' : '/github'}${search}`

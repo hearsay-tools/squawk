@@ -3,8 +3,8 @@ import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { newTaskPrefillHref } from '@/routes/new-task-params'
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
-import { CheckIcon, FolderOpenIcon, LayersIcon, PlusIcon } from '@/components/design-icons'
-import { SunMoonIcon } from '@/components/design-icons'
+import { BellIcon, CheckIcon, CircleCheckIcon, FolderOpenIcon, PlusIcon, SunMoonIcon } from '@/components/design-icons'
+import { ActivityIcon } from 'lucide-react'
 import * as React from 'react'
 import { useNavigate as useRouterNavigate } from 'react-router'
 import { useHealth, useProjects, useRuns, useRunsIndex, useRunsSearch, useRunnerSkills, useUiState } from '@/api/queries'
@@ -148,8 +148,11 @@ function taskMatch(task: PaletteTask, projectName: string | null): PaletteMatch 
 }
 
 /** The `view` prefix keeps values unique across groups and gives "view git" a deterministic hit;
- *  destinations distinguish plugin views that share a label. */
-const viewMatch = ({ to, label }: PaletteView): PaletteMatch => ({ value: `view ${to}`, keywords: [label] })
+ *  destinations and scope distinguish global and project views that share a label. */
+const viewMatch = ({ to, label, global }: PaletteView): PaletteMatch => ({
+  value: `view ${global ? 'workspace ' : ''}${to}`,
+  keywords: [label],
+})
 
 /** The `project` prefix keeps values unique across groups; the id is what makes two same-named
  *  registry entries separately reachable. The root is how you tell apart two checkouts of one
@@ -468,8 +471,8 @@ type PaletteView = {
   external?: boolean
 }
 
-/** The Views rows: the one GLOBAL view first (multi-project only — with one project it would be
- *  that project's own Tasks page under another name), then the health-gated nav items. */
+/** The Views rows: workspace views first (multi-project only — with one project they would repeat
+ *  that project's own views), then the health-gated project nav items. */
 function paletteViews({ multiProject, hasProjectScope, health }: {
   multiProject: boolean
   hasProjectScope: boolean
@@ -477,7 +480,11 @@ function paletteViews({ multiProject, hasProjectScope, health }: {
 }): PaletteView[] {
   const items = visibleNavItems({ forge: health?.forge?.available === true, navigation: health?.navigation })
   return [
-    ...(multiProject ? [{ label: 'All tasks', to: '/tasks', icon: LayersIcon, global: true }] : []),
+    ...(multiProject ? [
+      { label: 'All projects · Needs you', to: '/needs-you', icon: BellIcon, global: true },
+      { label: 'All projects · Working', to: '/working', icon: ActivityIcon, global: true },
+      { label: 'All projects · Finished', to: '/finished', icon: CircleCheckIcon, global: true },
+    ] : []),
     ...(hasProjectScope ? items.map(item => ({ ...item, global: false })) : []),
   ]
 }
@@ -518,7 +525,7 @@ function paletteGroups({
             const Icon = view.icon
             return (
               <CommandItem
-                key={view.to}
+                key={`${view.global ? 'global:' : ''}${view.to}`}
                 {...viewMatch(view)}
                 data-slot="palette-view"
                 data-nav-to={view.to}

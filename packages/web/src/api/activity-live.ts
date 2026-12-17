@@ -92,13 +92,14 @@ const unavailableStatus = (scope: ActivityScope, error: ApiError): 404 | 409 | 5
  * that read only while the document is visible. Call it in the view, so leaving the view releases
  * the topic and the read.
  */
-export function useActivityLive(scope: ActivityScope) {
+export function useActivityLive(scope: ActivityScope, enabled = true) {
   const projectId = scope.kind === 'project' ? scope.projectId : undefined
   const stable = useMemo<ActivityScope>(() => (projectId === undefined ? { kind: 'workspace' } : { kind: 'project', projectId }), [projectId])
   const key = useMemo(() => activityQueryKey(stable), [stable])
   const client = useQueryClient()
   const query = useQuery({
     queryKey: key,
+    enabled,
     queryFn: async ({ signal }) => {
       const cached = client.getQueryData<ActivitySnapshot>(key)
       try {
@@ -113,6 +114,7 @@ export function useActivityLive(scope: ActivityScope) {
     staleTime: Infinity,
   })
   useEffect(() => {
+    if (!enabled) return
     let active = true
     // A refused scoped read shows the project unavailable; any other failure is the query's
     // error, and the last good snapshot stays.
@@ -168,6 +170,6 @@ export function useActivityLive(scope: ActivityScope) {
       releaseRead?.()
       releaseTopic()
     }
-  }, [client, key, stable])
+  }, [client, key, stable, enabled])
   return query
 }

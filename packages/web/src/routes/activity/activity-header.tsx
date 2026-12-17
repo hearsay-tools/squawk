@@ -38,8 +38,8 @@ export function ScopeSwitch({ scope, projectId, projectName }: { scope: 'project
       value={scope === 'all' ? ALL_PROJECTS : (projectId ?? ALL_PROJECTS)}
       options={options}
       onValueChange={(next) => {
-        if (next === ALL_PROJECTS) void navigate('/activity')
-        else void navigate(`/p/${encodeURIComponent(next)}/activity`)
+        if (next === ALL_PROJECTS) void navigate('/working')
+        else void navigate(`/p/${encodeURIComponent(next)}/working`)
       }}
       className="min-w-0 rounded-lg bg-card text-[12px] font-medium text-foreground data-[size=sm]:h-9 max-md:flex-1 max-md:data-[size=sm]:h-tap md:w-56 pointer-coarse:data-[size=sm]:h-tap"
       contentClassName="max-h-[min(24rem,var(--radix-select-content-available-height))]"
@@ -119,18 +119,20 @@ export function ActivityHeaderActions({
   projectName,
   grouped,
   onToggleGroup,
+  showLegend = true,
 }: {
   scope: 'project' | 'all'
   projectId: string | null
   projectName?: string | undefined
   grouped?: boolean | undefined
   onToggleGroup?: (() => void) | undefined
+  showLegend?: boolean | undefined
 }) {
   return (
     <div data-slot="activity-header-actions" className="flex min-w-0 items-center gap-2 max-md:w-full">
       <ScopeSwitch scope={scope} projectId={projectId} projectName={projectName} />
       {scope === 'all' && onToggleGroup ? <GroupByProjectToggle grouped={Boolean(grouped)} onToggle={onToggleGroup} /> : null}
-      <ActivityLegendTrigger />
+      {showLegend ? <ActivityLegendTrigger /> : null}
     </div>
   )
 }
@@ -151,29 +153,34 @@ function LiveClock({ now, updatedAt, stale }: { now: number; updatedAt: string |
 }
 
 export function activityHeaderProps({
+  title = 'Working',
   name,
   now,
   updatedAt,
   stale = false,
   scopeSwitch,
+  primaryAction,
 }: {
+  title?: string
   name: string
   now?: number | undefined
   /** When the server built the snapshot on screen. */
   updatedAt?: string | undefined
   stale?: boolean
   scopeSwitch: ReactNode
+  primaryAction?: ReactNode
 }): PageShellHeaderProps {
   return {
-    title: 'Activity',
+    title,
     scope: name,
     subtitle: now === undefined ? undefined : <LiveClock now={now} updatedAt={updatedAt} stale={stale} />,
     secondaryActions: scopeSwitch,
+    ...(primaryAction !== undefined ? { primaryAction } : {}),
     fullWidthActionsOnMobile: true,
   }
 }
 
-/** Shared next-step links for Activity empty and sparse states. */
+/** Shared next-step links for Working empty and sparse states. */
 export function ActivityQuickLinks({ primary = false }: { primary?: boolean }) {
   return (
     <>
@@ -181,7 +188,7 @@ export function ActivityQuickLinks({ primary = false }: { primary?: boolean }) {
         <Link to="/new">New task</Link>
       </Button>
       <Button variant="outline" size="sm" asChild className="py-1.5">
-        <Link to="/">View tasks</Link>
+        <Link to="/finished">View finished</Link>
       </Button>
     </>
   )

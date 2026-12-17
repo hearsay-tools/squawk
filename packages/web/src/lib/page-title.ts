@@ -12,10 +12,10 @@ export interface PageTitleContext {
 }
 
 export const PAGE_TITLE_ROUTES = [
-  { pattern: '/', pageLabel: 'Tasks' },
-  // The global page. It is not project-scoped, so it never carries a `/p/` prefix to strip —
-  // but it goes through the same table, because the browser title is one mechanism.
-  { pattern: '/tasks', pageLabel: 'All tasks' },
+  { pattern: '/', pageLabel: 'Needs you' },
+  { pattern: '/needs-you', pageLabel: 'Needs you' },
+  { pattern: '/working', pageLabel: 'Working' },
+  { pattern: '/finished', pageLabel: 'Finished' },
   { pattern: '/tools', pageLabel: 'Workspace tools' },
   { pattern: '/new', pageLabel: 'New task' },
   // A Git section names itself after `Git`; bare `/git` and a commit keep `Git`, because the

@@ -78,13 +78,17 @@ describe('loadPluginFolder', () => {
   });
 
   it('reports cockpit IDs and rejects a conflicting destination without committing any part of that plugin', async () => {
-    const link = `api.registerCockpitNavigation({ id: 'notice', scope: 'project', label: 'Notice', icon: 'Bell', order: 10, target: { kind: 'page', path: '/activity' } });`;
-    commandPlugin('first', [], `${link} api.registerCockpitTaskLine({ id: 'origin', render: () => null });`);
-    commandPlugin('second', ['partial'], link.replace("'notice'", "'news'"));
+    const firstRoute = `api.registerHttpRoute({ id: 'notice', method: 'GET', path: '/api/v1/notice', handle: () => new Response() });`;
+    const firstLink = `api.registerCockpitNavigation({ id: 'notice', scope: 'project', label: 'Notice', icon: 'Bell', order: 10, target: { kind: 'route', path: '/api/v1/notice' } });`;
+    const secondRoute = `api.registerHttpRoute({ id: 'news', method: 'GET', path: '/api/v1/news', handle: () => new Response() });`;
+    const secondLink = `api.registerCockpitNavigation({ id: 'news', scope: 'project', label: 'News', icon: 'Bell', order: 10, target: { kind: 'route', path: '/api/v1/news' } });`;
+    const secondDup = `api.registerCockpitNavigation({ id: 'news-dup', scope: 'project', label: 'News 2', icon: 'Bell', order: 20, target: { kind: 'route', path: '/api/v1/news' } });`;
+    commandPlugin('first', [], `${firstRoute} ${firstLink} api.registerCockpitTaskLine({ id: 'origin', render: () => null });`);
+    commandPlugin('second', ['partial'], `${secondRoute} ${secondLink} ${secondDup}`);
     const { report, warnings, cli } = await load();
     expect(report.loaded).toMatchObject([{ name: 'first', contributions: { cockpitNavigation: ['notice'], cockpitTaskLines: ['origin'] } }]);
     expect(report.failed).toMatchObject([{ name: 'second', reason: 'setup' }]);
-    expect(warnings[0]).toMatch(/second.*project.*\/activity/);
+    expect(warnings[0]).toMatch(/second.*project.*\/api\/v1\/news/);
     expect(cli.hasCliCommand('partial')).toBe(false);
   });
 

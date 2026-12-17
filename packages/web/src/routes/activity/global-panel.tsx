@@ -18,8 +18,8 @@ import { useWaitHighlight } from './use-wait-highlight'
  * that is not loaded or not available, and one line for the loaded projects with no active work.
  */
 
-const projectActivityPath = (projectId: string) => `/p/${encodeURIComponent(projectId)}/activity`
-const projectPath = (projectId: string) => `/p/${encodeURIComponent(projectId)}/`
+const projectWorkingPath = (projectId: string) => `/p/${encodeURIComponent(projectId)}/working`
+const projectPath = (projectId: string) => `/p/${encodeURIComponent(projectId)}/needs-you`
 
 const PANEL = 'rounded-xl border border-card-edge bg-card shadow-card px-4 pt-3.5 pb-4'
 const HEADER_LINK = 'ml-auto inline-flex items-center text-[12px] text-accent-text hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap'
@@ -89,7 +89,7 @@ function WorkPanel({ project, now, motion = EMPTY_MOTION, paused = false }: Pane
   const room = arcs.length > 0 || waitArcs.length > 0
   return (
     <section aria-labelledby={headingId} data-slot="activity-panel" data-project={project.projectId} className={PANEL}>
-      <PanelHeader project={project} headingId={headingId} detail={panelCounts(project)} to={projectActivityPath(project.projectId)} label="Open project activity →" />
+      <PanelHeader project={project} headingId={headingId} detail={panelCounts(project)} to={projectWorkingPath(project.projectId)} label="Open project working →" />
       {/* The arcs rise above the pills: their strip reserves the room above each row. */}
       <div className={cn('relative mt-3', room && 'md:mt-1 md:pt-10')}>
         <ul data-slot="activity-pills" aria-label={`${project.name} tasks`} className={cn('grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] items-start gap-3.5', room && 'md:gap-y-11')}>
@@ -128,7 +128,7 @@ export function IdleLine({ projects, belowPanels }: { projects: readonly Activit
       {projects.map((project, i) => (
         <React.Fragment key={project.projectId}>
           {i > 0 ? ', ' : null}
-          <Link to={projectActivityPath(project.projectId)} data-project={project.projectId} className="text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center">
+          <Link to={projectWorkingPath(project.projectId)} data-project={project.projectId} className="text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center">
             {project.name}
           </Link>
         </React.Fragment>

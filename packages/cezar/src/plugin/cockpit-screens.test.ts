@@ -20,12 +20,13 @@ it('checks files, names and static route boundaries before publishing any item',
     { id: 'Bad' }, { title: '' }, { title: ' x' }, { title: 'x\ny' }, { title: 'x'.repeat(81) },
     { entryPath: 'local.js' }, { entryPath: import.meta.filename }, { entryPath: `${entryPath}.js` },
     { entryPath: import.meta.dirname }, { stylePath: entryPath }, { stylePath: `${entryPath}.css` },
-    ...['/', '/tasks/foo', '/api', '/activity', '/git', '/github', '/needs-you', '/needs-you/sub', '/new',
+    ...['/', '/tasks/foo', '/api', '/working', '/working/sub', '/finished', '/finished/sub', '/git', '/github', '/needs-you', '/needs-you/sub', '/new',
       '/settings', '/skills', '/tools', '/workflows', '/notes/', '/a//b', '/a?b'].map(route => ({ route })),
     { scope: 'workspace' as const, route: '/p/project' },
   ]) {
     await expect(runPluginSetup(api => {
-      api.registerCockpitNavigation({ ...nav, target: { kind: 'page', path: '/activity' } });
+      api.registerHttpRoute({ id: 'notes-api', method: 'GET', path: '/api/v1/notes', handle: () => new Response() });
+      api.registerCockpitNavigation({ ...nav, target: { kind: 'route', path: '/api/v1/notes' } });
       api.registerCockpitScreen({ ...screen, ...patch });
     })).rejects.toThrow();
   }
@@ -136,7 +137,8 @@ it('validates screen subRoutes, entityExists requirement, and workspaceEvents wi
     ].map(name => ({ workspaceEvents: [name] })),
   ]) {
     await expect(runPluginSetup(api => {
-      api.registerCockpitNavigation({ ...nav, target: { kind: 'page', path: '/activity' } });
+      api.registerHttpRoute({ id: 'notes-api', method: 'GET', path: '/api/v1/notes', handle: () => new Response() });
+      api.registerCockpitNavigation({ ...nav, target: { kind: 'route', path: '/api/v1/notes' } });
       api.registerCockpitScreen({ ...screen, ...patch });
     })).rejects.toThrow();
   }

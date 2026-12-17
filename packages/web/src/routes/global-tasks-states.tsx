@@ -215,7 +215,7 @@ export function TruncatedNotice({ projects, perProjectLimit }: { projects: reado
   return (
     <p data-slot="global-tasks-truncated" className="text-xs text-soft-foreground">
       Showing every active task and the newest {perProjectLimit} archived tasks per project — older archived tasks in{' '}
-      {projects.join(', ')} are in that project&rsquo;s own Tasks page.
+      {projects.join(', ')} are in that project&rsquo;s own Finished page.
     </p>
   )
 }
@@ -228,7 +228,7 @@ export function OtherProjects({ registry }: { registry: readonly { id: string; n
       <h2 className="text-base font-semibold">Other projects</h2>
       <div className="mt-3 flex flex-col divide-y divide-border">{registry.map((project) => <div key={project.id} className="flex min-h-14 items-center justify-between gap-3">
         <span className="min-w-0 truncate text-[13px]">{project.name}</span>
-        <Link to={scopeTo(project.id, '/')} className="inline-flex min-h-tap shrink-0 items-center rounded-md px-3 text-xs text-accent-text hover:bg-accent-strong/10">View tasks<span className="sr-only"> for {project.name}</span></Link>
+        <Link to={scopeTo(project.id, '/finished')} className="inline-flex min-h-tap shrink-0 items-center rounded-md px-3 text-xs text-accent-text hover:bg-accent-strong/10">View finished<span className="sr-only"> for {project.name}</span></Link>
       </div>)}</div>
     </section>
   )
@@ -236,10 +236,12 @@ export function OtherProjects({ registry }: { registry: readonly { id: string; n
 
 /** What an empty global list honestly means, given how it got empty. */
 export function GlobalTasksEmptyState({
+  mode = 'tasks',
   view,
   filtered,
   unloadedHosts = [],
 }: {
+  mode?: 'tasks' | 'finished'
   view: ListView
   filtered: boolean
   unloadedHosts?: readonly HostIndexStatusEntry[]
@@ -287,8 +289,8 @@ export function GlobalTasksEmptyState({
       heading="h2"
       icon={<ListChecksIcon />}
       tone="neutral"
-      title="No tasks yet"
-      subtitle="Start a task in any project and it shows up here."
+      title={mode === 'finished' ? 'No finished tasks yet' : 'No tasks yet'}
+      subtitle={mode === 'finished' ? 'Completed tasks across projects appear here.' : 'Start a task in any project and it shows up here.'}
     />
   )
 }

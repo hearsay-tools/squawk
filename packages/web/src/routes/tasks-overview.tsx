@@ -6,21 +6,11 @@ import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { projectAddress } from '@/api/run-address'
 import './task-lists.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  ChevronsLeftIcon,
-  ChevronsRightIcon,
-  Clock3Icon,
-  CoinsIcon,
-  DollarSignIcon,
-  LinkIcon,
-  MemoryStickIcon,
-} from 'lucide-react'
-import { CpuIcon, FileDiffIcon, GitBranchIcon, WorkflowIcon } from '@/components/design-icons'
 import * as React from 'react'
 import { useNavigate } from '@/lib/project-router'
 import { archiveFinished, markAllRunsSeen, patchRun } from '@/api/client'
 import { useStableArchiveOne } from '@/components/sidebar-archive'
-import { BoundedMetric, FoldedTd, TD_BASE, UsageTds } from './task-resource-cells'
+import { BoundedMetric, FoldedTd, TD_BASE, TaskColumnHeader, UsageTds } from './task-resource-cells'
 import {
   queryKeys,
   useHealth,
@@ -65,7 +55,7 @@ import { StatusGroupSection } from '@/components/task-status-groups'
 import { EditableRunTitle, TaskRowLabelPill, TaskTable } from '@/components/task-table'
 import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { toast } from '@/components/ui/toaster'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { deriveAttention } from '@/lib/attention'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { isUnread, unreadDoneCount } from '@/lib/read-state'
@@ -76,10 +66,9 @@ import {
   unifiedTableColumns,
   type NormalizedExpandedColumns,
   type TaskColumnDefinition,
-  type TaskColumnIcon,
   type TaskColumnId,
 } from '@/lib/task-columns'
-import { ARCHIVED_WINDOW, BUCKET_ORDER, listCounts, runTitle, withArchivedPages, type BucketLabel, type ListView } from '@/lib/task-groups'
+import { ARCHIVED_WINDOW, BUCKET_ORDER, bucketOf, listCounts, runTitle, withArchivedPages, type BucketLabel, type ListView } from '@/lib/task-groups'
 import { projectRunToTaskModel } from '@/lib/task-model'
 import {
   archivedTabCount,
@@ -128,6 +117,16 @@ export type ArchivedPages = {
 
 const EMPTY_TASK_FILTERS: readonly CockpitTaskFilterItem[] = []
 
+const MODE_COPY = {
+  tasks: { route: 'tasks', title: 'Project tasks', activeLabel: 'Active' },
+  finished: { route: 'finished', title: 'Finished', activeLabel: 'Finished' },
+} as const
+
+function runsForMode(runs: RunSummary[] | undefined, mode: 'tasks' | 'finished'): RunSummary[] {
+  if (!runs) return []
+  return mode === 'finished' ? runs.filter((run) => run.archived || bucketOf(run, 'active') === 'Finished') : runs
+}
+
 /**
  * The Project Tasks overview at `/p/:projectId/` (hearsay-tools/squawk#4377).
  *
@@ -167,6 +166,7 @@ export function TasksOverview({
   urlQuery = '',
   onQueryChange,
   foldScope = 'project',
+  mode = 'tasks',
 }: {
   runs: RunSummary[] | undefined
   view: ListView
@@ -201,6 +201,7 @@ export function TasksOverview({
   urlQuery?: string
   onQueryChange?: TasksQueryWriter
   foldScope?: string
+  mode?: 'tasks' | 'finished'
 }) {
   const [query, setQuery] = useUrlQuery(urlQuery, onQueryChange)
   React.useEffect(() => {
@@ -209,7 +210,8 @@ export function TasksOverview({
   const [origin, setOrigin] = useOriginOrOwn(originProp, onOriginChange, taskFilters, originsKnown)
   const [detailedTable, setDetailedTable] = React.useState(false)
   const desktop = useIsDesktop()
-  const all = React.useMemo(() => runs ?? [], [runs])
+  const copy = MODE_COPY[mode]
+  const all = React.useMemo(() => runsForMode(runs, mode), [runs, mode])
   const derived = React.useMemo(
     () => deriveProjectTaskGroups({ all, view, query, origin, archivedPages, archivedTotal, taskFilters }),
     [all, view, query, origin, archivedPages, archivedTotal, taskFilters],
@@ -234,17 +236,19 @@ export function TasksOverview({
   return (
     <TaskTitleEditorProvider runs={archivedPages ? [...all, ...archivedPages.runs] : all} onRename={onRename}>
       <TablePage
-        route="tasks"
+        route={copy.route}
         density={tasksOverviewDensity(runs, derived.visibleCount)}
         headerSpacing="compact"
         rootProps={tasksOverviewRootProps(detailedTable)}
         bodyClassName="gap-3"
         header={tasksOverviewHeader({
+          title: copy.title,
           scope: useTaskHeaderScope(projectName, projectScopePending),
           status: (
             <TaskViewTabs
               view={view}
               onSelect={onViewChange}
+              activeLabel={copy.activeLabel}
               activeCount={derived.activeCount}
               archivedCount={derived.archivedCount}
               trailing={
@@ -256,7 +260,7 @@ export function TasksOverview({
           ),
           secondaryActions: <TaskBulkActions surface="desktop" {...bulkActionProps} />,
         })}
-        sparseFooter={tasksOverviewSparseFooter(runs !== undefined, derived.visibleCount, view, needle)}
+        sparseFooter={tasksOverviewSparseFooter(runs !== undefined, derived.visibleCount, view, needle, mode)}
       >
         <TaskListFocusBoundary
           layout={`${desktop}:${detailedTable}`}
@@ -291,6 +295,7 @@ export function TasksOverview({
               <TasksLoading error={error} onRetry={onRetry} />
             ) : (
               <ProjectTaskResults
+                mode={mode}
                 view={view}
                 query={query}
                 origin={origin}
@@ -373,6 +378,7 @@ function deriveProjectTaskGroups({
 }
 
 function ProjectTaskResults({
+  mode = 'tasks',
   view,
   query,
   origin,
@@ -382,6 +388,7 @@ function ProjectTaskResults({
   folds,
   grouped,
 }: {
+  mode?: 'tasks' | 'finished'
   view: ListView
   query: string
   origin: TaskOrigin
@@ -392,7 +399,7 @@ function ProjectTaskResults({
   grouped: Omit<React.ComponentProps<typeof GroupedTasks>, 'group' | 'showHeader' | 'showReference'>
 }) {
   if (groups.length === 0) {
-    return <TasksEmptyState view={view} query={query} origin={origin} taskFilters={taskFilters} onShowAll={onShowAll} />
+    return <TasksEmptyState mode={mode} view={view} query={query} origin={origin} taskFilters={taskFilters} onShowAll={onShowAll} />
   }
   const open = groups.filter((group) => !folds.isCollapsed(group.label))
   const showReference = projectTaskReferencesVisible(groups, folds.isCollapsed)
@@ -548,116 +555,6 @@ function GroupedTasks({
       onSwipeArchive={onArchiveRun ? handleSwipeArchive : undefined}
     />
   )
-}
-
-function Th({
-  children,
-  right = false,
-  columnId,
-  folded = false,
-}: {
-  children: React.ReactNode
-  right?: boolean
-  columnId: TaskColumnId
-  folded?: boolean
-}) {
-  return (
-    <div
-      role="columnheader"
-      data-column-id={columnId}
-      data-folded={folded || undefined}
-      className={cn(
-        'h-[38px] border-b border-border px-2.5 text-left text-xs font-semibold tracking-[0.05em] whitespace-nowrap text-supporting-foreground uppercase first:pl-4 last:pr-4',
-        right && 'text-right',
-        folded && 'px-0 first:pl-0 last:pr-0',
-      )}
-    >
-      {children}
-    </div>
-  )
-}
-
-function TaskColumnHeader({
-  column,
-  expanded,
-  onToggle,
-  disabled,
-}: {
-  column: TaskColumnDefinition
-  expanded: boolean
-  onToggle: (id: TaskColumnId) => void
-  disabled: boolean
-}) {
-  if (!column.canFold) {
-    return (
-      <Th columnId={column.id} right={column.align === 'right'}>
-        {column.label}
-      </Th>
-    )
-  }
-
-  const action = expanded ? 'Fold' : 'Expand'
-  return (
-    <Th columnId={column.id} right={column.align === 'right'} folded={!expanded}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-label={`${action} ${column.label} column`}
-            aria-pressed={expanded}
-            disabled={disabled}
-            onClick={() => onToggle(column.id)}
-            className={cn(
-              'inline-flex h-8 w-full items-center gap-1 rounded-sm px-0.5 text-inherit outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-60',
-              column.align === 'right' ? 'justify-end' : 'justify-start',
-              !expanded && 'justify-center px-0',
-            )}
-          >
-            {expanded ? (
-              <>
-                <span className="min-w-0 truncate">{column.label}</span>
-                <ChevronsLeftIcon className="size-3 opacity-55" aria-hidden="true" />
-              </>
-            ) : (
-              <>
-                <TaskColumnIconView icon={column.icon} />
-                <ChevronsRightIcon className="size-3 opacity-70" aria-hidden="true" />
-              </>
-            )}
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="top">
-          {column.label} · {action} column
-        </TooltipContent>
-      </Tooltip>
-    </Th>
-  )
-}
-
-function TaskColumnIconView({ icon }: { icon?: TaskColumnIcon | undefined }) {
-  const className = 'size-3.5'
-  switch (icon) {
-    case 'workflow':
-      return <WorkflowIcon className={className} aria-hidden="true" />
-    case 'branch':
-      return <GitBranchIcon className={className} aria-hidden="true" />
-    case 'diff':
-      return <FileDiffIcon className={className} aria-hidden="true" />
-    case 'reference':
-      return <LinkIcon className={className} aria-hidden="true" />
-    case 'tokens':
-      return <CoinsIcon className={className} aria-hidden="true" />
-    case 'cost':
-      return <DollarSignIcon className={className} aria-hidden="true" />
-    case 'cpu':
-      return <CpuIcon className={className} aria-hidden="true" />
-    case 'memory':
-      return <MemoryStickIcon className={className} aria-hidden="true" />
-    case 'started':
-      return <Clock3Icon className={className} aria-hidden="true" />
-    default:
-      return null
-  }
 }
 
 const TableRow = React.memo(function TableRow({
@@ -927,7 +824,7 @@ function TitleCell({
   )
 }
 
-export function TasksOverviewRoute() {
+export function TasksOverviewRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finished' } = {}) {
   const runs = useRuns()
   const runners = useRunners()
   const health = useHealth()
@@ -984,6 +881,7 @@ export function TasksOverviewRoute() {
   return (
     <ReferenceStatusProvider projectId={projectId} repoBase={repoBase} requests={referenceRequests}>
       <TasksOverview
+        mode={mode}
         runs={runs.data}
         runners={runners.data}
         projectName={projectName}
@@ -1019,4 +917,8 @@ export function TasksOverviewRoute() {
       />
     </ReferenceStatusProvider>
   )
+}
+
+export function ProjectFinishedRoute() {
+  return <TasksOverviewRoute mode="finished" />
 }
