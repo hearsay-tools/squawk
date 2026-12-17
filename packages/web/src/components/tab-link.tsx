@@ -16,6 +16,7 @@ export function TabLink({
   count,
   label,
   replace,
+  slot,
   className,
   children,
 }: {
@@ -30,6 +31,7 @@ export function TabLink({
   label?: string | undefined
   /** Swap the current history entry instead of pushing one. */
   replace?: boolean | undefined
+  slot?: string | undefined
   className?: string | undefined
   children: ReactNode
 }) {
@@ -37,6 +39,7 @@ export function TabLink({
     <Link
       to={to}
       {...defined({ replace })}
+      data-slot={slot}
       aria-label={label}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}

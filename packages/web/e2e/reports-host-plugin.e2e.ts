@@ -77,7 +77,7 @@ it('loads the Reports screen and reads a published snapshot from a standalone ho
   browser.setViewport(1440, 900)
   // Prove the external host plugin contributes the task report tab on the task page.
   browser.goto(`${base}/p/shop/tasks/${runId}`)
-  const reportTab = `[data-slot="run-tabs"] > a[href="/p/shop/tasks/${runId}/report/${id}"]`
+  const reportTab = `[data-slot="plugin-tab"][href="/p/shop/tasks/${runId}/report/${id}"]`
   expect(browser.waitForValue(`document.querySelector('${reportTab} [data-slot="plugin-tab-title"]')?.textContent?.trim()`)).toBe('Quarterly report')
   browser.click(reportTab)
   pathShown(browser, `/p/shop/tasks/${runId}/report/${id}`)

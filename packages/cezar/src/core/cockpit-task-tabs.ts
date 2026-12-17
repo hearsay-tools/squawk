@@ -167,7 +167,10 @@ function parseProviderTabs(
     }
     if (target.kind === 'route') {
       if (!entry.paths.has(target.path)) return null;
-      if (servesCockpitLink && !servesCockpitLink(target.path)) continue;
+      if (servesCockpitLink && !servesCockpitLink(target.path)) {
+        if (entry.definition.targetKind === 'artifact') truncated = true;
+        continue;
+      }
     }
     seenIds.add(tab.id);
     tabs.push(tab);
@@ -206,7 +209,12 @@ async function evaluateTaskTabProvider(
     TABS_FAILED,
   );
   if (rawTabs === TABS_FAILED) return incompleteGroup(definition);
-  const parsed = parseProviderTabs(entry, rawTabs, servesCockpitLink);
+  const parsed = runPluginSeam(
+    'Cockpit task tab',
+    definition.id,
+    () => parseProviderTabs(entry, rawTabs, servesCockpitLink),
+    null,
+  );
   if (!parsed) {
     console.warn(`Cockpit task tab '${definition.id}' returned invalid tabs`);
     return incompleteGroup(definition);
@@ -273,7 +281,7 @@ export function startCockpitTaskTabWatches(
     if (stopped) return;
     stopped = true;
     for (const { id, stop } of disposers) {
-      runPluginSeam('Cockpit task tab watch', id, () => { stop(); }, undefined);
+      void runPluginSeamAsync('Cockpit task tab watch', id, () => Promise.resolve(stop()), undefined);
     }
   };
 }

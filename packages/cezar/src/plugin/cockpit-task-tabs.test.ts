@@ -304,3 +304,62 @@ it('redacts credentials and strips control characters from task-tab enabled() an
     expect(String(call[0])).not.toMatch(/[\r\n]/);
   }
 });
+
+it('handles null-prototype rejections, throwing tab getters, shadowed artifact routes, and async watch disposers', async () => {
+  const { runPluginSetup, sealCockpitItems, cockpitTaskTabGroups, startCockpitTaskTabWatches } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+  await runPluginSetup(api => {
+    api.registerHttpRoute({
+      id: 'shadowed-art-route',
+      method: 'GET',
+      path: '/api/v1/plugins/shadowed-art/view',
+      handle: () => new Response('ok'),
+    });
+    api.registerCockpitTaskTab({
+      id: 'null-proto',
+      order: 1,
+      targetKind: 'artifact',
+      tabs: () => Promise.reject(Object.create(null)),
+    });
+    api.registerCockpitTaskTab({
+      id: 'throwing-getter',
+      order: 2,
+      targetKind: 'artifact',
+      tabs: () => [{
+        id: 'bad',
+        title: 'Bad',
+        get matchIds(): string[] { throw new Error('getter boom'); },
+        target: { kind: 'artifact', artifactId: 'a1' },
+      }],
+    });
+    api.registerCockpitTaskTab({
+      id: 'shadowed-art',
+      order: 3,
+      targetKind: 'artifact',
+      tabs: () => [
+        { id: 'live', title: 'Live', target: { kind: 'artifact', artifactId: 'a1' } },
+        { id: 'hidden', title: 'Hidden', matchIds: ['a2'], target: { kind: 'route', path: '/api/v1/plugins/shadowed-art/view' } },
+      ],
+      watch: () => async () => { throw new Error('async dispose boom'); },
+    });
+  });
+  sealCockpitItems();
+
+  const groups = await cockpitTaskTabGroups(project, run, {}, () => false, 50);
+  expect(groups).toEqual([
+    { id: 'null-proto', targetKind: 'artifact', incomplete: true, tabs: [] },
+    { id: 'throwing-getter', targetKind: 'artifact', incomplete: true, tabs: [] },
+    {
+      id: 'shadowed-art',
+      targetKind: 'artifact',
+      truncated: true,
+      tabs: [{ id: 'live', title: 'Live', target: { kind: 'artifact', artifactId: 'a1' } }],
+    },
+  ]);
+
+  const stop = startCockpitTaskTabWatches(project, context, {});
+  stop();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("'shadowed-art' failed: async dispose boom"));
+});

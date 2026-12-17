@@ -102,7 +102,7 @@ export function InlineItemTab({ runId, item, active, replace }: {
 }) {
   if (item.kind === 'tab' && item.target.kind === 'route') {
     return (
-      <CockpitLink external to={item.target.path} className={ROUTE_TAB_CLASS}>
+      <CockpitLink data-slot="plugin-tab" external to={item.target.path} className={ROUTE_TAB_CLASS}>
         <ItemTabLabel tab={item} />
       </CockpitLink>
     )
@@ -110,6 +110,7 @@ export function InlineItemTab({ runId, item, active, replace }: {
   if (item.kind === 'tab' && item.target.kind === 'page') {
     return (
       <CockpitLink
+        data-slot="plugin-tab"
         to={item.target.path}
         aria-current={active ? 'page' : undefined}
         className={cn(
@@ -124,7 +125,12 @@ export function InlineItemTab({ runId, item, active, replace }: {
     )
   }
   return (
-    <TabLink to={itemTabPath(runId, item)} active={active} replace={replace}>
+    <TabLink
+      to={itemTabPath(runId, item)}
+      active={active}
+      replace={replace}
+      slot={item.kind === 'tab' ? 'plugin-tab' : undefined}
+    >
       <ItemTabLabel tab={item} />
     </TabLink>
   )

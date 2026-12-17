@@ -96,14 +96,26 @@ export function createSingleRegistry<V>(options: RegistryOptions) {
   };
 }
 
+function formatSeamError(error: unknown): string {
+  try {
+    return error instanceof Error ? error.message : String(error);
+  } catch {
+    return '[unprintable error]';
+  }
+}
+
 function warnPluginSeamError(seam: string, id: string, error: unknown): void {
-  const raw = error instanceof Error ? error.message : String(error);
-  const safe = redactSecrets(raw, collectSecretValues())
-    .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
-    .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
-    .trim()
-    .slice(0, 240);
-  console.warn(`${seam} '${id}' failed${safe ? `: ${safe}` : ''}`);
+  try {
+    const raw = formatSeamError(error);
+    const safe = redactSecrets(raw, collectSecretValues())
+      .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+      .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
+      .trim()
+      .slice(0, 240);
+    console.warn(`${seam} '${id}' failed${safe ? `: ${safe}` : ''}`);
+  } catch {
+    console.warn(`${seam} '${id}' failed`);
+  }
 }
 
 /**
