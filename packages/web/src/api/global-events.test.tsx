@@ -1854,6 +1854,43 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     await waitFor(() => expect(reads).toHaveBeenCalledTimes(3))
   })
 
+  it('invalidates matching cockpit-items and artifacts on cockpit-items-changed, cancelling cold in-flight fetches', async () => {
+    const { source } = mount()
+    await act(async () => source.open())
+    const first = deferredResponse()
+    const second = deferredResponse()
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/cockpit-items')) return fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/cockpit-items')).length === 1 ? first.promise : second.promise
+      return json({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const artifactsKey = [BOOT, 'runs', 'artifacts', 'r1'] as const
+    const otherArtifactsKey = [BOOT, 'runs', 'artifacts', 'r2'] as const
+    client.setQueryData(artifactsKey, { artifacts: [] })
+    client.setQueryData(otherArtifactsKey, { artifacts: [] })
+    const view = renderHook(() => useCockpitTaskItems('r1'), { wrapper })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    // Unrelated project/run events leave r1 untouched.
+    source.emit('cockpit-items-changed', JSON.stringify({ projectId: 'other-project', runId: 'r1', invalidateArtifacts: true }))
+    source.emit('cockpit-items-changed', JSON.stringify({ projectId: BOOT, runId: 'r2', invalidateArtifacts: true }))
+    expect(client.getQueryState(artifactsKey)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(otherArtifactsKey)?.isInvalidated).toBe(true)
+
+    // Matching cold in-flight event cancels the cold read and refetches post-event data.
+    source.emit('cockpit-items-changed', JSON.stringify({ projectId: BOOT, runId: 'r1', invalidateArtifacts: true }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(client.getQueryState(artifactsKey)?.isInvalidated).toBe(true)
+    await act(async () => {
+      first.resolve(json({ lines: [], tabGroups: [] }))
+      second.resolve(json({
+        lines: [],
+        tabGroups: [{ id: 'reports', label: 'Reports', targetKind: 'artifact', tabs: [{ id: 'a1', title: 'Live', target: { kind: 'artifact', artifactId: 'a1' } }] }],
+      }))
+    })
+    await waitFor(() => expect(view.result.current.data?.tabGroups[0]?.tabs[0]?.id).toBe('a1'))
+  })
+
   it('refetches the authoritative endpoints on reconnect', async () => {
     const { source } = mount()
     await act(async () => source.open())

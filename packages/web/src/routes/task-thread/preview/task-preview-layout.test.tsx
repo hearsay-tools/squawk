@@ -32,9 +32,17 @@ const state = vi.hoisted(() => ({
   retainedPages: 1,
   olderLoads: 0,
   gitMounts: [] as string[],
-  reportsAvailability: 'available' as 'available' | 'absent' | 'unknown',
-  reports: { reports: [] as Array<{ id: string; runId: string; title: string; createdAt: string; versionIds?: string[] }>, status: 'success' as 'pending' | 'success' | 'error' },
-  reportReads: [] as string[],
+  tabGroups: [] as Array<{
+    id: string
+    label?: string
+    icon?: string
+    targetKind?: 'artifact'
+    truncated?: boolean
+    incomplete?: boolean
+    tabs: Array<{ id: string; title: string; matchIds?: string[]; target: { kind: 'artifact'; artifactId: string } }>
+  }>,
+  tabGroupsStatus: 'success' as 'pending' | 'success' | 'error',
+  tabReads: [] as string[],
   reportMounts: [] as string[],
   /** The relationships answer the Activity tab reads its supervised tasks from (hearsay-tools/squawk#4713). */
   relationships: { read: 'success' as 'pending' | 'success' | 'error', workers: [] as Array<{ workerId: string; parentRunId: string; supervisorRunId?: string; status: string }> },
@@ -56,20 +64,25 @@ vi.mock('@/api/queries', () => ({
   },
 }))
 
-/** One task's reports (hearsay-tools/squawk#4743): the hook reads nothing while Reports is absent. */
-vi.mock('@/api/reports', () => ({
-  useTaskReports: (runId: string, reportId?: string) => {
-    if (state.reportsAvailability !== 'available') return { reports: [], status: state.reportsAvailability === 'absent' ? 'success' : 'pending' }
-    state.reportReads.push(runId)
-    // The hook's answer for the named report: `task-reports.test.tsx` pins when a miss answers.
-    const has = reportId === undefined ? undefined : state.reports.reports.some(report => report.id === reportId || (report.versionIds?.includes(reportId) ?? false)) || (state.reports.status === 'success' ? false : undefined)
-    return { ...state.reports, has }
-  },
-}))
-vi.mock('@/lib/capabilities', async (original) => ({
-  ...await original<typeof import('@/lib/capabilities')>(),
-  useReportsAvailability: () => state.reportsAvailability,
-}))
+/** Plugin-contributed task tab groups (`GET /runs/:id/cockpit-items`). */
+vi.mock('@/api/cockpit-task-tabs', async (original) => {
+  const actual = await original<typeof import('@/api/cockpit-task-tabs')>()
+  return {
+    ...actual,
+    useCockpitTaskTabs: (runId: string, artifactId?: string) => {
+      state.tabReads.push(runId)
+      const artifactGroups = state.tabGroups.filter(g => g.targetKind === 'artifact')
+      const authoritative = artifactGroups.length > 0 && artifactGroups.every(g => !g.truncated && !g.incomplete)
+      const matched = artifactId !== undefined && actual.findMatchingArtifactTab(state.tabGroups, artifactId) !== undefined
+      let hasArtifact: boolean | undefined
+      if (artifactId !== undefined) {
+        if (matched) hasArtifact = true
+        else if (state.tabGroupsStatus === 'success' && authoritative) hasArtifact = false
+      }
+      return { tabGroups: state.tabGroups, hasArtifact }
+    },
+  }
+})
 
 /** The Activity tab's data: the task's history, and a dock with one subagent row, a link to the
  *  agent's view as the real row is. The agent view is its own test's (`activity-agent-view.test.tsx`);
@@ -218,9 +231,9 @@ vi.mock('../task-thread', () => ({ TaskThreadRoute: () => <SessionTab /> }))
 
 /** The header's props, as data the tests read. The real header has its own tests. */
 vi.mock('../run-header', () => ({
-  RunHeader: ({ run, tab, sessionBeside, pinned, activity, onMarkedUnread, sidePane, previewTab, needsYouTab, reportTabs }: {
+  RunHeader: ({ run, tab, sessionBeside, pinned, activity, onMarkedUnread, sidePane, previewTab, needsYouTab, tabGroups }: {
     run: { id: string }
-    tab: string | { kind: string; number?: number; id?: string }
+    tab: string | { kind: string; groupId?: string; number?: number; id?: string }
     sessionBeside?: boolean
     pinned?: boolean
     activity?: SessionHeaderRegister
@@ -228,14 +241,14 @@ vi.mock('../run-header', () => ({
     sidePane?: { on: boolean; onChange: (on: boolean) => void }
     previewTab?: boolean
     needsYouTab?: { count: number; blocking: boolean }
-    reportTabs?: Array<{ id: string; title: string }>
+    tabGroups?: ReadonlyArray<{ id: string; tabs: ReadonlyArray<{ id: string; title: string }> }>
   }) => {
     useEffect(() => void state.headerMounts.push(run.id), [])
     return <header
       data-testid="header"
       data-run={run.id}
-      data-tab={typeof tab === 'string' ? tab : `${tab.kind}:${tab.number ?? tab.id ?? ''}`}
-      data-report-tabs={(reportTabs ?? []).map(report => report.title).join('|')}
+      data-tab={typeof tab === 'string' ? tab : tab.kind === 'tab' ? `tab:${tab.groupId ?? ''}:${tab.id ?? ''}` : `${tab.kind}:${tab.number ?? tab.id ?? ''}`}
+      data-report-tabs={(tabGroups ?? []).flatMap(group => group.tabs.map(entry => entry.title)).join('|')}
       data-beside={String(Boolean(sessionBeside))}
       data-pinned={String(Boolean(pinned))}
       data-preview-tab={String(Boolean(previewTab))}
@@ -273,11 +286,19 @@ const OLDER_REPORT_VERSION = '11111111-1111-4111-8111-111111111110'
 const OTHER_REPORT = '22222222-2222-4222-8222-222222222222'
 /** A report r1 published and then deleted: the list never has it. */
 const DELETED_REPORT = '33333333-3333-4333-8333-333333333333'
-/** Two reports of r1: the older first, as a page may list them. */
-const TWO_REPORTS = [
-  { id: OTHER_REPORT, runId: 'r1', title: 'Older findings', createdAt: new Date(Date.UTC(2026, 11, 1, 10)).toISOString(), groupKey: 'path:/tmp/old.html', versionCount: 1, versionIds: [OTHER_REPORT] },
-  { id: REPORT_ID, runId: 'r1', title: 'Release findings', createdAt: new Date(Date.UTC(2026, 11, 2, 10)).toISOString(), groupKey: 'path:/tmp/release.html', versionCount: 2, versionIds: [OLDER_REPORT_VERSION, REPORT_ID] },
+/** Two artifact tabs of r1, newest first as the server orders them. */
+const TWO_ARTIFACT_TABS = [
+  { id: REPORT_ID, title: 'Release findings', matchIds: [REPORT_ID, OLDER_REPORT_VERSION], target: { kind: 'artifact' as const, artifactId: REPORT_ID } },
+  { id: OTHER_REPORT, title: 'Older findings', matchIds: [OTHER_REPORT], target: { kind: 'artifact' as const, artifactId: OTHER_REPORT } },
 ]
+const ARTIFACT_GROUP = (tabs = TWO_ARTIFACT_TABS, extra: { truncated?: boolean; incomplete?: boolean } = {}) => ({
+  id: 'reports',
+  label: 'Reports',
+  icon: 'file-text',
+  targetKind: 'artifact' as const,
+  ...extra,
+  tabs,
+})
 const server = { port: 5173, command: 'npm run dev', label: 'web', registeredAt: '2026-10-28T10:00:00.000Z', answeredAtRegistration: true }
 
 afterEach(() => {
@@ -448,9 +469,9 @@ beforeEach(() => {
   state.retainedPages = 1
   state.olderLoads = 0
   state.gitMounts = []
-  state.reportsAvailability = 'available'
-  state.reports = { reports: TWO_REPORTS, status: 'success' }
-  state.reportReads = []
+  state.tabGroups = [ARTIFACT_GROUP()]
+  state.tabGroupsStatus = 'success'
+  state.tabReads = []
   state.reportMounts = []
   state.relationships = { read: 'success', workers: [] }
   mounts.mockClear()
@@ -1472,7 +1493,7 @@ describe('a report tab (hearsay-tools/squawk#4744)', () => {
     expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
     expect(sidePane()).toBeNull()
     expect(sessionMounts()).toBe(0)
-    expect(header().dataset.tab).toBe(`report:${REPORT_ID}`)
+    expect(header().dataset.tab).toBe(`tab:reports:${REPORT_ID}`)
     expect(header().dataset.beside).toBe('false')
     expect(switchButton()?.getAttribute('aria-pressed')).toBe('false')
     // The report fills the page; its body is the one scroller.
@@ -1487,7 +1508,7 @@ describe('a report tab (hearsay-tools/squawk#4744)', () => {
     expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
     expect(report().closest('[data-slot="side-pane"]')?.getAttribute('data-tab')).toBe('report')
     expect(screen.getAllByTestId('tab').map(node => node.textContent)).toEqual(['session'])
-    expect(header().dataset.tab).toBe(`report:${REPORT_ID}`)
+    expect(header().dataset.tab).toBe(`tab:reports:${REPORT_ID}`)
     expect(header().dataset.beside).toBe('true')
     expect(divider()?.getAttribute('aria-label')).toBe('Resize report')
     expect(switchButton()?.getAttribute('aria-pressed')).toBe('true')
@@ -1495,21 +1516,24 @@ describe('a report tab (hearsay-tools/squawk#4744)', () => {
     expect(path()).toBe(at)
   })
 
-  it('Open /tasks/:id/report/:reportId; the task has no report with that id: /tasks/:id with a replaced history entry, once the report list has loaded', async () => {
-    // oxlint-disable-next-line cez/test-enum-literal -- `useTaskReports`'s own load status, not a run or wait value
-    state.reports = { reports: [], status: 'pending' }
+  it('Open /tasks/:id/report/:reportId; the task has no report with that id: /tasks/:id with a replaced history entry, once cockpit items have loaded', async () => {
+    state.tabGroups = [ARTIFACT_GROUP([])]
+    // oxlint-disable-next-line cez/test-enum-literal -- hook read state, not a run or wait value
+    state.tabGroupsStatus = 'pending'
     const view = renderAt(at)
     expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
     expect(path()).toBe(at)
-    state.reports = { reports: [TWO_REPORTS[0]!], status: 'success' }
+    state.tabGroups = [ARTIFACT_GROUP([TWO_ARTIFACT_TABS[1]!])]
+    state.tabGroupsStatus = 'success'
     view.rerenderAt()
     expect(await screen.findByText('session', { selector: '[data-testid="tab"]' })).toBeTruthy()
     expect(path()).toBe('/tasks/r1')
     expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
   })
 
-  it('Open /tasks/:id/report/:reportId; a failed read of the report list does not move the page', async () => {
-    state.reports = { reports: [], status: 'error' }
+  it('Open /tasks/:id/report/:reportId; a failed read of cockpit items does not move the page', async () => {
+    state.tabGroups = []
+    state.tabGroupsStatus = 'error'
     renderAt(at)
     expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
     await act(async () => {})
@@ -1517,42 +1541,44 @@ describe('a report tab (hearsay-tools/squawk#4744)', () => {
     expect(header().dataset.reportTabs).toBe('')
   })
 
-  it('Open /tasks/:id/report/:reportId while the Reports feature is absent: no report tab, no reports request, no redirect; the report view shows', async () => {
-    state.reportsAvailability = 'absent'
+  it('Open /tasks/:id/report/:reportId while no artifact provider is loaded: no tab, no redirect; the report view shows', async () => {
+    state.tabGroups = []
     renderAt(at)
     expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
     await act(async () => {})
     expect(path()).toBe(at)
     expect(header().dataset.reportTabs).toBe('')
-    expect(state.reportReads).toEqual([])
   })
 
-  it('the Reports feature absent: the task page shows no report tab and sends no reports request', async () => {
-    state.reportsAvailability = 'absent'
-    renderAt('/tasks/r1')
-    await screen.findByTestId('header')
-    expect(header().dataset.reportTabs).toBe('')
-    expect(state.reportReads).toEqual([])
+  it('skips missing-target redirect when an artifact tab group is truncated or incomplete', async () => {
+    for (const flag of [{ truncated: true }, { incomplete: true }]) {
+      cleanup()
+      state.tabGroups = [ARTIFACT_GROUP([TWO_ARTIFACT_TABS[1]!], flag)]
+      renderAt(at)
+      expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
+      await act(async () => {})
+      expect(path()).toBe(at)
+    }
   })
 
   it('one tab per report, newest first; a published or deleted report adds or drops its tab without a reload', async () => {
     const view = renderAt('/tasks/r1')
     await screen.findByTestId('header')
     expect(header().dataset.reportTabs).toBe('Release findings|Older findings')
-    expect(state.reportReads.at(-1)).toBe('r1')
-    state.reports = { reports: [TWO_REPORTS[0]!], status: 'success' }
+    expect(state.tabReads.at(-1)).toBe('r1')
+    state.tabGroups = [ARTIFACT_GROUP([TWO_ARTIFACT_TABS[1]!])]
     view.rerenderAt()
     expect(header().dataset.reportTabs).toBe('Older findings')
-    state.reports = { reports: [], status: 'success' }
+    state.tabGroups = [ARTIFACT_GROUP([])]
     view.rerenderAt()
     expect(header().dataset.reportTabs).toBe('')
   })
 
-  it('opening an older version URL keeps the artifact group single report tab active', async () => {
+  it('opening an older version URL keeps the artifact group single tab active via matchIds', async () => {
     renderAt(`/tasks/r1/report/${OLDER_REPORT_VERSION}`)
     expect((await screen.findByTestId('report')).textContent).toBe(`report ${OLDER_REPORT_VERSION} of r1`)
     expect(header().dataset.reportTabs).toBe('Release findings|Older findings')
-    expect(header().dataset.tab).toBe(`report:${REPORT_ID}`)
+    expect(header().dataset.tab).toBe(`tab:reports:${REPORT_ID}`)
   })
 
   it('a move between reports and Changes keeps Session mounted, and each report opens in its own mount', async () => {
@@ -1644,22 +1670,25 @@ describe('a report link that names a report the task does not have (hearsay-tool
     expect(toasts()).toEqual(['default:Report missing or deleted'])
   })
 
-  it("row 'the task has no report with that id': no notice while the list loads; one notice once a read answers without the report", async () => {
-    // oxlint-disable-next-line cez/test-enum-literal -- `useTaskReports`'s own load status, not a run or wait value
-    state.reports = { reports: [], status: 'pending' }
+  it("row 'the task has no report with that id': no notice while cockpit items load; one notice once a read answers without the report", async () => {
+    state.tabGroups = [ARTIFACT_GROUP([])]
+    // oxlint-disable-next-line cez/test-enum-literal -- hook read state, not a run or wait value
+    state.tabGroupsStatus = 'pending'
     const view = renderWithToaster(deleted)
     expect((await screen.findByTestId('report')).textContent).toBe(`report ${DELETED_REPORT} of r1`)
     await act(async () => {})
     expect(path()).toBe(deleted)
     expect(toasts()).toEqual([])
-    state.reports = { reports: TWO_REPORTS, status: 'success' }
+    state.tabGroups = [ARTIFACT_GROUP()]
+    state.tabGroupsStatus = 'success'
     view.rerenderAt()
     await waitFor(() => expect(path()).toBe('/tasks/r1'))
     expect(toasts()).toEqual(['default:Report missing or deleted'])
   })
 
-  it("row 'the read of the report list fails': no move and no notice", async () => {
-    state.reports = { reports: [], status: 'error' }
+  it("row 'the read of cockpit items fails': no move and no notice", async () => {
+    state.tabGroups = []
+    state.tabGroupsStatus = 'error'
     renderWithToaster(deleted)
     expect((await screen.findByTestId('report')).textContent).toBe(`report ${DELETED_REPORT} of r1`)
     await act(async () => {})
@@ -1667,8 +1696,8 @@ describe('a report link that names a report the task does not have (hearsay-tool
     expect(toasts()).toEqual([])
   })
 
-  it("row 'the Reports feature is absent': no move and no notice", async () => {
-    state.reportsAvailability = 'absent'
+  it("row 'no artifact provider loaded': no move and no notice", async () => {
+    state.tabGroups = []
     renderWithToaster(deleted)
     expect((await screen.findByTestId('report')).textContent).toBe(`report ${DELETED_REPORT} of r1`)
     await act(async () => {})
@@ -1689,7 +1718,7 @@ describe('a report link that names a report the task does not have (hearsay-tool
     const view = renderWithToaster(deleted, true)
     await waitFor(() => expect(path()).toBe('/tasks/r1'))
     view.rerenderAt()
-    state.reports = { reports: [TWO_REPORTS[0]!], status: 'success' }
+    state.tabGroups = [ARTIFACT_GROUP([TWO_ARTIFACT_TABS[1]!])]
     view.rerenderAt()
     await act(async () => {})
     expect(toasts()).toEqual(['default:Report missing or deleted'])

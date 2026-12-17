@@ -17,10 +17,10 @@ import {
   useRuns,
 } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import type { CockpitTaskTabGroup } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { TitleEditInput, useTitleEditor } from '@/components/editable-title'
 import { Pill } from '@/components/pill'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
-import { ReferenceInline } from '@/components/reference-chip'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TabLink } from '@/components/tab-link'
 import { MobileRunBarPortal, useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
@@ -69,6 +69,19 @@ import { resumeHint, runActionFlags } from './run-actions'
 import { CompactParentTaskLink, ParentTaskLink, ProposedByLink, useProposedByMenuItems } from './parent-task-link'
 import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 import { itemKey, sameItemTab, useItemTabFit, visibleItemTabs } from './item-tab-fold'
+import {
+  InlineItemTab,
+  ItemTabLabel,
+  itemTabPath,
+  partitionTabGroups,
+  PluginTabMenuLink,
+  TabGroupMenu,
+  type ItemTab,
+  type PluginItemTab,
+  type PluginTabRef,
+} from './task-tab-groups'
+
+export type { ItemTab, PluginItemTab, PluginTabRef }
 
 /**
  * The run header (spec §"Task thread" → Header): editable title + status pill, the meta line,
@@ -87,40 +100,10 @@ import { itemKey, sameItemTab, useItemTabFit, visibleItemTabs } from './item-tab
  *    its `cd`. Today's HealthResponse carries no such field, so Terminal renders per current
  *    (local-only) behavior — the gate goes in where the flags are read, `runActionFlags` callers.
  */
-/** A report the task published (hearsay-tools/squawk#4744), by its id: a linked item like a PR. */
-export type ReportTabRef = { kind: 'report'; id: string }
-/** A report's tab in the row, with the report title as its label. */
-export type ReportItemTab = ReportTabRef & { title: string }
-/** A linked item's tab: a linked issue or PR (hearsay-tools/cezarion#692), or a report. */
-export type ItemTab = TaskItemTab | ReportItemTab
-
 /** Which run-detail tab this header instance sits above — drives the active underline.
  *  A prop rather than a route match so the header stays testable with a bare render. An object
- *  is one of the task's linked items: an issue, a PR (hearsay-tools/cezarion#692) or a report. */
-export type RunTab = 'session' | 'overview' | 'changes' | 'commits' | 'files' | 'preview' | 'needs-you' | TaskItemTab | ReportTabRef
-
-const itemTabPath = (runId: string, tab: ItemTab) => `/tasks/${runId}/${tab.kind}/${tab.kind === 'report' ? encodeURIComponent(tab.id) : tab.number}`
-
-/** An item tab's content: the shared reference grammar (mark with its problem badge, `#n`) in the state
- *  colour. The kind word is screen-reader text, so the accessible name is "Pull request #801"
- *  while the row stays as short as the design draws.
- *  A report shows its title, cut to a short width so the row keeps its height. */
-function ItemTabLabel({ tab }: { tab: ItemTab }) {
-  if (tab.kind === 'report') return (
-    <>
-      <FileTextIcon aria-hidden="true" className="mr-1 size-3.5 shrink-0" />
-      <span className="sr-only">Report</span>{' '}
-      <span data-slot="report-tab-title" className="max-w-40 truncate" title={tab.title}>{tab.title}</span>
-    </>
-  )
-  return (
-    <ReferenceInline kind={tab.kind === 'pr' ? 'PR' : 'Issue'} number={tab.number}>
-      {/* The space stays OUTSIDE the sr-only span: accname drops it from inside, and the visible
-          run trims it at the line start, so it lands in the name alone. */}
-      <span><span className="sr-only">{tab.kind === 'pr' ? 'Pull request' : 'Issue'}</span> #{tab.number}</span>
-    </ReferenceInline>
-  )
-}
+ *  is one of the task's linked items: an issue, a PR (hearsay-tools/cezarion#692), or a plugin tab. */
+export type RunTab = 'session' | 'overview' | 'changes' | 'commits' | 'files' | 'preview' | 'needs-you' | TaskItemTab | PluginTabRef
 
 /**
  * The Preview tab's name (hearsay-tools/cezarion#781, hearsay-tools/squawk#4695): `Preview`,
@@ -304,9 +287,15 @@ function MoreItemTabs({ runId, overflow, measuring, count, replace }: { runId: s
       <DropdownMenuContent align="end">
         {overflow.map((item) => (
           <DropdownMenuItem key={itemKey(item)} asChild>
-            <Link to={itemTabPath(runId, item)} replace={replace}>
-              <ItemTabLabel tab={item} />
-            </Link>
+            {item.kind === 'tab' ? (
+              <PluginTabMenuLink runId={runId} target={item.target} replace={replace}>
+                <ItemTabLabel tab={item} />
+              </PluginTabMenuLink>
+            ) : (
+              <Link to={itemTabPath(runId, item)} replace={replace}>
+                <ItemTabLabel tab={item} />
+              </Link>
+            )}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -314,53 +303,16 @@ function MoreItemTabs({ runId, overflow, measuring, count, replace }: { runId: s
   )
 }
 
-const NO_REPORTS: ReportItemTab[] = []
-
-/** The linked items that fold into "+N", and the reports the `Reports · N` tab groups: none
- *  below two reports, where a lone report stays a linked item. */
-function useHeaderItemTabs(run: ApiRun, repoBase: string | undefined, reportTabs: ItemTab[] | undefined): { itemTabs: ItemTab[]; reports: ReportItemTab[] } {
+/** The linked items that fold into "+N", and the labeled multi-tab plugin groups that stay pinned. */
+function useHeaderItemTabs(
+  run: ApiRun,
+  repoBase: string | undefined,
+  tabGroups: readonly CockpitTaskTabGroup[] | undefined,
+): { itemTabs: ItemTab[]; groupedTabs: CockpitTaskTabGroup[] } {
   return useMemo(() => {
-    const reports = (reportTabs ?? []).filter((item): item is ReportItemTab => item.kind === 'report')
-    const grouped = reports.length >= 2
-    return { itemTabs: [...taskItemTabs(run, repoBase), ...(grouped ? [] : reports)], reports: grouped ? reports : NO_REPORTS }
-  }, [run, repoBase, reportTabs])
-}
-
-/** The published reports as one tab, `Reports · N`, from two reports on (hearsay-tools/squawk#5137):
- *  a tab per report pushed the row past eight tabs and cut every title short. The menu lists each
- *  report by its full title; the tab takes the underline while any report is open. */
-function ReportsTab({ runId, reports, active, replace }: { runId: string; reports: ReportItemTab[]; active: ReportTabRef | null; replace: boolean }) {
-  const open = active ? reports.find((report) => sameItemTab(report, active)) : undefined
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        data-slot="run-tabs-reports"
-        aria-label={open ? `Reports, ${reports.length}, showing ${open.title}` : `Reports, ${reports.length}`}
-        aria-current={open ? 'page' : undefined}
-        className={cn(
-          '-mb-px flex h-8 items-center rounded-t-md border-b-2 px-3 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground max-md:min-h-tap max-md:px-2 max-md:text-[13.5px]',
-          open ? 'border-foreground font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
-        )}
-      >
-        <FileTextIcon aria-hidden="true" className="mr-1 size-3.5 shrink-0" />
-        Reports{' '}
-        <span data-slot="tab-count" className="ml-0.5 text-xs font-normal text-soft-foreground">· {reports.length}</span>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-w-[min(28rem,calc(100vw-2rem))]">
-        {reports.map((report) => {
-          const current = report === open
-          return (
-            <DropdownMenuItem key={itemKey(report)} asChild className={cn('items-start', current && 'font-semibold')}>
-              <Link to={itemTabPath(runId, report)} replace={replace} aria-current={current ? 'page' : undefined}>
-                <FileTextIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-                <span data-slot="report-menu-title" className="min-w-0 whitespace-normal">{report.title}</span>
-              </Link>
-            </DropdownMenuItem>
-          )
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
+    const { inline, grouped } = partitionTabGroups(tabGroups)
+    return { itemTabs: [...taskItemTabs(run, repoBase), ...inline], groupedTabs: grouped }
+  }, [run, repoBase, tabGroups])
 }
 
 function NeedsYouLink({ runId, active, replace, needsYouTab }: {
@@ -391,7 +343,7 @@ function badgeSignature(items: NeedsYouTab | undefined) {
  *  linked item tabs (hearsay-tools/cezarion#692): the inline tabs and the "+N" overflow menu,
  *  with scroll-into-view for the active tab, which can sit past the right edge of the
  *  sideways-scrolling row. */
-function RunTabs({ run, tab, sessionBeside, previewTab, needsYouTab, activeItem, itemTabs, reports, phoneBar, isDesktop, actions, sidePaneOn }: {
+function RunTabs({ run, tab, sessionBeside, previewTab, needsYouTab, activeItem, itemTabs, groupedTabs, phoneBar, isDesktop, actions, sidePaneOn }: {
   run: ApiRun
   /** The side-pane switch at the row's end (hearsay-tools/squawk#4695): the only control there. */
   actions?: ReactNode
@@ -401,11 +353,11 @@ function RunTabs({ run, tab, sessionBeside, previewTab, needsYouTab, activeItem,
   /** The Preview tab shows: the run has a worktree and the host can preview. */
   previewTab: boolean
   needsYouTab: NeedsYouTab | undefined
-  activeItem: TaskItemTab | ReportTabRef | null
+  activeItem: TaskItemTab | PluginTabRef | null
   /** The linked items in tab order: they fold into "+N" together. */
   itemTabs: ItemTab[]
-  /** Two or more reports: one `Reports · N` tab after the linked items, which never folds. */
-  reports: ReportItemTab[]
+  /** Labeled multi-tab plugin groups: one `<label> · N` menu each after the linked items, never folding. */
+  groupedTabs: CockpitTaskTabGroup[]
   phoneBar: boolean
   isDesktop: boolean
   /** The side-pane switch is on: its width can change with it. */
@@ -417,7 +369,8 @@ function RunTabs({ run, tab, sessionBeside, previewTab, needsYouTab, activeItem,
   // From md the row stays on one line (hearsay-tools/squawk#4799): the linked items fold into
   // "+N" by the room the row has, up to the count rule; the parts before and after them never fold.
   const itemBadge = badgeSignature(needsYouTab)
-  const layout = `${String(tab)}|${String(previewTab)}|${itemBadge}|${run.diffStat?.files ?? 0}|${actions ? String(sidePaneOn) : 'none'}|${reports.length}`
+  const groupedSignature = groupedTabs.map(group => `${group.id}:${group.label ?? ''}:${group.tabs.length}`).join(',')
+  const layout = `${String(tab)}|${String(previewTab)}|${itemBadge}|${run.diffStat?.files ?? 0}|${actions ? String(sidePaneOn) : 'none'}|${groupedSignature}`
   const fit = useItemTabFit(tabRowRef, itemTabs, activeItem, layout, isDesktop)
   const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem, fit.max)
   // The row scrolls sideways below md, and on desktop when it does not fit even after the fold.
@@ -433,7 +386,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, needsYouTab, activeItem,
     row.addEventListener('scroll', update, { passive: true })
     update()
     return () => { observer.disconnect(); row.removeEventListener('scroll', update) }
-  }, [scrolls, inlineItemTabs, overflowItemTabs, run.diffStat?.files, previewTab, itemBadge])
+  }, [scrolls, inlineItemTabs, overflowItemTabs, groupedSignature, run.diffStat?.files, previewTab, itemBadge])
   // The header stays mounted across a task's tabs, so the row keeps its scroll: whichever tab is
   // active comes into view, at either end (a linked item or Preview past the edge, Session back
   // from there). Keyed by the inline tab set and Preview's presence too: a URL-only reference
@@ -441,7 +394,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, needsYouTab, activeItem,
   // link can appear after mount (review g3 #2). Each active link scrolls into view once: a tab
   // that joins later leaves the row where the reader put it (hearsay-tools/squawk#4908).
   const activeKey = activeItem ? itemKey(activeItem) : String(tab)
-  const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${itemBadge}|${reports.length}`
+  const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${itemBadge}|${groupedSignature}`
   const scrolledTab = useRef<Element | null>(null)
   useEffect(() => {
     if (!scrolls) { scrolledTab.current = null; return }
@@ -489,17 +442,24 @@ function RunTabs({ run, tab, sessionBeside, previewTab, needsYouTab, activeItem,
       </TabLink>
       {previewTab ? <PreviewTab run={run} active={tab === 'preview'} replace={phoneBar} /> : null}
       {inlineItemTabs.map((item) => (
-        <TabLink
+        <InlineItemTab
           key={itemKey(item)}
-          to={itemTabPath(run.id, item)}
+          runId={run.id}
+          item={item}
           active={activeItem !== null && sameItemTab(item, activeItem)}
           replace={phoneBar}
-        >
-          <ItemTabLabel tab={item} />
-        </TabLink>
+        />
       ))}
       <MoreItemTabs runId={run.id} overflow={overflowItemTabs} measuring={fit.measuring} count={itemTabs.length} replace={phoneBar} />
-      {reports.length > 0 ? <ReportsTab runId={run.id} reports={reports} active={activeItem?.kind === 'report' ? activeItem : null} replace={phoneBar} /> : null}
+      {groupedTabs.map((group) => (
+        <TabGroupMenu
+          key={group.id}
+          runId={run.id}
+          group={group}
+          active={activeItem?.kind === 'tab' ? activeItem : null}
+          replace={phoneBar}
+        />
+      ))}
       {actions ? (
         <span data-slot="run-tab-actions" className="ml-auto flex shrink-0 items-center gap-2.5 self-center">
           {actions}
@@ -519,7 +479,7 @@ export function RunHeader({
   sidePane,
   previewTab,
   needsYouTab,
-  reportTabs,
+  tabGroups,
 }: {
   run: ApiRun
   tab?: RunTab
@@ -539,8 +499,8 @@ export function RunHeader({
   /** The Preview tab shows: the run has a worktree and the host can preview. */
   previewTab?: boolean
   needsYouTab?: NeedsYouTab | undefined
-  /** One tab per report the task published, newest first (hearsay-tools/squawk#4744). */
-  reportTabs?: ItemTab[] | undefined
+  /** Plugin-contributed task tab groups served on `GET /runs/:id/cockpit-items`. */
+  tabGroups?: readonly CockpitTaskTabGroup[] | undefined
 }) {
   const attention = deriveAttention(run)
   const flags = runActionFlags(run)
@@ -576,10 +536,10 @@ export function RunHeader({
   // One status batch for the whole header: the item tabs' glyphs read it (#692), and the Session
   // activity card's chips share the same registry entry.
   const { referenceProjectId, repoBase, requests: referenceRequests } = useRunReferenceRequests(run)
-  // The linked own-repo issues and PRs, one tab each after Files (hearsay-tools/cezarion#692), then the reports
-  // (hearsay-tools/squawk#4744). They fold into "+N" together; the fixed tabs never move. Two or more
-  // reports leave the fold for one `Reports · N` tab (hearsay-tools/squawk#5137).
-  const { itemTabs, reports } = useHeaderItemTabs(run, repoBase, reportTabs)
+  // The linked own-repo issues and PRs, one tab each after Files (hearsay-tools/cezarion#692), followed
+  // by inline plugin task tabs. They fold into "+N" together; the fixed tabs never move. Labeled plugin
+  // tab groups with two or more tabs render as one `<label> · N` menu button.
+  const { itemTabs, groupedTabs } = useHeaderItemTabs(run, repoBase, tabGroups)
   const activeItem = typeof tab === 'object' ? tab : null
   const hostOffline = useHostOffline()
   const actionsKebab = (
@@ -667,7 +627,7 @@ export function RunHeader({
           needsYouTab={needsYouTab}
           activeItem={activeItem}
           itemTabs={itemTabs}
-          reports={reports}
+          groupedTabs={groupedTabs}
           phoneBar={phoneBar}
           isDesktop={isDesktop}
           actions={barSlot || !sidePane ? null : <SidePaneSwitch on={sidePane.on} onChange={sidePane.onChange} />}

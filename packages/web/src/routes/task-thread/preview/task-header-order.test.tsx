@@ -16,7 +16,10 @@ vi.mock('@/api/queries', () => ({
 vi.mock('./use-agent-page-live', () => ({ useAgentPageLive: () => false }))
 /** The task's shared history reads the network; the header tests render none. */
 vi.mock('../task-history', () => ({ TaskHistoryProvider: ({ children }: { children: import('react').ReactNode }) => children }))
-vi.mock('@/api/reports', () => ({ useTaskReports: () => ({ reports: [], status: 'success' }) }))
+vi.mock('@/api/cockpit-task-tabs', async (original) => ({
+  ...await original<typeof import('@/api/cockpit-task-tabs')>(),
+  useCockpitTaskTabs: () => ({ tabGroups: [], hasArtifact: undefined }),
+}))
 vi.mock('../task-thread', () => {
   state.sessionLoaded = true
   return { TaskThreadRoute: () => <p>session body</p> }

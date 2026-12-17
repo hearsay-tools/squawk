@@ -27,6 +27,7 @@ import type { ApiRun, Capabilities, RunStatus, StepState } from '@open-mercato/c
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 
+import type { CockpitTaskTabGroup } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { previewTabLabel, RunHeader, type RunTab } from './run-header'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
@@ -1124,37 +1125,53 @@ describe('linked issue and PR tabs (#692)', () => {
     expect(tabs.queryByRole('link', { name: 'Pull request #3' })).toBeNull()
   })
 
-  describe('report tabs (hearsay-tools/squawk#4744)', () => {
+  describe('plugin task tab groups (hearsay-tools/squawk#5461)', () => {
     const A = '11111111-1111-4111-8111-111111111111'
     const B = '22222222-2222-4222-8222-222222222222'
     const C = '33333333-3333-4333-8333-333333333333'
-    const report = (id: string, title: string) => ({ kind: 'report' as const, id, title })
-    const renderWithReports = (record: ApiRun, reportTabs: ReturnType<typeof report>[], tab: RunTab = 'session') => render(
+    const artifactTab = (id: string, title: string) => ({
+      id,
+      title,
+      target: { kind: 'artifact' as const, artifactId: id },
+    })
+    const reportsGroup = (...tabs: ReturnType<typeof artifactTab>[]): CockpitTaskTabGroup => ({
+      id: 'reports',
+      label: 'Reports',
+      icon: 'file-text',
+      targetKind: 'artifact',
+      tabs,
+    })
+    const renderWithTabGroups = (record: ApiRun, tabGroups: CockpitTaskTabGroup[], tab: RunTab = 'session') => render(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter initialEntries={['/tasks/r1']}>
-          <Routes><Route path="/tasks/:id" element={<RunHeader run={record} tab={tab} reportTabs={reportTabs} />} /></Routes>
+          <Routes><Route path="/tasks/:id" element={<RunHeader run={record} tab={tab} tabGroups={tabGroups} />} /></Routes>
         </MemoryRouter>
       </QueryClientProvider>,
     )
 
-    it('keeps a lone report as one tab after the linked PRs and issues, labelled with the report title', () => {
+    it('keeps a lone tab inline after linked PRs and issues, labelled with the tab title', () => {
       stubFetch()
-      renderWithReports(run('done', { prNumber: 801 }), [report(A, 'Release findings')])
-      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Report Release findings'])
-      const only = within(tabRow()).getByRole('link', { name: 'Report Release findings' })
+      renderWithTabGroups(run('done', { prNumber: 801 }), [reportsGroup(artifactTab(A, 'Release findings'))])
+      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Release findings'])
+      const only = within(tabRow()).getByRole('link', { name: 'Release findings' })
       expect(only.getAttribute('href')).toBe(`/tasks/r1/report/${A}`)
-      expect(only.querySelector('[data-slot="report-tab-title"]')?.getAttribute('title')).toBe('Release findings')
+      expect(only.querySelector('[data-slot="plugin-tab-title"]')?.getAttribute('title')).toBe('Release findings')
       expect(only.getAttribute('aria-current')).toBeNull()
       expect(within(tabRow()).queryByRole('button', { name: /^Reports/ })).toBeNull()
     })
 
-    it('groups two or more reports under one Reports · N tab whose menu lists every full title, newest first (hearsay-tools/squawk#5137)', async () => {
+    it('groups two or more tabs in a labeled group under one <label> · N menu listing every full title in order', async () => {
       stubFetch()
       const long = 'Rate Limiter P99 Latency Regression Under Burst Load'
-      renderWithReports(run('done', { prNumber: 801, issueNumber: 692 }), [report(A, long), report(B, 'Refresh Token Grace Window Review')])
+      renderWithTabGroups(
+        run('done', { prNumber: 801, issueNumber: 692 }),
+        [reportsGroup(artifactTab(A, long), artifactTab(B, 'Refresh Token Grace Window Review'))],
+      )
       expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692'])
       expect(within(tabRow()).queryByRole('button', { name: /more linked items/ })).toBeNull()
       const reports = within(tabRow()).getByRole('button', { name: 'Reports, 2' })
+      expect(reports.getAttribute('data-slot')).toBe('run-tabs-reports')
+      expect(reports.hasAttribute('data-tab-group')).toBe(true)
       expect(reports.textContent?.replace(/\s+/g, ' ').trim()).toBe('Reports · 2')
       expect(reports.getAttribute('aria-current')).toBeNull()
       fireEvent.pointerDown(reports)
@@ -1164,9 +1181,13 @@ describe('linked issue and PR tabs (#692)', () => {
       expect(items.map(item => item.getAttribute('href'))).toEqual([`/tasks/r1/report/${A}`, `/tasks/r1/report/${B}`])
     })
 
-    it('marks Reports · N current while any report is open, and that report current in its menu', async () => {
+    it('marks the group button current while any tab in it is open, and that tab current in its menu', async () => {
       stubFetch()
-      renderWithReports(run('done', { prNumber: 801, issueNumber: 692 }), [report(A, 'Newest'), report(B, 'Middle'), report(C, 'Oldest')], { kind: 'report', id: C })
+      renderWithTabGroups(
+        run('done', { prNumber: 801, issueNumber: 692 }),
+        [reportsGroup(artifactTab(A, 'Newest'), artifactTab(B, 'Middle'), artifactTab(C, 'Oldest'))],
+        { kind: 'tab', groupId: 'reports', id: C },
+      )
       const reports = within(tabRow()).getByRole('button', { name: 'Reports, 3, showing Oldest' })
       expect(reports.getAttribute('aria-current')).toBe('page')
       expect(reports.className).toContain('border-foreground')
@@ -1178,10 +1199,25 @@ describe('linked issue and PR tabs (#692)', () => {
       expect(within(menu).getByRole('menuitem', { name: 'Newest' }).getAttribute('aria-current')).toBeNull()
     })
 
-    it('a task without reports shows no report tab', () => {
+    it('renders nothing for an empty group, and renders unlabeled multi-tab groups with page and route targets inline', () => {
       stubFetch()
-      renderWithReports(run('done'), [])
-      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files'])
+      renderWithTabGroups(run('done'), [
+        reportsGroup(),
+        {
+          id: 'trace-tools',
+          icon: 'puzzle',
+          tabs: [
+            { id: 'summary', title: 'Summary page', target: { kind: 'page', path: '/trace/r1' } },
+            { id: 'raw', title: 'Raw trace', target: { kind: 'route', path: '/api/v1/plugins/trace/raw' } },
+          ],
+        },
+      ])
+      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Summary page', 'Raw trace'])
+      expect(within(tabRow()).getByRole('link', { name: 'Summary page' }).getAttribute('href')).toBe('/trace/r1')
+      const raw = within(tabRow()).getByRole('link', { name: 'Raw trace' })
+      expect(raw.getAttribute('href')).toBe('/api/v1/plugins/trace/raw')
+      expect(raw.getAttribute('target')).toBe('_blank')
+      expect(raw.getAttribute('rel')).toBe('noopener noreferrer')
     })
 
     describe('the phone row scrolls the active tab into view once (hearsay-tools/squawk#4908)', () => {
@@ -1193,40 +1229,40 @@ describe('linked issue and PR tabs (#692)', () => {
         HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { scrolled.push(this) }
       })
       afterEach(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') })
-      const header = (tab: RunTab, reportTabs: ReturnType<typeof report>[]) => (
+      const header = (tab: RunTab, tabGroups: CockpitTaskTabGroup[]) => (
         <QueryClientProvider client={createQueryClient()}>
           <MemoryRouter initialEntries={['/tasks/r1']}>
-            <Routes><Route path="/tasks/:id" element={<RunHeader run={run('done')} tab={tab} reportTabs={reportTabs} />} /></Routes>
+            <Routes><Route path="/tasks/:id" element={<RunHeader run={run('done')} tab={tab} tabGroups={tabGroups} />} /></Routes>
           </MemoryRouter>
         </QueryClientProvider>
       )
       const link = (name: string) => within(tabRow()).getByRole('link', { name })
       const names = () => scrolled.map(element => element.getAttribute('aria-label') ?? element.textContent)
 
-      it('a report tab that joins later leaves the row where it is', () => {
+      it('a plugin tab that joins later leaves the row where it is', () => {
         stubFetch()
         const view = render(header('session', []))
         expect(scrolled).toEqual([link('Session')])
-        view.rerender(header('session', [report(A, 'Late')]))
-        expect(link('Report Late')).toBeTruthy()
+        view.rerender(header('session', [reportsGroup(artifactTab(A, 'Late'))]))
+        expect(link('Late')).toBeTruthy()
         expect(names()).toEqual(['Session'])
       })
 
-      it('a new active tab, or an active report link that mounts late, still scrolls into view', () => {
+      it('a new active tab, or an active plugin tab that mounts late, still scrolls into view', () => {
         stubFetch()
         const view = render(header('session', []))
         view.rerender(header('files', []))
         expect(scrolled.at(-1)).toBe(link('Files'))
-        view.rerender(header({ kind: 'report', id: A }, []))
-        view.rerender(header({ kind: 'report', id: A }, [report(A, 'Late')]))
-        expect(scrolled.at(-1)).toBe(link('Report Late'))
-        expect(names()).toEqual(['Session', 'Files', 'Report Late'])
+        view.rerender(header({ kind: 'tab', groupId: 'reports', id: A }, []))
+        view.rerender(header({ kind: 'tab', groupId: 'reports', id: A }, [reportsGroup(artifactTab(A, 'Late'))]))
+        expect(scrolled.at(-1)).toBe(link('Late'))
+        expect(names()).toEqual(['Session', 'Files', 'Late'])
       })
 
-      it('an active report whose Reports · N tab mounts late still scrolls it into view (hearsay-tools/squawk#5137)', () => {
+      it('an active tab whose grouped menu mounts late still scrolls it into view (hearsay-tools/squawk#5137)', () => {
         stubFetch()
-        const view = render(header({ kind: 'report', id: A }, []))
-        view.rerender(header({ kind: 'report', id: A }, [report(A, 'Late'), report(B, 'Later')]))
+        const view = render(header({ kind: 'tab', groupId: 'reports', id: A }, []))
+        view.rerender(header({ kind: 'tab', groupId: 'reports', id: A }, [reportsGroup(artifactTab(A, 'Late'), artifactTab(B, 'Later'))]))
         expect(scrolled.at(-1)).toBe(within(tabRow()).getByRole('button', { name: 'Reports, 2, showing Late' }))
       })
     })
@@ -1648,22 +1684,22 @@ describe('the side-pane switch (hearsay-tools/squawk#4695)', () => {
   })
 })
 
-describe('the Reports · N tab stylesheet (hearsay-tools/squawk#5142)', () => {
+describe('the grouped tab stylesheet (hearsay-tools/squawk#5142)', () => {
   const rules = () => cssRules(readFileSync(resolve(import.meta.dirname, 'run-header.css'), 'utf8'))
   const PHONE = '@media (max-width: 767px)'
   const declared = (at: string[], match: (selector: string) => boolean) =>
     Object.assign({}, ...rules().filter((rule) => rule.at.join() === at.join() && match(rule.selector)).map((rule) => rule.declarations)) as Record<string, string>
-  const reportsTab = (selector: string) => selector.includes("[data-slot='run-tabs-reports']")
+  const groupedTab = (selector: string) => selector.includes('[data-tab-group]')
 
-  it('gives Reports · N the height, padding and type of the sibling tabs, so it sits on their baseline', () => {
+  it('gives grouped tabs the height, padding and type of the sibling tabs, so they sit on their baseline', () => {
     const tab = { height: '44px', 'padding-inline': '4px', 'font-size': '12px', 'font-weight': '400' }
-    expect(declared([], (selector) => reportsTab(selector) && selector.includes(':is(a,') && !selector.includes('aria-current'))).toMatchObject(tab)
+    expect(declared([], (selector) => groupedTab(selector) && selector.includes(':is(a,') && !selector.includes('aria-current'))).toMatchObject(tab)
   })
 
-  it('draws the active Reports · N like an active link tab, on desktop and in the phone bar', () => {
-    const active = (selector: string) => reportsTab(selector) && selector.includes("[aria-current='page']")
+  it('draws an active grouped tab like an active link tab, on desktop and in the phone bar', () => {
+    const active = (selector: string) => groupedTab(selector) && selector.includes("[aria-current='page']")
     expect(declared([], active)).toMatchObject({ color: 'var(--foreground)', 'border-block-end-color': 'var(--accent-text)', 'font-weight': '600' })
     expect(declared([PHONE], (selector) => active(selector) && selector.includes('[data-phone-bar]'))).toMatchObject({ 'font-weight': '600', 'border-block-end-width': '2px' })
-    expect(declared([PHONE], (selector) => reportsTab(selector) && selector.includes('[data-phone-bar]') && !selector.includes('aria-current') && !selector.includes('tab-count'))).toMatchObject({ color: 'var(--soft-foreground)', 'font-weight': '500' })
+    expect(declared([PHONE], (selector) => groupedTab(selector) && selector.includes('[data-phone-bar]') && !selector.includes('aria-current') && !selector.includes('tab-count'))).toMatchObject({ color: 'var(--soft-foreground)', 'font-weight': '500' })
   })
 })
