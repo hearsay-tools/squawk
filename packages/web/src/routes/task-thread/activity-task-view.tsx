@@ -112,7 +112,7 @@ export function TaskTranscript({ run, history, thread, currentThread, projectId 
     onJumpToLatest: history.jumpToLatest,
   })
   const renderAsk = useCallback((ask: ThreadAsk) => {
-    if (ask.placement === 'origin' && !ask.resolved) return ask.context ? <AskContext text={ask.context} /> : null
+    if (ask.placement === 'origin' && !ask.resolved) return ask.context ? <AskContext text={ask.context} ts={ask.ts} /> : null
     return <AskCard ask={ask} run={run} surface={ask.placement === 'pinned' ? 'question' : 'transcript'} readOnly />
   }, [run])
   const renderPermission = useCallback(

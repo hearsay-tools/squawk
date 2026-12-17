@@ -63,10 +63,15 @@ export function ConversationCardBody({ batch, runId, heading, explanations, task
   taskTitles?: TaskTitleMap | undefined
 }) {
   const sole = batch.messages.length === 1 ? batch.messages[0] : undefined
+  const sentAt = batch.messages.reduce<string | undefined>((earliest, message) => {
+    const ts = message.createdAt ?? message.recordedAt
+    if (!ts || !Number.isFinite(Date.parse(ts))) return earliest
+    return !earliest || Date.parse(ts) < Date.parse(earliest) ? ts : earliest
+  }, undefined)
   return (
     <div className="border-t border-inherit">
       <div data-slot="conversation-text" className="min-w-0 px-4 pt-3 pb-1.5 break-words text-[14px] leading-[1.6] text-foreground select-text [overflow-wrap:anywhere]">
-        <Markdown breaks>{batch.text}</Markdown>
+        <Markdown breaks sentAt={sentAt}>{batch.text}</Markdown>
       </div>
       {explanations.map(explanation => (
         <p key={explanation} data-slot="conversation-delivery-explanation" className="min-w-0 px-4 pb-1.5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{explanation}</p>

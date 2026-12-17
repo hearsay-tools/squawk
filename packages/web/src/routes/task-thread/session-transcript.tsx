@@ -737,7 +737,7 @@ function ThreadEntryRenderer({
         <UserBubble text={entry.text} ts={entry.ts} />
       )
     case 'reasoning':
-      return <ReasoningItem text={entry.text} />
+      return <ReasoningItem text={entry.text} ts={entry.ts} />
     case 'tool':
       return <ToolCard item={entry} cacheKey={`${scope}:${entry.id}`} />
     case 'note':

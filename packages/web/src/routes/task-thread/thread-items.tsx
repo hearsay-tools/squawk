@@ -447,7 +447,7 @@ export function ProviderAuthRequiredCard({
  * Reasoning: a collapsed dim "Thinking — {first line}…" row, expandable to the full text.
  * Streams live — the reducer grows `text` in place, so the summary line grows with it.
  */
-export const ReasoningItem = memo(function ReasoningItem({ text }: { text: string }) {
+export const ReasoningItem = memo(function ReasoningItem({ text, ts }: { text: string; ts?: string | undefined }) {
   const previewId = useId()
   // A mapper regression that mints an empty reasoning item should degrade
   // quietly rather than render a bare, un-expandable "Thinking —" row (#528).
@@ -481,7 +481,7 @@ export const ReasoningItem = memo(function ReasoningItem({ text }: { text: strin
       </div>
       <DisclosureContent>
         <div className="px-6 py-1.5 text-[13px] leading-[1.6] text-soft-foreground">
-          <Markdown>{text}</Markdown>
+          <Markdown sentAt={ts}>{text}</Markdown>
         </div>
       </DisclosureContent>
     </Disclosure>

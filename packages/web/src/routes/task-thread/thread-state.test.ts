@@ -41,8 +41,9 @@ const asRunEvents = (events: object[]): RunEvent[] =>
   events.map((event, index) => ({ seq: index + 1, ts: '2026-07-14T12:00:00.000Z', ...event }) as RunEvent)
 
 /** One stamped v1/v2 line, for hand-built sequences. */
+const LINE_TS = '2026-07-14T12:00:00.000Z'
 const line = (seq: number, type: string, rest: Record<string, unknown> = {}): RunEvent =>
-  ({ seq, ts: '2026-07-14T12:00:00.000Z', type, ...rest }) as RunEvent
+  ({ seq, ts: LINE_TS, type, ...rest }) as RunEvent
 
 const kinds = (items: ThreadEntry[]) => items.map((item) => item.kind)
 
@@ -181,7 +182,7 @@ describe('reduceThread — item ids across workflow steps', () => {
 
     expect(turns).toHaveLength(2)
     expect(turns[0]!.items).toEqual([
-      { kind: 'reasoning', id: 'item_1', text: 'Earlier thinking survives.' },
+      { kind: 'reasoning', id: 'item_1', text: 'Earlier thinking survives.', ts: LINE_TS },
     ])
     expect(turns[1]!.items).toEqual([
       { kind: 'message', id: 'item_1', role: 'assistant', text: 'Resumed response.', ts: '2026-07-14T12:00:00.000Z' },
@@ -815,7 +816,7 @@ describe('the v1 vocabulary sweep (cezar-code-map §3.2) — every persisted typ
     ])
     expect(items).toEqual([
       { kind: 'note', id: 'v1:1', text: 'worktree ready', tone: 'dim' },
-      { kind: 'note', id: 'v1:2', text: 'Fixed the parser.', tone: 'dim', summary: true },
+      { kind: 'note', id: 'v1:2', text: 'Fixed the parser.', tone: 'dim', summary: true, ts: LINE_TS },
     ])
   })
 

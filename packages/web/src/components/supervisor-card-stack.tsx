@@ -41,6 +41,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 import { ActionHeader, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
 import { Markdown } from '@/routes/task-thread/markdown'
+import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
 
 /**
  * Supervisor Card dock rendered above the task-thread composer and inside the Activity triage
@@ -617,8 +618,10 @@ function DockCardShell({
     />
   )
 
+  const contextSentAt = card.createdAt
   return (
     <CardDockReadyContext.Provider value={setViewReady}>
+      <TaskFileScope runId={run.id} projectId={cardViewProps.projectId}>
       <article
         {...cardArticleAttrs(card, view.id, busy)}
         className="flex min-w-0 flex-col gap-2 px-3 py-2.5"
@@ -626,7 +629,7 @@ function DockCardShell({
         {actionView ? variant === 'checklist' && (
           <>
             <ActionHeader card={card} />
-            {card.context ? <div data-slot="card-context"><Markdown breaks>{card.context}</Markdown></div> : null}
+            {card.context ? <div data-slot="card-context"><Markdown breaks sentAt={contextSentAt}>{card.context}</Markdown></div> : null}
           </>
         ) : (
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
@@ -640,7 +643,7 @@ function DockCardShell({
                   </h3>
                   {pr ? <CardPullRequestChip title={card.title} pr={pr} /> : <CardLinkPill link={link} />}
                 </div>
-                {card.context ? <CardContext context={card.context} /> : null}
+                {card.context ? <CardContext context={card.context} sentAt={contextSentAt} /> : null}
               </div>
             </div>
             {fields.length === 0 ? actions : null}
@@ -667,6 +670,7 @@ function DockCardShell({
           </p>
         ) : null}
       </article>
+      </TaskFileScope>
     </CardDockReadyContext.Provider>
   )
 }
@@ -762,7 +766,7 @@ function SupervisorCardItem({
  * context shows three lines with a "Show more" row below it; expanded, the full Markdown shows
  * with a "Show less" row. The Markdown (its links render as buttons) never sits inside the button.
  */
-function CardContext({ context }: { context: string }) {
+function CardContext({ context, sentAt }: { context: string; sentAt?: string | undefined }) {
   const desktop = useIsDesktop()
   const clamp = !desktop
   const [expanded, setExpanded] = useState(false)
@@ -781,12 +785,12 @@ function CardContext({ context }: { context: string }) {
 
   const textClass = 'min-w-0 text-xs leading-relaxed break-words text-muted-foreground'
   if (!clamp) {
-    return <div data-slot="card-context" className={textClass}><Markdown breaks>{context}</Markdown></div>
+    return <div data-slot="card-context" className={textClass}><Markdown breaks sentAt={sentAt}>{context}</Markdown></div>
   }
   return (
     <div data-slot="card-context" data-expanded={expanded || undefined} className={cn('flex shrink-0 flex-col', textClass)}>
       <div ref={clampedRef} className={cn(!expanded && 'line-clamp-3 [&_p]:inline')}>
-        <Markdown breaks>{context}</Markdown>
+        <Markdown breaks sentAt={sentAt}>{context}</Markdown>
       </div>
       {expanded || overflowing ? (
         <DisclosureButton

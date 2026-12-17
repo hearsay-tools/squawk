@@ -3,6 +3,7 @@ import { SendIcon } from 'lucide-react'
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
 
+import { Markdown } from './markdown'
 import type { ThreadFailureDetail, ThreadNote } from './thread-state'
 
 const FAILURE_DETAIL_LABELS: Record<ThreadFailureDetail['source'], string> = {
@@ -38,7 +39,9 @@ export function NoteLine({ note }: { note: ThreadNote }) {
           </span>
         </DisclosureTrigger>
         <DisclosureContent>
-          <p data-slot="note-summary" className="mbs-1 ps-[18px] whitespace-pre-wrap wrap-anywhere text-soft-foreground">{note.text}</p>
+          <div data-slot="note-summary" className="mbs-1 ps-[18px] text-soft-foreground [&_.thread-markdown]:space-y-1.5 [&_.thread-markdown_p]:my-0">
+            <Markdown breaks sentAt={note.ts}>{note.text}</Markdown>
+          </div>
         </DisclosureContent>
       </Disclosure>
     )

@@ -362,7 +362,11 @@ function markDoneSummary(fold: FoldState, event: RunEvent): void {
   const last = currentTurn(fold).entries.at(-1)
   if (last?.origin !== 'meta' || last.entry.kind !== 'note') return
   const note = last.entry
-  if (note.id === `v1:${event.seq - 1}` && note.tone === 'dim' && note.icon === undefined) note.summary = true
+  if (note.id === `v1:${event.seq - 1}` && note.tone === 'dim' && note.icon === undefined) {
+    note.summary = true
+    const ts = stamp(event.ts)
+    if (ts !== undefined) note.ts = ts
+  }
 }
 
 function reduceNote(fold: FoldState, event: RunEvent): void {

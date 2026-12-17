@@ -308,8 +308,8 @@ function markV2Covered(fold: FoldState, turn: DraftTurn): void {
 
 export function upsertV2(fold: FoldState, turn: DraftTurn, raw: UiItem, key: string, ts?: string, streaming = false): void {
   // Clone: deltas append in place, and the event object off the wire must stay untouched.
-  // Assistant (and rare in-stream user) messages carry the completing event's clock (#435).
-  const item = raw.kind === 'message' && ts !== undefined ? { ...raw, ts } : { ...raw }
+  // Completed messages and reasoning carry the completing event's clock (#435).
+  const item = (raw.kind === 'message' || raw.kind === 'reasoning') && ts !== undefined ? { ...raw, ts } : { ...raw }
   // A hook (#961) is no evidence of v2 tool coverage, and a Claude SessionStart hook lands
   // before `turn.started`, which must still attach to the prompt's turn.
   if (!turn.v2Items && item.kind !== 'hook') markV2Covered(fold, turn)
