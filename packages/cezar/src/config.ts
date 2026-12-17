@@ -10,7 +10,7 @@ import { storedRunnerIdSchema } from './core/runner-id-schema.ts';
 import { DEFAULT_RUNNER_ID } from './core/runner-ids.ts';
 
 /**
- * Optional advanced config at `.ai/cezar/config.json`. Zero-config rule:
+ * Optional advanced config at `.ai/squawk/config.json`. Zero-config rule:
  * a missing file behaves exactly like the default below, an unreadable or
  * invalid file degrades to the default too (never blocks startup); a bad value drops only its
  * own key.
@@ -164,7 +164,7 @@ function withMachineDefaults(raw: unknown, machine: WorkspaceConfig['agentDefaul
 }
 
 /**
- * Read `.ai/cezar/config.json` on demand — never cached, never throws.
+ * Read `.ai/squawk/config.json` on demand — never cached, never throws.
  *
  * Also reads the machine-wide defaults, which is one more small JSON read and deliberately not
  * cached for the same reason this one is not: `~/.cezar/` is shared by every Squawk process on the
@@ -235,7 +235,7 @@ function configIssue(path: string, error: unknown): string {
 export type RawConfigRead = { ok: true; raw: Record<string, unknown> } | { ok: false; issue: string; raw?: Record<string, unknown> };
 
 /**
- * The raw `.ai/cezar/config.json` object, or why it cannot be used. A missing file is `{}`.
+ * The raw `.ai/squawk/config.json` object, or why it cannot be used. A missing file is `{}`.
  * Malformed JSON or a non-object is an issue: a writer that merged into it would replace the
  * user's file.
  */
@@ -261,7 +261,7 @@ export async function readRawConfig(dataDir: string): Promise<RawConfigRead> {
 const configWrites = new Map<string, Promise<unknown>>();
 
 /**
- * Change `.ai/cezar/config.json` under one in-process lock per file, then write it atomically (a
+ * Change `.ai/squawk/config.json` under one in-process lock per file, then write it atomically (a
  * temporary file, then a rename), so a synchronous reader never sees a partial file and two
  * cockpit writes never drop each other's keys. `change` gets the file as `readRawConfig` reads
  * it now and returns the next object, or a refusal that writes nothing.

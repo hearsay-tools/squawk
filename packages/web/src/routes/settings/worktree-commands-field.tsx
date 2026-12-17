@@ -87,7 +87,7 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
   const health = useHealth()
   const refreshSettingsAdmin = useSettingsAdminRefresh()
   const projectRoot = useActiveProjectRoot()
-  const configPath = projectRoot === null ? null : `${projectRoot.replace(/\/$/, '')}/.ai/cezar/config.json`
+  const configPath = projectRoot === null ? null : `${projectRoot.replace(/\/$/, '')}/.ai/squawk/config.json`
   // Unknown until health answers: read-only rather than editable-then-refused.
   const editable = health.data?.capabilities?.settingsAdmin === true
 

@@ -238,9 +238,9 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     renderAt('/p/other/settings/worktrees', { localHandoff: false })
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     const readonly = document.querySelector('[data-slot="worktree-setup-readonly"]')?.textContent
-    expect(readonly).toContain('/host/other project/.ai/cezar/config.json')
+    expect(readonly).toContain('/host/other project/.ai/squawk/config.json')
     expect(readonly).toContain(`on the machine running Squawk`)
-    expect(screen.queryByText('/host/boot/.ai/cezar/config.json')).toBeNull()
+    expect(screen.queryByText('/host/boot/.ai/squawk/config.json')).toBeNull()
   })
 
   it('shows configured commands one per line and the timeout', async () => {
@@ -298,7 +298,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     expect(timeoutInput()!.readOnly).toBe(true)
     expect(saveDisabled()).toBe(true)
     const readonly = document.querySelector('[data-slot="worktree-setup-readonly"]')?.textContent
-    expect(readonly).toContain('/host/boot/.ai/cezar/config.json')
+    expect(readonly).toContain('/host/boot/.ai/squawk/config.json')
     expect(readonly).toContain(`${productCommand()} remote-settings enable`)
     expect(document.querySelector('[data-slot="remote-settings-notice"]')).toBeNull()
   })

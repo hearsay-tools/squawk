@@ -122,7 +122,7 @@ const workspaceProjectSchema = z
       .catch(undefined),
     /** The task webhook (#589): where this project's opted-in runs POST their status changes,
      *  and the Bearer token they send. The token lives here, in the per-user 0600 registry, and
-     *  never in the repo's own `.ai/cezar/config.json`, which some teams commit. It never leaves
+     *  never in the repo's own `.ai/squawk/config.json`, which some teams commit. It never leaves
      *  the server either: `redactProjectEntry` (projects.ts) swaps it for `tokenSet`. */
     webhook: legacyWebhookSchema.optional().catch(undefined),
     /** The project webhooks (hearsay-tools/cezarion#1576), in the order they were added. When
@@ -223,7 +223,7 @@ export function registeredRunnerRecord(field: z.ZodType<string | undefined>) {
 /**
  * What a repo that has said nothing runs (spec 2026-07-29-agent-profiles).
  *
- * The point is not to configure every checkout: a repo's own `.ai/cezar/config.json` still wins
+ * The point is not to configure every checkout: a repo's own `.ai/squawk/config.json` still wins
  * key by key, and this is only consulted where that file is SILENT. Which is why every key here is
  * optional with no default — an absent `runner` has to stay distinguishable from one someone chose,
  * or "fall back to the machine default" collapses into "always claude".

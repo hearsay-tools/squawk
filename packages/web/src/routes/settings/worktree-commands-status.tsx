@@ -30,7 +30,7 @@ export function WorktreeCommandsStatus({
         <p data-slot={`${slot}-readonly`} className="text-xs text-foreground">
           Edit <code>{copy.key}.commands</code> in{' '}
           {configPath === null ? (
-            <>the project’s <code>.ai/cezar/config.json</code></>
+            <>the project’s <code>.ai/squawk/config.json</code></>
           ) : (
             <code className="break-all">{configPath}</code>
           )}{' '}
