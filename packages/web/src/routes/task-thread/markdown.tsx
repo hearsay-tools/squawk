@@ -8,12 +8,31 @@ import {
   type LinkSafetyConfig,
 } from 'streamdown'
 
-import { SYN_THEME, highlight, highlightSync, supportedLanguages } from '@/lib/highlighter'
+import { SYN_THEME, canonicalLang, highlight, highlightSync, supportedLanguages, type SynHighlight } from '@/lib/highlighter'
 
 import { LinkSafetyDialog } from './link-safety-dialog'
 import { TaskFileContext, taskFileHref } from './file-links'
 import { markTaskMentions, mentionCodes, TaskMention } from './task-mention'
 import { TaskLink } from './task-link'
+
+function diffLineKind(color: string | undefined): 'add' | 'del' | null {
+  if (color === 'var(--syn-str)') return 'add'
+  if (color === 'var(--syn-num)') return 'del'
+  return null
+}
+
+function annotateDiffLines(result: SynHighlight, language: string) {
+  if (canonicalLang(language) !== 'diff') return result
+  return {
+    ...result,
+    tokens: result.tokens.map((line) => {
+      const first = line[0]
+      const kind = diffLineKind(first?.color)
+      if (!first || !kind) return line
+      return [{ ...first, htmlAttrs: { 'data-diff-line': kind } }, ...line.slice(1)]
+    }),
+  }
+}
 
 /**
  * Streamdown code-highlighter plugin over the shared Shiki instance. Return resident tokens
@@ -28,9 +47,10 @@ const shikiPlugin: CodeHighlighterPlugin = {
   getSupportedLanguages: () => supportedLanguages() as never[],
   supportsLanguage: (language) => supportedLanguages().includes(String(language).toLowerCase()),
   highlight: ({ code, language }, callback) => {
-    const resident = highlightSync(code, String(language))
-    if (resident) return resident
-    void highlight(code, String(language)).then((result) => callback?.(result))
+    const lang = String(language)
+    const resident = highlightSync(code, lang)
+    if (resident) return annotateDiffLines(resident, lang)
+    void highlight(code, lang).then((result) => callback?.(annotateDiffLines(result, lang)))
     return null
   },
 }

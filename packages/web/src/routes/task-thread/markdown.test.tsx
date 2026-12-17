@@ -206,6 +206,39 @@ describe('Markdown', () => {
       },
       { timeout: 10_000 },
     )
+    expect(document.querySelector('[data-diff-line]')).toBeNull()
+  }, 15_000)
+
+  it.each(['diff', 'patch'])('styles %s fences with diff colors and add/del line markers only on changed lines', async (fence) => {
+    const patch = [
+      `\`\`\`${fence}`,
+      '--- a/app.ts',
+      '+++ b/app.ts',
+      '@@ -1,3 +1,3 @@',
+      ' const keep = true',
+      '-const oldVal = 1',
+      '+const newVal = 2',
+      '```',
+    ].join('\n')
+    render(<Markdown>{patch}</Markdown>)
+
+    await waitFor(
+      () => {
+        const added = [...document.querySelectorAll('[data-diff-line="add"]')]
+        const deleted = [...document.querySelectorAll('[data-diff-line="del"]')]
+        expect(added).toHaveLength(1)
+        expect(deleted).toHaveLength(1)
+        expect(added[0]?.parentElement?.textContent).toBe('+const newVal = 2')
+        expect(deleted[0]?.parentElement?.textContent).toBe('-const oldVal = 1')
+        const spans = [...document.querySelectorAll('[data-streamdown="code-block-body"] span')]
+        const colors = spans.map((s) => (s as HTMLElement).style.getPropertyValue('--sdm-c')).filter(Boolean)
+        expect(colors).toContain('var(--syn-str)')
+        expect(colors).toContain('var(--syn-num)')
+        expect(colors).toContain('var(--syn-fn)')
+        expect(colors).toContain('var(--syn-com)')
+      },
+      { timeout: 10_000 },
+    )
   }, 15_000)
 
   it('renders an unknown fence language as plaintext — no crash, chip kept honest', async () => {

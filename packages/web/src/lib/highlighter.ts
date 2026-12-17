@@ -46,10 +46,20 @@ export const SYN_THEME = {
         'variable.language',
         'entity.other.attribute-name',
         'support.type.property-name',
+        'markup.changed',
+        'punctuation.definition.changed.diff',
       ],
       settings: { foreground: 'var(--syn-key)' },
     },
-    { scope: ['string', 'punctuation.definition.string'], settings: { foreground: 'var(--syn-str)' } },
+    {
+      scope: [
+        'string',
+        'punctuation.definition.string',
+        'markup.inserted',
+        'punctuation.definition.inserted.diff',
+      ],
+      settings: { foreground: 'var(--syn-str)' },
+    },
     {
       scope: [
         'entity.name.function',
@@ -59,12 +69,25 @@ export const SYN_THEME = {
         'entity.name.class',
         'support.class',
         'support.type',
+        'meta.diff.range',
+        'punctuation.definition.range.diff',
       ],
       settings: { foreground: 'var(--syn-fn)' },
     },
-    { scope: ['comment', 'punctuation.definition.comment'], settings: { foreground: 'var(--syn-com)' } },
     {
-      scope: ['constant.numeric', 'constant.character', 'constant.other', 'support.constant', 'keyword.other.unit'],
+      scope: ['comment', 'punctuation.definition.comment', 'meta.diff.header', 'meta.diff.index'],
+      settings: { foreground: 'var(--syn-com)' },
+    },
+    {
+      scope: [
+        'constant.numeric',
+        'constant.character',
+        'constant.other',
+        'support.constant',
+        'keyword.other.unit',
+        'markup.deleted',
+        'punctuation.definition.deleted.diff',
+      ],
       settings: { foreground: 'var(--syn-num)' },
     },
     {
@@ -111,6 +134,7 @@ const ALIASES: Record<string, string> = {
   py: 'python',
   md: 'markdown',
   yml: 'yaml',
+  patch: 'diff',
   golang: 'go',
   rs: 'rust',
   vue: 'html',

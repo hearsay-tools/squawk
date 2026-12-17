@@ -26,6 +26,8 @@ describe('highlighter singleton', () => {
     expect(canonicalLang('sh')).toBe('shellscript')
     expect(canonicalLang('python')).toBe('python')
     expect(canonicalLang('toml')).toBe('toml') // agent config files (Codex config.toml)
+    expect(canonicalLang('patch')).toBe('diff')
+    expect(langForPath('fix.patch')).toBe('diff')
     expect(canonicalLang('wat-is-this')).toBeNull()
     expect(isPlainLang('')).toBe(true)
     expect(isPlainLang('plaintext')).toBe(true)
@@ -59,6 +61,30 @@ describe('highlighter singleton', () => {
       expect(color).toMatch(/^var\(--syn-[a-z]+\)$/)
     }
     expect(result.bg).toBe('transparent')
+  })
+
+  it('highlights diff and patch fences with --syn-* tokens for headers, hunks, adds, deletes, and changes', async () => {
+    const sample = [
+      'diff --git a/foo.ts b/foo.ts',
+      'index 1234567..89abcdef 100644',
+      '--- a/foo.ts',
+      '+++ b/foo.ts',
+      '@@ -1,3 +1,3 @@',
+      ' keep',
+      '-old',
+      '+new',
+      '!changed',
+    ].join('\n')
+    const result = await highlight(sample, 'patch', NO_BUDGET)
+    expect(result.tokens[0]!.every((t) => t.color === 'var(--syn-com)')).toBe(true)
+    expect(result.tokens[1]!.every((t) => t.color === 'var(--syn-com)')).toBe(true)
+    expect(result.tokens[2]!.some((t) => t.color === 'var(--syn-com)')).toBe(true)
+    expect(result.tokens[3]!.some((t) => t.color === 'var(--syn-com)')).toBe(true)
+    expect(result.tokens[4]!.every((t) => t.color === 'var(--syn-fn)')).toBe(true)
+    expect(result.tokens[5]!.every((t) => t.color === 'var(--syn-var)')).toBe(true)
+    expect(result.tokens[6]!.every((t) => t.color === 'var(--syn-num)')).toBe(true)
+    expect(result.tokens[7]!.every((t) => t.color === 'var(--syn-str)')).toBe(true)
+    expect(result.tokens[8]!.every((t) => t.color === 'var(--syn-key)')).toBe(true)
   })
 
   it('is resident after the first load: the same language then highlights synchronously', async () => {
