@@ -212,12 +212,17 @@ describe('Markdown', () => {
   it.each(['diff', 'patch'])('styles %s fences with diff colors and add/del line markers only on changed lines', async (fence) => {
     const patch = [
       `\`\`\`${fence}`,
-      '--- a/app.ts',
-      '+++ b/app.ts',
-      '@@ -1,3 +1,3 @@',
-      ' const keep = true',
-      '-const oldVal = 1',
-      '+const newVal = 2',
+      '--- a/app.sql',
+      '+++ b/app.sql',
+      '@@ -1,2 +1,2 @@',
+      ' select 1;',
+      '--- note',
+      '+++ value',
+      '--- a/other.sql',
+      '+++ b/other.sql',
+      '@@ -1 +1 @@',
+      '-old',
+      '+new',
       '```',
     ].join('\n')
     render(<Markdown>{patch}</Markdown>)
@@ -226,10 +231,10 @@ describe('Markdown', () => {
       () => {
         const added = [...document.querySelectorAll('[data-diff-line="add"]')]
         const deleted = [...document.querySelectorAll('[data-diff-line="del"]')]
-        expect(added).toHaveLength(1)
-        expect(deleted).toHaveLength(1)
-        expect(added[0]?.parentElement?.textContent).toBe('+const newVal = 2')
-        expect(deleted[0]?.parentElement?.textContent).toBe('-const oldVal = 1')
+        expect(added.map((el) => el.parentElement?.textContent)).toEqual(['+++ value', '+new'])
+        expect(deleted.map((el) => el.parentElement?.textContent)).toEqual(['--- note', '-old'])
+        expect((added[0] as HTMLElement).style.getPropertyValue('--sdm-c')).toBe('var(--syn-str)')
+        expect((deleted[0] as HTMLElement).style.getPropertyValue('--sdm-c')).toBe('var(--syn-num)')
         const spans = [...document.querySelectorAll('[data-streamdown="code-block-body"] span')]
         const colors = spans.map((s) => (s as HTMLElement).style.getPropertyValue('--sdm-c')).filter(Boolean)
         expect(colors).toContain('var(--syn-str)')
