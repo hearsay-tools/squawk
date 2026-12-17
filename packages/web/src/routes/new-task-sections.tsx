@@ -214,6 +214,7 @@ export function ExecutionSettings({
   repo,
   hasGit,
   runMode,
+  taskAccess,
   webhook,
   completionDisabled,
 }: {
@@ -223,6 +224,7 @@ export function ExecutionSettings({
   repo: RepoResponse | undefined
   hasGit: boolean
   runMode: { worktree: boolean; autonomous: boolean }
+  taskAccess: { allowWorkers: boolean; allowMessaging: boolean }
   webhook: { targets: readonly TaskWebhookTarget[]; on: boolean; onChange: (on: boolean) => void }
   completionDisabled: boolean
 }) {
@@ -269,7 +271,7 @@ export function ExecutionSettings({
           ) : null}
         </div>
         <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={update} disabled={completionDisabled} disabledReason="Unavailable while starting the task or preparing its plan." />
-        <TaskAccessControls embedded allowWorkers={draft.allowWorkers} allowMessaging={draft.allowMessaging} onChange={update} disabled={completionDisabled} workers={workers} conversations={conversations} />
+        <TaskAccessControls embedded allowWorkers={taskAccess.allowWorkers} allowMessaging={taskAccess.allowMessaging} onChange={update} disabled={completionDisabled} workers={workers} conversations={conversations} />
       </div>
     </details>
   )

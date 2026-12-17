@@ -21,8 +21,9 @@ workers it already started. Older tasks with no saved values count as on.
 | **Allow Squawk workers** | Agents cannot start or resume workers or discover host runners and models. This includes starts still awaiting acceptance. Accepted work continues. You can still inspect, wait on, collect, stop and remove existing workers. |
 | **Allow task messaging** | Peer tasks cannot discover, wait on or send new messages to each other. Replies to earlier requests still arrive. A supervisor and its direct workers can still communicate. |
 
-For a top-level `hsq task start` or `hsq run`, pass `--no-workers` or `--no-messaging`.
-For automations, set `task.allowWorkers` or `task.allowMessaging` to `false`.
+For a top-level `hsq task start` or `hsq run`, pass `--no-workers` / `--workers` or `--no-messaging` / `--messaging`.
+For automations, set `task.allowWorkers` or `task.allowMessaging` to `true` or `false`.
+To change the project defaults for new tasks, set `allowWorkers`, `allowMessaging`, or a bounded `spawnGrant` (up to 3 delegation hops / 4 task layers: root → L1 → L2 → L3) in `.ai/squawk/config.json` (or via `PUT /api/v1/config`). Per-task flags and the new-task composer override those project defaults.
 Neither switch changes native subagents.
 These settings control cooperation, not process isolation.
 

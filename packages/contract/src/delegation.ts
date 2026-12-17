@@ -6,8 +6,18 @@ import { runnerSchema } from './runner.ts';
 import { workerOutcomeSchema, workerWaitModeSchema } from './worker-outcome.ts';
 import { modelChoicesSchema } from './model-choices.ts';
 import { commitShaSchema } from './task-workspace.ts';
+import { spawnGrantSchema, type SpawnGrant } from './spawn-grant.ts';
 
 export { agentInputSchema, inboxClaimSchema, type AgentInput, type InboxClaim } from './agent-input.ts';
+export {
+  SPAWN_GRANT_MAX_DEPTH,
+  spawnGrantSchema,
+  configuredSpawnGrantSchema,
+  DEFAULT_ROOT_SPAWN_GRANT,
+  spawnGrantDepth,
+  type SpawnGrant,
+  type ConfiguredSpawnGrant,
+} from './spawn-grant.ts';
 export { workerOutcomeSchema, workerWaitModeSchema, type WorkerOutcome } from './worker-outcome.ts';
 
 /** Owned workers (spec 2026-09-06). No import from runs: runs embeds this metadata. */
@@ -67,18 +77,6 @@ export function ownedWorkspace(workspace: WorkerWorkspace): OwnedWorkerWorkspace
 }
 /** The text every refused directory action of such a worker starts with. */
 export const SHARED_WORKSPACE_REFUSAL = 'this worker runs in its parent\'s worktree';
-
-/**
- * What a task may spawn: the workspace kinds it may start, how many outstanding workers it may
- * have itself, and the grant each worker it starts gets. No `children` means its workers may spawn
- * nothing. Absent on a stored record, the grant is the default of the record's role.
- */
-export const spawnGrantSchema = z.strictObject({
-  kinds: z.array(z.enum(['owned-isolated', 'shared'])).max(2).refine(kinds => new Set(kinds).size === kinds.length),
-  live: z.number().int().min(0).max(32),
-  get children() { return spawnGrantSchema.optional(); },
-});
-export type SpawnGrant = z.infer<typeof spawnGrantSchema>;
 
 export const workerWaitSchema = z.object({
   id: z.uuid(),

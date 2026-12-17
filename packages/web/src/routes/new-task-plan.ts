@@ -97,8 +97,8 @@ export function buildPlannedRunBody(opts: {
   images: readonly AttachmentInput[]
   archiveWhenDone?: boolean
   autoMergePr?: boolean
-  allowWorkers?: boolean
-  allowMessaging?: boolean
+  allowWorkers?: boolean | null
+  allowMessaging?: boolean | null
 }): CreateRunInput {
   const { task, steps, agentProfile, model, modelsLocked, effort, runner, runnerExplicit, defaultRunner, images, archiveWhenDone, autoMergePr, allowWorkers, allowMessaging } =
     opts

@@ -52,7 +52,7 @@ import {
   useProviderReadyFocus,
   useSourceSelection,
 } from './new-task-controller'
-import { composerRunModeNote, draftStored } from './new-task-draft'
+import { composerRunModeNote, draftStored, resolveComposerTaskAccess } from './new-task-draft'
 import { QUICK_TASK, type DraftTaskSource as TaskSource } from './new-task-form'
 import { parseNewTaskParams } from './new-task-params'
 import {
@@ -163,6 +163,7 @@ export function NewTaskRoute() {
 
   const hasGit = repo.data === undefined || repo.data.info !== null
   const runMode = routeRunMode({ hasGit, draft, selectedSkill: sources.selectedSkill, workspaceConfig, source })
+  const taskAccess = resolveComposerTaskAccess(draft, config.data)
   const { plan, setPlan, planning, starting, submit, startPlanned } = useNewTaskSubmit({
     draft,
     draftProjectId,
@@ -288,6 +289,7 @@ export function NewTaskRoute() {
               repo={repo.data}
               hasGit={hasGit}
               runMode={runMode}
+              taskAccess={taskAccess}
               webhook={{ targets: webhook.webhookTargets, on: webhook.notifyOn, onChange: webhook.setNotifyChoice }}
               completionDisabled={starting || planning}
             />

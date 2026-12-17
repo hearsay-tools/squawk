@@ -107,8 +107,10 @@ export const OPERATIONS: Record<string, Operation> = {
       baseline: { type: 'string', help: '<ref>       Committed baseline ref for an owned supervised task (default parent-head).' },
       context: { type: 'string', help: "'<text>'     Selected context text for a supervised task; mutually exclusive with --context-file." },
       'context-file': { type: 'string', help: '<path|->  Read selected context text from a file, or stdin with -.' },
-      'no-workers': { type: 'boolean', help: `       Do not let this task start or resume Squawk workers (default on).` },
-      'no-messaging': { type: 'boolean', help: '     Block new peer-task messages; worker messages and replies to earlier requests stay (default on).' },
+      workers: { type: 'boolean', help: `          Let this task start or resume Squawk workers (overrides project default).` },
+      'no-workers': { type: 'boolean', help: `       Do not let this task start or resume Squawk workers (default from project config, or on).` },
+      messaging: { type: 'boolean', help: '        Allow new peer-task messages (overrides project default).' },
+      'no-messaging': { type: 'boolean', help: '     Block new peer-task messages; worker messages and replies to earlier requests stay (default from project config, or on).' },
       wait: { type: 'boolean', help: '               Then wait until the task needs you or ends (see wait).' },
       for: FOR_FLAG,
       'timeout-seconds': TIMEOUT_FLAG,
@@ -490,6 +492,18 @@ function startWorkspace(values: Values): TaskWorkspaceKind | undefined {
   return oneOf<TaskWorkspaceKind>(values.workspace, 'workspace', taskWorkspaceKindSchema.options, 'owned');
 }
 
+const CONFLICTING_BOOLEAN_FLAGS = [
+  ['notify', 'no-notify'],
+  ['workers', 'no-workers'],
+  ['messaging', 'no-messaging'],
+] as const;
+
+function validateConflictingToggleFlags(values: Values): void {
+  for (const [on, off] of CONFLICTING_BOOLEAN_FLAGS) {
+    if (values[on] && values[off]) usageError(`--${on} and --${off} cannot be used together`);
+  }
+}
+
 function validateStartFlags(values: Values): void {
   const issue = skillFlagIssue({
     skill: values.skill as string | undefined,
@@ -512,7 +526,7 @@ function validateStartFlags(values: Values): void {
   if (values['task-file'] === '-' && values['context-file'] === '-') {
     usageError('start cannot read both --task-file and --context-file from stdin');
   }
-  if (values.notify && values['no-notify']) usageError('--notify and --no-notify cannot be used together');
+  validateConflictingToggleFlags(values);
   if (values.for !== undefined && !values.wait) usageError('--for needs --wait');
 }
 
@@ -565,8 +579,8 @@ function startToggles(values: Values) {
     ...(values['archive-when-done'] ? { archiveWhenDone: true } : {}),
     ...(values['auto-merge-pr'] ? { autoMergePr: true } : {}),
     ...(values['no-worktree'] ? { worktree: false } : {}),
-    ...(values['no-workers'] ? { allowWorkers: false } : {}),
-    ...(values['no-messaging'] ? { allowMessaging: false } : {}),
+    ...(values['no-workers'] ? { allowWorkers: false } : values.workers ? { allowWorkers: true } : {}),
+    ...(values['no-messaging'] ? { allowMessaging: false } : values.messaging ? { allowMessaging: true } : {}),
   };
 }
 type Printer = (value: unknown) => void;

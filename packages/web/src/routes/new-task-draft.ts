@@ -37,9 +37,29 @@ export interface NewTaskDraft {
   autonomous: boolean | null
   archiveWhenDone: boolean
   autoMergePr: boolean
-  /** Task access (hearsay-tools/cezarion#2784): on unless the user turned it off. */
+  /** Task access (hearsay-tools/cezarion#2784): null follows the project default. */
+  allowWorkers: boolean | null
+  allowMessaging: boolean | null
+}
+
+/** Resolve effective task-access toggles from explicit draft overrides and project config defaults. */
+export function resolveComposerTaskAccess(
+  draft: Pick<NewTaskDraft, 'allowWorkers' | 'allowMessaging'>,
+  config?: { effectiveAllowWorkers?: boolean; effectiveAllowMessaging?: boolean } | null,
+): {
   allowWorkers: boolean
   allowMessaging: boolean
+  defaultAllowWorkers: boolean
+  defaultAllowMessaging: boolean
+} {
+  const defaultAllowWorkers = config?.effectiveAllowWorkers ?? true
+  const defaultAllowMessaging = config?.effectiveAllowMessaging ?? true
+  return {
+    allowWorkers: draft.allowWorkers ?? defaultAllowWorkers,
+    allowMessaging: draft.allowMessaging ?? defaultAllowMessaging,
+    defaultAllowWorkers,
+    defaultAllowMessaging,
+  }
 }
 
 export interface ComposerRunModeInput {
@@ -106,12 +126,24 @@ const EMPTY: NewTaskDraft = {
   autonomous: null,
   archiveWhenDone: false,
   autoMergePr: false,
-  allowWorkers: true,
-  allowMessaging: true,
+  allowWorkers: null,
+  allowMessaging: null,
 }
 
 const STORAGE_KEY = 'cez-new-task-draft'
 const HANDOFF_STORAGE_KEY = 'cez-new-task-handoff'
+const DRAFT_VERSION = 2
+
+function serializeDraft(draft: NewTaskDraft): string {
+  return JSON.stringify({ ...draft, draftVersion: DRAFT_VERSION })
+}
+
+function normalizeAccessOverride(value: unknown, versioned: boolean): boolean | null {
+  if (typeof value !== 'boolean') return null
+  // Pre-v2 drafts stored `true` by default even when untouched; migrate legacy `true` to inherit (`null`)
+  // while keeping explicit `false` opt-outs.
+  return !versioned && value === true ? null : value
+}
 
 export type HostDraftHandoffMode = 'replace' | 'append'
 
@@ -253,7 +285,7 @@ export function clearRootDraftIfUnchanged(rootProjectId: string | null, movedTex
     const parsed = normalize(JSON.parse(raw))
     if (parsed.text !== movedText) return
     const cleared: NewTaskDraft = { ...parsed, text: '' }
-    localStorage.setItem(key, JSON.stringify(cleared))
+    localStorage.setItem(key, serializeDraft(cleared))
     if (cache.has(key)) cache.set(key, cleared)
   } catch {
     // ignore storage failure; root draft stays intact rather than throwing on arrival
@@ -280,6 +312,7 @@ function storageKey(projectId: string | null): string {
  *  store must survive a hand-edited or older-shape localStorage value without throwing. */
 function normalize(raw: unknown): NewTaskDraft {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const versionedAccess = typeof obj.draftVersion === 'number' && obj.draftVersion >= DRAFT_VERSION
   return {
     text: typeof obj.text === 'string' ? obj.text : '',
     source: isSource(obj.source) ? obj.source : null,
@@ -292,8 +325,8 @@ function normalize(raw: unknown): NewTaskDraft {
     autonomous: typeof obj.autonomous === 'boolean' ? obj.autonomous : null,
     archiveWhenDone: obj.archiveWhenDone === true,
     autoMergePr: obj.autoMergePr === true,
-    allowWorkers: obj.allowWorkers !== false,
-    allowMessaging: obj.allowMessaging !== false,
+    allowWorkers: normalizeAccessOverride(obj.allowWorkers, versionedAccess),
+    allowMessaging: normalizeAccessOverride(obj.allowMessaging, versionedAccess),
   }
 }
 
@@ -351,7 +384,7 @@ export function writeDraft(next: NewTaskDraft, projectId: string | null = null):
   revisions.set(key, draftRevision(projectId) + 1)
   cache.set(key, { ...next })
   try {
-    localStorage.setItem(key, JSON.stringify(next))
+    localStorage.setItem(key, serializeDraft(next))
     stored.set(key, true)
   } catch {
     // Storage disabled/full — the in-memory cache still survives navigation this session.
@@ -366,7 +399,7 @@ export function writeDraft(next: NewTaskDraft, projectId: string | null = null):
 export function persistDraft(next: NewTaskDraft, projectId: string | null = null): boolean {
   const key = storageKey(projectId)
   try {
-    localStorage.setItem(key, JSON.stringify(next))
+    localStorage.setItem(key, serializeDraft(next))
   } catch {
     stored.set(key, false)
     return false

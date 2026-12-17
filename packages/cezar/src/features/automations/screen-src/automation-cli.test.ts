@@ -71,6 +71,10 @@ describe('cliOf', () => {
     expect(flagExpressible(draft)).toBe(true)
     expect(cliOf(draft)).toContain(' --no-workers --no-messaging ')
     expect(cliOf(scheduleDraft({ allowMessaging: false }))).not.toContain('--no-workers')
+    // Explicit choices matching cached project defaults stay in the copied CLI command.
+    const explicitOff = cliOf(draft, undefined, { allowWorkers: false, allowMessaging: false }, { allowWorkers: true, allowMessaging: false })
+    expect(explicitOff).toContain(' --no-workers ')
+    expect(explicitOff).not.toContain('--no-messaging')
   })
 
   it('prints a poll with any-of labels and authors as flags', () => {

@@ -106,7 +106,62 @@ describe('the config API', () => {
       worktreeSetupIssue: null,
       worktreeTeardown: null,
       worktreeTeardownIssue: null,
+      allowWorkers: null,
+      effectiveAllowWorkers: true,
+      allowMessaging: null,
+      effectiveAllowMessaging: true,
+      spawnGrant: null,
+      effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
     });
+  });
+
+  it('persists allowWorkers, allowMessaging, and bounded spawnGrant overrides and clears them with null', async () => {
+    const threeHop = {
+      kinds: ['owned-isolated', 'shared'] as const,
+      live: 8,
+      children: {
+        kinds: ['owned-isolated', 'shared'] as const,
+        live: 2,
+        children: {
+          kinds: ['shared'] as const,
+          live: 1,
+        },
+      },
+    };
+    const saved = await put({ allowWorkers: false, allowMessaging: false, spawnGrant: threeHop });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({
+      allowWorkers: false,
+      effectiveAllowWorkers: false,
+      allowMessaging: false,
+      effectiveAllowMessaging: false,
+      spawnGrant: threeHop,
+      effectiveSpawnGrant: threeHop,
+    });
+    expect(rawFile()).toMatchObject({ allowWorkers: false, allowMessaging: false, spawnGrant: threeHop });
+
+    // 4 hops (5 task layers) is rejected.
+    const tooDeep = {
+      kinds: ['shared'],
+      live: 1,
+      children: { kinds: ['shared'], live: 1, children: { kinds: ['shared'], live: 1, children: { kinds: ['shared'], live: 1 } } },
+    };
+    expect((await put({ spawnGrant: tooDeep })).status).toBe(400);
+
+    // Clearing restores defaults and deletes the keys from config.json.
+    const cleared = await put({ allowWorkers: null, allowMessaging: null, spawnGrant: null });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toMatchObject({
+      allowWorkers: null,
+      effectiveAllowWorkers: true,
+      allowMessaging: null,
+      effectiveAllowMessaging: true,
+      spawnGrant: null,
+      effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
+    });
+    expect(rawFile()).not.toHaveProperty('allowWorkers');
+    expect(rawFile()).not.toHaveProperty('allowMessaging');
+    expect(rawFile()).not.toHaveProperty('spawnGrant');
   });
 
   it('persists archive-on-merge overrides, inherits the workspace and clears back to defaults', async () => {
@@ -241,6 +296,12 @@ describe('the config API', () => {
       worktreeSetupIssue: null,
       worktreeTeardown: null,
       worktreeTeardownIssue: null,
+      allowWorkers: null,
+      effectiveAllowWorkers: true,
+      allowMessaging: null,
+      effectiveAllowMessaging: true,
+      spawnGrant: null,
+      effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
     });
   });
 

@@ -90,6 +90,7 @@
     "./plugin/contract/scheduled-tasks": { "types": "./dist/contract/scheduled-tasks.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/session-context": { "types": "./dist/contract/session-context.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/skills": { "types": "./dist/contract/skills.d.ts", "default": "./dist/contract/index.js" },
+    "./plugin/contract/spawn-grant": { "types": "./dist/contract/spawn-grant.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/task-options": { "types": "./dist/contract/task-options.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/task-result": { "types": "./dist/contract/task-result.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/task-wait": { "types": "./dist/contract/task-wait.d.ts", "default": "./dist/contract/index.js" },

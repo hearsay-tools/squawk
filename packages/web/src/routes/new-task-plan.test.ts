@@ -28,7 +28,8 @@ it('retains completion choices when starting an approved plan', () => {
 
 it('retains task access choices when starting an approved plan', () => {
   const input = { task: 'Ship', steps: STEPS, model: '', runner: 'claude' as const, images: [] }
-  expect(buildPlannedRunBody({ ...input, allowWorkers: true, allowMessaging: true })).not.toHaveProperty('allowWorkers')
+  expect(buildPlannedRunBody({ ...input, allowWorkers: null, allowMessaging: null })).not.toHaveProperty('allowWorkers')
+  expect(buildPlannedRunBody({ ...input, allowWorkers: true, allowMessaging: true })).toMatchObject({ allowWorkers: true, allowMessaging: true })
   expect(buildPlannedRunBody({ ...input, allowWorkers: false, allowMessaging: false })).toMatchObject({ allowWorkers: false, allowMessaging: false })
 })
 

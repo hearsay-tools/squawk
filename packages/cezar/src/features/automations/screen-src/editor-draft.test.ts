@@ -28,6 +28,32 @@ describe('fromDefinition', () => {
     expect(toUpdateBody({ ...off, allowWorkers: true }, 2).task).toMatchObject({ allowWorkers: true, allowMessaging: false })
   })
 
+  it('inherits false project access defaults and preserves explicit true overrides on create', () => {
+    const projectOff = { allowWorkers: false, allowMessaging: false }
+    const fresh = fromDefinition({}, projectOff)
+    expect(fresh).toMatchObject({ allowWorkers: false, allowMessaging: false })
+    expect(toCreateBody(fresh, projectOff).task).not.toHaveProperty('allowWorkers')
+    expect(toCreateBody(fresh, projectOff).task).not.toHaveProperty('allowMessaging')
+
+    const enabled = fromDefinition({ task: { prompt: 'Ship', allowWorkers: true, allowMessaging: true } }, projectOff)
+    expect(enabled).toMatchObject({ allowWorkers: true, allowMessaging: true })
+    expect(toCreateBody(enabled, projectOff).task).toMatchObject({ allowWorkers: true, allowMessaging: true })
+    expect(fromDefinition(toCreateBody(enabled, projectOff), projectOff)).toMatchObject({ allowWorkers: true, allowMessaging: true })
+
+    // Updating an automation that inherits project access leaves untouched access keys omitted even under false defaults.
+    const untouchedUpdate = toUpdateBody(fresh, 2, { allowWorkers: false, allowMessaging: false }).task
+    expect(untouchedUpdate).not.toHaveProperty('allowWorkers')
+    expect(untouchedUpdate).not.toHaveProperty('allowMessaging')
+    const partialUpdate = toUpdateBody({ ...fresh, allowWorkers: true }, 2, { allowWorkers: true, allowMessaging: false }).task
+    expect(partialUpdate).toMatchObject({ allowWorkers: true })
+    expect(partialUpdate).not.toHaveProperty('allowMessaging')
+
+    // Explicit choices on create are sent even when they match the browser's cached project default.
+    const explicitCreate = toCreateBody(fresh, projectOff, { allowWorkers: true, allowMessaging: false }).task
+    expect(explicitCreate).toMatchObject({ allowWorkers: false })
+    expect(explicitCreate).not.toHaveProperty('allowMessaging')
+  })
+
   it('starts a new draft as a paused daily 04:00 schedule that runs autonomously', () => {
     expect(fromDefinition()).toMatchObject({
       name: '',

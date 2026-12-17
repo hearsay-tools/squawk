@@ -35,7 +35,7 @@ import type { AutomationDefinition, AutomationKind } from '@hearsay-tools/squawk
 
 import { createAutomation, deleteAutomation, setAutomationEnabled, updateAutomation } from './automation-api'
 import { CopyAsCliCard } from './copy-as-cli-card'
-import { fromDefinition, toCreateBody, toUpdateBody, type AutomationDraft } from './editor-draft'
+import { fromDefinition, resolveAccessDefaults, toCreateBody, toUpdateBody, type AutomationDraft, type TaskAccessDefaults, type TaskAccessSelection } from './editor-draft'
 import { GithubFields, historySentence, pollSentence } from './editor-github-fields'
 import { ScheduleFields } from './editor-schedule-fields'
 import { NextRunsPreview } from './next-runs-preview'
@@ -222,6 +222,40 @@ function ExecutionFields({ draft, patch, saving, automation }: {
   )
 }
 
+function useProjectTaskAccessDefaults(): { allowWorkers: boolean; allowMessaging: boolean } {
+  const config = useConfig()
+  return resolveAccessDefaults({
+    allowWorkers: config.data?.effectiveAllowWorkers,
+    allowMessaging: config.data?.effectiveAllowMessaging,
+  })
+}
+
+function resolveEffectiveDraft(
+  draft: AutomationDraft,
+  automation: AutomationDefinition | undefined,
+  touched: { allowWorkers?: boolean; allowMessaging?: boolean },
+  defaults: TaskAccessDefaults,
+): AutomationDraft {
+  const fallback = resolveAccessDefaults(defaults)
+  const keepWorkers = Boolean(touched.allowWorkers) || automation?.task.allowWorkers !== undefined
+  const keepMessaging = Boolean(touched.allowMessaging) || automation?.task.allowMessaging !== undefined
+  return {
+    ...draft,
+    allowWorkers: keepWorkers ? draft.allowWorkers : fallback.allowWorkers,
+    allowMessaging: keepMessaging ? draft.allowMessaging : fallback.allowMessaging,
+  }
+}
+
+function accessSelection(
+  automation: AutomationDefinition | undefined,
+  touched: { allowWorkers?: boolean; allowMessaging?: boolean },
+): TaskAccessSelection {
+  return {
+    allowWorkers: Boolean(touched.allowWorkers) || automation?.task.allowWorkers !== undefined,
+    allowMessaging: Boolean(touched.allowMessaging) || automation?.task.allowMessaging !== undefined,
+  }
+}
+
 export function AutomationEditor({ automation, forge, timeZone, onSaved, onReload }: {
   automation?: AutomationDefinition
   forge: { available: boolean; reason?: string | undefined }
@@ -229,11 +263,24 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
   onSaved: () => void
   onReload?: () => void
 }) {
-  const [draft, setDraft] = useState<AutomationDraft>(() => fromDefinition(automation))
+  const accessDefaults = useProjectTaskAccessDefaults()
+  const [draft, setDraft] = useState<AutomationDraft>(() => fromDefinition(automation, accessDefaults))
+  const [touchedAccess, setTouchedAccess] = useState<{ allowWorkers?: boolean; allowMessaging?: boolean }>({})
   const [revision, setRevision] = useState(automation?.revision)
   const [failure, setFailure] = useState<Failure>()
   const [saving, setSaving] = useState(false)
-  const patch = (next: Partial<AutomationDraft>) => setDraft((current) => ({ ...current, ...next }))
+  const patch = (next: Partial<AutomationDraft>) => {
+    if (next.allowWorkers !== undefined || next.allowMessaging !== undefined) {
+      setTouchedAccess((current) => ({
+        ...current,
+        ...(next.allowWorkers !== undefined ? { allowWorkers: true } : {}),
+        ...(next.allowMessaging !== undefined ? { allowMessaging: true } : {}),
+      }))
+    }
+    setDraft((current) => ({ ...current, ...next }))
+  }
+  const effectiveDraft = resolveEffectiveDraft(draft, automation, touchedAccess, accessDefaults)
+  const selectedAccess = accessSelection(automation, touchedAccess)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -252,14 +299,17 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
       if (automation && revision !== undefined) {
         // `enabled` rides the PUT unchanged: turning a paused automation ON is the enable route's
         // job, because only that route establishes the baseline (or arms the first run).
-        const { automation: next } = await updateAutomation(automation.id, toUpdateBody({ ...draft, enabled: automation.enabled }, revision))
+        const { automation: next } = await updateAutomation(
+          automation.id,
+          toUpdateBody({ ...effectiveDraft, enabled: automation.enabled }, revision, selectedAccess),
+        )
         setRevision(next.revision)
-        if (draft.enabled !== automation.enabled) {
+        if (effectiveDraft.enabled !== automation.enabled) {
           step = 'enable'
-          await setAutomationEnabled(automation.id, draft.enabled)
+          await setAutomationEnabled(automation.id, effectiveDraft.enabled)
         }
       } else {
-        await createAutomation(toCreateBody(draft))
+        await createAutomation(toCreateBody(effectiveDraft, accessDefaults, selectedAccess))
       }
       onSaved()
     } catch (cause) {
@@ -308,7 +358,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
 
         <aside className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:gap-4 md:sticky md:top-4 md:col-start-2 md:row-span-2 md:row-start-1">
           <Section title="Execution settings" icon={<SlidersHorizontalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />} section="execution" failure={failure}>
-            <ExecutionFields draft={draft} patch={patch} saving={saving} automation={automation} />
+            <ExecutionFields draft={effectiveDraft} patch={patch} saving={saving} automation={automation} />
           </Section>
           {isSchedule
             ? <NextRunsPreview schedule={draft.schedule} timeZone={timeZone} />
@@ -318,7 +368,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
                 <p className="text-sm break-words text-muted-foreground">{pollSentence(draft)}</p>
               </section>
             )}
-          <CopyAsCliCard draft={draft} saveLabel={saveLabelOf(automation, draft)} editing={automation !== undefined} />
+          <CopyAsCliCard draft={effectiveDraft} saveLabel={saveLabelOf(automation, effectiveDraft)} editing={automation !== undefined} accessDefaults={accessDefaults} accessSelection={selectedAccess} />
         </aside>
 
         {failure?.section === 'form' || automation ? (

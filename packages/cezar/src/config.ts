@@ -3,6 +3,7 @@ import { assertProjectWritable, projectAdmissionRefusal } from './project-fence.
 import type { Home } from './home/home.ts';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { configuredSpawnGrantSchema } from '@open-mercato/cezar-contract/spawn-grant';
 import { z } from 'zod';
 import { loadWorkspaceConfig, type WorkspaceConfig } from './workspace/config.ts';
 import { knownRunnerIds } from './core/runner-registry.ts';
@@ -131,6 +132,12 @@ const configSchema = z.object({
    * (hearsay-tools/squawk#914). Same shape as `worktreeSetup`, judged by the same resolver.
    */
   worktreeTeardown: z.unknown().optional(),
+  /** Project default for new tasks' `allowWorkers` switch (unset = true). */
+  allowWorkers: z.boolean().optional().catch(undefined),
+  /** Project default for new tasks' `allowMessaging` switch (unset = true). */
+  allowMessaging: z.boolean().optional().catch(undefined),
+  /** Project root spawn grant tree in `.ai/squawk/config.json` (up to 4 layers / 3 hops; unset = built-in default). */
+  spawnGrant: configuredSpawnGrantSchema.optional().catch(undefined),
 });
 
 export type CezConfig = z.infer<typeof configSchema>;

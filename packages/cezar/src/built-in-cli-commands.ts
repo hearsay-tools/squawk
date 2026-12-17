@@ -21,8 +21,10 @@ const builtIns: readonly CliCommandDefinition[] = [
     parseMode: 'root', homeMode: 'unconditional', runtimeMode: 'always',
     homeEntry: argv => argv.slice(1).join(' ').trim() ? 'run' : 'run-usage',
     load: async () => async ({ deps, home, repoRoot, task, values }) => {
-      await deps.runCommand(home(), repoRoot, task, values.workflow, values.model,
-        { allowWorkers: !values['no-workers'], allowMessaging: !values['no-messaging'] });
+      await deps.runCommand(home(), repoRoot, task, values.workflow, values.model, {
+        ...(values['no-workers'] ? { allowWorkers: false } : values.workers ? { allowWorkers: true } : {}),
+        ...(values['no-messaging'] ? { allowMessaging: false } : values.messaging ? { allowMessaging: true } : {}),
+      });
     },
   },
   { name: 'init', usage: ["  hsq init                  scaffold .ai/squawk/ (example workflow + skill)"],

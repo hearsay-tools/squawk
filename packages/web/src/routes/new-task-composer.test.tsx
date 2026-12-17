@@ -1,4 +1,4 @@
-import { HEALTH, HEALTH_MULTI, HEALTH_ALL, HEALTH_NO_GIT, PROVIDERS_CONNECTED, PROVIDERS_MULTI, PROVIDERS_NONE, WORKFLOWS, REPO, REPO_NO_GIT, WORKSPACE_CONFIG, requests, deferredJson, serve, renderNewTask, textarea, sourcePill, location, draftSource, pillReady, startTask, postedBody, ACCOUNTS, runnerPill, pickFrom } from './new-task.testkit'
+import { CONFIG, HEALTH, HEALTH_MULTI, HEALTH_ALL, HEALTH_NO_GIT, PROVIDERS_CONNECTED, PROVIDERS_MULTI, PROVIDERS_NONE, WORKFLOWS, REPO, REPO_NO_GIT, WORKSPACE_CONFIG, requests, deferredJson, serve, renderNewTask, textarea, sourcePill, location, draftSource, pillReady, startTask, postedBody, ACCOUNTS, runnerPill, pickFrom } from './new-task.testkit'
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workspaceQueryKeys } from '@/api/queries'
@@ -91,6 +91,22 @@ describe('the hero surface', () => {
     fireEvent.change(textarea(), { target: { value: 'Ship it' } })
     await startTask()
     expect(postedBody()).toMatchObject({ allowWorkers: false })
+    expect(postedBody()).not.toHaveProperty('allowMessaging')
+  })
+
+  it('inherits project false defaults from /config and sends explicit true when toggled on', async () => {
+    serve({ config: { ...CONFIG, allowWorkers: false, effectiveAllowWorkers: false, allowMessaging: false, effectiveAllowMessaging: false } })
+    renderNewTask()
+    await pillReady()
+    const workers = screen.getByRole('switch', { name: 'Allow Squawk workers' })
+    const messaging = screen.getByRole('switch', { name: 'Allow task messaging' })
+    expect(workers.getAttribute('aria-checked')).toBe('false')
+    expect(messaging.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(workers)
+    expect(workers.getAttribute('aria-checked')).toBe('true')
+    fireEvent.change(textarea(), { target: { value: 'Override workers on' } })
+    await startTask()
+    expect(postedBody()).toMatchObject({ allowWorkers: true })
     expect(postedBody()).not.toHaveProperty('allowMessaging')
   })
 

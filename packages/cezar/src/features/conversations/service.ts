@@ -38,7 +38,7 @@ import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../../core/agent-m
 import { DelegationPolicyError, MessagingOffError } from '../../core/delegation-error.ts';
 import { parseDelegationEffort } from '../../core/effort.ts';
 import { isAuthenticatedCaller, type Caller } from '../../core/session-credentials.ts';
-import type { SessionProject } from '../../core/session-controller.ts';
+import { defaultRootDelegation, type SessionProject } from '../../core/session-controller.ts';
 import type { SessionRouteHost } from '../../core/session-route-registry.ts';
 import { authorizeTaskCancelWait, requireWorkersAllowed } from '../../core/task-actor-policy.ts';
 import { catalogModelChecker } from '../../discovery/choices.ts';
@@ -340,7 +340,8 @@ export class ConversationsService {
         throw new DelegationPolicyError('incompatible_state', `Worker was not resumed: ${result.error}. No message was accepted; ${result.next ?? 'resolve this condition and retry the same command'}`);
       }
     } else {
-      commitAccepted(project.store, root.id, next, enqueue ? input : undefined, peer && !recipient.delegation);
+      const provision = peer && !recipient.delegation;
+      commitAccepted(project.store, root.id, next, enqueue ? input : undefined, provision, provision ? defaultRootDelegation(project.root) : undefined);
     }
   }
 

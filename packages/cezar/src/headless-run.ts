@@ -22,8 +22,8 @@ import { namedRunAccounts, probeNamedAccounts } from './server/run-accounts.ts';
 import { loadWorkspaceConfig } from './workspace/config.ts';
 import { WorkspaceSemaphore } from './workspace/semaphore.ts';
 
-/** Task access for a headless run (hearsay-tools/cezarion#2784): both on unless a --no-* flag says otherwise. */
-export type TaskAccess = { allowWorkers: boolean; allowMessaging: boolean };
+/** Task access overrides for a headless run (hearsay-tools/cezarion#2784): absent keys inherit project defaults. */
+export type TaskAccess = { allowWorkers?: boolean | undefined; allowMessaging?: boolean | undefined };
 
 export const defaultHeadlessDeps = {
   loadWorkflows, ProviderAuthService, providersRequiredByWorkflow, loadConfig,

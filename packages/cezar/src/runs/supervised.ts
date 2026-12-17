@@ -24,6 +24,25 @@ export function supervisedWorkers(store: Reads, run: RunRecord | undefined): Run
   return run ? familyWorkers(store, run).filter(worker => supervisorIdOf(worker) === run.id) : [];
 }
 
+/** Every worker in the subtree supervised by `run` (direct children and deeper descendants). */
+export function descendantWorkers(store: Reads, run: RunRecord | undefined): RunRecord[] {
+  if (!run) return [];
+  const members = familyWorkers(store, run);
+  const visited = new Set<string>([run.id]);
+  const descendants: RunRecord[] = [];
+  const queue = [run.id];
+  while (queue.length > 0) {
+    const supervisorId = queue.shift()!;
+    for (const worker of members) {
+      if (visited.has(worker.id) || supervisorIdOf(worker) !== supervisorId) continue;
+      visited.add(worker.id);
+      descendants.push(worker);
+      queue.push(worker.id);
+    }
+  }
+  return descendants;
+}
+
 /**
  * Every run `supervisorId` supervises under the flat family: flat-family workers of its family root
  * filtered by `supervisorIdOf(candidate) === supervisorId` (covering both root and worker supervisors).

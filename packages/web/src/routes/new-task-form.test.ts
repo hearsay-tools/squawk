@@ -53,11 +53,14 @@ describe('completion choices in create bodies', () => {
 
 describe('task access in create bodies (hearsay-tools/cezarion#2784)', () => {
   const input = { task: 'Ship', source: null, runner: 'claude' as const, model: '', images: [] }
-  it('omits default-on access and sends each explicit false', () => {
-    expect(buildCreateRunBody({ ...input, allowWorkers: true, allowMessaging: true })).not.toHaveProperty('allowWorkers')
-    expect(buildCreateRunBody({ ...input, allowWorkers: true, allowMessaging: true })).not.toHaveProperty('allowMessaging')
-    expect(buildCreateRunBody({ ...input, allowWorkers: false, allowMessaging: true })).toMatchObject({ allowWorkers: false })
-    expect(buildCreateRunBody({ ...input, allowWorkers: true, allowMessaging: false })).toMatchObject({ allowMessaging: false })
+  it('omits inherited null access and sends every explicit boolean choice', () => {
+    expect(buildCreateRunBody({ ...input, allowWorkers: null, allowMessaging: null })).not.toHaveProperty('allowWorkers')
+    expect(buildCreateRunBody({ ...input, allowWorkers: null, allowMessaging: null })).not.toHaveProperty('allowMessaging')
+    expect(buildCreateRunBody({ ...input, allowWorkers: true, allowMessaging: true })).toMatchObject({ allowWorkers: true, allowMessaging: true })
+    expect(buildCreateRunBody({ ...input, allowWorkers: false, allowMessaging: null })).toMatchObject({ allowWorkers: false })
+    expect(buildCreateRunBody({ ...input, allowWorkers: false, allowMessaging: null })).not.toHaveProperty('allowMessaging')
+    expect(buildCreateRunBody({ ...input, allowWorkers: null, allowMessaging: false })).toMatchObject({ allowMessaging: false })
+    expect(buildCreateRunBody({ ...input, allowWorkers: null, allowMessaging: false })).not.toHaveProperty('allowWorkers')
   })
 })
 

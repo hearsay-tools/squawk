@@ -53,7 +53,9 @@ Options:
       --repo <dir>            repo to operate on (default: cwd)
       --workflow <name>       workflow for \`run\` (default: quick-task)
       --model <model>         model override for \`run\`
+      --workers               \`run\`: allow the task to start or resume Squawk workers (overrides project default)
       --no-workers            \`run\`: the task cannot start or resume Squawk workers
+      --messaging             \`run\`: allow new peer-task messages (overrides project default)
       --no-messaging          \`run\`: no new peer-task messages; worker messages and replies stay
       --no-open               don't open the browser
       --no-project            \`serve\`: start with no boot project and register no folder
@@ -87,7 +89,9 @@ const ROOT_OPTIONS = {
   repo: { type: 'string' },
   workflow: { type: 'string' },
   model: { type: 'string' },
+  workers: { type: 'boolean', default: false },
   'no-workers': { type: 'boolean', default: false },
+  messaging: { type: 'boolean', default: false },
   'no-messaging': { type: 'boolean', default: false },
   'no-open': { type: 'boolean', default: false },
   'no-project': { type: 'boolean', default: false },
@@ -157,8 +161,10 @@ async function admitProjectCommand(command: string, repoRoot: string): Promise<v
 
 function validateServeFlags(
   command: string,
-  values: { 'no-project'?: boolean; repo?: string; 'start-claim'?: string },
+  values: { 'no-project'?: boolean; repo?: string; 'start-claim'?: string; workers?: boolean; 'no-workers'?: boolean; messaging?: boolean; 'no-messaging'?: boolean },
 ): string | undefined {
+  if (values.workers && values['no-workers']) return '--workers and --no-workers cannot be combined';
+  if (values.messaging && values['no-messaging']) return '--messaging and --no-messaging cannot be combined';
   if (values['no-project'] && command !== 'serve') return '--no-project can only be used with `serve`';
   if (values['no-project'] && values.repo !== undefined) return '--no-project cannot be combined with --repo';
   if (values['start-claim'] !== undefined) {

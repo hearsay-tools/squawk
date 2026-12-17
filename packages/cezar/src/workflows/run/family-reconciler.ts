@@ -12,7 +12,7 @@ import type { RequestOutcome, WorkerOutcome } from '@open-mercato/cezar-contract
 import { historyDeletionPending, executionBlockedByRootFinish, familyOf } from './run-guards.ts';
 import { repairFailedRootFinish } from '../completion-policy.ts';
 import { workerOutcomeKey } from '../../runs/transcript-facts.ts';
-import { familyWorkers, isLiveWorker, supervisedWorkers } from '../../runs/supervised.ts';
+import { descendantWorkers, familyWorkers, isLiveWorker } from '../../runs/supervised.ts';
 import { familyRecordIdOf, isFamilyRecord } from '../../runs/task-rights.ts';
 import { isTaskExecutionEnded } from './task-execution-ended.ts';
 import { allSupervisedTargetsDestroyed, reconcileTaskWait } from './task-wait-reconcile.ts';
@@ -368,7 +368,7 @@ export class FamilyReconciler {
   private endedWith(parent: RunRecord): RunRecord[] {
     const workers = isFamilyRecord(parent)
       ? (parent.status === 'failed' ? [] : familyWorkers(this.context.store.queries, parent))
-      : supervisedWorkers(this.context.store.queries, parent);
+      : descendantWorkers(this.context.store.queries, parent);
     return workers.filter(isLiveWorker);
   }
 
